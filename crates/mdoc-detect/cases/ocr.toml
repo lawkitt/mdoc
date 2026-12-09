@@ -1,0 +1,307 @@
+# Digits read for letters and look-alike letters.
+
+# #549: common Russian words in Latin or Greek look-alike letters are no
+# names, the issue's synthetic reproduction first: «Ha» before a date («На»),
+# «Bce» («Все»), «T.π.» («т.п.»), and words mixing both scripts («yл.»,
+# «Pуб.», a Latin y and P).
+
+[[case]]
+text = "Ha 01.01.2031 r. Bce расходы учтены, и T.π. Подпись: Пахомцева И.А. Управляющий."
+model = [["organization", "Ha"], ["organization", "Bce"], ["person", "T.π."], ["organization", "r."], ["person", "Пахомцева И.А."]]
+expect = [["Пахомцева И.А.", "PERSON"]]
+
+[[case]]
+text = "Ha основании договора стороны пришли к соглашению."
+model = [["organization", "Ha"]]
+expect = []
+
+[[case]]
+text = "Ha 01.02.2031 r. проведена проверка"
+model = [["person", "Ha"]]
+expect = []
+
+[[case]]
+text = "Bcё имущество передано по акту."
+model = [["organization", "Bcё"]]
+expect = []
+
+[[case]]
+text = "Проживает: г. Энск, yл. Лесная, д. 5."
+model = [["organization", "yл."]]
+expect = []
+
+[[case]]
+text = "Оплата услуг связи и почты, Pуб. 1500"
+model = [["organization", "Pуб."]]
+expect = []
+
+[[case]]
+text = "Ведомость, расходы и T.n. приложены к акту."
+model = [["person", "T.n."]]
+expect = []
+
+# #549 guards: a real name with a letter of its own stays, in Russian text or
+# not: a Cyrillic name with a Latin typo («Ивaнов»), a Latin name ("Smith",
+# "Hans"), a company in Latin letters after its legal form («ООО «Abc»», «ООО
+# «Ha»»), an initial alone, a word in capitals ("BCE"), a name after a title,
+# one the document writes beside a Latin name ("Ha Jin") and look-alikes in
+# English text.
+
+[[case]]
+text = "Акт составлен Ивaновым Петром, ООО «Abc» и Smith, Hans."
+model = [["person", "Ивaновым Петром"], ["organization", "ООО «Abc»"], ["person", "Smith"], ["person", "Hans"]]
+expect = [["Ивaновым Петром", "PERSON"], ["ООО «Abc»", "ORG"], ["Smith", "PERSON"], ["Hans", "PERSON"]]
+
+[[case]]
+text = "Поставщик ООО «Ha» передал товар покупателю."
+model = [["organization", "ООО «Ha»"]]
+present = ["ООО «Ha»"]
+
+[[case]]
+text = "Поставщик ООО «Ha» передал товар покупателю."
+model = [["organization", "Ha"]]
+present = ["ООО «Ha»"]
+
+[[case]]
+text = "Акт подписал гражданин Ivanov, а также C. по доверенности."
+model = [["person", "C."]]
+present = ["C."]
+
+[[case]]
+text = "Акционер BCE передал акции по договору купли-продажи."
+model = [["organization", "BCE"]]
+present = ["BCE"]
+
+[[case]]
+text = "Заявление подала г-жа Ha по месту жительства."
+model = [["person", "Ha"]]
+present = ["Ha"]
+
+[[case]]
+text = "Ha Jin прибыл в город. Позже Ha подписал акт приёма."
+model = [["person", "Ha", 1]]
+present = ["Ha"]
+
+[[case]]
+text = "Ha said the contract was signed on 1 March 2031 in London."
+model = [["person", "Ha"]]
+present = ["Ha"]
+
+# #549: an English scan's OCR-damaged words are no names: "PagelD" (a "PageID"
+# stamp), "IntereStee", "(LIU name of company)" ("Full"), "Branwick Freight
+# LIZ" ("LLC"), "V.S. agriculture" and "Netberlaads", and a public body whose
+# "U" OCR lost ("S. Depertuent of Agriculture").
+
+[[case]]
+text = "PageID 99; see PagelD 99."
+model = [["organization", "PagelD"]]
+expect = []
+
+[[case]]
+text = "Exhibit 12, Page1D 4 of 9"
+model = [["person", "Page1D"]]
+expect = []
+
+[[case]]
+text = "Parties IntereStee in the outcome must file."
+model = [["person", "IntereStee"]]
+expect = []
+
+[[case]]
+text = "Signature (LIU name of company) and title"
+model = [["person", "LIU"]]
+expect = []
+
+[[case]]
+text = "Contractor: Branwick Freight LIZ, a Wyoming company."
+model = [["organization", "LIZ"]]
+expect = []
+
+[[case]]
+text = "Prepared for V.S. agriculture, the yields rose."
+model = [["organization", "V.S. agriculture"]]
+expect = []
+
+[[case]]
+text = "Prepared for U.S. agriculture, the yields rose."
+model = [["organization", "U.S. agriculture"]]
+expect = []
+
+[[case]]
+text = "Seed came from Netberlaads in 1931."
+model = [["organization", "Netberlaads"]]
+expect = []
+
+[[case]]
+text = "Issued by the S. Depertuent of Agriculture in 1931."
+model = [["person", "S. Depertuent of Agriculture"]]
+expect = []
+
+# #549 guards: English names with "l" and "I" stay ("Ilya", "Lily", "Liu",
+# "Liz"), and so do "U.S. Bank", initials alone ("V.S."), a name ending in "d"
+# ("McLeod") and a company of common words.
+
+[[case]]
+text = "Witness Ilya Penrow signed the form."
+model = [["person", "Ilya Penrow"]]
+expect = [["Ilya Penrow", "PERSON"]]
+
+[[case]]
+text = "Witness Lily Brannock signed the form."
+model = [["person", "Lily Brannock"]]
+expect = [["Lily Brannock", "PERSON"]]
+
+[[case]]
+text = "Signed by Wei Liu on 3 March 2031."
+model = [["person", "Wei Liu"]]
+expect = [["Wei Liu", "PERSON"]]
+
+[[case]]
+text = "Signed by LIU on 3 March 2031."
+model = [["person", "LIU"]]
+expect = [["LIU", "PERSON"]]
+
+[[case]]
+text = "Ask Liz about the delivery."
+model = [["person", "Liz"]]
+expect = [["Liz", "PERSON"]]
+
+[[case]]
+text = "LIZ signed the agreement."
+model = [["organization", "LIZ"]]
+expect = [["LIZ", "ORG"]]
+
+[[case]]
+text = "The account is held at U.S. Bank in Ohio."
+model = [["organization", "U.S. Bank"]]
+expect = [["U.S. Bank", "ORG"]]
+
+[[case]]
+text = "Signed by V.S. at the office."
+model = [["person", "V.S."]]
+expect = [["V.S.", "PERSON"]]
+
+[[case]]
+text = "Signed by David McLeod in 2031."
+model = [["person", "David McLeod"]]
+expect = [["David McLeod", "PERSON"]]
+
+[[case]]
+text = "Signed by Interested Parties Ltd in 2031."
+model = [["organization", "Interested Parties Ltd"]]
+expect = [["Interested Parties Ltd", "ORG"]]
+
+# #549: a garbled token is no tax number ("t e43b7") and a run of one digit no
+# identity document's number ("2808888888R") without a label; OCR-damaged
+# numbers and other runs stay.
+
+[[case]]
+text = "The hash t e43b7 was printed below."
+model = [["tax_id", "t e43b7"]]
+expect = []
+
+[[case]]
+text = "Stamp 2808888888R on the page."
+model = [["national_id_number", "2808888888R"]]
+expect = []
+
+[[case]]
+text = "Stamp 8888888888R on the page."
+model = [["passport_number", "8888888888R"]]
+expect = []
+
+[[case]]
+text = "ИНН 77l12345O7 указан в договоре."
+model = [["tax_id", "77l12345O7"]]
+expect = [["77l12345O7", "TAX"]]
+
+[[case]]
+text = "Passport number 4510 123456 issued."
+model = [["passport_number", "4510 123456"]]
+expect = [["4510 123456", "IDENTITY"]]
+
+[[case]]
+text = "Passport 4510 888888 issued."
+model = [["passport_number", "4510 888888"]]
+expect = [["4510 888888", "IDENTITY"]]
+
+# A label keeps the issue's own shape, and runs without the final capital or
+# shorter ones stay (pre-gate review, #549).
+[[case]]
+text = "Passport number: 2808888888R"
+model = [["passport_number", "2808888888R"]]
+expect = [["2808888888R", "IDENTITY"]]
+
+[[case]]
+text = "Stamp 4500000001 on the page."
+model = [["passport_number", "4500000001"]]
+expect = [["4500000001", "IDENTITY"]]
+
+[[case]]
+text = "Stamp 10000000A on the page."
+model = [["passport_number", "10000000A"]]
+expect = [["10000000A", "IDENTITY"]]
+
+[[case]]
+text = "Stamp 70000000001 on the page."
+model = [["national_id_number", "70000000001"]]
+expect = [["70000000001", "IDENTITY"]]
+
+# #549 pre-gate review: only hex letters make a garbled tax token; an
+# OCR-damaged number after a stray letter keeps its value.
+
+[[case]]
+text = "ИНН n 7712345l07 указан в договоре."
+model = [["tax_id", "n 7712345l07"]]
+present = [["n 7712345l07", "TAX"]]
+
+# #549 pre-gate review: a lone Latin "Ha" stays a person where the document
+# names her: beside a Latin name in any script or case ("Nguyễn Thị Ha", "HA
+# THI LAN"), after a person's label or role in its clause («Гражданка»,
+# «Свидетель», «Фамилия:», «Работник:», «гражданка Республики Корея»); and a
+# quoted «Bce» is a company's name.
+
+[[case]]
+text = "Переводчик Nguyễn Thị Ha разъяснила права. Затем Ha подтвердила показания."
+model = [["person", "Nguyễn Thị Ha"], ["person", "Ha", 1]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "Гражданка Ha пояснила суду, что договор подписан."
+model = [["person", "Ha"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "Свидетель Ha пояснила, что расписку не видела."
+model = [["person", "Ha"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "Анкета заявителя. Фамилия: Ha\nИмя: Lan\nДата рождения указана."
+model = [["person", "Ha"], ["person", "Lan"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "Работник: Ha, гражданин Вьетнама, принят на должность."
+model = [["person", "Ha"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "В заседании гражданка Республики Корея Ha пояснила, что долг погашен."
+model = [["person", "Ha"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "HA THI LAN разъяснила права. Подсудимый Ha вину признал."
+model = [["person", "HA THI LAN"], ["person", "Ha"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "Затем HA THI LAN подписала. Позже Ha уехала из города."
+model = [["person", "HA THI LAN"], ["person", "Ha"]]
+present = [["Ha", "PERSON"]]
+
+[[case]]
+text = "Поставщик «Bce» передал товар покупателю по накладной."
+model = [["organization", "Bce"]]
+present = [["Bce", "ORG"]]

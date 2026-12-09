@@ -1,0 +1,400 @@
+# Defined terms and generic words.
+
+# Generic vocabulary keeps a companys defined short name.
+
+[[case]]
+text = "Network International Ltd (“Network”). Network shall pay…"
+model = [["organization", "Network International Ltd"], ["organization", "Network", 1], ["organization", "Network", 2]]
+expect = [["Network International Ltd", "ORG"], ["Network", "ORG"], ["Network", "ORG"]]
+
+[[case]]
+text = "ООО «Контракт» (далее — «Контракт»). Контракт платит."
+model = [["organization", "ООО «Контракт»"], ["organization", "Контракт", 1], ["organization", "Контракт", 2]]
+expect = [["ООО «Контракт»", "ORG"], ["Контракт", "ORG"], ["Контракт", "ORG"]]
+
+[[case]]
+text = "Larkfield LLC (the “Network”). Network International Ltd (“Network”). Network pays."
+model = [["organization", "Network"], ["organization", "Network", 1], ["organization", "Network", 2], ["organization", "Network", 3]]
+expect = [["Network", "ORG"], ["Network", "ORG"], ["Network", "ORG"], ["Network", "ORG"]]
+
+[[case]]
+text = "“Network” means Network International Ltd. Network pays."
+model = [["organization", "Network"], ["organization", "Network International Ltd"], ["organization", "Network", 2]]
+expect = [["Network", "ORG"], ["Network International Ltd", "ORG"], ["Network", "ORG"]]
+
+# A role assigned to a different company is still generic.
+[[case]]
+text = "Larkfield LLC (the “Network”). Network shall pay…"
+model = [["organization", "Network"], ["organization", "Network", 1]]
+expect = []
+
+# Wrapped definitions suppress generic organization proposals.
+
+[[case]]
+text = "Larkfield LLC (the\n“Distributor”). The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the\r\n“Distributor”). The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (hereinafter\nreferred to as the “Distributor”). The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the “Franchised\nBusiness”). Franchised Business pays."
+model = [["organization", "Franchised\nBusiness"], ["organization", "Franchised Business"]]
+expect = []
+
+[[case]]
+text = "Банки (далее\n— «Кредиторы»). Кредиторы платят."
+model = [["organization", "Кредиторы"], ["organization", "Кредиторы", 1]]
+expect = []
+
+[[case]]
+text = "Quillon LLC (the\n“Distributor”). Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "ООО «Север»\n(далее —\n«Кредитор»). Кредитор платит."
+model = [["organization", "Кредитор"], ["organization", "Кредитор", 1]]
+expect = []
+
+# Wrapping is bounded by the same 200-character bracket limit.
+[[case]]
+text = "Larkfield LLC (the\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n“Distributor”). The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = [["Distributor", "ORG"], ["Distributor", "ORG"]]
+
+# Single quoted definitions suppress generic organization proposals.
+
+[[case]]
+text = "Larkfield Ltd (the ‘Distributor’). The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "Larkfield Ltd (the 'Distributor'). The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "‘Distributor’ means Larkfield Ltd. The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "'Distributor' means Larkfield Ltd. The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "**‘Distributor’** shall mean Larkfield Ltd. The Distributor pays."
+model = [["organization", "Distributor"], ["organization", "Distributor", 1]]
+expect = []
+
+[[case]]
+text = "ООО «Север», именуемое в дальнейшем ‘Кредитор’. Кредитор платит."
+model = [["organization", "Кредитор"], ["organization", "Кредитор", 1]]
+expect = []
+
+# Russian defined nouns include genitive plurals but keep people.
+
+[[case]]
+text = "Банки (далее — «Кредиторы»). Согласие Кредиторов обязательно."
+model = [["organization", "Кредиторы"], ["organization", "Кредиторов"]]
+expect = []
+
+# The noun's case forms do not change the PERSON surname guards.
+[[case]]
+text = "Банки (далее — «Кредиторы»). Кредиторов И. П. и г-н Кредиторов согласны."
+model = [["person", "Кредиторов"], ["person", "Кредиторов", 1]]
+expect = [["Кредиторов И. П.", "PERSON"], ["Кредиторов", "PERSON"]]
+
+[[case]]
+text = "Банки (далее — «Кредиторы»). Кредиторин согласен."
+model = [["organization", "Кредиторин"]]
+expect = [["Кредиторин", "ORG"]]
+
+[[case]]
+text = "Компании (далее — «Должники»). Согласие Должников обязательно."
+model = [["organization", "Должники"], ["organization", "Должников"]]
+expect = []
+
+# A term the document defines in generic words is no organization, wherever it
+# stands, in any of its forms; the parties' names and a term with a coined
+# word stay (#390).
+
+[[case]]
+text = "This agreement is between Larkfield Supply LLC (the “Distributor”) and Quillon Freight LLC (the “Sponsor”). The Distributor sells in the Territory (the “Territory”); the Sponsor’s Franchised Business (the “Franchised Business”) funds the Kew Project (the “Project”). The Project ends when the Distributor leaves the Territory. Quillon (the “Quillon Group”) agrees."
+model = [["organization", "Larkfield Supply LLC"], ["organization", "Distributor"], ["organization", "Quillon Freight LLC"], ["organization", "Sponsor"], ["organization", "Distributor", 1], ["organization", "Territory"], ["organization", "Territory", 1], ["organization", "Sponsor’s"], ["organization", "Franchised Business"], ["organization", "Franchised Business", 1], ["organization", "Kew Project"], ["organization", "Project", 1], ["organization", "Project", 2], ["organization", "Distributor", 2], ["organization", "Territory", 2], ["organization", "Quillon", 1], ["organization", "Quillon", 2]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Quillon Freight LLC", "ORG"], ["Quillon", "ORG"], ["Quillon", "ORG"]]
+
+# Bold quotes, other terms and the title made of them.
+[[case]]
+text = "RESELLER AGREEMENT\n\nLarkfield Supply LLC (the “Reseller”) buys from Quillon Freight LLC. The Reseller pays. **“Concessionaire”** means a shop; each Concessionaire reports to the Reseller. The Estate (the “Estate”) is let by the Reseller’s Affiliates."
+model = [["organization", "RESELLER AGREEMENT"], ["organization", "Larkfield Supply LLC"], ["organization", "Reseller"], ["organization", "Quillon Freight LLC"], ["organization", "Reseller", 1], ["organization", "Concessionaire"], ["organization", "Concessionaire", 1], ["organization", "Reseller", 2], ["organization", "Estate"], ["organization", "Estate", 1], ["organization", "Reseller", 3], ["organization", "Affiliates"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Quillon Freight LLC", "ORG"]]
+
+# "Affiliates" is a role word too (#385), so it goes as well.
+# The same words without a definition are proposed as before.
+[[case]]
+text = "The Distributor sells in the Territory."
+model = [["organization", "Distributor"]]
+expect = [["Distributor", "ORG"]]
+
+# A person's span goes as well, but a title keeps a surname (#390, run 4).
+[[case]]
+text = "Larkfield LLC (the “Estate”) pays Mr Estate."
+model = [["person", "Estate"], ["person", "Estate", 1]]
+present = [["Estate", "PERSON", 1]]
+
+# A defined short form of a real name stays an organization: a coined word, a
+# ticker, a surname firm, a company's own name; and a generic word with a name
+# beside it or a legal form is a name (#390, #506).
+
+[[case]]
+text = "Quillon Freight LLC (“Quillon”), Harbour Chase Bank Ltd (the “Chase”),                       Berkshire Hills Bancorp (“BHLB”), Twentieth Century Fox (“Fox”) and                       Vell & Ostrand LLP (the “Vell”) met Larkfield Supply LLC (the                       “Distributor”). Quillon, Chase, BHLB, Fox and Vell sued the                       Distributor. Distributor Quillon and Distributor LLC agreed."
+model = [["organization", "Quillon Freight LLC"], ["organization", "Quillon", 1], ["organization", "Harbour Chase Bank Ltd"], ["organization", "Chase", 1], ["organization", "BHLB"], ["organization", "Twentieth Century Fox"], ["organization", "Fox", 1], ["organization", "Vell & Ostrand LLP"], ["organization", "Vell", 1], ["organization", "Larkfield Supply LLC"], ["organization", "Distributor"], ["organization", "Quillon", 2], ["organization", "Chase", 2], ["organization", "BHLB", 1], ["organization", "Fox", 2], ["organization", "Vell", 2], ["organization", "Distributor", 1], ["organization", "Distributor Quillon"], ["organization", "Distributor LLC"]]
+expect = [["Quillon Freight LLC", "ORG"], ["Quillon", "ORG"], ["Harbour Chase Bank Ltd", "ORG"], ["Chase", "ORG"], ["BHLB", "ORG"], ["Twentieth Century Fox", "ORG"], ["Fox", "ORG"], ["Vell & Ostrand LLP", "ORG"], ["Vell", "ORG"], ["Larkfield Supply LLC", "ORG"], ["Quillon", "ORG"], ["Chase", "ORG"], ["BHLB", "ORG"], ["Fox", "ORG"], ["Vell", "ORG"], ["Distributor Quillon", "ORG"], ["Distributor LLC", "ORG"]]
+
+# The Mac hub's review of #580 (#390): a company's long form keeps its
+# abbreviation, irregular plurals are their singular's term, listed companions
+# go beside a defined term, uppercase possessives go.
+
+# A long form with a legal form, spelled out or abbreviated, is a company's,
+# never a filing's.
+[[case]]
+text = "Contract Corporation (“CC”). CC supplies goods."
+model = [["organization", "CC"], ["organization", "CC", 1]]
+expect = [["CC", "ORG"], ["CC", "ORG"]]
+
+[[case]]
+text = "Contract Company (“CC”). CC supplies goods."
+model = [["organization", "CC"], ["organization", "CC", 1]]
+expect = [["CC", "ORG"], ["CC", "ORG"]]
+
+[[case]]
+text = "Contract Incorporated (“CI”). CI supplies goods."
+model = [["organization", "CI"], ["organization", "CI", 1]]
+expect = [["CI", "ORG"], ["CI", "ORG"]]
+
+[[case]]
+text = "Contract Holdings Limited (“CHL”). CHL supplies goods."
+model = [["organization", "CHL"], ["organization", "CHL", 1]]
+expect = [["CHL", "ORG"], ["CHL", "ORG"]]
+
+[[case]]
+text = "Contract Corp (“CC”). CC supplies goods."
+model = [["organization", "CC"], ["organization", "CC", 1]]
+expect = [["CC", "ORG"], ["CC", "ORG"]]
+
+[[case]]
+text = "Agreement Statement LLC (“ASL”). ASL supplies goods."
+model = [["organization", "ASL"], ["organization", "ASL", 1]]
+expect = [["ASL", "ORG"], ["ASL", "ORG"]]
+
+# A company's short name defined from a spelled-out form stays.
+[[case]]
+text = "Network Corporation (“Network”). Network pays."
+model = [["organization", "Network"], ["organization", "Network", 1], ["organization", "Network", 2]]
+expect = [["Network", "ORG"], ["Network", "ORG"], ["Network", "ORG"]]
+
+# A filing still names no one.
+[[case]]
+text = "Corporation Statement of Material Fact (“CSMF”). CSMF ¶ 2."
+model = [["organization", "CSMF"], ["organization", "CSMF", 1]]
+expect = []
+
+# Irregular plurals, both directions.
+[[case]]
+text = "Larkfield LLC (the “Subsidiary”). The Subsidiaries pay."
+model = [["organization", "Subsidiary"], ["organization", "Subsidiaries"]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the “Subsidiaries”). The Subsidiary pay."
+model = [["organization", "Subsidiaries"], ["organization", "Subsidiary"]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the “Territory”). The Territories pay."
+model = [["organization", "Territory"], ["organization", "Territories"]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the “Territories”). The Territory pay."
+model = [["organization", "Territories"], ["organization", "Territory"]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the “Business”). The Businesses pay."
+model = [["organization", "Business"], ["organization", "Businesses"]]
+expect = []
+
+[[case]]
+text = "Larkfield LLC (the “Businesses”). The Business pay."
+model = [["organization", "Businesses"], ["organization", "Business", 1]]
+expect = []
+
+# Listed generic words go beside a defined one; a real word keeps the span.
+[[case]]
+text = "Quillon LLC (the “Sponsor”). The Sponsor Business and Sponsor Quillon pay."
+model = [["organization", "Sponsor Business"], ["organization", "Sponsor Quillon"]]
+expect = [["Sponsor Quillon", "ORG"]]
+
+# Uppercase possessives, straight and curly.
+[[case]]
+text = "Quillon LLC (the “Distributor”). DISTRIBUTOR’S and DISTRIBUTOR'S duties."
+model = [["organization", "DISTRIBUTOR’S"], ["organization", "DISTRIBUTOR'S"]]
+expect = []
+
+# A filing's abbreviation, defined after a long form of generic words, names
+# no one; a company's does (#390).
+
+[[case]]
+text = "Def.’s Statement of Uncontested Material Fact (“DSUMF”) ¶ 2 and Pl.’s Motion for Summary Judgment (“PMSJ”) ¶ 3. DSUMF ¶ 4; PMSJ. Quillon Freight LLC (“QF”) and Berkshire Hills Bancorp (“BHB”) met; QF and BHB agreed."
+model = [["organization", "DSUMF"], ["organization", "PMSJ"], ["organization", "DSUMF", 1], ["organization", "PMSJ", 1], ["organization", "QF"], ["organization", "BHB"], ["organization", "QF", 1], ["organization", "BHB", 1]]
+expect = [["QF", "ORG"], ["BHB", "ORG"], ["QF", "ORG"], ["BHB", "ORG"]]
+
+# The Russian shape: «(далее – <Слово>)», «именуемое в дальнейшем
+# «Поставщик»», any case form; a short name stays (#390).
+
+[[case]]
+text = "Утверждено Положение о закупках (далее – Положение); ООО «Кедровое» (далее – Учреждение). Учреждение возражает против Положения, Учреждению отказано. ООО «Север» (далее – «Север»), именуемое в дальнейшем «Займодавец», передало заём. Займодавца известили, Займодавцу выплатили; Север согласен."
+model = [["organization", "Положение"], ["organization", "Положение", 1], ["organization", "ООО «Кедровое»"], ["organization", "Учреждение"], ["organization", "Учреждение", 1], ["organization", "Положения"], ["organization", "Учреждению"], ["organization", "ООО «Север»"], ["organization", "Север", 1], ["organization", "Займодавец"], ["organization", "Займодавца"], ["organization", "Займодавцу"], ["organization", "Север", 2]]
+expect = [["ООО «Кедровое»", "ORG"], ["ООО «Север»", "ORG"], ["Север", "ORG"], ["Север", "ORG"]]
+
+# Not defined: a company's name with the same word stays.
+[[case]]
+text = "Положение утверждено ООО «Север»."
+model = [["organization", "Положение"]]
+expect = [["Положение", "ORG"]]
+
+# #501, #481 and #488's reproductions as the user is shown them: only the
+# company is proposed; abbreviations defined beside a programme, a standard or
+# a condition go wherever they stand, a company's and a person's stay, and a
+# field code heading a table's column is no company.
+
+[[case]]
+text = "Northvale Ledger Services LLC, a Wyoming limited liability company, runs the Bright Paths Program under the National Reading Access Standard (NRAS) for patients with Acute Kidney Strain (AKS); see 4 Brindle on Insolvency ¶ 12.03. The Crew reports to Assignment. NRAS applies; AKS is rare. VAT on EFT payments, F.O.B. destination; the LEA's IEP and the RNG used by Quillon Freight LLC (“QF”). Apply through Timber Trade Online and FileFlow Manager; the app is on the AppStore. Ossian Draycott (“OD”) and QF agree; OD signs."
+model = [["organization", "Northvale Ledger Services LLC"], ["organization", "Wyoming limited liability company"], ["organization", "Bright Paths Program"], ["organization", "National Reading Access Standard"], ["organization", "NRAS"], ["organization", "Acute Kidney Strain"], ["person", "AKS"], ["organization", "Brindle on Insolvency"], ["organization", "Crew"], ["organization", "Assignment"], ["organization", "VAT"], ["organization", "EFT"], ["organization", "F.O.B. destination"], ["organization", "LEA's"], ["organization", "IEP"], ["organization", "RNG"], ["organization", "Quillon Freight LLC"], ["organization", "QF"], ["organization", "Timber Trade Online"], ["organization", "FileFlow Manager"], ["organization", "AppStore"], ["person", "Ossian Draycott"], ["person", "OD"]]
+expect = [["Northvale Ledger Services LLC", "ORG"], ["Quillon Freight LLC", "ORG"], ["QF", "ORG"], ["Ossian Draycott", "PERSON"], ["OD", "PERSON"], ["QF", "ORG"], ["OD", "PERSON"]]
+
+# Field codes heading the columns are no companies, and a code in a body row
+# stays; a header with any other cell keeps its spans (review of #543).
+[[case]]
+text = "| FLDA | FLDB |\n|---|---|\n| FLDC | 12 |\n\n| HSBC | Quillon Freight LLC |\n| :-- | --: |\n| 1 | 2 |\n"
+model = [["organization", "FLDA"], ["organization", "FLDB"], ["organization", "FLDC"], ["organization", "HSBC"], ["organization", "Quillon Freight LLC"]]
+expect = [["FLDC", "ORG"], ["HSBC", "ORG"], ["Quillon Freight LLC", "ORG"]]
+
+# A company's initials stay where the model missed its long form, which has a
+# word of its own (review of #543).
+[[case]]
+text = "International Business Machines (IBM) supplied it; IBM invoiced."
+model = [["organization", "IBM"]]
+expect = [["IBM", "ORG"], ["IBM", "ORG"]]
+
+# Run 4's shape of #390: the model proposes a defined party noun as a person,
+# at its definition and at a mention, and the review would copy the wording to
+# every other mention. A defined generic term goes in any category, so nothing
+# seeds its repeats.
+
+[[case]]
+text = "This agreement is made between Marrowind Tea LLC (“Company”) and XXXXXXXX (“Distributor”). Distributor shall pay Company monthly. Distributor’s Affiliates may resell. Distributor shall report to Company. The Distributor keeps the books."
+model = [["organization", "Marrowind Tea LLC"], ["person", "Company"], ["person", "Distributor"], ["person", "Distributor", 1], ["person", "Distributor’s Affiliates"], ["organization", "Company", 1]]
+expect = [["Marrowind Tea LLC", "ORG"]]
+
+# Without a definition the same person spreads to each mention: the repeats
+# the definition now stops.
+[[case]]
+text = "Distributor shall pay monthly. Distributor shall report."
+model = [["person", "Distributor"]]
+expect = [["Distributor", "PERSON"], ["Distributor", "PERSON"]]
+
+# The nouns of run 4's documents, defined after "hereinafter" or "the", with
+# possessives, plurals and the term's other generic words (#390).
+
+[[case]]
+text = "Tollmere Events Ltd (hereinafter referred to as the “Promoter”) engages Ivo Saltash (the “Artist”) at Brackwater Hall (the “Venue”). Pellock Brewing Co (the “Manufacturer”) supplies the bar. The Promoter’s staff meet the Artist; the Manufacturer pays the Promoter. Each party may be the Disclosing Party or the Receiving Party (each a “Disclosing Party” or “Receiving Party”). The Indemnifying Party (the “Indemnifying Party”) holds the Indemnified Parties (the “Indemnified Parties”) harmless. Hollin Staffing Ltd supplies Edda Varne (the “Agency Worker”) to the Hirer (the “Hirer”); the Agency Worker reports to the Hirer. The Licensees (the “Licensees”) pay the Licensor (the “Licensor”)."
+model = [["organization", "Tollmere Events Ltd"], ["person", "Promoter"], ["person", "Ivo Saltash"], ["person", "Artist"], ["organization", "Venue"], ["organization", "Pellock Brewing Co"], ["person", "Manufacturer"], ["person", "Promoter’s"], ["person", "Artist", 1], ["organization", "Manufacturer", 1], ["person", "Disclosing Party"], ["organization", "Receiving Party", 1], ["person", "Indemnifying Party", 1], ["person", "Indemnified Parties"], ["organization", "Hollin Staffing Ltd"], ["person", "Edda Varne"], ["person", "Agency Worker"], ["person", "Hirer"], ["person", "Licensees"], ["organization", "Licensor", 1]]
+expect = [["Tollmere Events Ltd", "ORG"], ["Ivo Saltash", "PERSON"], ["Pellock Brewing Co", "ORG"], ["Hollin Staffing Ltd", "ORG"], ["Edda Varne", "PERSON"]]
+
+# Russian party nouns defined after «именуемое в дальнейшем» or «далее» go as
+# people too, in their case forms; the parties' names stay (#390).
+
+[[case]]
+text = "ООО «Сосновый бор», именуемое в дальнейшем «Поставщик», и Мирон Ильич Тарасов (далее – Покупатель) заключили договор. Поставщик передаёт товар Покупателю, Покупатель платит Поставщику. ИП Лада Кирсанова (далее – Арендатор) платит Арендодателю (далее – Арендодатель); Арендатора известили."
+model = [["organization", "ООО «Сосновый бор»"], ["person", "Поставщик"], ["person", "Мирон Ильич Тарасов"], ["person", "Покупатель"], ["person", "Покупателю"], ["organization", "Поставщику"], ["person", "Лада Кирсанова"], ["person", "Арендатор"], ["person", "Арендодателю"], ["person", "Арендатора"]]
+expect = [["ООО «Сосновый бор»", "ORG"], ["Мирон Ильич Тарасов", "PERSON"], ["Лада Кирсанова", "PERSON"]]
+
+# What the definition must not take (#390): the same word where the document
+# defines nothing, a name beside the word, a title or an initial before it,
+# and a term with a coined or real word.
+
+# Not defined: a company and a person that share the word stay.
+[[case]]
+text = "Distributor Holdings Ltd pays Ann Seller; Seller signs."
+model = [["organization", "Distributor Holdings Ltd"], ["person", "Ann Seller"]]
+expect = [["Distributor Holdings Ltd", "ORG"], ["Ann Seller", "PERSON"], ["Seller", "PERSON"]]
+
+# Defined: a given name, a title or an initial keeps the model's person, the
+# defined word alone goes. (The review then spreads a named person's surname
+# as it always does.)
+[[case]]
+text = "Quillon Freight LLC (the “Seller”) sells to Ann Seller. Mr Seller and J. Seller agree; the Seller delivers."
+model = [["person", "Seller"], ["person", "Ann Seller"], ["person", "Seller", 2], ["person", "J. Seller"], ["person", "Seller", 4]]
+present = [["Ann Seller", "PERSON"], ["Seller", "PERSON", 2], ["J. Seller", "PERSON"]]
+
+[[case]]
+text = "Банки (далее — «Поставщики»). Поставщиков И. П. и г-н Поставщиков согласны; Поставщики платят."
+model = [["person", "Поставщики"], ["person", "Поставщиков И. П."], ["person", "Поставщиков", 1], ["person", "Поставщики", 1]]
+expect = [["Поставщиков И. П.", "PERSON"], ["Поставщиков", "PERSON"]]
+
+# A surname on a party's stem stays a person: "-ов" and "-ев" make one in a
+# person's span (#450), though «Кредиторов» counts in an organization's.
+[[case]]
+text = "ООО «Бор» (далее – «Подрядчик»). Свидетель Подрядчиков пояснил."
+model = [["person", "Подрядчиков"]]
+expect = [["Подрядчиков", "PERSON"]]
+
+[[case]]
+text = "ООО «Бор» (далее – «Заказчик»). Свидетель Заказчиков пояснил."
+model = [["person", "Заказчиков"]]
+expect = [["Заказчиков", "PERSON"]]
+
+[[case]]
+text = "ООО «Бор» (далее – «Покупатель»). Свидетель Покупателев пояснил."
+model = [["person", "Покупателев"]]
+expect = [["Покупателев", "PERSON"]]
+
+[[case]]
+text = "Банки (далее – «Кредиторы»). Свидетель Кредиторов пояснил."
+model = [["person", "Кредиторов"]]
+expect = [["Кредиторов", "PERSON"]]
+
+[[case]]
+text = "ООО «Бор» (далее – «Агент»). Свидетель Агентов пояснил."
+model = [["person", "Агентов"]]
+expect = [["Агентов", "PERSON"]]
+
+# A spelled-out legal form right after a word of its own ends a company's
+# name, though the document defines both words ("The Venue Company",
+# "Purchaser Corporation"); a term it defines whole goes, and so do a defined
+# party's group (no legal form) and joined parties.
+[[case]]
+text = "Brackwater Hall (the “Venue”) and Acme Ltd (the “Company”) hire The Venue Company. Pellow LLC (the “Supplier”), Orrin LLC (the “Principal”) and Kell Ltd (the “Purchaser”) join the Supplier Group, the Principal Group and the Purchaser Group; Purchaser Corporation objects. Tarn LLC (the “Sponsor”) and Wyle LLC (the “Seller”) and the Sponsor’s Group pay. Vane LLC (the “Agency Group”) pays; the Agency Group, Seller and the Company agree."
+model = [["organization", "Acme Ltd"], ["organization", "The Venue Company"], ["organization", "Pellow LLC"], ["organization", "Orrin LLC"], ["organization", "Kell Ltd"], ["organization", "Supplier Group"], ["organization", "Principal Group"], ["organization", "the Purchaser Group"], ["organization", "Purchaser Corporation"], ["organization", "Tarn LLC"], ["organization", "Wyle LLC"], ["organization", "Sponsor’s Group"], ["organization", "Vane LLC"], ["organization", "Agency Group", 1], ["organization", "Seller and the Company"]]
+expect = [["Acme Ltd", "ORG"], ["The Venue Company", "ORG"], ["Pellow LLC", "ORG"], ["Orrin LLC", "ORG"], ["Kell Ltd", "ORG"], ["Purchaser Corporation", "ORG"], ["Tarn LLC", "ORG"], ["Wyle LLC", "ORG"], ["Vane LLC", "ORG"]]
+
+# A coined or real word in the term defines nothing: the person and the
+# company keep their short names.
+[[case]]
+text = "Edda Brannock (“Brannock”) and Larkfield Supply LLC (“Larkfield”) fund the Kew Project (the “Kew Project”). Brannock and Larkfield sign."
+model = [["person", "Edda Brannock"], ["person", "Brannock", 1], ["organization", "Larkfield Supply LLC"], ["organization", "Larkfield", 1]]
+expect = [["Edda Brannock", "PERSON"], ["Brannock", "PERSON"], ["Larkfield Supply LLC", "ORG"], ["Larkfield", "ORG"], ["Brannock", "PERSON"], ["Larkfield", "ORG"]]

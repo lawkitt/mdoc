@@ -1,0 +1,1486 @@
+# Legal references, cited cases and party codes.
+
+# #546: defined party labels disappear before the review propagates names,
+# whether the model calls them people or organizations.
+
+[[case]]
+text = "The claimants are Ivo Penrow (“C1”) and Edda Brannock (“C2”); the defendants are Pellam Rooke Ltd (“D1”) and Harrow Ostrand (“D2”).\na. C1 sued D1; C1's trustees and D2 replied; D3 – D5 took no part."
+model = [["person", "Ivo Penrow"], ["person", "Edda Brannock"], ["organization", "Pellam Rooke Ltd"], ["person", "Harrow Ostrand"], ["person", "C1"], ["person", "C2"], ["person", "D1"], ["person", "D2"], ["person", "a. C1"], ["person", "C1's trustees"], ["person", "D3 – D5"]]
+expect = [["Ivo Penrow", "PERSON"], ["Edda Brannock", "PERSON"], ["Pellam Rooke Ltd", "ORG"], ["Harrow Ostrand", "PERSON"]]
+
+[[case]]
+text = "The claimants are Ivo Penrow (“C1”) and Edda Brannock (“C2”); the defendants are Pellam Rooke Ltd (“D1”) and Harrow Ostrand (“D2”).\na. C1 sued D1; C1's trustees and D2 replied; D3 – D5 took no part."
+model = [["person", "Ivo Penrow"], ["person", "Edda Brannock"], ["organization", "Pellam Rooke Ltd"], ["person", "Harrow Ostrand"], ["organization", "C1"], ["organization", "C2"], ["organization", "D1"], ["organization", "D2"], ["organization", "a. C1"], ["organization", "C1's trustees"], ["organization", "D3 – D5"]]
+expect = [["Ivo Penrow", "PERSON"], ["Edda Brannock", "PERSON"], ["Pellam Rooke Ltd", "ORG"], ["Harrow Ostrand", "PERSON"]]
+
+# Uncertain labels, short real names, other code series and real identifiers
+# stay: the cost of losing a real value is higher.
+
+[[case]]
+text = "C1 met D12 and R2."
+model = [["organization", "C1"]]
+present = ["C1"]
+
+[[case]]
+text = "The claimant is C1 Ltd."
+model = [["organization", "C1"]]
+present = ["C1"]
+
+[[case]]
+text = "Penrow (C100) called C1."
+model = [["organization", "C1"]]
+present = ["C1"]
+
+[[case]]
+text = "The product C1 arrived."
+model = [["organization", "C1"]]
+present = ["C1"]
+
+[[case]]
+text = "Claimant C1 Ltd called C1."
+model = [["organization", "C1"]]
+present = ["C1"]
+
+[[case]]
+text = "Defendant C1, Inc called C1."
+model = [["organization", "C1"]]
+present = ["C1, Inc"]
+
+# "C1, Inc" with its legal form (#502).
+[[case]]
+text = "Claimant C1 called C1."
+model = [["organization", "C1"]]
+expect = []
+
+[[case]]
+text = "Mrs Penrow (C1). D1 met R2; C100 and C1A attended with C1 Penrow. Staff ID: C123. C1's trustee Ivo Penrow replied.\nМ1. О1."
+model = [["person", "D1"], ["organization", "R2"], ["organization", "C100"], ["organization", "C1A"], ["person", "C1 Penrow"], ["person", "C1's trustee Ivo Penrow"], ["person", "М1"], ["person", "О1"]]
+expect = [["D1", "PERSON"], ["R2", "ORG"], ["C100", "ORG"], ["C1A", "ORG"], ["C1 Penrow", "PERSON"], ["C123", "IDENTITY"], ["C1's trustee Ivo Penrow", "PERSON"], ["М1", "PERSON"], ["О1", "PERSON"]]
+
+# A range with a series that was never established is uncertain.
+[[case]]
+text = "Claimant C1: C3 – R5."
+model = [["organization", "C3 – R5"]]
+expect = [["C3 – R5", "ORG"]]
+
+# Review #599: a defined series must not hide a real name or an unexplained
+# standalone code that may itself name an organization.
+
+[[case]]
+text = "Pellam Rooke Ltd (D1). The goods went to D3 Logistics Ltd."
+model = [["organization", "Pellam Rooke Ltd"], ["organization", "D3"]]
+expect = [["Pellam Rooke Ltd", "ORG"], ["D3", "ORG"]]
+
+[[case]]
+text = "Mrs Penrow (C2). Claimant C1 Holdings Ltd, trading as C1."
+model = [["person", "Penrow"], ["organization", "C1 Holdings Ltd"], ["organization", "C1", 1]]
+expect = [["Penrow", "PERSON"], ["C1 Holdings Ltd", "ORG"], ["C1", "ORG"]]
+
+[[case]]
+text = "Mrs Penrow (C1) watched C4."
+model = [["person", "Mrs Penrow"], ["organization", "C4"]]
+expect = [["Penrow", "PERSON"], ["C4", "ORG"]]
+
+# Even the very same code can also open a name. Keep both its full form and
+# later short mentions when their meanings collide.
+[[case]]
+text = "Mrs Penrow (C1). C1 Holdings Ltd, trading as C1."
+model = [["organization", "C1 Holdings Ltd"], ["organization", "C1", 2]]
+present = [["C1 Holdings Ltd", "*"], ["C1", "*", 2]]
+
+[[case]]
+text = "Mrs Brannock (C1). C1 Penrow replied for C1."
+model = [["person", "C1 Penrow"], ["person", "C1", 2]]
+present = [["C1 Penrow", "*"], ["C1", "*", 2]]
+
+# The model may mark only the code at the start of a company, even when that
+# exact code has been defined for another party.
+[[case]]
+text = "Pellam Rooke Ltd (D3). D3 Logistics Ltd received the goods."
+model = [["organization", "D3", 1]]
+present = [["D3", "*", 1]]
+
+[[case]]
+text = "Pellam Rooke Ltd (D3). D3 – Logistics Ltd received the goods."
+model = [["organization", "D3", 1]]
+present = [["D3", "*", 1]]
+
+# Party codes use the decoded document and keep other categories.
+
+[[case]]
+text = "Mrs Penrow (&ldquo;C1&rdquo;).\n(a) C1’s trustees; C3—C5; staff C1."
+model = [["organization", "(a) C1’s trustees"], ["person", "C3—C5"]]
+expect = []
+
+[[case]]
+text = "Mrs Penrow (&ldquo;C1&rdquo;).\n(a) C1’s trustees; C3—C5; staff C1."
+model = [["national_id_number", "C1", 2]]
+stage = "correct"
+present = [["C1", "IDENTITY", 2]]
+
+# US and UK citations are no identifiers, addresses or names: reporter,
+# Westlaw and law-report citations, codes and their abbreviations, sections,
+# the record and a form's outline letter (guide rule 8, issues #499 and #480).
+
+[[case]]
+text = "As held at 912 F.3d 455, 460 and 77 N.E.2d 310, and 424 U.S. at 38 (527 U.S. 706; 33 A.D.3d 352; 904 F.2d 275, 277), under 26 U.S.C. § 6212, 31 U.S.C. 3903, I.R.C. § 61, 48 CFR 52.212-1, FAR 52.212-1, 34 CFR §300.8, E.O. 13526, Release No. 34-98765, 2031 WL 1234567, [2031] STC 412 and ICR 801 (Tr. 112-14; Tr. 435-36; ECF Doc. #12-3; 123sa; see n. 14; Id. at 41; ROA.977), for tax year 2029/30, the U.S. District Court ruled.\n\nJ. Additional Questions\n"
+model = [["address", "912 F.3d 455, 460 and 77 N.E.2d 310"], ["address", "424 U.S. at 38"], ["organization", "U.S."], ["person", "A.D."], ["phone_number", "904 F.2d 275, 277"], ["tax_id", "6212"], ["bank_account", "31 U.S.C. 3903"], ["person", "S.C."], ["person", "R.C."], ["tax_id", "48 CFR 52.212-1"], ["tax_id", "FAR 52.212-1"], ["tax_id", "300.8"], ["tax_id", "13526"], ["tax_id", "34-98765"], ["tax_id", "2031 WL 1234567"], ["tax_id", "STC 412"], ["bank_account", "ICR 801"], ["tax_id", "Tr. 112-14"], ["tax_id", "435-36"], ["tax_id", "#12-3"], ["tax_id", "123sa"], ["passport_number", "n. 14"], ["passport_number", "Id. at 41"], ["national_id_number", "ROA.977"], ["tax_id", "2029/30"], ["person", "J."]]
+expect = []
+
+[[case]]
+text = "Before the U.S. District Court."
+model = [["person", "U.S."]]
+expect = []
+
+[[case]]
+text = "U.S."
+model = [["organization", "U.S."]]
+expect = []
+
+[[case]]
+text = "U.S."
+model = [["person", "U.S."]]
+expect = []
+
+[[case]]
+text = "U.K."
+model = [["organization", "U.K."]]
+expect = []
+
+[[case]]
+text = "U.K."
+model = [["person", "U.K."]]
+expect = []
+
+# The same abbreviation as a span alone, whatever its neighbours.
+[[case]]
+text = " U.S.A. "
+model = [["organization", " U.S.A. "]]
+expect = []
+
+[[case]]
+text = " U.S.A. "
+model = [["person", " U.S.A. "]]
+expect = []
+
+# A real identifier beside a citation stays: a tax number, a case number after
+# its label, a phone, a company, a person, a university.
+
+[[case]]
+text = "Under 26 U.S.C. § 6212 (EIN 98-7654321), Case No. 1:26-cv-01234 (citing 424 U.S. at 38), call +1 (202) 555-0164 (904 F.2d 275, 277). U.S. Bank paid; USC agreed; GB 123 4567 89 is the VAT number.\n\nJ. Ostrand\n"
+model = [["tax_id", "EIN 98-7654321"], ["phone_number", "+1 (202) 555-0164"], ["organization", "U.S. Bank"], ["organization", "USC"], ["tax_id", "GB 123 4567 89"], ["person", "J. Ostrand"]]
+expect = [["98-7654321", "TAX"], ["1:26-cv-01234", "CASE"], ["+1 (202) 555-0164", "PHONE"], ["U.S. Bank", "ORG"], ["USC", "ORG"], ["GB 123 4567 89", "TAX"], ["J. Ostrand", "PERSON"]]
+
+# A tax year is no tax number; a number in another shape stays.
+[[case]]
+text = "2014/15"
+model = [["tax_id", "2014/15"]]
+expect = []
+
+[[case]]
+text = "2014-2015"
+model = [["tax_id", "2014-2015"]]
+expect = []
+
+[[case]]
+text = "98-7654321"
+model = [["tax_id", "98-7654321"]]
+expect = [["98-7654321", "TAX"]]
+
+[[case]]
+text = "123-45-6789"
+model = [["tax_id", "123-45-6789"]]
+expect = [["123-45-6789", "TAX"]]
+
+# Russian law, article and court-act numbers are no tax numbers; the INN
+# beside them stays (guide rule 8, issue #480).
+
+[[case]]
+text = "на основании Федерального закона от 26.10.2002 № 127-ФЗ, Федерального закона № 999-ФЗ и статьи 431 ГК РФ, ст. 428 ГК РФ, п. 2 ст. 450 ГК РФ, Определения Верховного Суда РФ от 12.03.2031 № 305-ЭС31-1234 и УПД № 412, ИНН 7701234567, тел. +7 (495) 123-45-67"
+model = [["tax_id", "127-ФЗ"], ["tax_id", "999-ФЗ"], ["tax_id", "431 ГК РФ"], ["tax_id", "428 ГК РФ"], ["tax_id", "450"], ["tax_id", "305-ЭС31-1234"], ["tax_id", "412"], ["tax_id", "7701234567"], ["phone_number", "+7 (495) 123-45-67"]]
+expect = [["7701234567", "TAX"], ["+7 (495) 123-45-67", "PHONE"]]
+
+# A court's own words may sit between the act and its number.
+[[case]]
+text = "Определение судебной коллегии по экономическим спорам Верховного Суда РФ от 12.03.2031 № 305-ЭС31-1234, Приказ Минфина России от 01.02.2031 № 12н"
+model = [["tax_id", "305-ЭС31-1234"], ["tax_id", "12н"]]
+expect = []
+
+# A value between an act and a "№" stays, and so does a number after "№" that
+# is no act's.
+[[case]]
+text = "Постановление в отношении ООО «Вега», ИНН 7701234567, № 17"
+model = [["tax_id", "7701234567"]]
+expect = [["7701234567", "TAX"]]
+
+[[case]]
+text = "Постановление направлено владельцу паспорта № 4512345678."
+model = [["passport_number", "4512345678"]]
+expect = [["4512345678", "IDENTITY"]]
+
+# A docket number is the case at hand's after "No." (CASE, with its repeats),
+# a cited case's inside its citation, and never a tax, bank or identity value
+# (guide rule 5, #506 item 3, issue #480).
+
+[[case]]
+text = "Ivo Harrow v. Quillon Freight LLC\nNo. 09-31-00999-CV\n\nSee Pellam v. Ostrand, No. 09-30-00111-CV (Tex. App. 2030), and 1:31-cv-00999-ZZ (see 02 CV 3651). Index No. 06 CV 15490 is the related action. 31-99999-zzz Doc 7 Filed 06/12/31.\n09-31-00999-CV Page 2 of 3\n"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Freight LLC"], ["tax_id", "09-31-00999-CV"], ["tax_id", "09-30-00111-CV"], ["tax_id", "1:31-cv-00999-ZZ"], ["bank_account", "02 CV 3651"], ["tax_id", "06 CV 15490"], ["national_id_number", "31-99999-zzz"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Freight LLC", "ORG"], ["09-31-00999-CV", "CASE"], ["06 CV 15490", "CASE"], ["09-31-00999-CV", "CASE"]]
+
+# A bankruptcy header's case number is CASE where a label names it, without
+# the entry beside it.
+[[case]]
+text = "Case: 15-49008-wsd\n15-49008-wsd Doc 19-1 Filed 06/12/15\n"
+model = [["tax_id", "15-49008-wsd Doc 19-1"]]
+expect = [["15-49008-wsd", "CASE"], ["15-49008-wsd", "CASE"]]
+
+[[case]]
+text = "01-24-00779-CV"
+model = [["tax_id", "01-24-00779-CV"]]
+expect = [["01-24-00779-CV", "CASE"]]
+
+[[case]]
+text = "1:21-cv-00616-RP"
+model = [["tax_id", "1:21-cv-00616-RP"]]
+expect = [["1:21-cv-00616-RP", "CASE"]]
+
+[[case]]
+text = "02 CV 3651"
+model = [["bank_account", "02 CV 3651"]]
+expect = [["02 CV 3651", "CASE"]]
+
+[[case]]
+text = "15-49008-wsd Doc 19-1"
+model = [["tax_id", "15-49008-wsd Doc 19-1"]]
+expect = []
+
+[[case]]
+text = "01-24-00779-CV"
+model = [["passport_number", "01-24-00779-CV"]]
+expect = [["01-24-00779-CV", "CASE"]]
+
+# Beside each Russian reference real values, a party and the case's own number
+# stay; a page number comes off the case number's repeat, and a court case's
+# number after "№" is no letter's (issue #480).
+
+[[case]]
+text = "Дело № А28-3207/2031. Постановление Администрации Энского района «Кедровый» от 25.03.2031 № 833-ПА получила Лидия Брюн, ИНН 7701234567, КПП 770101001, ОГРН 1027700132195, р/с 40702810900000012345 от 30.03.2031, паспорт 4512 345678, тел. +7 (495) 123-45-67; по УПД № 137 ООО «Кедровый бор».\n3 А28-3207/2031\n"
+model = [["person", "Лидия Брюн"], ["tax_id", "7701234567"], ["tax_id", "770101001"], ["tax_id", "1027700132195"], ["bank_account", "40702810900000012345"], ["passport_number", "4512 345678"], ["phone_number", "+7 (495) 123-45-67"], ["organization", "ООО «Кедровый бор»"], ["tax_id", "3 А28-3207/2031"]]
+expect = [["А28-3207/2031", "CASE"], ["Лидия Брюн", "PERSON"], ["7701234567", "TAX"], ["770101001", "TAX"], ["1027700132195", "TAX"], ["40702810900000012345", "BANK"], ["4512 345678", "IDENTITY"], ["+7 (495) 123-45-67", "PHONE"], ["ООО «Кедровый бор»", "ORG"], ["А28-3207/2031", "CASE"]]
+
+# ОГРН is TAX like ИНН (#484 item 6, #563).
+# A court case's number after "№" is no letter's: the model's span stays, as
+# do a dotted account and an appellate number.
+[[case]]
+text = "Решение суда № 2-1842/2031, счёт 40817.810.12.03.2031, № 09АП-1234/2031"
+model = [["national_id_number", "2-1842/2031"], ["bank_account", "40817.810.12.03.2031"], ["tax_id", "09АП-1234/2031"]]
+expect = [["2-1842/2031", "IDENTITY"], ["40817.810.12.03.2031", "BANK"], ["09АП-1234/2031", "TAX"]]
+
+# A court's docket number the model takes for a tax, bank or identity value is
+# a case number under any label, in a list or alone, and never goes unmarked
+# (guide rule 5, #480 review).
+
+[[case]]
+text = "UNITED STATES DISTRICT COURT\nIvo Harrow v. Quillon Freight LLC\nDocket: 1:21-cv-00616-RP\n"
+model = [["tax_id", "1:21-cv-00616-RP"]]
+expect = [["1:21-cv-00616-RP", "CASE"]]
+
+[[case]]
+text = "Docket Number: 1:21-cv-00616-RP\n"
+model = [["bank_account", "1:21-cv-00616-RP"]]
+expect = [["1:21-cv-00616-RP", "CASE"]]
+
+[[case]]
+text = "NUMBER 13-21-00234-CV\n\nCOURT OF APPEALS\nIvo Harrow, Appellant, v. Quillon Freight LLC, Appellee.\n"
+model = [["tax_id", "13-21-00234-CV"]]
+expect = [["13-21-00234-CV", "CASE"]]
+
+[[case]]
+text = "NUMBER 13-21-00234-CV\n\nIvo Harrow, Appellant, v. Quillon Freight LLC, Appellee.\n\nWe affirm in 13-21-00234-CV.\n"
+model = [["tax_id", "13-21-00234-CV"], ["tax_id", "13-21-00234-CV", 1]]
+expect = [["13-21-00234-CV", "CASE"], ["13-21-00234-CV", "CASE"]]
+
+[[case]]
+text = "NUMBERS 13-21-00234-CV & 13-21-00235-CV\n\nCOURT OF APPEALS\n"
+model = [["tax_id", "13-21-00234-CV"], ["tax_id", "13-21-00235-CV"]]
+expect = [["13-21-00234-CV", "CASE"], ["13-21-00235-CV", "CASE"]]
+
+[[case]]
+text = "NOS. 01-24-00779-CV, 01-24-00780-CV\n"
+model = [["tax_id", "01-24-00779-CV"], ["tax_id", "01-24-00780-CV"]]
+expect = [["01-24-00779-CV", "CASE"], ["01-24-00780-CV", "CASE"]]
+
+[[case]]
+text = "Nos. 01-24-00779-CV & 01-24-00780-CV\n"
+model = [["tax_id", "01-24-00779-CV"], ["tax_id", "01-24-00780-CV"]]
+expect = [["01-24-00779-CV", "CASE"], ["01-24-00780-CV", "CASE"]]
+
+[[case]]
+text = "Case Nos. 1:21-cv-00616-RP, 1:21-cv-00617-RP\n"
+model = [["tax_id", "1:21-cv-00616-RP"], ["tax_id", "1:21-cv-00617-RP"]]
+expect = [["1:21-cv-00616-RP", "CASE"], ["1:21-cv-00617-RP", "CASE"]]
+
+[[case]]
+text = "Cause Number 01-24-00779-CV\nIvo Harrow v. Quillon Freight LLC\n"
+model = [["national_id_number", "01-24-00779-CV"]]
+expect = [["01-24-00779-CV", "CASE"]]
+
+[[case]]
+text = "Civil Action 1:21-cv-00616-RP\nIvo Harrow v. Quillon Freight LLC\n"
+model = [["tax_id", "1:21-cv-00616-RP"]]
+expect = [["1:21-cv-00616-RP", "CASE"]]
+
+[[case]]
+text = "Index # 06 CV 15490\nIvo Harrow v. Quillon Freight LLC\n"
+model = [["tax_id", "06 CV 15490"]]
+expect = [["06 CV 15490", "CASE"]]
+
+[[case]]
+text = "In re Ivo Harrow, Debtor.\nBankruptcy No. 15-49008-wsd\nChapter 7\n"
+model = [["tax_id", "15-49008-wsd"]]
+expect = [["15-49008-wsd", "CASE"]]
+
+[[case]]
+text = "Ivo Harrow, Plaintiff, v. Quillon Freight LLC, Defendant.\nAdv. No. 15-04123-wsd\n"
+model = [["tax_id", "15-04123-wsd"]]
+expect = [["15-04123-wsd", "CASE"]]
+
+[[case]]
+text = "Adv. Pro. No. 31-01992-wsd\n"
+model = [["tax_id", "31-01992-wsd"]]
+expect = [["31-01992-wsd", "CASE"]]
+
+[[case]]
+text = "In re Ivo Harrow, Debtor. Chapter 7, Bankruptcy 15-49008-wsd\n"
+model = [["tax_id", "15-49008-wsd"]]
+expect = [["15-49008-wsd", "CASE"]]
+
+[[case]]
+text = "No. 01-24-00779-CR\nThe State of Texas v. Ivo Harrow\n"
+model = [["tax_id", "01-24-00779-CR"]]
+expect = [["01-24-00779-CR", "CASE"]]
+
+# "No." inside the model's span stays outside the case number.
+[[case]]
+text = "NO. 14-31-00999-CV\n"
+model = [["tax_id", "NO. 14-31-00999-CV"]]
+expect = [["14-31-00999-CV", "CASE"]]
+
+# Russian: a case number under another label or none is CASE too, its page
+# number left out.
+[[case]]
+text = "Апелляционное производство № 33-1234/2031\nСудья Брюн Л.\n"
+model = [["tax_id", "33-1234/2031"]]
+expect = [["33-1234/2031", "CASE"]]
+
+[[case]]
+text = "Материал № 13-123/2031\n"
+model = [["tax_id", "13-123/2031"]]
+expect = [["13-123/2031", "CASE"]]
+
+[[case]]
+text = "№ 2-1842/2031\nРЕШЕНИЕ\nИменем Российской Федерации\n"
+model = [["tax_id", "2-1842/2031"]]
+expect = [["2-1842/2031", "CASE"]]
+
+[[case]]
+text = "Апелляционное производство № 33-1234/2031\nДело № 2-1842/2031\n"
+model = [["tax_id", "33-1234/2031"], ["tax_id", "2-1842/2031"]]
+expect = [["33-1234/2031", "CASE"], ["2-1842/2031", "CASE"]]
+
+[[case]]
+text = "Определение Арбитражного суда Кировской области от 01.03.2031 № А28-3207/2031\n"
+model = [["tax_id", "А28-3207/2031"]]
+expect = [["А28-3207/2031", "CASE"]]
+
+[[case]]
+text = "3 А28-3207/2031\n"
+model = [["tax_id", "3 А28-3207/2031"]]
+expect = [["А28-3207/2031", "CASE"]]
+
+# A citation is found as detection reads it: through character references and
+# across a soft line break. A company named like a code keeps its name; a
+# blank line, a table row or a list item ends the citation (#480, #499).
+
+[[case]]
+text = "under 26 U.S.C. &sect; 6212 the notice"
+model = [["tax_id", "6212"]]
+expect = []
+
+[[case]]
+text = "under 26 U.S.C.\n6212 the notice"
+model = [["tax_id", "6212"]]
+expect = []
+
+[[case]]
+text = "under 26 U.S.C.\r\n6212 the notice"
+model = [["tax_id", "6212"]]
+expect = []
+
+[[case]]
+text = "see 904 F.2d\n275, 277, and"
+model = [["phone_number", "904 F.2d\n275, 277"]]
+expect = []
+
+[[case]]
+text = "ООО «C.F.R.» paid."
+model = [["organization", "C.F.R."]]
+expect = [["ООО «C.F.R.»", "ORG"]]
+
+[[case]]
+text = "Under 26 U.S.C.\n\n123-45-6789 is the number."
+model = [["tax_id", "123-45-6789"]]
+expect = [["123-45-6789", "TAX"]]
+
+[[case]]
+text = "Under 26 U.S.C.\r\n\r\n123-45-6789 is the number."
+model = [["tax_id", "123-45-6789"]]
+expect = [["123-45-6789", "TAX"]]
+
+[[case]]
+text = "## Under 26 U.S.C.\n123-45-6789 is the number."
+model = [["tax_id", "123-45-6789"]]
+expect = [["123-45-6789", "TAX"]]
+
+[[case]]
+text = "Under 26 U.S.C.\n1. 123-45-6789 is the number."
+model = [["tax_id", "123-45-6789"]]
+expect = [["123-45-6789", "TAX"]]
+
+# "& Anor" and "& Ors" come off a party and name no one; a declaration is its
+# declarant's, a person's (issue #499).
+
+[[case]]
+text = "The claim by Pellow Holdings Ltd & Anor and Vey Ltd & Ors fails. Mr Ivo Ostrand confirms it (Ostrand Decl. ¶ 3; Ruel Decl. ¶ 4)."
+model = [["organization", "Pellow Holdings Ltd & Anor"], ["organization", "Vey Ltd"], ["organization", "Ors"], ["person", "Ivo Ostrand"], ["organization", "Ostrand Decl"], ["organization", "Ruel Decl"]]
+expect = [["Pellow Holdings Ltd", "ORG"], ["Vey Ltd", "ORG"], ["Ivo Ostrand", "PERSON"], ["Ostrand", "PERSON"], ["Ruel Decl", "ORG"]]
+
+[[case]]
+text = "Anor"
+model = [["person", "Anor"]]
+expect = []
+
+[[case]]
+text = "Ors"
+model = [["organization", "Ors"]]
+expect = []
+
+# Issue #499's follow-up probes: citation parts name nobody, while the
+# declarant and people following a reporter keep their full names.
+
+[[case]]
+text = "See 424 U.S. at 38."
+model = [["address", "424 U.S. at 38"]]
+expect = []
+
+[[case]]
+text = "See 904 F.2d 275, 277."
+model = [["phone_number", "904 F.2d 275, 277"]]
+expect = []
+
+[[case]]
+text = "See 33 A.D.3d 352."
+model = [["person", "A.D."]]
+expect = []
+
+[[case]]
+text = "Under 42 U.S.C. § 1983."
+model = [["person", "S.C."]]
+expect = []
+
+[[case]]
+text = "Under I.R.C. § 61."
+model = [["person", "I.R.C."]]
+expect = []
+
+[[case]]
+text = "See n. 14; Tr. 112-14; 123sa."
+model = [["national_id_number", "n. 14"]]
+expect = []
+
+[[case]]
+text = "Under Chapter 7 of the Bankruptcy Code."
+model = [["organization", "Chapter 7"]]
+expect = []
+
+[[case]]
+text = "Chapter 11 Case"
+model = [["organization", "Chapter 11"]]
+expect = []
+
+[[case]]
+text = "R (on the application of Penrow)"
+model = [["person", "R"]]
+expect = []
+
+[[case]]
+text = "See at p. 478A."
+model = [["address", "478A"]]
+expect = []
+
+[[case]]
+text = "See 1931 S.C. (H.L.) 13."
+model = [["person", "S.C."]]
+expect = []
+
+[[case]]
+text = "See 1931 S.C. (H.L.) 13."
+model = [["person", "H.L"]]
+expect = []
+
+[[case]]
+text = "See [2031] All ER (Comm) 9."
+model = [["organization", "Comm"]]
+expect = []
+
+[[case]]
+text = "Under National Instrument 45-999."
+model = [["national_id_number", "National Instrument 45-999"]]
+expect = []
+
+[[case]]
+text = "Under PD 57ZZ."
+model = [["organization", "PD 57ZZ"]]
+expect = []
+
+[[case]]
+text = "See 352 DM - Aviation Safety."
+model = [["organization", "352 DM - Aviation Safety"]]
+expect = []
+
+[[case]]
+text = "See AHCP/CCAA p. S-19."
+model = [["organization", "AHCP/CCAA p. S-19"]]
+expect = []
+
+[[case]]
+text = "See Decl. of Ivo Penrow ¶ 4."
+model = [["person", "Decl"]]
+expect = []
+
+[[case]]
+text = "See Decl. ¶ 4."
+model = [["person", "Decl"]]
+expect = []
+
+[[case]]
+text = "See Dep. of Ivo Penrow at 4."
+model = [["person", "Dep"]]
+expect = []
+
+[[case]]
+text = "See Aff. of Ivo Penrow ¶ 4."
+model = [["person", "Aff"]]
+expect = []
+
+[[case]]
+text = "See Ex. 1 to Penrow Decl."
+model = [["person", "Ex. 1"]]
+expect = []
+
+[[case]]
+text = "Under Tex. R. Civ. P. 91a."
+model = [["organization", "Tex. R. Civ"]]
+expect = []
+
+[[case]]
+text = "Under Tex. R. App. P. 9."
+model = [["organization", "Tex. R. App"]]
+expect = []
+
+[[case]]
+text = "Under Fed. R. Civ. P. 12."
+model = [["organization", "Fed. R. Civ"]]
+expect = []
+
+[[case]]
+text = "See (Tex. App.—Slocombe 2031, pet. filed)."
+model = [["address", "Slocombe 2031"]]
+expect = []
+
+[[case]]
+text = "See Section XII."
+model = [["organization", "Section XII"]]
+expect = []
+
+[[case]]
+text = "As held in Pellam v. Ostrand, 999 S.W.3d 1 (Tex. App.—Slocombe 2031, pet. filed), No. 09-31-00888-CV."
+model = [["national_id_number", "09-31-00888-CV"]]
+expect = []
+
+[[case]]
+text = "(Ostrand Decl. ¶ 3)"
+model = [["person", "Ostrand Decl"]]
+expect = [["Ostrand", "PERSON"]]
+
+[[case]]
+text = "(Penrow Dep. at 4)"
+model = [["person", "Penrow Dep"]]
+expect = [["Penrow", "PERSON"]]
+
+[[case]]
+text = "(Penrow Aff. ¶ 4)"
+model = [["person", "Penrow Aff"]]
+expect = [["Penrow", "PERSON"]]
+
+[[case]]
+text = "[2031] 1 W.L.R. 12, Ivo Ostrand LJ"
+model = [["person", "Ivo Ostrand"]]
+expect = [["Ivo Ostrand", "PERSON"]]
+
+[[case]]
+text = "[2031] 1 W.L.R. Ivo Ostrand LJ"
+model = [["person", "Ivo Ostrand"]]
+expect = [["Ivo Ostrand", "PERSON"]]
+
+# Case, wrapping and an independently recognized trading name all protect a
+# company's short name; uncertainty keeps it (g1 finding 3).
+
+[[case]]
+text = "CHAPTER 11 LTD supplied the books. Chapter 11 refused a refund."
+model = [["organization", "CHAPTER 11 LTD"], ["organization", "Chapter 11"]]
+expect = [["CHAPTER 11 LTD", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "Chapter 11 Books supplied the books. Chapter 11 refused a refund."
+model = [["organization", "Chapter 11 Books"], ["organization", "Chapter 11", 1]]
+expect = [["Chapter 11 Books", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "Chapter 11\nLtd supplied the books. Chapter 11 refused a refund."
+model = [["organization", "Chapter 11\nLtd"], ["organization", "Chapter 11", 1]]
+expect = [["Chapter 11", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "Chapter 11 LLC supplied the books. Chapter 11 refused repayment."
+model = [["organization", "Chapter 11 LLC"], ["organization", "Chapter 11", 1]]
+expect = [["Chapter 11 LLC", "ORG"], ["Chapter 11", "ORG"]]
+
+# Affirmative reference cues still defer to independent company evidence,
+# including a later model-only trading name.
+[[case]]
+text = "CHAPTER 11 LTD supplied the books. See Chapter 11."
+model = [["organization", "CHAPTER 11 LTD"], ["organization", "Chapter 11"]]
+expect = [["CHAPTER 11 LTD", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "Chapter 11\nLtd supplied the books. See Chapter 11."
+model = [["organization", "Chapter 11\nLtd"], ["organization", "Chapter 11", 1]]
+expect = [["Chapter 11", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "Chapter 11 Books supplied the books. See Chapter 11."
+model = [["organization", "Chapter 11 Books"], ["organization", "Chapter 11", 1]]
+expect = [["Chapter 11 Books", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "The books were supplied by Chapter 11. Chapter 11 refused a refund."
+model = [["organization", "Chapter 11"]]
+expect = [["Chapter 11", "ORG"], ["Chapter 11", "ORG"]]
+
+[[case]]
+text = "The applicant trades as Section IV."
+model = [["organization", "Section IV"]]
+expect = [["Section IV", "ORG"]]
+
+[[case]]
+text = "Chapter 11."
+model = [["organization", "Chapter 11"]]
+expect = [["Chapter 11", "ORG"]]
+
+[[case]]
+text = "Chapter 11 governs repayment."
+model = [["organization", "Chapter 11"]]
+expect = [["Chapter 11", "ORG"]]
+
+[[case]]
+text = "See Chapter 11. Chapter 11 Books supplied the books."
+model = [["organization", "Chapter 11"], ["organization", "Chapter 11 Books"]]
+expect = [["Chapter 11", "ORG"], ["Chapter 11 Books", "ORG"]]
+
+# A shared given name and punctuation prove no document label, and an
+# attendance time is no pinpoint (g1 finding 4).
+
+[[case]]
+text = "Ivo Affleck testified (recorded as Ivo Aff.)."
+model = [["person", "Ivo Affleck"], ["person", "Ivo Aff", 1]]
+expect = [["Ivo Affleck", "PERSON"], ["Ivo Aff", "PERSON"]]
+
+[[case]]
+text = "Ivo Depp testified (recorded as Ivo Dep.)."
+model = [["person", "Ivo Depp"], ["person", "Ivo Dep", 1]]
+expect = [["Ivo Depp", "PERSON"], ["Ivo Dep", "PERSON"]]
+
+[[case]]
+text = "Ivo Affleck testified (recorded as Ivo Aff.; present)."
+model = [["person", "Ivo Affleck"], ["person", "Ivo Aff", 1]]
+expect = [["Ivo Affleck", "PERSON"], ["Ivo Aff", "PERSON"]]
+
+[[case]]
+text = "Ivo Affleck testified; Ivo Aff. ¶ 4."
+model = [["person", "Ivo Affleck"], ["person", "Ivo Aff", 1]]
+expect = [["Ivo Affleck", "PERSON"], ["Ivo Aff", "PERSON"]]
+
+[[case]]
+text = "Witness: Ivo Dep. at 09:30; clerk: Orin Vale."
+model = [["person", "Ivo Dep"], ["person", "Orin Vale"]]
+expect = [["Ivo Dep", "PERSON"], ["Orin Vale", "PERSON"]]
+
+[[case]]
+text = "Ivo Dep. at 09:30 signed the form."
+model = [["person", "Ivo Dep"]]
+expect = [["Ivo Dep", "PERSON"]]
+
+[[case]]
+text = "Ivo Aff. at 09:30 signed the form."
+model = [["person", "Ivo Aff"]]
+expect = [["Ivo Aff", "PERSON"]]
+
+[[case]]
+text = "Ivo Decl. at 09:30 signed the form."
+model = [["person", "Ivo Decl"]]
+expect = [["Ivo Decl", "PERSON"]]
+
+[[case]]
+text = "Ivo Affleck testified (recorded as Ivo Dep.)."
+model = [["person", "Ivo Affleck"], ["person", "Ivo Dep"]]
+expect = [["Ivo Affleck", "PERSON"], ["Ivo Dep", "PERSON"]]
+
+[[case]]
+text = "See Decl. of Ivo Penrow ¶ 4."
+model = [["person", "Decl. of Ivo Penrow"]]
+expect = [["Ivo Penrow", "PERSON"]]
+
+# A citation-part fix must never hide a real name, company or number that
+# merely resembles its marker (issue #499).
+
+[[case]]
+text = "The witness (Ivo Decl.) testified."
+model = [["person", "Ivo Decl"]]
+expect = [["Ivo Decl", "PERSON"]]
+
+[[case]]
+text = "The witness is Declan Penrow."
+model = [["person", "Declan Penrow"]]
+expect = [["Declan Penrow", "PERSON"]]
+
+[[case]]
+text = "The witness is Ivo Affleck."
+model = [["person", "Ivo Affleck"]]
+expect = [["Ivo Affleck", "PERSON"]]
+
+[[case]]
+text = "The witness is Ms Decl."
+model = [["person", "Ms Decl"]]
+expect = [["Decl", "PERSON"]]
+
+[[case]]
+text = "The witness is Mr Aff."
+model = [["person", "Mr Aff"]]
+expect = [["Aff", "PERSON"]]
+
+[[case]]
+text = "The witness is Ivo Decl."
+model = [["person", "Ivo Decl"]]
+expect = [["Ivo Decl", "PERSON"]]
+
+[[case]]
+text = "The witness is Decl."
+model = [["person", "Decl"]]
+expect = [["Decl", "PERSON"]]
+
+[[case]]
+text = "The witness is Aff."
+model = [["person", "Aff"]]
+expect = [["Aff", "PERSON"]]
+
+[[case]]
+text = "The witness is Ex."
+model = [["person", "Ex"]]
+expect = [["Ex", "PERSON"]]
+
+[[case]]
+text = "The applicant is Decl Research Ltd."
+model = [["organization", "Decl Research Ltd"]]
+expect = [["Decl Research Ltd", "ORG"]]
+
+[[case]]
+text = "The applicant is Aff Analytics LLC."
+model = [["organization", "Aff Analytics LLC"]]
+expect = [["Aff Analytics LLC", "ORG"]]
+
+[[case]]
+text = "The applicant is Chapter 11 Ltd."
+model = [["organization", "Chapter 11 Ltd"]]
+expect = [["Chapter 11 Ltd", "ORG"]]
+
+[[case]]
+text = "The applicant is National Instrument 45-999 Ltd."
+model = [["organization", "National Instrument 45-999 Ltd"]]
+expect = [["National Instrument 45-999 Ltd", "ORG"]]
+
+[[case]]
+text = "The applicant is PD 57ZZ Ltd."
+model = [["organization", "PD 57ZZ Ltd"]]
+expect = [["PD 57ZZ Ltd", "ORG"]]
+
+[[case]]
+text = "The applicant is Section XII LLC."
+model = [["organization", "Section XII LLC"]]
+expect = [["Section XII LLC", "ORG"]]
+
+[[case]]
+text = "The applicant is Comm Trading Ltd."
+model = [["organization", "Comm Trading Ltd"]]
+expect = [["Comm Trading Ltd", "ORG"]]
+
+[[case]]
+text = "See Ex. 1 to Ivo Penrow Decl. ¶ 4."
+model = [["person", "Ex. 1 to Ivo Penrow Decl"]]
+expect = [["Ivo Penrow", "PERSON"]]
+
+# The same docket in this action or its caption must stay; only a docket
+# attached to a precedent is suppressed.
+[[case]]
+text = "Case No. 09-31-00888-CV."
+model = [["national_id_number", "09-31-00888-CV"]]
+present = ["09-31-00888-CV"]
+
+[[case]]
+text = "Pellam v. Ostrand, 999 S.W.3d 1 (Tex. App.—Slocombe 2031, pet. filed), No. 09-31-00888-CV."
+model = [["national_id_number", "09-31-00888-CV"]]
+present = ["09-31-00888-CV"]
+
+[[case]]
+text = "The judgment under appeal is Pellam v. Ostrand, 999 S.W.3d 1 (Tex. App.—Slocombe 2031, pet. filed), No. 09-31-00888-CV."
+model = [["national_id_number", "09-31-00888-CV"]]
+present = ["09-31-00888-CV"]
+
+[[case]]
+text = "S.C. Penrow and H.L. Venn testified."
+model = [["person", "S.C. Penrow"], ["person", "H.L. Venn"]]
+expect = [["S.C. Penrow", "PERSON"], ["H.L. Venn", "PERSON"]]
+
+[[case]]
+text = "R. Penrow lives at 478A Cedar Road, Slocombe 45999."
+model = [["person", "R. Penrow"], ["address", "478A Cedar Road, Slocombe 45999"]]
+expect = [["R. Penrow", "PERSON"], ["478A Cedar Road, Slocombe 45999", "ADDRESS"]]
+
+[[case]]
+text = "Account 45-999; ID S-19; badge 57ZZ."
+model = [["bank_account", "45-999"], ["national_id_number", "S-19"], ["national_id_number", "57ZZ"]]
+expect = [["45-999", "BANK"], ["S-19", "IDENTITY"], ["57ZZ", "IDENTITY"]]
+
+# The real model run of #499's fixture: a Lord Justice's post-nominal comes
+# off the judge's name, and a badge after its bare label is one person's
+# identifier even when the model misses it.
+
+[[case]]
+text = "See [2031] All ER (Comm) 9, per Ivo Ostrand LJ; Ostrand Aff. ¶ 3."
+model = [["person", "Ivo Ostrand LJ"]]
+expect = [["Ivo Ostrand", "PERSON"], ["Ostrand", "PERSON"]]
+
+[[case]]
+text = "Per Edda Venn LJJ, the appeal fails."
+model = [["person", "Edda Venn LJJ"]]
+expect = [["Edda Venn", "PERSON"]]
+
+# "J" may be an initial and stays.
+[[case]]
+text = "The witness J Ostrand testified."
+model = [["person", "J Ostrand"]]
+expect = [["J Ostrand", "PERSON"]]
+
+[[case]]
+text = "The witness provided badge 88ZZ."
+expect = [["88ZZ", "IDENTITY"]]
+
+[[case]]
+text = "Badge: 4471, issued at the gate."
+expect = [["4471", "IDENTITY"]]
+
+[[case]]
+text = "Badge no. KX42 was returned."
+expect = [["KX42", "IDENTITY"]]
+
+[[case]]
+text = "Badge holders may enter."
+expect = []
+
+[[case]]
+text = "The badge 12 times failed."
+expect = []
+
+[[case]]
+text = "Wear your badge at all times."
+expect = []
+
+# A labelled badge the model gives whole keeps its whole value.
+[[case]]
+text = "Employee badge: PD 57ZZ."
+model = [["national_id_number", "PD 57ZZ"]]
+expect = [["PD 57ZZ", "IDENTITY"]]
+
+# Exercise the CC0 fixture through correction and review with the faulty model
+# boundaries from the probes, without inventing a model snapshot. The model
+# gate supplies its own real output later (#499).
+
+[[case]]
+text = "Under Chapter 11 of the Bankruptcy Code, 42 U.S.C. § 1983, National Instrument 45-999 and PD 57ZZ, see [2031] All ER (Comm) 9, at p. 478A, per Ivo Ostrand LJ; 1931 S.C. (H.L.) 13. See Section XII, 352 DM - Aviation Safety and AHCP/CCAA p. S-19.\n\nThe claim by Pellow Holdings Ltd & Anor fails. Mr Ivo Penrow confirms it. See Decl. of Ivo Penrow ¶ 4; Penrow Decl. ¶ 5; Ex. 1 to Penrow Decl.; Ostrand Aff. ¶ 3; Penrow Dep. at 7. Tex. R. Civ. P. 91a applies.\n\nAs held in Pellam v. Brindle, 999 S.W.3d 1 (Tex. App.—Slocombe 2031, pet. filed), No. 09-31-00888-CV, the objection fails. R (on the application of Ivo Penrow) is the applicant in this action.\n\nDeclan Affleck represents Chapter 11 Ltd and Comm Trading Ltd. The witness S.C. Venn provided badge 88ZZ.\n"
+model = [["person", "Ivo Ostrand"], ["organization", "Pellow Holdings Ltd"], ["person", "Ivo Penrow"], ["person", "Ivo Penrow", 1], ["person", "Penrow Decl"], ["person", "Penrow Decl", 1], ["person", "Ostrand Aff"], ["person", "Penrow Dep"], ["person", "Ivo Penrow", 2], ["person", "Declan Affleck"], ["organization", "Chapter 11 Ltd"], ["organization", "Comm Trading Ltd"], ["person", "S.C. Venn"], ["national_id_number", "88ZZ"], ["organization", "Chapter 11"], ["person", "S.C."], ["person", "H.L"], ["organization", "Comm"], ["national_id_number", "National Instrument 45-999"], ["organization", "PD 57ZZ"], ["address", "478A"], ["organization", "Section XII"], ["organization", "352 DM - Aviation Safety"], ["organization", "AHCP/CCAA p. S-19"], ["person", "Decl"], ["person", "Ex. 1"], ["organization", "Tex. R. Civ"], ["person", "Pellam"], ["person", "Brindle"], ["address", "Slocombe 2031"], ["national_id_number", "09-31-00888-CV"], ["person", "R", 2]]
+expect = [["Chapter 11", "ORG"], ["Comm", "ORG"], ["Ivo Ostrand", "PERSON"], ["Pellow Holdings Ltd", "ORG"], ["Ivo Penrow", "PERSON"], ["Ivo Penrow", "PERSON", 1], ["Penrow", "PERSON", 2], ["Penrow", "PERSON", 3], ["Ostrand", "PERSON", 1], ["Penrow", "PERSON", 4], ["Ivo Penrow", "PERSON", 2], ["Declan Affleck", "PERSON"], ["Chapter 11 Ltd", "ORG"], ["Comm Trading Ltd", "ORG"], ["S.C. Venn", "PERSON"], ["88ZZ", "IDENTITY"]]
+
+# A cited case's parties are a legal reference, both sides, "In re" too, and
+# so is its reporter short cite; a party of the case at hand stays marked in a
+# citation (guide rule 8, #506 item 2, issue #561).
+
+# The issue's reproduction.
+[[case]]
+text = "Pellam v. Ostrand, 912 F.3d 455 (9th Cir. 2031), and In re Draycott, 77 B.R. 310, apply. Plaintiff Ivo Harrow cites Harrow v. Quillon Ltd, 2031 WL 1234567."
+model = [["organization", "Pellam"], ["person", "Ostrand"], ["person", "Draycott"], ["person", "Ivo Harrow"], ["person", "Harrow", 1], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Harrow", "PERSON"]]
+
+# Both sides in one span, "Ex parte", a legal form after a comma, English
+# reports and a precedent's docket number with its court.
+[[case]]
+text = "Ivo Harrow v. Quillon Ltd\n\nSee Easter v. Powell, 467 F.3d 459 (5th Cir. 2031); Ex parte Murrin Bros. 1885, Ltd, 12 So. 3d 4; News Group Newspapers Ltd v Brindle [2031] EWHC 12 (Ch); Grant v. Finecy, Case No. 4:20-cv-01234 (N.D. Tex. 2031)."
+model = [["person", "Easter v. Powell"], ["organization", "Murrin Bros. 1885, Ltd"], ["organization", "News Group Newspapers Ltd"], ["person", "Brindle"], ["person", "Grant"], ["organization", "Finecy"]]
+expect = []
+
+# The caption names the case at hand's parties: its earlier decision's
+# citation keeps them and its case number, a precedent loses its parties, and
+# the caption's own case number stays.
+[[case]]
+text = "IVO HARROW v. QUILLON LTD, Case No. 1:31-cv-00412\n\nThe claimant relies on Harrow v. Quillon Ltd, Case No. 1:30-cv-00977 (N.D. Cal. 2030), and on Pellam v. Ostrand Holdings Ltd, 2031 WL 1234567."
+model = [["person", "IVO HARROW"], ["organization", "QUILLON LTD"], ["person", "Harrow"], ["organization", "Quillon Ltd"], ["person", "Pellam"], ["organization", "Ostrand Holdings Ltd"]]
+expect = [["IVO HARROW", "PERSON"], ["QUILLON LTD", "ORG"], ["1:31-cv-00412", "CASE"], ["Harrow", "PERSON"], ["Quillon Ltd", "ORG"], ["1:30-cv-00977", "CASE"]]
+
+# A party named only after its role is the case at hand's too; a short
+# citation's name goes like the full one's.
+[[case]]
+text = "The Defendant, Mr Quill, relies on Quill v. Ostrand, 912 F.3d 455, and Pellam, 912 F.3d at 460; Pellam, 2031 WL 1234567, at *3, agrees."
+model = [["person", "Quill"], ["person", "Quill", 1], ["person", "Ostrand"], ["person", "Pellam"], ["person", "Pellam", 1]]
+expect = [["Quill", "PERSON"], ["Quill", "PERSON"]]
+
+# A name with no citation after it is no cited case's.
+[[case]]
+text = "Ivo Harrow v. Quillon Ltd was heard on 3 May."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+# "Id." and "Ibid." cite authority without naming anyone (#561).
+
+[[case]]
+text = "Id. Ibid."
+model = [["person", "Id"], ["person", "Ibid"]]
+expect = []
+
+# The case at hand's people stay beside a cited case: a sentence's end is no
+# party's, a docket number's citation ends with its court, a title or a role
+# names the case at hand's party, emphasis included, and the caption below a
+# citation in a heading is still the caption (#561).
+
+[[case]]
+text = "The witness was Ivo Harrow. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow Jr."], ["person", "Pellam"]]
+expect = [["Ivo Harrow Jr.", "PERSON"]]
+
+[[case]]
+text = "The supplier was Quillon Ltd. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["organization", "Quillon Ltd"], ["person", "Pellam"]]
+expect = [["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Brief prepared by Ivo Harrow for Pellam v. Ostrand, 912 F.3d 455."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "In Pellam v. Ostrand, No. 22-1234, counsel was Ivo Harrow (admitted 2020)."
+model = [["person", "Ivo Harrow"], ["person", "Ostrand"]]
+expect = [["Ostrand", "PERSON"], ["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "Mr Pellam signed the agreement. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Pellam"], ["person", "Pellam", 1], ["person", "Ostrand"]]
+expect = [["Pellam", "PERSON"], ["Pellam", "PERSON"]]
+
+[[case]]
+text = "Plaintiff Ivo Harrow v. Defendant Quillon Ltd, Case No. 1:31-cv-00412 (N.D. Cal. 2031)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"], ["1:31-cv-00412", "CASE"]]
+
+[[case]]
+text = "Plaintiff _Pellam_ signed. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Pellam"], ["person", "Pellam", 1], ["person", "Ostrand"]]
+expect = [["Pellam", "PERSON"], ["Pellam", "PERSON"]]
+
+[[case]]
+text = "# Motion under Pellam v. Ostrand, 912 F.3d 455\n\n## Pellam v. Quillon Ltd\n"
+model = [["person", "Pellam"], ["person", "Ostrand"], ["person", "Pellam", 1], ["organization", "Quillon Ltd"]]
+expect = [["Pellam", "PERSON"], ["Pellam", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+# A cited case in emphasis is one too.
+[[case]]
+text = "*Pellam v. Ostrand*, 912 F.3d 455, controls; *Pellam*, 912 F.3d at 460."
+model = [["person", "Pellam"], ["person", "Ostrand"]]
+expect = []
+
+# Unicode spaces and line breaks cannot hide a sentence boundary (r5).
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.　Pellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.　Pellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.\tPellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.\tPellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.\nPellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.\nPellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.\r\nPellam v. Ostrand, 912 F.3d 455, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr.\r\nPellam, 912 F.3d at 460, controls."
+model = [["person", "Ivo Harrow"], ["person", "Pellam"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+[[case]]
+text = "The witness was Ivo Harrow Jr. Pellam v. Ostrand, 912 F.3d 455."
+model = [["person", "Ivo Harrow"]]
+expect = [["Ivo Harrow", "PERSON"]]
+
+# A caption protects both parties when a party or reporter wraps (r7).
+
+[[case]]
+text = "Ivo Harrow v.\nQuillon Ltd, 912 F.3d 455 (9th Cir. 2031)\n\nOpinion"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Ivo Harrow\nv. Quillon Ltd, 912 F.3d 455 (9th Cir. 2031)\n\nOpinion"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Ivo Harrow\nv.\nQuillon Ltd, 912 F.3d 455 (9th Cir. 2031)\n\nOpinion"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)\n\nOpinion"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+# Prose identifying the decision under review protects all its parties (r7).
+
+[[case]]
+text = "The judgment under appeal is Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify under appeal as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify UNDER APPEAL as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify appealed from as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify APPEALED FROM as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify appeal from as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify APPEAL FROM as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify the decision below as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THE DECISION BELOW as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify the judgment below as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THE JUDGMENT BELOW as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify the order below as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THE ORDER BELOW as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify on appeal from as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify ON APPEAL FROM as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify the court below as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THE COURT BELOW as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify this appeal as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THIS APPEAL as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify the present case as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THE PRESENT CASE as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify the instant case as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THE INSTANT CASE as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify this case as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THIS CASE as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify this action as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "We identify THIS ACTION as Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+# The window counts characters, including multibyte ones, and includes a
+# phrase starting exactly 60 characters before the case.
+[[case]]
+text = "under appealééééééééééééééééééééééééééééééééééééééééééééééé Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "under appealéééééééééééééééééééééééééééééééééééééééééééééééé Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = []
+
+# A document's citation-bearing caption protects its parties everywhere.
+
+[[case]]
+text = "# Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch)\n\nJudgment\n\nEarlier: Harrow v. Quillon Ltd, 912 F.3d 455."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"], ["person", "Harrow", 1], ["organization", "Quillon Ltd", 1]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"], ["Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Ivo Harrow v. Quillon Ltd, 912 F.3d 455 (9th Cir. 2031)\n\nJudgment\n\nEarlier: Harrow v. Quillon Ltd, 912 F.3d 455."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"], ["person", "Harrow", 1], ["organization", "Quillon Ltd", 1]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"], ["Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "**Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch)**\n\nJudgment\n\nEarlier: Harrow v. Quillon Ltd, 912 F.3d 455."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"], ["person", "Harrow", 1], ["organization", "Quillon Ltd", 1]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"], ["Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "# *Ivo Harrow v. Quillon Ltd*, 912 F.3d 455\n\nJudgment\n\nEarlier: Harrow v. Quillon Ltd, 912 F.3d 455."
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"], ["person", "Harrow", 1], ["organization", "Quillon Ltd", 1]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"], ["Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+# A standalone caption needs no judgment label or detected parties.
+[[case]]
+text = "**In re Quillon Ltd**, 77 B.R. 310\n\nEarlier: In re Quillon Ltd, 77 B.R. 310."
+model = [["organization", "Quillon Ltd", 1]]
+expect = [["Quillon Ltd", "ORG"], ["Quillon Ltd", "ORG"]]
+
+# The label is the third nonempty line after a prose-wrapped caption, which
+# cannot qualify by standing alone.
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nJudgment"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nJUDGMENT"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nApproved Judgment"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nOpinion"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nOPINION"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nOrder"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nORDER"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+[[case]]
+text = "Case of Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), heard today\n\nCourt\n\nCivil Division\n\nBefore: Judge Quill"
+model = [["person", "Ivo Harrow"], ["organization", "Quillon Ltd"]]
+expect = [["Ivo Harrow", "PERSON"], ["Quillon Ltd", "ORG"]]
+
+# A label beyond the third nonempty line does not establish a caption.
+[[case]]
+text = "Motion under Ivo Harrow v. Quillon Ltd [2031] EWHC 12 (Ch), cited\nOne\nTwo\nThree\nJudgment"
+model = [["person", "Ivo Harrow"]]
+expect = []

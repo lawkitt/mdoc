@@ -92,7 +92,6 @@ impl<'r, 'h> Searcher<'r, 'h> {
     pub(super) fn captures_at(&mut self, start: usize) -> Option<Captures<'h>> {
         if let [regex] = self.forms {
             let found = regex.captures_at(self.haystack, start);
-            scanned(self.haystack, start, found.as_ref());
             return found;
         }
         let mut first: Option<(usize, usize)> = None;
@@ -105,7 +104,6 @@ impl<'r, 'h> Searcher<'r, 'h> {
             });
             if !still {
                 let found = regex.captures_at(self.haystack, start);
-                scanned(self.haystack, start, found.as_ref());
                 *last = Some((start, found));
             }
             if let Some((_, Some(found))) = last
@@ -125,25 +123,6 @@ impl<'r, 'h> Searcher<'r, 'h> {
 fn match_start(found: &Captures<'_>) -> usize {
     found.get(0).expect("group 0 is the match").start()
 }
-
-#[cfg(test)]
-thread_local! {
-    /// The bytes this thread's searches covered, each from its start to
-    /// its match's end or the haystack's: the work a test counts.
-    pub(super) static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Counts a search's bytes in [`SCANNED`] in tests.
-#[cfg(test)]
-fn scanned(haystack: &str, start: usize, found: Option<&Captures<'_>>) {
-    let end = found.map_or(haystack.len(), |found| {
-        found.get(0).expect("group 0 is the match").end()
-    });
-    SCANNED.with(|scanned| scanned.set(scanned.get() + end.saturating_sub(start)));
-}
-
-#[cfg(not(test))]
-fn scanned(_: &str, _: usize, _: Option<&Captures<'_>>) {}
 
 /// What [`super::spans::span_ranges`] searches with: a regex, or an
 /// alternation of them.

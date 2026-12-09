@@ -1,0 +1,4245 @@
+# Initials after a role, titles, entrepreneurs, person documents and
+# pleading line numbers inside a name.
+
+# #403: a surname's lowercase particle joins the model's surname, in Russian
+# and English, chained, glued, with the given names, initials or a patronymic
+# around it, never across a line; a particle that is also a word («да», «фон»,
+# "van", "ten") only after a name's word, a title or an introducing word.
+
+[[case]]
+text = "В журнале выдачи заказ записан на фамилию де Лаваль."
+model = [["person", "Лаваль"]]
+expect = [["де Лаваль", "PERSON"]]
+
+[[case]]
+text = "Я, Генриетта Яновна де Лаваль, уполномочиваю представителя."
+model = [["person", "Лаваль"]]
+expect = [["Генриетта Яновна де Лаваль", "PERSON"]]
+
+[[case]]
+text = "Я, Генриетта Яновна де Лаваль, уполномочиваю представителя."
+model = [["person", "Генриетта Яновна"], ["person", "Лаваль"]]
+expect = [["Генриетта Яновна де Лаваль", "PERSON"]]
+
+[[case]]
+text = "Решение согласовано с Генриеттой Яновной де Лаваль отдельно."
+model = [["person", "Лаваль"]]
+expect = [["Генриеттой Яновной де Лаваль", "PERSON"]]
+
+[[case]]
+text = "Иск подан против де Лаваль Генриетты Яновны в мае."
+model = [["person", "Лаваль Генриетты Яновны"]]
+expect = [["де Лаваль Генриетты Яновны", "PERSON"]]
+
+[[case]]
+text = "Опись передаётся Г. Я. де Лаваль лично."
+model = [["person", "Лаваль"]]
+expect = [["Г. Я. де Лаваль", "PERSON"]]
+
+[[case]]
+text = "Договор подписал барон фон дер Пален."
+model = [["person", "Пален"]]
+expect = [["фон дер Пален", "PERSON"]]
+
+[[case]]
+text = "Ответчик ван Хорн возражал."
+model = [["person", "Хорн"]]
+expect = [["ван Хорн", "PERSON"]]
+
+[[case]]
+text = "Доверенность выдана гражданке да Силва."
+model = [["person", "Силва"]]
+expect = [["да Силва", "PERSON"]]
+
+[[case]]
+text = "Передать О. фон Пален лично."
+model = [["person", "Пален"]]
+expect = [["фон Пален", "PERSON"]]
+
+[[case]]
+text = "Явился мушкетёр д'Артаньян."
+model = [["person", "Артаньян"]]
+expect = [["д'Артаньян", "PERSON"]]
+
+[[case]]
+text = "Свидетель аль-Хадид показал."
+model = [["person", "Хадид"]]
+expect = [["аль-Хадид", "PERSON"]]
+
+[[case]]
+text = "The deed was signed by van der Berg today."
+model = [["person", "Berg"]]
+expect = [["van der Berg", "PERSON"]]
+
+[[case]]
+text = "Dear Ms de Vries, thank you."
+model = [["person", "Vries"]]
+expect = [["de Vries", "PERSON"]]
+
+[[case]]
+text = "Witness: J. R. van der Berg, notary."
+model = [["person", "Berg"]]
+expect = [["J. R. van der Berg", "PERSON"]]
+
+[[case]]
+text = "Dear Ms ten Brink, thank you."
+model = [["person", "Brink"]]
+expect = [["ten Brink", "PERSON"]]
+
+[[case]]
+text = "Ms von Stein signed."
+model = [["person", "Stein"]]
+expect = [["von Stein", "PERSON"]]
+
+[[case]]
+text = "Ms Leonor de la Cruz attended."
+model = [["person", "Cruz"]]
+expect = [["de la Cruz", "PERSON"]]
+
+[[case]]
+text = "The letter came from Valéry Giscard d'Estaing himself."
+model = [["person", "Estaing"]]
+expect = [["d'Estaing", "PERSON"]]
+
+# Written lowercase, a particle joins at a line's or a sentence's start too.
+[[case]]
+text = "де Лаваль подписала опись."
+model = [["person", "Лаваль"]]
+expect = [["де Лаваль", "PERSON"]]
+
+[[case]]
+text = "Опись подписана. де Лаваль согласна."
+model = [["person", "Лаваль"]]
+expect = [["де Лаваль", "PERSON"]]
+
+[[case]]
+text = "van der Berg signed."
+model = [["person", "Berg"]]
+expect = [["van der Berg", "PERSON"]]
+
+# A particle that is also a word stays out after a lowercase word or a line's
+# break, and no particle joins across a line.
+[[case]]
+text = "Он сказал да Петрову."
+model = [["person", "Петрову"]]
+expect = [["Петрову", "PERSON"]]
+
+[[case]]
+text = "Всё это создаёт фон Петровой."
+model = [["person", "Петровой"]]
+expect = [["Петровой", "PERSON"]]
+
+[[case]]
+text = "Всё это создаёт\nфон Петровой."
+model = [["person", "Петровой"]]
+expect = [["Петровой", "PERSON"]]
+
+[[case]]
+text = "Заказ на фамилию де\nЛаваль."
+model = [["person", "Лаваль"]]
+expect = [["Лаваль", "PERSON"]]
+
+[[case]]
+text = "The van Smith rented broke down."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "The delivery van Smith rented broke down."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "It took ten Smith employees."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+# Nor after a bare capitalised word (#403 review): «да» joins two names, «фон»
+# is a noun, "von" a German preposition.
+[[case]]
+text = "Пришли Петров да Сидоров."
+model = [["person", "Петров"], ["person", "Сидоров"]]
+expect = [["Петров", "PERSON"], ["Сидоров", "PERSON"]]
+
+[[case]]
+text = "Сказка про Ивана да Марью."
+model = [["person", "Ивана"], ["person", "Марью"]]
+expect = [["Ивана", "PERSON"], ["Марью", "PERSON"]]
+
+[[case]]
+text = "Шумовой фон Петрова не смущал."
+model = [["person", "Петрова"]]
+expect = [["Петрова", "PERSON"]]
+
+[[case]]
+text = "Отто фон Пален прибыл."
+model = [["person", "Пален"]]
+expect = [["Пален", "PERSON"]]
+
+[[case]]
+text = "Das Schreiben von Schmidt liegt vor."
+model = [["person", "Schmidt"]]
+expect = [["Schmidt", "PERSON"]]
+
+[[case]]
+text = "The claim was heard by Hans ten Brink yesterday."
+model = [["person", "Brink"]]
+expect = [["Brink", "PERSON"]]
+
+# #414: a surname-first name is one span, comma included, whether the model
+# gave the surname alone or the surname and the rest apart: with initials
+# after the comma anywhere, with a given name only where a name stands alone
+# (a line's start, a label, a table's cell).
+
+[[case]]
+text = "References: Penrow, J. L. 1971. Ostrand, D. J., and Brannock, E. E. 1969. Draycott,D.P. 1970."
+model = [["person", "Penrow"], ["person", "Ostrand"], ["person", "Brannock"], ["person", "Draycott"]]
+expect = [["Penrow, J. L.", "PERSON"], ["Ostrand, D. J.", "PERSON"], ["Brannock, E. E.", "PERSON"], ["Draycott,D.P.", "PERSON"]]
+
+[[case]]
+text = "References: Penrow, J. L. 1971. Ostrand, D. J., and Brannock, E. E. 1969. Draycott,D.P. 1970."
+model = [["person", "Penrow"], ["person", "J. L."], ["person", "Ostrand"], ["person", "D. J."], ["person", "Brannock"], ["person", "E. E."], ["person", "Draycott"], ["person", "D.P."]]
+expect = [["Penrow, J. L.", "PERSON"], ["Ostrand, D. J.", "PERSON"], ["Brannock, E. E.", "PERSON"], ["Draycott,D.P.", "PERSON"]]
+
+# The surname alone, the initials left out.
+# Split in two spans at the comma.
+[[case]]
+text = "Employee: VALECROFT, Jorin P.\nFor the employer: Siora Dennick"
+model = [["person", "VALECROFT"], ["person", "Jorin P."], ["person", "Siora Dennick"]]
+expect = [["VALECROFT, Jorin P.", "PERSON"], ["Siora Dennick", "PERSON"]]
+
+[[case]]
+text = "**Employee:** VALECROFT, Jorin P.\n"
+model = [["person", "VALECROFT"]]
+expect = [["VALECROFT, Jorin P.", "PERSON"]]
+
+[[case]]
+text = "Clark, R. L. 1970. Soils.\nHerder, Mike. 1999. Field notes.\n"
+model = [["person", "Clark"], ["person", "Herder"]]
+expect = [["Clark, R. L.", "PERSON"], ["Herder, Mike", "PERSON"]]
+
+[[case]]
+text = "| Author | Year |\n|---|---|\n| Alexander, L. J. | 1971 |\n"
+model = [["person", "Alexander"], ["person", "L. J."]]
+expect = [["Alexander, L. J.", "PERSON"]]
+
+[[case]]
+text = "Cited: Hardy, T. B. (1968); Schumann, P. B. et al. 1970."
+model = [["person", "Hardy"], ["person", "Schumann"]]
+expect = [["Hardy, T. B.", "PERSON"], ["Schumann, P. B.", "PERSON"]]
+
+# "and" is never crossed: two people (#489).
+[[case]]
+text = "Morvilius, M. and R. Fridell. 1968. Notes."
+model = [["person", "Morvilius"], ["person", "R. Fridell"]]
+expect = [["Morvilius, M.", "PERSON"], ["R. Fridell", "PERSON"]]
+
+[[case]]
+text = "Литература: Иванов, И. И. 1999. Петров,П.П. 2001."
+model = [["person", "Иванов"], ["person", "Петров"]]
+expect = [["Иванов, И. И.", "PERSON"], ["Петров,П.П.", "PERSON"]]
+
+[[case]]
+text = "Литература: Иванов, И. И. 1999. Петров,П.П. 2001."
+model = [["person", "Иванов"], ["person", "И. И."], ["person", "Петров"], ["person", "П.П."]]
+expect = [["Иванов, И. И.", "PERSON"], ["Петров,П.П.", "PERSON"]]
+
+[[case]]
+text = "Авторы: Иванов, И. И. и Петров, П. П., 1999."
+model = [["person", "Иванов"], ["person", "Петров"]]
+expect = [["Иванов, И. И.", "PERSON"], ["Петров, П. П.", "PERSON"]]
+
+[[case]]
+text = "- Истец, фамилия, имя и отчество: Маркович, Савелий Игоревич.\n"
+model = [["person", "Маркович"], ["person", "Савелий Игоревич"]]
+expect = [["Маркович, Савелий Игоревич", "PERSON"]]
+
+[[case]]
+text = "1. Маркович, Савелий Игоревич; 2. Ветлина, Анна Олеговна."
+model = [["person", "Маркович"], ["person", "Ветлина"]]
+expect = [["Маркович, Савелий Игоревич", "PERSON"], ["Ветлина, Анна Олеговна", "PERSON"]]
+
+# #414 review (P3-2): one "J." before a reference's year.
+[[case]]
+text = "Brown, J. (2020). Title."
+model = [["person", "Brown"]]
+expect = [["Brown, J.", "PERSON"]]
+
+[[case]]
+text = "Smith, J. 2020. Title."
+model = [["person", "Smith"]]
+expect = [["Smith, J.", "PERSON"]]
+
+# A given name with a middle initial; a given name alone before a reference's
+# year in brackets.
+[[case]]
+text = "Employee: Smith, John P.\n"
+model = [["person", "Smith"]]
+expect = [["Smith, John P.", "PERSON"]]
+
+[[case]]
+text = "Herder, Mike (1999). Field notes."
+model = [["person", "Herder"]]
+expect = [["Herder, Mike", "PERSON"]]
+
+# Spaced initials are an author's, glued post-nominals are not.
+[[case]]
+text = "Alexander, L. J. 1971."
+model = [["person", "Alexander"]]
+expect = [["Alexander, L. J.", "PERSON"]]
+
+[[case]]
+text = "Present: Smith, A. B., C. D. Brown\n"
+model = [["person", "Smith"], ["person", "C. D. Brown"]]
+expect = [["Smith, A. B.", "PERSON"], ["C. D. Brown", "PERSON"]]
+
+[[case]]
+text = "Свидетели: Иванов, Пётр Петрович; Петров, Иван Иванович.\n"
+model = [["person", "Иванов"], ["person", "Пётр Петрович"], ["person", "Петров", 1], ["person", "Иван Иванович"]]
+expect = [["Иванов, Пётр Петрович", "PERSON"], ["Петров, Иван Иванович", "PERSON"]]
+
+# #414 guards: mid-prose, a list of surnames, a place, a judge's or a lawyer's
+# post-nominal, a role, the next person's initials, a line or a word before
+# the comma that is no tagged surname keep a surname-first growth off: the
+# model's spans stay as they are.
+
+# A given name needs a name's own place, never mid-prose.
+[[case]]
+text = "I met Smith, John said hello."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "I met Smith, John said hello."
+model = [["person", "Smith"], ["person", "John"]]
+expect = [["Smith", "PERSON"], ["John", "PERSON"]]
+
+# A list of surnames.
+[[case]]
+text = "Smith, Jones and Brown appeared."
+model = [["person", "Smith"], ["person", "Jones"], ["person", "Brown"]]
+expect = [["Smith", "PERSON"], ["Jones", "PERSON"], ["Brown", "PERSON"]]
+
+[[case]]
+text = "Smith, Jones, Brown\n"
+model = [["person", "Smith"], ["person", "Jones"], ["person", "Brown"]]
+expect = [["Smith", "PERSON"], ["Jones", "PERSON"], ["Brown", "PERSON"]]
+
+[[case]]
+text = "Smith, Jones & Co\n"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+# A city's country or state.
+[[case]]
+text = "Paris, France\n"
+model = [["person", "Paris"]]
+expect = [["Paris", "PERSON"]]
+
+[[case]]
+text = "Albany, New York\n"
+model = [["person", "Albany"]]
+expect = [["Albany", "PERSON"]]
+
+[[case]]
+text = "Austin, Texas; Reno, Nevada"
+model = [["person", "Austin"], ["person", "Reno"]]
+expect = [["Austin", "PERSON"], ["Reno", "PERSON"]]
+
+[[case]]
+text = "Washington, D.C. 20001"
+model = [["person", "Washington"]]
+expect = [["Washington", "PERSON"]]
+
+[[case]]
+text = "Offices: Albany, N.Y. 12207"
+model = [["person", "Albany"]]
+expect = [["Albany", "PERSON"]]
+
+# A judge's post-nominal is a title (#730).
+[[case]]
+text = "Brown, J., concurring."
+model = [["person", "Brown"]]
+expect = [["Brown", "PERSON"]]
+
+[[case]]
+text = "Roberts, C.J., delivered the opinion."
+model = [["person", "Roberts"]]
+expect = [["Roberts", "PERSON"]]
+
+# Initials before a capitalised word are its person's.
+[[case]]
+text = "Smith, J. R. Brown signed."
+model = [["person", "Smith"], ["person", "J. R. Brown"]]
+expect = [["Smith", "PERSON"], ["J. R. Brown", "PERSON"]]
+
+[[case]]
+text = "Ветлин, Н. О. Иванов"
+model = [["person", "Ветлин"], ["person", "Н. О. Иванов"]]
+expect = [["Ветлин", "PERSON"], ["Н. О. Иванов", "PERSON"]]
+
+[[case]]
+text = "On June 5, J. Smith signed."
+model = [["person", "J. Smith"]]
+expect = [["J. Smith", "PERSON"]]
+
+# Never across a line.
+[[case]]
+text = "Penrow,\nJ. L. 1971."
+model = [["person", "Penrow"]]
+expect = [["Penrow", "PERSON"]]
+
+[[case]]
+text = "Employee: VALECROFT,\nJorin P.\n"
+model = [["person", "VALECROFT"], ["person", "Jorin P."]]
+expect = [["VALECROFT", "PERSON"], ["Jorin P.", "PERSON"]]
+
+[[case]]
+text = "Истец: Маркович,\nСавелий Игоревич."
+model = [["person", "Маркович"], ["person", "Савелий Игоревич"]]
+expect = [["Маркович", "PERSON"], ["Савелий Игоревич", "PERSON"]]
+
+# Mid-prose in Russian too.
+[[case]]
+text = "Вызвали Петрова, Ивана Ивановича допросили."
+model = [["person", "Петрова"], ["person", "Ивана Ивановича"]]
+expect = [["Петрова", "PERSON"], ["Ивана Ивановича", "PERSON"]]
+
+[[case]]
+text = "Город: Москва, Р. Ф.\n"
+model = [["person", "Москва"]]
+expect = [["Москва", "PERSON"]]
+
+# A company's form, a greeting or a sentence's adverb before the comma is no
+# surname.
+[[case]]
+text = "Acme Inc., J. R. 1971."
+model = [["person", "J. R."]]
+expect = [["J. R.", "PERSON"]]
+
+[[case]]
+text = "Thanks, J. R.\n"
+model = [["person", "J. R."]]
+expect = [["J. R.", "PERSON"]]
+
+[[case]]
+text = "However, J. R., the witness, left."
+model = [["person", "J. R."]]
+expect = [["J. R.", "PERSON"]]
+
+# #414 review (P1-1): two surnames, a citation's two authors.
+[[case]]
+text = "Smith, Jones\n"
+model = [["person", "Smith"], ["person", "Jones"]]
+expect = [["Smith", "PERSON"], ["Jones", "PERSON"]]
+
+[[case]]
+text = "Witnesses: Harlow, Brennan\n"
+model = [["person", "Harlow"], ["person", "Brennan"]]
+expect = [["Harlow", "PERSON"], ["Brennan", "PERSON"]]
+
+[[case]]
+text = "Present: Harlow, Brennan; Oakes, Pell.\n"
+model = [["person", "Harlow"], ["person", "Brennan"], ["person", "Oakes"], ["person", "Pell"]]
+expect = [["Harlow", "PERSON"], ["Brennan", "PERSON"], ["Oakes", "PERSON"], ["Pell", "PERSON"]]
+
+[[case]]
+text = "| Harlow, Brennan |\n"
+model = [["person", "Harlow"], ["person", "Brennan"]]
+expect = [["Harlow", "PERSON"], ["Brennan", "PERSON"]]
+
+[[case]]
+text = "(Brown, 2001; Smith, Jones, 1999)"
+model = [["person", "Brown"], ["person", "Smith"], ["person", "Jones"]]
+expect = [["Brown", "PERSON"], ["Smith", "PERSON"], ["Jones", "PERSON"]]
+
+[[case]]
+text = "Smith, A. B. Jones, C. D. Brown\n"
+model = [["person", "Smith"], ["person", "A. B. Jones"], ["person", "C. D. Brown"]]
+expect = [["Smith", "PERSON"], ["A. B. Jones", "PERSON"], ["C. D. Brown", "PERSON"]]
+
+# P2-2: a judge's or a lawyer's post-nominal, glued, is no initials.
+[[case]]
+text = "Smith, J., dissenting."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Roe, C.J., concurring."
+model = [["person", "Roe"]]
+expect = [["Roe", "PERSON"]]
+
+[[case]]
+text = "Denning, L.J., said the rule was plain."
+model = [["person", "Denning"]]
+expect = [["Denning", "PERSON"]]
+
+[[case]]
+text = "Harlow, P.J., concurring."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, J.A., for the court."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "HARLOW, J.S.C.\n"
+model = [["person", "HARLOW"]]
+expect = [["HARLOW", "PERSON"]]
+
+[[case]]
+text = "Harlow, A.J., dissenting."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Denning, M.R., in Harlow v Pell."
+model = [["person", "Denning"]]
+expect = [["Denning", "PERSON"]]
+
+[[case]]
+text = "Harlow, Q.C., for the claimant."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, K.C., for the claimant."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, M.D., testified."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, J.D.\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, S.J., Senior Judge."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, D.J.\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow and Pell, JJ., dissenting."
+model = [["person", "Harlow"], ["person", "Pell"]]
+expect = [["Harlow", "PERSON"], ["Pell", "PERSON"]]
+
+[[case]]
+text = "Roe, C. J., concurring."
+model = [["person", "Roe"]]
+expect = [["Roe", "PERSON"]]
+
+[[case]]
+text = "Doe, Inc. filed."
+model = [["person", "Doe"]]
+expect = [["Doe", "PERSON"]]
+
+[[case]]
+text = "Harlow, L.L.P.\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, P.A.\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Harlow, P.C., counsel."
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "HARLOW, P.J.\n"
+model = [["person", "HARLOW"]]
+expect = [["HARLOW", "PERSON"]]
+
+# P2-4: a place's state, province or country.
+[[case]]
+text = "Springfield, IL\n"
+model = [["person", "Springfield"]]
+expect = [["Springfield", "PERSON"]]
+
+[[case]]
+text = "Paris, TX 75460"
+model = [["person", "Paris"]]
+expect = [["Paris", "PERSON"]]
+
+[[case]]
+text = "London, UK\n"
+model = [["person", "London"]]
+expect = [["London", "PERSON"]]
+
+[[case]]
+text = "Moscow, RU\n"
+model = [["person", "Moscow"]]
+expect = [["Moscow", "PERSON"]]
+
+[[case]]
+text = "Washington, DC 20001"
+model = [["person", "Washington"]]
+expect = [["Washington", "PERSON"]]
+
+[[case]]
+text = "Newark, N.J. 07102"
+model = [["person", "Newark"]]
+expect = [["Newark", "PERSON"]]
+
+[[case]]
+text = "Wilson, N.C. 27893"
+model = [["person", "Wilson"]]
+expect = [["Wilson", "PERSON"]]
+
+[[case]]
+text = "Florence, S.C.\n"
+model = [["person", "Florence"]]
+expect = [["Florence", "PERSON"]]
+
+[[case]]
+text = "Victoria, B.C.\n"
+model = [["person", "Victoria"]]
+expect = [["Victoria", "PERSON"]]
+
+[[case]]
+text = "Darwin, N.T. 0800"
+model = [["person", "Darwin"]]
+expect = [["Darwin", "PERSON"]]
+
+[[case]]
+text = "Hamilton, Ontario\n"
+model = [["person", "Hamilton"]]
+expect = [["Hamilton", "PERSON"]]
+
+[[case]]
+text = "Seattle, Washington\n"
+model = [["person", "Seattle"]]
+expect = [["Seattle", "PERSON"]]
+
+[[case]]
+text = "Halifax, Nova Scotia\n"
+model = [["person", "Halifax"]]
+expect = [["Halifax", "PERSON"]]
+
+[[case]]
+text = "Address: Limassol, Cyprus\n"
+model = [["person", "Limassol"]]
+expect = [["Limassol", "PERSON"]]
+
+[[case]]
+text = "Vancouver, British Columbia\n"
+model = [["person", "Vancouver"]]
+expect = [["Vancouver", "PERSON"]]
+
+[[case]]
+text = "Seoul, Korea\n"
+model = [["person", "Seoul"]]
+expect = [["Seoul", "PERSON"]]
+
+[[case]]
+text = "Washington, D.C.\n"
+model = [["person", "Washington"]]
+expect = [["Washington", "PERSON"]]
+
+[[case]]
+text = "Jackson, Mississippi\n"
+model = [["person", "Jackson"]]
+expect = [["Jackson", "PERSON"]]
+
+# P2-1: with the initials alone tagged, the word before the comma never joins
+# them.
+[[case]]
+text = "On Monday, J. Smith left."
+model = [["person", "J. Smith"]]
+expect = [["J. Smith", "PERSON"]]
+
+[[case]]
+text = "On Monday, A. B. and C. D. met."
+model = [["person", "A. B."], ["person", "C. D."]]
+expect = [["A. B.", "PERSON"], ["C. D.", "PERSON"]]
+
+[[case]]
+text = "In January, A. B. and C. D. met."
+model = [["person", "A. B."], ["person", "C. D."]]
+expect = [["A. B.", "PERSON"], ["C. D.", "PERSON"]]
+
+[[case]]
+text = "In Paris, A. B. and C. D. met."
+model = [["person", "A. B."], ["person", "C. D."]]
+expect = [["A. B.", "PERSON"], ["C. D.", "PERSON"]]
+
+[[case]]
+text = "Thereafter, J.R., a minor, moved."
+model = [["person", "J.R."]]
+expect = [["J.R.", "PERSON"]]
+
+[[case]]
+text = "Later, A. B., the witness, left."
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Respectfully, A. B.\n"
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Signed, A. B.\n"
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Yours, A. B.\n"
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Indeed, A. B., agreed."
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Signed: Harlow, June 5, 2020\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Dear Mr Harlow,\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Однако, И. И., возразил."
+model = [["person", "И. И."]]
+expect = [["И. И.", "PERSON"]]
+
+[[case]]
+text = "Спасибо, И. И.\n"
+model = [["person", "И. И."]]
+expect = [["И. И.", "PERSON"]]
+
+[[case]]
+text = "Судья, И. И.\n"
+model = [["person", "И. И."]]
+expect = [["И. И.", "PERSON"]]
+
+[[case]]
+text = "ООО, И. И.\n"
+model = [["person", "И. И."]]
+expect = [["И. И.", "PERSON"]]
+
+[[case]]
+text = "See Penrow, J. L. 5 times."
+model = [["person", "Penrow"]]
+expect = [["Penrow", "PERSON"]]
+
+# P1-1: a role, a suffix or a given name alone after the comma.
+[[case]]
+text = "Plaintiff, J. Doe, appeared."
+model = [["person", "J. Doe"]]
+expect = [["J. Doe", "PERSON"]]
+
+[[case]]
+text = "Plaintiff, A. B., appeared."
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Defendant, Mr. Smith, appeared."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "By: Harlow, President\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Attendees: Harlow, Director; Pell, Manager.\n"
+model = [["person", "Harlow"], ["person", "Pell"]]
+expect = [["Harlow", "PERSON"], ["Pell", "PERSON"]]
+
+[[case]]
+text = "cc: Harlow, Esq.\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Re: Harlow, Deceased\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Signed: Harlow, Trustee\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "Witness, A. B.\n"
+model = [["person", "A. B."]]
+expect = [["A. B.", "PERSON"]]
+
+[[case]]
+text = "Signed: Harlow, Jr.\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "| Harlow, Partner |\n"
+model = [["person", "Harlow"]]
+expect = [["Harlow", "PERSON"]]
+
+[[case]]
+text = "| Smith, John |\n"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "| Smith, John |\n"
+model = [["person", "Smith"], ["person", "John"]]
+expect = [["Smith", "PERSON"], ["John", "PERSON"]]
+
+[[case]]
+text = "Author: Smith, John\n"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Re: Smith, John\n"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Alexander, L. J. 1971."
+model = [["person", "L. J."]]
+expect = [["L. J.", "PERSON"]]
+
+[[case]]
+text = "Employee: VALECROFT, Jorin P.\n"
+model = [["person", "Jorin P."]]
+expect = [["Jorin P.", "PERSON"]]
+
+[[case]]
+text = "Witnesses: HARLOW, BRENNAN\n"
+model = [["person", "HARLOW"], ["person", "BRENNAN"]]
+expect = [["HARLOW", "PERSON"], ["BRENNAN", "PERSON"]]
+
+# The review's real-model run: an opinion's judges and a minor's initials.
+[[case]]
+text = "HARLOW, P.J., delivered the opinion of the court. Brennan, J.A., and Oakes, A.J., concurred."
+model = [["person", "HARLOW"], ["person", "Brennan"], ["person", "Oakes"]]
+expect = [["HARLOW", "PERSON"], ["Brennan", "PERSON"], ["Oakes", "PERSON"]]
+
+[[case]]
+text = "Thereafter, J.R., a minor, moved to Newark, N.J. 07102 with his mother. In January, J.R. and D.M. testified. Later, J.R., the child, returned."
+model = [["person", "J.R."], ["person", "J.R.", 1], ["person", "D.M."], ["person", "J.R.", 2]]
+only = ["PERSON"]
+expect = [["J.R.", "PERSON"], ["J.R.", "PERSON"], ["D.M.", "PERSON"], ["J.R.", "PERSON"]]
+
+# An all-caps signature's growth (#387) takes no `unless_over` word after the
+# model's span: only a `tail` match checks there.
+[[case]]
+text = "JOHN Q. STATES, Magistrate\n"
+model = [["person", "JOHN"]]
+expect = [["JOHN Q. STATES", "PERSON"]]
+
+# #403 review: a glued particle keeps a surname, but "al-Qaeda" and
+# «аль-Каида», in any case form, are no person.
+
+[[case]]
+text = "Funds went to al-Qaeda last year."
+model = [["person", "al-Qaeda"]]
+expect = []
+
+[[case]]
+text = "Средства ушли аль-Каиде в прошлом году."
+model = [["person", "аль-Каиде"]]
+expect = []
+
+[[case]]
+text = "Член аль-Каиды задержан."
+model = [["person", "аль-Каиды"]]
+expect = []
+
+[[case]]
+text = "Свидетель аль-Хадид показал."
+model = [["person", "аль-Хадид"]]
+expect = [["аль-Хадид", "PERSON"]]
+
+# #403: a surname with its particle repeats with it, inflected too.
+
+[[case]]
+text = "Я, Генриетта Яновна де Лаваль, уполномочиваю. Решение согласовано с Генриеттой Яновной де Лаваль. Заказ записан на фамилию де Лаваль."
+model = [["person", "Лаваль"]]
+expect = [["Генриетта Яновна де Лаваль", "PERSON"], ["Генриеттой Яновной де Лаваль", "PERSON"], ["де Лаваль", "PERSON"]]
+
+# #404: a short two-part name after a word that introduces a person is PERSON
+# with no model span; a country after «гражданин», an office after «господин»
+# or "Mr", and a longer name are not this rule's.
+
+[[case]]
+text = "Я уполномочиваю гражданина Лю Бо получить экземпляры."
+expect = [["Лю Бо", "PERSON"]]
+
+[[case]]
+text = "Передать гражданке Ким Ир, проживающей рядом."
+expect = [["Ким Ир", "PERSON"]]
+
+[[case]]
+text = "Направить господину Ли Вэй."
+expect = [["Ли Вэй", "PERSON"]]
+
+[[case]]
+text = "I authorise Mr Li Na to collect the copies."
+expect = [["Li Na", "PERSON"]]
+
+[[case]]
+text = "Ms Ko Un, the agent, signed."
+expect = [["Ko Un", "PERSON"]]
+
+[[case]]
+text = "паспорт гражданина Российской Федерации серии 45"
+expect = []
+
+[[case]]
+text = "гражданки Республики Казахстан, проживающей"
+expect = []
+
+[[case]]
+text = "гражданина Украины Петренко, проживающего"
+expect = []
+
+[[case]]
+text = "Направить господину Председателю Суда."
+expect = []
+
+[[case]]
+text = "Mr Justice Ashdale held that the claim failed."
+expect = []
+
+# Words of five letters or more are no short name (#404 review): a country, an
+# office, a form's heading, a suffix.
+[[case]]
+text = "Он был гражданином Советского Союза."
+expect = []
+
+[[case]]
+text = "гражданке Канады Браун, проживающей"
+expect = []
+
+[[case]]
+text = "Гражданин Петров Подпись"
+expect = []
+
+[[case]]
+text = "Направить господину Мэру Москвы."
+expect = []
+
+[[case]]
+text = "Mr Smith Said: no."
+expect = []
+
+[[case]]
+text = "Ms Jones Counsel, for the claimant"
+expect = []
+
+[[case]]
+text = "Mr Inspector Morse arrived."
+expect = []
+
+# Short suffixes are skipped.
+[[case]]
+text = "Mr Bo Esq, for the claimant"
+expect = []
+
+[[case]]
+text = "Mr Li Jr, the son"
+expect = []
+
+[[case]]
+text = "Ms Li QC, for the claimant"
+expect = []
+
+# Only a gap: a model span over the match keeps its own wording, and a wrong
+# word beside it never spreads (#404 review).
+[[case]]
+text = "Договор заключён с гражданином Великобритании Смитом."
+model = [["person", "Смитом"]]
+expect = [["Смитом", "PERSON"]]
+
+[[case]]
+text = "Я уполномочиваю гражданина Лю Бо."
+model = [["person", "Бо"]]
+expect = [["Бо", "PERSON"]]
+
+[[case]]
+text = "I authorise Mr Li Na to act."
+model = [["person", "Li Na"]]
+expect = [["Li Na", "PERSON"]]
+
+# A longer name is left to the model: the rule takes no part of it.
+[[case]]
+text = "уполномочиваю гражданина Иванова Ивана Ивановича получить"
+expect = []
+
+[[case]]
+text = "I authorise Mr John Paul Smith to collect."
+expect = []
+
+# One initial before a surname joins it after a title, "by", "v", "per", "and"
+# after a word or a judge's "J,", with its period or without; an all-caps
+# given name joins "X. SURNAME" in a signature or caption position (#387). A
+# list letter, a section letter, a sentence's "A", the pronoun "I", a comma, a
+# colon, "to" or "(" before the letter, a role and a signature's verb do not.
+
+[[case]]
+text = "Before Judge K Ashdale and DORIAN P. WELK, Magistrate."
+model = [["person", "Ashdale"], ["person", "P. WELK"]]
+expect = [["K Ashdale", "PERSON"], ["DORIAN P. WELK", "PERSON"]]
+
+[[case]]
+text = "The order of Judge V Davies stands."
+model = [["person", "Davies"]]
+expect = [["V Davies", "PERSON"]]
+
+[[case]]
+text = "Heard by Judge K. Ashdale today."
+model = [["person", "Ashdale"]]
+expect = [["K. Ashdale", "PERSON"]]
+
+[[case]]
+text = "Signed by K Ashdale on Monday."
+model = [["person", "Ashdale"]]
+expect = [["K Ashdale", "PERSON"]]
+
+[[case]]
+text = "Dear Ms A Brannock,"
+model = [["person", "Brannock"]]
+expect = [["A Brannock", "PERSON"]]
+
+[[case]]
+text = "Smith v A Jones [2020] EWHC 1"
+model = [["person", "Smith"], ["person", "Jones"]]
+expect = [["Smith", "PERSON"], ["A Jones", "PERSON"]]
+
+[[case]]
+text = "per K Ashdale-Brown"
+model = [["person", "Ashdale-Brown"]]
+expect = [["K Ashdale-Brown", "PERSON"]]
+
+[[case]]
+text = "Before Judge K Ashdale, L Brown and M Green."
+model = [["person", "Ashdale"], ["person", "Brown"], ["person", "Green"]]
+expect = [["K Ashdale", "PERSON"], ["Brown", "PERSON"], ["M Green", "PERSON"]]
+
+[[case]]
+text = "Before: Smith J, K Brown and Green LJ"
+model = [["person", "Smith"], ["person", "Brown"], ["person", "Green"]]
+expect = [["Smith", "PERSON"], ["K Brown", "PERSON"], ["Green", "PERSON"]]
+
+[[case]]
+text = "/s/ DORIAN P. WELK\nMagistrate"
+model = [["person", "P. WELK"]]
+expect = [["DORIAN P. WELK", "PERSON"]]
+
+[[case]]
+text = "DORIAN P. WELK, Magistrate"
+model = [["person", "WELK"]]
+expect = [["DORIAN P. WELK", "PERSON"]]
+
+[[case]]
+text = "SIGNED P. WELK\n"
+model = [["person", "P. WELK"]]
+expect = [["P. WELK", "PERSON"]]
+
+# A section, list or answer letter, a sentence's article and the pronoun stay
+# out.
+[[case]]
+text = "under Part B Smith said"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "See Exhibit A Smith for the plan."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "A Smith attended the site."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "It ended. A Smith attended."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "B. Smith\nC. Jones"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Then I Penrow it."
+model = [["person", "Penrow"]]
+expect = [["Penrow", "PERSON"]]
+
+[[case]]
+text = "See Schedule A and B Jones for the plan."
+model = [["person", "Jones"]]
+expect = [["Jones", "PERSON"]]
+
+[[case]]
+text = "In Annex A, B Smith states the terms."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "the holders of Class A and B Smith shares"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Answer: A Smith attended."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Amendments to A Jones Trust deed"
+model = [["person", "Jones"]]
+expect = [["Jones", "PERSON"]]
+
+[[case]]
+text = "the witness ( B Smith ) said"
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Q. Who signed it? A. Smith did."
+model = [["person", "Smith"]]
+expect = [["Smith", "PERSON"]]
+
+[[case]]
+text = "Present: Ivo Penrow, K Ashdale."
+model = [["person", "Ivo Penrow"], ["person", "Ashdale"]]
+expect = [["Ivo Penrow", "PERSON"], ["Ashdale", "PERSON"]]
+
+# A role, a heading, a caption's party word, a short word, a "V." or a
+# mid-line word before "X. SURNAME".
+[[case]]
+text = "JUDGE P. WELK presiding."
+model = [["person", "P. WELK"]]
+expect = [["P. WELK", "PERSON"]]
+
+[[case]]
+text = "BY P. WELK, counsel."
+model = [["person", "P. WELK"]]
+expect = [["P. WELK", "PERSON"]]
+
+[[case]]
+text = "Mixed Case P. WELK here."
+model = [["person", "P. WELK"]]
+expect = [["P. WELK", "PERSON"]]
+
+[[case]]
+text = "EXHIBIT A. WELK DECLARATION"
+model = [["person", "WELK"]]
+expect = [["WELK", "PERSON"]]
+
+[[case]]
+text = "SCHEDULE B. WELK"
+model = [["person", "WELK"]]
+expect = [["WELK", "PERSON"]]
+
+[[case]]
+text = "COUNT I. WELK"
+model = [["person", "WELK"]]
+expect = [["WELK", "PERSON"]]
+
+[[case]]
+text = "COMMONWEALTH V. WELK"
+model = [["person", "WELK"]]
+expect = [["WELK", "PERSON"]]
+
+[[case]]
+text = "PETITIONER J. DOE"
+model = [["person", "J. DOE"]]
+expect = [["J. DOE", "PERSON"]]
+
+[[case]]
+text = "SMITH V. WELK, No. 21-cv-104"
+model = [["person", "SMITH"], ["person", "WELK"]]
+expect = [["SMITH", "PERSON"], ["WELK", "PERSON"]]
+
+[[case]]
+text = "A note on DORIAN P. WELK here"
+model = [["person", "P. WELK"]]
+expect = [["P. WELK", "PERSON"]]
+
+# A model's own name keeps its start.
+[[case]]
+text = "Witness: HON WAI KEUNG"
+model = [["person", "HON WAI KEUNG"]]
+expect = [["HON WAI KEUNG", "PERSON"]]
+
+[[case]]
+text = "Witness: Hon Wai Keung"
+model = [["person", "Hon Wai Keung"]]
+expect = [["Hon Wai Keung", "PERSON"]]
+
+# A judge's title the model took in comes off before a name: an initial and
+# surname, a given name and surname, or a lone surname (#382); a role surname
+# alone or after a given name stays.
+[[case]]
+text = "Before Judge K Ashdale and DORIAN P. WELK, Magistrate."
+model = [["person", "Judge K Ashdale"], ["person", "DORIAN P. WELK"]]
+expect = [["K Ashdale", "PERSON"], ["DORIAN P. WELK", "PERSON"]]
+
+[[case]]
+text = "Heard by Justice Mary Ashdale."
+model = [["person", "Justice Mary Ashdale"]]
+expect = [["Mary Ashdale", "PERSON"]]
+
+[[case]]
+text = "Heard by Hon. K Ashdale."
+model = [["person", "Hon. K Ashdale"]]
+expect = [["K Ashdale", "PERSON"]]
+
+[[case]]
+text = "Judge"
+model = [["person", "Judge"]]
+expect = [["Judge", "PERSON"]]
+
+[[case]]
+text = "Mary Judge agreed."
+model = [["person", "Mary Judge"]]
+expect = [["Mary Judge", "PERSON"]]
+
+[[case]]
+text = "Then Mr Judge agreed."
+model = [["person", "Mr Judge"]]
+expect = [["Judge", "PERSON"]]
+
+[[case]]
+text = "Judge Reinhold agreed."
+model = [["person", "Judge Reinhold"]]
+expect = [["Reinhold", "PERSON"]]
+
+# A company's span is never grown into, whatever the initial.
+[[case]]
+text = "ACME LLC V. WELK, No. 21-cv-104"
+model = [["organization", "ACME LLC"], ["person", "WELK"]]
+expect = [["ACME LLC", "ORG"], ["WELK", "PERSON"]]
+
+[[case]]
+text = "ACME CORP V. WELK, No. 21-cv-104"
+model = [["organization", "ACME CORP"], ["person", "WELK"]]
+expect = [["ACME CORP", "ORG"], ["WELK", "PERSON"]]
+
+[[case]]
+text = "PELLOW HOLDINGS INC V. WELK"
+model = [["organization", "PELLOW HOLDINGS INC"], ["person", "WELK"]]
+expect = [["PELLOW HOLDINGS INC", "ORG"], ["WELK", "PERSON"]]
+
+[[case]]
+text = "/s/ ACME LLC P. WELK"
+model = [["organization", "ACME LLC"], ["person", "WELK"]]
+expect = [["ACME LLC", "ORG"], ["WELK", "PERSON"]]
+
+[[case]]
+text = "/s/ ACMECO P. WELK"
+model = [["organization", "ACMECO"], ["person", "WELK"]]
+expect = [["ACMECO", "ORG"], ["WELK", "PERSON"]]
+
+# Entrepreneur prefix trim preserves the surname ip.
+
+[[case]]
+text = "Свидетель Ип Ман подписал заявление"
+model = [["person", "Ип Ман"]]
+expect = [["Ип Ман", "PERSON"]]
+
+[[case]]
+text = "Свидетель Ип Ман дал показания."
+model = [["person", "Ип Ман"]]
+expect = [["Ип Ман", "PERSON"]]
+
+# Only the uppercase status at the start comes off. A surname at the end and a
+# name after the status must both survive.
+[[case]]
+text = "ИП Ип Ман"
+model = [["person", "ИП Ип Ман"]]
+stage = "correct"
+expect = [["Ип Ман", "PERSON"]]
+
+[[case]]
+text = "ИП Ман Ип"
+model = [["person", "ИП Ман Ип"]]
+stage = "correct"
+expect = [["Ман Ип", "PERSON"]]
+
+[[case]]
+text = "Ман ИП"
+model = [["person", "Ман ИП"]]
+stage = "correct"
+expect = [["Ман ИП", "PERSON"]]
+
+# A role phrase at the end comes off too (#385).
+[[case]]
+text = "Ман индивидуальный предприниматель"
+model = [["person", "Ман индивидуальный предприниматель"]]
+stage = "correct"
+expect = [["Ман", "PERSON"]]
+
+[[case]]
+text = "ИП Ветлин"
+model = [["person", "ИП Ветлин"]]
+stage = "correct"
+expect = [["Ветлин", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Ип Ман"
+model = [["person", "индивидуального предпринимателя Ип Ман"]]
+stage = "correct"
+expect = [["Ип Ман", "PERSON"]]
+
+[[case]]
+text = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ Ип Ман"
+model = [["person", "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ Ип Ман"]]
+stage = "correct"
+expect = [["Ип Ман", "PERSON"]]
+
+[[case]]
+text = "от ИП Ип Ман"
+model = [["person", "от ИП Ип Ман"]]
+stage = "correct"
+expect = [["Ип Ман", "PERSON"]]
+
+[[case]]
+text = "от Ип Ман"
+model = [["person", "от Ип Ман"]]
+stage = "correct"
+expect = [["от Ип Ман", "PERSON"]]
+
+# Entrepreneur name only org yields to person.
+
+[[case]]
+text = "ИП Ветлин Н. О."
+model = [["organization", "Ветлин Н. О."]]
+expect = [["Ветлин Н. О.", "PERSON"]]
+
+[[case]]
+text = "индивидуальный предприниматель Ветлин Н. О."
+model = [["organization", "Ветлин Н. О."]]
+expect = [["Ветлин Н. О.", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Ветлину Н.О."
+model = [["organization", "Ветлину Н.О."]]
+expect = [["Ветлину Н.О.", "PERSON"]]
+
+[[case]]
+text = "индивидуальный предприниматель Брюн Лидия Игоревна"
+model = [["organization", "Брюн Лидия Игоревна"]]
+expect = [["Брюн Лидия Игоревна", "PERSON"]]
+
+# With no entrepreneur status, this rule has no evidence to override an
+# organization. Quoted trading names stay as well.
+[[case]]
+text = "Ветлин Н. О."
+model = [["organization", "Ветлин Н. О."]]
+expect = [["Ветлин Н. О.", "ORG"]]
+
+[[case]]
+text = "ИП Ветлин Н. О., магазин «Кедрач»"
+model = [["organization", "Ветлин Н. О."], ["organization", "«Кедрач»"]]
+expect = [["Ветлин Н. О.", "PERSON"], ["«Кедрач»", "ORG"]]
+
+# Entrepreneur full names in capitals are people.
+
+[[case]]
+text = "ИП МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["organization", "ИП МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ ЛЕВ РОМАНОВИЧ"
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["organization", "ИП МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["organization", "МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["person", "ИП МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП ЛЕВ РОМАНОВИЧ МОХОВ"
+model = [["organization", "ИП ЛЕВ РОМАНОВИЧ МОХОВ"]]
+expect = [["ЛЕВ РОМАНОВИЧ МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП ЛЕВ РОМАНОВИЧ МОХОВ"
+expect = [["ЛЕВ РОМАНОВИЧ МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП ЛЕВ РОМАНОВИЧ МОХОВ"
+model = [["organization", "ИП ЛЕВ РОМАНОВИЧ МОХОВ"]]
+expect = [["ЛЕВ РОМАНОВИЧ МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП ЛЕВ РОМАНОВИЧ МОХОВ"
+model = [["organization", "ЛЕВ РОМАНОВИЧ МОХОВ"]]
+expect = [["ЛЕВ РОМАНОВИЧ МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП ЛЕВ РОМАНОВИЧ МОХОВ"
+model = [["person", "ИП ЛЕВ РОМАНОВИЧ МОХОВ"]]
+expect = [["ЛЕВ РОМАНОВИЧ МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"
+model = [["organization", "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"]]
+expect = [["МОХОВА ЛИДИЯ ИГОРЕВНА", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"
+expect = [["МОХОВА ЛИДИЯ ИГОРЕВНА", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"
+model = [["organization", "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"]]
+expect = [["МОХОВА ЛИДИЯ ИГОРЕВНА", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"
+model = [["organization", "МОХОВА ЛИДИЯ ИГОРЕВНА"]]
+expect = [["МОХОВА ЛИДИЯ ИГОРЕВНА", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"
+model = [["person", "ИП МОХОВА ЛИДИЯ ИГОРЕВНА"]]
+expect = [["МОХОВА ЛИДИЯ ИГОРЕВНА", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"
+model = [["organization", "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"
+expect = [["МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"
+model = [["organization", "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"
+model = [["organization", "МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"
+model = [["person", "ИП МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ-БРЮН ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"
+model = [["organization", "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"]]
+expect = [["МОХОВА ЛЬВА РОМАНОВИЧА", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"
+expect = [["МОХОВА ЛЬВА РОМАНОВИЧА", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"
+model = [["organization", "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"]]
+expect = [["МОХОВА ЛЬВА РОМАНОВИЧА", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"
+model = [["organization", "МОХОВА ЛЬВА РОМАНОВИЧА"]]
+expect = [["МОХОВА ЛЬВА РОМАНОВИЧА", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"
+model = [["person", "индивидуального предпринимателя МОХОВА ЛЬВА РОМАНОВИЧА"]]
+expect = [["МОХОВА ЛЬВА РОМАНОВИЧА", "PERSON"]]
+
+[[case]]
+text = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["organization", "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["organization", "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["organization", "МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+[[case]]
+text = "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"
+model = [["person", "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МОХОВ ЛЕВ РОМАНОВИЧ"]]
+expect = [["МОХОВ ЛЕВ РОМАНОВИЧ", "PERSON"]]
+
+# A surname in capitals before a name and patronymic in title case, and the
+# name in every case form, «-ичом» and «-ичем» among them (the Mac hub's
+# review of #582, issue #562).
+
+[[case]]
+text = "ИП МОХОВ Лев Романович"
+model = [["organization", "ИП МОХОВ Лев Романович"]]
+expect = [["МОХОВ Лев Романович", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ Лев Романович"
+expect = [["МОХОВ Лев Романович", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ Лев Романович"
+model = [["organization", "ИП МОХОВ Лев Романович"]]
+expect = [["МОХОВ Лев Романович", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ Лев Романович"
+model = [["organization", "МОХОВ Лев Романович"]]
+expect = [["МОХОВ Лев Романович", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ Лев Романович"
+model = [["person", "ИП МОХОВ Лев Романович"]]
+expect = [["МОХОВ Лев Романович", "PERSON"]]
+
+[[case]]
+text = "ИП Лев Романович МОХОВ"
+model = [["organization", "ИП Лев Романович МОХОВ"]]
+expect = [["Лев Романович МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП Лев Романович МОХОВ"
+expect = [["Лев Романович МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП Лев Романович МОХОВ"
+model = [["organization", "ИП Лев Романович МОХОВ"]]
+expect = [["Лев Романович МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП Лев Романович МОХОВ"
+model = [["organization", "Лев Романович МОХОВ"]]
+expect = [["Лев Романович МОХОВ", "PERSON"]]
+
+[[case]]
+text = "ИП Лев Романович МОХОВ"
+model = [["person", "ИП Лев Романович МОХОВ"]]
+expect = [["Лев Романович МОХОВ", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Ильёй Ильичом"
+model = [["organization", "индивидуальным предпринимателем Моховым Ильёй Ильичом"]]
+expect = [["Моховым Ильёй Ильичом", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Ильёй Ильичом"
+expect = [["Моховым Ильёй Ильичом", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Ильёй Ильичом"
+model = [["organization", "индивидуальным предпринимателем Моховым Ильёй Ильичом"]]
+expect = [["Моховым Ильёй Ильичом", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Ильёй Ильичом"
+model = [["organization", "Моховым Ильёй Ильичом"]]
+expect = [["Моховым Ильёй Ильичом", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Ильёй Ильичом"
+model = [["person", "индивидуальным предпринимателем Моховым Ильёй Ильичом"]]
+expect = [["Моховым Ильёй Ильичом", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"
+model = [["organization", "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"]]
+expect = [["МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"
+expect = [["МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"
+model = [["organization", "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"]]
+expect = [["МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"
+model = [["organization", "МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"]]
+expect = [["МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"
+model = [["person", "индивидуальным предпринимателем МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ"]]
+expect = [["МОХОВЫМ ИЛЬЁЙ ИЛЬИЧОМ", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Львом Романовичем"
+model = [["organization", "индивидуальным предпринимателем Моховым Львом Романовичем"]]
+expect = [["Моховым Львом Романовичем", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Львом Романовичем"
+expect = [["Моховым Львом Романовичем", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Львом Романовичем"
+model = [["organization", "индивидуальным предпринимателем Моховым Львом Романовичем"]]
+expect = [["Моховым Львом Романовичем", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Львом Романовичем"
+model = [["organization", "Моховым Львом Романовичем"]]
+expect = [["Моховым Львом Романовичем", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховым Львом Романовичем"
+model = [["person", "индивидуальным предпринимателем Моховым Львом Романовичем"]]
+expect = [["Моховым Львом Романовичем", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Ильёй Ильичом Моховым"
+model = [["organization", "индивидуальным предпринимателем Ильёй Ильичом Моховым"]]
+expect = [["Ильёй Ильичом Моховым", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Ильёй Ильичом Моховым"
+expect = [["Ильёй Ильичом Моховым", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Ильёй Ильичом Моховым"
+model = [["organization", "индивидуальным предпринимателем Ильёй Ильичом Моховым"]]
+expect = [["Ильёй Ильичом Моховым", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Ильёй Ильичом Моховым"
+model = [["organization", "Ильёй Ильичом Моховым"]]
+expect = [["Ильёй Ильичом Моховым", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Ильёй Ильичом Моховым"
+model = [["person", "индивидуальным предпринимателем Ильёй Ильичом Моховым"]]
+expect = [["Ильёй Ильичом Моховым", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Мохову Илье Ильичу"
+model = [["organization", "индивидуальному предпринимателю Мохову Илье Ильичу"]]
+expect = [["Мохову Илье Ильичу", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Мохову Илье Ильичу"
+expect = [["Мохову Илье Ильичу", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Мохову Илье Ильичу"
+model = [["organization", "индивидуальному предпринимателю Мохову Илье Ильичу"]]
+expect = [["Мохову Илье Ильичу", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Мохову Илье Ильичу"
+model = [["organization", "Мохову Илье Ильичу"]]
+expect = [["Мохову Илье Ильичу", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Мохову Илье Ильичу"
+model = [["person", "индивидуальному предпринимателю Мохову Илье Ильичу"]]
+expect = [["Мохову Илье Ильичу", "PERSON"]]
+
+[[case]]
+text = "об индивидуальном предпринимателе Мохове Илье Ильиче"
+model = [["organization", "об индивидуальном предпринимателе Мохове Илье Ильиче"]]
+expect = [["Мохове Илье Ильиче", "PERSON"]]
+
+[[case]]
+text = "об индивидуальном предпринимателе Мохове Илье Ильиче"
+expect = [["Мохове Илье Ильиче", "PERSON"]]
+
+[[case]]
+text = "об индивидуальном предпринимателе Мохове Илье Ильиче"
+model = [["organization", "об индивидуальном предпринимателе Мохове Илье Ильиче"]]
+expect = [["Мохове Илье Ильиче", "PERSON"]]
+
+[[case]]
+text = "об индивидуальном предпринимателе Мохове Илье Ильиче"
+model = [["organization", "Мохове Илье Ильиче"]]
+expect = [["Мохове Илье Ильиче", "PERSON"]]
+
+[[case]]
+text = "об индивидуальном предпринимателе Мохове Илье Ильиче"
+model = [["person", "об индивидуальном предпринимателе Мохове Илье Ильиче"]]
+expect = [["Мохове Илье Ильиче", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Мохова Ильи Ильича"
+model = [["organization", "индивидуального предпринимателя Мохова Ильи Ильича"]]
+expect = [["Мохова Ильи Ильича", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Мохова Ильи Ильича"
+expect = [["Мохова Ильи Ильича", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Мохова Ильи Ильича"
+model = [["organization", "индивидуального предпринимателя Мохова Ильи Ильича"]]
+expect = [["Мохова Ильи Ильича", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Мохова Ильи Ильича"
+model = [["organization", "Мохова Ильи Ильича"]]
+expect = [["Мохова Ильи Ильича", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Мохова Ильи Ильича"
+model = [["person", "индивидуального предпринимателя Мохова Ильи Ильича"]]
+expect = [["Мохова Ильи Ильича", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Лидией Игоревной"
+model = [["organization", "индивидуальным предпринимателем Моховой Лидией Игоревной"]]
+expect = [["Моховой Лидией Игоревной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Лидией Игоревной"
+expect = [["Моховой Лидией Игоревной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Лидией Игоревной"
+model = [["organization", "индивидуальным предпринимателем Моховой Лидией Игоревной"]]
+expect = [["Моховой Лидией Игоревной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Лидией Игоревной"
+model = [["organization", "Моховой Лидией Игоревной"]]
+expect = [["Моховой Лидией Игоревной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Лидией Игоревной"
+model = [["person", "индивидуальным предпринимателем Моховой Лидией Игоревной"]]
+expect = [["Моховой Лидией Игоревной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Брюн Анной Сергеевной"
+model = [["organization", "индивидуальным предпринимателем Брюн Анной Сергеевной"]]
+expect = [["Брюн Анной Сергеевной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Брюн Анной Сергеевной"
+expect = [["Брюн Анной Сергеевной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Брюн Анной Сергеевной"
+model = [["organization", "индивидуальным предпринимателем Брюн Анной Сергеевной"]]
+expect = [["Брюн Анной Сергеевной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Брюн Анной Сергеевной"
+model = [["organization", "Брюн Анной Сергеевной"]]
+expect = [["Брюн Анной Сергеевной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Брюн Анной Сергеевной"
+model = [["person", "индивидуальным предпринимателем Брюн Анной Сергеевной"]]
+expect = [["Брюн Анной Сергеевной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Ниной Ильиничной"
+model = [["organization", "индивидуальным предпринимателем Моховой Ниной Ильиничной"]]
+expect = [["Моховой Ниной Ильиничной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Ниной Ильиничной"
+expect = [["Моховой Ниной Ильиничной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Ниной Ильиничной"
+model = [["organization", "индивидуальным предпринимателем Моховой Ниной Ильиничной"]]
+expect = [["Моховой Ниной Ильиничной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Ниной Ильиничной"
+model = [["organization", "Моховой Ниной Ильиничной"]]
+expect = [["Моховой Ниной Ильиничной", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Моховой Ниной Ильиничной"
+model = [["person", "индивидуальным предпринимателем Моховой Ниной Ильиничной"]]
+expect = [["Моховой Ниной Ильиничной", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Моховой Нины Ильиничны"
+model = [["organization", "индивидуального предпринимателя Моховой Нины Ильиничны"]]
+expect = [["Моховой Нины Ильиничны", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Моховой Нины Ильиничны"
+expect = [["Моховой Нины Ильиничны", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Моховой Нины Ильиничны"
+model = [["organization", "индивидуального предпринимателя Моховой Нины Ильиничны"]]
+expect = [["Моховой Нины Ильиничны", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Моховой Нины Ильиничны"
+model = [["organization", "Моховой Нины Ильиничны"]]
+expect = [["Моховой Нины Ильиничны", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Моховой Нины Ильиничны"
+model = [["person", "индивидуального предпринимателя Моховой Нины Ильиничны"]]
+expect = [["Моховой Нины Ильиничны", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Моховой Лидии Игоревне"
+model = [["organization", "индивидуальному предпринимателю Моховой Лидии Игоревне"]]
+expect = [["Моховой Лидии Игоревне", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Моховой Лидии Игоревне"
+expect = [["Моховой Лидии Игоревне", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Моховой Лидии Игоревне"
+model = [["organization", "индивидуальному предпринимателю Моховой Лидии Игоревне"]]
+expect = [["Моховой Лидии Игоревне", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Моховой Лидии Игоревне"
+model = [["organization", "Моховой Лидии Игоревне"]]
+expect = [["Моховой Лидии Игоревне", "PERSON"]]
+
+[[case]]
+text = "индивидуальному предпринимателю Моховой Лидии Игоревне"
+model = [["person", "индивидуальному предпринимателю Моховой Лидии Игоревне"]]
+expect = [["Моховой Лидии Игоревне", "PERSON"]]
+
+[[case]]
+text = "на индивидуального предпринимателя Мохову Лидию Игоревну"
+model = [["organization", "на индивидуального предпринимателя Мохову Лидию Игоревну"]]
+expect = [["Мохову Лидию Игоревну", "PERSON"]]
+
+[[case]]
+text = "на индивидуального предпринимателя Мохову Лидию Игоревну"
+expect = [["Мохову Лидию Игоревну", "PERSON"]]
+
+[[case]]
+text = "на индивидуального предпринимателя Мохову Лидию Игоревну"
+model = [["organization", "на индивидуального предпринимателя Мохову Лидию Игоревну"]]
+expect = [["Мохову Лидию Игоревну", "PERSON"]]
+
+[[case]]
+text = "на индивидуального предпринимателя Мохову Лидию Игоревну"
+model = [["organization", "Мохову Лидию Игоревну"]]
+expect = [["Мохову Лидию Игоревну", "PERSON"]]
+
+[[case]]
+text = "на индивидуального предпринимателя Мохову Лидию Игоревну"
+model = [["person", "на индивидуального предпринимателя Мохову Лидию Игоревну"]]
+expect = [["Мохову Лидию Игоревну", "PERSON"]]
+
+# An individual entrepreneur is a person, «ИП» or «индивидуальный
+# предприниматель» outside the name, in any case form; a trading name in
+# quotes stays an organization, and placeholders stay no one (guide rule 1,
+# the maintainer's decision on #484 items 5 and 8, issue #562).
+
+[[case]]
+text = "ИП Мохов Л. Р."
+model = [["organization", "ИП Мохов Л. Р."]]
+expect = [["Мохов Л. Р.", "PERSON"]]
+
+[[case]]
+text = "ИП Мохов Л.Р."
+model = [["organization", "ИП Мохов Л.Р."]]
+expect = [["Мохов Л.Р.", "PERSON"]]
+
+[[case]]
+text = "ИП Мохов Л. Р.,"
+model = [["organization", "ИП Мохов Л. Р.,"]]
+expect = [["Мохов Л. Р.", "PERSON"]]
+
+[[case]]
+text = "ИП МОХОВ Л.Р."
+model = [["organization", "ИП МОХОВ Л.Р."]]
+expect = [["МОХОВ Л.Р.", "PERSON"]]
+
+[[case]]
+text = "ИП Л. Р. Мохов"
+model = [["organization", "ИП Л. Р. Мохов"]]
+expect = [["Л. Р. Мохов", "PERSON"]]
+
+[[case]]
+text = "ИП Ветлину Н.О."
+model = [["organization", "ИП Ветлину Н.О."]]
+expect = [["Ветлину Н.О.", "PERSON"]]
+
+[[case]]
+text = "ответчик ИП Мохов Л. Р."
+model = [["organization", "ответчик ИП Мохов Л. Р."]]
+expect = [["Мохов Л. Р.", "PERSON"]]
+
+[[case]]
+text = "индивидуальный предприниматель Мохов Лев Романович"
+model = [["organization", "индивидуальный предприниматель Мохов Лев Романович"]]
+expect = [["Мохов Лев Романович", "PERSON"]]
+
+[[case]]
+text = "Индивидуальный предприниматель Брюн Лидия Игоревна"
+model = [["organization", "Индивидуальный предприниматель Брюн Лидия Игоревна"]]
+expect = [["Брюн Лидия Игоревна", "PERSON"]]
+
+[[case]]
+text = "индивидуального предпринимателя Ветлина Н. О."
+model = [["organization", "индивидуального предпринимателя Ветлина Н. О."]]
+expect = [["Ветлина Н. О.", "PERSON"]]
+
+[[case]]
+text = "индивидуальным предпринимателем Мохов Лев Романович"
+model = [["organization", "индивидуальным предпринимателем Мохов Лев Романович"]]
+expect = [["Мохов Лев Романович", "PERSON"]]
+
+[[case]]
+text = "ИП Лев Романович Мохов"
+model = [["organization", "ИП Лев Романович Мохов"]]
+expect = [["Лев Романович Мохов", "PERSON"]]
+
+[[case]]
+text = "ИП Мохова Лидия Игоревна"
+model = [["organization", "ИП Мохова Лидия Игоревна"]]
+expect = [["Мохова Лидия Игоревна", "PERSON"]]
+
+[[case]]
+text = "ИП Мохов-Брюн Л. Р."
+model = [["organization", "ИП Мохов-Брюн Л. Р."]]
+expect = [["Мохов-Брюн Л. Р.", "PERSON"]]
+
+[[case]]
+text = "ИП Мохов Л. Р. магазин «Кедрач»"
+model = [["organization", "ИП Мохов Л. Р. магазин «Кедрач»"]]
+expect = [["ИП Мохов Л. Р. магазин «Кедрач»", "ORG"]]
+
+[[case]]
+text = "ИП «Кедрач»"
+model = [["organization", "ИП «Кедрач»"]]
+expect = [["ИП «Кедрач»", "ORG"]]
+
+[[case]]
+text = "ИП Мохов"
+model = [["organization", "ИП Мохов"]]
+expect = [["ИП Мохов", "ORG"]]
+
+[[case]]
+text = "ИП Мохов и партнёры"
+model = [["organization", "ИП Мохов и партнёры"]]
+expect = [["ИП Мохов и партнёры", "ORG"]]
+
+[[case]]
+text = "ООО «Мохов Л. Р.»"
+model = [["organization", "ООО «Мохов Л. Р.»"]]
+expect = [["ООО «Мохов Л. Р.»", "ORG"]]
+
+[[case]]
+text = "Мохов Л. Р."
+model = [["organization", "Мохов Л. Р."]]
+expect = [["Мохов Л. Р.", "ORG"]]
+
+[[case]]
+text = "Истец ИП Ветлин Н. О. и индивидуальный предприниматель Брюн Лидия Игоревна заключили договор с ООО «Север»."
+model = [["organization", "ИП Ветлин Н. О."], ["organization", "индивидуальный предприниматель Брюн Лидия Игоревна"], ["organization", "ООО «Север»"]]
+expect = [["Ветлин Н. О.", "PERSON"], ["Брюн Лидия Игоревна", "PERSON"], ["ООО «Север»", "ORG"]]
+
+[[case]]
+text = "Истец ИП Ветлин Н. О. и индивидуальный предприниматель Брюн Лидия Игоревна заключили договор с ООО «Север»."
+model = [["organization", "ООО «Север»"]]
+expect = [["Ветлин Н. О.", "PERSON"], ["Брюн Лидия Игоревна", "PERSON"], ["ООО «Север»", "ORG"]]
+
+[[case]]
+text = "Истец ИП Ветлин Н. О. и индивидуальный предприниматель Брюн Лидия Игоревна заключили договор с ООО «Север»."
+model = [["person", "ИП Ветлин Н. О."], ["person", "индивидуальный предприниматель Брюн Лидия Игоревна"], ["organization", "ООО «Север»"]]
+expect = [["Ветлин Н. О.", "PERSON"], ["Брюн Лидия Игоревна", "PERSON"], ["ООО «Север»", "ORG"]]
+
+[[case]]
+text = "Истец ИП Ветлин Н. О. и индивидуальный предприниматель Брюн Лидия Игоревна заключили договор с ООО «Север»."
+model = [["person", "Ветлин Н. О."], ["person", "Брюн Лидия Игоревна"], ["organization", "ООО «Север»"]]
+expect = [["Ветлин Н. О.", "PERSON"], ["Брюн Лидия Игоревна", "PERSON"], ["ООО «Север»", "ORG"]]
+
+# The model's organizations, or nothing for the names.
+# Or as persons with the status inside the span.
+# Or the model had the names right.
+# Case forms, and the initials without a space.
+[[case]]
+text = "Иск к индивидуальному предпринимателю Ветлину Н. О. и ИП Ветлину Н.О. отклонён; от индивидуального предпринимателя Мохова Льва Романовича поступил отзыв."
+model = [["organization", "индивидуальному предпринимателю Ветлину Н. О."], ["organization", "ИП Ветлину Н.О."], ["organization", "индивидуального предпринимателя Мохова Льва Романовича"]]
+expect = [["Ветлину Н. О.", "PERSON"], ["Ветлину Н.О.", "PERSON"], ["Мохова Льва Романовича", "PERSON"]]
+
+# A shop sign in quotes is an organization; only the name changes.
+[[case]]
+text = "Исполнитель: ИП Мохов Л. Р., магазин «Кедрач»."
+model = [["organization", "ИП Мохов Л. Р."], ["organization", "«Кедрач»"]]
+expect = [["Мохов Л. Р.", "PERSON"], ["«Кедрач»", "ORG"]]
+
+# The status alone, a company and a role are no names.
+[[case]]
+text = "Индивидуальный предприниматель вправе заключить договор. ИП Ромашка не явился."
+expect = []
+
+# Placeholders stay no one, their real initials PERSON alone.
+[[case]]
+text = "Истец ИП ФИО1 и ИП ФИО3 А-Х.О. подали иск."
+model = [["organization", "ИП ФИО1"], ["organization", "ИП ФИО3 А-Х.О."]]
+expect = [["А-Х.О.", "PERSON"]]
+
+# Role surnames and initials survive without other mentions.
+
+[[case]]
+text = "R. Masters"
+model = [["person", "R. Masters"]]
+expect = [["R. Masters", "PERSON"]]
+
+[[case]]
+text = "Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "Stewards"
+model = [["person", "Stewards"]]
+expect = [["Stewards", "PERSON"]]
+
+[[case]]
+text = "Master"
+model = [["person", "Master"]]
+expect = [["Master", "PERSON"]]
+
+[[case]]
+text = "Steward"
+model = [["person", "Steward"]]
+expect = [["Steward", "PERSON"]]
+
+[[case]]
+text = "Judge"
+model = [["person", "Judge"]]
+expect = [["Judge", "PERSON"]]
+
+[[case]]
+text = "Marshal"
+model = [["person", "Marshal"]]
+expect = [["Marshal", "PERSON"]]
+
+[[case]]
+text = "Sheriff"
+model = [["person", "Sheriff"]]
+expect = [["Sheriff", "PERSON"]]
+
+[[case]]
+text = "Bishop"
+model = [["person", "Bishop"]]
+expect = [["Bishop", "PERSON"]]
+
+[[case]]
+text = "Chancellor"
+model = [["person", "Chancellor"]]
+expect = [["Chancellor", "PERSON"]]
+
+[[case]]
+text = "Clerk"
+model = [["person", "Clerk"]]
+expect = [["Clerk", "PERSON"]]
+
+[[case]]
+text = "Mayor"
+model = [["person", "Mayor"]]
+expect = [["Mayor", "PERSON"]]
+
+[[case]]
+text = "Dean"
+model = [["person", "Dean"]]
+expect = [["Dean", "PERSON"]]
+
+[[case]]
+text = "Sergeant"
+model = [["person", "Sergeant"]]
+expect = [["Sergeant", "PERSON"]]
+
+[[case]]
+text = "Banker"
+model = [["person", "Banker"]]
+expect = [["Banker", "PERSON"]]
+
+[[case]]
+text = "Cook"
+model = [["person", "Cook"]]
+expect = [["Cook", "PERSON"]]
+
+[[case]]
+text = "Porter"
+model = [["person", "Porter"]]
+expect = [["Porter", "PERSON"]]
+
+[[case]]
+text = "Baker"
+model = [["person", "Baker"]]
+expect = [["Baker", "PERSON"]]
+
+[[case]]
+text = "Taylor"
+model = [["person", "Taylor"]]
+expect = [["Taylor", "PERSON"]]
+
+[[case]]
+text = "Mason"
+model = [["person", "Mason"]]
+expect = [["Mason", "PERSON"]]
+
+[[case]]
+text = "Carter"
+model = [["person", "Carter"]]
+expect = [["Carter", "PERSON"]]
+
+[[case]]
+text = "Fowler"
+model = [["person", "Fowler"]]
+expect = [["Fowler", "PERSON"]]
+
+[[case]]
+text = "Судья"
+model = [["person", "Судья"]]
+expect = [["Судья", "PERSON"]]
+
+[[case]]
+text = "Староста"
+model = [["person", "Староста"]]
+expect = [["Староста", "PERSON"]]
+
+[[case]]
+text = "Голова"
+model = [["person", "Голова"]]
+expect = [["Голова", "PERSON"]]
+
+[[case]]
+text = "Кузнец"
+model = [["person", "Кузнец"]]
+expect = [["Кузнец", "PERSON"]]
+
+[[case]]
+text = "Бухгалтер"
+model = [["person", "Бухгалтер"]]
+expect = [["Бухгалтер", "PERSON"]]
+
+[[case]]
+text = "R. Adviser"
+model = [["person", "R. Adviser"]]
+expect = [["R. Adviser", "PERSON"]]
+
+[[case]]
+text = "R. Advisers"
+model = [["person", "R. Advisers"]]
+expect = [["R. Advisers", "PERSON"]]
+
+[[case]]
+text = "R. Advisor"
+model = [["person", "R. Advisor"]]
+expect = [["R. Advisor", "PERSON"]]
+
+[[case]]
+text = "R. Advisors"
+model = [["person", "R. Advisors"]]
+expect = [["R. Advisors", "PERSON"]]
+
+[[case]]
+text = "R. Solicitor"
+model = [["person", "R. Solicitor"]]
+expect = [["R. Solicitor", "PERSON"]]
+
+[[case]]
+text = "R. Solicitors"
+model = [["person", "R. Solicitors"]]
+expect = [["R. Solicitors", "PERSON"]]
+
+[[case]]
+text = "R. Barrister"
+model = [["person", "R. Barrister"]]
+expect = [["R. Barrister", "PERSON"]]
+
+[[case]]
+text = "R. Barristers"
+model = [["person", "R. Barristers"]]
+expect = [["R. Barristers", "PERSON"]]
+
+[[case]]
+text = "R. Counsel"
+model = [["person", "R. Counsel"]]
+expect = [["R. Counsel", "PERSON"]]
+
+[[case]]
+text = "R. Counsels"
+model = [["person", "R. Counsels"]]
+expect = [["R. Counsels", "PERSON"]]
+
+[[case]]
+text = "R. Lawyer"
+model = [["person", "R. Lawyer"]]
+expect = [["R. Lawyer", "PERSON"]]
+
+[[case]]
+text = "R. Lawyers"
+model = [["person", "R. Lawyers"]]
+expect = [["R. Lawyers", "PERSON"]]
+
+[[case]]
+text = "R. Attorney"
+model = [["person", "R. Attorney"]]
+expect = [["R. Attorney", "PERSON"]]
+
+[[case]]
+text = "R. Attorneys"
+model = [["person", "R. Attorneys"]]
+expect = [["R. Attorneys", "PERSON"]]
+
+[[case]]
+text = "R. Client"
+model = [["person", "R. Client"]]
+expect = [["R. Client", "PERSON"]]
+
+[[case]]
+text = "R. Clients"
+model = [["person", "R. Clients"]]
+expect = [["R. Clients", "PERSON"]]
+
+[[case]]
+text = "R. Employer"
+model = [["person", "R. Employer"]]
+expect = [["R. Employer", "PERSON"]]
+
+[[case]]
+text = "R. Employers"
+model = [["person", "R. Employers"]]
+expect = [["R. Employers", "PERSON"]]
+
+[[case]]
+text = "R. Employee"
+model = [["person", "R. Employee"]]
+expect = [["R. Employee", "PERSON"]]
+
+[[case]]
+text = "R. Employees"
+model = [["person", "R. Employees"]]
+expect = [["R. Employees", "PERSON"]]
+
+[[case]]
+text = "R. Claimant"
+model = [["person", "R. Claimant"]]
+expect = [["R. Claimant", "PERSON"]]
+
+[[case]]
+text = "R. Claimants"
+model = [["person", "R. Claimants"]]
+expect = [["R. Claimants", "PERSON"]]
+
+[[case]]
+text = "R. Respondent"
+model = [["person", "R. Respondent"]]
+expect = [["R. Respondent", "PERSON"]]
+
+[[case]]
+text = "R. Respondents"
+model = [["person", "R. Respondents"]]
+expect = [["R. Respondents", "PERSON"]]
+
+[[case]]
+text = "R. Applicant"
+model = [["person", "R. Applicant"]]
+expect = [["R. Applicant", "PERSON"]]
+
+[[case]]
+text = "R. Applicants"
+model = [["person", "R. Applicants"]]
+expect = [["R. Applicants", "PERSON"]]
+
+[[case]]
+text = "R. Defendant"
+model = [["person", "R. Defendant"]]
+expect = [["R. Defendant", "PERSON"]]
+
+[[case]]
+text = "R. Defendants"
+model = [["person", "R. Defendants"]]
+expect = [["R. Defendants", "PERSON"]]
+
+[[case]]
+text = "R. Plaintiff"
+model = [["person", "R. Plaintiff"]]
+expect = [["R. Plaintiff", "PERSON"]]
+
+[[case]]
+text = "R. Plaintiffs"
+model = [["person", "R. Plaintiffs"]]
+expect = [["R. Plaintiffs", "PERSON"]]
+
+[[case]]
+text = "R. Appellant"
+model = [["person", "R. Appellant"]]
+expect = [["R. Appellant", "PERSON"]]
+
+[[case]]
+text = "R. Appellants"
+model = [["person", "R. Appellants"]]
+expect = [["R. Appellants", "PERSON"]]
+
+[[case]]
+text = "R. Party"
+model = [["person", "R. Party"]]
+expect = [["R. Party", "PERSON"]]
+
+[[case]]
+text = "R. Partys"
+model = [["person", "R. Partys"]]
+expect = [["R. Partys", "PERSON"]]
+
+[[case]]
+text = "R. Parties"
+model = [["person", "R. Parties"]]
+expect = [["R. Parties", "PERSON"]]
+
+[[case]]
+text = "R. Partiess"
+model = [["person", "R. Partiess"]]
+expect = [["R. Partiess", "PERSON"]]
+
+[[case]]
+text = "R. Buyer"
+model = [["person", "R. Buyer"]]
+expect = [["R. Buyer", "PERSON"]]
+
+[[case]]
+text = "R. Buyers"
+model = [["person", "R. Buyers"]]
+expect = [["R. Buyers", "PERSON"]]
+
+[[case]]
+text = "R. Seller"
+model = [["person", "R. Seller"]]
+expect = [["R. Seller", "PERSON"]]
+
+[[case]]
+text = "R. Sellers"
+model = [["person", "R. Sellers"]]
+expect = [["R. Sellers", "PERSON"]]
+
+[[case]]
+text = "R. Landlord"
+model = [["person", "R. Landlord"]]
+expect = [["R. Landlord", "PERSON"]]
+
+[[case]]
+text = "R. Landlords"
+model = [["person", "R. Landlords"]]
+expect = [["R. Landlords", "PERSON"]]
+
+[[case]]
+text = "R. Tenant"
+model = [["person", "R. Tenant"]]
+expect = [["R. Tenant", "PERSON"]]
+
+[[case]]
+text = "R. Tenants"
+model = [["person", "R. Tenants"]]
+expect = [["R. Tenants", "PERSON"]]
+
+[[case]]
+text = "R. Lessor"
+model = [["person", "R. Lessor"]]
+expect = [["R. Lessor", "PERSON"]]
+
+[[case]]
+text = "R. Lessors"
+model = [["person", "R. Lessors"]]
+expect = [["R. Lessors", "PERSON"]]
+
+[[case]]
+text = "R. Lessee"
+model = [["person", "R. Lessee"]]
+expect = [["R. Lessee", "PERSON"]]
+
+[[case]]
+text = "R. Lessees"
+model = [["person", "R. Lessees"]]
+expect = [["R. Lessees", "PERSON"]]
+
+[[case]]
+text = "R. Licensor"
+model = [["person", "R. Licensor"]]
+expect = [["R. Licensor", "PERSON"]]
+
+[[case]]
+text = "R. Licensors"
+model = [["person", "R. Licensors"]]
+expect = [["R. Licensors", "PERSON"]]
+
+[[case]]
+text = "R. Licensee"
+model = [["person", "R. Licensee"]]
+expect = [["R. Licensee", "PERSON"]]
+
+[[case]]
+text = "R. Licensees"
+model = [["person", "R. Licensees"]]
+expect = [["R. Licensees", "PERSON"]]
+
+[[case]]
+text = "R. Contractor"
+model = [["person", "R. Contractor"]]
+expect = [["R. Contractor", "PERSON"]]
+
+[[case]]
+text = "R. Contractors"
+model = [["person", "R. Contractors"]]
+expect = [["R. Contractors", "PERSON"]]
+
+[[case]]
+text = "R. Customer"
+model = [["person", "R. Customer"]]
+expect = [["R. Customer", "PERSON"]]
+
+[[case]]
+text = "R. Customers"
+model = [["person", "R. Customers"]]
+expect = [["R. Customers", "PERSON"]]
+
+[[case]]
+text = "R. Supplier"
+model = [["person", "R. Supplier"]]
+expect = [["R. Supplier", "PERSON"]]
+
+[[case]]
+text = "R. Suppliers"
+model = [["person", "R. Suppliers"]]
+expect = [["R. Suppliers", "PERSON"]]
+
+[[case]]
+text = "R. Company"
+model = [["person", "R. Company"]]
+expect = [["R. Company", "PERSON"]]
+
+[[case]]
+text = "R. Companys"
+model = [["person", "R. Companys"]]
+expect = [["R. Companys", "PERSON"]]
+
+[[case]]
+text = "R. Director"
+model = [["person", "R. Director"]]
+expect = [["R. Director", "PERSON"]]
+
+[[case]]
+text = "R. Directors"
+model = [["person", "R. Directors"]]
+expect = [["R. Directors", "PERSON"]]
+
+[[case]]
+text = "R. Witness"
+model = [["person", "R. Witness"]]
+expect = [["R. Witness", "PERSON"]]
+
+[[case]]
+text = "R. Witnesss"
+model = [["person", "R. Witnesss"]]
+expect = [["R. Witnesss", "PERSON"]]
+
+[[case]]
+text = "R. Judge"
+model = [["person", "R. Judge"]]
+expect = [["R. Judge", "PERSON"]]
+
+[[case]]
+text = "R. Judges"
+model = [["person", "R. Judges"]]
+expect = [["R. Judges", "PERSON"]]
+
+[[case]]
+text = "R. Owner"
+model = [["person", "R. Owner"]]
+expect = [["R. Owner", "PERSON"]]
+
+[[case]]
+text = "R. Owners"
+model = [["person", "R. Owners"]]
+expect = [["R. Owners", "PERSON"]]
+
+[[case]]
+text = "R. Repairer"
+model = [["person", "R. Repairer"]]
+expect = [["R. Repairer", "PERSON"]]
+
+[[case]]
+text = "R. Repairers"
+model = [["person", "R. Repairers"]]
+expect = [["R. Repairers", "PERSON"]]
+
+[[case]]
+text = "R. Assignee"
+model = [["person", "R. Assignee"]]
+expect = [["R. Assignee", "PERSON"]]
+
+[[case]]
+text = "R. Assignees"
+model = [["person", "R. Assignees"]]
+expect = [["R. Assignees", "PERSON"]]
+
+[[case]]
+text = "R. Assignor"
+model = [["person", "R. Assignor"]]
+expect = [["R. Assignor", "PERSON"]]
+
+[[case]]
+text = "R. Assignors"
+model = [["person", "R. Assignors"]]
+expect = [["R. Assignors", "PERSON"]]
+
+[[case]]
+text = "R. Provider"
+model = [["person", "R. Provider"]]
+expect = [["R. Provider", "PERSON"]]
+
+[[case]]
+text = "R. Providers"
+model = [["person", "R. Providers"]]
+expect = [["R. Providers", "PERSON"]]
+
+[[case]]
+text = "R. Debtor"
+model = [["person", "R. Debtor"]]
+expect = [["R. Debtor", "PERSON"]]
+
+[[case]]
+text = "R. Debtors"
+model = [["person", "R. Debtors"]]
+expect = [["R. Debtors", "PERSON"]]
+
+[[case]]
+text = "R. Trustee"
+model = [["person", "R. Trustee"]]
+expect = [["R. Trustee", "PERSON"]]
+
+[[case]]
+text = "R. Trustees"
+model = [["person", "R. Trustees"]]
+expect = [["R. Trustees", "PERSON"]]
+
+[[case]]
+text = "R. Creditor"
+model = [["person", "R. Creditor"]]
+expect = [["R. Creditor", "PERSON"]]
+
+[[case]]
+text = "R. Creditors"
+model = [["person", "R. Creditors"]]
+expect = [["R. Creditors", "PERSON"]]
+
+[[case]]
+text = "R. Appellee"
+model = [["person", "R. Appellee"]]
+expect = [["R. Appellee", "PERSON"]]
+
+[[case]]
+text = "R. Appellees"
+model = [["person", "R. Appellees"]]
+expect = [["R. Appellees", "PERSON"]]
+
+[[case]]
+text = "R. Affiliate"
+model = [["person", "R. Affiliate"]]
+expect = [["R. Affiliate", "PERSON"]]
+
+[[case]]
+text = "R. Affiliates"
+model = [["person", "R. Affiliates"]]
+expect = [["R. Affiliates", "PERSON"]]
+
+[[case]]
+text = "R. Agent"
+model = [["person", "R. Agent"]]
+expect = [["R. Agent", "PERSON"]]
+
+[[case]]
+text = "R. Agents"
+model = [["person", "R. Agents"]]
+expect = [["R. Agents", "PERSON"]]
+
+[[case]]
+text = "R. Subscriber"
+model = [["person", "R. Subscriber"]]
+expect = [["R. Subscriber", "PERSON"]]
+
+[[case]]
+text = "R. Subscribers"
+model = [["person", "R. Subscribers"]]
+expect = [["R. Subscribers", "PERSON"]]
+
+[[case]]
+text = "R. Dealer"
+model = [["person", "R. Dealer"]]
+expect = [["R. Dealer", "PERSON"]]
+
+[[case]]
+text = "R. Dealers"
+model = [["person", "R. Dealers"]]
+expect = [["R. Dealers", "PERSON"]]
+
+[[case]]
+text = "R. Sponsor"
+model = [["person", "R. Sponsor"]]
+expect = [["R. Sponsor", "PERSON"]]
+
+[[case]]
+text = "R. Sponsors"
+model = [["person", "R. Sponsors"]]
+expect = [["R. Sponsors", "PERSON"]]
+
+[[case]]
+text = "R. Recipient"
+model = [["person", "R. Recipient"]]
+expect = [["R. Recipient", "PERSON"]]
+
+[[case]]
+text = "R. Recipients"
+model = [["person", "R. Recipients"]]
+expect = [["R. Recipients", "PERSON"]]
+
+[[case]]
+text = "R. Franchisee"
+model = [["person", "R. Franchisee"]]
+expect = [["R. Franchisee", "PERSON"]]
+
+[[case]]
+text = "R. Franchisees"
+model = [["person", "R. Franchisees"]]
+expect = [["R. Franchisees", "PERSON"]]
+
+[[case]]
+text = "R. Participant"
+model = [["person", "R. Participant"]]
+expect = [["R. Participant", "PERSON"]]
+
+[[case]]
+text = "R. Participants"
+model = [["person", "R. Participants"]]
+expect = [["R. Participants", "PERSON"]]
+
+[[case]]
+text = "R. User"
+model = [["person", "R. User"]]
+expect = [["R. User", "PERSON"]]
+
+[[case]]
+text = "R. Users"
+model = [["person", "R. Users"]]
+expect = [["R. Users", "PERSON"]]
+
+[[case]]
+text = "R. Discloser"
+model = [["person", "R. Discloser"]]
+expect = [["R. Discloser", "PERSON"]]
+
+[[case]]
+text = "R. Disclosers"
+model = [["person", "R. Disclosers"]]
+expect = [["R. Disclosers", "PERSON"]]
+
+[[case]]
+text = "R. Reviewer"
+model = [["person", "R. Reviewer"]]
+expect = [["R. Reviewer", "PERSON"]]
+
+[[case]]
+text = "R. Reviewers"
+model = [["person", "R. Reviewers"]]
+expect = [["R. Reviewers", "PERSON"]]
+
+[[case]]
+text = "R. Surveyor"
+model = [["person", "R. Surveyor"]]
+expect = [["R. Surveyor", "PERSON"]]
+
+[[case]]
+text = "R. Surveyors"
+model = [["person", "R. Surveyors"]]
+expect = [["R. Surveyors", "PERSON"]]
+
+[[case]]
+text = "R. Representative"
+model = [["person", "R. Representative"]]
+expect = [["R. Representative", "PERSON"]]
+
+[[case]]
+text = "R. Representatives"
+model = [["person", "R. Representatives"]]
+expect = [["R. Representatives", "PERSON"]]
+
+[[case]]
+text = "R. Secretary"
+model = [["person", "R. Secretary"]]
+expect = [["R. Secretary", "PERSON"]]
+
+[[case]]
+text = "R. Secretarys"
+model = [["person", "R. Secretarys"]]
+expect = [["R. Secretarys", "PERSON"]]
+
+[[case]]
+text = "R. Expert"
+model = [["person", "R. Expert"]]
+expect = [["R. Expert", "PERSON"]]
+
+[[case]]
+text = "R. Experts"
+model = [["person", "R. Experts"]]
+expect = [["R. Experts", "PERSON"]]
+
+[[case]]
+text = "R. Registrar"
+model = [["person", "R. Registrar"]]
+expect = [["R. Registrar", "PERSON"]]
+
+[[case]]
+text = "R. Registrars"
+model = [["person", "R. Registrars"]]
+expect = [["R. Registrars", "PERSON"]]
+
+[[case]]
+text = "R. Assessor"
+model = [["person", "R. Assessor"]]
+expect = [["R. Assessor", "PERSON"]]
+
+[[case]]
+text = "R. Assessors"
+model = [["person", "R. Assessors"]]
+expect = [["R. Assessors", "PERSON"]]
+
+[[case]]
+text = "R. Adjudicator"
+model = [["person", "R. Adjudicator"]]
+expect = [["R. Adjudicator", "PERSON"]]
+
+[[case]]
+text = "R. Adjudicators"
+model = [["person", "R. Adjudicators"]]
+expect = [["R. Adjudicators", "PERSON"]]
+
+[[case]]
+text = "R. Mediator"
+model = [["person", "R. Mediator"]]
+expect = [["R. Mediator", "PERSON"]]
+
+[[case]]
+text = "R. Mediators"
+model = [["person", "R. Mediators"]]
+expect = [["R. Mediators", "PERSON"]]
+
+[[case]]
+text = "R. Arbitrator"
+model = [["person", "R. Arbitrator"]]
+expect = [["R. Arbitrator", "PERSON"]]
+
+[[case]]
+text = "R. Arbitrators"
+model = [["person", "R. Arbitrators"]]
+expect = [["R. Arbitrators", "PERSON"]]
+
+[[case]]
+text = "R. Clerk"
+model = [["person", "R. Clerk"]]
+expect = [["R. Clerk", "PERSON"]]
+
+[[case]]
+text = "R. Clerks"
+model = [["person", "R. Clerks"]]
+expect = [["R. Clerks", "PERSON"]]
+
+[[case]]
+text = "R. Leader"
+model = [["person", "R. Leader"]]
+expect = [["R. Leader", "PERSON"]]
+
+[[case]]
+text = "R. Leaders"
+model = [["person", "R. Leaders"]]
+expect = [["R. Leaders", "PERSON"]]
+
+[[case]]
+text = "R. Investigator"
+model = [["person", "R. Investigator"]]
+expect = [["R. Investigator", "PERSON"]]
+
+[[case]]
+text = "R. Investigators"
+model = [["person", "R. Investigators"]]
+expect = [["R. Investigators", "PERSON"]]
+
+[[case]]
+text = "R. Specialist"
+model = [["person", "R. Specialist"]]
+expect = [["R. Specialist", "PERSON"]]
+
+[[case]]
+text = "R. Specialists"
+model = [["person", "R. Specialists"]]
+expect = [["R. Specialists", "PERSON"]]
+
+[[case]]
+text = "R. Marshal"
+model = [["person", "R. Marshal"]]
+expect = [["R. Marshal", "PERSON"]]
+
+[[case]]
+text = "R. Marshals"
+model = [["person", "R. Marshals"]]
+expect = [["R. Marshals", "PERSON"]]
+
+[[case]]
+text = "R. Supervisor"
+model = [["person", "R. Supervisor"]]
+expect = [["R. Supervisor", "PERSON"]]
+
+[[case]]
+text = "R. Supervisors"
+model = [["person", "R. Supervisors"]]
+expect = [["R. Supervisors", "PERSON"]]
+
+[[case]]
+text = "R. Chair"
+model = [["person", "R. Chair"]]
+expect = [["R. Chair", "PERSON"]]
+
+[[case]]
+text = "R. Chairs"
+model = [["person", "R. Chairs"]]
+expect = [["R. Chairs", "PERSON"]]
+
+[[case]]
+text = "R. Chairman"
+model = [["person", "R. Chairman"]]
+expect = [["R. Chairman", "PERSON"]]
+
+[[case]]
+text = "R. Chairmans"
+model = [["person", "R. Chairmans"]]
+expect = [["R. Chairmans", "PERSON"]]
+
+[[case]]
+text = "R. President"
+model = [["person", "R. President"]]
+expect = [["R. President", "PERSON"]]
+
+[[case]]
+text = "R. Presidents"
+model = [["person", "R. Presidents"]]
+expect = [["R. Presidents", "PERSON"]]
+
+[[case]]
+text = "R. Sergeant"
+model = [["person", "R. Sergeant"]]
+expect = [["R. Sergeant", "PERSON"]]
+
+[[case]]
+text = "R. Sergeants"
+model = [["person", "R. Sergeants"]]
+expect = [["R. Sergeants", "PERSON"]]
+
+[[case]]
+text = "R. Sheriff"
+model = [["person", "R. Sheriff"]]
+expect = [["R. Sheriff", "PERSON"]]
+
+[[case]]
+text = "R. Sheriffs"
+model = [["person", "R. Sheriffs"]]
+expect = [["R. Sheriffs", "PERSON"]]
+
+[[case]]
+text = "R. Undersheriff"
+model = [["person", "R. Undersheriff"]]
+expect = [["R. Undersheriff", "PERSON"]]
+
+[[case]]
+text = "R. Undersheriffs"
+model = [["person", "R. Undersheriffs"]]
+expect = [["R. Undersheriffs", "PERSON"]]
+
+[[case]]
+text = "R. Master"
+model = [["person", "R. Master"]]
+expect = [["R. Master", "PERSON"]]
+
+[[case]]
+text = "R. Recorder"
+model = [["person", "R. Recorder"]]
+expect = [["R. Recorder", "PERSON"]]
+
+[[case]]
+text = "R. Recorders"
+model = [["person", "R. Recorders"]]
+expect = [["R. Recorders", "PERSON"]]
+
+[[case]]
+text = "R. Administrator"
+model = [["person", "R. Administrator"]]
+expect = [["R. Administrator", "PERSON"]]
+
+[[case]]
+text = "R. Administrators"
+model = [["person", "R. Administrators"]]
+expect = [["R. Administrators", "PERSON"]]
+
+[[case]]
+text = "R. Notary"
+model = [["person", "R. Notary"]]
+expect = [["R. Notary", "PERSON"]]
+
+[[case]]
+text = "R. Notarys"
+model = [["person", "R. Notarys"]]
+expect = [["R. Notarys", "PERSON"]]
+
+[[case]]
+text = "R. Esquire"
+model = [["person", "R. Esquire"]]
+expect = [["R. Esquire", "PERSON"]]
+
+[[case]]
+text = "R. Esquires"
+model = [["person", "R. Esquires"]]
+expect = [["R. Esquires", "PERSON"]]
+
+[[case]]
+text = "R. Treasurer"
+model = [["person", "R. Treasurer"]]
+expect = [["R. Treasurer", "PERSON"]]
+
+[[case]]
+text = "R. Treasurers"
+model = [["person", "R. Treasurers"]]
+expect = [["R. Treasurers", "PERSON"]]
+
+[[case]]
+text = "R. Ceo"
+model = [["person", "R. Ceo"]]
+expect = [["R. Ceo", "PERSON"]]
+
+[[case]]
+text = "R. Ceos"
+model = [["person", "R. Ceos"]]
+expect = [["R. Ceos", "PERSON"]]
+
+[[case]]
+text = "R. Cxo"
+model = [["person", "R. Cxo"]]
+expect = [["R. Cxo", "PERSON"]]
+
+[[case]]
+text = "R. Cxos"
+model = [["person", "R. Cxos"]]
+expect = [["R. Cxos", "PERSON"]]
+
+[[case]]
+text = "R. Hod"
+model = [["person", "R. Hod"]]
+expect = [["R. Hod", "PERSON"]]
+
+[[case]]
+text = "R. Hods"
+model = [["person", "R. Hods"]]
+expect = [["R. Hods", "PERSON"]]
+
+[[case]]
+text = "R. Magistrate"
+model = [["person", "R. Magistrate"]]
+expect = [["R. Magistrate", "PERSON"]]
+
+[[case]]
+text = "R. Magistrates"
+model = [["person", "R. Magistrates"]]
+expect = [["R. Magistrates", "PERSON"]]
+
+[[case]]
+text = "R. Team"
+model = [["person", "R. Team"]]
+expect = [["R. Team", "PERSON"]]
+
+[[case]]
+text = "R. Teams"
+model = [["person", "R. Teams"]]
+expect = [["R. Teams", "PERSON"]]
+
+[[case]]
+text = "R. Officer"
+model = [["person", "R. Officer"]]
+expect = [["R. Officer", "PERSON"]]
+
+[[case]]
+text = "R. Officers"
+model = [["person", "R. Officers"]]
+expect = [["R. Officers", "PERSON"]]
+
+[[case]]
+text = "R. Committee"
+model = [["person", "R. Committee"]]
+expect = [["R. Committee", "PERSON"]]
+
+[[case]]
+text = "R. Committees"
+model = [["person", "R. Committees"]]
+expect = [["R. Committees", "PERSON"]]
+
+[[case]]
+text = "R. Inspector"
+model = [["person", "R. Inspector"]]
+expect = [["R. Inspector", "PERSON"]]
+
+[[case]]
+text = "R. Inspectors"
+model = [["person", "R. Inspectors"]]
+expect = [["R. Inspectors", "PERSON"]]
+
+[[case]]
+text = "R. Desk"
+model = [["person", "R. Desk"]]
+expect = [["R. Desk", "PERSON"]]
+
+[[case]]
+text = "R. Desks"
+model = [["person", "R. Desks"]]
+expect = [["R. Desks", "PERSON"]]
+
+[[case]]
+text = "R. Secretaries"
+model = [["person", "R. Secretaries"]]
+expect = [["R. Secretaries", "PERSON"]]
+
+[[case]]
+text = "R. Deputies"
+model = [["person", "R. Deputies"]]
+expect = [["R. Deputies", "PERSON"]]
+
+[[case]]
+text = "R. Chairmen"
+model = [["person", "R. Chairmen"]]
+expect = [["R. Chairmen", "PERSON"]]
+
+[[case]]
+text = "R. Manager"
+model = [["person", "R. Manager"]]
+expect = [["R. Manager", "PERSON"]]
+
+[[case]]
+text = "R. Managers"
+model = [["person", "R. Managers"]]
+expect = [["R. Managers", "PERSON"]]
+
+[[case]]
+text = "R. Заказчик"
+model = [["person", "R. Заказчик"]]
+expect = [["R. Заказчик", "PERSON"]]
+
+[[case]]
+text = "R. Исполнител"
+model = [["person", "R. Исполнител"]]
+expect = [["R. Исполнител", "PERSON"]]
+
+[[case]]
+text = "R. Подрядчик"
+model = [["person", "R. Подрядчик"]]
+expect = [["R. Подрядчик", "PERSON"]]
+
+[[case]]
+text = "R. Арендатор"
+model = [["person", "R. Арендатор"]]
+expect = [["R. Арендатор", "PERSON"]]
+
+[[case]]
+text = "R. Арендодател"
+model = [["person", "R. Арендодател"]]
+expect = [["R. Арендодател", "PERSON"]]
+
+[[case]]
+text = "R. Покупател"
+model = [["person", "R. Покупател"]]
+expect = [["R. Покупател", "PERSON"]]
+
+[[case]]
+text = "R. Продав"
+model = [["person", "R. Продав"]]
+expect = [["R. Продав", "PERSON"]]
+
+[[case]]
+text = "R. Работник"
+model = [["person", "R. Работник"]]
+expect = [["R. Работник", "PERSON"]]
+
+[[case]]
+text = "R. Работодател"
+model = [["person", "R. Работодател"]]
+expect = [["R. Работодател", "PERSON"]]
+
+[[case]]
+text = "R. Сторон"
+model = [["person", "R. Сторон"]]
+expect = [["R. Сторон", "PERSON"]]
+
+[[case]]
+text = "R. Заимодавец"
+model = [["person", "R. Заимодавец"]]
+expect = [["R. Заимодавец", "PERSON"]]
+
+[[case]]
+text = "R. Заимодавц"
+model = [["person", "R. Заимодавц"]]
+expect = [["R. Заимодавц", "PERSON"]]
+
+[[case]]
+text = "R. Займодавец"
+model = [["person", "R. Займодавец"]]
+expect = [["R. Займодавец", "PERSON"]]
+
+[[case]]
+text = "R. Займодавц"
+model = [["person", "R. Займодавц"]]
+expect = [["R. Займодавц", "PERSON"]]
+
+[[case]]
+text = "R. Истец"
+model = [["person", "R. Истец"]]
+expect = [["R. Истец", "PERSON"]]
+
+[[case]]
+text = "R. Истц"
+model = [["person", "R. Истц"]]
+expect = [["R. Истц", "PERSON"]]
+
+[[case]]
+text = "R. Ответчик"
+model = [["person", "R. Ответчик"]]
+expect = [["R. Ответчик", "PERSON"]]
+
+[[case]]
+text = "R. Заявител"
+model = [["person", "R. Заявител"]]
+expect = [["R. Заявител", "PERSON"]]
+
+[[case]]
+text = "R. Должник"
+model = [["person", "R. Должник"]]
+expect = [["R. Должник", "PERSON"]]
+
+[[case]]
+text = "R. Кассатор"
+model = [["person", "R. Кассатор"]]
+expect = [["R. Кассатор", "PERSON"]]
+
+[[case]]
+text = "R. Предпринимател"
+model = [["person", "R. Предпринимател"]]
+expect = [["R. Предпринимател", "PERSON"]]
+
+[[case]]
+text = "R. Правообладател"
+model = [["person", "R. Правообладател"]]
+expect = [["R. Правообладател", "PERSON"]]
+
+[[case]]
+text = "R. Заемщик"
+model = [["person", "R. Заемщик"]]
+expect = [["R. Заемщик", "PERSON"]]
+
+[[case]]
+text = "R. Заёмщик"
+model = [["person", "R. Заёмщик"]]
+expect = [["R. Заёмщик", "PERSON"]]
+
+[[case]]
+text = "R. Кредитор"
+model = [["person", "R. Кредитор"]]
+expect = [["R. Кредитор", "PERSON"]]
+
+[[case]]
+text = "R. Представител"
+model = [["person", "R. Представител"]]
+expect = [["R. Представител", "PERSON"]]
+
+[[case]]
+text = "R. Доверител"
+model = [["person", "R. Доверител"]]
+expect = [["R. Доверител", "PERSON"]]
+
+[[case]]
+text = "R. Поверенн"
+model = [["person", "R. Поверенн"]]
+expect = [["R. Поверенн", "PERSON"]]
+
+[[case]]
+text = "R. Супруг"
+model = [["person", "R. Супруг"]]
+expect = [["R. Супруг", "PERSON"]]
+
+[[case]]
+text = "R. Адвокат"
+model = [["person", "R. Адвокат"]]
+expect = [["R. Адвокат", "PERSON"]]
+
+[[case]]
+text = "R. Юрист"
+model = [["person", "R. Юрист"]]
+expect = [["R. Юрист", "PERSON"]]
+
+[[case]]
+text = "R. Директор"
+model = [["person", "R. Директор"]]
+expect = [["R. Директор", "PERSON"]]
+
+[[case]]
+text = "R. Эксперт"
+model = [["person", "R. Эксперт"]]
+expect = [["R. Эксперт", "PERSON"]]
+
+[[case]]
+text = "R. Секретар"
+model = [["person", "R. Секретар"]]
+expect = [["R. Секретар", "PERSON"]]
+
+[[case]]
+text = "R. Свидетел"
+model = [["person", "R. Свидетел"]]
+expect = [["R. Свидетел", "PERSON"]]
+
+[[case]]
+text = "R. Собственник"
+model = [["person", "R. Собственник"]]
+expect = [["R. Собственник", "PERSON"]]
+
+[[case]]
+text = "R. Владел"
+model = [["person", "R. Владел"]]
+expect = [["R. Владел", "PERSON"]]
+
+[[case]]
+text = "R. Поставщик"
+model = [["person", "R. Поставщик"]]
+expect = [["R. Поставщик", "PERSON"]]
+
+[[case]]
+text = "R. Руководител"
+model = [["person", "R. Руководител"]]
+expect = [["R. Руководител", "PERSON"]]
+
+[[case]]
+text = "R. Бухгалтер"
+model = [["person", "R. Бухгалтер"]]
+expect = [["R. Бухгалтер", "PERSON"]]
+
+[[case]]
+text = "R. Уполномоченн"
+model = [["person", "R. Уполномоченн"]]
+expect = [["R. Уполномоченн", "PERSON"]]
+
+[[case]]
+text = "R. Управляющ"
+model = [["person", "R. Управляющ"]]
+expect = [["R. Управляющ", "PERSON"]]
+
+[[case]]
+text = "R. Ребен"
+model = [["person", "R. Ребен"]]
+expect = [["R. Ребен", "PERSON"]]
+
+[[case]]
+text = "R. Ребён"
+model = [["person", "R. Ребён"]]
+expect = [["R. Ребён", "PERSON"]]
+
+[[case]]
+text = "R. Лицо"
+model = [["person", "R. Лицо"]]
+expect = [["R. Лицо", "PERSON"]]
+
+[[case]]
+text = "R. Лица"
+model = [["person", "R. Лица"]]
+expect = [["R. Лица", "PERSON"]]
+
+[[case]]
+text = "R. Лицу"
+model = [["person", "R. Лицу"]]
+expect = [["R. Лицу", "PERSON"]]
+
+[[case]]
+text = "R. Лицом"
+model = [["person", "R. Лицом"]]
+expect = [["R. Лицом", "PERSON"]]
+
+[[case]]
+text = "R. Лице"
+model = [["person", "R. Лице"]]
+expect = [["R. Лице", "PERSON"]]
+
+[[case]]
+text = "R. Лиц"
+model = [["person", "R. Лиц"]]
+expect = [["R. Лиц", "PERSON"]]
+
+[[case]]
+text = "R. Лицам"
+model = [["person", "R. Лицам"]]
+expect = [["R. Лицам", "PERSON"]]
+
+[[case]]
+text = "R. Лицами"
+model = [["person", "R. Лицами"]]
+expect = [["R. Лицами", "PERSON"]]
+
+[[case]]
+text = "R. Лицах"
+model = [["person", "R. Лицах"]]
+expect = [["R. Лицах", "PERSON"]]
+
+[[case]]
+text = "R. Собрание"
+model = [["person", "R. Собрание"]]
+expect = [["R. Собрание", "PERSON"]]
+
+[[case]]
+text = "R. Собрания"
+model = [["person", "R. Собрания"]]
+expect = [["R. Собрания", "PERSON"]]
+
+[[case]]
+text = "R. Собранию"
+model = [["person", "R. Собранию"]]
+expect = [["R. Собранию", "PERSON"]]
+
+[[case]]
+text = "R. Собранием"
+model = [["person", "R. Собранием"]]
+expect = [["R. Собранием", "PERSON"]]
+
+[[case]]
+text = "R. Собрании"
+model = [["person", "R. Собрании"]]
+expect = [["R. Собрании", "PERSON"]]
+
+# Exercise every role word/stem, rather than protecting only Masters.
+[[case]]
+text = "masters"
+model = [["person", "masters"]]
+expect = []
+
+[[case]]
+text = "judges"
+model = [["person", "judges"]]
+expect = []
+
+[[case]]
+text = "Judges"
+model = [["person", "Judges"]]
+expect = []
+
+[[case]]
+text = "the Masters"
+model = [["person", "the Masters"]]
+expect = []
+
+[[case]]
+text = "the Judges"
+model = [["person", "the Judges"]]
+expect = []
+
+[[case]]
+text = "these Judges"
+model = [["person", "Judges"]]
+expect = []
+
+# Role surnames after said and possessives survive.
+
+# Only Masters is supplied: no other name seed can rescue it.
+[[case]]
+text = "Willis said Masters did not author these two notes"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "Willis testified that Masters did not sign."
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "said Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "her Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "his Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "their Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "its Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "our Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "my Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "your Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "a Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "an Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "this Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "that Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "этот Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "the Masters"
+model = [["person", "Masters"]]
+expect = []
+
+[[case]]
+text = "the, Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "the: Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "the — Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "the spoke to Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "these Masters"
+model = [["person", "Masters"]]
+expect = []
+
+[[case]]
+text = "these, Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "these: Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "these — Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "these spoke to Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "those Masters"
+model = [["person", "Masters"]]
+expect = []
+
+[[case]]
+text = "those, Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "those: Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "those — Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "those spoke to Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "such Masters"
+model = [["person", "Masters"]]
+expect = []
+
+[[case]]
+text = "such, Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "such: Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "such — Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "such spoke to Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "данный Masters"
+model = [["person", "Masters"]]
+expect = []
+
+[[case]]
+text = "данный, Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "данный: Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "данный — Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "данный spoke to Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "указанный Masters"
+model = [["person", "Masters"]]
+expect = []
+
+[[case]]
+text = "указанный, Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "указанный: Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "указанный — Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+[[case]]
+text = "указанный spoke to Masters"
+model = [["person", "Masters"]]
+expect = [["Masters", "PERSON"]]
+
+# A role can also be a surname. Titles, initials, full names and later
+# surname-only mentions must keep that real name (#385).
+
+[[case]]
+text = "Edda Leader"
+model = [["person", "Edda Leader"]]
+expect = [["Edda Leader", "PERSON"]]
+
+[[case]]
+text = "Ivo Chair"
+model = [["person", "Ivo Chair"]]
+expect = [["Ivo Chair", "PERSON"]]
+
+[[case]]
+text = "Edda Trustee"
+model = [["person", "Edda Trustee"]]
+expect = [["Edda Trustee", "PERSON"]]
+
+[[case]]
+text = "Ivo Esquire"
+model = [["person", "Ivo Esquire"]]
+expect = [["Ivo Esquire", "PERSON"]]
+
+[[case]]
+text = "Edda Investigator"
+model = [["person", "Edda Investigator"]]
+expect = [["Edda Investigator", "PERSON"]]
+
+[[case]]
+text = "Ivo Participant"
+model = [["person", "Ivo Participant"]]
+expect = [["Ivo Participant", "PERSON"]]
+
+[[case]]
+text = "Edda Clerk"
+model = [["person", "Edda Clerk"]]
+expect = [["Edda Clerk", "PERSON"]]
+
+[[case]]
+text = "Лада Должник"
+model = [["person", "Лада Должник"]]
+expect = [["Лада Должник", "PERSON"]]
+
+[[case]]
+text = "Иво Кассатор"
+model = [["person", "Иво Кассатор"]]
+expect = [["Иво Кассатор", "PERSON"]]
+
+[[case]]
+text = "Лада Руководитель"
+model = [["person", "Лада Руководитель"]]
+expect = [["Лада Руководитель", "PERSON"]]
+
+[[case]]
+text = "Иво Уполномоченный"
+model = [["person", "Иво Уполномоченный"]]
+expect = [["Иво Уполномоченный", "PERSON"]]
+
+[[case]]
+text = "Лада Предприниматель"
+model = [["person", "Лада Предприниматель"]]
+expect = [["Лада Предприниматель", "PERSON"]]
+
+[[case]]
+text = "Иво Правообладатель"
+model = [["person", "Иво Правообладатель"]]
+expect = [["Иво Правообладатель", "PERSON"]]
+
+[[case]]
+text = "Подрядчиков"
+model = [["person", "Подрядчиков"]]
+expect = [["Подрядчиков", "PERSON"]]
+
+[[case]]
+text = "Директоров"
+model = [["person", "Директоров"]]
+expect = [["Директоров", "PERSON"]]
+
+[[case]]
+text = "Кредиторов"
+model = [["person", "Кредиторов"]]
+expect = [["Кредиторов", "PERSON"]]
+
+[[case]]
+text = "Руководителев"
+model = [["person", "Руководителев"]]
+expect = [["Руководителев", "PERSON"]]
+
+[[case]]
+text = "Mr Leader"
+model = [["person", "Mr Leader"]]
+expect = [["Leader", "PERSON"]]
+
+[[case]]
+text = "Mr Leader"
+model = [["person", "Leader"]]
+expect = [["Leader", "PERSON"]]
+
+[[case]]
+text = "Ms Trustee"
+model = [["person", "Ms Trustee"]]
+expect = [["Trustee", "PERSON"]]
+
+[[case]]
+text = "Ms Trustee"
+model = [["person", "Trustee"]]
+expect = [["Trustee", "PERSON"]]
+
+[[case]]
+text = "Dr. Chair"
+model = [["person", "Dr. Chair"]]
+expect = [["Chair", "PERSON"]]
+
+[[case]]
+text = "Dr. Chair"
+model = [["person", "Chair"]]
+expect = [["Chair", "PERSON"]]
+
+[[case]]
+text = "Ms Participant"
+model = [["person", "Ms Participant"]]
+expect = [["Participant", "PERSON"]]
+
+[[case]]
+text = "Ms Participant"
+model = [["person", "Participant"]]
+expect = [["Participant", "PERSON"]]
+
+[[case]]
+text = "Mr Team Leader"
+model = [["person", "Mr Team Leader"]]
+expect = [["Team Leader", "PERSON"]]
+
+[[case]]
+text = "Mr Team Leader"
+model = [["person", "Team Leader"]]
+expect = [["Team Leader", "PERSON"]]
+
+[[case]]
+text = "Ms Chief Investigator"
+model = [["person", "Ms Chief Investigator"]]
+expect = [["Chief Investigator", "PERSON"]]
+
+[[case]]
+text = "Ms Chief Investigator"
+model = [["person", "Chief Investigator"]]
+expect = [["Chief Investigator", "PERSON"]]
+
+[[case]]
+text = "господин Должник"
+model = [["person", "господин Должник"]]
+expect = [["Должник", "PERSON"]]
+
+[[case]]
+text = "господин Должник"
+model = [["person", "Должник"]]
+expect = [["Должник", "PERSON"]]
+
+[[case]]
+text = "госпожа Руководитель"
+model = [["person", "госпожа Руководитель"]]
+expect = [["Руководитель", "PERSON"]]
+
+[[case]]
+text = "госпожа Руководитель"
+model = [["person", "Руководитель"]]
+expect = [["Руководитель", "PERSON"]]
+
+[[case]]
+text = "господин Предприниматель"
+model = [["person", "господин Предприниматель"]]
+expect = [["Предприниматель", "PERSON"]]
+
+[[case]]
+text = "господин Предприниматель"
+model = [["person", "Предприниматель"]]
+expect = [["Предприниматель", "PERSON"]]
+
+[[case]]
+text = "госпожа Кредиторов"
+model = [["person", "госпожа Кредиторов"]]
+expect = [["Кредиторов", "PERSON"]]
+
+[[case]]
+text = "госпожа Кредиторов"
+model = [["person", "Кредиторов"]]
+expect = [["Кредиторов", "PERSON"]]
+
+[[case]]
+text = "Edda Leader met Leader"
+model = [["person", "Edda Leader"], ["person", "Leader", 1]]
+expect = [["Edda Leader", "PERSON"], ["Leader", "PERSON"]]
+
+[[case]]
+text = "Иво Должник встретил Должник"
+model = [["person", "Иво Должник"], ["person", "Должник", 1]]
+expect = [["Иво Должник", "PERSON"], ["Должник", "PERSON"]]
+
+[[case]]
+text = "J. R. Leader"
+model = [["person", "J. R. Leader"]]
+expect = [["J. R. Leader", "PERSON"]]
+
+[[case]]
+text = "Должник И. В."
+model = [["person", "Должник И. В."]]
+expect = [["Должник И. В.", "PERSON"]]
+
+# A role inside a longer model span cannot veto the whole name; a role the
+# pack knows comes off it (#382).
+[[case]]
+text = "Trustee Edda Brannock"
+model = [["person", "Trustee Edda Brannock"]]
+expect = [["Edda Brannock", "PERSON"]]
+
+[[case]]
+text = "Руководитель Лада Брюн"
+model = [["person", "Руководитель Лада Брюн"]]
+expect = [["Руководитель Лада Брюн", "PERSON"]]
+
+[[case]]
+text = "Brannock Leader"
+model = [["organization", "Brannock Leader"]]
+expect = [["Brannock Leader", "ORG"]]
+
+[[case]]
+text = "Trustee Brannock Ltd"
+model = [["organization", "Trustee Brannock Ltd"]]
+expect = [["Trustee Brannock Ltd", "ORG"]]
+
+# #382: a title, rank, office or party role the model took into a person's
+# span comes off it, chained, with a determiner or "late" or "former" before
+# it, in mixed case or capitals, before a lone surname too; in Russian a court
+# officer's or a party's role in its case forms.
+
+[[case]]
+text = "Defendant HOLLOWAY struck him."
+model = [["person", "Defendant HOLLOWAY"]]
+expect = [["HOLLOWAY", "PERSON"]]
+
+[[case]]
+text = "Then Defendant Holloway struck him."
+model = [["person", "Defendant Holloway"]]
+expect = [["Holloway", "PERSON"]]
+
+[[case]]
+text = "Then Plaintiff Ostrander fell."
+model = [["person", "Plaintiff Ostrander"]]
+expect = [["Ostrander", "PERSON"]]
+
+[[case]]
+text = "Then Deputy Calloway came."
+model = [["person", "Deputy Calloway"]]
+expect = [["Calloway", "PERSON"]]
+
+[[case]]
+text = "Then DEPUTY CALLOWAY came."
+model = [["person", "DEPUTY CALLOWAY"]]
+expect = [["CALLOWAY", "PERSON"]]
+
+[[case]]
+text = "Then Officer Calloway came."
+model = [["person", "Officer Calloway"]]
+expect = [["Calloway", "PERSON"]]
+
+[[case]]
+text = "Then officer Calloway came."
+model = [["person", "officer Calloway"]]
+expect = [["Calloway", "PERSON"]]
+
+[[case]]
+text = "Then Sgt. Calloway came."
+model = [["person", "Sgt. Calloway"]]
+expect = [["Calloway", "PERSON"]]
+
+[[case]]
+text = "Then Colonel Wendell P. Ashgrove came."
+model = [["person", "Colonel Wendell P. Ashgrove"]]
+expect = [["Wendell P. Ashgrove", "PERSON"]]
+
+[[case]]
+text = "Then Senator Pruett spoke."
+model = [["person", "Senator Pruett"]]
+expect = [["Pruett", "PERSON"]]
+
+[[case]]
+text = "Before Employment Judge Pemberton sitting alone."
+model = [["person", "Employment Judge Pemberton"]]
+expect = [["Pemberton", "PERSON"]]
+
+[[case]]
+text = "Before Employment Judge R Pemberton sitting alone."
+model = [["person", "Employment Judge R Pemberton"]]
+expect = [["R Pemberton", "PERSON"]]
+
+[[case]]
+text = "BEFORE HIS HONOUR JUDGE TALBOT\n"
+model = [["person", "HIS HONOUR JUDGE TALBOT"]]
+expect = [["TALBOT", "PERSON"]]
+
+[[case]]
+text = "BEFORE HER HONOUR JUDGE TALBOT\n"
+model = [["person", "HER HONOUR JUDGE TALBOT"]]
+expect = [["TALBOT", "PERSON"]]
+
+[[case]]
+text = "Heard by HHJ Talbot today."
+model = [["person", "HHJ Talbot"]]
+expect = [["Talbot", "PERSON"]]
+
+[[case]]
+text = "BEFORE JUDGE TALBOT\n"
+model = [["person", "JUDGE TALBOT"]]
+expect = [["TALBOT", "PERSON"]]
+
+[[case]]
+text = "BEFORE JUSTICE MARLOWE\n"
+model = [["person", "JUSTICE MARLOWE"]]
+expect = [["MARLOWE", "PERSON"]]
+
+[[case]]
+text = "Heard by Justice Marlowe today."
+model = [["person", "Justice Marlowe"]]
+expect = [["Marlowe", "PERSON"]]
+
+[[case]]
+text = "Heard by Mr Justice Marlowe today."
+model = [["person", "Mr Justice Marlowe"]]
+expect = [["Marlowe", "PERSON"]]
+
+[[case]]
+text = "Heard by Deputy District Judge Rowe."
+model = [["person", "Deputy District Judge Rowe"]]
+expect = [["Rowe", "PERSON"]]
+
+[[case]]
+text = "As former President Hargrove said."
+model = [["person", "former President Hargrove"]]
+expect = [["Hargrove", "PERSON"]]
+
+[[case]]
+text = "As the late Mr Hargrove said."
+model = [["person", "the late Mr Hargrove"]]
+expect = [["Hargrove", "PERSON"]]
+
+[[case]]
+text = "Протокол вела с/з Мухиным П.Е. в зале."
+model = [["person", "с/з Мухиным П.Е."]]
+expect = [["Мухиным П.Е.", "PERSON"]]
+
+[[case]]
+text = "Дело рассмотрел судья Мухин один."
+model = [["person", "судья Мухин"]]
+expect = [["Мухин", "PERSON"]]
+
+[[case]]
+text = "Судья Мухин П.Е. огласил решение."
+model = [["person", "Судья Мухин П.Е."]]
+expect = [["Мухин П.Е.", "PERSON"]]
+
+[[case]]
+text = "при секретаре судебного заседания Мухиной М.С. дело слушалось"
+model = [["person", "секретаре судебного заседания Мухиной М.С."]]
+expect = [["Мухиной М.С.", "PERSON"]]
+
+[[case]]
+text = "допрошен старший лейтенант полиции Мухин"
+model = [["person", "старший лейтенант полиции Мухин"]]
+expect = [["Мухин", "PERSON"]]
+
+[[case]]
+text = "Истец Мухин пояснил."
+model = [["person", "Истец Мухин"]]
+expect = [["Мухин", "PERSON"]]
+
+# A role alone, a role after a given name or a title and a surname made of a
+# role's stem stay as they were; a role after a role is a role phrase, no
+# one's name, and neither is a team's name.
+[[case]]
+text = "Mary Judge agreed."
+model = [["person", "Mary Judge"]]
+expect = [["Mary Judge", "PERSON"]]
+
+[[case]]
+text = "Then Mr Officer spoke."
+model = [["person", "Mr Officer"]]
+expect = [["Officer", "PERSON"]]
+
+[[case]]
+text = "Then Mr Judge agreed."
+model = [["person", "Mr Judge"]]
+expect = [["Judge", "PERSON"]]
+
+[[case]]
+text = "The Magistrate Judge ruled."
+model = [["person", "Magistrate Judge"]]
+expect = []
+
+[[case]]
+text = "The Deputy Director left."
+model = [["person", "Deputy Director"]]
+expect = []
+
+[[case]]
+text = "The Justice League met."
+model = [["person", "Justice League"]]
+expect = []
+
+[[case]]
+text = "Прокуроров Иван пояснил."
+model = [["person", "Прокуроров Иван"]]
+expect = [["Прокуроров Иван", "PERSON"]]
+
+[[case]]
+text = "Майоров Иван пояснил."
+model = [["person", "Майоров Иван"]]
+expect = [["Майоров Иван", "PERSON"]]
+
+# A doubled word is a title and its surname: the span is the second.
+[[case]]
+text = "Judge Judge ruled."
+model = [["person", "Judge Judge"]]
+present = [["Judge", "PERSON", 1]]
+
+# #382, item 2: a common role word ("Defendant", "Judge") is a name only where
+# a person span holds it beside a name; a role the trim took off unlocks no
+# bare mention of it.
+
+[[case]]
+text = "Employment Judge Pemberton heard the claim. Then the Judge said no."
+model = [["person", "Employment Judge Pemberton"], ["person", "Judge", 1]]
+expect = [["Pemberton", "PERSON"]]
+
+[[case]]
+text = "Defendant HOLLOWAY struck him. Defendant then fled."
+model = [["person", "Defendant HOLLOWAY"], ["person", "Defendant", 1]]
+expect = [["HOLLOWAY", "PERSON"]]
+
+[[case]]
+text = "Истец Мухин подал иск. Истец пояснил суду."
+model = [["person", "Истец Мухин"], ["person", "Истец", 1]]
+expect = [["Мухин", "PERSON"]]
+
+# A name beside the word still unlocks it ("Dawn French").
+[[case]]
+text = "Ivo Defendant signed. Defendant agreed."
+model = [["person", "Ivo Defendant"], ["person", "Defendant", 1]]
+expect = [["Ivo Defendant", "PERSON"], ["Defendant", "PERSON"]]
+
+# #382: a pleading's line number between two parts of a name is inside it, as
+# the guide's annotators keep it: "DESMOND 4 ARKWRIGHT" is one span, and its
+# forms spread. Only in a pleading, and only a line number: a number between
+# two names elsewhere keeps them apart.
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 Plaintiff DESMOND 4 ARKWRIGHT alleges as follows. The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 The parties met on the date set out in the schedule to this complaint. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 The parties met on the date set out in the schedule to this complaint. 12 The parties met on the date set out in the schedule to this complaint. Later Ms. Arkwright testified."
+model = [["person", "DESMOND"], ["person", "ARKWRIGHT"]]
+expect = [["DESMOND 4 ARKWRIGHT", "PERSON"], ["Arkwright", "PERSON"]]
+
+# Prose, and a number that is no line's in a pleading.
+[[case]]
+text = "The list names Smith 2 Jones and others."
+model = [["person", "Smith"], ["person", "Jones"]]
+expect = [["Smith", "PERSON"], ["Jones", "PERSON"]]
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 The parties met on the date set out in the schedule to this complaint. 4 The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 Witnesses: Smith 2 Jones and others were heard on the day. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 The parties met on the date set out in the schedule to this complaint. 12 The parties met on the date set out in the schedule to this complaint."
+model = [["person", "Smith"], ["person", "Jones"]]
+expect = [["Smith", "PERSON"], ["Jones", "PERSON"]]
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 Plaintiff DESMOND 4 ARKWRIGHT alleges as follows. The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 The parties met on the date set out in the schedule to this complaint. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 The parties met on the date set out in the schedule to this complaint. 12 The parties met on the date set out in the schedule to this complaint."
+model = [["person", "Plaintiff"], ["person", "DESMOND"], ["person", "ARKWRIGHT"]]
+expect = [["DESMOND 4 ARKWRIGHT", "PERSON"]]
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 The parties met on the date set out in the schedule to this complaint. 4 The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 The parties met on the date set out in the schedule to this complaint. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 Defendant LORNA 12 PEMBROKE-HALE struck him without warning. The parties met on the date set out in the schedule to this complaint."
+model = [["person", "Defendant"], ["person", "LORNA"], ["person", "PEMBROKE-HALE"]]
+expect = [["LORNA 12 PEMBROKE-HALE", "PERSON"]]
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 Judge DESMOND 4 ARKWRIGHT heard the motion. The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 The parties met on the date set out in the schedule to this complaint. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 The parties met on the date set out in the schedule to this complaint. 12 The parties met on the date set out in the schedule to this complaint."
+model = [["person", "Judge"], ["person", "DESMOND"], ["person", "ARKWRIGHT"]]
+expect = [["Judge", "PERSON"], ["DESMOND 4 ARKWRIGHT", "PERSON"]]
+
+# #382 review: a line end between the parts keeps both, as the review takes no
+# wrapped name with prose after it; a roster's numbered entries are whole
+# names, each its own span, on one line or on several.
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 Plaintiff DESMOND\n4 ARKWRIGHT alleges as follows. The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 The parties met on the date set out in the schedule to this complaint. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 The parties met on the date set out in the schedule to this complaint. 12 The parties met on the date set out in the schedule to this complaint."
+model = [["person", "DESMOND"], ["person", "ARKWRIGHT"]]
+expect = [["DESMOND", "PERSON"], ["ARKWRIGHT", "PERSON"]]
+
+[[case]]
+text = "1 Ivo Ashgrove 2 Edda Brannock 3 Rhea Calloway 4 Oren Draycott 5 Lida Elsworth 6 Bram Fairlie 7 Tova Gorran 8 Quin Hollins 9 Sela Isherwood 10 Arno Jessop 11 Fenn Kettering 12 Juno Larkfield"
+model = [["person", "Ivo Ashgrove"], ["person", "Edda Brannock"], ["person", "Rhea Calloway"], ["person", "Oren Draycott"], ["person", "Lida Elsworth"], ["person", "Bram Fairlie"], ["person", "Tova Gorran"], ["person", "Quin Hollins"], ["person", "Sela Isherwood"], ["person", "Arno Jessop"], ["person", "Fenn Kettering"], ["person", "Juno Larkfield"]]
+expect = [["Ivo Ashgrove", "PERSON"], ["Edda Brannock", "PERSON"], ["Rhea Calloway", "PERSON"], ["Oren Draycott", "PERSON"], ["Lida Elsworth", "PERSON"], ["Bram Fairlie", "PERSON"], ["Tova Gorran", "PERSON"], ["Quin Hollins", "PERSON"], ["Sela Isherwood", "PERSON"], ["Arno Jessop", "PERSON"], ["Fenn Kettering", "PERSON"], ["Juno Larkfield", "PERSON"]]
+
+[[case]]
+text = "1 Ivo Ashgrove\n2 Edda Brannock\n3 Rhea Calloway\n4 Oren Draycott\n5 Lida Elsworth\n6 Bram Fairlie\n7 Tova Gorran\n8 Quin Hollins\n9 Sela Isherwood\n10 Arno Jessop\n11 Fenn Kettering\n12 Juno Larkfield"
+model = [["person", "Ivo Ashgrove"], ["person", "Edda Brannock"], ["person", "Rhea Calloway"], ["person", "Oren Draycott"], ["person", "Lida Elsworth"], ["person", "Bram Fairlie"], ["person", "Tova Gorran"], ["person", "Quin Hollins"], ["person", "Sela Isherwood"], ["person", "Arno Jessop"], ["person", "Fenn Kettering"], ["person", "Juno Larkfield"]]
+expect = [["Ivo Ashgrove", "PERSON"], ["Edda Brannock", "PERSON"], ["Rhea Calloway", "PERSON"], ["Oren Draycott", "PERSON"], ["Lida Elsworth", "PERSON"], ["Bram Fairlie", "PERSON"], ["Tova Gorran", "PERSON"], ["Quin Hollins", "PERSON"], ["Sela Isherwood", "PERSON"], ["Arno Jessop", "PERSON"], ["Fenn Kettering", "PERSON"], ["Juno Larkfield", "PERSON"]]
+
+[[case]]
+text = "1 Ivo 2 Edda 3 Rhea 4 Oren 5 Lida 6 Bram 7 Tova 8 Quin 9 Sela 10 Arno 11 Fenn 12 Juno"
+model = [["person", "Ivo"], ["person", "Edda"], ["person", "Rhea"], ["person", "Oren"], ["person", "Lida"], ["person", "Bram"], ["person", "Tova"], ["person", "Quin"], ["person", "Sela"], ["person", "Arno"], ["person", "Fenn"], ["person", "Juno"]]
+expect = [["Ivo", "PERSON"], ["Edda", "PERSON"], ["Rhea", "PERSON"], ["Oren", "PERSON"], ["Lida", "PERSON"], ["Bram", "PERSON"], ["Tova", "PERSON"], ["Quin", "PERSON"], ["Sela", "PERSON"], ["Arno", "PERSON"], ["Fenn", "PERSON"], ["Juno", "PERSON"]]
+
+[[case]]
+text = "1 Ivo Ashgrove 2 Edda Brannock 3 Rhea Calloway 4 Oren Draycott 5 Lida Elsworth 6 Bram Fairlie 7 Tova Gorran 8 Quin Hollins 9 Sela Isherwood 10 Arno Jessop 11 Fenn Kettering 12 Juno Larkfield"
+model = [["person", "Ivo"], ["person", "Ashgrove"], ["person", "Edda"], ["person", "Brannock"], ["person", "Rhea"], ["person", "Calloway"], ["person", "Oren"], ["person", "Draycott"], ["person", "Lida"], ["person", "Elsworth"], ["person", "Bram"], ["person", "Fairlie"], ["person", "Tova"], ["person", "Gorran"], ["person", "Quin"], ["person", "Hollins"], ["person", "Sela"], ["person", "Isherwood"], ["person", "Arno"], ["person", "Jessop"], ["person", "Fenn"], ["person", "Kettering"], ["person", "Juno"], ["person", "Larkfield"]]
+expect = [["Ivo", "PERSON"], ["Ashgrove", "PERSON"], ["Edda", "PERSON"], ["Brannock", "PERSON"], ["Rhea", "PERSON"], ["Calloway", "PERSON"], ["Oren", "PERSON"], ["Draycott", "PERSON"], ["Lida", "PERSON"], ["Elsworth", "PERSON"], ["Bram", "PERSON"], ["Fairlie", "PERSON"], ["Tova", "PERSON"], ["Gorran", "PERSON"], ["Quin", "PERSON"], ["Hollins", "PERSON"], ["Sela", "PERSON"], ["Isherwood", "PERSON"], ["Arno", "PERSON"], ["Jessop", "PERSON"], ["Fenn", "PERSON"], ["Kettering", "PERSON"], ["Juno", "PERSON"], ["Larkfield", "PERSON"]]
+
+[[case]]
+text = "1 Ivo Ashgrove\n2 Edda Brannock\n3 Rhea Calloway\n4 Oren Draycott\n5 Lida Elsworth\n6 Bram Fairlie\n7 Tova Gorran\n8 Quin Hollins\n9 Sela Isherwood\n10 Arno Jessop\n11 Fenn Kettering\n12 Juno Larkfield"
+model = [["person", "Ivo"], ["person", "Ashgrove"], ["person", "Edda"], ["person", "Brannock"], ["person", "Rhea"], ["person", "Calloway"], ["person", "Oren"], ["person", "Draycott"], ["person", "Lida"], ["person", "Elsworth"], ["person", "Bram"], ["person", "Fairlie"], ["person", "Tova"], ["person", "Gorran"], ["person", "Quin"], ["person", "Hollins"], ["person", "Sela"], ["person", "Isherwood"], ["person", "Arno"], ["person", "Jessop"], ["person", "Fenn"], ["person", "Kettering"], ["person", "Juno"], ["person", "Larkfield"]]
+expect = [["Ivo", "PERSON"], ["Ashgrove", "PERSON"], ["Edda", "PERSON"], ["Brannock", "PERSON"], ["Rhea", "PERSON"], ["Calloway", "PERSON"], ["Oren", "PERSON"], ["Draycott", "PERSON"], ["Lida", "PERSON"], ["Elsworth", "PERSON"], ["Bram", "PERSON"], ["Fairlie", "PERSON"], ["Tova", "PERSON"], ["Gorran", "PERSON"], ["Quin", "PERSON"], ["Hollins", "PERSON"], ["Sela", "PERSON"], ["Isherwood", "PERSON"], ["Arno", "PERSON"], ["Jessop", "PERSON"], ["Fenn", "PERSON"], ["Kettering", "PERSON"], ["Juno", "PERSON"], ["Larkfield", "PERSON"]]
+
+# #382 review: a role alone before a pleading's line number joins no name, so
+# it unlocks no bare mention of the role either.
+
+[[case]]
+text = "1 The parties met on the date set out in the schedule to this complaint. 2 The parties met on the date set out in the schedule to this complaint. 3 Defendant 4 Holloway struck him without warning. The parties met on the date set out in the schedule to this complaint. 5 The parties met on the date set out in the schedule to this complaint. 6 The parties met on the date set out in the schedule to this complaint. 7 The parties met on the date set out in the schedule to this complaint. 8 The parties met on the date set out in the schedule to this complaint. 9 The parties met on the date set out in the schedule to this complaint. 10 The parties met on the date set out in the schedule to this complaint. 11 The parties met on the date set out in the schedule to this complaint. 12 The parties met on the date set out in the schedule to this complaint. Defendant then fled."
+model = [["person", "Defendant"], ["person", "Holloway"], ["person", "Defendant", 1]]
+expect = [["Holloway", "PERSON"]]
+
+# #362, run 4: a Russian full name the model split into a surname and a given
+# name with a patronymic, on one line with only spaces between, is one span,
+# in either order and any case form; a line's end, a table cell's edge, no
+# patronymic or a second full name keeps the parts apart.
+
+[[case]]
+text = "ФИО\nКоврижкина Елена Тарасовна\n"
+model = [["person", "Коврижкина"], ["person", "Елена Тарасовна"]]
+expect = [["Коврижкина Елена Тарасовна", "PERSON"]]
+
+[[case]]
+text = "| 1 | Коврижкина Елена Тарасовна | 1985 |\n"
+model = [["person", "Коврижкина"], ["person", "Елена Тарасовна"]]
+expect = [["Коврижкина Елена Тарасовна", "PERSON"]]
+
+[[case]]
+text = "Подпись: Елена Тарасовна Коврижкина\n"
+model = [["person", "Елена Тарасовна"], ["person", "Коврижкина"]]
+expect = [["Елена Тарасовна Коврижкина", "PERSON"]]
+
+[[case]]
+text = "Выдано Коврижкиной Елене Тарасовне лично.\n"
+model = [["person", "Коврижкиной"], ["person", "Елене Тарасовне"]]
+expect = [["Коврижкиной Елене Тарасовне", "PERSON"]]
+
+[[case]]
+text = "ФИО\nПахомов Илья Кузьмич\n"
+model = [["person", "Пахомов"], ["person", "Илья Кузьмич"]]
+expect = [["Пахомов Илья Кузьмич", "PERSON"]]
+
+[[case]]
+text = "ФИО\nПахомова Зоя Ильинична\n"
+model = [["person", "Пахомова"], ["person", "Зоя Ильинична"]]
+expect = [["Пахомова Зоя Ильинична", "PERSON"]]
+
+[[case]]
+text = "ФИО\nПахомов   Илья Тимурович\n"
+model = [["person", "Пахомов"], ["person", "Илья Тимурович"]]
+expect = [["Пахомов   Илья Тимурович", "PERSON"]]
+
+# A line's end and a table cell's edge. (A comma's surname-first name is the
+# guide's one span by its own rule, #414.)
+[[case]]
+text = "Коврижкина\nЕлена Тарасовна\n"
+model = [["person", "Коврижкина"], ["person", "Елена Тарасовна"]]
+expect = [["Коврижкина", "PERSON"], ["Елена Тарасовна", "PERSON"]]
+
+[[case]]
+text = "| Коврижкина | Елена Тарасовна |\n"
+model = [["person", "Коврижкина"], ["person", "Елена Тарасовна"]]
+expect = [["Коврижкина", "PERSON"], ["Елена Тарасовна", "PERSON"]]
+
+# No patronymic on either side.
+[[case]]
+text = "Гости: Коврижкина Елена Пахомова\n"
+model = [["person", "Коврижкина"], ["person", "Елена Пахомова"]]
+expect = [["Коврижкина", "PERSON"], ["Елена Пахомова", "PERSON"]]
+
+# The surname between two given names with patronymics may be either's: no
+# join.
+[[case]]
+text = "Елена Тарасовна Коврижкина Илья Кузьмич\n"
+model = [["person", "Елена Тарасовна"], ["person", "Коврижкина"], ["person", "Илья Кузьмич"]]
+expect = [["Елена Тарасовна", "PERSON"], ["Коврижкина", "PERSON"], ["Илья Кузьмич", "PERSON"]]
+
+# Two full names.
+[[case]]
+text = "Коврижкина Елена Тарасовна Пахомов Илья Кузьмич\n"
+model = [["person", "Коврижкина Елена Тарасовна"], ["person", "Пахомов Илья Кузьмич"]]
+expect = [["Коврижкина Елена Тарасовна", "PERSON"], ["Пахомов Илья Кузьмич", "PERSON"]]
+
+# A given name with a patronymic between two one-word spans may be either's:
+# no join (review).
+[[case]]
+text = "Пахомов Илья Тимурович Коврижкин\n"
+model = [["person", "Пахомов"], ["person", "Илья Тимурович"], ["person", "Коврижкин"]]
+expect = [["Пахомов", "PERSON"], ["Илья Тимурович", "PERSON"], ["Коврижкин", "PERSON"]]
+
+# A woman's surname with a man's patronymic, and a man's with a woman's
+# (review).
+[[case]]
+text = "ФИО\nКоврижкина Илья Тимурович\n"
+model = [["person", "Коврижкина"], ["person", "Илья Тимурович"]]
+expect = [["Коврижкина", "PERSON"], ["Илья Тимурович", "PERSON"]]
+
+[[case]]
+text = "ФИО\nПахомов Елена Тарасовна\n"
+model = [["person", "Пахомов"], ["person", "Елена Тарасовна"]]
+expect = [["Пахомов", "PERSON"], ["Елена Тарасовна", "PERSON"]]
+
+# Two split full names in a row are two names: the second's surname opens a
+# name of its own (review).
+[[case]]
+text = "Коврижкина Елена Тарасовна Пахомов Илья Тимурович\n"
+model = [["person", "Коврижкина"], ["person", "Елена Тарасовна"], ["person", "Пахомов"], ["person", "Илья Тимурович"]]
+expect = [["Коврижкина Елена Тарасовна", "PERSON"], ["Пахомов Илья Тимурович", "PERSON"]]

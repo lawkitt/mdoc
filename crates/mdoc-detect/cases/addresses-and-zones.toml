@@ -1,0 +1,5155 @@
+# Span patterns' whole spans: addresses and machine-readable zones.
+
+# Addresses are found whole, from the first element to the postcode or city
+# (#361, #362); a city alone or a numbered court is no address (#386).
+
+[[case]]
+text = "of Flat 3, 41 Larch Road, Bristol BS6 9ZY (the Employee)."
+expect = [["Flat 3, 41 Larch Road, Bristol BS6 9ZY", "ADDRESS"]]
+
+[[case]]
+text = "at 42 Cedar Lane, Boston, MA 02110."
+expect = [["42 Cedar Lane, Boston, MA 02110", "ADDRESS"]]
+
+[[case]]
+text = "is at 18 Brindle Mews, Leeds. Access"
+expect = [["18 Brindle Mews, Leeds", "ADDRESS"]]
+
+[[case]]
+text = "| 27 Wisp Lane<br>Norwich NR2 8ZZ |"
+expect = [["27 Wisp Lane<br>Norwich NR2 8ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Address: 42 Cedar Lane, B0ston"
+expect = [["42 Cedar Lane, B0ston", "ADDRESS"]]
+
+[[case]]
+text = "<span>Unit 6, 92 Fable Street, Exeter</span>"
+expect = [["Unit 6, 92 Fable Street, Exeter", "ADDRESS"]]
+
+[[case]]
+text = "адрес: 191187, Санкт-Петербург, Литейный проспект, д. 7, офис 12 (Работодатель)"
+expect = [["191187, Санкт-Петербург, Литейный проспект, д. 7, офис 12", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Москва, ул. Кедровая, д. 42, кв. 7."
+expect = [["г. Москва, ул. Кедровая, д. 42, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес получателя: ул. Тихих фонарей, д. 83, кв. 16. Электронная"
+expect = [["ул. Тихих фонарей, д. 83, кв. 16", "ADDRESS"]]
+
+[[case]]
+text = "по адресу ул. Переплётных огней, д. 74, помещение 6, а"
+expect = [["ул. Переплётных огней, д. 74, помещение 6", "ADDRESS"]]
+
+[[case]]
+text = "по адресу: Тверская область, г. Ржев, ул. Тихих арок, д. 47, корп. 2, стр. 1, лит. Б, пом. 9. Ключи"
+expect = [["Тверская область, г. Ржев, ул. Тихих арок, д. 47, корп. 2, стр. 1, лит. Б, пом. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. М0сква, ул. Кедровая, д. 42"
+expect = [["г. М0сква, ул. Кедровая, д. 42", "ADDRESS"]]
+
+# A flat after the street is no town; an index goes with a prefixed city; a
+# house keeps a hyphenated letter.
+[[case]]
+text = "Mail to 123 Main Street, Apt 4, Boston, MA 02110 by Friday."
+expect = [["123 Main Street, Apt 4, Boston, MA 02110", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Flat 2. Keys"
+expect = [["12 Oak Road, Flat 2", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, St. Albans AL1 1AA today"
+expect = [["12 Oak Road, St. Albans AL1 1AA", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Newcastle upon Tyne NE1 4AA today"
+expect = [["12 Oak Road, Newcastle upon Tyne NE1 4AA", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Leeds on Monday"
+expect = [["12 Oak Road, Leeds", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, M1 1AA today"
+expect = [["12 Oak Road, M1 1AA", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Little Snoring, Norfolk NR21 0AA today"
+expect = [["12 Oak Road, Little Snoring, Norfolk NR21 0AA", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Leeds, Yorkshire today"
+expect = [["12 Oak Road, Leeds", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Москва, ул. Кедровая, д. 42-44, кв. 7."
+expect = [["г. Москва, ул. Кедровая, д. 42-44, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Salt Lake City, UT 84101 today"
+expect = [["12 Oak Road, Salt Lake City, UT 84101", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Bury St Edmunds IP33 1AA today"
+expect = [["12 Oak Road, Bury St Edmunds IP33 1AA", "ADDRESS"]]
+
+[[case]]
+text = "at 8 Sunset Blvd, Los Angeles today"
+expect = [["8 Sunset Blvd, Los Angeles", "ADDRESS"]]
+
+[[case]]
+text = "Flat 3, 41 Larch Rd., Bristol BS6 9ZY."
+expect = [["Flat 3, 41 Larch Rd., Bristol BS6 9ZY", "ADDRESS"]]
+
+[[case]]
+text = "at 7 Elm St., Leeds today"
+expect = [["7 Elm St., Leeds", "ADDRESS"]]
+
+[[case]]
+text = "at 9 Cedar Ave. LS1 4AB today"
+expect = [["9 Cedar Ave. LS1 4AB", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, W1A 1AA today"
+expect = [["12 Oak Road, W1A 1AA", "ADDRESS"]]
+
+[[case]]
+text = "Flat 2, 12 Oak Road, M1 1AA today"
+expect = [["Flat 2, 12 Oak Road, M1 1AA", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Кедровая, д. 42, корп. 1-А, кв. 7Б."
+expect = [["ул. Кедровая, д. 42, корп. 1-А, кв. 7Б", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 197101, г. Москва, ул. Кедровая, д. 42, кв. 7."
+expect = [["197101, г. Москва, ул. Кедровая, д. 42, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Москва, ул. Кедровая, д. 42-А, кв. 7."
+expect = [["г. Москва, ул. Кедровая, д. 42-А, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Кедровая, д. 42/1Б, кв. 7."
+expect = [["ул. Кедровая, д. 42/1Б, кв. 7", "ADDRESS"]]
+
+# A city without "г." leads where its field starts (#362).
+[[case]]
+text = "Адрес для оригиналов: Псков, ул. Тихих залов, д. 29, пом. 8. Почта"
+expect = [["Псков, ул. Тихих залов, д. 29, пом. 8", "ADDRESS"]]
+
+[[case]]
+text = "| Псков, ул. Тихих залов, д. 29 |"
+expect = [["Псков, ул. Тихих залов, д. 29", "ADDRESS"]]
+
+[[case]]
+text = "Псковская область, Псков, ул. Тихих залов, д. 29"
+expect = [["Псковская область, Псков, ул. Тихих залов, д. 29", "ADDRESS"]]
+
+[[case]]
+text = "по адресу Ростов-на-Дону, пр. Тихий, д. 3, кв. 1, а"
+expect = [["Ростов-на-Дону, пр. Тихий, д. 3, кв. 1", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: переулок Бумажных лодок, д. 32, кв. 9."
+expect = [["переулок Бумажных лодок, д. 32, кв. 9", "ADDRESS"]]
+
+# Mid-name, a word is no city.
+[[case]]
+text = "Иван Иванович, ул. Ленина, д. 5"
+expect = [["ул. Ленина, д. 5", "ADDRESS"]]
+
+# Of a list of cities, only the one before the street joins.
+[[case]]
+text = "Москва, Тверь, ул. Ленина, д. 5"
+expect = [["Тверь, ул. Ленина, д. 5", "ADDRESS"]]
+
+# In reverse: the flat first and the city last, a city without "г." where its
+# field ends (#362).
+[[case]]
+text = "| кв. 9, д. 32, переулок Бумажных лодок, Тверь |"
+expect = [["кв. 9, д. 32, переулок Бумажных лодок, Тверь", "ADDRESS"]]
+
+[[case]]
+text = "| офис 6, д. 17, улица Лунных папок, Псков |"
+expect = [["офис 6, д. 17, улица Лунных папок, Псков", "ADDRESS"]]
+
+[[case]]
+text = "вернуть на д. 17, улица Лунных папок, г. Псков, до"
+expect = [["д. 17, улица Лунных папок, г. Псков", "ADDRESS"]]
+
+[[case]]
+text = "пом. 2, корп. 1, д. 4, ул. Кедровая. Ключи"
+expect = [["пом. 2, корп. 1, д. 4, ул. Кедровая", "ADDRESS"]]
+
+[[case]]
+text = "кв. 9, д. 32, ул. Кедровая, Иван Петров примет"
+expect = [["кв. 9, д. 32, ул. Кедровая", "ADDRESS"]]
+
+# A reverse address ends at its index; one address's end can lead the next; a
+# city of several words takes its "г.".
+[[case]]
+text = "| кв. 9, д. 32, ул. Ленина, Тверь, 170000 |"
+expect = [["кв. 9, д. 32, ул. Ленина, Тверь, 170000", "ADDRESS"]]
+
+[[case]]
+text = "кв. 9, д. 5, ул. Ленина, г. Нижний Новгород, 603000."
+expect = [["кв. 9, д. 5, ул. Ленина, г. Нижний Новгород, 603000", "ADDRESS"]]
+
+[[case]]
+text = "д. 1, ул. Ленина, Псков; Тверь, ул. Мира, д. 2"
+expect = [["д. 1, ул. Ленина, Псков", "ADDRESS"], ["Тверь, ул. Мира, д. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Нижний Новгород, ул. Ленина, д. 5."
+expect = [["г. Нижний Новгород, ул. Ленина, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Нижний Новгород, ул. Ленина, д. 5"
+expect = [["ул. Ленина, д. 5", "ADDRESS"]]
+
+# A town ends with its line: the name below is no part of it.
+[[case]]
+text = "12 Oak Road, Bristol\nJohn Smith will collect it."
+expect = [["12 Oak Road, Bristol", "ADDRESS"]]
+
+[[case]]
+text = "ул. Кедровая, д. 42\nкв. 7 сдана"
+expect = [["ул. Кедровая, д. 42", "ADDRESS"]]
+
+[[case]]
+text = "Claim 12 High Court was listed."
+expect = []
+
+[[case]]
+text = "under section 4.2 of the Road Traffic Act 1988"
+expect = []
+
+[[case]]
+text = "Иванов, ул. Ленина"
+expect = []
+
+[[case]]
+text = "the hearing in Cardiff on 3 May"
+expect = []
+
+# Cities alone, a list of them, "д." of a case or a debt, an area in square
+# metres: no street, no address.
+[[case]]
+text = "Москва, Тверь, Псков"
+expect = []
+
+[[case]]
+text = "Доставка: Москва, Тверь, Псков."
+expect = []
+
+[[case]]
+text = "Псков, д. 29, пом. 8"
+expect = []
+
+[[case]]
+text = "кв. 9, д. 32, Тверь"
+expect = []
+
+[[case]]
+text = "по материалам д. 12, ст. 5 закона"
+expect = []
+
+[[case]]
+text = "остаток д. 120, Петров"
+expect = []
+
+[[case]]
+text = "площадь 52 кв. м, д. 3"
+expect = []
+
+[[case]]
+text = "Cardiff"
+model = [["address", "Cardiff"]]
+expect = []
+
+[[case]]
+text = "Москва"
+model = [["address", "Москва"]]
+expect = []
+
+[[case]]
+text = "Казань"
+model = [["address", "Казань"]]
+expect = []
+
+[[case]]
+text = "ул. Ленина"
+model = [["address", "ул. Ленина"]]
+expect = [["ул. Ленина", "ADDRESS"]]
+
+[[case]]
+text = "пер. Кленовый"
+model = [["address", "пер. Кленовый"]]
+expect = [["пер. Кленовый", "ADDRESS"]]
+
+[[case]]
+text = "наб. Лесная"
+model = [["address", "наб. Лесная"]]
+expect = [["наб. Лесная", "ADDRESS"]]
+
+[[case]]
+text = "б-р Цветной"
+model = [["address", "б-р Цветной"]]
+expect = [["б-р Цветной", "ADDRESS"]]
+
+[[case]]
+text = "Сиреневая аллея, Москва"
+model = [["address", "Сиреневая аллея, Москва"]]
+expect = [["Сиреневая аллея, Москва", "ADDRESS"]]
+
+[[case]]
+text = "9-я линия В.О."
+model = [["address", "9-я линия В.О."]]
+expect = [["9-я линия В.О.", "ADDRESS"]]
+
+[[case]]
+text = "The Old Rectory, Nether Compton"
+model = [["address", "The Old Rectory, Nether Compton"]]
+expect = [["The Old Rectory, Nether Compton", "ADDRESS"]]
+
+[[case]]
+text = "The Old Rectory\nNether Compton"
+model = [["address", "The Old Rectory\nNether Compton"]]
+expect = [["The Old Rectory\nNether Compton", "ADDRESS"]]
+
+# #362 round two: Russian addresses of court acts and register extracts are
+# proposed whole, from the index or first element to the last: flat lists, a
+# second house number, dotless and capital parts, «им.», settlement types, a
+# house letter, «ГСП», a street with no house or a box after an index and a
+# place, and the elements around a masked or blank part.
+
+# A flat list and a second house number go on; no space is needed after a
+# comma.
+[[case]]
+text = "Квартиры: ул. Кедровая, 10 кв. 1,2; ул. Сосновая, 12 кв. 1, 2, 4; ул. Еловая,16. Далее"
+expect = [["ул. Кедровая, 10 кв. 1,2", "ADDRESS"], ["ул. Сосновая, 12 кв. 1, 2, 4", "ADDRESS"], ["ул. Еловая,16", "ADDRESS"]]
+
+[[case]]
+text = "Дома: ул. Луговая, 6, 9; ул. Озёрная, 25 кв. 1."
+expect = [["ул. Луговая, 6, 9", "ADDRESS"], ["ул. Озёрная, 25 кв. 1", "ADDRESS"]]
+
+# From the region or index to the flat, «им.» in the street's name, a district
+# after the city.
+[[case]]
+text = "Адрес: 999999, Энская область, г. Энск, Северный р-н, ул. им. Пахомова, д. 24, кв. 141. Далее"
+expect = [["999999, Энская область, г. Энск, Северный р-н, ул. им. Пахомова, д. 24, кв. 141", "ADDRESS"]]
+
+[[case]]
+text = "проживает: Энская обл., г. Энск, Лесной р-н, ул. им. Пахомова, д. 3, кв. 8."
+expect = [["Энская обл., г. Энск, Лесной р-н, ул. им. Пахомова, д. 3, кв. 8", "ADDRESS"]]
+
+# A register extract in capitals, the country before the index.
+[[case]]
+text = "Юридический адрес: РОССИЯ 999999, ЭНСК, УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ПОМЕЩ. 5-Н, ОФ. 1."
+expect = [["РОССИЯ 999999, ЭНСК, УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ПОМЕЩ. 5-Н, ОФ. 1", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: РОССИЯ 999999, Г.ЭНСК, ВН.ТЕР.Г. МУНИЦИПАЛЬНЫЙ ОКРУГ КЕДРОВЫЙ, УЛ КЕДРОВАЯ, Д. 10, ПОМЕЩ. 5-Н."
+expect = [["РОССИЯ 999999, Г.ЭНСК, ВН.ТЕР.Г. МУНИЦИПАЛЬНЫЙ ОКРУГ КЕДРОВЫЙ, УЛ КЕДРОВАЯ, Д. 10, ПОМЕЩ. 5-Н", "ADDRESS"]]
+
+# Settlement types (#482's «ст.» too) and a house letter after a space.
+[[case]]
+text = "Магазин: Республика Энская, Кедровский район, ч. Кедровка, ул. Лесная, д. 43 Г. Далее"
+expect = [["Республика Энская, Кедровский район, ч. Кедровка, ул. Лесная, д. 43 Г", "ADDRESS"]]
+
+[[case]]
+text = "Офис: 999999, Энская область, г.о. Кедровск, ул. Лесная, д. 5, стр. 2, оф. 3."
+expect = [["999999, Энская область, г.о. Кедровск, ул. Лесная, д. 5, стр. 2, оф. 3", "ADDRESS"]]
+
+[[case]]
+text = "проживает: 999999, Энский край, ст. Кедровская, ул. Садовая, д. 5; уроженец"
+expect = [["999999, Энский край, ст. Кедровская, ул. Садовая, д. 5", "ADDRESS"]]
+
+# Dotless parts.
+[[case]]
+text = "Адрес: ул Лесная, д 31 к 2, кв 69б."
+expect = [["ул Лесная, д 31 к 2, кв 69б", "ADDRESS"]]
+
+# Court headers: an index, «ГСП», a bare city and house, a street with an
+# initial or with its type after its name.
+[[case]]
+text = "Девятый арбитражный апелляционный суд\n999999, Энск, ГСП-4, проезд Соломенной cторожки, 12\nПОСТАНОВЛЕНИЕ"
+expect = [["999999, Энск, ГСП-4, проезд Соломенной cторожки, 12", "ADDRESS"]]
+
+[[case]]
+text = "Арбитражный суд Энской области, 999999, г. Энск, ул. Б. Тульская, д. 17, тел. 8 (999) 555-12-34"
+expect = [["999999, г. Энск, ул. Б. Тульская, д. 17", "ADDRESS"]]
+
+[[case]]
+text = "Суд: 999999, г. Энск, Смольнинская ул., д. 6."
+expect = [["999999, г. Энск, Смольнинская ул., д. 6", "ADDRESS"]]
+
+[[case]]
+text = "Суд: 999999, Энский край, Энск, ул. Ленина, д. 37."
+expect = [["999999, Энский край, Энск, ул. Ленина, д. 37", "ADDRESS"]]
+
+# After an index and a place, a street with no house, or a box.
+[[case]]
+text = "Адрес: 999999, Энская область, Энск город, Московское (18 км) шоссе. Далее"
+expect = [["999999, Энская область, Энск город, Московское (18 км) шоссе", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 999999, Энская область, г. Энск, а/ 1. Далее"
+expect = [["999999, Энская область, г. Энск, а/ 1", "ADDRESS"]]
+
+[[case]]
+text = "Почта: 999999, г. Энск, а/я 15."
+expect = [["999999, г. Энск, а/я 15", "ADDRESS"]]
+
+# Masked or blank parts: the elements around a blank or an ellipsis are one
+# address; no span holds a "<", so one starts after "<...>" (and an ellipsis)
+# at a house with more after it, or at a plot, and an index with its places
+# before a mask is one of its own.
+[[case]]
+text = "(<...> д 31 к 2, кв 69б, ИНН: <***>)"
+expect = [["д 31 к 2, кв 69б", "ADDRESS"]]
+
+[[case]]
+text = "участок: Энская область, Кедровский р-н, <...> уч. 109."
+expect = [["уч. 109", "ADDRESS"]]
+
+[[case]]
+text = "Офис: 999999, Энская область, г.о. Кедровск, <...> д. 5, стр. 1, оф. 2."
+expect = [["999999, Энская область, г.о. Кедровск", "ADDRESS"], ["д. 5, стр. 1, оф. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, ул. Лесная, д. 5, , ком. 1-А. Далее"
+expect = [["г. Энск, ул. Лесная, д. 5, , ком. 1-А", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, , д. 5, ком. 1-А. Далее"
+expect = [["г. Энск, , д. 5, ком. 1-А", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, ул. <...>, д. 5, кв. 7. Далее"
+expect = [["д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 999999, г. Энск, ул. …, д. 5, кв. 7. Далее"
+expect = [["999999, г. Энск, ул. …, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 999999, г. Энск, …, д. 5, кв. 7. Далее"
+expect = [["999999, г. Энск, …, д. 5, кв. 7", "ADDRESS"]]
+
+# #362 round two's guards: a Russian address never takes the name before it,
+# the next field or a phone after a flat, and an index alone, prose about
+# «ул.» or a mask before a date is no address. A model's address that runs
+# into the next label ends before it.
+
+[[case]]
+text = "Истец Иванов Иван Иванович, 999999, г. Энск, ул. Лесная, д. 5, кв. 7, ИНН 999999999999"
+model = [["person", "Иванов Иван Иванович"]]
+expect = [["Иванов Иван Иванович", "PERSON"], ["999999, г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["999999999999", "TAX"]]
+
+[[case]]
+text = "ООО «Кедровый бор»: РОССИЯ 999999, ЭНСК, УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ОФ. 1."
+model = [["organization", "Кедровый бор"]]
+expect = [["ООО «Кедровый бор»", "ORG"], ["РОССИЯ 999999, ЭНСК, УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ОФ. 1", "ADDRESS"]]
+
+# A phone after a flat is no flat list.
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8 (999) 555-12-34."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8-999-555-12-34."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+# A model address that runs into a cadastral label ends before it; a residue
+# of a letter and the label goes.
+[[case]]
+text = "участок по адресу <...>, д. 5, лит. Б, кадастровый № 99:07:0012345:678"
+model = [["address", "д. 5, лит. Б, кадастровый №"]]
+expect = [["д. 5, лит. Б", "ADDRESS"], ["99:07:0012345:678", "IDENTITY"]]
+
+[[case]]
+text = "участок <...> Б, кадастровый № 99:07:0012345:678"
+model = [["address", "Б, кадастровый №"]]
+expect = [["99:07:0012345:678", "IDENTITY"]]
+
+[[case]]
+text = "Индекс 625010, далее по тексту."
+expect = []
+
+[[case]]
+text = "625010, "
+expect = []
+
+[[case]]
+text = "Сокращение «ул.» означает улицу, а «д.» — дом; ул. Ленина упомянута в тексте."
+expect = []
+
+[[case]]
+text = "На ул. Ленина, у дома, стояли люди."
+expect = []
+
+[[case]]
+text = "<...> д. 5 мая состоялось заседание"
+expect = []
+
+[[case]]
+text = "согласно п. 3 ч. 1 ст. 5 закона"
+expect = []
+
+# #362 round two's pre-gate review: every input it gave, with the model's
+# spans it gave. A name before an address (a surname, a short company name,
+# initials that read like a settlement's type), a phone, a date or a passport
+# after a flat list, and a public body's name keep their spans, and so does
+# the address beside them; a masked office keeps the index and places before
+# the mask and the house after it; the brief's shapes stand as they were.
+
+# Each row: the source, the model's spans and what is shown.
+# P1-A: a name before the places stays a name; the address after it stands,
+# from its first place.
+[[case]]
+text = "Истец: Иванов, г. Энск, ул. Лесная, д. 5, кв. 7."
+model = [["person", "Иванов"]]
+expect = [["Иванов", "PERSON"], ["г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Истец: Иванов, г. Энск, ул. Лесная, д. 5, кв. 7."
+expect = [["г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "ответчик Петров, г. Энск, ул. Лесная, д. 5."
+model = [["person", "Петров"]]
+expect = [["Петров", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "общества с ограниченной ответственностью Кедр, г. Энск, ул. Лесная, д. 5."
+model = [["organization", "Кедр"]]
+expect = [["Кедр", "ORG"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "общества с ограниченной ответственностью Кедр, г. Энск, ул. Лесная, д. 5."
+model = [["organization", "общества с ограниченной ответственностью Кедр"]]
+expect = [["общества с ограниченной ответственностью Кедр", "ORG"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: Сидоров, город Энск, ул. Лесная, д. 5."
+model = [["person", "Сидоров"]]
+expect = [["Сидоров", "PERSON"], ["город Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: Сидоров, Энская область, г. Энск, ул. Лесная, д. 5."
+model = [["person", "Сидоров"]]
+expect = [["Сидоров", "PERSON"], ["Энская область, г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: Петров А.С., г. Энск, ул. Лесная, д. 5."
+model = [["person", "Петров А.С."]]
+expect = [["Петров А.С.", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ИП Петров А.С., 999999, г. Энск, ул. Лесная, д. 5."
+model = [["person", "Петров А.С."]]
+expect = [["Петров А.С.", "PERSON"], ["999999, г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "представитель А.С. Петров, 999999, г. Энск, ул. Лесная, д. 5."
+model = [["person", "А.С. Петров"]]
+expect = [["А.С. Петров", "PERSON"], ["999999, г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "истца Иванова, Москва, ул. Лесная, д. 5"
+model = [["person", "Иванова"]]
+expect = [["Иванова", "PERSON"], ["Москва, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "к обществу Кедр, г. Энск, ул. Лесная, д. 5."
+model = [["organization", "Кедр"]]
+expect = [["Кедр", "ORG"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "истец Иванов, ул. Лесная, д. 5"
+model = [["person", "Иванов"]]
+expect = [["Иванов", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ответчику Иванову, Кедровский район, ул. Лесная, д. 5"
+model = [["person", "Иванову"]]
+expect = [["Иванову", "PERSON"], ["Кедровский район, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ответчику Иванову, с. Кедровка, ул. Лесная, д. 5"
+model = [["person", "Иванову"]]
+expect = [["Иванову", "PERSON"], ["с. Кедровка, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: Иванов, 999999, г. Энск, ул. Лесная, д. 5"
+model = [["person", "Иванов"]]
+expect = [["Иванов", "PERSON"], ["999999, г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: ООО Кедр, г. Энск, ул. Лесная, д. 5"
+model = [["organization", "ООО Кедр"]]
+expect = [["ООО Кедр", "ORG"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: Петров, Кедровский район, с. Кедровка, ул. Ленина, д. 1, ИНН 770708389312"
+model = [["person", "Петров"]]
+expect = [["Петров", "PERSON"], ["Кедровский район, с. Кедровка, ул. Ленина, д. 1", "ADDRESS"], ["770708389312", "TAX"]]
+
+[[case]]
+text = "заявление общества Кедровый Бор, г. Энск, ул. Лесная, д. 5"
+model = [["organization", "Кедровый Бор"]]
+expect = [["Кедровый Бор", "ORG"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик — Петров, г. Энск, ул. Лесная, д. 5"
+model = [["person", "Петров"]]
+expect = [["Петров", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ИП Сидорова (Петрова, г. Энск, ул. Лесная, д. 5)"
+model = [["person", "Петрова"]]
+expect = [["Петрова", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: Иванов, г. Энск, ул. Лесная, д. 5, кв. 7."
+model = [["person", "Иванов"], ["address", "г. Энск, ул. Лесная, д. 5, кв. 7"]]
+expect = [["Иванов", "PERSON"], ["г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Истец: Иванов, г. Энск, ул. Лесная, д. 5, кв. 7."
+model = [["address", "г. Энск, ул. Лесная, д. 5, кв. 7"]]
+expect = [["г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "к индивидуальному предпринимателю Петрову, г. Энск, ул. Лесная, д. 5, о взыскании"
+model = [["person", "Петрову"]]
+expect = [["Петрову", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "к индивидуальному предпринимателю Петрову, 999999, г. Энск, ул. Лесная, д. 5"
+model = [["person", "Петрову"]]
+expect = [["Петрову", "PERSON"], ["999999, г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчики: Петров, г. Энск, ул. Лесная, д. 5; Сидоров, г. Энск, ул. Садовая, д. 7."
+model = [["person", "Петров"], ["person", "Сидоров"]]
+expect = [["Петров", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"], ["Сидоров", "PERSON"], ["г. Энск, ул. Садовая, д. 7", "ADDRESS"]]
+
+[[case]]
+text = "Ответчики: Петров, г. Энск, ул. Лесная, д. 5; Сидоров, г. Энск, ул. Садовая, д. 7."
+expect = [["г. Энск, ул. Лесная, д. 5", "ADDRESS"], ["г. Энск, ул. Садовая, д. 7", "ADDRESS"]]
+
+[[case]]
+text = "Иванов И.И. Хабаровский край, Хабаровск, ул. Ленина, д. 5"
+model = [["person", "Иванов И.И."]]
+expect = [["Иванов И.И.", "PERSON"], ["Хабаровск, ул. Ленина, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Хабаровский край, Хабаровск, ул. Ленина, д. 5"
+expect = [["Хабаровский край, Хабаровск, ул. Ленина, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: Иванов, Энск, ул. Лесная, д. 5"
+model = [["person", "Иванов"]]
+expect = [["Иванов", "PERSON"], ["Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Энск, Северный р-н, ул. Лесная, д. 5"
+expect = [["Северный р-н, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ООО «Кедр», Энская область, г. Энск, ул. Лесная, д. 5"
+model = [["organization", "ООО «Кедр»"]]
+expect = [["ООО «Кедр»", "ORG"], ["Энская область, г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+# P1-B: a person's initials are no settlement; a settlement's type in capitals
+# goes only before a name in capitals.
+[[case]]
+text = "представитель А.С. Петров, г. Энск, ул. Лесная, д. 5."
+model = [["person", "А.С. Петров"]]
+expect = [["А.С. Петров", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "представитель А.С. Петров, г. Энск, ул. Лесная, д. 5."
+expect = [["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец А. П. Петров, ул. Лесная, д. 5, кв. 7."
+model = [["person", "А. П. Петров"]]
+expect = [["А. П. Петров", "PERSON"], ["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Истец Д. Петров, ул. Лесная, д. 5, кв. 7."
+model = [["person", "Д. Петров"]]
+expect = [["Д. Петров", "PERSON"], ["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: С. Петрова Ирина, ул. Лесная, д. 5."
+model = [["person", "С. Петрова Ирина"]]
+expect = [["С. Петрова Ирина", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: Иванов И. С., ул. Лесная, д. 5."
+model = [["person", "Иванов И. С."]]
+expect = [["Иванов И. С.", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик: П. Иванов Иван Иванович, ул. Лесная, д. 5."
+model = [["person", "П. Иванов Иван Иванович"]]
+expect = [["П. Иванов Иван Иванович", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "гражданина С. Петрова, ул. Лесная, д. 5, кв. 7"
+model = [["person", "С. Петрова"]]
+expect = [["С. Петрова", "PERSON"], ["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Истец: И.И. Петров, Энская область, г. Энск, ул. Лесная, д. 5, кв. 7"
+model = [["person", "И.И. Петров"]]
+expect = [["И.И. Петров", "PERSON"], ["Энская область, г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Истец: И.П. Петров, г. Энск, ул. Лесная, д. 5"
+model = [["person", "И.П. Петров"]]
+expect = [["И.П. Петров", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: А.Х. Петров, ул. Лесная, д. 5"
+model = [["person", "А.Х. Петров"]]
+expect = [["А.Х. Петров", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: А.И. Петров, ул. Лесная, д. 5"
+model = [["person", "А.И. Петров"]]
+expect = [["А.И. Петров", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец: А.С. Петров, ул. Лесная, д. 5"
+model = [["person", "Петров"]]
+expect = [["А.С. Петров", "PERSON"], ["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ПЕТРОВ С. ИВАНОВИЧ, УЛ ЛЕСНАЯ, Д. 5"
+model = [["person", "ПЕТРОВ С. ИВАНОВИЧ"]]
+expect = [["ПЕТРОВ С. ИВАНОВИЧ", "PERSON"], ["УЛ ЛЕСНАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Истец Г.П. Иванов, ул. Лесная, д. 5, кв. 7"
+model = [["person", "Г.П. Иванов"]]
+expect = [["Г.П. Иванов", "PERSON"], ["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Истец С. П. Иванов, ул. Лесная, д. 5, кв. 7"
+model = [["person", "С. П. Иванов"]]
+expect = [["С. П. Иванов", "PERSON"], ["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "представителя Е.Д. Смирновой, г. Энск, ул. Лесная, д. 5"
+model = [["person", "Е.Д. Смирновой"]]
+expect = [["Е.Д. Смирновой", "PERSON"], ["г. Энск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ООО КЕДРОВЫЙ БОР, РОССИЯ 999999, ЭНСК, УЛ ЦЕНТРАЛЬНАЯ, Д. 14"
+model = [["organization", "ООО КЕДРОВЫЙ БОР"]]
+expect = [["ООО КЕДРОВЫЙ БОР", "ORG"], ["РОССИЯ 999999, ЭНСК, УЛ ЦЕНТРАЛЬНАЯ, Д. 14", "ADDRESS"]]
+
+[[case]]
+text = "АО КЕДР, ЭНСКАЯ ОБЛАСТЬ, Г. ЭНСК, УЛ ЛЕСНАЯ, Д. 5"
+model = [["organization", "АО КЕДР"]]
+expect = [["АО КЕДР", "ORG"], ["ЭНСКАЯ ОБЛАСТЬ, Г. ЭНСК, УЛ ЛЕСНАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ООО КЕДРОВСКИЙ РАЙОН, УЛ ЛЕСНАЯ, Д. 5"
+model = [["organization", "ООО КЕДРОВСКИЙ РАЙОН"]]
+expect = [["ООО КЕДРОВСКИЙ РАЙОН", "ORG"], ["УЛ ЛЕСНАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "ПЕТРОВ С. ИВАНОВИЧ, УЛ ЛЕСНАЯ, Д. 5"
+expect = [["С. ИВАНОВИЧ, УЛ ЛЕСНАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "999999, ЭНСКАЯ ОБЛАСТЬ, С. КЕДРОВКА, УЛ ЛЕСНАЯ, Д. 5"
+expect = [["999999, ЭНСКАЯ ОБЛАСТЬ, С. КЕДРОВКА, УЛ ЛЕСНАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Энская область, с. Кедровка, ул. Лесная, д. 5."
+expect = [["Энская область, с. Кедровка, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "согласно п. Кедровый, ул. Лесная, д. 5"
+expect = [["п. Кедровый, ул. Лесная, д. 5", "ADDRESS"]]
+
+# P2-1: a flat list ends before a phone, a date or a passport.
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8 9161234567."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8–916–123–45–67."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 123-45-67."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "проживающий: ул. Лесная, д. 5, кв. 7, 12.03.1985 года рождения"
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12.03.1985", "DATE"]]
+
+[[case]]
+text = "проживающий: ул. Лесная, д. 5, кв. 7, 12.03.1985 года рождения"
+model = [["date", "12.03.1985"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12.03.1985", "DATE"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8, ИНН 770708389312"
+expect = [["ул. Лесная, д. 5, кв. 7, 8", "ADDRESS"], ["770708389312", "TAX"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 45 06 123456"
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, р/с 40702810900000012345"
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["40702810900000012345", "BANK"]]
+
+# The account after its label is the bank's (#381).
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8–916–123–45–67."
+model = [["phone_number", "8–916–123–45–67"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["8–916–123–45–67", "PHONE"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8 916 123 45 67."
+model = [["phone_number", "8 916 123 45 67"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["8 916 123 45 67", "PHONE"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 45 06 123456."
+model = [["passport_number", "45 06 123456"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["45 06 123456", "IDENTITY"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 12-34-56."
+model = [["phone_number", "12-34-56"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12-34-56", "PHONE"]]
+
+[[case]]
+text = "ул. Лесная, 5, 8 (999) 555-12-34"
+model = [["phone_number", "8 (999) 555-12-34"]]
+expect = [["ул. Лесная, 5", "ADDRESS"], ["8 (999) 555-12-34", "PHONE"]]
+
+[[case]]
+text = "ул. Лесная, 5, 770708389312"
+expect = [["ул. Лесная, 5", "ADDRESS"]]
+
+[[case]]
+text = "ул. Лесная, д. 5, кв. 7, 555.12.34"
+model = [["phone_number", "555.12.34"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["555.12.34", "PHONE"]]
+
+[[case]]
+text = "Иванов, проживающий: ул. Лесная, д. 5, кв. 7, 12.03.1985 г.р."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12.03.1985", "DATE"]]
+
+[[case]]
+text = "Иванов, проживающий: ул. Лесная, д. 5, кв. 7, 12.03.1985 г.р."
+model = [["date", "12.03.1985"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12.03.1985", "DATE"]]
+
+[[case]]
+text = "проживающий: ул. Лесная, д. 5, кв. 7, 12.03.1985 года рождения, уроженец"
+model = [["date", "12.03.1985"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12.03.1985", "DATE"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 12.03.1985 г.р."
+model = [["date", "12.03.1985"]]
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["12.03.1985", "DATE"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, кв. 7, 8 – 916 – 123."
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "ул. Лесная, д. 5, кв. 1, 2"
+expect = [["ул. Лесная, д. 5, кв. 1, 2", "ADDRESS"]]
+
+[[case]]
+text = "ул. Кедровая, д. 10, кв. 1, 2\nДалее"
+expect = [["ул. Кедровая, д. 10, кв. 1, 2", "ADDRESS"]]
+
+# P2-2: masked parts: the house after a mask and an ellipsis, the index and
+# places before a mask.
+[[case]]
+text = "Офис: 999999, Энская область, г.о. Кедровск, <...> … д. 5, стр. 1, оф. 2."
+expect = [["999999, Энская область, г.о. Кедровск", "ADDRESS"], ["д. 5, стр. 1, оф. 2", "ADDRESS"]]
+
+[[case]]
+text = "999999, Энская область, г.о. Кедровск, <...> … д. 5, стр. 1, оф. 2"
+expect = [["999999, Энская область, г.о. Кедровск", "ADDRESS"], ["д. 5, стр. 1, оф. 2", "ADDRESS"]]
+
+[[case]]
+text = "999999, Энская область, г.о. Кедровск, <...> д. 5, стр. 1, оф. 2"
+expect = [["999999, Энская область, г.о. Кедровск", "ADDRESS"], ["д. 5, стр. 1, оф. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, <...>, д. 5"
+expect = []
+
+[[case]]
+text = "Адрес: <...>, д. 5, кв. 7"
+expect = [["д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, ул. ***, д. 5, кв. 7"
+expect = [["г. Энск, ул. ***, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, ул. <данные изъяты>, д. 5, кв. 7"
+expect = [["д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 999999, Энская область, г.о. Кедровск, <...>."
+expect = [["999999, Энская область, г.о. Кедровск", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Россия, 999999, г. Энск, <данные изъяты>"
+expect = [["Россия, 999999, г. Энск", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 999999, Энск, <...>"
+expect = []
+
+# P2-3: a public body's name stays outside its address.
+[[case]]
+text = "Администрация г. Энска, г. Энск, ул. Ленина, д. 1"
+model = [["organization", "Администрация г. Энска"]]
+expect = [["г. Энск, ул. Ленина, д. 1", "ADDRESS"]]
+
+[[case]]
+text = "Администрация г. Энска, г. Энск, ул. Ленина, д. 1"
+expect = [["г. Энск, ул. Ленина, д. 1", "ADDRESS"]]
+
+[[case]]
+text = "Администрация г. Энска, г. Энск, ул. Ленина, д. 1"
+model = [["organization", "Администрация"]]
+expect = [["г. Энск, ул. Ленина, д. 1", "ADDRESS"]]
+
+# P3: place names of any Cyrillic or Latin alphabet, a plot that is a year, a
+# case number after «д. №», a lowercase «к» before a time, a house letter
+# before a name.
+[[case]]
+text = "Адрес: г. Київ, ул. Хрещатик, д. 5."
+expect = [["г. Київ, ул. Хрещатик, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 070000, г. Өскемен, ул. Абая, д. 5."
+expect = [["070000, г. Өскемен, ул. Абая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "<данные изъяты> уч. 2023 года"
+expect = []
+
+[[case]]
+text = "Энская область, <данные изъяты> уч. 1234."
+expect = [["уч. 1234", "ADDRESS"]]
+
+[[case]]
+text = "по ул. Лесной, д. № 2-1234/2020 рассмотрено"
+expect = []
+
+[[case]]
+text = "по ул. Лесной, д. № 2-1234/2020 рассмотрено"
+model = [["case number", "2-1234/2020"]]
+expect = []
+
+[[case]]
+text = "по ул. Лесной, д. № 2-1234/2020"
+model = [["case", "№ 2-1234/2020"]]
+expect = []
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 12-1234 далее"
+expect = [["ул. Лесная, д. 12", "ADDRESS"]]
+
+[[case]]
+text = "явиться на ул. Лесная, д. 5 к 10 часам"
+expect = [["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5 В Петров И.И. явился"
+model = [["person", "Петров И.И."]]
+expect = [["ул. Лесная, д. 5", "ADDRESS"], ["Петров И.И.", "PERSON"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5 В Петров И.И. явился"
+expect = [["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Магазин: ул. Лесная, д. 43 Г. Далее"
+expect = [["ул. Лесная, д. 43 Г", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, лит. Б Петров явился"
+expect = [["ул. Лесная, д. 5, лит. Б", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 43 Г\nДалее"
+expect = [["ул. Лесная, д. 43 Г", "ADDRESS"]]
+
+# The brief's shapes, statute references and model spans as before.
+[[case]]
+text = "согласно п. 3 ч. 1 ст. 5 ГК РФ, ст. 12, д. 5"
+expect = []
+
+[[case]]
+text = "в соответствии с пп. 1, 2 п. 3 ст. 5 Закона, ч. 2 ст. 15 АПК РФ"
+expect = []
+
+[[case]]
+text = "в г. 2026, ул. Лесная, д. 5"
+expect = [["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Решение от 12.03.2026 г., ул. Лесная, д. 5"
+expect = [["ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 191187, Санкт-Петербург, Литейный проспект, д. 7, офис 12."
+expect = [["191187, Санкт-Петербург, Литейный проспект, д. 7, офис 12", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 197101, Санкт-Петербург, Ольховый переулок, д. 41, кв. 3."
+expect = [["197101, Санкт-Петербург, Ольховый переулок, д. 41, кв. 3", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Республика Саха (Якутия), г. Якутск, ул. Ленина, д. 5."
+expect = [["Республика Саха (Якутия), г. Якутск, ул. Ленина, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Тверская область, г. Ржев, ул. Тихих арок, д. 47, корп. 2, стр. 1, лит. Б, пом. 9"
+expect = [["Тверская область, г. Ржев, ул. Тихих арок, д. 47, корп. 2, стр. 1, лит. Б, пом. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: кв. 9, д. 32, переулок Бумажных лодок, Тверь, 170000"
+expect = [["кв. 9, д. 32, переулок Бумажных лодок, Тверь, 170000", "ADDRESS"]]
+
+[[case]]
+text = "по адресу Псков, ул. Тихих залов, д. 29"
+expect = [["Псков, ул. Тихих залов, д. 29", "ADDRESS"]]
+
+[[case]]
+text = "Арбитражный суд Приморского края\n690091, г. Владивосток, ул. Светланская, 54\nРЕШЕНИЕ"
+expect = [["690091, г. Владивосток, ул. Светланская, 54", "ADDRESS"]]
+
+[[case]]
+text = "191124, Санкт-Петербург, Суворовский пр., д. 50/52"
+expect = [["191124, Санкт-Петербург, Суворовский пр., д. 50/52", "ADDRESS"]]
+
+[[case]]
+text = "117997, г. Москва, ул. Садовническая, д. 68/70, стр. 1"
+expect = [["117997, г. Москва, ул. Садовническая, д. 68/70, стр. 1", "ADDRESS"]]
+
+[[case]]
+text = "125993, г. Москва, ГСП-3, ул. Тверская, д. 1"
+expect = [["125993, г. Москва, ГСП-3, ул. Тверская, д. 1", "ADDRESS"]]
+
+[[case]]
+text = "127994, г. Москва, ГСП-4, проезд Соломенной сторожки, 12"
+expect = [["127994, г. Москва, ГСП-4, проезд Соломенной сторожки, 12", "ADDRESS"]]
+
+[[case]]
+text = "г. Энск, ул. Лесная, д. 5, кв. 7, тел. 8 (999) 555-12-34"
+model = [["address", "г. Энск, ул. Лесная, д. 5, кв. 7, тел"]]
+expect = [["г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+# A house first, then its street after «по», runs from «дом» (#362, run 4).
+[[case]]
+text = "дом № 5 по ул. Лесной"
+model = [["address", "№ 5 по ул. Лесной"]]
+expect = [["дом № 5 по ул. Лесной", "ADDRESS"]]
+
+[[case]]
+text = "г. Энск, ул. Лесная, участок № 5"
+model = [["address", "г. Энск, ул. Лесная, участок №"]]
+expect = [["г. Энск, ул. Лесная, участок № 5", "ADDRESS"]]
+
+[[case]]
+text = "Магазин: Республика Энская, Кедровский район, ч. Кедровка, ул. Лесная, д. 43 Г."
+model = [["address", "ул. Лесная, д. 43"]]
+expect = [["Республика Энская, Кедровский район, ч. Кедровка, ул. Лесная, д. 43 Г", "ADDRESS"]]
+
+[[case]]
+text = "Иванов Иван Иванович, 999999, г. Энск, ул. Лесная, д. 5, кв. 7"
+model = [["person", "Иванов Иван Иванович"], ["address", "г. Энск, ул. Лесная, д. 5, кв. 7"]]
+expect = [["Иванов Иван Иванович", "PERSON"], ["999999, г. Энск, ул. Лесная, д. 5, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "420066, Республика Татарстан, г. Казань, ул. Ново-Песочная, д. 3"
+expect = [["420066, Республика Татарстан, г. Казань, ул. Ново-Песочная, д. 3", "ADDRESS"]]
+
+[[case]]
+text = "410002, г. Саратов, ул. Бабушкин взвоз, д. 1"
+expect = [["410002, г. Саратов, ул. Бабушкин взвоз, д. 1", "ADDRESS"]]
+
+[[case]]
+text = "участок по адресу: г. Энск, ул. Лесная, д. 5, кадастровый № 99:07:0012345:678"
+model = [["address", "г. Энск, ул. Лесная, д. 5, кадастровый №"]]
+expect = [["г. Энск, ул. Лесная, д. 5", "ADDRESS"], ["99:07:0012345:678", "IDENTITY"]]
+
+[[case]]
+text = "ООО «Кедровый бор»: Россия 999999, Энск, УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ПОМЕЩ. 5-Н, ОФ. 1."
+model = [["organization", "Кедровый бор"]]
+expect = [["ООО «Кедровый бор»", "ORG"], ["Россия 999999, Энск, УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ПОМЕЩ. 5-Н, ОФ. 1", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Россия 999999, Энск, … УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ПОМЕЩ. 5-Н, ОФ. 1."
+expect = [["Россия 999999, Энск, … УЛ ЦЕНТРАЛЬНАЯ, Д. 14, К. 4, ПОМЕЩ. 5-Н, ОФ. 1", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 443000, Самарская область, Самара город, Московское (18 км) шоссе"
+expect = [["443000, Самарская область, Самара город, Московское (18 км) шоссе", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 445000, Самарская область, г. Тольятти, а/ 1"
+expect = [["445000, Самарская область, г. Тольятти, а/ 1", "ADDRESS"]]
+
+[[case]]
+text = "Магазин: Республика Тыва, Дзун-Хемчикский район, ч. Чадан, ул. Ленина, д. 43 Г."
+expect = [["Республика Тыва, Дзун-Хемчикский район, ч. Чадан, ул. Ленина, д. 43 Г", "ADDRESS"]]
+
+[[case]]
+text = "Квартиры: ул. Кедровая, 10 кв. 1,2; ул. Сосновая, 12 кв. 1, 2, 4; ул. Луговая, 6, 9; ул. Еловая,16; ул. Озёрная, 25 кв. 1."
+expect = [["ул. Кедровая, 10 кв. 1,2", "ADDRESS"], ["ул. Сосновая, 12 кв. 1, 2, 4", "ADDRESS"], ["ул. Луговая, 6, 9", "ADDRESS"], ["ул. Еловая,16", "ADDRESS"], ["ул. Озёрная, 25 кв. 1", "ADDRESS"]]
+
+[[case]]
+text = "Энская обл., г. Энск, Северный р-н, ул. им. Пахомова, д. 24, кв. 141"
+expect = [["Энская обл., г. Энск, Северный р-н, ул. им. Пахомова, д. 24, кв. 141", "ADDRESS"]]
+
+[[case]]
+text = "999999, г. Энск, ГСП-4, проезд Соломенной cторожки, 12"
+expect = [["999999, г. Энск, ГСП-4, проезд Соломенной cторожки, 12", "ADDRESS"]]
+
+[[case]]
+text = "680000, Хабаровский край, г. Хабаровск, ул. Ленина, д. 5"
+expect = [["680000, Хабаровский край, г. Хабаровск, ул. Ленина, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Московская область, Мытищинский р-н, <...> уч. 109"
+expect = [["уч. 109", "ADDRESS"]]
+
+[[case]]
+text = "(<...> д 31 к 2, кв 69б, ИНН:<***>)"
+expect = [["д 31 к 2, кв 69б", "ADDRESS"]]
+
+[[case]]
+text = "…, г. Энск, ул. Лесная, д. 5, , ком. 1-А"
+expect = [["г. Энск, ул. Лесная, д. 5, , ком. 1-А", "ADDRESS"]]
+
+[[case]]
+text = "а/я 15, г. Энск, 999999"
+expect = [["а/я 15, г. Энск, 999999", "ADDRESS"]]
+
+[[case]]
+text = "ул Лесная, д 5, кв 1, 2"
+expect = [["ул Лесная, д 5, кв 1, 2", "ADDRESS"]]
+
+[[case]]
+text = "Энская область, г.о. Кедровск, ул. Лесная, д. 5"
+expect = [["Энская область, г.о. Кедровск, ул. Лесная, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "УЛ ЛЕСНАЯ, Д. 14 Б, К. 4"
+expect = [["УЛ ЛЕСНАЯ, Д. 14 Б, К. 4", "ADDRESS"]]
+
+[[case]]
+text = "ул. Лесная, 14 Б"
+expect = [["ул. Лесная, 14 Б", "ADDRESS"]]
+
+[[case]]
+text = "ул. Луговая, 6, 9, кв. 3"
+expect = [["ул. Луговая, 6, 9, кв. 3", "ADDRESS"]]
+
+[[case]]
+text = "ул. Луговая, 6/2, кв. 3"
+expect = [["ул. Луговая, 6/2, кв. 3", "ADDRESS"]]
+
+[[case]]
+text = "РОССИЙСКАЯ ФЕДЕРАЦИЯ, 999999, Г.ЭНСК, ПР-Т ЛЕНИНА, Д. 5, ОФИС 3"
+expect = [["РОССИЙСКАЯ ФЕДЕРАЦИЯ, 999999, Г.ЭНСК, ПР-Т ЛЕНИНА, Д. 5, ОФИС 3", "ADDRESS"]]
+
+[[case]]
+text = "РОССИЯ, 999999, ЭНСК, УЛ ЛЕСНАЯ, Д. 5, ПОМЕЩЕНИЕ I, КОМН. 2"
+expect = [["РОССИЯ, 999999, ЭНСК, УЛ ЛЕСНАЯ, Д. 5, ПОМЕЩЕНИЕ I, КОМН. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, Ленинский пр-т, д. 5, кв. 3"
+expect = [["г. Энск, Ленинский пр-т, д. 5, кв. 3", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, ул. имени Пахомова, д. 5"
+expect = [["г. Энск, ул. имени Пахомова, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: г. Энск, ул. Лесная, д. 5, эт. 2, пом. 3"
+expect = [["г. Энск, ул. Лесная, д. 5, эт. 2, пом. 3", "ADDRESS"]]
+
+[[case]]
+text = "999999, ЭНСКАЯ ОБЛАСТЬ, Г.О. КЕДРОВСК, УЛ ЛЕСНАЯ, Д. 5"
+expect = [["999999, ЭНСКАЯ ОБЛАСТЬ, Г.О. КЕДРОВСК, УЛ ЛЕСНАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "АРБИТРАЖНЫЙ СУД ГОРОДА МОСКВЫ\n115225, г.Москва, ул. Б. Тульская, 17\nhttp://www.msk.arbitr.ru"
+expect = [["115225, г.Москва, ул. Б. Тульская, 17", "ADDRESS"]]
+
+[[case]]
+text = "Девятый арбитражный апелляционный суд 127994, Москва, ГСП-4, проезд Соломенной сторожки, 12, адрес электронной почты"
+expect = [["127994, Москва, ГСП-4, проезд Соломенной сторожки, 12", "ADDRESS"]]
+
+[[case]]
+text = "кв. 9, д. 32, ул. Лесная, г. Энск; ул. Садовая, д. 7, кв. 1"
+expect = [["кв. 9, д. 32, ул. Лесная, г. Энск", "ADDRESS"], ["ул. Садовая, д. 7, кв. 1", "ADDRESS"]]
+
+[[case]]
+text = "ул. Лесная, д. 5, кв. 7, ул. Садовая, д. 7"
+expect = [["ул. Лесная, д. 5, кв. 7", "ADDRESS"], ["ул. Садовая, д. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: д. 5, № 7"
+model = [["address", "д. 5, №"]]
+expect = [["д. 5", "ADDRESS"]]
+
+[[case]]
+text = "<...> д. 5, кв. 7 Петров Иван"
+model = [["person", "Петров Иван"]]
+expect = [["д. 5, кв. 7", "ADDRESS"], ["Петров Иван", "PERSON"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5, к. 2, кв. 7."
+expect = [["ул. Лесная, д. 5, к. 2, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д.5 к.2 кв.7."
+expect = [["ул. Лесная, д.5 к.2 кв.7", "ADDRESS"]]
+
+[[case]]
+text = "УЛ ЛЕСНАЯ, Д 5 К 2, КВ 7"
+expect = [["УЛ ЛЕСНАЯ, Д 5 К 2, КВ 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Лесная, д. 5-7, кв. 3."
+expect = [["ул. Лесная, д. 5-7, кв. 3", "ADDRESS"]]
+
+[[case]]
+text = "Harrow House, 12 Pellin Street, Bristol BS6 9ZY"
+model = [["organization", "Harrow House"]]
+expect = [["Harrow House, 12 Pellin Street, Bristol BS6 9ZY", "ADDRESS"]]
+
+[[case]]
+text = "Пахомова ул., д. 5, кв. 3"
+model = [["person", "Пахомова"]]
+expect = [["Пахомова", "PERSON"]]
+
+[[case]]
+text = "Адрес: ул. им. Пахомова, д. 5"
+model = [["person", "Пахомова"]]
+expect = [["ул. им. Пахомова, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "в силу ст. 12, ч. 1 ст. 5 ГК РФ, д. 5"
+expect = []
+
+# US and UK addresses from PDF and text layers (#498): the "City, ST ZIP" line
+# under the street, suites, floors and buildings, compass parts, spelled-out
+# states and capitals, whole from the first element to the postcode, never the
+# country after it.
+
+# The issue's reproduction: two addresses, the country left out.
+[[case]]
+text = "Notices to Larkfield Supply LLC, 4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999, and to Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK."
+expect = [["4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999", "ADDRESS"], ["Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+# A line break, with no comma, before the "City, ST ZIP" line; capitals, a
+# compass part, two spaces before the ZIP.
+[[case]]
+text = "Contractor:\n1800 S RIO VERDE AVENUE\nBRANWICK, CO  81999\nPhone"
+expect = [["1800 S RIO VERDE AVENUE\nBRANWICK, CO  81999", "ADDRESS"]]
+
+[[case]]
+text = "1625 L. Street, NW\r\nWexford, DC 20999-5687\r\n"
+expect = [["1625 L. Street, NW\r\nWexford, DC 20999-5687", "ADDRESS"]]
+
+[[case]]
+text = "1023 15th Street, N.W., 10th Floor\nWexford, DC  20995"
+expect = [["1023 15th Street, N.W., 10th Floor\nWexford, DC  20995", "ADDRESS"]]
+
+# A Markdown hard break.
+# Dotted compass parts and the street words #361 lacked.
+[[case]]
+text = "at 2121 Quillon Ave. N.W., Wexford, DC 20997 since"
+expect = [["2121 Quillon Ave. N.W., Wexford, DC 20997", "ADDRESS"]]
+
+[[case]]
+text = "at 8001 Harl Tansey Fwy., Brindlecombe, TX 75999."
+expect = [["8001 Harl Tansey Fwy., Brindlecombe, TX 75999", "ADDRESS"]]
+
+[[case]]
+text = "at 6910 Network Pl., Slocombe, IN 46999."
+expect = [["6910 Network Pl., Slocombe, IN 46999", "ADDRESS"]]
+
+[[case]]
+text = "at 2251 Quarry Blvd. SE, Bldg 499, Kestle AFB, NM 87999-2773 by"
+expect = [["2251 Quarry Blvd. SE, Bldg 499, Kestle AFB, NM 87999-2773", "ADDRESS"]]
+
+# A state spelled out or dotted before its ZIP.
+[[case]]
+text = "at 1600 Pellin Hill Road, Brindlecombe, Georgia 30999."
+expect = [["1600 Pellin Hill Road, Brindlecombe, Georgia 30999", "ADDRESS"]]
+
+[[case]]
+text = "Room 640, 500 Larch Street, New York, N.Y. 10999."
+expect = [["Room 640, 500 Larch Street, New York, N.Y. 10999", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Oak Road, Slocombe, New Hampshire 03999."
+expect = [["12 Oak Road, Slocombe, New Hampshire 03999", "ADDRESS"]]
+
+# A ZIP wrapped onto the next line; "Ft." before a town.
+[[case]]
+text = "at 151 Nob Hill Road, Suite 321, Ft. Brindle, FL\n33999 (you)"
+expect = [["151 Nob Hill Road, Suite 321, Ft. Brindle, FL\n33999", "ADDRESS"]]
+
+# A building name, on the street's line or its own, and a street without a
+# number after it.
+[[case]]
+text = "Harrow House\n12 Pellin Street\nSlocombe SL9 9ZZ\nEngland"
+expect = [["Harrow House\n12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Brindle House, Brindle Road\nSlocombe SL9 7ZZ, UK"
+expect = [["Brindle House, Brindle Road\nSlocombe SL9 7ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Brindle House\nBrindle Road\nSlocombe SL9 7ZZ"
+expect = [["Brindle House\nBrindle Road\nSlocombe SL9 7ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Ardley Building, Suite 400\n1750 Quillon Avenue, NW\nWexford, DC 20996"
+expect = [["Ardley Building, Suite 400\n1750 Quillon Avenue, NW\nWexford, DC 20996", "ADDRESS"]]
+
+[[case]]
+text = "7th Floor\n31 St. Brin Avenue\nBrindlecombe, MA 02999"
+expect = [["7th Floor\n31 St. Brin Avenue\nBrindlecombe, MA 02999", "ADDRESS"]]
+
+# A street without a number before its postcode.
+[[case]]
+text = "Royal Courts of Justice\nStrand, Slocombe, WC2A 9ZZ\n"
+expect = [["Strand, Slocombe, WC2A 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "at One Pellin Place, Brindlecombe, GA 30999."
+expect = [["One Pellin Place, Brindlecombe, GA 30999", "ADDRESS"]]
+
+# A country after the postcode stays out.
+[[case]]
+text = "12 Oak Road, Slocombe SL9 9ZZ, United Kingdom"
+expect = [["12 Oak Road, Slocombe SL9 9ZZ", "ADDRESS"]]
+
+# A surname that is also a building word is no building.
+[[case]]
+text = "Jane Chambers, 12 Oak Road, Leeds"
+expect = [["12 Oak Road, Leeds", "ADDRESS"]]
+
+[[case]]
+text = "Brindle Medical Center\n3939 Harl Blvd.\nSlocombe, UT 84999"
+expect = [["3939 Harl Blvd.\nSlocombe, UT 84999", "ADDRESS"]]
+
+# A suite on its own line after the street.
+[[case]]
+text = "12 Oak Road\nSuite 210\nLeeds LS1 4AB\n"
+expect = [["12 Oak Road\nSuite 210\nLeeds LS1 4AB", "ADDRESS"]]
+
+# After a line break a town needs its postcode.
+[[case]]
+text = "12 Oak Road\nLeeds"
+expect = []
+
+[[case]]
+text = "12 Oak Road\nJohn Smith AB will call"
+expect = []
+
+# No street: a building and a town, a US city and state with no ZIP. A US
+# city, state and ZIP alone are an address (#506 item 6,
+# `a_us_city_state_and_zip_alone_are_an_address`).
+[[case]]
+text = "Brindle House, Leeds"
+expect = []
+
+[[case]]
+text = "BRANWICK, CO"
+expect = []
+
+[[case]]
+text = "Brindlecombe, OH"
+expect = []
+
+# A street without a number needs its postcode.
+[[case]]
+text = "Brindle Road, Leeds"
+expect = []
+
+[[case]]
+text = "Strand, Leeds"
+expect = []
+
+# A building, room or mail-stop part is no company, bank account or identity
+# document; a company named with one of their words stays a company.
+[[case]]
+text = "Bldg 499"
+model = [["organization", "Bldg 499"]]
+expect = []
+
+[[case]]
+text = "Suite 210"
+model = [["organization", "Suite 210"]]
+expect = []
+
+[[case]]
+text = "10th Floor"
+model = [["organization", "10th Floor"]]
+expect = []
+
+[[case]]
+text = "Suite 210, 3rd Floor"
+model = [["organization", "Suite 210, 3rd Floor"]]
+expect = []
+
+[[case]]
+text = "Building 179A"
+model = [["organization", "Building 179A"]]
+expect = []
+
+[[case]]
+text = "Mail Stop K9-24"
+model = [["organization", "Mail Stop K9-24"]]
+expect = []
+
+[[case]]
+text = "Room 2.104"
+model = [["bank_account", "Room 2.104"]]
+expect = []
+
+[[case]]
+text = "Building 179A"
+model = [["bank_account", "Building 179A"]]
+expect = []
+
+[[case]]
+text = "Mail Stop K9-24"
+model = [["passport_number", "Mail Stop K9-24"]]
+expect = []
+
+[[case]]
+text = "Apt 4B"
+model = [["passport_number", "Apt 4B"]]
+expect = []
+
+[[case]]
+text = "Brindle Building Society"
+model = [["organization", "Brindle Building Society"]]
+expect = [["Brindle Building Society", "ORG"]]
+
+[[case]]
+text = "Pellin House"
+model = [["organization", "Pellin House"]]
+expect = [["Pellin House", "ORG"]]
+
+[[case]]
+text = "Harrow Mail Ltd"
+model = [["organization", "Harrow Mail Ltd"]]
+expect = [["Harrow Mail Ltd", "ORG"]]
+
+[[case]]
+text = "Harrow Floor Services"
+model = [["organization", "Harrow Floor Services"]]
+expect = [["Harrow Floor Services", "ORG"]]
+
+[[case]]
+text = "Suite Seven Studios"
+model = [["organization", "Suite Seven Studios"]]
+expect = [["Suite Seven Studios", "ORG"]]
+
+# So a model's building part no longer costs the whole address.
+[[case]]
+text = "Building 179A, 12 Oak Road\nLeeds LS1 4AB\n"
+model = [["organization", "Building 179A"]]
+expect = [["Building 179A, 12 Oak Road\nLeeds LS1 4AB", "ADDRESS"]]
+
+# A model's address loses the country and the word "address" at its edges.
+[[case]]
+text = "Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK."
+model = [["address", "Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK"]]
+expect = [["Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "at 12 Pellin Street address."
+model = [["address", "12 Pellin Street address"]]
+expect = [["12 Pellin Street", "ADDRESS"]]
+
+# A country of several words, too; "United" leading a building's name goes,
+# but the span pattern's match holds what is left.
+[[case]]
+text = "12 Oak Road, Slocombe SL9 9ZZ, United Kingdom"
+model = [["address", "12 Oak Road, Slocombe SL9 9ZZ, United Kingdom"]]
+expect = [["12 Oak Road, Slocombe SL9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "of 4 Oak Road, Brindlecombe, OH 45999, United States of America."
+model = [["address", "of 4 Oak Road, Brindlecombe, OH 45999, United States of America"]]
+expect = [["4 Oak Road, Brindlecombe, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "United House, 12 Pellin Street\nSlocombe SL9 9ZZ\n"
+model = [["address", "United House, 12 Pellin Street\nSlocombe SL9 9ZZ"]]
+expect = [["United House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+# #498 round two: each separator and street shape ends at its own
+# city/postcode, with adjacent model names and the next field intact.
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 103 Pellin Parkway, Suite 305 Slocombe, New Jersey 07999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["103 Pellin Parkway, Suite 305 Slocombe, New Jersey 07999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 103 Pellin Parkway, Suite 305 Slocombe, New Jersey 07999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["103 Pellin Parkway, Suite 305 Slocombe, New Jersey 07999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 21495 Quarry Circle, Suite 304A Brindlecombe, Virginia 20999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["21495 Quarry Circle, Suite 304A Brindlecombe, Virginia 20999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 21495 Quarry Circle, Suite 304A Brindlecombe, Virginia 20999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["21495 Quarry Circle, Suite 304A Brindlecombe, Virginia 20999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 200 East Long Quarry Road Suite 300 Brindle Hills, Michigan 48999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["200 East Long Quarry Road Suite 300 Brindle Hills, Michigan 48999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 200 East Long Quarry Road Suite 300 Brindle Hills, Michigan 48999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["200 East Long Quarry Road Suite 300 Brindle Hills, Michigan 48999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 63 Pellam Street Suite 202 Slocombe, NJ 08999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["63 Pellam Street Suite 202 Slocombe, NJ 08999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 63 Pellam Street Suite 202 Slocombe, NJ 08999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["63 Pellam Street Suite 202 Slocombe, NJ 08999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 242A West Harrow Road Ostrand,NJ 07999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["242A West Harrow Road Ostrand,NJ 07999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 242A West Harrow Road Ostrand,NJ 07999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["242A West Harrow Road Ostrand,NJ 07999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 1600 Pellin Hill Road, Slocombe, Georgia 30999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["1600 Pellin Hill Road, Slocombe, Georgia 30999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 1600 Pellin Hill Road, Slocombe, Georgia 30999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["1600 Pellin Hill Road, Slocombe, Georgia 30999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 500 Pellin Avenue, Unit 16C, New York; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["500 Pellin Avenue, Unit 16C, New York", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 500 Pellin Avenue, Unit 16C, New York; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["500 Pellin Avenue, Unit 16C, New York", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 500 Pellin Avenue, Unit 16C, New York, New York 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["500 Pellin Avenue, Unit 16C, New York, New York 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 500 Pellin Avenue, Unit 16C, New York, New York 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["500 Pellin Avenue, Unit 16C, New York, New York 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 224 W 299 St., Bronx, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["224 W 299 St., Bronx, NY 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 224 W 299 St., Bronx, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["224 W 299 St., Bronx, NY 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 224 W. 299 St., Bronx, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["224 W. 299 St., Bronx, NY 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 224 W. 299 St., Bronx, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["224 W. 299 St., Bronx, NY 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, One Pellin Plaza, Suite 3335 New York, New York 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["One Pellin Plaza, Suite 3335 New York, New York 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, One Pellin Plaza, Suite 3335 New York, New York 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["One Pellin Plaza, Suite 3335 New York, New York 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, One Pellin Plaza New York, New York 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["One Pellin Plaza New York, New York 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, One Pellin Plaza New York, New York 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["One Pellin Plaza New York, New York 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, Two Pellin Plaza, Suite 4, Slocombe, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["Two Pellin Plaza, Suite 4, Slocombe, NY 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, Two Pellin Plaza, Suite 4, Slocombe, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["Two Pellin Plaza, Suite 4, Slocombe, NY 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 225 Broadmoor, Suite 2700 New York, N.Y. 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["225 Broadmoor, Suite 2700 New York, N.Y. 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 225 Broadmoor, Suite 2700 New York, N.Y. 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["225 Broadmoor, Suite 2700 New York, N.Y. 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 225 Broadmoor-Suite 2700 New York, N.Y. 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["225 Broadmoor-Suite 2700 New York, N.Y. 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 225 Broadmoor-Suite 2700 New York, N.Y. 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["225 Broadmoor-Suite 2700 New York, N.Y. 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 1565N. Harrow Expressway, Suite 200, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["1565N. Harrow Expressway, Suite 200, Slocombe, TX 75999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 1565N. Harrow Expressway, Suite 200, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["1565N. Harrow Expressway, Suite 200, Slocombe, TX 75999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 100 N State Line Ave #16, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["100 N State Line Ave #16, Slocombe, TX 75999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 100 N State Line Ave #16, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["100 N State Line Ave #16, Slocombe, TX 75999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 2121 Quillon Ave. N.W., Wexford, DC 20999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["2121 Quillon Ave. N.W., Wexford, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 2121 Quillon Ave. N.W., Wexford, DC 20999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["2121 Quillon Ave. N.W., Wexford, DC 20999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 2121 N.W. Quillon Ave., Wexford, DC 20999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["2121 N.W. Quillon Ave., Wexford, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 2121 N.W. Quillon Ave., Wexford, DC 20999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["2121 N.W. Quillon Ave., Wexford, DC 20999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 10th Floor, 42 Pellin Pl., Bldg. 4, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["10th Floor, 42 Pellin Pl., Bldg. 4, Slocombe, TX 75999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 10th Floor, 42 Pellin Pl., Bldg. 4, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["10th Floor, 42 Pellin Pl., Bldg. 4, Slocombe, TX 75999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 42 Pellin Fwy., Floor 3, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["42 Pellin Fwy., Floor 3, Slocombe, TX 75999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 42 Pellin Fwy., Floor 3, Slocombe, TX 75999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["42 Pellin Fwy., Floor 3, Slocombe, TX 75999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 7528 Rooke Road Penrow Township; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["7528 Rooke Road Penrow Township", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 7528 Rooke Road Penrow Township; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["7528 Rooke Road Penrow Township", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 24, Pellin Court, Harrow Place, Worcester; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["24, Pellin Court, Harrow Place, Worcester", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 24, Pellin Court, Harrow Place, Worcester; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["24, Pellin Court, Harrow Place, Worcester", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 20th Street and Quillon Avenue, NW Wexford, DC 20999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["20th Street and Quillon Avenue, NW Wexford, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 20th Street and Quillon Avenue, NW Wexford, DC 20999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["20th Street and Quillon Avenue, NW Wexford, DC 20999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, P.O. Box 4410, Brindle Falls, OH 45999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["P.O. Box 4410, Brindle Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, P.O. Box 4410, Brindle Falls, OH 45999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["P.O. Box 4410, Brindle Falls, OH 45999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, P.O. Box 4410 Brindle Falls, OH 45999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["P.O. Box 4410 Brindle Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, P.O. Box 4410 Brindle Falls, OH 45999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["P.O. Box 4410 Brindle Falls, OH 45999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, P.O. Box 4410, Slocombe; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["P.O. Box 4410, Slocombe", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, P.O. Box 4410, Slocombe; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["P.O. Box 4410, Slocombe", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 190 South Pellin Street: P.O. Box 351 Slocombe, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["190 South Pellin Street: P.O. Box 351 Slocombe, NY 10999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 190 South Pellin Street: P.O. Box 351 Slocombe, NY 10999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["190 South Pellin Street: P.O. Box 351 Slocombe, NY 10999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 24 North Street\nP.O. Box 1308\nSlocombe, MA 02999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["24 North Street\nP.O. Box 1308\nSlocombe, MA 02999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, 24 North Street\nP.O. Box 1308\nSlocombe, MA 02999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["24 North Street\nP.O. Box 1308\nSlocombe, MA 02999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, а/я 4410, Ольховск, 199999; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["а/я 4410, Ольховск, 199999", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, а/я 4410, Ольховск, 199999; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["а/я 4410, Ольховск, 199999", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, а/я 4410, 199999, Ольховск; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["а/я 4410, 199999, Ольховск", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, а/я 4410, 199999, Ольховск; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["а/я 4410, 199999, Ольховск", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, а/я 4410, Ольховск; Email: post@quillon.invalid\nUK\naddress"
+only = ["ADDRESS"]
+expect = [["а/я 4410, Ольховск", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Jane Quenby, а/я 4410, Ольховск; Email: post@quillon.invalid\nUK\naddress"
+model = [["organization", "Larkfield Supply LLC"], ["person", "Jane Quenby"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Jane Quenby", "PERSON"], ["а/я 4410, Ольховск", "ADDRESS"], ["post@quillon.invalid", "EMAIL"]]
+
+# Decisions #506 item 7 and #553 items 1/3: a body's street is an address, a
+# bare street or corner is not, even from the model.
+
+[[case]]
+text = "Royal Courts of Justice\nStrand, Slocombe, WC2A 9ZZ\nUK"
+model = [["organization", "Royal Courts of Justice"]]
+expect = [["Strand, Slocombe, WC2A 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Securities and Exchange Commission\n100 F Street, NE, Wexford, DC 20999\nUK"
+model = [["organization", "Securities and Exchange Commission"]]
+expect = [["100 F Street, NE, Wexford, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Cedar Court"
+model = [["address", "Cedar Court"]]
+expect = []
+
+[[case]]
+text = "Larch Rd"
+model = [["address", "Larch Rd"]]
+expect = []
+
+[[case]]
+text = "Sunset Boulevard"
+model = [["address", "Sunset Boulevard"]]
+expect = []
+
+[[case]]
+text = "Mulholland Dr"
+model = [["address", "Mulholland Dr"]]
+expect = []
+
+[[case]]
+text = "Cherry Ln"
+model = [["address", "Cherry Ln"]]
+expect = []
+
+[[case]]
+text = "Summerhill Rd. and Richmond Rd."
+model = [["address", "Summerhill Rd. and Richmond Rd."]]
+expect = []
+
+[[case]]
+text = "20th Street and Quillon Avenue"
+model = [["address", "20th Street and Quillon Avenue"]]
+expect = []
+
+[[case]]
+text = "Strand"
+model = [["address", "Strand"]]
+expect = []
+
+[[case]]
+text = "The Suite 300 Road plan follows One Long Street discussion."
+expect = []
+
+[[case]]
+text = "There are 224 W 299 St. references in the index."
+expect = []
+
+[[case]]
+text = "One Pellin Plaza was mentioned in the report."
+expect = []
+
+[[case]]
+text = "225 Broadmoor agreed to the Suite 2700 proposal."
+expect = []
+
+[[case]]
+text = "P.O. Box 4410 is a label without a destination."
+expect = []
+
+[[case]]
+text = "а/я 4410 содержит письма."
+expect = []
+
+[[case]]
+text = "The Floor and Bldg. labels describe the Fwy. and Pl. columns."
+expect = []
+
+[[case]]
+text = "Summerhill Rd. and Richmond Rd. meet near the park."
+expect = []
+
+# #498 round 3, guide rule 3 (#506 item 6): a US city, state and ZIP with no
+# street are an address, alone or after a body's name, which stays out; with
+# no ZIP they are none.
+
+[[case]]
+text = "Ashby Falls, OH 45999"
+expect = [["Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Washington, DC 20017"
+expect = [["Washington, DC 20017", "ADDRESS"]]
+
+[[case]]
+text = "Washington DC 20017-4410"
+expect = [["Washington DC 20017-4410", "ADDRESS"]]
+
+[[case]]
+text = "WASHINGTON, D.C. 20017"
+expect = [["WASHINGTON, D.C. 20017", "ADDRESS"]]
+
+[[case]]
+text = "Laramie, WY 82070- 0042"
+expect = [["Laramie, WY 82070- 0042", "ADDRESS"]]
+
+[[case]]
+text = "TALLOWAY, OK 74501"
+expect = [["TALLOWAY, OK 74501", "ADDRESS"]]
+
+[[case]]
+text = "Boise, Idaho 83702"
+expect = [["Boise, Idaho 83702", "ADDRESS"]]
+
+[[case]]
+text = "Hartwell, MA 02l39"
+expect = [["Hartwell, MA 02l39", "ADDRESS"]]
+
+[[case]]
+text = "Ostrand,NJ 07999"
+expect = [["Ostrand,NJ 07999", "ADDRESS"]]
+
+[[case]]
+text = "Ashby Falls, OH\n45999"
+expect = [["Ashby Falls, OH\n45999", "ADDRESS"]]
+
+# No comma before the state, its code or its name.
+[[case]]
+text = "Ashby Falls OH 45999"
+expect = [["Ashby Falls OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Pellam Falls OH 45999-4410"
+expect = [["Pellam Falls OH 45999-4410", "ADDRESS"]]
+
+[[case]]
+text = "Corrow Idaho 83999"
+expect = [["Corrow Idaho 83999", "ADDRESS"]]
+
+[[case]]
+text = "TALLOWAY OK 74999"
+expect = [["TALLOWAY OK 74999", "ADDRESS"]]
+
+[[case]]
+text = "Brindle Falls New Mexico 87999"
+expect = [["Brindle Falls New Mexico 87999", "ADDRESS"]]
+
+# A city named like a field's word, with no field's label after it.
+[[case]]
+text = "Page AZ 86040"
+expect = [["Page AZ 86040", "ADDRESS"]]
+
+[[case]]
+text = "Model CO 81999"
+expect = [["Model CO 81999", "ADDRESS"]]
+
+[[case]]
+text = "Mail to Page, AZ 86040."
+expect = [["Page, AZ 86040", "ADDRESS"]]
+
+# A letterhead's or a signature's line.
+[[case]]
+text = "Quenby & Rook LLP\nAshby Falls, OH 45999\n(555) 010-4477"
+expect = [["Ashby Falls, OH 45999", "ADDRESS"]]
+
+# After a body's name, which stays out.
+[[case]]
+text = "Bureau of Records, Haddon, VA 20170"
+expect = [["Haddon, VA 20170", "ADDRESS"]]
+
+[[case]]
+text = "Filed with the Bureau of Records, Haddon, VA 20170, on 3 May."
+expect = [["Haddon, VA 20170", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply LLC, Haddon, VA 20170"
+model = [["organization", "Larkfield Supply LLC"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Haddon, VA 20170", "ADDRESS"]]
+
+[[case]]
+text = "Haddon, VA"
+expect = []
+
+[[case]]
+text = "Bureau of Records, Haddon, VA, on 3 May."
+expect = []
+
+[[case]]
+text = "CASE NO 12345"
+only = ["ADDRESS"]
+expect = []
+
+[[case]]
+text = "Account ID 12345 was closed."
+expect = []
+
+[[case]]
+text = "Haddon, ZZ 20170"
+expect = []
+
+[[case]]
+text = "Haddon, VA 201701"
+expect = []
+
+# A field's label and its value, a number before a state code.
+[[case]]
+text = "Claim No CA 90999 was paid."
+only = ["ADDRESS"]
+expect = []
+
+[[case]]
+text = "Policy Form OH 45999 applies."
+expect = []
+
+[[case]]
+text = "Customer Account ID 12345"
+expect = []
+
+[[case]]
+text = "Account I.D. 12345"
+expect = []
+
+[[case]]
+text = "Customer Account I.D. 12345"
+expect = []
+
+[[case]]
+text = "Policy No 4410 OH 45999"
+expect = []
+
+[[case]]
+text = "Exhibit 12 PA 19999"
+expect = []
+
+# The state, separators and ZIP the city form reads.
+[[case]]
+text = "Policy Form New York 10999"
+expect = []
+
+[[case]]
+text = "Claim No CA, 90999"
+expect = []
+
+[[case]]
+text = "Claim Number OH\n45999"
+expect = []
+
+# #502: a city, state and ZIP after a public body's or a company's name start
+# at the city, with the model's name on the body or without it: a body's or a
+# company's word, or a word a model span covers, is none of the city. A real
+# city with such a word in its name keeps it.
+
+[[case]]
+text = "Write to the Bureau of Permits Tarrow, VA 20998 today."
+expect = [["Tarrow, VA 20998", "ADDRESS"]]
+
+[[case]]
+text = "Write to the Bureau of Permits Ashby Falls, OH 45999 today."
+expect = [["Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "DEPARTMENT OF PERMITS WEXMOOR, DC 20598"
+expect = [["WEXMOOR, DC 20598", "ADDRESS"]]
+
+[[case]]
+text = "COASTAL TRANSIT SAFETY WEXMOOR, DC 20598"
+expect = [["WEXMOOR, DC 20598", "ADDRESS"]]
+
+[[case]]
+text = "Harbor Permits Review Board Wexmoor, DC 20598"
+expect = [["Wexmoor, DC 20598", "ADDRESS"]]
+
+[[case]]
+text = "Brackwater Police Department Ostley, NY 11998"
+expect = [["Ostley, NY 11998", "ADDRESS"]]
+
+[[case]]
+text = "Corvane Holdings LLC Tarrow, VA 20998"
+expect = [["Tarrow, VA 20998", "ADDRESS"]]
+
+# A no-break space is a space.
+[[case]]
+text = "Harbor Permits Review Board Wexmoor, DC 20598"
+expect = [["Wexmoor, DC 20598", "ADDRESS"]]
+
+# A real city's name with such a word, or with "Union" or "Park": the word
+# opens its line, an element after a comma, or follows a function word.
+[[case]]
+text = "Council Grove, KS 66899"
+expect = [["Council Grove, KS 66899", "ADDRESS"]]
+
+[[case]]
+text = "Ship it to Council Grove, KS 66899 by Friday."
+expect = [["Council Grove, KS 66899", "ADDRESS"]]
+
+[[case]]
+text = "12 Mill Street, Council Grove, KS 66899"
+expect = [["12 Mill Street, Council Grove, KS 66899", "ADDRESS"]]
+
+[[case]]
+text = "Corvane Holdings LLC, Council Grove, KS 66899"
+expect = [["Council Grove, KS 66899", "ADDRESS"]]
+
+[[case]]
+text = "Union City, NJ 07998"
+expect = [["Union City, NJ 07998", "ADDRESS"]]
+
+[[case]]
+text = "Park City, UT 84098"
+expect = [["Park City, UT 84098", "ADDRESS"]]
+
+[[case]]
+text = "Council Bluffs, IA 51598"
+expect = [["Council Bluffs, IA 51598", "ADDRESS"]]
+
+[[case]]
+text = "SAFETY HARBOR, FL 34698"
+expect = [["SAFETY HARBOR, FL 34698", "ADDRESS"]]
+
+[[case]]
+text = "Harbor Permits Board International Falls, MN 56698"
+expect = [["International Falls, MN 56698", "ADDRESS"]]
+
+[[case]]
+text = "12 Mill Street, Safety Harbor, FL 34698"
+expect = [["12 Mill Street, Safety Harbor, FL 34698", "ADDRESS"]]
+
+# With the model's name on the body, kept or dropped as a public body.
+[[case]]
+text = "Write to the Bureau of Permits Tarrow, VA 20998 today."
+model = [["organization", "Bureau of Permits"]]
+expect = [["Tarrow, VA 20998", "ADDRESS"]]
+
+[[case]]
+text = "Harbor Permits Panel Wexmoor, DC 20598"
+model = [["organization", "Harbor Permits Panel"]]
+expect = [["Harbor Permits Panel", "ORG"], ["Wexmoor, DC 20598", "ADDRESS"]]
+
+# Dropped as a public body, the name still keeps the city apart.
+[[case]]
+text = "Harbor Permits Tribunal Wexmoor, DC 20598"
+model = [["organization", "Harbor Permits Tribunal"]]
+expect = [["Wexmoor, DC 20598", "ADDRESS"]]
+
+# After a comma "International" may open a city's name, so only the model's
+# name over it keeps it out of the city.
+[[case]]
+text = "Dock Pilots Union, International Ostley, VA 20198"
+model = [["organization", "Dock Pilots Union, International"]]
+expect = [["Dock Pilots Union, International", "ORG"], ["Ostley, VA 20198", "ADDRESS"]]
+
+[[case]]
+text = "Corvane Holdings LLC Tarrow, VA 20998"
+model = [["organization", "Corvane Holdings LLC"]]
+expect = [["Corvane Holdings LLC", "ORG"], ["Tarrow, VA 20998", "ADDRESS"]]
+
+[[case]]
+text = "Corvane Holdings LLC Tarrow, VA 20998"
+model = [["organization", "Corvane Holdings LLC Tarrow"]]
+expect = [["Corvane Holdings LLC", "ORG"], ["Tarrow, VA 20998", "ADDRESS"]]
+
+# A model's name that runs into a city the rule found after a body's or a
+# company's word ends before the city, and goes where what is left is a public
+# body's name.
+# Over the comma after the company's name too.
+[[case]]
+text = "Corvane Holdings LLC, Tarrow, VA 20998"
+model = [["organization", "Corvane Holdings LLC, Tarrow"]]
+expect = [["Corvane Holdings LLC", "ORG"], ["Tarrow, VA 20998", "ADDRESS"]]
+
+[[case]]
+text = "COASTAL TRANSIT SAFETY BOARD WEXMOOR, DC 20598"
+model = [["organization", "COASTAL TRANSIT SAFETY BOARD WEXMOOR"]]
+expect = [["WEXMOOR, DC 20598", "ADDRESS"]]
+
+[[case]]
+text = "Copies went to the Bureau of Permits Tarrow, VA 20998."
+model = [["organization", "Bureau of Permits Tarrow"]]
+expect = [["Tarrow, VA 20998", "ADDRESS"]]
+
+# Without a body's or a company's word before the city, a model's name over
+# the whole city leaves no address beside it.
+[[case]]
+text = "Harbor Permits Panel Wexmoor, DC 20598"
+model = [["organization", "Harbor Permits Panel Wexmoor"]]
+expect = [["Harbor Permits Panel Wexmoor", "ORG"]]
+
+# #498 round 3: an address that opens with a floor, a suite, a unit or a
+# building opens there, not at its street.
+
+[[case]]
+text = "Deliveries go to Lower Ground Floor, 12 Quill Lane, London WC2A 9ZZ."
+expect = [["Lower Ground Floor, 12 Quill Lane, London WC2A 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to 3rd Floor, 40 Mercer Street, Ashby Falls, OH 45999."
+expect = [["3rd Floor, 40 Mercer Street, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Suite 410, 88 Harbor Way, Ashby Falls, OH 45999."
+expect = [["Suite 410, 88 Harbor Way, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Unit 7, 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon."
+expect = [["Unit 7, 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Wexford Tower – Administration Suite 220, P. O. Box 4410, Ashby Falls, OH 45999."
+expect = [["Wexford Tower – Administration Suite 220, P. O. Box 4410, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to 4B Larkspur Place 220 Mill Street Hadley, TN 37999-4417."
+expect = [["4B Larkspur Place 220 Mill Street Hadley, TN 37999-4417", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Lower Ground Floor, 12 Quill Lane, London WC2A 9ZZ."
+model = [["organization", "Lower Ground Floor"]]
+expect = [["Lower Ground Floor, 12 Quill Lane, London WC2A 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to 27th Fl., 418 N. Larch Ave., Ashby Falls, OH 45999."
+model = [["organization", "27th Fl."]]
+expect = [["27th Fl., 418 N. Larch Ave., Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon."
+model = [["organization", "2F"]]
+expect = [["2F, Kestrel Plaza No. 15, Pellow Road, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Unit 7, 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon."
+model = [["organization", "Unit 7, 2F"]]
+expect = [["Unit 7, 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Kestrel Plaza No. 15, Pellow Road, Kowloon."
+model = [["organization", "Kestrel Plaza"]]
+expect = [["Kestrel Plaza No. 15, Pellow Road, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Kestrel Plaza No. 15, 12 Pellow Road, Kowloon."
+model = [["organization", "Kestrel Plaza No. 15"]]
+expect = [["Kestrel Plaza No. 15, 12 Pellow Road, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Wexford Tower – Administration Suite 220, P. O. Box 4410, Ashby Falls, OH 45999."
+model = [["organization", "Wexford Tower"]]
+expect = [["Wexford Tower – Administration Suite 220, P. O. Box 4410, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Wexford Tower – Administration Suite 220, P. O. Box 4410, Ashby Falls, OH 45999."
+model = [["organization", "Administration Suite 220"]]
+expect = [["Wexford Tower – Administration Suite 220, P. O. Box 4410, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Lower Ground Floor, 12 Quill Lane, London WC2A 9ZZ."
+model = [["person", "Lower Ground Floor"]]
+expect = [["Lower Ground Floor, 12 Quill Lane, London WC2A 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to 3rd Floor, 40 Mercer Street, Ashby Falls, OH 45999."
+model = [["person", "3rd Floor"]]
+expect = [["3rd Floor, 40 Mercer Street, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Unit 7, 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon."
+model = [["person", "Unit 7"]]
+expect = [["Unit 7, 2F, Kestrel Plaza No. 15, Pellow Road, Kowloon", "ADDRESS"]]
+
+# The model's company or person on the floor, unit or building that opens the
+# address is the address's own part, never a cut in it.
+# A person named like a building stays a person before her address.
+[[case]]
+text = "Jane House, 12 Quill Lane, London WC2A 9ZZ"
+model = [["person", "Jane House"]]
+expect = [["Jane House", "PERSON"], ["12 Quill Lane, London WC2A 9ZZ", "ADDRESS"]]
+
+# #498 round 3: an address runs on to its ZIP after a comma, from its number
+# over a stray comma, and from a corner of two streets to its city and ZIP;
+# bare corners stay unmarked.
+
+[[case]]
+text = "The office is at 6182 NW 4th Ct, Coral Bend, FL, 33999."
+expect = [["6182 NW 4th Ct, Coral Bend, FL, 33999", "ADDRESS"]]
+
+# The stray-comma street and the corner are the address's definite part: a
+# model name in them is the address's, and one in the city after them ends it
+# there.
+[[case]]
+text = "The office is at 1720 Pemberton, Ave., NW, Washington, DC 20599."
+expect = [["1720 Pemberton, Ave., NW, Washington, DC 20599", "ADDRESS"]]
+
+# A bare corner left before the name is no address (#553 item 3).
+[[case]]
+text = "The office is at Tolliver and Mill Roads Ashby Falls, AL 35999."
+expect = [["Tolliver and Mill Roads Ashby Falls, AL 35999", "ADDRESS"]]
+
+[[case]]
+text = "The office is at 20th Street and Quillon Avenue, NW Wexford, DC 20999."
+expect = [["20th Street and Quillon Avenue, NW Wexford, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Tolliver and Mill Roads"
+model = [["address", "Tolliver and Mill Roads"]]
+expect = []
+
+[[case]]
+text = "Turn at Tolliver and Mill Roads and go on."
+expect = []
+
+[[case]]
+text = "Turn at Summerhill Rd. and Richmond Rd. and go on."
+expect = []
+
+[[case]]
+text = "The office is at 1720 Pemberton, Ave., NW, Washington, DC 20599."
+model = [["person", "Pemberton"]]
+expect = [["1720 Pemberton, Ave., NW, Washington, DC 20599", "ADDRESS"]]
+
+[[case]]
+text = "The office is at 1720 Pemberton, Ave., NW, Washington, DC 20599."
+model = [["organization", "Pemberton"]]
+expect = [["1720 Pemberton, Ave., NW, Washington, DC 20599", "ADDRESS"]]
+
+[[case]]
+text = "The office is at Tolliver and Mill Roads Ashby Falls, AL 35999."
+model = [["organization", "Mill Roads"]]
+expect = [["Tolliver and Mill Roads Ashby Falls, AL 35999", "ADDRESS"]]
+
+[[case]]
+text = "The office is at 20th Street and Quillon Avenue, NW Wexford, DC 20999."
+model = [["person", "Quillon"]]
+expect = [["20th Street and Quillon Avenue, NW Wexford, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "The office is at 1720 Pemberton, Ave., NW, Washington, DC 20599."
+model = [["person", "Washington"]]
+expect = [["1720 Pemberton, Ave., NW", "ADDRESS"], ["Washington", "PERSON"]]
+
+[[case]]
+text = "The office is at Tolliver and Mill Roads Ashby Falls, AL 35999."
+model = [["person", "Ashby"]]
+expect = [["Ashby", "PERSON"]]
+
+# #498 round 3: a pleading's line number between the street and the city stays
+# inside the address. Over a blank line the review proposes no span, whose
+# token would join two paragraphs: the city line is an address of its own
+# there.
+
+[[case]]
+text = "Counsel: 6331 S. Garnet Blvd #418 3 Las Vegas, Nevada 89999\n"
+expect = [["6331 S. Garnet Blvd #418 3 Las Vegas, Nevada 89999", "ADDRESS"]]
+
+[[case]]
+text = "Counsel: 6331 S. Garnet Blvd #418\n3 Las Vegas, Nevada 89999\n"
+expect = [["6331 S. Garnet Blvd #418\n3 Las Vegas, Nevada 89999", "ADDRESS"]]
+
+[[case]]
+text = "2716 Quarry Avenue\n\nBoise, Idaho 83999\n"
+expect = [["Boise, Idaho 83999", "ADDRESS"]]
+
+# #498 round 3: a firm's street line with a floor or a compass part is an
+# address with no city after it.
+
+[[case]]
+text = "QUENBY & ROOK LLP\n418 N. Larch Ave., 27th Fl.\nTel. (555) 010-4477"
+expect = [["418 N. Larch Ave., 27th Fl.", "ADDRESS"]]
+
+[[case]]
+text = "QUENBY & ROOK LLP\n1640 Q St., N.W.\nTel. (555) 010-4477"
+expect = [["1640 Q St., N.W.", "ADDRESS"]]
+
+[[case]]
+text = "QUENBY & ROOK LLP\n1640 Q St. NW\nTel. (555) 010-4477"
+expect = [["1640 Q St. NW", "ADDRESS"]]
+
+[[case]]
+text = "QUENBY & ROOK LLP\n40 Mercer Street, 2nd Floor\nTel. (555) 010-4477"
+expect = [["40 Mercer Street, 2nd Floor", "ADDRESS"]]
+
+# #498 round 3's guards: a section number before a capitalised word, an area
+# or an equipment id, a city or county alone and a building alone are no
+# address.
+
+[[case]]
+text = "See section 4 Board of Directors."
+expect = []
+
+[[case]]
+text = "Paragraph 12 Fire Area 41 describes the hazard."
+expect = []
+
+[[case]]
+text = "Fire Area 41 and Board 7C were inspected."
+expect = []
+
+[[case]]
+text = "The County of Harlan, Nevada, filed it."
+expect = []
+
+[[case]]
+text = "Wexford Tower was sold."
+expect = []
+
+[[case]]
+text = "Kestrel Plaza No. 15 was let."
+expect = []
+
+[[case]]
+text = "Unit 7, 2F was inspected."
+expect = []
+
+[[case]]
+text = "The 3rd Floor, Suite 410 was let."
+expect = []
+
+# #498: the review keeps an address the pattern found over its own lines with
+# the sentence going on after it, but only when it ends in its number before a
+# word apart (`mdoc_pii::view::wrapped_value`).
+
+[[case]]
+text = "Notices to 4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999, and to Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK."
+expect = [["4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999", "ADDRESS"], ["Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+# The pattern reads a next field's first word as a town, or stops inside a
+# room number: the review keeps neither (review of #508).
+[[case]]
+text = "Lives at 12 Oak Road,\nDate of birth: 14/03/1988."
+expect = [["14/03/1988", "DATE"]]
+
+[[case]]
+text = "Lives at 12 Oak Road\nRoom 2/3 with Ann."
+expect = []
+
+# #498 on the real model: it reads the building's name before a house number
+# as a company. That company is the address's own part, and the address stands
+# whole; a company named like a building with no street after it, or not
+# ending in a building word, stays a company.
+
+# The fixture's snapshot: the building a company, the rest an address with its
+# country.
+[[case]]
+text = "Notices to Larkfield Supply LLC and to Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK.\n"
+model = [["organization", "Larkfield Supply LLC"], ["organization", "Harrow House"], ["address", "12 Pellin Street\nSlocombe SL9 9ZZ\nUK"]]
+expect = [["Larkfield Supply LLC", "ORG"], ["Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+# On its own line, or with a suite before the street; the model finding no
+# address at all.
+[[case]]
+text = "Harrow House\n12 Pellin Street\nSlocombe SL9 9ZZ\n"
+model = [["organization", "Harrow House"]]
+expect = [["Harrow House\n12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Ardley Building, Suite 400\n1750 Quillon Avenue, NW\nWexford, DC 20996\n"
+model = [["organization", "Ardley Building"]]
+expect = [["Ardley Building, Suite 400\n1750 Quillon Avenue, NW\nWexford, DC 20996", "ADDRESS"]]
+
+# A company named like a building: with its legal form, with no street after
+# it, not ending in a building word, or before a number that is no street.
+[[case]]
+text = "Harrow House Ltd agreed to pay.\n"
+model = [["organization", "Harrow House Ltd"]]
+expect = [["Harrow House Ltd", "ORG"]]
+
+[[case]]
+text = "Harrow House agreed to pay.\n"
+model = [["organization", "Harrow House"]]
+expect = [["Harrow House", "ORG"]]
+
+[[case]]
+text = "Notices to Harrow House Ltd, 12 Pellin Street\nSlocombe SL9 9ZZ\n"
+model = [["organization", "Harrow House Ltd"]]
+expect = [["Harrow House Ltd", "ORG"], ["12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Notices to Tower Records, 12 Pellin Street\nSlocombe SL9 9ZZ\n"
+model = [["organization", "Tower Records"]]
+expect = [["Tower Records", "ORG"], ["12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Harrow House, 12 March 2026, Slocombe.\n"
+model = [["organization", "Harrow House"]]
+expect = [["Harrow House", "ORG"]]
+
+# A number after the match is none of it (review of #508): the pattern ends
+# before Chatham House and keeps the street.
+[[case]]
+text = "Lives at 12 Oak Road, Chatham House, 12 March 2026.\n"
+model = [["organization", "Chatham House"]]
+expect = [["12 Oak Road", "ADDRESS"], ["Chatham House", "ORG"]]
+
+# An address the review turns down (text after its town on its last line)
+# leaves the company standing (review of #508).
+[[case]]
+text = "Chatham House\n10 St James's Square, London, UK.\n"
+model = [["organization", "Chatham House"]]
+expect = [["Chatham House", "ORG"]]
+
+# #551: a Canadian address runs from its number to its province and postal
+# code ("A9A 9A9"), a compass word after the street type, a suite without a
+# comma and a province in brackets included; a city, province and postal code
+# are an address alone. A province the model reads as a company costs no
+# address.
+
+# A suite after a French street with no comma keeps the number.
+# A box after the street's suite, before the city.
+[[case]]
+text = "Notices go to 151 Pellin Avenue East Brindleton, Ontario K9Z 9Z9, Canada."
+expect = [["151 Pellin Avenue East Brindleton, Ontario K9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 65 Larch Street West Suite 300 Marlow Falls, Ontario M9Z 9Z9, Canada."
+expect = [["65 Larch Street West Suite 300 Marlow Falls, Ontario M9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 1 Quillon Street East, Suite 2000, Marlow Falls, Ontario M9Z 9Z9, Canada."
+expect = [["1 Quillon Street East, Suite 2000, Marlow Falls, Ontario M9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 88 Tarrow Crescent, Unit 4, Dartbridge, NS B2Z 9Z9, Canada."
+expect = [["88 Tarrow Crescent, Unit 4, Dartbridge, NS B2Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 1475 Rue Saint-Pellin Ouest, Montréal (Québec) H2Z 9Z9, Canada."
+expect = [["1475 Rue Saint-Pellin Ouest, Montréal (Québec) H2Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 1290, rue Kestrel Est, Brindleville (Québec) H9Z 9Z9, Canada."
+expect = [["1290, rue Kestrel Est, Brindleville (Québec) H9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 40 Vennick Road, Montréal, Québec H2Z 9Z9, Canada."
+expect = [["40 Vennick Road, Montréal, Québec H2Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to Brindleton, Ontario K9Z 9Z9, Canada."
+expect = [["Brindleton, Ontario K9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to Marlow Falls, ON M9Z 9Z9, Canada."
+expect = [["Marlow Falls, ON M9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 1475 Rue Saint-Pellin Ouest Suite 300, Montréal (Québec) H2Z 9Z9, Canada."
+expect = [["1475 Rue Saint-Pellin Ouest Suite 300, Montréal (Québec) H2Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 77 Quillon Street West Suite 3000, P.O. Box 95, Brindleton, Ontario K9Z 9Z9, Canada."
+expect = [["77 Quillon Street West Suite 3000, P.O. Box 95, Brindleton, Ontario K9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Larkfield Supply Ltd, 151 Pellin Avenue East Brindleton, Ontario K9Z 9Z9."
+model = [["organization", "Larkfield Supply Ltd"]]
+expect = [["Larkfield Supply Ltd", "ORG"], ["151 Pellin Avenue East Brindleton, Ontario K9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "Notices go to 1 Quillon Street East, Suite 2000, Marlow Falls, Ontario M9Z 9Z9."
+model = [["organization", "Ontario"]]
+expect = [["1 Quillon Street East, Suite 2000, Marlow Falls, Ontario M9Z 9Z9", "ADDRESS"]]
+
+[[case]]
+text = "The firm moved to Marlow Falls, Ontario, last year."
+expect = []
+
+[[case]]
+text = "Ontario and Québec signed the accord."
+expect = []
+
+[[case]]
+text = "Form K9Z 9Z9 was filed."
+expect = []
+
+[[case]]
+text = "Brindleton, Ontario M9Z."
+expect = []
+
+# #551: a Swiss address opens at its street, its type first ("Rue du Lac 4")
+# or a German one ("Vennickstrasse 27"), or at its house's name ("Chalet …"),
+# and ends at the town after its postcode; the country stays outside. The
+# model's company on the house and its person on a street named after one are
+# the address's own parts.
+
+# The town before its postcode, as some Swiss letters write it.
+[[case]]
+text = "The house is at Vennickstrasse 27, 8099 Zürich, Switzerland."
+expect = [["Vennickstrasse 27, 8099 Zürich", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Seefeld Strasse 9a, 8099 Zürich, Switzerland."
+expect = [["Seefeld Strasse 9a, 8099 Zürich", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Kirchweg 3, 3099 Brindlingen, Switzerland."
+expect = [["Kirchweg 3, 3099 Brindlingen", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Rue du Lac 4, CH-1299 Genève, Switzerland."
+expect = [["Rue du Lac 4, CH-1299 Genève", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Avenue de la Gare 12, 1099 Lausanne, Switzerland."
+expect = [["Avenue de la Gare 12, 1099 Lausanne", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Via Pellow 5, 6999 Brindlano, Switzerland."
+expect = [["Via Pellow 5, 6999 Brindlano", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Chalet Les Ostrands, Route de Penrow 12, 1999 Brindlex, Switzerland."
+expect = [["Chalet Les Ostrands, Route de Penrow 12, 1999 Brindlex", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Chalet Les Ostrands, 1999 Brindlex, Switzerland."
+expect = [["Chalet Les Ostrands, 1999 Brindlex", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Chalet Les Ostrands, Route de Penrow, Brindlex 1999, Switzerland."
+expect = [["Chalet Les Ostrands, Route de Penrow, Brindlex 1999", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Chalet Les Ostrands, Brindlex 1999, Switzerland."
+expect = [["Chalet Les Ostrands, Brindlex 1999", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Rue du Lac 4, Genève CH-1299, Switzerland."
+expect = [["Rue du Lac 4, Genève CH-1299", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Chalet Les Ostrands, Route de Penrow 12, 1999 Brindlex."
+model = [["organization", "Chalet Les Ostrands"]]
+expect = [["Chalet Les Ostrands, Route de Penrow 12, 1999 Brindlex", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Chalet Les Ostrands, 1999 Brindlex."
+model = [["organization", "Chalet Les Ostrands"]]
+expect = [["Chalet Les Ostrands, 1999 Brindlex", "ADDRESS"]]
+
+[[case]]
+text = "The house is at Rue Jeanne Kestrel 4, CH-1299 Brindlex."
+model = [["person", "Jeanne Kestrel"]]
+expect = [["Rue Jeanne Kestrel 4, CH-1299 Brindlex", "ADDRESS"]]
+
+# A named private house is an address alone (guide rule 3); a venue or a
+# business named like one is not.
+[[case]]
+text = "The chalet is called Chalet Les Ostrands."
+expect = [["Chalet Les Ostrands", "ADDRESS"]]
+
+[[case]]
+text = "They summer at Villa Kestrel."
+expect = [["Villa Kestrel", "ADDRESS"]]
+
+# A venue's name gives way to the address after it.
+[[case]]
+text = "Book Villa Kestrel Hotel, Rue du Lac 4, 1299 Genève."
+expect = [["Rue du Lac 4, 1299 Genève", "ADDRESS"]]
+
+[[case]]
+text = "Book Casa Pellow Restaurant, Via Pellow 5, 6999 Brindlano."
+expect = [["Via Pellow 5, 6999 Brindlano", "ADDRESS"]]
+
+# The model's company or person on the whole of a house alone is the address's
+# own part.
+[[case]]
+text = "They summer at Chalet Les Ostrands."
+model = [["organization", "Chalet Les Ostrands"]]
+expect = [["Chalet Les Ostrands", "ADDRESS"]]
+
+[[case]]
+text = "They summer at Chalet Les Ostrands."
+model = [["person", "Chalet Les Ostrands"]]
+expect = [["Chalet Les Ostrands", "ADDRESS"]]
+
+[[case]]
+text = "Spring 2026 was wet in Zürich."
+expect = []
+
+[[case]]
+text = "In 1999 Brindlex sold the chalet."
+expect = []
+
+[[case]]
+text = "The match at Villa Park was abandoned."
+expect = []
+
+[[case]]
+text = "We dined at Casa Pellow Restaurant."
+expect = []
+
+[[case]]
+text = "Villa Kestrel Holdings signed."
+expect = []
+
+[[case]]
+text = "the villa and the chalet were let."
+expect = []
+
+# #551: a Taiwanese address opens at its floor or "No." and runs over its
+# section, lane and road to its district, city and postcode; a Hong Kong one
+# opens at its unit and floor, a named commercial building between, and ends
+# at its territory; a Malaysian one opens at its lot, "No." or
+# "Wisma"/"Menara" building and runs over its "Jalan" street and "Taman"
+# estate to the city after its postcode. The country stays out.
+
+[[case]]
+text = "Write to 7th Floor, No. 118, Section 2, Kestrel East Road, Zhongshan District, Taipei City 10499, Taiwan."
+expect = [["7th Floor, No. 118, Section 2, Kestrel East Road, Zhongshan District, Taipei City 10499", "ADDRESS"]]
+
+[[case]]
+text = "Write to 7th Floor, No. 118, Section 2, Kestrel East Road, Zhongshan District, Taipei City 10499, Malaysia."
+expect = [["7th Floor, No. 118, Section 2, Kestrel East Road, Zhongshan District, Taipei City 10499", "ADDRESS"]]
+
+[[case]]
+text = "Write to 9th Floor, No. 7, Lane 25, Section 3, Pellin North Road, Da'an District, Taipei City 10699, Taiwan."
+expect = [["9th Floor, No. 7, Lane 25, Section 3, Pellin North Road, Da'an District, Taipei City 10699", "ADDRESS"]]
+
+[[case]]
+text = "Write to 9th Floor, No. 7, Lane 25, Section 3, Pellin North Road, Da'an District, Taipei City 10699, Malaysia."
+expect = [["9th Floor, No. 7, Lane 25, Section 3, Pellin North Road, Da'an District, Taipei City 10699", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 52, Sec. 3, Quillon S. Rd., Songshan Dist., Taipei City 10599, Taiwan."
+expect = [["No. 52, Sec. 3, Quillon S. Rd., Songshan Dist., Taipei City 10599", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 52, Sec. 3, Quillon S. Rd., Songshan Dist., Taipei City 10599, Malaysia."
+expect = [["No. 52, Sec. 3, Quillon S. Rd., Songshan Dist., Taipei City 10599", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 7, Kestrel Road, Taipei City 10699, Taiwan."
+expect = [["No. 7, Kestrel Road, Taipei City 10699", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 7, Kestrel Road, Taipei City 10699, Malaysia."
+expect = [["No. 7, Kestrel Road, Taipei City 10699", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong, Taiwan."
+expect = [["Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong, Malaysia."
+expect = [["Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to Flat B, 12/F, Kestrel Court, 8 Pellow Street, Kowloon, Taiwan."
+expect = [["Flat B, 12/F, Kestrel Court, 8 Pellow Street, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Write to Flat B, 12/F, Kestrel Court, 8 Pellow Street, Kowloon, Malaysia."
+expect = [["Flat B, 12/F, Kestrel Court, 8 Pellow Street, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Write to Lot 8-2, Wisma Pellow, Jalan Kestrel 3, Taman Larkspur, 50999 Kuala Lumpur, Taiwan."
+expect = [["Lot 8-2, Wisma Pellow, Jalan Kestrel 3, Taman Larkspur, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to Lot 8-2, Wisma Pellow, Jalan Kestrel 3, Taman Larkspur, 50999 Kuala Lumpur, Malaysia."
+expect = [["Lot 8-2, Wisma Pellow, Jalan Kestrel 3, Taman Larkspur, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to Level 12, Menara Pellow, No. 8, Jalan Kestrel, 50999 Kuala Lumpur, Taiwan."
+expect = [["Level 12, Menara Pellow, No. 8, Jalan Kestrel, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to Level 12, Menara Pellow, No. 8, Jalan Kestrel, 50999 Kuala Lumpur, Malaysia."
+expect = [["Level 12, Menara Pellow, No. 8, Jalan Kestrel, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 8, Jalan Kestrel 3/4, Taman Desa 2, 50999 Kuala Lumpur, Taiwan."
+expect = [["No. 8, Jalan Kestrel 3/4, Taman Desa 2, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 8, Jalan Kestrel 3/4, Taman Desa 2, 50999 Kuala Lumpur, Malaysia."
+expect = [["No. 8, Jalan Kestrel 3/4, Taman Desa 2, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong."
+model = [["organization", "Larkspur Centre"]]
+expect = [["Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong."
+model = [["person", "Pellow"]]
+expect = [["Unit 12, 9/F, Larkspur Centre, 33 Pellow Road, Wan Chai, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to Wisma Pellow, Jalan Kestrel 3, Taman Larkspur, 50999 Kuala Lumpur."
+model = [["organization", "Wisma Pellow"]]
+expect = [["Wisma Pellow, Jalan Kestrel 3, Taman Larkspur, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to No. 8, Jalan Tun Pellow, 50999 Kuala Lumpur."
+model = [["person", "Tun Pellow"]]
+expect = [["No. 8, Jalan Tun Pellow, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to 7th Floor, No. 118, Section 2, Kestrel East Road, Zhongshan District, Taipei City 10499."
+model = [["person", "Kestrel"]]
+expect = [["7th Floor, No. 118, Section 2, Kestrel East Road, Zhongshan District, Taipei City 10499", "ADDRESS"]]
+
+[[case]]
+text = "Write to Level 12, Menara Pellow, No. 8, Jalan Kestrel, 50999 Kuala Lumpur."
+model = [["organization", "Level 12"]]
+expect = [["Level 12, Menara Pellow, No. 8, Jalan Kestrel, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Wisma Pellow was leased and Larkspur Centre was sold."
+expect = []
+
+[[case]]
+text = "The Zhongshan District office and Taipei City agreed."
+expect = []
+
+[[case]]
+text = "Wan Chai, Hong Kong is busy."
+expect = []
+
+[[case]]
+text = "Under No. 118, Section 2 of the Act applies."
+expect = []
+
+[[case]]
+text = "See No. 118, Section 2, and Section 4 of the Act."
+expect = []
+
+[[case]]
+text = "Section 2, Kestrel East Road was closed."
+expect = []
+
+[[case]]
+text = "Jalan Kestrel 3 is a road in Kuala Lumpur."
+expect = []
+
+[[case]]
+text = "Kestrel Medical Centre opened."
+expect = []
+
+# A named commercial property opens a full address with no unit before it
+# (guide rule 3, #553 item 2), the model's company on it included; a court's
+# name stays outside its address (#553 item 1).
+[[case]]
+text = "Kestrel Medical Centre, 12 Oak Road, Leeds LS1 4AB"
+expect = [["Kestrel Medical Centre, 12 Oak Road, Leeds LS1 4AB", "ADDRESS"]]
+
+[[case]]
+text = "Kestrel Medical Centre, 12 Oak Road, Leeds LS1 4AB"
+model = [["organization", "Kestrel Medical Centre"]]
+expect = [["Kestrel Medical Centre, 12 Oak Road, Leeds LS1 4AB", "ADDRESS"]]
+
+[[case]]
+text = "Kestrel Medical Centre, 12 Oak Road, Leeds LS1 4AB"
+model = [["address", "Kestrel Medical Centre, 12 Oak Road"]]
+expect = [["Kestrel Medical Centre, 12 Oak Road, Leeds LS1 4AB", "ADDRESS"]]
+
+[[case]]
+text = "Pellow Business Park, 4 Larch Way, Ashby Falls, OH 45999"
+expect = [["Pellow Business Park, 4 Larch Way, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Brindle County Court, 12 Oak Road, Leeds LS1 4AB"
+expect = [["12 Oak Road, Leeds LS1 4AB", "ADDRESS"]]
+
+[[case]]
+text = "Kestrel Medical Centre, 12 patients were seen."
+expect = []
+
+[[case]]
+text = "Kestrel Medical Centre, which moved to Leeds, agreed."
+expect = []
+
+# #551: a Brazilian address runs from its street, its type first and its
+# number after a comma, over its district to its city, state and CEP; a farm
+# with its town and CEP is an address with no street. A Vanuatu address opens
+# at its floor and building and ends at the capital. The country stays out.
+
+[[case]]
+text = "Write to Rua das Acácias, 412, Bairro Jardim Kestrel, São Paulo - SP, CEP 01999-000, Brazil."
+expect = [["Rua das Acácias, 412, Bairro Jardim Kestrel, São Paulo - SP, CEP 01999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to Rua das Acácias, 412, São Paulo, Brazil."
+expect = [["Rua das Acácias, 412, São Paulo", "ADDRESS"]]
+
+[[case]]
+text = "Write to Avenida Kestrel, 1999, Brasília - DF, Brazil."
+expect = [["Avenida Kestrel, 1999, Brasília - DF", "ADDRESS"]]
+
+[[case]]
+text = "Write to Av. Pellow, 77, Curitiba/PR, CEP 80999-000."
+expect = [["Av. Pellow, 77, Curitiba/PR, CEP 80999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to Fazenda Boa Vista, Kestrelândia, CEP 37999-000, Brazil."
+expect = [["Fazenda Boa Vista, Kestrelândia, CEP 37999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow House, Kestrel Highway, Port Vila, Vanuatu."
+expect = [["2nd Floor, Pellow House, Kestrel Highway, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to Rua Ana Pellow, 412, São Paulo - SP, CEP 01999-000."
+model = [["person", "Ana Pellow"]]
+expect = [["Rua Ana Pellow, 412, São Paulo - SP, CEP 01999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to Fazenda Boa Vista, Kestrelândia, CEP 37999-000."
+model = [["organization", "Fazenda Boa Vista"]]
+expect = [["Fazenda Boa Vista, Kestrelândia, CEP 37999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow House, Kestrel Highway, Port Vila."
+model = [["organization", "Pellow House"]]
+expect = [["2nd Floor, Pellow House, Kestrel Highway, Port Vila", "ADDRESS"]]
+
+# A named farm is a named private house, an address alone (guide rule 3); a
+# city and state alone are none.
+[[case]]
+text = "The Fazenda Boa Vista harvest was late."
+expect = [["Fazenda Boa Vista", "ADDRESS"]]
+
+[[case]]
+text = "São Paulo - SP hosted the hearing."
+expect = []
+
+[[case]]
+text = "Port Vila is the capital."
+expect = []
+
+# #551: a company named with a street type that comes first ("Rua", "Jalan",
+# "Avenue") is no street, with the model or without it; an address after it is
+# found on its own.
+
+[[case]]
+text = "Rua Holdings Ltd and Jalan Mas Sdn Bhd signed."
+expect = []
+
+[[case]]
+text = "Rua Holdings Ltd, 2024, London."
+expect = []
+
+[[case]]
+text = "Jalan Mas Sdn Bhd, 12, Kuala Lumpur."
+expect = []
+
+[[case]]
+text = "Avenue Capital 2, Inc and Avenue Partners 3, LLC signed."
+expect = []
+
+[[case]]
+text = "In 2024, Avenue Capital, Kestrel Partners and Pellow Ltd agreed."
+expect = []
+
+[[case]]
+text = "Jalan Mas Sdn Bhd, Lot 8-2, Jalan Kestrel 3, 50999 Kuala Lumpur"
+expect = [["Lot 8-2, Jalan Kestrel 3, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Jalan Mas Sdn Bhd, Lot 8-2, Jalan Kestrel 3, 50999 Kuala Lumpur"
+model = [["organization", "Jalan Mas Sdn Bhd"]]
+expect = [["Jalan Mas Sdn Bhd", "ORG"], ["Lot 8-2, Jalan Kestrel 3, 50999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Rua Kestrel Ltda, Rua das Acácias, 412, São Paulo - SP, CEP 01999-000"
+expect = [["Rua das Acácias, 412, São Paulo - SP, CEP 01999-000", "ADDRESS"]]
+
+[[case]]
+text = "Rua Kestrel Ltda, Rua das Acácias, 412, São Paulo - SP, CEP 01999-000"
+model = [["organization", "Rua Kestrel Ltda"]]
+expect = [["Rua Kestrel Ltda", "ORG"], ["Rua das Acácias, 412, São Paulo - SP, CEP 01999-000", "ADDRESS"]]
+
+# Rules win the review's conflicts, but a span pattern's match gives way
+# wherever it is not the widest evidence, so it never cuts what the model or
+# another rule found; a model address inside it grows to it.
+
+# A person the model found after the street is no town: the match took a name,
+# so it gives way and the person stands.
+[[case]]
+text = "Deliver to 12 Oak Road, John Smith will collect it."
+model = [["person", "John Smith"]]
+expect = [["12 Oak Road", "ADDRESS"], ["John Smith", "PERSON"]]
+
+# Nor is a match cut down to its house number by a span over its street, which
+# would propose the number and its repeats.
+[[case]]
+text = "Ship to 12 Oak Road, Leeds. Clause 12 remains applicable."
+model = [["person", "Oak Road, Leeds"]]
+expect = [["Oak Road, Leeds", "PERSON"]]
+
+# Unless the model's own address holds that name: it stays whole.
+[[case]]
+text = "Ship to 12 Oak Road, Bath today."
+model = [["address", "12 Oak Road, Bath"], ["person", "Bath"]]
+expect = [["12 Oak Road, Bath", "ADDRESS"]]
+
+# A valid email inside the model's address still stands, at its end or within
+# it.
+[[case]]
+text = "12 Oak Road, Bristol BS6 9ZY. Email: jane@example.invalid"
+model = [["address", "12 Oak Road, Bristol BS6 9ZY. Email: jane@example.invalid"]]
+present = [["jane@example.invalid", "EMAIL"]]
+
+[[case]]
+text = "12 Oak Road, Bristol BS6 9ZY. Email: jane@example.invalid. Contact us."
+model = [["address", "12 Oak Road, Bristol BS6 9ZY. Email: jane@example.invalid. Contact us."]]
+present = [["jane@example.invalid", "EMAIL"]]
+
+# A field's label after the street is no town: the model's address stands.
+[[case]]
+text = "Address: 12 Oak Road, Email: jane@example.invalid"
+model = [["address", "12 Oak Road"]]
+expect = [["12 Oak Road", "ADDRESS"], ["jane@example.invalid", "EMAIL"]]
+
+# So does an email another rule found.
+[[case]]
+text = "Deliver to 12 Oak Road, Jane.Doe@example.invalid today."
+expect = [["Jane.Doe@example.invalid", "EMAIL"]]
+
+# And a name the model split: both its parts stand.
+[[case]]
+text = "Deliver to 12 Oak Road, John Smith will collect it. John will call."
+model = [["person", "John"], ["person", "Smith"]]
+only = ["ADDRESS"]
+expect = [["12 Oak Road", "ADDRESS"]]
+
+# A model name inside the address is the street's: the address stays.
+[[case]]
+text = "Адрес: г. Москва, ул. Ленина, д. 5, кв. 2. Почта"
+model = [["person", "Ленина"]]
+expect = [["г. Москва, ул. Ленина, д. 5, кв. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Псков, ул. Тихих залов, д. 29, пом. 8. Почта"
+model = [["address", "Псков, ул. Тихих залов, д. 29, пом. 8"]]
+expect = [["Псков, ул. Тихих залов, д. 29, пом. 8", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to 12 Oak Road, Little Snoring, Norfolk NR21 0AA today."
+model = [["address", "12 Oak Road, Little Snoring, Norfolk NR21 0AA"]]
+expect = [["12 Oak Road, Little Snoring, Norfolk NR21 0AA", "ADDRESS"]]
+
+# The match starts before the model's span and ends inside it: the model's
+# address, which holds the county, stands.
+[[case]]
+text = "at Flat 3, 12 Oak Road, Little Snoring, Norfolk today."
+model = [["address", "12 Oak Road, Little Snoring, Norfolk"]]
+expect = [["12 Oak Road, Little Snoring, Norfolk", "ADDRESS"]]
+
+[[case]]
+text = "at Flat 3, 12 Oak Road, Little Snoring, Norfolk NR21 0AA today."
+model = [["address", "12 Oak Road, Little Snoring, Norfolk NR21 0AA"]]
+expect = [["Flat 3, 12 Oak Road, Little Snoring, Norfolk NR21 0AA", "ADDRESS"]]
+
+# A match that holds the model's span grows it to the whole address.
+# An overlong model address does not lend the match its reach over a person:
+# the two compete as without the rule, by the model's scores.
+[[case]]
+text = "12 Oak Road, Leeds. Contact John Smith today."
+model = [["address", "12 Oak Road, Leeds. Contact John Smith today.", 0, 0.6], ["person", "John Smith", 0, 0.95]]
+expect = [["John Smith", "PERSON"]]
+
+[[case]]
+text = "of Flat 3, 41 Larch Road, Bristol BS6 9ZY (the Employee)."
+model = [["address", "Larch Road, Bristol"]]
+expect = [["Flat 3, 41 Larch Road, Bristol BS6 9ZY", "ADDRESS"]]
+
+# #482: a settlement's type inside a Russian address keeps the address whole,
+# from its index to its last part, and a settlement with a house and no street
+# is an address too.
+
+# The model's address cut at «ст.» grows to the whole of it.
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, ст. Кедровская, ул. Садовая, д. 5."
+model = [["address", "353999, Энский край, ст"]]
+expect = [["353999, Энский край, ст. Кедровская, ул. Садовая, д. 5", "ADDRESS"]]
+
+# A workers' settlement keeps the index and the region before it, its dot
+# spaced, unspaced or dropped, and in capitals.
+# The model's address from the street on.
+# Every settlement type before a street.
+# A settlement with a house and no street, a garrison's officers' house
+# («ДОС») too, with or without an index before it; the model's person in it is
+# the address's.
+[[case]]
+text = "Адрес: 431999, Энская область, р. п. Кедровка, улица Садовая, дом 8."
+model = [["address", "улица Садовая, дом 8"]]
+expect = [["431999, Энская область, р. п. Кедровка, улица Садовая, дом 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, Энская область, р. п. Кедровка, улица Садовая, дом 8."
+expect = [["431999, Энская область, р. п. Кедровка, улица Садовая, дом 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, Энская область, р.п. Кедровка, улица Садовая, дом 8."
+model = [["address", "улица Садовая, дом 8"]]
+expect = [["431999, Энская область, р.п. Кедровка, улица Садовая, дом 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, Энская область, р.п. Кедровка, улица Садовая, дом 8."
+expect = [["431999, Энская область, р.п. Кедровка, улица Садовая, дом 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, Энская область, рп Кедровка, улица Садовая, дом 8."
+model = [["address", "улица Садовая, дом 8"]]
+expect = [["431999, Энская область, рп Кедровка, улица Садовая, дом 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, Энская область, рп Кедровка, улица Садовая, дом 8."
+expect = [["431999, Энская область, рп Кедровка, улица Садовая, дом 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, ЭНСКАЯ ОБЛАСТЬ, Р.П. КЕДРОВКА, УЛ САДОВАЯ, Д. 8."
+model = [["address", "УЛ САДОВАЯ, Д. 8"]]
+expect = [["431999, ЭНСКАЯ ОБЛАСТЬ, Р.П. КЕДРОВКА, УЛ САДОВАЯ, Д. 8", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, ЭНСКАЯ ОБЛАСТЬ, Р.П. КЕДРОВКА, УЛ САДОВАЯ, Д. 8."
+expect = [["431999, ЭНСКАЯ ОБЛАСТЬ, Р.П. КЕДРОВКА, УЛ САДОВАЯ, Д. 8", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, ст. Кедровская, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, ст. Кедровская, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, ст-ца Кедровская, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, ст-ца Кедровская, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, станица Кедровская, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, станица Кедровская, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, а. Новый Хутор, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, а. Новый Хутор, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, аул Новый Хутор, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, аул Новый Хутор, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, х. Тихий, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, х. Тихий, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, пгт Кедровый, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, пгт Кедровый, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, с. Кедровка, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, с. Кедровка, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, д. Кедровка, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, д. Кедровка, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, п. Кедровый, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, п. Кедровый, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, пос. Кедровый, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, пос. Кедровый, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Ответчик проживает: 353999, Энский край, ч. Кедровка, ул. Садовая, д. 5; уроженец а. Новый Хутор."
+expect = [["353999, Энский край, ч. Кедровка, ул. Садовая, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Квартиры: п. Кедровый ключ ДОС № 1, кв. 2."
+model = [["person", "п. Кедровый ключ"]]
+expect = [["п. Кедровый ключ ДОС № 1, кв. 2", "ADDRESS"]]
+
+[[case]]
+text = "Квартиры: п. Кедровый ключ ДОС № 1, кв. 2; п. Кедровый ключ ДОС-3, кв. 7."
+expect = [["п. Кедровый ключ ДОС № 1, кв. 2", "ADDRESS"], ["п. Кедровый ключ ДОС-3, кв. 7", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 431999, Энская область, с. Кедровка, д. 5."
+expect = [["431999, Энская область, с. Кедровка, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Кедровский район, д. Тихая, д. 12, кв. 3."
+expect = [["Кедровский район, д. Тихая, д. 12, кв. 3", "ADDRESS"]]
+
+# A bare word before the settlement is a name, outside the address.
+[[case]]
+text = "Истец: Иванов, с. Кедровка, д. 5, кв. 2."
+model = [["person", "Иванов"]]
+expect = [["Иванов", "PERSON"], ["с. Кедровка, д. 5, кв. 2", "ADDRESS"]]
+
+# #482 guards: a place alone is no address, and initials or a house after a
+# person's name make no settlement.
+
+[[case]]
+text = "Ответчик, уроженец а. Новый Хутор, явился."
+expect = []
+
+[[case]]
+text = "Решение районного суда г. Ольховск."
+expect = []
+
+[[case]]
+text = "Ответчик проживает в с. Кедровка с 2020 года."
+expect = []
+
+[[case]]
+text = "Квартиры: п. Кедровый ключ."
+expect = []
+
+[[case]]
+text = "согласно п. 3 ч. 2 ст. 5, д. 5 по делу"
+expect = []
+
+[[case]]
+text = "Свидетель А.С. Петров, д. 5 по делу."
+model = [["person", "А.С. Петров"]]
+expect = [["А.С. Петров", "PERSON"]]
+
+[[case]]
+text = "Свидетель С. Петров, д. 5, кв. 2."
+model = [["person", "С. Петров"]]
+expect = [["С. Петров", "PERSON"]]
+
+# #482 review: a settlement-and-house address takes no surname after «с.» or
+# «д.» (a case file), no name after the place and no phone's digits as its
+# index.
+
+[[case]]
+text = "Договорился с. Петровым, д. 5 и прочее."
+model = [["person", "Петровым"]]
+expect = [["Петровым", "PERSON"]]
+
+[[case]]
+text = "Договорился с. Петровым, д. 5 и прочее."
+model = [["person", "с. Петровым"]]
+expect = [["с. Петровым", "PERSON"]]
+
+[[case]]
+text = "Материалы д. Ковальчука, д. 3 приобщены."
+model = [["person", "Ковальчука"]]
+expect = [["Ковальчука", "PERSON"]]
+
+[[case]]
+text = "проживает в с. Кедровка Ковальчук Иван, д. 5"
+model = [["person", "Ковальчук Иван"]]
+expect = [["Ковальчук Иван", "PERSON"]]
+
+[[case]]
+text = "Квартиры: п. Кедровый ключ Ковальчук ДОС № 1"
+model = [["person", "Ковальчук"]]
+expect = [["Ковальчук", "PERSON"]]
+
+[[case]]
+text = "Проживает: 8-999-123456, с. Кедровка, д. 5"
+expect = [["с. Кедровка, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Проживает: 8–999–123456, с. Кедровка, д. 5"
+expect = [["с. Кедровка, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Проживает: с. Новое Село, д. 5, кв. 2."
+expect = [["с. Новое Село, д. 5, кв. 2", "ADDRESS"]]
+
+[[case]]
+text = "Проживает: д. Иваново, д. 5, кв. 2."
+expect = [["д. Иваново, д. 5, кв. 2", "ADDRESS"]]
+
+[[case]]
+text = "Проживает: с. Кедровка, д. 5."
+expect = [["с. Кедровка, д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Проживает: а. Новый Хутор, д. 7."
+expect = [["а. Новый Хутор, д. 7", "ADDRESS"]]
+
+# #362, run 4: the city after the house, and the index after it, stay in the
+# address, with or without the model's address cut at the house: a typed city
+# spaced or not, «город», a bare city before its index, a city in the locative
+# after «в», a hyphenated one.
+
+# Any adjective opens a two-word city (review).
+# A bare word after the house with no index after it is the next field's, and
+# a name after a typed city is no part of it.
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18/2, г.Кедровск, 160999. Подпись"
+expect = [["ул. Ольховая, д. 18/2, г.Кедровск, 160999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18/2, г.Кедровск, 160999. Подпись"
+model = [["address", "ул. Ольховая, д. 18/2"]]
+expect = [["ул. Ольховая, д. 18/2, г.Кедровск, 160999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18/2, г. Кедровск, 160999. Подпись"
+expect = [["ул. Ольховая, д. 18/2, г. Кедровск, 160999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18/2, г. Кедровск, 160999. Подпись"
+model = [["address", "ул. Ольховая, д. 18/2"]]
+expect = [["ул. Ольховая, д. 18/2, г. Кедровск, 160999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18, кв. 4, город Кедровск. Подпись"
+expect = [["ул. Ольховая, д. 18, кв. 4, город Кедровск", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18, кв. 4, город Кедровск. Подпись"
+model = [["address", "ул. Ольховая, д. 18, кв. 4"]]
+expect = [["ул. Ольховая, д. 18, кв. 4, город Кедровск", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Сосновая ул., д. 7, Ольховск, 170999. Подпись"
+expect = [["Сосновая ул., д. 7, Ольховск, 170999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: Сосновая ул., д. 7, Ольховск, 170999. Подпись"
+model = [["address", "Сосновая ул., д. 7"]]
+expect = [["Сосновая ул., д. 7, Ольховск, 170999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. 4-я Полевая, 61 в г. Усть-Кедровске. Подпись"
+expect = [["ул. 4-я Полевая, 61 в г. Усть-Кедровске", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. 4-я Полевая, 61 в г. Усть-Кедровске. Подпись"
+model = [["address", "ул. 4-я Полевая, 61"]]
+expect = [["ул. 4-я Полевая, 61 в г. Усть-Кедровске", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 3, г. Нижний Кедровск, 603999. Подпись"
+expect = [["ул. Ольховая, д. 3, г. Нижний Кедровск, 603999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 3, г. Нижний Кедровск, 603999. Подпись"
+model = [["address", "ул. Ольховая, д. 3"]]
+expect = [["ул. Ольховая, д. 3, г. Нижний Кедровск, 603999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 3, г. Сосновый Бор. Подпись"
+expect = [["ул. Ольховая, д. 3, г. Сосновый Бор", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 3, г. Сосновый Бор. Подпись"
+model = [["address", "ул. Ольховая, д. 3"]]
+expect = [["ул. Ольховая, д. 3, г. Сосновый Бор", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 3, г. Горячий Ключ, 353999. Подпись"
+expect = [["ул. Ольховая, д. 3, г. Горячий Ключ, 353999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 3, г. Горячий Ключ, 353999. Подпись"
+model = [["address", "ул. Ольховая, д. 3"]]
+expect = [["ул. Ольховая, д. 3, г. Горячий Ключ, 353999", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18, Петров явился."
+expect = [["ул. Ольховая, д. 18", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 18, г. Кедровск Петрову."
+expect = [["ул. Ольховая, д. 18, г. Кедровск", "ADDRESS"]]
+
+# A city or an index alone is still no address.
+[[case]]
+text = "Адрес: г. Кедровск."
+expect = []
+
+[[case]]
+text = "Адрес: Ольховская область."
+expect = []
+
+[[case]]
+text = "Индекс: 160999."
+expect = []
+
+# #362, run 4: a register extract's address in capitals, its places' types
+# dotless, runs from the index, with or without the model's address from the
+# street; a depersonalised district stays inside, and a court's name before
+# its address stays out.
+
+# A court's name stays out of its address.
+# With no index, a dotless capital is no place: "С" is a preposition.
+# A region or an index alone is still no address.
+[[case]]
+text = "Адрес: 354999, ОЛЬХОВСКИЙ КРАЙ, Г КЕДРОВСК, УЛ 30 ЛЕТ ОКТЯБРЯ, Д. 12, ОФИС 4\n"
+expect = [["354999, ОЛЬХОВСКИЙ КРАЙ, Г КЕДРОВСК, УЛ 30 ЛЕТ ОКТЯБРЯ, Д. 12, ОФИС 4", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 354999, ОЛЬХОВСКИЙ КРАЙ, Г КЕДРОВСК, УЛ 30 ЛЕТ ОКТЯБРЯ, Д. 12, ОФИС 4\n"
+model = [["address", "УЛ 30 ЛЕТ ОКТЯБРЯ, Д. 12, ОФИС 4"]]
+expect = [["354999, ОЛЬХОВСКИЙ КРАЙ, Г КЕДРОВСК, УЛ 30 ЛЕТ ОКТЯБРЯ, Д. 12, ОФИС 4", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 366999, ОЛЬХОВСКАЯ РЕСПУБЛИКА, СТ-ЦА КЕДРОВСКАЯ, УЛ. САДОВАЯ, Д. 3\n"
+expect = [["366999, ОЛЬХОВСКАЯ РЕСПУБЛИКА, СТ-ЦА КЕДРОВСКАЯ, УЛ. САДОВАЯ, Д. 3", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 366999, ОЛЬХОВСКАЯ РЕСПУБЛИКА, СТ-ЦА КЕДРОВСКАЯ, УЛ. САДОВАЯ, Д. 3\n"
+model = [["address", "УЛ. САДОВАЯ, Д. 3"]]
+expect = [["366999, ОЛЬХОВСКАЯ РЕСПУБЛИКА, СТ-ЦА КЕДРОВСКАЯ, УЛ. САДОВАЯ, Д. 3", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, Х СОСНОВЫЙ, УЛ ПОЛЕВАЯ, ЗД. 9, СТР. 2\n"
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, Х СОСНОВЫЙ, УЛ ПОЛЕВАЯ, ЗД. 9, СТР. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, Х СОСНОВЫЙ, УЛ ПОЛЕВАЯ, ЗД. 9, СТР. 2\n"
+model = [["address", "УЛ ПОЛЕВАЯ, ЗД. 9, СТР. 2"]]
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, Х СОСНОВЫЙ, УЛ ПОЛЕВАЯ, ЗД. 9, СТР. 2", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, ПОС СОСНОВЫЙ, УЛ ПОЛЕВАЯ, Д. 9\n"
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, ПОС СОСНОВЫЙ, УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, ПОС СОСНОВЫЙ, УЛ ПОЛЕВАЯ, Д. 9\n"
+model = [["address", "УЛ ПОЛЕВАЯ, Д. 9"]]
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., КЕДРОВСКИЙ Р-Н, ПОС СОСНОВЫЙ, УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н КЕДРОВСКИЙ, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9\n"
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н КЕДРОВСКИЙ, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н КЕДРОВСКИЙ, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9\n"
+model = [["address", "УЛ ПОЛЕВАЯ, Д. 9"]]
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н КЕДРОВСКИЙ, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н ФИО2, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9\n"
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н ФИО2, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н ФИО2, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9\n"
+model = [["person", "ФИО2"]]
+expect = [["346999, ОЛЬХОВСКАЯ ОБЛ., Р-Н ФИО2, С СОСНОВКА, УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Арбитражный суд Ольховской области, 354999, Г КЕДРОВСК, УЛ ПОЛЕВАЯ, Д. 1"
+expect = [["354999, Г КЕДРОВСК, УЛ ПОЛЕВАЯ, Д. 1", "ADDRESS"]]
+
+[[case]]
+text = "Встреча С ПЕТРОВЫМ, УЛ ПОЛЕВАЯ, Д. 9\n"
+expect = [["УЛ ПОЛЕВАЯ, Д. 9", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ОЛЬХОВСКИЙ КРАЙ\n"
+expect = []
+
+[[case]]
+text = "Адрес: 354999, \n"
+expect = []
+
+# #362, run 4: a house first, then «по» and its street, then the settlement,
+# is an address from «дом» in its case form to the settlement's name; «дом» in
+# prose with no street after «по» is none.
+
+[[case]]
+text = "Пожар в доме 41 по ул. Кедровая пос. Ольховый произошёл ночью."
+expect = [["доме 41 по ул. Кедровая пос. Ольховый", "ADDRESS"]]
+
+[[case]]
+text = "Собственник дома № 7 по улице Садовой г. Кедровска обратился в суд."
+expect = [["дома № 7 по улице Садовой г. Кедровска", "ADDRESS"]]
+
+[[case]]
+text = "Квартира в доме 12а, корп. 2 по Сосновой улице, с. Кедровка, продана."
+expect = [["доме 12а, корп. 2 по Сосновой улице, с. Кедровка", "ADDRESS"]]
+
+[[case]]
+text = "Жильцы дома 3 по улице Малой Полевой давно ждут ремонта."
+expect = [["дома 3 по улице Малой Полевой", "ADDRESS"]]
+
+# A genitive given name or title opens a two-word street (review).
+[[case]]
+text = "У дома 5 по ул. Льва Толстого был ремонт."
+expect = [["дома 5 по ул. Льва Толстого", "ADDRESS"]]
+
+[[case]]
+text = "Собственник дома 7 по ул. Адмирала Кедрова г. Энска обратился."
+expect = [["дома 7 по ул. Адмирала Кедрова г. Энска", "ADDRESS"]]
+
+[[case]]
+text = "Жильцы дома 2 по ул. Розы Ольховской г. Кедровска пишут."
+expect = [["дома 2 по ул. Розы Ольховской г. Кедровска", "ADDRESS"]]
+
+[[case]]
+text = "Возле дома 4 по улице имени Героев Кедровска собрались."
+expect = [["дома 4 по улице имени Героев Кедровска", "ADDRESS"]]
+
+# The model's person on a two-word street's name is the address's own.
+[[case]]
+text = "Собственник дома 7 по ул. Адмирала Кедрова г. Энска обратился."
+model = [["person", "Адмирала Кедрова"]]
+expect = [["дома 7 по ул. Адмирала Кедрова г. Энска", "ADDRESS"]]
+
+# The model's person on the settlement's name is the address's own; a surname
+# after the street is no part of it and stays a name.
+[[case]]
+text = "Пожар в доме 41 по ул. Кедровая пос. Ольховый произошёл ночью."
+model = [["person", "Ольховый"]]
+expect = [["доме 41 по ул. Кедровая пос. Ольховый", "ADDRESS"]]
+
+[[case]]
+text = "Сообщил, что в доме 3 по улице Садовой Петров И. И. не живёт."
+model = [["person", "Петров И. И."]]
+expect = [["доме 3 по улице Садовой", "ADDRESS"], ["Петров И. И.", "PERSON"]]
+
+[[case]]
+text = "В доме 5 человек, и все дома."
+expect = []
+
+[[case]]
+text = "Ремонт дома по улице Садовой начат."
+expect = []
+
+[[case]]
+text = "Он был дома 3 часа по просьбе матери."
+expect = []
+
+[[case]]
+text = "В доме 7 было тепло."
+expect = []
+
+# #362 run 4 review: an address's new ends take no person's initial, no
+# surname after a city, street or settlement, and no company after a dotless
+# capital; a region in the genitive after a city goes whole.
+
+# A capital «Г.» after the house is an initial, with the model's person or
+# without.
+[[case]]
+text = "Адрес: ул. Ольховая, д. 5, кв. 3, Г.И. Пахомова пояснила."
+model = [["person", "Г.И. Пахомова"]]
+expect = [["ул. Ольховая, д. 5, кв. 3", "ADDRESS"], ["Г.И. Пахомова", "PERSON"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 5, кв. 3, Г.И. Пахомова пояснила."
+expect = [["ул. Ольховая, д. 5, кв. 3", "ADDRESS"]]
+
+# A surname after a one-word city stays a name.
+[[case]]
+text = "Адрес: ул. Ольховая, д. 5, г. Кедровое Пахомова явилась."
+model = [["person", "Пахомова"]]
+expect = [["ул. Ольховая, д. 5, г. Кедровое", "ADDRESS"], ["Пахомова", "PERSON"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 5, г. Кедровое Пахомова Анна явилась."
+model = [["person", "Пахомова Анна"]]
+expect = [["ул. Ольховая, д. 5, г. Кедровое", "ADDRESS"], ["Пахомова Анна", "PERSON"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 5, г. Кедровский Ольховской области. Подпись"
+expect = [["ул. Ольховая, д. 5, г. Кедровский Ольховской области", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, 5 в г. Кедровском Ольховской области. Подпись"
+expect = [["ул. Ольховая, 5 в г. Кедровском Ольховской области", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: ул. Ольховая, д. 5, г. Кедровск Ольховской Республики, 160999. Подпись"
+expect = [["ул. Ольховая, д. 5, г. Кедровск Ольховской Республики, 160999", "ADDRESS"]]
+
+# A region in the genitive after the city goes with it whole.
+# Another entry's address never absorbs a bare name after its street.
+[[case]]
+text = "Свидетель: кв. 12, д. 5, ул. Ольховая, Пахомов."
+model = [["person", "Пахомов"]]
+expect = [["Пахомов", "PERSON"]]
+
+# A feminine surname after a house-first address's street stays a name.
+[[case]]
+text = "У дома 5 по ул. Садовой Пахомовой был причинён вред."
+model = [["person", "Пахомовой"]]
+expect = [["дома 5 по ул. Садовой", "ADDRESS"], ["Пахомовой", "PERSON"]]
+
+# A company after a dotless «С» is no place.
+[[case]]
+text = "Адрес: 354999, С ООО КЕДР, УЛ ПОЛЕВАЯ, Д. 5\n"
+model = [["organization", "ООО КЕДР"]]
+expect = [["ООО КЕДР", "ORG"], ["УЛ ПОЛЕВАЯ, Д. 5", "ADDRESS"]]
+
+[[case]]
+text = "Адрес: 354999, С ИП ПАХОМОВ, УЛ ПОЛЕВАЯ, Д. 5\n"
+model = [["organization", "ИП ПАХОМОВ"]]
+expect = [["ИП ПАХОМОВ", "ORG"], ["УЛ ПОЛЕВАЯ, Д. 5", "ADDRESS"]]
+
+# #495: each name part of a passport's machine-readable line is its own PERSON
+# span, without the `<` fillers (fixture guide), a surname of several parts
+# too; the second line stays unmarked.
+
+[[case]]
+text = "P<NORVELLAMO<<TESSA<MARIT<<<<<<<<<<<<<<<<<<<\nX0042917<6NOR8807145M3307019<<<<<<<<<<<<<<02"
+only = ["PERSON"]
+expect = [["VELLAMO", "PERSON"], ["TESSA", "PERSON"], ["MARIT", "PERSON"]]
+
+# Germany's "D<<", a surname of three parts, a diplomatic passport's type
+# letter, a United Nations laissez-passer, and no given name at all.
+[[case]]
+text = "P<D<<VAN<DER<BRUGGE<<ORLA<<<<<<<<<<<<<<<<<<<"
+expect = [["VAN", "PERSON"], ["DER", "PERSON"], ["BRUGGE", "PERSON"], ["ORLA", "PERSON"]]
+
+[[case]]
+text = "PDFINHALVARD<<SIGNE<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = [["HALVARD", "PERSON"], ["SIGNE", "PERSON"]]
+
+[[case]]
+text = "P<UNOHALVARD<<SIGNE<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = [["HALVARD", "PERSON"], ["SIGNE", "PERSON"]]
+
+[[case]]
+text = "P<NOROSTRANDER<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = [["OSTRANDER", "PERSON"]]
+
+# A name too long for the line ends at its edge, with no filler.
+[[case]]
+text = "P<NLDVANDERBRUGGEHALVERSTAM<<KORNELIA<ADRIANA"
+expect = [["VANDERBRUGGEHALVERSTAM", "PERSON"], ["KORNELIA", "PERSON"], ["ADRIANA", "PERSON"]]
+
+# Indented, with CRLF line ends.
+[[case]]
+text = "Page 2\r\n   P<NORTARN<<EDA<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<  \r\nend"
+expect = [["TARN", "PERSON"], ["EDA", "PERSON"]]
+
+# An extra filler between given names (OCR, or the issuer's).
+[[case]]
+text = "P<NORVELLAMO<<TESSA<<MARIT<<<<<<<<<<<<<<<<<<"
+expect = [["VELLAMO", "PERSON"], ["TESSA", "PERSON"], ["MARIT", "PERSON"]]
+
+# #495: OCR loses or adds some fillers, or the type's; a line of 32 to 52
+# characters still reads as a passport's, as in hunt-ru-r7-05 (38), and a lost
+# type leaves the state whole ("PRUSKRENC" is RUS, KRENC).
+
+[[case]]
+text = "P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "P<NORTARN<<EDA<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = [["TARN", "PERSON"], ["EDA", "PERSON"]]
+
+[[case]]
+text = "P<NORTARN<<EDA<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "P<NORTARN<<EDA<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "PRUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+# A state OCR shortened is no state: nothing, rather than a cut surname
+# ("RENC").
+[[case]]
+text = "P<RUKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = []
+
+# #495: an ID card's names, on a TD2 card's first line (36 characters) and on
+# a TD1 card's third (30, under its two other lines, in a paragraph each too);
+# the number and date lines stay unmarked.
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\n\n8807145F3307019NOR<<<<<<<<<<<6\n\nQUILLAN<<ODA<RENATE<<<<<<<<<<<"
+only = ["PERSON"]
+expect = [["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "> I<NORD231458907<<<<<<<<<<<<<<<\n> 8807145F3307019NOR<<<<<<<<<<<6\n> QUILLAN<<ODA<RENATE<<<<<<<<<<<"
+only = ["PERSON"]
+expect = [["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+# #495: a TD1 card's names need its two other lines, each of 26 to 34
+# characters: the names line alone, at a card's length or a passport's, names
+# no one ("PETROVA" would read as a head and cut "VA", which then marks "the
+# VA hospital").
+
+[[case]]
+text = "QUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "PETROVA<<ANNA<<<<<<<<<<<<<<<<<<<\nThe VA hospital, VA form."
+expect = []
+
+[[case]]
+text = "CHRISTENSEN<<ANNA<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6\nQUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6\nQUILLAN<<ODA<RENATE<<<<<"
+expect = [["D23145890", "IDENTITY"]]
+
+# #495: imported text writes a filler escaped (`\<`, anydoc's RTF and DOCX
+# output) or as an entity, ends a line in a hard break and indents with
+# no-break spaces; the names are the same.
+
+# anydoc::to_markdown_bytes of an RTF passport copy, as is.
+[[case]]
+text = "Passport copy\n\nP\\<RUSKRENC<\\<LIDIIA\\<ARSENEVNA<<<<<<<<<<<<<<<<<\\\n7605318428RUS9104123F3102154<<<<<<<<<<<<<<06\n"
+only = ["PERSON"]
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "P\\<RUSKRENC\\<\\<LIDIIA\\<ARSENEVNA\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "P&lt;RUSKRENC&lt;&lt;LIDIIA&lt;ARSENEVNA&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<\\\n7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+only = ["PERSON"]
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "  P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+# #495: a machine-readable line in Markdown's structure or after a label is
+# still one: a blockquote, a list item, a table cell, bold, inline code, "MRZ:
+# ".
+
+[[case]]
+text = "> P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "- P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "* P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "1. P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "| Field | Value |\n|---|---|\n| MRZ | P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<< |"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "**P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<**"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "`P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<`"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "MRZ: P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "Note: P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "Нижняя строка: P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+# #495: the model's span across a filler ("KRENC<<LIDIIA"), which the review
+# turns down for its `<`, takes none of the names the rule cuts from the line
+# it is inside.
+
+[[case]]
+text = "Holder:\nP<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<\n"
+model = [["full_name", "KRENC<<LIDIIA"]]
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "Holder:\nP<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<\n"
+model = [["full_name", "LIDIIA<ARSENEVNA"]]
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+[[case]]
+text = "Holder:\nP<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<\n"
+model = [["full_name", "RUSKRENC"]]
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+# #495: what only looks like a machine-readable line names no one: a lone `<<`
+# in prose, HTML, code, a row of fillers, capitals without a state's head
+# (which would cut "N" or "IFIED" off a word and mark each "N" in the text) or
+# the `<<`, a short line, lower case, a digit in a name, a visa's line, a
+# masked line, whose "XXXXX" would mark every mask.
+
+[[case]]
+text = "The ratio is a << b, and KRENC<<LIDIIA is a typo."
+expect = []
+
+[[case]]
+text = "<div class=\"mrz\"><<KRENC<<LIDIIA<<</div>"
+expect = []
+
+[[case]]
+text = "<p>P<RUSKRENC<<LIDIIA</p>"
+expect = []
+
+[[case]]
+text = "```\nstd::cout << KRENC << LIDIIA;\ncat <<EOF\nPRINT<<EOF\n```"
+expect = []
+
+[[case]]
+text = "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "P<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "PARTIES TO THE AGREEMENT AND RECITALS HEREIN"
+expect = []
+
+[[case]]
+text = "P<RUSKRENC LIDIIA ARSENEVNA AND OTHERS HEREIN"
+expect = []
+
+[[case]]
+text = "PRUSSIA<<KING"
+expect = []
+
+[[case]]
+text = "P<RUSKRENC<<LIDIIA"
+expect = []
+
+[[case]]
+text = "ACTION<<REQUIRED<<<<<<<<<<<<<<<<<<<<<<<<<<<<\nSection N applies; N = 5."
+expect = []
+
+[[case]]
+text = "CLASSIFIED<<NOTICE<<<<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "PAGE<<TWO<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "P<RUSKrenc<<Lidiia<<<<<<<<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "V<NORVELLAMO<<TESSA<MARIT<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "P<NORVELL4MO<<TESSA<MARIT<<<<<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "P<RUSXXXXX<<XXXXXX<XXXXXXXX<<<<<<<<<<<<<<<<<\nXXXXX and passport XXXXXX."
+expect = []
+
+[[case]]
+text = "AXXXXXXXX<XRUSXXXXXXX<XXXXXXXXX<<<<<<<<<<<<<<"
+expect = []
+
+# #495, #551 review: a masked name part of a machine-readable line is skipped
+# alone; the parts left unmasked, beside it, are still names, a passport's
+# (TD3) and an ID card's (TD1) alike.
+
+[[case]]
+text = "P<RUSVARNEK<<XXXXX<<<<<<<<<<<<<<<<<<<<<<<<<<\n7605318428RUS9104123F3102154<<<<<<<<<<<<<<06\n"
+only = ["PERSON"]
+expect = [["VARNEK", "PERSON"]]
+
+[[case]]
+text = "P<RUSXXXXX<<TOLVA<MIRENA<<<<<<<<<<<<<<<<<<<<\n7605318428RUS9104123F3102154<<<<<<<<<<<<<<06\n"
+only = ["PERSON"]
+expect = [["TOLVA", "PERSON"], ["MIRENA", "PERSON"]]
+
+[[case]]
+text = "Оборот карты:\nI<NORD231458907<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6\nBRENNOW<<XXXXX<SOLVI<<<<<<<<<<\n"
+only = ["PERSON"]
+expect = [["BRENNOW", "PERSON"], ["SOLVI", "PERSON"]]
+
+# #495 (the maintainer's decision): a passport's document number, on its
+# zone's second line, is IDENTITY without the fillers that pad it and its
+# check digit; the names stay PERSON, and the dates, the sex and the other
+# check digits stay unmarked. A TD2 card's second line (36 characters) gives
+# its number the same way.
+
+[[case]]
+text = "Машиночитаемая зона:\nP<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<\n7605318428RUS9104123F3102154<<<<<<<<<<<<<<06\n"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"], ["760531842", "IDENTITY"]]
+
+# The line alone, a number shorter than nine padded with fillers, and a TD2
+# card's line, whose check digit is a filler.
+# The model's guess on the number, or on more of the line, leaves the number
+# alone.
+[[case]]
+text = "7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "X0042917<6NOR8807145M3307019<<<<<<<<<<<<<<02"
+expect = [["X0042917", "IDENTITY"]]
+
+[[case]]
+text = "AB1234<<<4NOR8807145X3307019<<<<<<<<<<<<<<02"
+expect = [["AB1234", "IDENTITY"]]
+
+[[case]]
+text = "I<NORHALDOR<<VESKA<INGRID<<<<<<<<<<<\nD23145890<NOR8807145F3307019<<<<<<<4"
+expect = [["HALDOR", "PERSON"], ["VESKA", "PERSON"], ["INGRID", "PERSON"], ["D23145890", "IDENTITY"]]
+
+[[case]]
+text = "7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+model = [["passport_number", "760531842"]]
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+model = [["passport_number", "7605318428RUS9104123F3102154"]]
+expect = [["760531842", "IDENTITY"]]
+
+# The number in the text above the zone is the same identity's: both are
+# proposed.
+[[case]]
+text = "Паспорт № 760531842\n\n7605318428RUS9104123F3102154<<<<<<<<<<<<<<06\n"
+model = [["passport_number", "760531842"]]
+only = ["IDENTITY"]
+expect = [["760531842", "IDENTITY"], ["760531842", "IDENTITY", 1]]
+
+# #495: a TD1 card's document number, after its head on its first line
+# (positions 6–14), with the card's second line under it; a shorter one padded
+# with fillers; the optional data and the second line's dates stay unmarked.
+
+[[case]]
+text = "Оборот карты:\nI<NORD231458907<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6\nQUILLAN<<ODA<RENATE<<<<<<<<<<<\n"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+# Germany's "D<<", a shorter number padded, a filler as the check digit,
+# optional data after it.
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\n\n8807145F3307019NOR<<<<<<<<<<<6\n\nQUILLAN<<ODA<RENATE<<<<<<<<<<<"
+only = ["IDENTITY"]
+expect = [["D23145890", "IDENTITY"]]
+
+[[case]]
+text = "> I<NORD231458907<<<<<<<<<<<<<<<\n> 8807145F3307019NOR<<<<<<<<<<<6\n> QUILLAN<<ODA<RENATE<<<<<<<<<<<"
+only = ["IDENTITY"]
+expect = [["D23145890", "IDENTITY"]]
+
+[[case]]
+text = "IDD<<T220001293<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6"
+expect = [["T22000129", "IDENTITY"]]
+
+[[case]]
+text = "I<NORD2314589<7<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6"
+expect = [["D2314589", "IDENTITY"]]
+
+[[case]]
+text = "C<NLDSPECI2014<<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6"
+expect = [["SPECI2014", "IDENTITY"]]
+
+[[case]]
+text = "I<NLDSPECI20142999999990<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6"
+expect = [["SPECI2014", "IDENTITY"]]
+
+# #495: fillers written escaped (`\<`, anydoc's RTF and DOCX output) or as an
+# entity (`&lt;`), and a hard break after the line, give the same numbers; so
+# does a line in Markdown or after a label.
+
+[[case]]
+text = "7605318428RUS9104123F3102154\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "X0042917\\<6NOR8807145M3307019\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<02"
+expect = [["X0042917", "IDENTITY"]]
+
+[[case]]
+text = "I\\<NORD2314589\\<7\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\n8807145F3307019NOR\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<\\<6"
+expect = [["D2314589", "IDENTITY"]]
+
+[[case]]
+text = "7605318428RUS9104123F3102154&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "X0042917&lt;6NOR8807145M3307019&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;02"
+expect = [["X0042917", "IDENTITY"]]
+
+[[case]]
+text = "I&lt;NORD2314589&lt;7&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;\n8807145F3307019NOR&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;6"
+expect = [["D2314589", "IDENTITY"]]
+
+[[case]]
+text = "7605318428RUS9104123F3102154<<<<<<<<<<<<<<06\\\nend"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "> 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "- 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "**7605318428RUS9104123F3102154<<<<<<<<<<<<<<06**"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "`7605318428RUS9104123F3102154<<<<<<<<<<<<<<06`"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "| MRZ | 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06 |"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "Вторая строка: 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "  7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+# #495: OCR's damage leaves the number IDENTITY while the line keeps its
+# shape: a letter for a digit, a check digit that does not validate, a filler
+# lost or added, and "O", "I", "S", "B" or "l" for a digit of a date or a
+# check digit, on a passport's line and on a TD1 card's second line (whose
+# names stay PERSON too).
+
+[[case]]
+text = "76O5318420RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["76O531842", "IDENTITY"]]
+
+[[case]]
+text = "7605318421RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "X00429176NOR8807145M3307019<<<<<<<<<<<<<<02"
+expect = [["X0042917", "IDENTITY"]]
+
+[[case]]
+text = "X0042917<<6NOR8807145M3307019<<<<<<<<<<<<<<<02"
+expect = [["X0042917", "IDENTITY"]]
+
+[[case]]
+text = "7605318428RUS91O4123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "760531842BRUSI1O4l2SFS1O2l54<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "760531842ORUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\n88O7145F33O7Ol9NOR<<<<<<<<<<<6\nQUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "I<NORD23145890S<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6"
+expect = [["D23145890", "IDENTITY"]]
+
+# #495: a zone's lines open as Markdown writes them, a TD1 card's as a
+# passport's: after a bold label ("**MRZ:** "), in a table's cells, in list
+# items, after a label, in code spans; the card's names come with its number.
+
+[[case]]
+text = "**MRZ:** 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "**MRZ**: 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "- **Строка 2:** 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["760531842", "IDENTITY"]]
+
+[[case]]
+text = "| Поле | Значение |\n|---|---|\n| MRZ | I<NORD231458907<<<<<<<<<<<<<<< |\n| | 8807145F3307019NOR<<<<<<<<<<<6 |\n| | QUILLAN<<ODA<RENATE<<<<<<<<<<< |"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "- I<NORD231458907<<<<<<<<<<<<<<<\n- 8807145F3307019NOR<<<<<<<<<<<6\n- QUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "1. I<NORD231458907<<<<<<<<<<<<<<<\n2. 8807145F3307019NOR<<<<<<<<<<<6\n3. QUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "`I<NORD231458907<<<<<<<<<<<<<<<`\n`8807145F3307019NOR<<<<<<<<<<<6`\n`QUILLAN<<ODA<RENATE<<<<<<<<<<<`"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "MRZ: I<NORD231458907<<<<<<<<<<<<<<<\n**Строка 2:** 8807145F3307019NOR<<<<<<<<<<<6\nСтрока 3: QUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = [["D23145890", "IDENTITY"], ["QUILLAN", "PERSON"], ["ODA", "PERSON"], ["RENATE", "PERSON"]]
+
+[[case]]
+text = "**MRZ:** P<RUSKRENC<<LIDIIA<ARSENEVNA<<<<<<<<<<<<<<<<"
+expect = [["KRENC", "PERSON"], ["LIDIIA", "PERSON"], ["ARSENEVNA", "PERSON"]]
+
+# #495: a masked number, or fillers alone, give nothing; so does text of a
+# zone line's length without its shape (an unknown state or one with a digit,
+# no sex or a digit for it, a letter OCR never reads for a digit in a date, a
+# date of OCR's letters alone with no real digit, a TD1 card's first line
+# without its second). A partly masked number keeps its real digits and is
+# proposed, and so is one of zeros.
+
+[[case]]
+text = "XXXXXXXXX8RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "<<<<<<<<<8RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "I<NORXXXXXXXXX7<<<<<<<<<<<<<<<\n8807145F3307019NOR<<<<<<<<<<<6"
+expect = []
+
+[[case]]
+text = "1234567890123456789012345678901234567890ABCD"
+expect = []
+
+[[case]]
+text = "ORDER NO 4471 OF 2031 01 15 REF AB 12345678"
+expect = []
+
+[[case]]
+text = "THE PARTIES AGREE TO THE TERMS SET OUT BELOW"
+expect = []
+
+[[case]]
+text = "7605318428XYZ9104123F3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "7605318428RUS9104123Q3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "7605318428RUS91Z4123F3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "7605318428RU59104123F3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "7605318428RUS91041230F102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "7605318428RUSOOOOOO3F3102154<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "7605318428RUS9104123FSIOBlO4<<<<<<<<<<<<<<06"
+expect = []
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\nOOOOOO5F3307019NOR<<<<<<<<<<<6"
+expect = []
+
+[[case]]
+text = "7605318428RUS9104123F3102154"
+expect = []
+
+[[case]]
+text = "7605318428RUS9104123F3102154<<<<<<<<<<<<<<06<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "Invoice 7605318428RUS9104123F3102154<<<<<<06"
+expect = []
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<"
+expect = []
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\nThe card's back is not attached."
+expect = []
+
+[[case]]
+text = "I<NORD231458907<<<<<<<<<<<<<<<\nOOOOOO5F3307019NOR<<<<<<<<<<<6\nQUILLAN<<ODA<RENATE<<<<<<<<<<<"
+expect = []
+
+# Nor do the card's names come with a date of letters alone.
+[[case]]
+text = "XXXXX18428RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["XXXXX1842", "IDENTITY"]]
+
+[[case]]
+text = "0000000000RUS9104123F3102154<<<<<<<<<<<<<<06"
+expect = [["000000000", "IDENTITY"]]
+
+# #498 follow-ups: an address that opens with a floor named without a number
+# ("Upper Ground", "Mezzanine", "Basement") opens there, the model's company
+# or person on the floor included.
+
+[[case]]
+text = "Deliveries go to Upper Ground, 12 Marrow Lane, London EC9 9ZZ."
+expect = [["Upper Ground, 12 Marrow Lane, London EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Lower Ground Floor, 7 Pellin Row, Brindlecombe BX9 9ZZ."
+expect = [["Lower Ground Floor, 7 Pellin Row, Brindlecombe BX9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Mezzanine, 41 Harrow Street, Leeds LS9 9ZZ."
+expect = [["Mezzanine, 41 Harrow Street, Leeds LS9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Mezzanine Floor, 41 Harrow Street, Leeds LS9 9ZZ."
+expect = [["Mezzanine Floor, 41 Harrow Street, Leeds LS9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Mezzanine floor, 41 Harrow Street, Leeds LS9 9ZZ."
+expect = [["Mezzanine floor, 41 Harrow Street, Leeds LS9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Basement, 4 Kestrel Street, Ashby Falls, OH 45999."
+expect = [["Basement, 4 Kestrel Street, Ashby Falls, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Ground Floor, 12 Marrow Lane, London EC9 9ZZ."
+expect = [["Ground Floor, 12 Marrow Lane, London EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Upper Ground, 12 Marrow Lane, London EC9 9ZZ."
+model = [["organization", "Upper Ground"]]
+expect = [["Upper Ground, 12 Marrow Lane, London EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Deliveries go to Upper Ground, 12 Marrow Lane, London EC9 9ZZ."
+model = [["person", "Upper Ground"]]
+expect = [["Upper Ground, 12 Marrow Lane, London EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "The basement flooded and the mezzanine was closed."
+expect = []
+
+[[case]]
+text = "Upper Ground was cleared before the hearing."
+expect = []
+
+[[case]]
+text = "Basement, 12 boxes were stored."
+expect = []
+
+# #498 follow-ups: a Hong Kong district after the road with no comma before it
+# runs on to the territory; a Malaysian list of lot numbers, an "Off Jalan"
+# street and a comma with no space stay inside the address; a number before a
+# Brazilian farm is its house number, and "Cep" may be in mixed case.
+
+[[case]]
+text = "Write to Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point Kowloon, Hong Kong."
+expect = [["Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point Kowloon, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point, Kowloon, Hong Kong."
+expect = [["Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point, Kowloon, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to 12-1, 12-2, 12-3, Wisma Larch, Jalan Pellow,Taman Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur."
+expect = [["12-1, 12-2, 12-3, Wisma Larch, Jalan Pellow,Taman Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to Wisma Larch, Jalan Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur."
+expect = [["Wisma Larch, Jalan Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to 3 Fazenda Santa Pellow, Kestrelândia, Cep 37999-000."
+expect = [["3 Fazenda Santa Pellow, Kestrelândia, Cep 37999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to 3 Fazenda Santa Pellow, Kestrelândia, CeP:37999000."
+expect = [["3 Fazenda Santa Pellow, Kestrelândia, CeP:37999000", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point Kowloon, Hong Kong."
+model = [["organization", "Harrow Plaza No. 41"]]
+expect = [["Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point Kowloon, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to 12-1, 12-2, 12-3, Wisma Larch, Jalan Pellow,Taman Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur."
+model = [["organization", "Wisma Larch"]]
+expect = [["12-1, 12-2, 12-3, Wisma Larch, Jalan Pellow,Taman Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Write to 3 Fazenda Santa Pellow, Kestrelândia, Cep 37999-000."
+model = [["organization", "Fazenda Santa Pellow"]]
+expect = [["3 Fazenda Santa Pellow, Kestrelândia, Cep 37999-000", "ADDRESS"]]
+
+[[case]]
+text = "Write to Wisma Larch, Jalan Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur."
+model = [["person", "Kestrel Baru"]]
+expect = [["Wisma Larch, Jalan Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur", "ADDRESS"]]
+
+[[case]]
+text = "Wisma Larch was let and Harrow Plaza No. 41 was sold."
+expect = []
+
+[[case]]
+text = "Pages 12-1, 12-2 and 12-3 were read."
+expect = []
+
+[[case]]
+text = "Kestrel Point Kowloon is a district."
+expect = []
+
+[[case]]
+text = "In 3 Fazenda cases the court agreed."
+expect = []
+
+[[case]]
+text = "3 Villa Park, Birmingham 1999"
+expect = []
+
+# #498 follow-ups: a Pacific building written "Haus" (Bislama) or misspelt
+# "Hous" opens the address like "House", its road after it with no comma, or
+# none before the capital; the model's company on it is the address's own. A
+# company named so stays a company.
+
+[[case]]
+text = "Write to 2nd Floor, Pellow Haus Kestrel Highway, Port Vila, Vanuatu."
+expect = [["2nd Floor, Pellow Haus Kestrel Highway, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow Haus Kestrel Highway, Port Vila, Vanuatu."
+model = [["organization", "Pellow Haus"]]
+expect = [["2nd Floor, Pellow Haus Kestrel Highway, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow Hous, Port Vila, Vanuatu."
+expect = [["2nd Floor, Pellow Hous, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow Hous, Port Vila, Vanuatu."
+model = [["organization", "Pellow Hous"]]
+expect = [["2nd Floor, Pellow Hous, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow House, Port Vila, Vanuatu."
+expect = [["2nd Floor, Pellow House, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to 2nd Floor, Pellow House, Port Vila, Vanuatu."
+model = [["organization", "Pellow House"]]
+expect = [["2nd Floor, Pellow House, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Kestrel Haus Ltd agreed to pay."
+expect = []
+
+[[case]]
+text = "Pellow Haus was sold."
+expect = []
+
+[[case]]
+text = "2nd Floor, Pellow Hous was let."
+expect = []
+
+# #498 follow-ups: a Washington street with no type before its quadrant keeps
+# its number, with the model's address on the quadrant on or without it.
+
+[[case]]
+text = "Write to 1999 Kestrel, NW, Washington, DC 20999."
+expect = [["1999 Kestrel, NW, Washington, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Write to 1999 Kestrel, NW, Washington, DC 20999."
+model = [["address", "NW, Washington, DC 20999"]]
+expect = [["1999 Kestrel, NW, Washington, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Write to 1999 K, NW, Washington, DC 20999."
+expect = [["1999 K, NW, Washington, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "Write to 1999 K, NW, Washington, DC 20999."
+model = [["address", "NW, Washington, DC 20999"]]
+expect = [["1999 K, NW, Washington, DC 20999", "ADDRESS"]]
+
+# A lettered street, as Washington names them.
+[[case]]
+text = "In 1999 Kestrel, NW of the river, grew."
+expect = []
+
+[[case]]
+text = "In 1999 K, NW of the river, grew."
+expect = []
+
+[[case]]
+text = "Since 1999 Kestrel, NW, has traded."
+expect = []
+
+# A page label's letter is no street: only the town, state and ZIP.
+[[case]]
+text = "See Page 12 A, St. Louis, MO 63999."
+expect = [["St. Louis, MO 63999", "ADDRESS"]]
+
+# #498 follow-ups: a named building and its street that markup closes and
+# reopens between ("Larch Building</u> <u>Pellow Lane") are one address from
+# the building, the model's company on the building included. Not over other
+# tags, nor a building alone.
+
+[[case]]
+text = "Write to <u>Larch Building</u> <u>Pellow Lane, London, EC9 9ZZ</u>."
+expect = [["Larch Building</u> <u>Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Write to <u>Larch Building</u> <u>Pellow Lane, London, EC9 9ZZ</u>."
+model = [["organization", "Larch Building"]]
+expect = [["Larch Building</u> <u>Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+# Without the markup too.
+[[case]]
+text = "Write to Larch Building Pellow Lane, London, EC9 9ZZ."
+expect = [["Larch Building Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+# A numbered street as well.
+[[case]]
+text = "Write to <u>Larch Building 12 Pellow Lane, London, EC9 9ZZ</u>."
+expect = [["Larch Building 12 Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Write to <u>Larch Building 12 Pellow Lane, London, EC9 9ZZ</u>."
+model = [["organization", "Larch Building"]]
+expect = [["Larch Building 12 Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Write to <u>Larch Building</u> <u>12 Pellow Lane, London, EC9 9ZZ</u>."
+expect = [["Larch Building</u> <u>12 Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "Write to <u>Larch Building</u> <u>12 Pellow Lane, London, EC9 9ZZ</u>."
+model = [["organization", "Larch Building"]]
+expect = [["Larch Building</u> <u>12 Pellow Lane, London, EC9 9ZZ", "ADDRESS"]]
+
+[[case]]
+text = "<u>Larch Building</u> <u>was sold</u>."
+expect = []
+
+[[case]]
+text = "Larch Building Pellow Lane was closed."
+expect = []
+
+# #498 follow-ups: a letterhead body's last words before its city, on its line
+# or the line before, stay outside the address, with the model's name on the
+# body or without it ("…, International" after a comma too, which opens no
+# city but "International Falls").
+
+[[case]]
+text = "Kestrel Transport Safety Board\nWashington, DC 20999\n"
+expect = [["Washington, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "PELLOW RAIL INSPECTORATE BRINDLECOMBE, OH 45999"
+expect = [["BRINDLECOMBE, OH 45999", "ADDRESS"]]
+
+[[case]]
+text = "Office of Larch Standards Washington, D.C. 20999"
+expect = [["Washington, D.C. 20999", "ADDRESS"]]
+
+[[case]]
+text = "Larch County Police Department Brindlecombe, NY 11999"
+expect = [["Brindlecombe, NY 11999", "ADDRESS"]]
+
+[[case]]
+text = "Pilots Union, International Slocombe, VA 20999"
+expect = [["Slocombe, VA 20999", "ADDRESS"]]
+
+# A real city with the word keeps it, and so does a district.
+[[case]]
+text = "Write to 12 Larch Street, International City today."
+expect = [["12 Larch Street, International City", "ADDRESS"]]
+
+[[case]]
+text = "Write to 12 Larch Road, International District, WA 98999 today."
+expect = [["12 Larch Road, International District, WA 98999", "ADDRESS"]]
+
+[[case]]
+text = "Pilots Union, International Falls, MN 56999"
+expect = [["International Falls, MN 56999", "ADDRESS"]]
+
+[[case]]
+text = "Pilots Union, International Slocombe, VA 20999"
+model = [["organization", "Pilots Union, International"]]
+expect = [["Pilots Union, International", "ORG"], ["Slocombe, VA 20999", "ADDRESS"]]
+
+# A public body's name, which the model's name goes with.
+[[case]]
+text = "PELLOW RAIL INSPECTORATE BRINDLECOMBE, OH 45999"
+model = [["organization", "PELLOW RAIL INSPECTORATE"]]
+expect = [["BRINDLECOMBE, OH 45999", "ADDRESS"]]
+
+# #386, #792: a city or county and its state with no street or ZIP, and a
+# plant's locations and equipment, are no address, the model's address on them
+# dropped.
+
+[[case]]
+text = "The plant in Kestrel Bay, NY closed."
+expect = []
+
+[[case]]
+text = "The plant in Kestrel Bay, NY closed."
+model = [["address", "Kestrel Bay, NY"]]
+expect = []
+
+[[case]]
+text = "The plant in Kestrel Bay,NY closed."
+expect = []
+
+[[case]]
+text = "The plant in Kestrel Bay,NY closed."
+model = [["address", "Kestrel Bay,NY"]]
+expect = []
+
+[[case]]
+text = "003 Larch, NY was audited."
+expect = []
+
+[[case]]
+text = "003 Larch, NY was audited."
+model = [["address", "003 Larch, NY"]]
+expect = []
+
+[[case]]
+text = "Region 6, Larch, CO."
+expect = []
+
+[[case]]
+text = "Region 6, Larch, CO."
+model = [["address", "Region 6, Larch, CO."]]
+expect = []
+
+[[case]]
+text = "District 6, Larch, CO."
+expect = []
+
+[[case]]
+text = "District 6, Larch, CO."
+model = [["address", "District 6, Larch, CO."]]
+expect = []
+
+[[case]]
+text = "Unit 6, Larch, CO."
+expect = []
+
+[[case]]
+text = "Unit 6, Larch, CO."
+model = [["address", "Unit 6, Larch, CO."]]
+expect = []
+
+[[case]]
+text = "The County of Larch, Nevada sued."
+expect = []
+
+[[case]]
+text = "The County of Larch, Nevada sued."
+model = [["address", "County of Larch, Nevada"]]
+expect = []
+
+[[case]]
+text = "Fire Area 12 burned."
+expect = []
+
+[[case]]
+text = "Fire Area 12 burned."
+model = [["address", "Fire Area 12"]]
+expect = []
+
+[[case]]
+text = "See Fire Area 9, Cable Vault."
+expect = []
+
+[[case]]
+text = "See Fire Area 9, Cable Vault."
+model = [["address", "Fire Area 9, Cable Vault"]]
+expect = []
+
+[[case]]
+text = "Turbine Building Elevation 580 flooded."
+expect = []
+
+[[case]]
+text = "Turbine Building Elevation 580 flooded."
+model = [["address", "Turbine Building Elevation 580"]]
+expect = []
+
+[[case]]
+text = "The 480 V Pump Board 2B tripped."
+expect = []
+
+[[case]]
+text = "The 480 V Pump Board 2B tripped."
+model = [["address", "480 V Pump Board 2B"]]
+expect = []
+
+[[case]]
+text = "He parked in the 41st Street parking lot."
+expect = []
+
+[[case]]
+text = "He parked in the 41st Street parking lot."
+model = [["address", "41st Street parking lot"]]
+expect = []
+
+[[case]]
+text = "He parked in the 41st Street parking lot."
+model = [["address", "41st Street"]]
+expect = []
+
+# With a ZIP, or a street, they are addresses.
+[[case]]
+text = "Write to Kestrel Bay, NY 11999."
+model = [["address", "Kestrel Bay, NY 11999"]]
+expect = [["Kestrel Bay, NY 11999", "ADDRESS"]]
+
+[[case]]
+text = "Write to 1100 V Street NW, Washington, DC 20999."
+model = [["address", "1100 V Street NW, Washington, DC 20999"]]
+expect = [["1100 V Street NW, Washington, DC 20999", "ADDRESS"]]
+
+[[case]]
+text = "The shop at 42 Parking Lot Road closed."
+model = [["address", "42 Parking Lot Road"]]
+expect = [["42 Parking Lot Road", "ADDRESS"]]
+
+[[case]]
+text = "The shop at 42 Parking Lot Parkway closed."
+model = [["address", "42 Parking Lot Parkway"]]
+expect = [["42 Parking Lot Parkway", "ADDRESS"]]
+
+[[case]]
+text = "The shop at 003 Larch Road, NY closed."
+model = [["address", "003 Larch Road, NY"]]
+expect = [["003 Larch Road, NY", "ADDRESS"]]
+
+# #498 follow-ups' guards: a building or estate name alone, a statute's
+# section or a list's number, a company named with "Jalan", "Haus" or "Tower",
+# and a paragraph that opens with a city after a blank line are no address; a
+# model's person on a street named after one stays the address's.
+
+[[case]]
+text = "Wisma Larch was let and Taman Pellow was sold."
+expect = []
+
+[[case]]
+text = "Larch Building and Pellow Haus were let."
+expect = []
+
+[[case]]
+text = "Section 2 of the Act and No. 41 of the list apply."
+expect = []
+
+[[case]]
+text = "Kestrel Haus Ltd, Jalan Mas Sdn Bhd and Larch Tower Records Inc signed."
+expect = []
+
+[[case]]
+text = "4410 Quarry Parkway\n\nBrindlecombe agreed to the terms."
+expect = []
+
+[[case]]
+text = "The upper ground was wet; Upper Ground, the field, flooded."
+expect = []
+
+[[case]]
+text = "Write to 2nd Floor, Pellow Haus Jane Quill Highway, Port Vila."
+model = [["person", "Jane Quill"]]
+expect = [["2nd Floor, Pellow Haus Jane Quill Highway, Port Vila", "ADDRESS"]]
+
+[[case]]
+text = "Write to Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point Kowloon, Hong Kong."
+model = [["person", "Pellow"]]
+expect = [["Unit 07, 5F, Harrow Plaza No. 41, Pellow Road Kestrel Point Kowloon, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Write to 1999 Quill, NW, Washington, DC 20999."
+model = [["person", "Quill"]]
+expect = [["1999 Quill, NW, Washington, DC 20999", "ADDRESS"]]
+
+# #498: an address spread over a table row's cells is one ADDRESS per cell,
+# without the words before it or a trailing comma.
+
+[[case]]
+text = "|lodged with|the clerk by|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|"
+expect = [["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Flat 6", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|writes from|Forty Pellin|Road|3rd|Floor,|North|Ostrand|50999|as agent|"
+expect = [["Forty Pellin", "ADDRESS"], ["Road", "ADDRESS"], ["3rd", "ADDRESS"], ["Floor", "ADDRESS"], ["North", "ADDRESS"], ["Ostrand", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# The words before in its cell, and after the ZIP in its own.
+[[case]]
+text = "| the owner of 27 Marsh | Avenue, Ostrand, | Iowa | 50999 on Monday |"
+expect = [["27 Marsh", "ADDRESS"], ["Avenue, Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# The number alone, its type two cells on.
+[[case]]
+text = "|by|27|Marsh|Avenue|Ostrand|IA|50999|"
+expect = [["27", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["IA", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|the owner of|27|Marsh Avenue|Ostrand|IA 50999|"
+expect = [["27", "ADDRESS"], ["Marsh Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["IA 50999", "ADDRESS"]]
+
+# Damaged ordinals are floors.
+[[case]]
+text = "|from|27 Pellin|Road|3\"|Floor,|Ostrand|50999|"
+expect = [["27 Pellin", "ADDRESS"], ["Road", "ADDRESS"], ["3\"", "ADDRESS"], ["Floor", "ADDRESS"], ["Ostrand", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|from|27 Pellin|Road|3td Floor,|Ostrand|50999|"
+expect = [["27 Pellin", "ADDRESS"], ["Road", "ADDRESS"], ["3td Floor", "ADDRESS"], ["Ostrand", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# An empty cell between, a table with a header, a quoted row.
+[[case]]
+text = "|from|27 Pellin| |Road|Ostrand|50999|"
+expect = [["27 Pellin", "ADDRESS"], ["Road", "ADDRESS"], ["Ostrand", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|a|b|c|d|\n|---|---|---|---|\n|27 Pellin|Road|Salt Lake|City, Utah 50999|"
+expect = [["27 Pellin", "ADDRESS"], ["Road", "ADDRESS"], ["Salt Lake", "ADDRESS"], ["City, Utah 50999", "ADDRESS"]]
+
+[[case]]
+text = "> |27 Pellin|Road|New|York,|New|York|50999|"
+expect = [["27 Pellin", "ADDRESS"], ["Road", "ADDRESS"], ["New", "ADDRESS"], ["York", "ADDRESS"], ["New", "ADDRESS"], ["York", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# Dotted abbreviations at a cell's edge; a country after the ZIP.
+[[case]]
+text = "|27 Marsh|Rd.|N.W.|New York|N.Y.|50999|"
+expect = [["27 Marsh", "ADDRESS"], ["Rd.", "ADDRESS"], ["N.W.", "ADDRESS"], ["New York", "ADDRESS"], ["N.Y.", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|27 Marsh|Rd.,|Ostrand|N.Y.,|50999 in all|"
+expect = [["27 Marsh", "ADDRESS"], ["Rd.", "ADDRESS"], ["Ostrand", "ADDRESS"], ["N.Y.", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|27 Marsh|Avenue|Ostrand|Iowa|50999, USA|"
+expect = [["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|27 Marsh|Avenue|Ostrand|Iowa 50999, United States|"
+expect = [["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa 50999", "ADDRESS"]]
+
+# Two runs in one row.
+[[case]]
+text = "|27 Marsh|Lane|Ostrand|50999|and|41 Quill|Road|Calder|50998|"
+expect = [["27 Marsh", "ADDRESS"], ["Lane", "ADDRESS"], ["Ostrand", "ADDRESS"], ["50999", "ADDRESS"], ["41 Quill", "ADDRESS"], ["Road", "ADDRESS"], ["Calder", "ADDRESS"], ["50998", "ADDRESS"]]
+
+# #498: a run's cell the model takes as a person or a company is an address,
+# and the model's span across cells costs the run nothing.
+
+[[case]]
+text = "| the owner of 27 Marsh | Avenue | Ostrand, Iowa 50999 on Monday |"
+model = [["address", "the owner of 27 Marsh"], ["organization", "Iowa 50999 on Monday"]]
+expect = [["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand, Iowa 50999", "ADDRESS"]]
+
+[[case]]
+text = "|by Jane Quill|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|"
+model = [["person", "Jane Quill"], ["person", "Marsh"], ["person", "Ostrand"]]
+expect = [["Jane Quill", "PERSON"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Flat 6", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|by Jane Quill|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|"
+model = [["person", "Jane Quill"], ["address", "27 Marsh"], ["organization", "Ostrand"]]
+expect = [["Jane Quill", "PERSON"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Flat 6", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|by Jane Quill|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|"
+model = [["person", "Jane Quill"], ["address", "the owner of|27 Marsh|Avenue"], ["organization", "Iowa"]]
+expect = [["Jane Quill", "PERSON"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Flat 6", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|by Jane Quill|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|"
+model = [["person", "Jane Quill"], ["organization", "Ostrand,|Iowa|50999|on"]]
+expect = [["Jane Quill", "PERSON"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Flat 6", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|by Jane Quill|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|"
+model = [["person", "Jane Quill"], ["person", "the owner of|27 Marsh|"]]
+expect = [["Jane Quill", "PERSON"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Flat 6", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# #498 guards: tables of figures, directories, schedules and rows with a
+# ZIP-like number give no cell run; a whole address in one cell stays one
+# span.
+
+[[case]]
+text = "| 27 Marsh | Avenue | Ostrand | Iowa | 50999 Boxes |"
+expect = []
+
+[[case]]
+text = "| Quarter | Units | Total |\n| --- | --- | --- |\n| One | 27 | 50999 |\n| Two | 41 | 50998 |"
+expect = []
+
+# A schedule of dates and amounts, of properties and rents.
+[[case]]
+text = "| 12 January 2031 | Payment | 45000 |"
+expect = []
+
+[[case]]
+text = "| 27 March | Road | Repair | 50999 |"
+expect = []
+
+[[case]]
+text = "| 12 Quarry Lane | Leasehold | 45000 |"
+expect = []
+
+[[case]]
+text = "| 12 Quarry | Lane | Rent | 45000 |"
+expect = []
+
+[[case]]
+text = "| 27 Marsh | Road | USD | 50999 |"
+expect = []
+
+[[case]]
+text = "| 27 Marsh | Road | Works | 50,999 |"
+expect = []
+
+[[case]]
+text = "| 27 Marsh | Road | Works | 50999.00 |"
+expect = []
+
+# A ZIP-like number and no street; a street and no ZIP.
+[[case]]
+text = "| Lot 7 | Ostrand | Works | 50999 |"
+expect = []
+
+[[case]]
+text = "| 27 Marsh | Avenue | Ostrand | Iowa |"
+expect = []
+
+[[case]]
+text = "| 27 | Marsh | Ostrand | Works | 50999 |"
+expect = []
+
+# A row's own number, a year before a street.
+[[case]]
+text = "| 7 | Quarry Road | Ostrand | 50999 |"
+expect = []
+
+[[case]]
+text = "| 12 January 2031 | Quarry Road | Ostrand | 50999 |"
+expect = []
+
+# A phone, a person or other text ends the run.
+[[case]]
+text = "| 27 Marsh | Avenue | Phone | Ostrand | 50999 |"
+expect = []
+
+[[case]]
+text = "| 27 Marsh | Avenue | the tenant | Ostrand | 50999 |"
+expect = []
+
+[[case]]
+text = "| 27 Marsh | Avenue | Jane Quill | Ostrand | 50999 |"
+expect = []
+
+# Never across rows, nor outside a table.
+[[case]]
+text = "|27 Marsh|Avenue|\n|Ostrand|50999|"
+expect = []
+
+[[case]]
+text = "Rates: 27 Marsh | Avenue | Ostrand | 50999"
+expect = []
+
+# The type's cell is too far from the number's.
+[[case]]
+text = "|27|Old|Marsh|Upper|Road|Ostrand|50999|"
+expect = []
+
+[[case]]
+text = "| Name | Phone | Address |\n| --- | --- | --- |\n| Jane Quill | (202) 555-0164 | 27 Marsh Avenue, Ostrand, Iowa 50999 |"
+model = [["person", "Jane Quill"], ["phone_number", "(202) 555-0164"]]
+expect = [["Jane Quill", "PERSON"], ["(202) 555-0164", "PHONE"], ["27 Marsh Avenue, Ostrand, Iowa 50999", "ADDRESS"]]
+
+# #498: an ordinary word of a run repeats only as a cell's text; one the model
+# finds elsewhere too counts wherever it stands.
+
+[[case]]
+text = "The State of Iowa has an Avenue.\n\n|27 Marsh|Avenue,|Ostrand,|Iowa|50999|\n\n| Iowa | North of Iowa |\n\n|27 Marsh|Avenue|"
+expect = [["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["Iowa", "ADDRESS"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"]]
+
+[[case]]
+text = "Write to 27 Marsh, the house.\n\n|27 Marsh|Avenue,|Ostrand,|Iowa|50999|\n\nBack at 27 Marsh now."
+model = [["address", "27 Marsh"]]
+expect = [["27 Marsh", "ADDRESS"], ["27 Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["27 Marsh", "ADDRESS"]]
+
+# #1450 review 2: a cell part's wording in prose hides no name in it, and a
+# person or a full name's form that is a cell part's word too counts in prose.
+
+[[case]]
+text = "|27 Corvane|Avenue|Ostrand|Iowa|50999|\n\nOn page 27 Corvane signed the form."
+model = [["person", "Corvane", 1]]
+expect = [["27 Corvane", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["Corvane", "PERSON"]]
+
+[[case]]
+text = "On page 27 Corvane signed the form.\n\n|27 Corvane|Avenue|Ostrand|Iowa|50999|"
+model = [["person", "Corvane"]]
+expect = [["Corvane", "PERSON"], ["27 Corvane", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|27 Corvane|Avenue|Ostrand|Iowa|50999|\n\nThen Ostrand signed."
+model = [["person", "Ostrand", 1]]
+expect = [["27 Corvane", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["Ostrand", "ADDRESS"]]
+
+[[case]]
+text = "|27 Corvane|Avenue|Ostrand|Iowa|50999|\n\nThen Ostrand signed for Jane Ostrand."
+model = [["person", "Jane Ostrand"]]
+expect = [["27 Corvane", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Jane Ostrand", "PERSON"]]
+
+# #1450 review 3, 5: a part found with words beside it in its cell keeps its
+# span; its repeats need a whole cell, so an amount is none.
+
+[[case]]
+text = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|"
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|\n\n|Paid|50999.00|\n\n|Iowa|50999.00|\n\n|Boxes|50999 on hand|\n\n|a group of Forty|men|\n\n|Total of 50999|here|"
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["Iowa", "ADDRESS"]]
+
+[[case]]
+text = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|\n\n| Item | Amount due |\n| --- | --- |\n| Boxes | 50999 |"
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# An amounts' column holds no ZIP, a leading pipe or not.
+[[case]]
+text = "| Item | Amount due |\n| --- | --- |\n| Boxes | 50999 |\n\n|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|"
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|\n\nItem | Total\n--- | ---\nBoxes | 50999"
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "Item | Total\n--- | ---\nBoxes | 50999\n\n|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|"
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|\n\n| Place | Code |\n| --- | --- |\n| Depot | 50999 |"
+only = ["ADDRESS"]
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|\n\n| 50999 |"
+only = ["ADDRESS"]
+expect = [["Forty", "ADDRESS"], ["Marsh", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"], ["50999", "ADDRESS"]]
+
+# #1450 review 4: a GFM row needs no leading pipe; prose with pipes is no row.
+
+[[case]]
+text = "a | b | c | d | e\n--- | --- | --- | --- | ---\n27 Corvane | Avenue | Ostrand | Iowa | 50999"
+expect = [["27 Corvane", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "a | b | c | d | e\n--- | --- | --- | --- | ---\nthe owner of 27 Corvane | Avenue, | Ostrand | Iowa | 50999 |\n"
+expect = [["27 Corvane", "ADDRESS"], ["Avenue", "ADDRESS"], ["Ostrand", "ADDRESS"], ["Iowa", "ADDRESS"], ["50999", "ADDRESS"]]
+
+[[case]]
+text = "27 Corvane | Avenue | Ostrand | Iowa | 50999"
+expect = []
+
+# #498: a margin line number glued to the city of a one-line address stays
+# inside it; without the ZIP it opens no city.
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9Ostrand, Iowa 50999."
+expect = [["88 Pellin Lane, Unit 7 9Ostrand, Iowa 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9Ostrand, Iowa 50999."
+model = [["address", "88 Pellin Lane"]]
+expect = [["88 Pellin Lane, Unit 7 9Ostrand, Iowa 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7, 12Ostrand, Iowa 50999."
+expect = [["88 Pellin Lane, Unit 7, 12Ostrand, Iowa 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7, 12Ostrand, Iowa 50999."
+model = [["address", "88 Pellin Lane"]]
+expect = [["88 Pellin Lane, Unit 7, 12Ostrand, Iowa 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane 9Ostrand, IA 50999."
+expect = [["88 Pellin Lane 9Ostrand, IA 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane 9Ostrand, IA 50999."
+model = [["address", "88 Pellin Lane"]]
+expect = [["88 Pellin Lane 9Ostrand, IA 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9OSTRAND, IA 50999."
+expect = [["88 Pellin Lane, Unit 7 9OSTRAND, IA 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9OSTRAND, IA 50999."
+model = [["address", "88 Pellin Lane"]]
+expect = [["88 Pellin Lane, Unit 7 9OSTRAND, IA 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 12PORT OSTRAND, IA 50999."
+expect = [["88 Pellin Lane, Unit 7 12PORT OSTRAND, IA 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 12PORT OSTRAND, IA 50999."
+model = [["address", "88 Pellin Lane"]]
+expect = [["88 Pellin Lane, Unit 7 12PORT OSTRAND, IA 50999", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9Ostrand agreed."
+expect = [["88 Pellin Lane, Unit 7", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9th Ostrand agreed."
+expect = [["88 Pellin Lane, Unit 7", "ADDRESS"]]
+
+[[case]]
+text = "He lives at 88 Pellin Lane, Unit 7 9OSTRAND agreed."
+expect = [["88 Pellin Lane, Unit 7", "ADDRESS"]]
+
+# #498: a foreign building with its own number, its street and the district,
+# direction word and city after a space; the numbered building or a direction
+# alone is none.
+
+# #1450 review 6: the locality with no direction word.
+# Without the building's number or the territory a name stays.
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong by Monday."
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong by Monday."
+model = [["person", "Victoria"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong by Monday."
+model = [["organization", "Marsh House"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong by Monday."
+model = [["organization", "Northpoint West"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong by Monday."
+model = [["address", "Alder Street"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street Victoria, Hong Kong by Monday."
+model = [["person", "Victoria"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, Alder Street, Victoria, Hong Kong by Monday."
+model = [["person", "Victoria"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, Alder Street, Victoria, Hong Kong", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House No. 8, 12 Alder Street Victoria, Kowloon by Monday."
+model = [["person", "Victoria"]]
+expect = [["Room 3, 15/F, Marsh House No. 8, 12 Alder Street Victoria, Kowloon", "ADDRESS"]]
+
+[[case]]
+text = "Deliver to Room 3, 15/F, Marsh House, Alder Street Victoria, Hong Kong."
+model = [["person", "Victoria"]]
+present = [["Victoria", "PERSON"]]
+
+[[case]]
+text = "Deliver to Room 3, Marsh House No. 8, Alder Street, Victoria signed."
+model = [["person", "Victoria"]]
+present = [["Victoria", "PERSON"]]
+
+[[case]]
+text = "Marsh House No. 8 was let."
+expect = []
+
+[[case]]
+text = "Northpoint West Victoria, Hong Kong was quiet."
+expect = []
+
+[[case]]
+text = "Room 3 and Marsh House No. 8, Schedule 2 apply."
+expect = []
