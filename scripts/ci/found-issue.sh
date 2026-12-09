@@ -13,7 +13,7 @@ source "$(dirname "$0")/../lib.sh"
 case "${1:-}" in
   wrong-names)
     title="Nightly: a sequence of steps gives a wrong name"
-    pin="Pin the sequence in \`OPEN\` of \`apps/desktop/src/workspace/tests/wrong_names.rs\`, or in \`FOUND\` with its fix."
+    pin="Pin the sequence in \`apps/desktop/src/workspace/tests/wrong_names/sequences.txt\`, marked \`open\`, or unmarked with its fix."
     ;;
   *) die "usage: scripts/ci/found-issue.sh wrong-names" ;;
 esac
