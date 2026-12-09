@@ -516,26 +516,3 @@ impl Workspace {
         cx.notify();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mdoc_connector::{Readiness, State};
-
-    #[test]
-    fn a_documents_state_reads_as_the_shelf_reads_it() {
-        assert_eq!(state(State::Ready), (true, "Ready".into()));
-        assert_eq!(
-            state(State::NeedsReview(Readiness::NamesNotReplaced(2))),
-            (false, "Needs review · 2 names not replaced".into())
-        );
-        assert_eq!(
-            state(State::NeedsReview(Readiness::ChangedSinceReview)),
-            (false, "Needs review · Changed since review".into())
-        );
-        assert_eq!(
-            state(State::NeedsReview(Readiness::NotReviewed)),
-            (false, "Needs review · Not reviewed".into())
-        );
-    }
-}

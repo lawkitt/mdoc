@@ -109,13 +109,6 @@ impl ShelfView {
         self.rows.update(cx, |rows, _| rows.dropped_on_shelf());
     }
 
-    /// A drag ended, as AppKit reports it: [`ShelfRows::drag_ended`].
-    #[cfg(test)]
-    pub(crate) fn drag_ended(&mut self, dropped: bool, cx: &mut Context<Self>) {
-        self.rows
-            .update(cx, |rows, cx| rows.drag_ended(dropped, cx));
-    }
-
     /// ↑↓ move within the list that shows: the documents, or the picker.
     pub(super) fn move_focus(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.picking {

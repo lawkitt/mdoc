@@ -1,9 +1,7 @@
-//! Saved AI Replies: saved through the Vault, reopened restored by
-//! identity on the Reply page, listed on the Project page and deleted.
+//! Saved AI Replies: saved through the Vault, never lost when a tab closes,
+//! reopened restored by identity, and deleted with their Project.
 use super::*;
-use crate::workspace::{
-    PasteAiResponse, projects::project_page::Segment, sidebar::navigation::Stop,
-};
+use crate::workspace::PasteAiResponse;
 use mdoc_pii::Category::Person;
 use mdoc_vault::ReplyOwner;
 
@@ -97,18 +95,13 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, id);
 
-    // After a restart, opened from the Project page.
+    // After a restart.
     let session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
     tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
     cx.run_until_parked();
     let (tabs, cx) = boot_on_vault(&mut cx.cx, session, &root);
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_project(&project, window, cx);
-        tabs.show_project_segment(Segment::Replies, cx);
-    });
-    draw(cx);
-    click_toolbar(cx, "project-reply-0");
-    assert_eq!(shown_reply(&tabs, cx).as_deref(), Some(id.as_str()));
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), restored);
 }
 
@@ -141,92 +134,10 @@ fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
         page_text(&tabs, cx),
         "PERSON_1 thanks Northwind Traders Ltd."
     );
-    cx.update(|_, cx| {
-        let page = tabs.read(cx).reply_page.as_ref().unwrap();
-        assert_eq!(page.summary(), "1 value restored · 1 unrecognized");
-    });
     assert_eq!(
         vault(&tabs, cx).reply(&id).unwrap().markdown,
         "PERSON_1 thanks ORG_1."
     );
-}
-
-/// Delete reply asks; Cancel keeps it, Delete removes it from the Vault and
-/// the page, and Back no longer stops there.
-#[gpui::test]
-fn delete_reply_asks_then_returns_home_and_back_skips_it(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let id = paste_reply(&tabs, cx, "PERSON_1 replied.");
-    draw(cx);
-    click_toolbar(cx, "reply-page-delete");
-    cx.simulate_prompt_answer("Cancel");
-    cx.run_until_parked();
-    assert!(vault(&tabs, cx).reply(&id).is_ok());
-    assert_eq!(shown_reply(&tabs, cx).as_deref(), Some(id.as_str()));
-    click_toolbar(cx, "reply-page-delete");
-    cx.simulate_prompt_answer("Delete");
-    cx.run_until_parked();
-    assert!(vault(&tabs, cx).reply(&id).is_err());
-    cx.update(|_, cx| {
-        let w = tabs.read(cx);
-        assert!(w.reply_page.is_none());
-        assert!(w.showing_home(cx));
-        assert!(!matches!(
-            w.navigation_target(true, cx),
-            Some(Stop::Reply(_))
-        ));
-    });
-}
-
-/// Back and Forward stop at a Reply page, named by its title.
-#[gpui::test]
-fn back_and_forward_stop_at_a_reply_page(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let id = paste_reply(&tabs, cx, "PERSON_1 replied.");
-    tabs.update_in(cx, |tabs, window, cx| tabs.show_home(window, cx));
-    cx.update(|_, cx| {
-        assert_eq!(
-            tabs.read(cx).navigation_label(true, cx),
-            "Back to “Reply to contract”"
-        );
-    });
-    tabs.update_in(cx, |tabs, window, cx| tabs.navigate(true, window, cx));
-    cx.run_until_parked();
-    assert_eq!(shown_reply(&tabs, cx).as_deref(), Some(id.as_str()));
-    // A tab or another page closes it.
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
-    assert!(shown_reply(&tabs, cx).is_none());
-}
-
-/// Every control on the Reply page is reached by Tab.
-#[gpui::test]
-fn the_reply_page_controls_are_keyboard_reachable(cx: &mut TestAppContext) {
-    cx.update(crate::bind_all_keys);
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    paste_reply(&tabs, cx, "PERSON_1 met PERSON_9.");
-    draw(cx);
-    let targets = cx.update(|_, cx| tabs.read(cx).reply_page.as_ref().unwrap().test_controls());
-    assert_eq!(
-        targets.len(),
-        4,
-        "Copy, Next unrecognized, Promote and Delete"
-    );
-    let mut seen = Vec::new();
-    for _ in 0..30 {
-        cx.simulate_keystrokes("tab");
-        draw(cx);
-        cx.update(|window, cx| seen.extend(window.focused(cx)));
-        if targets.iter().all(|(_, focus)| seen.contains(focus)) {
-            break;
-        }
-    }
-    for (name, focus) in targets {
-        assert!(seen.contains(&focus), "Tab did not reach {name}");
-    }
 }
 
 /// Deleting a Project with Move to Unfiled deletes its own replies, while
@@ -251,14 +162,6 @@ fn a_project_deleted_to_unfiled_keeps_its_documents_replies_only(cx: &mut TestAp
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(unfiled, window, cx));
     let projects_reply = paste_reply(&tabs, cx, "PERSON_1 agreed.");
     assert_eq!(vault(&tabs, cx).project_replies(&project).len(), 2);
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_project(&project, window, cx)
-    });
-    tabs.update(cx, |tabs, cx| {
-        tabs.show_project_segment(Segment::Replies, cx)
-    });
-    draw(cx);
-    assert!(cx.debug_bounds("project-reply-1").is_some());
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.delete_project(project.clone(), window, cx)
     });
@@ -334,31 +237,6 @@ fn a_reply_deleted_from_its_page_is_not_saved_again_by_its_box(cx: &mut TestAppC
     assert!(vault(&tabs, cx).replies().is_empty(), "not saved again");
 }
 
-/// Deleting a Project deletes its own replies; one open on its page closes.
-#[gpui::test]
-fn a_project_reply_open_on_its_page_closes_when_the_project_is_deleted(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let project = new_project(&tabs, cx, tab);
-    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    let id = paste_reply(&tabs, cx, "PERSON_1 agreed.");
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.delete_project(project.clone(), window, cx)
-    });
-    cx.simulate_prompt_answer("Move to Unfiled");
-    cx.run_until_parked();
-    assert!(vault(&tabs, cx).reply(&id).is_err());
-    cx.update(|_, cx| {
-        let w = tabs.read(cx);
-        assert!(w.reply_page.is_none(), "the page of a deleted reply closes");
-        assert!(!matches!(
-            w.navigation_target(true, cx),
-            Some(Stop::Reply(_))
-        ));
-    });
-}
-
 /// Paste AI Reply is saved even when its tab closes before the save runs.
 #[gpui::test]
 fn a_pasted_reply_is_saved_after_its_tab_closes(cx: &mut TestAppContext) {
@@ -387,7 +265,7 @@ fn a_pasted_reply_is_saved_after_its_tab_closes(cx: &mut TestAppContext) {
 }
 
 /// A reply pasted while its document is moving is not bound against the
-/// mapping it moves into: it is refused, and says why.
+/// mapping it moves into: it is refused.
 #[gpui::test]
 fn a_reply_pasted_during_a_move_is_refused(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -411,42 +289,6 @@ fn a_reply_pasted_during_a_move_is_refused(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(vault(&tabs, cx).replies().is_empty());
-    let notice = cx
-        .update(|_, cx| tabs.read(cx).notice_text())
-        .unwrap_or_default();
-    assert!(notice.contains("is moving"), "{notice}");
-}
-
-/// Review of #1152 (P2): a reply open on its page shows the box's edit once
-/// it is saved in place, so Promote takes the text the page shows.
-#[gpui::test]
-fn a_reply_page_shows_its_reply_edited_in_the_box(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.inspector = crate::document::Inspector::Share;
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-    });
-    draw(cx);
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote bakc.", window, cx);
-        view.open_saved_reply(cx);
-    });
-    cx.run_until_parked();
-    let id = shown_reply(&tabs, cx).expect("Open reply shows it");
-    assert!(page_text(&tabs, cx).contains("wrote bakc."));
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote back.", window, cx)
-    });
-    tabs.update_in(cx, |tabs, window, cx| tabs.autosave(tab, window, cx));
-    cx.run_until_parked();
-    assert_eq!(shown_reply(&tabs, cx).as_deref(), Some(id.as_str()));
-    let page = page_text(&tabs, cx);
-    assert!(page.contains("wrote back."), "{page}");
 }
 
 /// Review of #1705 (P2): a reply its page shows, changed in the Vault

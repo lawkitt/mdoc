@@ -3,8 +3,6 @@
 use super::Popup;
 use crate::review::text;
 use crate::{document::DocumentView, document::markdown_search};
-#[cfg(test)]
-use gpui::Window;
 use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, px};
 use mdoc_pii::{Category, names::NameId, tracking::ReplacementPlan};
 use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};

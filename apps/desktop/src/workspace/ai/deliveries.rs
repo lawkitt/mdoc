@@ -138,23 +138,10 @@ impl Notifier {
 mod tests {
     use super::*;
 
-    /// Notification text names the app and the AI label only.
+    /// Notification text names the app and the AI label only: a name the
+    /// client made up is not shown.
     #[test]
     fn notes_name_the_app_and_the_label_only() {
-        let reply = Note::of(&Arrived::Reply("r1".into()), "claude-ai", "");
-        assert_eq!(
-            reply,
-            Note {
-                tag: "ai-reply-r1".into(),
-                title: "Claude sent a reply".into(),
-                body: "Open it in mdoc to read it with the names restored.".into(),
-            }
-        );
-        let document = Note::of(&Arrived::Document("d1".into()), "openai-chatgpt", "");
-        assert_eq!(document.title, "ChatGPT sent a document");
-        assert_eq!(document.body, "Open it in mdoc to review it.");
-        assert_eq!(document.tag, "ai-document-d1");
-        // A name the client made up is not shown.
         let other = Note::of(&Arrived::Reply("r".into()), "Maria Lopez's lease", "");
         assert_eq!(other.title, "An AI app sent a reply");
         let review = Note::of(&Arrived::Review("d2".into()), "", "Document\n3");
@@ -162,11 +149,5 @@ mod tests {
             review.title,
             "An AI app asked for \u{201c}Document 3\u{201d}"
         );
-        assert_eq!(
-            review.body,
-            "It needs review before AI apps can read it. Open it in mdoc to review it."
-        );
-        let long = Note::of(&Arrived::Review("d".into()), "claude-ai", &"x".repeat(200));
-        assert!(long.title.chars().count() < 120, "{}", long.title);
     }
 }

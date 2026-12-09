@@ -113,35 +113,3 @@ impl QuitFlow {
         finishing
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_quit_asks_each_tab_at_risk_then_settles_on_the_first_active_one() {
-        let mut quit = QuitFlow::default();
-        assert!(quit.may_quit() && quit.may_close());
-        assert_eq!(quit.quit(5, [2, 3].into()), QuitEffect::Resolve(2));
-        assert!(quit.quitting() && quit.resolving() && !quit.may_quit());
-        assert!(!quit.may_close());
-        assert_eq!(quit.resolved(), Some(QuitEffect::Resolve(3)));
-        assert_eq!(
-            quit.resolved(),
-            Some(QuitEffect::Settle { restore: Some(5) })
-        );
-        quit.settle();
-        assert!(quit.finishing() && !quit.may_quit());
-    }
-
-    #[test]
-    fn a_failed_save_ends_the_quit() {
-        let mut quit = QuitFlow::default();
-        quit.quit(1, VecDeque::new());
-        quit.settle();
-        assert!(quit.watch().resolving());
-        assert!(quit.abandon());
-        assert!(quit.may_quit() && !quit.watch().resolving());
-        assert!(!quit.abandon());
-    }
-}

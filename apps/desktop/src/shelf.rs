@@ -26,7 +26,6 @@ use {
         restore::{Restorable, RestoreMap},
     },
     mdoc_store::document_id::VaultId,
-    preview::{PARAGRAPH_BYTES, PREVIEW_CHARS, preview_lines},
+    preview::{PARAGRAPH_BYTES, preview_lines},
     std::time::SystemTime,
-    text::neutral_name,
 };

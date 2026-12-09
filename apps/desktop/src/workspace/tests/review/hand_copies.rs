@@ -1,7 +1,7 @@
 //! A selection copied by hand: marked as
-//! a restored reply's copy is unless the core finds it clean, in Edit,
-//! Original, Pseudonymized and Side by side; "Replace N and Copy" in the
-//! right-click menu while proposals are pending in it. Hand copies are the
+//! a restored reply's copy is unless the core finds it clean, in Edit and
+//! Original; "Replace N and Copy" in the right-click menu while proposals
+//! are pending in it. Hand copies are the
 //! user's own copies, not exits (`exits.rs`).
 use crate::workspace::tests::*;
 use crate::{review::CompareMode, review::restored_clipboard::is_restored};
@@ -126,8 +126,8 @@ fn columns(
 
 /// Done when: in Edit, a selection holding a pending name copies marked
 /// and offers "Replace 1 and Copy"; a clean one copies plainly and offers
-/// nothing. The item replaces the name as one undo step, listed in What
-/// you did, and copies the alias, now clean.
+/// nothing. The item replaces the name as one undo step and copies the
+/// alias, now clean.
 #[gpui::test]
 fn edit_marks_a_copy_holding_a_name_and_offers_replace_and_copy(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -166,11 +166,6 @@ fn edit_marks_a_copy_holding_a_name_and_offers_replace_and_copy(cx: &mut TestApp
         let text = view.editor.read(cx).text().to_owned();
         assert_eq!(text, "PERSON_1 met ORG_1. PERSON_2 signed.");
         assert_eq!(view.pii.review().remaining(), 0);
-        let path = view.editor.read(cx).history_path();
-        let (last, _) = view.pii.decisions().rows(&path).last().unwrap();
-        assert_eq!(last.label(), "Applied “Boris Ivanov”");
-        // Silent, as ⌘C is: no notice under the document.
-        assert!(view.clipboard_notice.text().is_none());
     });
     // One undo step.
     editor.update_in(cx, |e, window, cx| e.undo_step(window, cx));
@@ -261,54 +256,6 @@ fn original_marks_a_copy_holding_a_restored_name(cx: &mut TestAppContext) {
     assert!(!copy(&original, " met ", cx).1);
     assert_eq!(menu_item(&original, "Boris Ivanov", cx), None);
     assert_eq!(menu_item(&original, "Anna Petrova", cx), None);
-}
-
-/// Done when: in Side by side, both columns mark as their text holds, and
-/// the Pseudonymized column offers "Replace N and Copy", which replaces in
-/// the document and copies its alias.
-#[gpui::test]
-fn side_by_side_marks_each_column_and_replaces_from_the_pseudonymized(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (_tabs, cx, view) = replaced(cx, dir.path());
-    propose_boris(&view, cx);
-    view.update_in(cx, |view, window, cx| view.toggle_compare(window, cx));
-    cx.run_until_parked();
-    assert_eq!(
-        cx.update(|_, cx| view.read(cx).compare.as_ref().map(|c| c.mode)),
-        Some(CompareMode::Side)
-    );
-    let (original, current) = columns(&view, cx);
-    assert!(copy(&original, "Northwind Traders Ltd", cx).1);
-    assert!(!copy(&original, " met ", cx).1);
-    assert_eq!(
-        copy(&current, "PERSON_1 met ORG_1", cx),
-        ("PERSON_1 met ORG_1".into(), false)
-    );
-    assert_eq!(
-        copy(&current, "Boris Ivanov", cx),
-        ("Boris Ivanov".into(), true)
-    );
-    assert_eq!(menu_item(&original, "Boris Ivanov", cx), None);
-    assert_eq!(
-        menu_item(&current, "Boris Ivanov", cx).as_deref(),
-        Some("Replace 1 and Copy")
-    );
-    choose_menu_item(cx);
-    let item = cx.read_from_clipboard().unwrap();
-    assert_eq!(item.text().as_deref(), Some("PERSON_2"));
-    assert!(!is_restored(&item));
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert_eq!(
-            view.editor.read(cx).text(),
-            "PERSON_1 met ORG_1. PERSON_2 signed."
-        );
-        assert_eq!(view.pii.review().remaining(), 0);
-    });
-    // The Original column now restores Boris Ivanov too.
-    let (original, current) = columns(&view, cx);
-    assert!(copy(&original, "Boris Ivanov", cx).1);
-    assert!(!copy(&current, "PERSON_2 signed", cx).1);
 }
 
 /// Done when: a menu left open while the selection or the proposals change

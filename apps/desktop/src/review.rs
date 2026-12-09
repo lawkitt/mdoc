@@ -276,11 +276,6 @@ impl ReviewUi {
         &mut self.review
     }
 
-    #[cfg(test)]
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
     /// Candidate highlights are shown; Close review hides them.
     pub(crate) fn reviewing(&self) -> bool {
         self.reviewing
@@ -294,12 +289,6 @@ impl ReviewUi {
     #[cfg(test)]
     pub(crate) fn popup(&self) -> Option<&Popup> {
         self.popup.as_ref()
-    }
-
-    /// The panel shows the setup consent card instead of a review.
-    #[cfg(test)]
-    pub(crate) fn setup(&self) -> bool {
-        self.setup
     }
 
     /// Show or hide the setup card, for renders of it.

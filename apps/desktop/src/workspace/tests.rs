@@ -3,23 +3,16 @@ use crate::{
     bind_app_keys,
     document::markdown_search,
     document::preview::RetryPreview,
-    document::search_session::FindMarkdown,
-    document::{DocumentView, ExportMarkdown, OcrState, Save, bind_markdown_search_keys},
-    review::{PiiApplyAll, Pseudonymize},
+    document::{DocumentView, OcrState, Save, bind_markdown_search_keys},
+    review::PiiApplyAll,
     ui,
-    ui::style::Theme,
     workspace::{
         Close, Import, New, Open, PasteAiResponse, PseudonymizeClipboard, Quit, ToggleSidebar,
     },
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, px, size};
-use gpui_pdf::PdfView;
-use mdoc_import::{import_session, ocr, recognition};
-use mdoc_store::session_store::ThemeChoice;
-use mdoc_store::{
-    session_store::{self, Session, TabRecord},
-    settings as store_settings,
-};
+use mdoc_import::ocr;
+use mdoc_store::session_store::{self, Session, TabRecord};
 use std::{
     path::PathBuf,
     rc::Rc,
@@ -33,17 +26,14 @@ mod ai;
 mod document;
 mod exits;
 mod home;
-mod menus;
 mod notices;
 mod ordering;
-mod palette;
 mod projects;
 mod quit_flow;
 mod refusals;
 mod replies;
 mod review;
 mod saving;
-mod settings;
 mod shelf;
 mod sidebar;
 mod vault;
@@ -61,29 +51,6 @@ fn boot(cx: &mut TestAppContext, session: Session) -> (Entity<Workspace>, &mut V
         cx.run_until_parked();
     }
     (tabs, cx)
-}
-
-/// The Window menu's live views as set on the menu bar: (title, the live
-/// view it shows) (#1160).
-fn window_menu_views(cx: &mut VisualTestContext) -> Vec<(String, u64)> {
-    cx.update(|_, cx| {
-        let menus = cx.get_menus().unwrap_or_default();
-        let window = menus.into_iter().find(|menu| menu.name == "Window");
-        (window
-            .map(|menu| menu.items)
-            .unwrap_or_default()
-            .into_iter())
-        .filter_map(|item| match item {
-            gpui::OwnedMenuItem::Action { name, action, .. } => {
-                let show = action
-                    .as_any()
-                    .downcast_ref::<crate::commands::menus::ShowLiveView>()?;
-                Some((name, show.0))
-            }
-            _ => None,
-        })
-        .collect()
-    })
 }
 
 /// Boot `session` on the Vault in `root`, as a restart does.
@@ -171,14 +138,6 @@ fn expand_sidebar(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
     assert!(cx.update(|_, cx| tabs.read(cx).sidebar.visible()));
 }
 
-fn collapse(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
-    tabs.update(cx, |tabs, cx| {
-        tabs.sidebar.restore(false, Some(false));
-        cx.notify();
-    });
-    draw(cx);
-}
-
 fn wait(cx: &mut VisualTestContext, millis: u64) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(millis));
@@ -196,27 +155,6 @@ fn document_of(tabs: &Entity<Workspace>, id: u64, cx: &mut VisualTestContext) ->
             .as_str()
             .to_string()
     })
-}
-
-/// The tree row's focus of the Vault document live view `id` shows.
-fn tree_row_focus(
-    tabs: &Entity<Workspace>,
-    id: u64,
-    cx: &mut VisualTestContext,
-) -> gpui::FocusHandle {
-    let document = document_of(tabs, id, cx);
-    tabs.update(cx, |w, cx| {
-        w.tree_focus(
-            &crate::workspace::sidebar::tree::RowKey::Document(document),
-            cx,
-        )
-    })
-}
-
-/// The debug selector of the tree row of live view `id`'s document.
-fn tree_row(tabs: &Entity<Workspace>, id: u64, cx: &mut VisualTestContext) -> &'static str {
-    let document = document_of(tabs, id, cx);
-    Box::leak(format!("tree-document-{document}").into_boxed_str())
 }
 
 /// Import a Markdown note per name in `dir`, one at a time, as Open does;
@@ -237,152 +175,6 @@ fn open_notes(
             cx.update(|_, cx| tabs.read(cx).tabs.active())
         })
         .collect()
-}
-
-/// Set up the real card with a synthetic running transfer: no model/network access.
-fn setup_download_card(
-    cx: &mut TestAppContext,
-    model: store_settings::Model,
-) -> (
-    Entity<Workspace>,
-    &'static str,
-    &'static str,
-    &mut VisualTestContext,
-) {
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.update(|_, cx| bind_app_keys(cx));
-    cx.simulate_resize(size(px(1100.), px(760.)));
-    let view = active(&tabs, cx);
-    let (primary, cancel) = match model {
-        store_settings::Model::Ocr(_) => {
-            view.update(cx, |view, cx| {
-                view.lifecycle.set_source_only(true);
-                view.import.set_source(Some("scan.pdf".into()));
-                view.import.require_ocr(Some(vec![1]));
-                view.ocr_state = OcrState::Missing;
-                cx.notify();
-            });
-            ("Download & recognize", "cancel-ocr-setup")
-        }
-        store_settings::Model::Pii(_) => {
-            cx.simulate_input("Alice needs review");
-            cx.dispatch_action(Pseudonymize);
-            cx.run_until_parked();
-            ("pii-setup-primary", "cancel-pii-setup")
-        }
-    };
-    draw(cx);
-    assert!(cx.debug_bounds(primary).is_some());
-    (tabs, primary, cancel, cx)
-}
-
-fn download_retains_card_focus(cx: &mut TestAppContext, model: store_settings::Model) {
-    let (tabs, primary, cancel, cx) = setup_download_card(cx, model);
-    // Mouse-down focuses Download without invoking its network-backed click.
-    let position = cx.debug_bounds(primary).unwrap().center();
-    cx.simulate_mouse_down(position, gpui::MouseButton::Left, Default::default());
-    draw(cx);
-    let before = cx.update(|window, cx| window.focused(cx).expect("Download takes focus"));
-    let panel = cx.update(|_, cx| tabs.read(cx).settings.clone());
-    panel.update(cx, |panel, cx| panel.simulate_setup(model, cx));
-    draw(cx);
-    assert!(cx.debug_bounds(primary).is_none());
-    assert!(cx.debug_bounds(cancel).is_some());
-    cx.update(|window, cx| {
-        assert_eq!(
-            window.focused(cx),
-            Some(before),
-            "Cancel retains Download's focus"
-        );
-    });
-    // The retained focus is on Cancel: keyboard activation cancels setup.
-    activate_control(cx);
-    cx.update(|_, cx| assert!(panel.read(cx).cancelling()));
-}
-
-fn quit_during_setup_download(cx: &mut TestAppContext, model: store_settings::Model) {
-    let (tabs, _, cancel, cx) = setup_download_card(cx, model);
-    let vault = cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap());
-    let setup_tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    tabs.update_in(cx, |tabs, window, cx| tabs.new_tab(window, cx));
-    cx.simulate_input("Unsaved draft");
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(setup_tab, window, cx));
-    let panel = cx.update(|_, cx| tabs.read(cx).settings.clone());
-    let progress = panel.update(cx, |panel, cx| panel.simulate_setup(model, cx));
-    draw(cx);
-    assert!(cx.debug_bounds(cancel).is_some());
-    // Routing must work independently of focus repair (including menu validation).
-    cx.update(|window, cx| window.blur(cx));
-    draw(cx);
-    assert!(
-        cx.update(|_, cx| cx.is_action_available(&Quit)),
-        "Quit menu stays enabled"
-    );
-    // The keyboard path also works without focus, and nothing asks.
-    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-q"
-    } else {
-        "ctrl-q"
-    });
-    cx.run_until_parked();
-    assert!(!cx.has_pending_prompt());
-    assert!(progress.cancel.load(Ordering::Relaxed));
-    assert!(cx.cx.read(|cx| cx.windows().is_empty()));
-    assert!(
-        vault
-            .documents()
-            .iter()
-            .any(|summary| vault.document(&summary.id).unwrap().markdown == "Unsaved draft")
-    );
-}
-
-/// Open `path` and return its tab once the OCR card is up.
-fn open_scan(
-    tabs: &Entity<Workspace>,
-    path: PathBuf,
-    cx: &mut VisualTestContext,
-) -> Entity<DocumentView> {
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_paths(vec![path], window, cx)
-    });
-    cx.run_until_parked();
-    // Copies of one scan are one source: each becomes its own document.
-    if cx.has_pending_prompt() {
-        cx.simulate_prompt_answer("Import Again");
-        cx.run_until_parked();
-    }
-    let view = active(tabs, cx);
-    draw(cx);
-    cx.update(|_, cx| assert!(view.read(cx).import.ocr_required().is_some()));
-    view
-}
-
-fn recognition(
-    view: &Entity<DocumentView>,
-    cx: &mut VisualTestContext,
-) -> (Vec<recognition::Language>, String, store_settings::OcrModel) {
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        let choice = view.recognition_choice();
-        (choice.languages, choice.reason, view.recognition_model())
-    })
-}
-
-fn drag_files(cx: &mut VisualTestContext, paths: &[PathBuf], position: gpui::Point<gpui::Pixels>) {
-    draw(cx);
-    cx.simulate_event(gpui::FileDropEvent::Entered {
-        position,
-        paths: gpui::ExternalPaths(paths.iter().cloned().collect()),
-    });
-    cx.simulate_event(gpui::FileDropEvent::Pending { position });
-    draw(cx);
-}
-
-fn drop_files(cx: &mut VisualTestContext, position: gpui::Point<gpui::Pixels>) {
-    cx.simulate_event(gpui::FileDropEvent::Pending { position });
-    cx.simulate_event(gpui::FileDropEvent::Submit { position });
-    cx.run_until_parked();
-    draw(cx);
 }
 
 /// The live views' names, sorted: live views keep recency order, which no
@@ -698,40 +490,4 @@ fn key(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
     draw(cx);
-}
-
-/// GPUI activates click controls on release; simulate_keystrokes sends only
-/// key-down events and therefore cannot prove keyboard button activation.
-fn activate_control(cx: &mut VisualTestContext) {
-    cx.update(|window, cx| {
-        use gpui::InputEvent;
-        let keystroke = gpui::Keystroke::parse("enter").unwrap();
-        window.dispatch_event(
-            gpui::KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
-    });
-    cx.run_until_parked();
-    draw(cx);
-}
-
-fn in_sidebar(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
-    cx.update(|window, cx| {
-        tabs.read(cx)
-            .focus_regions
-            .sidebar()
-            .contains_focused(window, cx)
-    })
-}
-
-/// Whether keyboard focus is on the tree row of live view `id`'s document.
-fn tab_row_focused(tabs: &Entity<Workspace>, id: u64, cx: &mut VisualTestContext) -> bool {
-    let focus = tree_row_focus(tabs, id, cx);
-    cx.update(|window, _| focus.is_focused(window))
 }

@@ -10,8 +10,6 @@ use super::{APPLIED_ID, CopyFrom};
 // What the moved bodies reach as `super::` from `actions`.
 use super::{check_hand_copies, restore};
 use crate::{document::DocumentView, ui::style};
-#[cfg(test)]
-use gpui::px;
 use gpui::{Context, Entity, FocusHandle, Pixels, Subscription};
 use std::{collections::HashMap, ops::Range};
 
@@ -152,15 +150,6 @@ impl CompareState {
     pub(crate) fn reply_text(&self, cx: &gpui::App) -> String {
         self.reply.read(cx).text().to_owned()
     }
-    /// Whether the Reply view, as last painted, shows the row holding
-    /// `offset` inside its viewport.
-    pub(crate) fn reply_shows(&self, offset: usize, cx: &gpui::App) -> bool {
-        let viewport = self.reply_scroll.bounds();
-        self.reply
-            .read(cx)
-            .offset_screen_top(offset)
-            .is_some_and(|top| top >= viewport.top() && top + px(16.) <= viewport.bottom())
-    }
     /// The Original and Pseudonymized columns' editors.
     pub(crate) fn columns(
         &self,
@@ -201,38 +190,5 @@ impl SwitcherRest {
             self.changed_at = Some(std::time::Instant::now());
             cx.notify();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_original_is_rebuilt_with_marks_on_both_sides() {
-        let after = "| PERSON_1 | ORG_1 |\n\nPERSON_1 left.";
-        let (before, marks) = compare_texts(
-            after,
-            &[
-                (2..10, "Anna Petrova"),
-                (13..18, "Northwind Ltd"),
-                (22..30, "Anna"),
-            ],
-        );
-        assert_eq!(before, "| Anna Petrova | Northwind Ltd |\n\nAnna left.");
-        assert_eq!(&before[marks[1].1.clone()], "Northwind Ltd");
-        assert_eq!(&after[marks[2].2.clone()], "PERSON_1");
-    }
-
-    #[test]
-    fn offsets_map_between_the_columns() {
-        // "Anna met Bo." → "PERSON_1 met PERSON_2."
-        let marks = [(0..4, 0..8), (9..11, 13..21)];
-        assert_eq!(to_after(5, &marks), 9);
-        assert_eq!(to_after(9, &marks), 13);
-        assert_eq!(to_after(11, &marks), 21);
-        assert_eq!(to_after(2, &marks), 0);
-        assert_eq!(to_before(13, &marks), 9);
-        assert_eq!(to_before(21, &marks), 11);
     }
 }

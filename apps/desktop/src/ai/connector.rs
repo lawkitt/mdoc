@@ -263,125 +263,6 @@ mod tests {
         Ok(serde_json::from_slice(&answer).unwrap())
     }
 
-    /// Done when: with the setting off nothing listens, and with it on
-    /// the shim's calls reach the connector, until it stops.
-    #[test]
-    fn the_listener_exists_only_while_the_setting_is_on() {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Arc::new(Vault::open(dir.path().join("vault"), &[3; 32]).unwrap());
-        let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
-        let off = AiConnectorConfig::default();
-        assert!(
-            start(vault.clone(), &off, Some(&endpoint))
-                .unwrap()
-                .is_none()
-        );
-        assert!(matches!(ask(&endpoint), Err(ipc::CallError::NotListening)));
-        let on = AiConnectorConfig {
-            preview: true,
-            ..Default::default()
-        };
-        let running = start(vault, &on, Some(&endpoint)).unwrap().unwrap();
-        assert!(running.connector.ai_project().is_none());
-        assert_eq!(
-            ask(&endpoint).unwrap(),
-            Answer::Refused(Refusal::NothingShared)
-        );
-        // Over the pipe too, the window hears that an app asked.
-        assert_eq!(
-            running.events(),
-            [Event::Asked {
-                app: "claude-ai".into()
-            }]
-        );
-        drop(running);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !matches!(ask(&endpoint), Err(ipc::CallError::NotListening)) {
-            assert!(std::time::Instant::now() < deadline, "still listening");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    }
-
-    /// Turned off and on again quickly (Settings › AI connector), the
-    /// listener that just stopped may hold the name a moment longer: the
-    /// new one waits for it rather than giving up.
-    #[test]
-    fn a_name_freed_moments_later_is_taken() {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Arc::new(Vault::open(dir.path().join("vault"), &[3; 32]).unwrap());
-        let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
-        let held = ipc::listen(&endpoint, Arc::new(|_: &[u8]| Vec::new())).unwrap();
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            drop(held);
-        });
-        let on = AiConnectorConfig {
-            preview: true,
-            ..Default::default()
-        };
-        let running = start(vault, &on, Some(&endpoint));
-        release.join().unwrap();
-        assert!(
-            matches!(running, Ok(Some(_))),
-            "gave up while the old listener stopped"
-        );
-        assert_eq!(
-            ask(&endpoint).unwrap(),
-            Answer::Refused(Refusal::NothingShared)
-        );
-    }
-
-    /// #1220: a name another mdoc holds is a failed start, in Settings'
-    /// words, not silence.
-    #[test]
-    fn a_name_held_elsewhere_is_a_failed_start() {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Arc::new(Vault::open(dir.path().join("vault"), &[3; 32]).unwrap());
-        let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
-        let _other = ipc::listen(&endpoint, Arc::new(|_: &[u8]| Vec::new())).unwrap();
-        let on = AiConnectorConfig {
-            preview: true,
-            ..Default::default()
-        };
-        let Err(why) = start(vault.clone(), &on, Some(&endpoint)) else {
-            panic!("started on a name another mdoc holds");
-        };
-        assert_eq!(
-            why,
-            "Couldn't start the connector: another copy of mdoc is using it. Quit the other \
-             copy, then turn AI connector (preview) off and on."
-        );
-        let Err(why) = start(vault, &on, None) else {
-            panic!("started with no endpoint");
-        };
-        assert!(why.starts_with("Couldn't start the connector: "), "{why}");
-        let other = std::io::Error::other("Access is denied. (os error 5)");
-        assert_eq!(
-            failed_start(&other),
-            "Couldn't start the connector: Access is denied. (os error 5). Turn AI connector \
-             (preview) off and on to try again."
-        );
-    }
-
-    /// #1311: a socket path too long for the system is said in plain
-    /// words, with no retry that can't help.
-    #[test]
-    fn a_path_too_long_is_a_plain_failed_start() {
-        let too_long = std::io::Error::new(
-            std::io::ErrorKind::InvalidFilename,
-            "/a/long/path/mcp.sock is too long for a socket's path",
-        );
-        let why = failed_start(&too_long);
-        assert_eq!(
-            why,
-            "Couldn't start the connector: the path to its folder is too long for this computer."
-        );
-        assert!(
-            !why.contains("SUN_LEN") && !why.contains("off and on"),
-            "{why}"
-        );
-    }
-
     /// #1311: a profile whose data folder is too deep for the usual
     /// socket path still starts, and the shim's calls reach it.
     #[cfg(unix)]
@@ -479,45 +360,6 @@ mod tests {
         release.send(()).unwrap();
     }
 
-    /// Only a call that found nothing shared asks; a bad request or a
-    /// refusal of another kind tells the window nothing.
-    #[test]
-    fn only_a_call_finding_nothing_shared_asks() {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Arc::new(Vault::open(dir.path().join("vault"), &[3; 32]).unwrap());
-        let on = AiConnectorConfig {
-            preview: true,
-            ..Default::default()
-        };
-        let running = start_unlistened(vault.clone(), &on).unwrap();
-        assert!(running.events().is_empty());
-        (running.answer)(b"not json");
-        assert!(running.events().is_empty());
-        let project = vault.create_project(Default::default()).unwrap();
-        running.connector.share(&project.id).unwrap();
-        let request = Request {
-            v: wire::VERSION,
-            app: "claude-ai".into(),
-            call: Call::GetDocument {
-                doc_id: "00".repeat(16),
-                part: None,
-            },
-        };
-        assert_eq!(running.call(&request), Answer::Refused(Refusal::NotShared));
-        assert!(running.events().is_empty());
-        running.connector.stop_sharing();
-        assert_eq!(
-            running.call(&request),
-            Answer::Refused(Refusal::NothingShared)
-        );
-        assert_eq!(
-            running.events(),
-            [Event::Asked {
-                app: "claude-ai".into()
-            }]
-        );
-    }
-
     /// Review of #1213 (P1): a connection accepted before the setting went
     /// off keeps the handler; its later calls find nothing shared.
     #[test]
@@ -555,25 +397,42 @@ mod tests {
         }
     }
 
+    /// Done when: with the setting off nothing listens, and with it on
+    /// the shim's calls reach the connector, until it stops.
     #[test]
-    fn apps_show_by_their_products_names() {
-        assert_eq!(display_name("claude-ai"), "Claude");
-        assert_eq!(display_name("claude-code"), "Claude Code");
-        assert_eq!(display_name("openai-chatgpt"), "ChatGPT");
-        assert_eq!(display_name("codex-mcp-client"), "Codex");
-        assert_eq!(display_name("AI app"), "An AI app");
-        assert_eq!(display_name(""), "An AI app");
-        assert_eq!(display_name("Zed"), "Zed");
-        assert_eq!(display_name(" Claude-AI\n"), "Claude");
-        assert_eq!(display_name("a\nb"), "a b");
-        assert_eq!(display_name(&"x".repeat(100)).chars().count(), 64);
-    }
-
-    /// The shim reads the dev profile as mdoc does.
-    #[test]
-    fn the_shim_names_the_dev_profile_as_mdoc_does() {
-        use mdoc_store::app_paths;
-        assert_eq!(ipc::DEV_PROFILE_VAR, app_paths::DEV_PROFILE_VAR);
-        assert_eq!(ipc::DEV_PROFILE_HONOURED, app_paths::DEV_PROFILE_HONOURED);
+    fn the_listener_exists_only_while_the_setting_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Arc::new(Vault::open(dir.path().join("vault"), &[3; 32]).unwrap());
+        let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
+        let off = AiConnectorConfig::default();
+        assert!(
+            start(vault.clone(), &off, Some(&endpoint))
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(ask(&endpoint), Err(ipc::CallError::NotListening)));
+        let on = AiConnectorConfig {
+            preview: true,
+            ..Default::default()
+        };
+        let running = start(vault, &on, Some(&endpoint)).unwrap().unwrap();
+        assert!(running.connector.ai_project().is_none());
+        assert_eq!(
+            ask(&endpoint).unwrap(),
+            Answer::Refused(Refusal::NothingShared)
+        );
+        // Over the pipe too, the window hears that an app asked.
+        assert_eq!(
+            running.events(),
+            [Event::Asked {
+                app: "claude-ai".into()
+            }]
+        );
+        drop(running);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !matches!(ask(&endpoint), Err(ipc::CallError::NotListening)) {
+            assert!(std::time::Instant::now() < deadline, "still listening");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }

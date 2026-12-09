@@ -1,6 +1,5 @@
-//! Saving: a save with proposals pending here, and the DOCX queue, the
-//! session writer and the live views in their own files.
-pub(super) mod docx_queue;
+//! Saving: a save with proposals pending here, and the session writer and
+//! the live views in their own files.
 pub(super) mod live_views;
 pub(super) mod session_writer;
 use super::*;

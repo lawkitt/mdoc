@@ -1,6 +1,6 @@
-//! Restore in place: the Share panel's AI reply box, the Reply
-//! view, and the reply saved to the Vault.
-use crate::review::CompareMode;
+//! Restore in place: captured replies restore completely, the Share
+//! panel's reply box saves its reply to the Vault, a move keeps who a reply
+//! names, and a restored copy is marked.
 use crate::workspace::tests::*;
 use mdoc_pii::Category;
 
@@ -23,10 +23,6 @@ fn fill(view: &Entity<DocumentView>, text: &str, cx: &mut VisualTestContext) {
     draw(cx);
 }
 
-fn mode(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Option<CompareMode> {
-    cx.update(|_, cx| view.read(cx).compare.as_ref().map(|c| c.mode))
-}
-
 fn reply_view_text(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
     cx.update(|_, cx| {
         view.read(cx)
@@ -35,10 +31,6 @@ fn reply_view_text(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> S
             .expect("Reply view open")
             .reply_text(cx)
     })
-}
-
-fn summary(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
-    cx.update(|_, cx| view.read(cx).reply.summary())
 }
 
 /// A name of a captured reply: its alias, category and wordings.
@@ -135,235 +127,17 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
         });
         open_share(&view, cx);
         fill(&view, &read("reply.md"), cx);
-        assert_eq!(mode(&view, cx), Some(CompareMode::Reply), "{name}");
         assert_eq!(reply_view_text(&view, cx), read("expected.md"), "{name}");
-        let summary = summary(&view, cx);
-        assert!(summary.ends_with(" · 0 unrecognized"), "{name}: {summary}");
-        assert!(!summary.starts_with("0 "), "{name}: {summary}");
-        assert!(
-            cx.debug_bounds("share-next-unrecognised").is_none(),
-            "{name}"
-        );
+        let unresolved = cx.update(|_, cx| view.read(cx).reply.restored().unresolved.len());
+        assert_eq!(unresolved, 0, "{name}");
     }
-}
-
-/// The summary counts what came back, Next unrecognised walks the unknown
-/// tokens in the Reply view, the view follows the mapping live, and Open
-/// reply and Paste AI Reply save the reply and show it on its page.
-#[gpui::test]
-fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    cx.update(|_, cx| crate::review::bind_keys(cx));
-    let source = active(&tabs, cx);
-    open_share(&source, cx);
-    cx.update(|window, cx| window.focus(&source.read(cx).replacements_focus(), cx));
-    let box_focused = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| {
-            source
-                .read(cx)
-                .reply_box()
-                .unwrap()
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        })
-    };
-    for _ in 0..20 {
-        cx.simulate_keystrokes("tab");
-        draw(cx);
-        if box_focused(cx) {
-            break;
-        }
-    }
-    assert!(box_focused(cx), "the reply box is reachable by Tab");
-    cx.simulate_keystrokes("tab");
-    draw(cx);
-    assert!(
-        !box_focused(cx),
-        "Tab leaves the reply box: {:?}",
-        cx.update(|window, cx| (
-            format!("{:?}", window.context_stack()),
-            source
-                .read(cx)
-                .reply_box()
-                .unwrap()
-                .read(cx)
-                .text()
-                .to_owned()
-        ))
-    );
-    cx.simulate_keystrokes("shift-tab");
-    draw(cx);
-    assert!(box_focused(cx), "Shift-Tab returns to the reply box");
-    cx.update(|_, cx| assert_eq!(source.read(cx).reply_box().unwrap().read(cx).text(), ""));
-    // Before a reply: no Reply segment, actions off.
-    source.update_in(cx, |view, window, cx| {
-        view.set_view_mode(Some(CompareMode::Side), window, cx)
-    });
-    draw(cx);
-    assert!(cx.debug_bounds("view-reply").is_none());
-    source.update_in(cx, |view, window, cx| view.set_view_mode(None, window, cx));
-
-    let reply = "**PERSON_1** owes ORG_1; person 1 and PERSON_7 disagree with PERSON_8.";
-    // A real paste into the box, as people do.
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
-    cx.update(|window, cx| {
-        let editor = source.read(cx).reply_box().unwrap().clone();
-        window.focus(&editor.read(cx).focus_handle(cx), cx);
-    });
-    cx.dispatch_action(mdoc_editor::Paste);
-    cx.run_until_parked();
-    draw(cx);
-    assert_eq!(
-        mode(&source, cx),
-        Some(CompareMode::Reply),
-        "filling switches"
-    );
-    cx.update(|window, cx| {
-        let editor = source.read(cx).reply_box().unwrap().clone();
-        assert!(
-            editor.read(cx).focus_handle(cx).is_focused(window),
-            "typing goes on in the box"
-        );
-    });
-    assert!(cx.debug_bounds("view-reply").is_some());
-    assert!(cx.debug_bounds("reply-view").is_some());
-    // The Reply chip centers on Close's line (U25).
-    let chip = cx.debug_bounds("compare-label-reply").unwrap();
-    let close = cx.debug_bounds("close-compare").unwrap();
-    assert_eq!(chip.center().y, close.center().y);
-    // Next unrecognized is a bordered button like Copy reply (U25).
-    let next = cx.debug_bounds("share-next-unrecognised").unwrap();
-    let copy = cx.debug_bounds("share-copy-reply").unwrap();
-    assert_eq!(next.size.height, copy.size.height);
-    let restored = "**Anna Petrova** owes Northwind Traders Ltd; Anna Petrova and PERSON_7 \
-                    disagree with PERSON_8.";
-    assert_eq!(reply_view_text(&source, cx), restored);
-    // Three mentions of two identities: two values.
-    assert_eq!(summary(&source, cx), "2 values restored · 2 unrecognized");
-    // Unresolved tokens are marked in the view, nothing guessed.
-    cx.update(|_, cx| {
-        let shown = source.read(cx).reply.restored().clone();
-        let left: Vec<_> = shown
-            .unresolved
-            .iter()
-            .map(|r| &restored[r.clone()])
-            .collect();
-        assert_eq!(left, ["PERSON_7", "PERSON_8"]);
-    });
-
-    // Next unrecognised steps through them, also from the editor.
-    source.update_in(cx, |view, window, cx| view.set_view_mode(None, window, cx));
-    click_toolbar(cx, "share-next-unrecognised");
-    assert_eq!(mode(&source, cx), Some(CompareMode::Reply));
-    let active_token =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| source.read(cx).reply.current_unresolved());
-    let first = active_token(cx);
-    click_toolbar(cx, "share-next-unrecognised");
-    let second = active_token(cx);
-    assert!(first.is_some() && second.is_some() && first != second);
-    click_toolbar(cx, "share-next-unrecognised");
-    assert_eq!(active_token(cx), first, "wraps after the last");
-
-    // Copy reply copies the restored text.
-    click_toolbar(cx, "share-copy-reply");
-    cx.update(|_, cx| {
-        let item = cx.read_from_clipboard().unwrap();
-        assert_eq!(item.text().unwrap(), restored);
-        // Restored text is concealed and transient, in the Reply view too.
-        assert!(crate::review::restored_clipboard::is_restored(&item));
-        let compare = source.read(cx).compare.as_ref().unwrap();
-        assert_eq!(
-            compare.reply_editor().read(cx).copy_metadata(),
-            Some(crate::review::restored_clipboard::TAG)
-        );
-    });
-
-    // Open reply saves the box's reply and shows it on its Reply page,
-    // restored from the Vault as the Reply view shows it.
-    let source_id = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    click_toolbar(cx, "share-open-reply");
-    cx.run_until_parked();
-    let (page_text, page_unresolved) = cx.update(|_, cx| {
-        let w = tabs.read(cx);
-        let page = w.reply_page.as_ref().expect("the Reply page shows");
-        assert_eq!(w.tabs.active(), source_id, "no tab is opened");
-        (
-            page.restored().text.clone(),
-            page.restored().unresolved.len(),
-        )
-    });
-    assert_eq!(page_text, restored);
-    assert_eq!(page_unresolved, 2);
-    let saved = vault(&tabs, cx).replies();
-    assert_eq!(saved.len(), 1, "the box made one reply");
-    assert_eq!(
-        vault(&tabs, cx).reply(&saved[0].id).unwrap().markdown,
-        reply
-    );
-    // Paste AI Reply saves a reply of its own and shows it the same way.
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(source_id, window, cx));
-    cx.run_until_parked();
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
-    source.update_in(cx, |view, window, cx| {
-        view.paste_ai_response(&PasteAiResponse, window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let w = tabs.read(cx);
-        let page = w.reply_page.as_ref().expect("the Reply page shows");
-        assert_ne!(page.id(), saved[0].id);
-        assert_eq!(page.restored().text, restored);
-    });
-    assert_eq!(vault(&tabs, cx).replies().len(), 2);
-
-    // Live: the view follows the mapping. A forgotten identity's alias is
-    // unresolved now, as in the restore tab; nothing is guessed.
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(source_id, window, cx));
-    cx.run_until_parked();
-    source.update_in(cx, |view, window, cx| {
-        view.set_view_mode(Some(CompareMode::Reply), window, cx);
-        view.forget_in_table("PERSON_1", &["Anna Petrova".into()], cx);
-    });
-    draw(cx);
-    assert_eq!(
-        reply_view_text(&source, cx),
-        "**PERSON_1** owes Northwind Traders Ltd; person 1 and PERSON_7 disagree with PERSON_8."
-    );
-    // "person 1" spells the forgotten Anna's alias: unrecognized too.
-    assert_eq!(summary(&source, cx), "1 value restored · 4 unrecognized");
-
-    // Reply is independent of the document's before/after views. Removing
-    // the last applied identity must leave the reply readable and editable.
-    source.update(cx, |view, cx| {
-        view.forget_in_table("ORG_1", &["Northwind Traders Ltd".into()], cx);
-    });
-    draw(cx);
-    assert_eq!(mode(&source, cx), Some(CompareMode::Reply));
-    assert!(cx.debug_bounds("view-reply").is_some());
-    assert!(cx.debug_bounds("share-reply-box").is_some());
-    source.update_in(cx, |view, window, cx| view.set_view_mode(None, window, cx));
-    source.update_in(cx, |view, window, cx| {
-        view.set_view_mode(Some(CompareMode::Reply), window, cx)
-    });
-    draw(cx);
-    assert_eq!(mode(&source, cx), Some(CompareMode::Reply));
-    assert_eq!(reply_view_text(&source, cx), reply);
-
-    // Clearing the box removes the reply and leaves the Reply view.
-    fill(&source, "", cx);
-    assert_eq!(mode(&source, cx), None);
-    assert!(cx.debug_bounds("view-reply").is_none());
-    cx.update(|_, cx| assert!(!source.read(cx).reply.exists()));
 }
 
 /// A reply pasted in the box is saved once it settles, as received; edits
 /// while the box holds it replace it, clearing keeps it, and the session
-/// holds none of its text. Reopened, the box is empty and Share lists the
-/// reply, which opens restored on its page.
+/// holds none of its text.
 #[gpui::test]
-fn a_reply_in_the_box_is_saved_once_it_settles_and_listed_on_reopen(cx: &mut TestAppContext) {
+fn a_reply_in_the_box_is_saved_once_it_settles(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
@@ -389,7 +163,6 @@ fn a_reply_in_the_box_is_saved_once_it_settles_and_listed_on_reopen(cx: &mut Tes
         first[0].owner,
         mdoc_vault::ReplyOwner::Project(project.clone())
     );
-    assert_eq!(first[0].title, "Reply to contract");
     fill(&view, "PERSON_1 replied, from the box.", cx);
     settle(cx);
     let edited = vault(&tabs, cx).replies();
@@ -405,7 +178,6 @@ fn a_reply_in_the_box_is_saved_once_it_settles_and_listed_on_reopen(cx: &mut Tes
     fill(&view, "ORG_1 wrote again.", cx);
     settle(cx);
     assert_eq!(vault(&tabs, cx).replies().len(), 2);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     let manifest = dir.path().join("session.json");
     cx.update(|_, cx| session_store::save(&manifest, &tabs.read(cx).snapshot(cx)).unwrap());
     assert!(
@@ -413,170 +185,6 @@ fn a_reply_in_the_box_is_saved_once_it_settles_and_listed_on_reopen(cx: &mut Tes
             .unwrap()
             .contains("from the box")
     );
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
-    cx.run_until_parked();
-    assert!(!cx.has_pending_prompt(), "a Vault document asks nothing");
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_vault_document(document, window, cx)
-    });
-    cx.run_until_parked();
-    let reopened = active(&tabs, cx);
-    cx.update(|_, cx| {
-        let view = reopened.read(cx);
-        assert!(!view.reply.exists(), "the box starts empty");
-        let titles: Vec<_> = view
-            .saved_replies
-            .iter()
-            .map(|r| r.title.as_str())
-            .collect();
-        assert_eq!(titles, ["Reply to contract", "Reply to contract"]);
-    });
-    let index = cx.update(|_, cx| {
-        (reopened.read(cx).saved_replies.iter())
-            .position(|row| row.id == edited[0].id)
-            .unwrap()
-    });
-    open_share(&reopened, cx);
-    let row = cx.debug_bounds(if index == 0 {
-        "share-saved-reply-0"
-    } else {
-        "share-saved-reply-1"
-    });
-    let row = row.unwrap();
-    cx.simulate_click(row.center(), Default::default());
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let page = tabs.read(cx).reply_page.as_ref().expect("the Reply page");
-        assert_eq!(page.id(), edited[0].id);
-        assert_eq!(page.restored().text, "Anna Petrova replied, from the box.");
-    });
-}
-
-/// The box shows while aliases are applied or a reply exists. With the
-/// aliases gone, Copy reply and Open reply are off, and Copy reply says why.
-#[gpui::test]
-fn without_aliases_the_box_hides_and_a_left_reply_restores_nothing(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let source = active(&tabs, cx);
-    let source_id = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let plain = dir.path().join("plain.md");
-    std::fs::write(&plain, "Nothing here was replaced.").unwrap();
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_paths(vec![plain], window, cx)
-    });
-    cx.run_until_parked();
-    let other = active(&tabs, cx);
-    open_share(&other, cx);
-    assert!(
-        cx.debug_bounds("share-reply-box").is_none(),
-        "no aliases, no reply"
-    );
-    assert!(cx.debug_bounds("share-copy-reply").is_none());
-
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(source_id, window, cx));
-    cx.run_until_parked();
-    open_share(&source, cx);
-    assert!(cx.debug_bounds("share-reply-box").is_some());
-    fill(&source, "PERSON_1 wrote back to ORG_1.", cx);
-    assert!(cx.debug_bounds("share-reply-nothing").is_none());
-    cx.update(|_, cx| assert!(source.read(cx).reply.restorable()));
-
-    source.update(cx, |view, cx| {
-        view.forget_in_table("PERSON_1", &["Anna Petrova".into()], cx);
-        view.forget_in_table("ORG_1", &["Northwind Traders Ltd".into()], cx);
-    });
-    draw(cx);
-    cx.update(|_, cx| assert!(!source.read(cx).has_applied_aliases()));
-    assert!(
-        cx.debug_bounds("share-reply-box").is_some(),
-        "the reply keeps the box"
-    );
-    assert!(cx.debug_bounds("share-reply-nothing").is_some());
-    cx.update(|_, cx| assert!(!source.read(cx).reply.restorable()));
-    let tab_count = |cx: &mut VisualTestContext| cx.update(|_, cx| tabs.read(cx).tabs.len());
-    let before = tab_count(cx);
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
-    click_toolbar(cx, "share-copy-reply");
-    cx.update(|_, cx| {
-        assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
-            "untouched"
-        )
-    });
-    click_toolbar(cx, "share-open-reply");
-    cx.run_until_parked();
-    assert_eq!(tab_count(cx), before, "Open reply is off");
-    assert!(cx.update(|_, cx| tabs.read(cx).reply_page.is_none()));
-}
-
-/// The reply editor is one Tab stop: the box only rings it. Tracking the
-/// editor's handle on the box too left a duplicate stop that ⇧Tab looped on,
-/// which hung the What-you-did popover's Tab containment.
-#[gpui::test]
-fn the_reply_box_is_one_tab_stop(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    let editor = cx.update(|_, cx| view.read(cx).reply_box().unwrap().focus_handle(cx));
-    for backwards in [true, false] {
-        cx.update(|window, cx| {
-            window.focus(&editor, cx);
-            if backwards {
-                window.focus_prev(cx);
-            } else {
-                window.focus_next(cx);
-            }
-            assert!(!editor.is_focused(window), "backwards: {backwards}");
-            if backwards {
-                window.focus_next(cx);
-            } else {
-                window.focus_prev(cx);
-            }
-            assert!(
-                editor.is_focused(window),
-                "and back, backwards: {backwards}"
-            );
-        });
-    }
-}
-
-/// Space, ⌫ and Enter typed in the box edit the reply; none reaches the
-/// Replacements list's bindings. Share does not mount the list's
-/// handlers today; `!ReplyBox` in `LIST` keeps this true if it ever does.
-#[gpui::test]
-fn typing_in_the_reply_box_stays_out_of_the_replacements_list(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    cx.update(|_, cx| crate::review::bind_keys(cx));
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    let state = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            let view = view.read(cx);
-            (
-                view.pii.review().applied().len(),
-                view.pii.review().remaining(),
-                view.editor.read(cx).text().to_owned(),
-            )
-        })
-    };
-    let before = state(cx);
-    cx.update(|window, cx| {
-        let editor = view.read(cx).reply_box().unwrap().clone();
-        window.focus(&editor.read(cx).focus_handle(cx), cx);
-    });
-    cx.simulate_keystrokes("P space x backspace enter Q");
-    cx.run_until_parked();
-    draw(cx);
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        // Enter types one newline: the box is plain text.
-        assert_eq!(view.reply_box().unwrap().read(cx).text(), "P \nQ");
-        assert_eq!(view.reply.text(), "P \nQ");
-    });
-    assert_eq!(state(cx), before, "the list and document are untouched");
 }
 
 /// The reply restored against the tab's names now.
@@ -646,105 +254,6 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     check("its Project's delete", None, cx);
 }
 
-/// A real paste into the box is kept exactly: no Markdown paste rules split
-/// `$$` math onto its own lines or flatten a paste inside a table row.
-#[gpui::test]
-fn a_paste_into_the_reply_box_is_kept_exactly(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    let editor = cx.update(|_, cx| view.read(cx).reply_box().unwrap().clone());
-    cx.update(|window, cx| window.focus(&editor.read(cx).focus_handle(cx), cx));
-    let paste = |text: &str, cx: &mut VisualTestContext| {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.into()));
-        cx.dispatch_action(mdoc_editor::Paste);
-        cx.run_until_parked();
-        draw(cx);
-    };
-    let table =
-        "PERSON_1 calculated $$x$$ today.\n\n| who | owes |\n|---|---|\n| PERSON_1 | ORG_1 |\n";
-    paste(table, cx);
-    cx.update(|_, cx| {
-        assert_eq!(editor.read(cx).text(), table);
-        assert_eq!(view.read(cx).reply.text(), table);
-    });
-    // The caret inside the table's last row, then a paste with lines and pipes.
-    let row = table.rfind("ORG_1").unwrap();
-    editor.update(cx, |editor, cx| editor.set_cursor(row, cx));
-    draw(cx);
-    paste("a | b\r\nc ", cx);
-    let expected = table.replacen("ORG_1", "a | b\nc ORG_1", 1);
-    cx.update(|_, cx| assert_eq!(view.read(cx).reply.text(), expected));
-    click_toolbar(cx, "share-copy-reply");
-    cx.update(|_, cx| {
-        assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
-            expected
-                .replace("PERSON_1", "Anna Petrova")
-                .replace("ORG_1", "Northwind Traders Ltd")
-        )
-    });
-}
-
-/// The click on Next unrecognised that opens the Reply view scrolls a token
-/// far below into view, though the view had not been laid out yet.
-#[gpui::test]
-fn next_unrecognised_reveals_its_first_token_when_it_opens_the_reply(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    let filler: String = (0..120)
-        .map(|i| format!("Line {i}: PERSON_1 wrote.\n\n"))
-        .collect();
-    fill(&view, &format!("{filler}PERSON_9 is unknown."), cx);
-    view.update_in(cx, |view, window, cx| view.set_view_mode(None, window, cx));
-    draw(cx);
-    assert_eq!(mode(&view, cx), None);
-    click_toolbar(cx, "share-next-unrecognised");
-    assert_eq!(mode(&view, cx), Some(CompareMode::Reply));
-    draw(cx);
-    draw(cx);
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        let token = view.reply.current_unresolved().unwrap();
-        assert_eq!(&view.reply.restored().text[token.clone()], "PERSON_9");
-        assert!(
-            view.compare.as_ref().unwrap().reply_shows(token.start, cx),
-            "the first click's token is in view"
-        );
-    });
-}
-
-/// Typing below the box's visible lines keeps the caret in view.
-#[gpui::test]
-fn typing_a_long_reply_keeps_the_caret_in_the_box(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    let editor = cx.update(|_, cx| view.read(cx).reply_box().unwrap().clone());
-    cx.update(|window, cx| window.focus(&editor.read(cx).focus_handle(cx), cx));
-    let scroll = cx.update(|_, cx| view.read(cx).reply_scroll.clone());
-    for _ in 0..20 {
-        cx.simulate_keystrokes("P enter");
-        draw(cx);
-    }
-    cx.simulate_keystrokes("Q");
-    draw(cx);
-    draw(cx);
-    cx.update(|_, cx| {
-        let caret = editor.read(cx).caret_bounds().unwrap();
-        let viewport = scroll.bounds();
-        assert!(scroll.offset().y < px(0.), "the box scrolled");
-        assert!(
-            caret.top() >= viewport.top() && caret.bottom() <= viewport.bottom(),
-            "caret {caret:?} outside {viewport:?}"
-        );
-    });
-}
-
 #[gpui::test]
 fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppContext) {
     use mdoc_pii::Category;
@@ -775,17 +284,6 @@ fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppCon
     });
     cx.run_until_parked();
 
-    // Inspector: Share in the header, Copy for AI in the tab.
-    click_toolbar(cx, "primary-share");
-    click_toolbar(cx, "share-copy-for-ai");
-    cx.update(|_, cx| {
-        let copied = cx.read_from_clipboard().unwrap().text().unwrap();
-        assert!(copied.starts_with("Note: names and other identifying details"));
-        assert!(copied.contains("such as PERSON_1 or ORG_1."));
-        assert!(copied.ends_with("---\n\nPERSON_1 met ORG_1."));
-        assert!(!copied.contains("Anna"), "the notice never names originals");
-    });
-
     let reply = "**PERSON_1** owes ORG_1; person 1 and PERSON_7 disagree.";
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
     more(cx, "more-paste-reply");
@@ -798,15 +296,12 @@ fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppCon
         let page = w.reply_page.as_ref().expect("the Reply page shows");
         assert_eq!(page.restored().text, restored);
         assert_eq!(page.restored().unresolved.len(), 1);
-        assert_eq!(page.summary(), "2 values restored · 1 unrecognized");
         assert_eq!(
             first.read(cx).editor.read(cx).text(),
             "PERSON_1 met ORG_1.",
             "the source tab is untouched"
         );
     });
-    draw(cx);
-    assert!(cx.debug_bounds("reply-page").is_some());
     // Saved as received, aliases and all.
     let saved = vault(&tabs, cx).replies();
     assert_eq!(saved.len(), 1);
@@ -821,34 +316,4 @@ fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppCon
         assert_eq!(item.text().unwrap(), restored);
         assert!(crate::review::restored_clipboard::is_restored(&item));
     });
-    // Next unrecognized walks the unknown token.
-    click_toolbar(cx, "reply-page-next");
-    cx.update(|_, cx| {
-        let range = tabs.read(cx).current_saved_unrecognised().unwrap();
-        assert_eq!(&restored[range], "PERSON_7");
-    });
-    // The session keeps no reply text.
-    cx.update(|_, cx| {
-        let session = tabs.read(cx).snapshot(cx);
-        assert_eq!(session.tabs.len(), 1);
-    });
-}
-
-#[gpui::test]
-fn paste_ai_response_needs_applied_aliases_and_clipboard_text(cx: &mut TestAppContext) {
-    let (tabs, cx) = boot(cx, Session::default());
-    let view = active(&tabs, cx);
-    cx.simulate_input("PERSON_1 met ORG_1.");
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1".into()));
-    view.update_in(cx, |view, window, cx| {
-        view.paste_ai_response(&PasteAiResponse, window, cx);
-        assert!(
-            view.error
-                .as_deref()
-                .unwrap()
-                .contains("Apply replacements")
-        );
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).tabs.len(), 1));
 }

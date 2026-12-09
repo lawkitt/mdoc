@@ -270,11 +270,6 @@ impl Workspace {
             None => Shown::Nothing,
         }
     }
-    /// The tree's rows as keys, in order: what tests and Tab walks compare.
-    #[cfg(test)]
-    pub(in crate::workspace) fn tree_keys(&self) -> Vec<RowKey> {
-        self.tree_now().rows.iter().filter_map(Row::key).collect()
-    }
     // ---- Opening and evicting -----------------------------------------------
 
     /// A document row was clicked: its live view, or a new one, shows.

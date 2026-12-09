@@ -65,19 +65,6 @@ impl ReplyPage {
         &self.restored
     }
 
-    #[cfg(test)]
-    pub(super) fn test_controls(&self) -> Vec<(&'static str, FocusHandle)> {
-        let mut controls = vec![
-            ("reply-page-copy", self.copy_focus.clone()),
-            ("reply-page-promote", self.promote_focus.clone()),
-            ("reply-page-delete", self.delete_focus.clone()),
-        ];
-        if !self.restored.unresolved.is_empty() {
-            controls.push(("reply-page-next", self.next_focus.clone()));
-        }
-        controls
-    }
-
     /// "N values restored · M unrecognized", as the reply box counts.
     pub(super) fn summary(&self) -> String {
         let text = &self.restored.text;

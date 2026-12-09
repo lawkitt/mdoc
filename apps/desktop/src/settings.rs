@@ -75,8 +75,6 @@ pub struct Panel {
     row_statuses: Option<Vec<Status>>,
     model_state: ModelState,
     #[cfg(test)]
-    model_files: Option<[Vec<std::path::PathBuf>; 4]>,
-    #[cfg(test)]
     check_blocked: bool,
     pub ocr_installations: Vec<ocr::Installed>,
     /// Bytes each model in `Model::ALL` still needs, measured cheaply by size.
@@ -177,8 +175,6 @@ impl Panel {
             statuses: vec![Status::Unknown; Model::ALL.len()],
             row_statuses: None,
             model_state,
-            #[cfg(test)]
-            model_files: None,
             #[cfg(test)]
             check_blocked: false,
             ocr_installations: Vec::new(),

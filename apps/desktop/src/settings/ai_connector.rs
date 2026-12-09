@@ -20,9 +20,6 @@ use crate::ai::connector::setup::{Change, Host, Places, Status};
 use gpui::Context;
 use gpui::FocusHandle;
 
-#[cfg(test)]
-mod tests;
-
 mod actions;
 mod view;
 
@@ -116,18 +113,5 @@ impl Panel {
     #[cfg(test)]
     pub(crate) fn hold_next_save(&mut self, gate: gpui::Task<()>) {
         self.save_gate = Some(gate);
-    }
-
-    /// Why the connector couldn't start, as the page shows it.
-    #[cfg(test)]
-    pub(crate) fn ai_failed(&self) -> Option<&str> {
-        self.ai.failed.as_deref()
-    }
-
-    /// Why the companion's shortcut couldn't be registered, as the page
-    /// holds it.
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn hotkey_failed_shown(&self) -> Option<String> {
-        self.ai.hotkey_failed.clone()
     }
 }

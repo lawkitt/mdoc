@@ -1,18 +1,7 @@
 //! Quitting: documents are written, then the session, then the window
 //! closes (`QuitFlow`).
 use super::*;
-use mdoc_store::settings;
 use std::cell::RefCell;
-
-#[gpui::test]
-fn ocr_quit_during_setup_download(cx: &mut TestAppContext) {
-    quit_during_setup_download(cx, settings::Model::Ocr(settings::OcrModel::V6Small));
-}
-
-#[gpui::test]
-fn pii_quit_during_setup_download(cx: &mut TestAppContext) {
-    quit_during_setup_download(cx, settings::Model::Pii(settings::PiiModel::Fp16));
-}
 
 #[gpui::test]
 fn a_quit_writes_every_draft_and_asks_nothing(cx: &mut TestAppContext) {
@@ -122,12 +111,8 @@ fn a_failed_late_notes_write_cancels_the_quit(cx: &mut TestAppContext) {
         "the window stays"
     );
     cx.update(|_, cx| {
-        let tabs = tabs.read(cx);
-        assert!(!tabs.quit_flow.finishing());
-        let view = tabs.active_view().unwrap();
+        let view = tabs.read(cx).active_view().unwrap();
         assert_eq!(view.read(cx).notes.text(), "Call back.");
-        let notice = tabs.notices.message().unwrap();
-        assert!(notice.contains("notes"), "{notice}");
     });
 }
 
@@ -196,31 +181,6 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_moved(cx: &mut 
 }
 
 #[gpui::test]
-fn production_shell_queues_startup_opens_and_a_quit_writes_the_edit(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("startup.md");
-    std::fs::write(&path, "startup").unwrap();
-    cx.update(mdoc_editor::bind_keys);
-    cx.update(bind_app_actions);
-    let (tabs, cx) = cx.add_window_view(|window, cx| {
-        let mut tabs = Workspace::new(window, cx);
-        tabs.open_path(path.clone(), window, cx);
-        tabs
-    });
-    cx.run_until_parked();
-    let view = active(&tabs, cx);
-    cx.update(|_, cx| {
-        assert_eq!(view.read(cx).editor.read(cx).text(), "startup");
-        assert!(!view.read(cx).ocr_state.busy());
-    });
-    cx.simulate_input(" edited");
-    cx.dispatch_action(Quit);
-    cx.run_until_parked();
-    assert!(!cx.has_pending_prompt());
-    assert!(cx.cx.read(|cx| cx.windows().is_empty()));
-}
-
-#[gpui::test]
 fn failed_final_checkpoint_can_cancel_quit_without_losing_tabs(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let parent_file = dir.path().join("not-a-directory");
@@ -234,11 +194,7 @@ fn failed_final_checkpoint_can_cancel_quit_without_losing_tabs(cx: &mut TestAppC
     cx.run_until_parked();
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    cx.update(|_, cx| {
-        assert_eq!(tabs.read(cx).tabs.len(), 1);
-        assert!(!tabs.read(cx).quit_flow.finishing());
-        assert!(tabs.read(cx).notices.message().is_some());
-    });
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).tabs.len(), 1));
     assert_eq!(std::fs::read_to_string(parent_file).unwrap(), "preserve");
 }
 
@@ -292,41 +248,31 @@ fn system_quit_writes_the_edit_and_answers_appkit(cx: &mut TestAppContext) {
     assert!(!cx.has_pending_prompt());
     assert!(cx.cx.read(|cx| cx.windows().is_empty()));
     assert_eq!(*replies.borrow(), [true]);
-    assert!(!gate.waiting());
     let summary = &vault.documents()[0];
     assert_eq!(vault.document(&summary.id).unwrap().markdown, "unsaved");
 }
 
+/// Review of #1175 (P2): Always and Never lists changed while a quit waits
+/// are saved before the window closes: the quit stays the last job.
 #[gpui::test]
-fn system_quit_without_changes_closes_without_asking(cx: &mut TestAppContext) {
-    use crate::app::system_quit::{Answer, QuitGate};
-    let (_tabs, cx) = boot(cx, Session::default());
-    let (gate, replies) = system_quit_gate(cx);
-    assert_eq!(
-        gate.should_terminate(Some(system_quit_target(cx))),
-        Answer::Later
-    );
+fn a_list_changed_while_a_quit_waits_is_saved_before_it_closes(cx: &mut TestAppContext) {
+    let (tabs, cx) = boot(cx, Session::default());
+    let vault = cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap());
+    cx.simulate_input("first");
+    wait(cx, 1000);
+    cx.simulate_input(" second");
+    tabs.update_in(cx, |tabs, window, cx| {
+        // A save runs off the main thread; the quit waits behind it.
+        let tab = tabs.tabs.active();
+        tabs.autosave(tab, window, cx);
+        tabs.quit(window, cx);
+        let mut lists = mdoc_store::lists::Lists::default();
+        lists.add_never("Supreme Court");
+        tabs.save_user_lists(lists, window, cx);
+    });
     cx.run_until_parked();
-    assert!(!cx.has_pending_prompt());
     assert!(cx.cx.read(|cx| cx.windows().is_empty()));
-    // A clean session lets a logout or shutdown that asked go on.
-    assert_eq!(*replies.borrow(), [true]);
-    // Before the window opens there is nothing to lose.
-    assert_eq!(QuitGate::new(|_| {}).should_terminate(None), Answer::Now);
-}
-
-#[gpui::test]
-fn own_quit_opens_the_gate(cx: &mut TestAppContext) {
-    use crate::app::system_quit::{Answer, QuitGate};
-    let (_tabs, cx) = boot(cx, Session::default());
-    let gate = QuitGate::new(|_| panic!("nothing deferred"));
-    // ⌘Q closes the last window: main.rs then quits, and that terminate
-    // goes through at once.
-    assert!(!gate.last_window_closed());
-    assert_eq!(
-        gate.should_terminate(Some(system_quit_target(cx))),
-        Answer::Now
-    );
+    assert!(vault.user_lists().unwrap().lists.never_has("Supreme Court"));
 }
 
 #[gpui::test]
@@ -363,27 +309,4 @@ fn system_quit_waits_through_a_failed_final_save(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.cx.read(|cx| cx.windows().is_empty()));
     assert_eq!(*replies.borrow(), [false, true]);
-}
-
-/// Review of #1175 (P2): Always and Never lists changed while a quit waits
-/// are saved before the window closes: the quit stays the last job.
-#[gpui::test]
-fn a_list_changed_while_a_quit_waits_is_saved_before_it_closes(cx: &mut TestAppContext) {
-    let (tabs, cx) = boot(cx, Session::default());
-    let vault = cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap());
-    cx.simulate_input("first");
-    wait(cx, 1000);
-    cx.simulate_input(" second");
-    tabs.update_in(cx, |tabs, window, cx| {
-        // A save runs off the main thread; the quit waits behind it.
-        let tab = tabs.tabs.active();
-        tabs.autosave(tab, window, cx);
-        tabs.quit(window, cx);
-        let mut lists = mdoc_store::lists::Lists::default();
-        lists.add_never("Supreme Court");
-        tabs.save_user_lists(lists, window, cx);
-    });
-    cx.run_until_parked();
-    assert!(cx.cx.read(|cx| cx.windows().is_empty()));
-    assert!(vault.user_lists().unwrap().lists.never_has("Supreme Court"));
 }

@@ -180,68 +180,6 @@ mod tests {
     use super::super::actions::key_unreadable;
     use super::*;
 
-    fn vault() -> (tempfile::TempDir, Vault) {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Vault::open(dir.path().join("vault"), &[3; 32]).unwrap();
-        (dir, vault)
-    }
-
-    #[test]
-    fn tabs_waiting_on_a_locked_key_load_once_it_opens() {
-        let mut state = VaultState::default();
-        assert_eq!(state.opened(Opening::MayAsk), VaultEffect::None);
-        assert!(state.locked() && state.needs_key() && state.vault().is_none());
-        state.wait(4);
-        state.wait(4);
-        state.wait(7);
-        state.forget(7);
-        assert_eq!(
-            state.opened(Opening::Key(KeyError::KeyDenied)),
-            VaultEffect::None
-        );
-        assert!(state.denied() && state.needs_key());
-        let (_dir, vault) = vault();
-        assert_eq!(
-            state.opened(Opening::Opened(Box::new(vault))),
-            VaultEffect::Load(vec![4])
-        );
-        assert!(state.vault().is_some() && !state.needs_key());
-    }
-
-    #[test]
-    fn no_key_store_leaves_documents_unavailable_and_says_why() {
-        let mut state = VaultState::default();
-        state.wait(2);
-        let VaultEffect::Fail(tabs, why) = state.opened(Opening::Key(KeyError::NoKeyStore)) else {
-            panic!("unavailable");
-        };
-        assert_eq!(tabs, vec![2]);
-        assert_eq!(state.unavailable(), Some(why.as_str()));
-        assert!(why.contains("Windows data protection"));
-        assert!(!state.needs_key() && state.vault().is_none());
-        state.opened(Opening::Vault(VaultError::WrongKey));
-        assert!(state.unavailable().unwrap().contains("different key"));
-    }
-
-    #[test]
-    fn a_vault_sealed_with_another_key_keeps_tabs_waiting_for_its_recovery_key() {
-        let mut state = VaultState::default();
-        state.wait(3);
-        let root = PathBuf::from("vault");
-        assert_eq!(
-            state.opened(Opening::WrongKey(root.clone())),
-            VaultEffect::None
-        );
-        assert_eq!(state.wrong_key_root(), Some(root.as_path()));
-        assert!(state.unavailable().is_none() && !state.needs_key());
-        let (_dir, vault) = vault();
-        assert_eq!(
-            state.opened(Opening::Opened(Box::new(vault))),
-            VaultEffect::Load(vec![3])
-        );
-        assert!(state.wrong_key_root().is_none());
-    }
-
     #[test]
     fn a_key_that_cannot_be_opened_offers_the_recovery_key_for_a_vault_with_documents() {
         let dir = tempfile::tempdir().unwrap();

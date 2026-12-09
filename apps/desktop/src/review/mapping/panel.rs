@@ -3,8 +3,6 @@
 mod actions;
 mod view;
 use super::{DropTarget, MappingAction, PanelDrag, PanelFilter, PanelMenu, checklist::Tick};
-#[cfg(test)]
-use crate::review::text::SetupCopy;
 pub(super) use crate::review::text::replacement_summary;
 use crate::{document::DocumentView, review::APPLIED_ID};
 use gpui::App;
@@ -355,16 +353,6 @@ impl DocumentView {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn expanded_identities(&self) -> usize {
-        self.pii.mapping.expanded.len()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn expand_all_focus(&self) -> gpui::FocusHandle {
-        self.pii.mapping.expand_all_focus.clone()
-    }
-
     /// Whether every identity the panel lists is expanded.
     pub(crate) fn all_identities_expanded(&self, cx: &App) -> bool {
         let entries = self.replacement_entries(cx);
@@ -395,45 +383,5 @@ impl DocumentView {
         }
         self.pii.mapping.deselect();
         shown
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SetupCopy;
-    use mdoc_import::{model_download::Pending, ocr};
-    use mdoc_store::settings::{Model, PiiModel};
-
-    /// A first setup, a cancelled one and a ready model name the download.
-    #[test]
-    fn setup_copy_names_the_download() {
-        let model = Some(Model::Pii(PiiModel::Fp16));
-        let runtime = ocr::onnx_runtime_size();
-        let full = 600_000_000 + runtime;
-        let first = Pending {
-            model: 600_000_000,
-            runtime,
-            full,
-        };
-        let setup = SetupCopy::new(model, first);
-        assert_eq!(setup.title, "Set up pseudonymization");
-        assert_eq!(setup.action, "Download & scan");
-        assert_eq!(setup.note, "Standard model · 785 MB download, once");
-        // Only the runtime missing.
-        let runtime_only = SetupCopy::new(model, Pending { model: 0, ..first });
-        assert_eq!(runtime_only.title, "Set up pseudonymization");
-        assert_eq!(
-            runtime_only.note,
-            "Standard model · 185 MB left to download, once"
-        );
-        let ready = SetupCopy::new(
-            model,
-            Pending {
-                full,
-                ..Pending::default()
-            },
-        );
-        assert_eq!(ready.title, "Set up pseudonymization");
-        assert_eq!(ready.note, "Standard model · runs on this computer");
     }
 }

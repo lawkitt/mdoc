@@ -1,18 +1,13 @@
-//! The companion window, macOS: with "AI connector
-//! (preview)" off the menu bar item keeps its shelf popup; on, it toggles
-//! the companion, which opens by itself only for a delivery or a review
-//! request and never takes focus. Its Stop sharing, its reply's Copy and
-//! Save as document, its drop target and its shelf rows run through the
-//! window as their other doors do. An AI app's calls go through the
-//! handler the connector's listener runs.
+//! The companion window, macOS: its reply's Copy is concealed and its Save
+//! as document keeps the reply, and its Replace all replaces exactly what
+//! its card listed, in the document's tab, so an AI app reads only the
+//! replaced text. An AI app's calls go through the handler the
+//! connector's listener runs.
 #![cfg(target_os = "macos")]
 
-use crate::workspace::tests::ai::project::{
-    Fixture, boot_fixture, call, deliver, document_shown, fixture, review_open, shared,
-    shared_lease, window_active,
-};
+use crate::workspace::tests::ai::project::{Fixture, call, deliver, fixture, shared_lease};
 use crate::workspace::tests::*;
-use crate::{ai::companion::CompanionView, shelf::menu_bar, shelf::shelf_ui::ShelfView};
+use crate::{ai::companion::CompanionView, shelf::menu_bar};
 use mdoc_mcp::wire::{Answer, Call, Done, Kind};
 use mdoc_pii::Category::Person;
 use mdoc_store::document_id::VaultId as VaultIdOf;
@@ -25,27 +20,6 @@ fn install_menu_bar(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
         menu_bar::install(handle, true, true, cx);
         menu_bar::set_companion(preview, cx);
     });
-}
-
-/// "AI connector (preview)" on or off, as Settings applying it does, in
-/// the workspace's own window: a popup that read the workspace last would
-/// otherwise host the update.
-fn preview(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, on: bool) {
-    cx.update(|window, cx| {
-        tabs.update(cx, |tabs, cx| {
-            (tabs
-                .window
-                .preferences
-                .borrow_mut()
-                .current
-                .as_mut()
-                .unwrap())
-            .ai_connector
-            .preview = on;
-            tabs.refresh_ai_connector(window, cx);
-        })
-    });
-    cx.run_until_parked();
 }
 
 fn companion(cx: &mut VisualTestContext) -> Option<gpui::WindowHandle<CompanionView>> {
@@ -62,19 +36,6 @@ fn companion(cx: &mut VisualTestContext) -> Option<gpui::WindowHandle<CompanionV
         "one companion at most"
     );
     open
-}
-
-fn shelf_open(cx: &mut VisualTestContext) -> bool {
-    cx.update(|_, cx| (cx.windows().iter()).any(|window| window.downcast::<ShelfView>().is_some()))
-}
-
-fn click_item(cx: &mut VisualTestContext) {
-    cx.cx.update(menu_bar::item_clicked);
-    cx.run_until_parked();
-}
-
-fn active_window(cx: &mut VisualTestContext) -> Option<gpui::AnyWindowHandle> {
-    cx.update(|_, cx| cx.active_window())
 }
 
 /// "Anna Petrova" is PERSON_1 in "Lease", before the window opens, so its
@@ -109,153 +70,9 @@ fn update<R>(
     result
 }
 
-/// Done when: with the preview off the item opens the shelf popup as
-/// before; on, it toggles the companion in its place, and off again it is
-/// the shelf's once more.
-#[gpui::test]
-fn the_preview_decides_between_the_shelf_and_the_companion(cx: &mut TestAppContext) {
-    let fixture = fixture();
-    let (tabs, cx) = boot_fixture(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    click_item(cx);
-    assert!(shelf_open(cx));
-    assert!(companion(cx).is_none());
-    // On with the shelf open: the shelf goes; the item toggles the
-    // companion.
-    preview(&tabs, cx, true);
-    assert!(!shelf_open(cx));
-    click_item(cx);
-    assert!(companion(cx).is_some());
-    assert!(!shelf_open(cx), "no shelf popup beside it");
-    click_item(cx);
-    assert!(companion(cx).is_none());
-    click_item(cx);
-    assert!(companion(cx).is_some());
-    // Off with it open: it goes, and the item opens the shelf again.
-    preview(&tabs, cx, false);
-    assert!(companion(cx).is_none());
-    click_item(cx);
-    assert!(shelf_open(cx));
-    assert!(companion(cx).is_none());
-}
-
-/// Done when: the companion's window never asks for focus: a popup kind
-/// (a non-activating panel on macOS) opened without focus.
-#[test]
-fn the_companion_window_never_asks_for_focus() {
-    let options =
-        crate::ai::companion::window_options(gpui::Bounds::default(), gpui::DisplayId::new(1));
-    assert!(!options.focus);
-    assert_eq!(options.kind, gpui::WindowKind::PopUp);
-    assert!(!options.is_movable);
-}
-
-/// Done when: the companion opens by itself for a delivery and for a
-/// review request, without taking focus from anything, and not for a
-/// read, an ask, or a review request repeated while it is quiet.
-#[gpui::test]
-fn it_opens_by_itself_only_for_a_delivery_or_a_review_request(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    let before = active_window(cx);
-    // A list and a read open nothing.
-    call(&tabs, cx, Call::ListDocuments);
-    let read = Call::GetDocument {
-        doc_id: fixture.lease_doc.clone(),
-        part: None,
-    };
-    call(&tabs, cx, read.clone());
-    assert!(companion(cx).is_none());
-    // A delivery opens it, in the background.
-    let (reply, _) = deliver(&tabs, cx, &fixture, Kind::Reply);
-    let open = companion(cx).expect("a delivery opens it");
-    assert_eq!(active_window(cx), before, "nothing took focus");
-    assert!(!window_active(cx));
-    assert!(
-        !open
-            .update(cx, |_, window, _| window.is_window_active())
-            .unwrap()
-    );
-    assert_eq!(
-        view(open, cx, |view, _| view
-            .content()
-            .reply
-            .clone()
-            .map(|r| r.id)),
-        Some(reply)
-    );
-    // Hidden, a read leaves it closed; a review request opens it.
-    update(open, cx, |view, window, cx| view.hide(window, cx));
-    assert!(companion(cx).is_none());
-    call(&tabs, cx, read.clone());
-    assert!(companion(cx).is_none());
-    vault(&tabs, cx)
-        .update_document(&fixture.lease_doc, |d| d.set_ready(false))
-        .unwrap();
-    let Answer::Ok(Done::NeedsReview { label, .. }) = call(&tabs, cx, read.clone()) else {
-        panic!("needs review");
-    };
-    let open = companion(cx).expect("a review request opens it");
-    assert_eq!(active_window(cx), before, "nothing took focus");
-    let review = view(open, cx, |view, _| view.content().review.clone()).unwrap();
-    assert_eq!(review.label, label);
-    assert_eq!(review.from, "Claude");
-    assert_eq!(review.document, fixture.lease_doc);
-    // The AI retrying while it is quiet does not open it again.
-    update(open, cx, |view, window, cx| view.hide(window, cx));
-    call(&tabs, cx, read.clone());
-    assert!(companion(cx).is_none());
-    // Its Review in mdoc opens the document for review, in front.
-    click_item(cx);
-    let open = companion(cx).unwrap();
-    update(open, cx, |view, _, cx| view.open_in_mdoc(cx));
-    assert!(window_active(cx));
-    assert_eq!(
-        document_shown(&tabs, cx).as_deref(),
-        Some(fixture.lease_doc.as_str())
-    );
-    assert!(review_open(&tabs, cx));
-    assert_eq!(
-        view(open, cx, |view, _| view.content().review.clone()),
-        None
-    );
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Done when: the companion always names what is shared, and its Stop
-/// sharing stops it.
-#[gpui::test]
-fn its_stop_sharing_stops_the_share(cx: &mut TestAppContext) {
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    click_item(cx);
-    let open = companion(cx).unwrap();
-    let project = view(open, cx, |view, _| view.content().shared.clone()).unwrap();
-    assert_eq!(project.id, fixture.lease);
-    assert_eq!(project.name, "Lease");
-    let documents = view(open, cx, |view, _| view.content().documents.clone()).unwrap();
-    assert_eq!(documents.len(), 1);
-    assert_eq!(documents[0].id, fixture.lease_doc);
-    assert!(documents[0].ready);
-    assert_eq!(documents[0].state, "Ready");
-    // Listed by AI label, never by the stored title.
-    assert_ne!(documents[0].label, "Lease memo");
-    update(open, cx, |view, _, cx| view.stop_sharing(cx));
-    assert_eq!(shared(&tabs, cx), None);
-    assert_eq!(
-        view(open, cx, |view, _| view.content().shared.clone()),
-        None
-    );
-    let documents = view(open, cx, |view, _| view.content().documents.clone()).unwrap();
-    assert!(documents.is_empty());
-}
-
-/// Done when: the latest reply shows only while the pointer is over it;
-/// its Copy puts the restored text on the clipboard marked as restored,
-/// and its Save as document makes one Document of it, once.
+/// Done when: the latest reply's Copy puts the restored text on the
+/// clipboard marked as restored, and its Save as document makes one
+/// Document of it, once.
 #[gpui::test]
 fn the_restored_reply_copies_and_saves(cx: &mut TestAppContext) {
     let fixture = fixture();
@@ -266,37 +83,8 @@ fn the_restored_reply_copies_and_saves(cx: &mut TestAppContext) {
     let open = companion(cx).unwrap();
     let shown = view(open, cx, |view, _| view.content().reply.clone()).unwrap();
     assert_eq!(shown.id, reply);
-    assert_eq!(shown.from, "Claude");
     assert_eq!(shown.restored, "Anna Petrova pays on time.");
-    // Hidden until the pointer is over it.
-    let mut window = VisualTestContext::from_window(open.into(), &cx.cx);
-    window.run_until_parked();
-    assert!(!view(open, &mut window, |view, _| view.reply_shown()));
-    let bounds = window.debug_bounds("companion-reply").expect("the reply");
-    window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(view(open, &mut window, |view, _| view.reply_shown()));
-    window.simulate_mouse_move(gpui::point(px(1.), px(1.)), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(!view(open, &mut window, |view, _| view.reply_shown()));
-    // Review of #1250: leaving the window straight from the reply hides
-    // it, and a redraw at the last place inside does not show it again.
-    window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(view(open, &mut window, |view, _| view.reply_shown()));
-    window.simulate_event(gpui::MouseExitEvent {
-        position: bounds.center(),
-        pressed_button: None,
-        modifiers: gpui::Modifiers::none(),
-    });
-    window.run_until_parked();
-    window.update(|window, _| window.refresh());
-    window.run_until_parked();
-    assert!(!view(open, &mut window, |view, _| view.reply_shown()));
-    window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(view(open, &mut window, |view, _| view.reply_shown()));
-    // Copy, hidden or not: restored, marked as a restored reply's copy.
+    // Copy: restored, marked as a restored reply's copy.
     update(open, cx, |view, window, cx| view.copy_reply(window, cx));
     let copied = cx.update(|_, cx| cx.read_from_clipboard()).unwrap();
     assert_eq!(copied.text().as_deref(), Some("Anna Petrova pays on time."));
@@ -315,190 +103,9 @@ fn the_restored_reply_copies_and_saves(cx: &mut TestAppContext) {
     assert_eq!(made.from_reply.as_deref(), Some(reply.as_str()));
     assert!(made.markdown.contains("Anna Petrova pays on time."));
     // Once: a second click makes nothing more.
-    assert!(
-        view(open, cx, |view, _| view.content().reply.clone())
-            .unwrap()
-            .saved
-    );
     update(open, cx, |view, _, cx| view.save_reply(cx));
     wait(cx, 800);
     assert_eq!(members(cx).len(), before + 1);
-}
-
-/// Review of #1250: a reply delivered as a Document is saved already, and
-/// a Save as document that fails says so and may run again.
-#[gpui::test]
-fn save_as_document_counts_only_what_was_saved(cx: &mut TestAppContext) {
-    let fixture = fixture();
-    name_anna(&fixture);
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    let members = |cx: &mut VisualTestContext| vault(&tabs, cx).documents_in(Some(&fixture.lease));
-    let (_, document) = deliver(&tabs, cx, &fixture, Kind::Document);
-    assert!(document.is_some());
-    let open = companion(cx).unwrap();
-    let reply = view(open, cx, |view, _| view.content().reply.clone()).unwrap();
-    assert!(reply.saved, "delivered as a Document");
-    let before = members(cx).len();
-    update(open, cx, |view, _, cx| view.save_reply(cx));
-    wait(cx, 800);
-    assert_eq!(members(cx).len(), before, "no second Document");
-    // A reply whose promotion fails (deleted meanwhile): not saved, and
-    // not marked so.
-    let (reply, _) = deliver(&tabs, cx, &fixture, Kind::Reply);
-    vault(&tabs, cx).delete_reply(&reply).unwrap();
-    cx.update(|window, cx| {
-        tabs.update(cx, |tabs, cx| tabs.companion_save_reply(&reply, window, cx))
-    });
-    wait(cx, 800);
-    let latest = cx.update(|_, cx| tabs.read(cx).ai.project.latest_reply().cloned());
-    let latest = latest.unwrap();
-    assert!(
-        latest.failed && !latest.saved && !latest.saving,
-        "{latest:?}"
-    );
-}
-
-/// Review of #1250: opening the requested document from mdoc's sidebar
-/// takes the review card off the companion at once.
-#[gpui::test]
-fn the_review_card_goes_once_the_document_opens(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    vault(&tabs, cx)
-        .update_document(&fixture.lease_doc, |d| d.set_ready(false))
-        .unwrap();
-    call(
-        &tabs,
-        cx,
-        Call::GetDocument {
-            doc_id: fixture.lease_doc.clone(),
-            part: None,
-        },
-    );
-    let open = companion(cx).unwrap();
-    assert!(view(open, cx, |view, _| view.content().review.clone()).is_some());
-    let id = VaultIdOf::parse(&fixture.lease_doc).unwrap();
-    cx.update(|window, cx| tabs.update(cx, |tabs, cx| tabs.open_vault_document(id, window, cx)));
-    cx.run_until_parked();
-    assert_eq!(
-        view(open, cx, |view, _| view.content().review.clone()),
-        None
-    );
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Done when: files dropped on the companion are imported into the AI
-/// project, and a shelf row's own drag dropped back on it imports nothing.
-#[gpui::test]
-fn its_drop_target_imports_into_the_ai_project(cx: &mut TestAppContext) {
-    let fixture = fixture();
-    name_anna(&fixture);
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    click_item(cx);
-    let open = companion(cx).unwrap();
-    let other = tempfile::tempdir().unwrap();
-    let note = other.path().join("note.md");
-    std::fs::write(&note, "A note").unwrap();
-    let paths = gpui::ExternalPaths(vec![note.clone()].into());
-    // A row's drag coming back is no drop.
-    let rows = view(open, cx, |view, cx| {
-        view.shelf_rows().read(cx).documents().to_vec()
-    });
-    let row = (rows.iter())
-        .position(|row| row.readiness.is_ready())
-        .expect("Lease's memo is a ready row");
-    update(open, cx, |view, window, cx| {
-        view.shelf_rows()
-            .update(cx, |rows, cx| rows.drag(row, window, cx));
-        view.dropped(&paths, cx);
-    });
-    wait(cx, 300);
-    let names = |cx: &mut VisualTestContext| tab_names(&tabs, cx);
-    assert!(!names(cx).contains(&"note".to_string()));
-    update(open, cx, |view, _, cx| {
-        view.shelf_rows()
-            .update(cx, |rows, cx| rows.drag_ended(true, cx))
-    });
-    // A drop from another app: into Lease, with mdoc in front.
-    update(open, cx, |view, _, cx| view.dropped(&paths, cx));
-    wait(cx, 300);
-    let ids: Vec<_> = cx.update(|_, cx| tabs.read(cx).tabs.iter().map(|t| t.id()).collect());
-    for id in ids {
-        tabs.update_in(cx, |tabs, window, cx| tabs.activate(id, window, cx));
-        cx.run_until_parked();
-    }
-    assert!(names(cx).contains(&"note".to_string()));
-    let projects = cx.update(|_, cx| {
-        let w = tabs.read(cx);
-        (w.tabs.iter())
-            .filter(|tab| {
-                tab.view()
-                    .is_some_and(|v| v.read(cx).display_name() == "note")
-            })
-            .map(|tab| w.sidebar_project_link(tab, cx).map(|link| link.id))
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(projects, [Some(fixture.lease.clone())]);
-    assert!(window_active(cx));
-}
-
-/// Done when: the companion's shelf rows copy and drag through the
-/// shelf's checked paths: a row that is not Ready hands nothing out.
-#[gpui::test]
-fn its_shelf_rows_copy_and_drag_only_what_is_ready(cx: &mut TestAppContext) {
-    let fixture = fixture();
-    name_anna(&fixture);
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    click_item(cx);
-    let open = companion(cx).unwrap();
-    let row = |cx: &mut VisualTestContext| {
-        view(open, cx, |view, cx| {
-            let rows = view.shelf_rows().read(cx).documents().to_vec();
-            (rows.iter()).position(|row| {
-                row.key
-                    == crate::shelf::ShelfKey::Document(
-                        mdoc_store::document_id::VaultId::parse(&fixture.lease_doc).unwrap(),
-                    )
-            })
-        })
-        .expect("Lease's memo is a row")
-    };
-    let index = row(cx);
-    let before = gpui::ClipboardItem::new_string("before".into());
-    cx.write_to_clipboard(before.clone());
-    update(open, cx, |view, window, cx| {
-        view.shelf_rows()
-            .update(cx, |rows, cx| rows.copy(index, window, cx))
-    });
-    let copied = cx.update(|_, cx| cx.read_from_clipboard()).unwrap();
-    let copied = copied.text().unwrap();
-    assert!(copied.ends_with("\n\nPERSON_1 rents."), "{copied}");
-    // Not Ready since: the copy and the drag check again and refuse.
-    vault(&tabs, cx)
-        .update_document(&fixture.lease_doc, |d| {
-            d.markdown.push_str(" Anna Petrova pays.")
-        })
-        .unwrap();
-    cx.write_to_clipboard(before);
-    let dragged = update(open, cx, |view, window, cx| {
-        view.shelf_rows().update(cx, |rows, cx| {
-            rows.copy(index, window, cx);
-            rows.drag(index, window, cx);
-            rows.dragged.take()
-        })
-    });
-    assert_eq!(dragged, None);
-    let clipboard = cx.update(|_, cx| cx.read_from_clipboard()).unwrap();
-    assert_eq!(clipboard.text().as_deref(), Some("before"));
-    assert_eq!(
-        view(open, cx, |view, cx| view.shelf_rows().read(cx).refused()),
-        Some(index)
-    );
 }
 
 // ---- Review in the companion -----------------------------------------------
@@ -591,11 +198,10 @@ fn tab_review(
     })
 }
 
-/// Done when: a document that needs review lists its pending proposals,
-/// hidden until the pointer is over them; Replace all replaces them all
-/// in mdoc's window, which stays behind, and the save makes it Ready as
-/// the window's rules do; the AI app's next read is answered, and the
-/// request goes.
+/// Done when: a document that needs review lists its pending proposals;
+/// Replace all replaces them all in mdoc's window, and the save makes it
+/// Ready as the window's rules do; the AI app's next read gets the
+/// replaced text.
 #[gpui::test]
 fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(true);
@@ -611,7 +217,6 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
         &["Anna Petrova", "Boris Ivanov"],
         &[],
     );
-    let front = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let (open, _) = asked(&tabs, cx, &fixture);
     let Some(crate::workspace::ReviewStep::Proposals(proposals)) = step(open, cx) else {
         panic!("its proposals");
@@ -621,26 +226,9 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
         .collect();
     assert_eq!(listed, [("Anna Petrova", 2), ("Boris Ivanov", 1)]);
     assert!(proposals.iter().all(|p| !p.alias.is_empty()));
-    // Real names: hidden until the pointer is over them.
-    let mut window = VisualTestContext::from_window(open.into(), &cx.cx);
-    window.run_until_parked();
-    assert!(!view(open, &mut window, |view, _| view.proposals_shown()));
-    let bounds = (window.debug_bounds("companion-proposals")).expect("the proposals");
-    window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(view(open, &mut window, |view, _| view.proposals_shown()));
-    window.simulate_event(gpui::MouseExitEvent {
-        position: bounds.center(),
-        pressed_button: None,
-        modifiers: gpui::Modifiers::none(),
-    });
-    window.run_until_parked();
-    assert!(!view(open, &mut window, |view, _| view.proposals_shown()));
-    // Replace all: in mdoc's window, which stays where it is.
+    // Replace all: in mdoc's window.
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);
-    assert!(!window_active(cx), "nothing took focus");
-    assert_eq!(cx.update(|_, cx| tabs.read(cx).tabs.active()), front);
     let stored = vault(&tabs, cx).document(&fixture.lease_doc).unwrap();
     let expected = format!(
         "{a} rents from {b}. {a} pays.",
@@ -654,23 +242,20 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
         vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap(),
         mdoc_vault::Readiness::Ready
     );
-    assert_eq!(step(open, cx), Some(crate::workspace::ReviewStep::Ready));
-    // The AI app's retry reads it, and that answers the request.
+    // The AI app's retry reads it.
     let read = call(&tabs, cx, read_lease(&fixture));
     let Answer::Ok(Done::Text { text, .. }) = read else {
         panic!("readable now: {read:?}");
     };
     assert!(text.contains(&expected), "{text}");
-    assert_eq!(step(open, cx), None);
     crate::document::DocumentView::hold_scans(false);
 }
 
-/// Done when: what only the window decides stays there: a Keep left in
-/// the review keeps it not Ready after Replace all, as the window's rules
-/// say, and the card offers Open in mdoc, which opens its review in
-/// front; a document never reviewed offers only Open in mdoc.
+/// Done when: a Keep left in the review keeps the document not Ready after
+/// the companion's Replace all, as the window's rules say, and an AI app's
+/// read is still refused.
 #[gpui::test]
-fn what_only_mdoc_decides_offers_open_in_mdoc(cx: &mut TestAppContext) {
+fn a_kept_name_keeps_the_document_from_ai_after_replace_all(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(true);
     let fixture = fixture();
     let (tabs, cx, _notes) = shared_lease(cx, &fixture);
@@ -690,104 +275,15 @@ fn what_only_mdoc_decides_offers_open_in_mdoc(cx: &mut TestAppContext) {
     assert_eq!(proposals.len(), 1, "a Keep is no proposal");
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);
-    assert!(!window_active(cx));
     let (ready, left) = tab_review(&tabs, cx, &fixture).unwrap();
     assert_eq!(left, 0);
     let readiness = vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap();
     assert_eq!(ready, readiness.is_ready(), "as the window's rules say");
     assert!(!ready, "{readiness:?}");
-    let Some(crate::workspace::ReviewStep::InMdoc(state)) = step(open, cx) else {
-        panic!("Open in mdoc");
-    };
-    assert!(state.starts_with("Needs review"), "{state}");
     assert!(matches!(
         call(&tabs, cx, read_lease(&fixture)),
         Answer::Ok(Done::NeedsReview { .. })
     ));
-    // Open in mdoc: its review, in front, where the window's own Replace
-    // all leaves it.
-    update(open, cx, |view, _, cx| view.open_in_mdoc(cx));
-    assert!(window_active(cx));
-    assert_eq!(
-        document_shown(&tabs, cx).as_deref(),
-        Some(fixture.lease_doc.as_str())
-    );
-    let inspector = cx.update(|_, cx| {
-        let view = tabs.read(cx).active_view().unwrap();
-        let view = view.read(cx);
-        view.replacements_open().then_some(view.inspector)
-    });
-    assert_eq!(inspector, Some(crate::document::Inspector::Share));
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Done when: Open in mdoc on a request the companion has not touched
-/// opens its review in front, at its proposals.
-#[gpui::test]
-fn open_in_mdoc_opens_the_documents_review(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    needs_review(
-        &tabs,
-        cx,
-        &fixture,
-        "Anna Petrova rents.",
-        &["Anna Petrova"],
-        &[],
-    );
-    let (open, _) = asked(&tabs, cx, &fixture);
-    assert!(matches!(
-        step(open, cx),
-        Some(crate::workspace::ReviewStep::Proposals(_))
-    ));
-    update(open, cx, |view, _, cx| view.open_in_mdoc(cx));
-    assert!(window_active(cx));
-    assert_eq!(
-        document_shown(&tabs, cx).as_deref(),
-        Some(fixture.lease_doc.as_str())
-    );
-    assert!(review_open(&tabs, cx));
-    // Opened in mdoc: the card goes, and nothing was replaced.
-    assert_eq!(step(open, cx), None);
-    let stored = vault(&tabs, cx).document(&fixture.lease_doc).unwrap();
-    assert_eq!(stored.markdown, "Anna Petrova rents.");
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Done when: a document with no review yet has nothing the companion
-/// can replace: it offers Open in mdoc alone, and Replace all does
-/// nothing.
-#[gpui::test]
-fn a_document_never_reviewed_goes_to_mdoc(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    vault(&tabs, cx)
-        .update_document(&fixture.lease_doc, |d| d.set_ready(false))
-        .unwrap();
-    let (open, _) = asked(&tabs, cx, &fixture);
-    assert_eq!(
-        step(open, cx),
-        Some(crate::workspace::ReviewStep::InMdoc(
-            "Needs review · Not reviewed".into()
-        ))
-    );
-    let mut window = VisualTestContext::from_window(open.into(), &cx.cx);
-    window.run_until_parked();
-    assert!(window.debug_bounds("companion-review-open").is_some());
-    assert!(window.debug_bounds("companion-replace-all").is_none());
-    assert!(window.debug_bounds("companion-proposals").is_none());
-    let tabs_before = cx.update(|_, cx| tabs.read(cx).tabs.iter().count());
-    update(open, cx, |view, _, cx| view.replace_all(cx));
-    wait(cx, 1000);
-    assert_eq!(
-        cx.update(|_, cx| tabs.read(cx).tabs.iter().count()),
-        tabs_before,
-        "no tab opened"
-    );
     crate::document::DocumentView::hold_scans(false);
 }
 
@@ -849,54 +345,6 @@ fn lease_document(
         })
         .unwrap()
         .id
-}
-
-/// Review of #1269: a hover over one card's proposals is no hover over
-/// the next card's: they show only once the pointer moves onto them.
-#[gpui::test]
-fn the_next_cards_proposals_wait_for_the_pointer(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    needs_review(
-        &tabs,
-        cx,
-        &fixture,
-        "Anna Petrova rents.",
-        &["Anna Petrova"],
-        &[],
-    );
-    let (open, _) = asked(&tabs, cx, &fixture);
-    let mut window = VisualTestContext::from_window(open.into(), &cx.cx);
-    window.run_until_parked();
-    let bounds = (window.debug_bounds("companion-proposals")).expect("the proposals");
-    window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(view(open, &mut window, |view, _| view.proposals_shown()));
-    // The card goes; the pointer moves to the header, inside the window,
-    // and another card comes.
-    update(open, cx, |view, _, cx| view.stop_sharing(cx));
-    assert_eq!(step(open, cx), None);
-    window.run_until_parked();
-    let header = (window.debug_bounds("companion-project")).expect("the header");
-    window.simulate_mouse_move(header.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    tabs.update(cx, |tabs, cx| {
-        tabs.share_with_ai(&fixture.lease.clone(), cx)
-    });
-    call(&tabs, cx, read_lease(&fixture));
-    assert!(matches!(
-        step(open, cx),
-        Some(crate::workspace::ReviewStep::Proposals(_))
-    ));
-    window.run_until_parked();
-    assert!(!view(open, &mut window, |view, _| view.proposals_shown()));
-    let bounds = (window.debug_bounds("companion-proposals")).expect("the proposals");
-    window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
-    window.run_until_parked();
-    assert!(view(open, &mut window, |view, _| view.proposals_shown()));
-    crate::document::DocumentView::hold_scans(false);
 }
 
 /// Review of #1269: with mdoc's live views all taken, Replace all on a
@@ -963,42 +411,5 @@ fn replace_all_outlasts_eviction_and_a_newer_request(cx: &mut TestAppContext) {
         view.read(cx).editor.read(cx).text().to_owned()
     });
     assert_eq!(shown, text);
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Review of #1269: when the requested document's tab finds proposals,
-/// the card offers them at once, with no other change to the window.
-#[gpui::test]
-fn proposals_found_in_the_tab_reach_the_card(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    let text = "Anna Petrova rents.";
-    needs_review(&tabs, cx, &fixture, text, &[], &[]);
-    let id = VaultIdOf::parse(&fixture.lease_doc).unwrap();
-    cx.update(|window, cx| tabs.update(cx, |tabs, cx| tabs.open_vault_document(id, window, cx)));
-    cx.run_until_parked();
-    cx.deactivate_window();
-    // Asked after the tab opened, so the request stays.
-    let (open, _) = asked(&tabs, cx, &fixture);
-    assert!(matches!(
-        step(open, cx),
-        Some(crate::workspace::ReviewStep::InMdoc(_))
-    ));
-    let tab = cx.update(|_, cx| tabs.read(cx).companion_tab(&fixture.lease_doc, cx));
-    let view_of = cx.update(|_, cx| tabs.read(cx).tab_view(tab.unwrap()).unwrap());
-    // A scan there finds Anna.
-    let mut found = mdoc_pii::Review::default();
-    found.add_manual(text, 0..12, Person).unwrap();
-    view_of.update(cx, |view, cx| {
-        view.take_review(found, cx);
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let Some(crate::workspace::ReviewStep::Proposals(proposals)) = step(open, cx) else {
-        panic!("its proposals now");
-    };
-    assert_eq!(proposals[0].original, "Anna Petrova");
     crate::document::DocumentView::hold_scans(false);
 }

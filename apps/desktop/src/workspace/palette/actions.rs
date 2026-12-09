@@ -15,8 +15,6 @@ use gpui::Context;
 use gpui::Focusable;
 use gpui::Window;
 use gpui::prelude::*;
-#[cfg(test)]
-use gpui::px;
 use mdoc_store::document_id::VaultId;
 use std::collections::HashMap;
 
@@ -343,30 +341,11 @@ impl Workspace {
         rows
     }
 
-    /// The palette list's vertical scroll offset, for tests.
-    #[cfg(test)]
-    pub(in crate::workspace) fn palette_offset(&self) -> gpui::Pixels {
-        self.palette
-            .palette
-            .as_ref()
-            .map_or(px(0.), |palette| palette.scroll.offset().y)
-    }
-
     /// The palette's labels in order, for tests.
     #[cfg(test)]
     pub(in crate::workspace) fn palette_labels(&self, cx: &App) -> Vec<String> {
         self.palette_rows(cx)
             .into_iter()
-            .map(|row| row.label)
-            .collect()
-    }
-
-    /// The palette's labels in one section, for tests.
-    #[cfg(test)]
-    pub(in crate::workspace) fn palette_section(&self, section: &str, cx: &App) -> Vec<String> {
-        self.palette_rows(cx)
-            .into_iter()
-            .filter(|row| row.section == section)
             .map(|row| row.label)
             .collect()
     }

@@ -452,16 +452,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The unresolved token Next unrecognized last moved to.
-    #[cfg(test)]
-    pub(in crate::workspace) fn current_saved_unrecognised(
-        &self,
-    ) -> Option<std::ops::Range<usize>> {
-        let page = self.reply_page.as_ref()?;
-        let at = page.next.checked_sub(1)?;
-        page.restored.unresolved.get(at).cloned()
-    }
-
     /// Promote to Document: the shown reply, restored, becomes a new
     /// document in its place once the window's Project names are written,
     /// so it restores with the names the page shows; it then opens.

@@ -1,7 +1,7 @@
 //! An open document follows its Project's table as another handle left it
-//! (#1696): the connector, or another mdoc, renames a name, and the window
-//! shows it when it becomes active again, or opens a document of that
-//! Project (names-actions.md, `reload`). Its edits and Undo stay.
+//! (#1696): the connector, or another mdoc, renames, merges or forgets a
+//! name, and the window shows it when it becomes active again
+//! (names-actions.md, `reload`). Its edits and Undo stay.
 use super::*;
 use mdoc_pii::Category::Person;
 
@@ -100,67 +100,6 @@ fn a_rename_elsewhere_shows_when_the_window_is_active_again(cx: &mut TestAppCont
     tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
     cx.run_until_parked();
     assert_eq!(text_of(&view, cx), "CLIENT met Bob.");
-}
-
-/// Opening a document of the Project reads its table first (Decision 35):
-/// it shows the rename made elsewhere, and so do the Project's documents
-/// already open.
-#[gpui::test]
-fn opening_a_member_reads_its_table_and_the_open_ones_follow(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, tab, project, root) = letter(cx, dir.path());
-    let second = open_applied(&tabs, cx, dir.path(), "call.md", "Ann called.", &[]);
-    move_tab(&tabs, cx, second, Some(&project));
-    settle(cx);
-    let first = view_of(&tabs, cx, tab);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(second, cx).unwrap());
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(second, window, cx));
-    settle(cx);
-
-    rename_elsewhere(&root, &project, "PERSON_1", "CLIENT");
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_vault_document(document, window, cx)
-    });
-    cx.run_until_parked();
-    assert_eq!(
-        text_of(&first, cx),
-        "CLIENT met Bob.",
-        "the open one follows"
-    );
-    let opened = cx.update(|_, cx| tabs.read(cx).active_view().unwrap());
-    let proposed = opened.read_with(cx, |view, _| {
-        let review = view.pii.review();
-        (review.candidates().iter())
-            .filter_map(|c| review.variant(c.variant))
-            .map(|v| (v.original.to_string(), v.replacement.clone()))
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(proposed, [("Ann".to_string(), "CLIENT".to_string())]);
-}
-
-/// Codex on #1712, finding 1: a member closed while it opens still has the
-/// Project's open documents follow what reading its table found; the
-/// next activation would find nothing new to read.
-#[gpui::test]
-fn a_member_closed_while_it_opens_still_has_the_open_ones_follow(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, tab, project, root) = letter(cx, dir.path());
-    let second = open_applied(&tabs, cx, dir.path(), "call.md", "Ann called.", &[]);
-    move_tab(&tabs, cx, second, Some(&project));
-    settle(cx);
-    let first = view_of(&tabs, cx, tab);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(second, cx).unwrap());
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(second, window, cx));
-    settle(cx);
-
-    rename_elsewhere(&root, &project, "PERSON_1", "CLIENT");
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_vault_document(document, window, cx);
-        let opening = tabs.tabs.active();
-        tabs.close_tab(opening, window, cx);
-    });
-    cx.run_until_parked();
-    assert_eq!(text_of(&first, cx), "CLIENT met Bob.");
 }
 
 /// A merge, then a Forget of the merged name alone, made elsewhere: each

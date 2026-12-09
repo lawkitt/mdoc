@@ -9,8 +9,6 @@ mod view;
 
 use crate::document::markdown_search::SearchInput;
 use gpui::{Entity, FocusHandle, Subscription};
-#[cfg(test)]
-pub(in crate::workspace) use names::Refusal;
 pub(crate) use state::Segment;
 pub(in crate::workspace) use state::{Place, created_date};
 use std::{cell::RefCell, collections::HashMap};
