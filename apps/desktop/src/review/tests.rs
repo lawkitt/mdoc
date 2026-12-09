@@ -1,6 +1,6 @@
 use super::*;
 use crate::document::{CopyMarkdown, DocumentView};
-use gpui::{Context, Focusable};
+use gpui::{Context, Focusable, Window};
 use mdoc_pii::{Category, names::Names};
 use mdoc_store::{document::Document, settings};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -472,4 +472,116 @@ fn merge_hint_applied_alias_keeps_restoring_and_merge_is_one_undo(cx: &mut gpui:
         );
         assert_eq!(live_names(app).len(), 2);
     });
+}
+
+#[gpui::test]
+fn renaming_an_alias_back_frees_its_old_name(cx: &mut gpui::TestAppContext) {
+    let source = "Tebriz Tagiev and Daniel Okafor of Acme. Daniel Okafor at +44 20 7946 0958.";
+    for scope in [
+        mapping::Scope::Mention,
+        mapping::Scope::Wording,
+        mapping::Scope::Entity,
+    ] {
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update(cx, |app, cx| {
+            app.editor.update(cx, |e, cx| e.set_text(source, cx))
+        });
+        cx.run_until_parked();
+        app.update(cx, |app, cx| {
+            let (generation, identity, revision) = install_scan(app, cx);
+            let det = |text: &str, nth: usize, category| {
+                let at = source.match_indices(text).nth(nth).unwrap().0;
+                mdoc_pii::Detection {
+                    range: at..at + text.len(),
+                    category,
+                    score: 0.9,
+                    recognizer: mdoc_pii::Recognizer::Model,
+                }
+            };
+            app.complete_pii_scan(
+                generation,
+                identity,
+                revision,
+                Ok(vec![
+                    det("Tebriz Tagiev", 0, Category::Person),
+                    det("Daniel Okafor", 0, Category::Person),
+                    det("Daniel Okafor", 1, Category::Person),
+                    det("+44 20 7946 0958", 0, Category::Phone),
+                ]),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let rename = |app: &mut DocumentView,
+                      nth: usize,
+                      alias: &str,
+                      window: &mut Window,
+                      cx: &mut Context<DocumentView>| {
+            let at = source.match_indices("Daniel").nth(nth).unwrap().0;
+            let candidate = app
+                .pii
+                .review
+                .candidates()
+                .iter()
+                .find(|c| c.range.start == at)
+                .unwrap()
+                .id;
+            app.activate_annotation(candidate, window, cx);
+            app.pii.mapping.set_scope(scope);
+            app.pii
+                .mapping
+                .alias
+                .update(cx, |input, cx| input.set_value(alias.into(), cx));
+            app.confirm_alias(false, mapping::Applying::Nothing, cx)
+        };
+        app.update_in(cx, |app, window, cx| {
+            assert!(rename(app, 0, "PERSON_3", window, cx));
+            if scope == mapping::Scope::Mention {
+                // The other mention joins the renamed entity.
+                let target = app
+                    .pii
+                    .review
+                    .active_identities()
+                    .into_iter()
+                    .find(|&i| app.pii.review.identity(i).unwrap().alias == "PERSON_3")
+                    .unwrap();
+                let at = source.match_indices("Daniel").nth(1).unwrap().0;
+                let candidate = app
+                    .pii
+                    .review
+                    .candidates()
+                    .iter()
+                    .find(|c| c.range.start == at)
+                    .unwrap()
+                    .id;
+                app.activate_annotation(candidate, window, cx);
+                app.link_to_entity(target, cx);
+            }
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |app, window, cx| {
+            let renamed = rename(app, 0, "PERSON_2", window, cx);
+            let aliases: Vec<_> = app
+                .pii
+                .review
+                .active_identities()
+                .into_iter()
+                .map(|i| app.pii.review.identity(i).unwrap().alias.clone())
+                .collect();
+            if scope == mapping::Scope::Mention {
+                // The other mention took PERSON_2's identity into PERSON_3:
+                // PERSON_2 is that group's earlier alias, which restores
+                // it, so the one mention split off may not take it (property
+                // test seed 431). Assign is the way back.
+                assert!(!renamed, "{aliases:?}");
+                return;
+            }
+            assert!(renamed, "scope {}: {aliases:?}", scope as u8);
+            let mut unique = aliases.clone();
+            unique.sort();
+            unique.dedup();
+            assert_eq!(unique.len(), aliases.len(), "{aliases:?}");
+            assert!(aliases.contains(&"PERSON_2".to_string()));
+        });
+    }
 }
