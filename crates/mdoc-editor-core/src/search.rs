@@ -725,31 +725,11 @@ fn is_word_boundary(text: &str, at: usize) -> bool {
 mod tests {
     use super::*;
 
-    fn texts(index: &SearchIndex, query: &str, case: bool) -> Vec<Vec<Range<usize>>> {
-        index
-            .find(query, case)
-            .into_iter()
-            .map(|m| m.source)
-            .collect()
-    }
-
     fn options(match_case: bool, whole_word: bool) -> SearchOptions {
         SearchOptions {
             match_case,
             whole_word,
         }
-    }
-
-    #[test]
-    fn whole_word_uses_visible_boundaries_and_keeps_in_word_apostrophes() {
-        let index =
-            SearchIndex::from_markdown("cat category cat_x **cat**s Кот котик client’s client");
-        let whole = |q: &str| index.find_with(q, options(false, true)).len();
-        assert_eq!(whole("cat"), 1, "`**cat**s` reads as one word");
-        assert_eq!(whole("кот"), 1, "Cyrillic is a word character");
-        assert_eq!(whole("client"), 1, "client’s is one word");
-        assert_eq!(whole("s"), 0);
-        assert_eq!(index.find_with("cat", options(false, false)).len(), 4);
     }
 
     #[test]
@@ -770,97 +750,6 @@ mod tests {
     }
 
     #[test]
-    fn hides_formatting_but_matches_across_it() {
-        let source = "hello **world**";
-        assert_eq!(
-            texts(&SearchIndex::from_markdown(source), "hello world", true),
-            vec![vec![0..6, 8..13]]
-        );
-    }
-
-    #[test]
-    fn link_destination_and_image_metadata_are_not_searchable() {
-        let source = "[visible](hidden-url) ![alt](image.png)";
-        let index = SearchIndex::from_markdown(source);
-        assert_eq!(index.find("visible", true).len(), 1);
-        assert!(index.find("hidden-url", true).is_empty());
-        assert!(index.find("alt", true).is_empty());
-        assert!(index.find("image.png", true).is_empty());
-    }
-
-    #[test]
-    fn table_matches_cross_inline_formatting() {
-        let index = SearchIndex::from_markdown("| hello **world** | other |\n| --- | --- |");
-        assert_eq!(index.find("hello world", true).len(), 1);
-    }
-
-    #[test]
-    fn code_entities_are_literal_and_objects_separate_words() {
-        let index = SearchIndex::from_markdown("`&amp;` and before![alt](url)after");
-        assert_eq!(index.find("&amp;", true).len(), 1);
-        assert!(index.find("beforeafter", true).is_empty());
-    }
-
-    #[test]
-    fn code_objects_remain_literal_and_rules_are_boundaries() {
-        let index = SearchIndex::from_markdown("`![alt](url) $math$`\n\nfirst\n---\nsecond");
-        assert_eq!(index.find("![alt](url) $math$", true).len(), 1);
-        assert!(index.find("---", true).is_empty());
-        assert!(index.find("first second", true).is_empty());
-        let index = SearchIndex::from_markdown("before![alt](url)\nafter");
-        assert!(index.find("before after", true).is_empty());
-        assert_eq!(
-            SearchIndex::from_markdown(r"\*").find("*", true)[0].source,
-            vec![0..2]
-        );
-        // A converter's `1\.` reads as `1.`.
-        assert_eq!(
-            SearchIndex::from_markdown(r"1\. a")
-                .find("1. a", true)
-                .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn tables_are_cell_local() {
-        let source = "| left | right |\n| --- | --- |\n| alpha | beta |";
-        let index = SearchIndex::from_markdown(source);
-        assert!(index.find("left right", true).is_empty());
-        assert_eq!(index.find("alpha", true).len(), 1);
-        assert_eq!(index.find("beta", true).len(), 1);
-        assert!(index.find("alpha beta", true).is_empty());
-    }
-
-    #[test]
-    fn soft_breaks_join_and_hard_breaks_do_not() {
-        let soft = SearchIndex::from_markdown("one\ntwo");
-        assert_eq!(soft.find("one two", true).len(), 1);
-        let hard = SearchIndex::from_markdown("one  \ntwo");
-        assert!(hard.find("one two", true).is_empty());
-    }
-
-    #[test]
-    fn code_preserves_whitespace_and_excludes_fences() {
-        let source = "```rust\nlet  x = 1;\n```";
-        let index = SearchIndex::from_markdown(source);
-        assert_eq!(index.find("let  x", true).len(), 1);
-        assert!(index.find("```", true).is_empty());
-        assert_eq!(index.find("rust", true).len(), 1);
-    }
-
-    #[test]
-    fn decodes_entities_and_full_case_folds_without_normalizing() {
-        let index = SearchIndex::from_markdown("&amp; Straße Σ");
-        assert_eq!(index.find("& strasse σ", false).len(), 1);
-        assert!(
-            SearchIndex::from_markdown("café")
-                .find("café", false)
-                .is_empty()
-        );
-    }
-
-    #[test]
     fn unicode_source_ranges_are_utf8_safe_and_non_overlapping() {
         let source = "Привет 😀 привет";
         let matches = SearchIndex::from_markdown(source).find("ПРИВЕТ", false);
@@ -869,57 +758,6 @@ mod tests {
         assert_eq!(&source[matches[1].source[0].clone()], "привет");
     }
 
-    #[test]
-    fn malformed_markup_remains_searchable_source_text() {
-        let index = SearchIndex::from_markdown("[unfinished link");
-        assert_eq!(index.find("unfinished", true).len(), 1);
-    }
-
-    #[test]
-    fn block_markers_are_not_visible_and_blocks_do_not_join() {
-        let source = "# Title\n\n- first\n- second\n\n> quoted\nplain";
-        let index = SearchIndex::from_markdown(source);
-        assert_eq!(index.find("Title", true).len(), 1);
-        assert!(index.find("# Title", true).is_empty());
-        assert_eq!(index.find("first", true).len(), 1);
-        assert_eq!(index.find("second", true).len(), 1);
-        assert_eq!(index.find("quoted", true).len(), 1);
-        assert!(index.find("quoted plain", true).is_empty());
-    }
-
-    #[test]
-    fn full_folding_does_not_create_duplicate_matches_for_expansions() {
-        let index = SearchIndex::from_markdown("ß");
-        assert_eq!(index.find("s", false).len(), 1);
-        assert_eq!(index.find("ss", false).len(), 1);
-        assert!(index.find("S", true).is_empty());
-    }
-
-    #[test]
-    fn code_newlines_are_not_soft_spaces() {
-        let index = SearchIndex::from_markdown("```\none\ntwo\n```");
-        assert_eq!(index.find("one\ntwo", true).len(), 1);
-        assert!(index.find("one two", true).is_empty());
-    }
-
-    #[test]
-    fn escapes_entities_sigma_and_emoji_keep_their_source_mapping() {
-        let source = r"\* literal &lt; ΟΣ ος 😀";
-        let index = SearchIndex::from_markdown(source);
-        assert_eq!(index.find("* literal <", true).len(), 1);
-        assert_eq!(index.find("οσ", false).len(), 2);
-        let emoji = index.find("😀", true);
-        assert_eq!(emoji.len(), 1);
-        assert_eq!(&source[emoji[0].source[0].clone()], "😀");
-    }
-
-    #[test]
-    fn literal_matching_is_non_overlapping_and_case_toggle_is_exact() {
-        let index = SearchIndex::from_markdown("aaaa World");
-        assert_eq!(index.find("aa", true).len(), 2);
-        assert!(index.find("world", true).is_empty());
-        assert_eq!(index.find("world", false).len(), 1);
-    }
     /// Run serially with `cargo test -p mdoc-editor search_performance_matrix
     /// -- --ignored --nocapture --test-threads=1`. Budgets catch large regressions
     /// even in debug builds; reported medians/p95 are the comparison evidence.

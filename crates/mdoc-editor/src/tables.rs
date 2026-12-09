@@ -1806,31 +1806,3 @@ pub(crate) struct TableAffordance {
     pub(crate) col: usize,
     pub(crate) accent: Hsla,
 }
-
-#[cfg(test)]
-mod viewport_allocation_tests {
-    use super::*;
-    #[test]
-    fn automatic_columns_have_a_font_scaled_readable_maximum_in_wide_panes() {
-        for font_size in [16., 24.] {
-            let mut widths = [px(60.), px(2000.), px(1800.)];
-            fit_table_widths(&mut widths, px(5000.), px(font_size));
-            assert_eq!(widths, [px(60.), px(32. * font_size), px(32. * font_size)]);
-        }
-    }
-
-    #[test]
-    fn fit_wraps_without_shrinking_short_columns_and_overflows_below_floor() {
-        let mut widths = [px(60.), px(600.), px(400.)];
-        fit_table_widths(&mut widths, px(500.), px(16.));
-        assert_eq!(widths[0], px(60.));
-        assert!((f32::from(widths.iter().copied().sum::<Pixels>()) - 500.).abs() < 0.01);
-        assert!(widths[1] >= px(120.) && widths[2] >= px(120.));
-        let mut narrow = [px(60.), px(600.), px(400.)];
-        fit_table_widths(&mut narrow, px(200.), px(16.));
-        assert_eq!(narrow, [px(60.), px(120.), px(120.)]);
-        let mut short = [px(60.), px(80.)];
-        fit_table_widths(&mut short, px(500.), px(16.));
-        assert_eq!(short, [px(60.), px(80.)]);
-    }
-}

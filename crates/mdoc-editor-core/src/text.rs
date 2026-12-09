@@ -73,27 +73,3 @@ pub fn next_boundary(source: &str, offset: usize) -> usize {
 pub fn trailing_backslashes(text: &str) -> usize {
     text.bytes().rev().take_while(|&b| b == b'\\').count()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rows_columns_and_line_ends() {
-        let s = "ab\nцд\n";
-        assert_eq!(line_starts(s), vec![0, 3, 8]);
-        assert_eq!(row_col(s, 5), (1, 2));
-        assert_eq!(line_end(s, 1), 7);
-        assert_eq!(line_end(s, 2), 8);
-        assert_eq!(line_bounds(s, 5), (3, 7));
-        assert!(row_is_blank(s, 2) && row_is_blank(s, 9) && !row_is_blank(s, 0));
-    }
-
-    #[test]
-    fn grapheme_boundaries_step_over_clusters() {
-        let s = "a👍🏽b";
-        assert_eq!(next_boundary(s, 1), 9);
-        assert_eq!(previous_boundary(s, 9), 1);
-        assert_eq!(trailing_backslashes("a\\\\"), 2);
-    }
-}

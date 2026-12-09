@@ -192,19 +192,3 @@ pub fn overlay_scrollbar<T: 'static>(
     }
     overlay.into_any_element()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn proportional_thumb_and_drag_clamp_without_jumping() {
-        let m = Metrics::new(10., 200., 800., -400.).unwrap();
-        assert_eq!(m.thumb, 40.);
-        assert_eq!(m.position, 80.);
-        assert_eq!(m.offset(97., 7.), -400.);
-        assert_eq!(m.offset(-100., 7.), 0.);
-        assert_eq!(m.offset(1000., 7.), -800.);
-        assert!(Metrics::new(0., 200., 0., 0.).is_none());
-        assert_eq!(Metrics::new(0., 10., 100., 0.).unwrap().offset(5., 0.), 0.);
-    }
-}

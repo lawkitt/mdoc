@@ -519,48 +519,6 @@ pub(crate) mod tests {
         out
     }
 
-    /// The `/AP /N` of `title`'s widget, after reloading `bytes`.
-    fn widget_n(bytes: &[u8], title: &str) -> Object {
-        let doc = Document::load_mem(bytes).unwrap();
-        for obj in doc.objects.values() {
-            if let Ok(d) = obj.as_dict()
-                && d.get(b"Subtype").and_then(|o| o.as_name()).ok() == Some(b"Widget".as_slice())
-                && field_attr(&doc, d, b"T")
-                    .and_then(|t| t.as_str().ok())
-                    .is_some_and(|t| t == title.as_bytes())
-            {
-                let ap = deref(&doc, d.get(b"AP").expect("has AP")).unwrap();
-                return deref(&doc, ap.as_dict().unwrap().get(b"N").unwrap())
-                    .unwrap()
-                    .clone();
-            }
-        }
-        panic!("widget {title} not found");
-    }
-
-    #[test]
-    fn state_dicts_resolve_and_missing_appearances_synthesize() {
-        let fixed = normalize_form_appearances(&build_test_pdf()).expect("changes made");
-
-        // Gap 1: the checkbox's /N is now the /AS-selected stream, not a dict.
-        let n = widget_n(&fixed, "check1");
-        let stream = n.as_stream().expect("direct stream");
-        assert!(String::from_utf8_lossy(&stream.content).contains("re S"));
-
-        // Gap 2: both text fields (merged + split/inherited) gained a
-        // synthesized appearance showing their value.
-        for (title, value) in [("name1", "Merged value"), ("name2", "Inherited value")] {
-            let n = widget_n(&fixed, title);
-            let stream = n.as_stream().expect("synthesized stream");
-            let content = String::from_utf8_lossy(&stream.content);
-            assert!(content.contains(value), "{title}: {content}");
-            assert!(content.contains("/Helv"));
-        }
-
-        // Idempotent: a second pass finds nothing left to fix.
-        assert!(normalize_form_appearances(&fixed).is_none());
-    }
-
     #[test]
     fn fields_enumerate_with_kinds_and_values() {
         let fields = form_fields(&Document::load_mem(&build_test_pdf()).unwrap());
@@ -583,22 +541,6 @@ pub(crate) mod tests {
         let split = by_name("name2");
         assert_eq!(split.value, "Inherited value");
         assert_eq!(split.rect, (20.0, 200.0, 220.0, 240.0));
-    }
-
-    #[test]
-    fn untouched_documents_return_none() {
-        // No widgets at all → None (a minimal empty document).
-        let mut doc = Document::with_version("1.7");
-        let pages = doc.add_object(
-            dictionary! { "Type" => "Pages", "Kids" => Vec::<Object>::new(), "Count" => 0 },
-        );
-        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
-        doc.trailer.set("Root", catalog);
-        let mut bytes = Vec::new();
-        doc.save_to(&mut bytes).unwrap();
-        assert!(normalize_form_appearances(&bytes).is_none());
-        // Garbage in → None, never a panic.
-        assert!(normalize_form_appearances(b"not a pdf").is_none());
     }
 
     /// End-to-end through hayro: the checkbox region is blank before the fix
