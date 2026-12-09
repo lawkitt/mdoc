@@ -61,15 +61,12 @@ impl AiConnectorUi {
 }
 
 impl Panel {
-    /// Tests and headless renders: look in `places` instead of this app's
+    /// Headless renders: look in `places` instead of this app's
     /// own folders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn use_ai_places(&mut self, places: Places, cx: &mut Context<Self>) {
         self.ai.places = Some(places);
@@ -77,14 +74,11 @@ impl Panel {
         self.refresh_ai(cx);
     }
 
-    /// The consent card waiting for a yes, for tests and renders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// The consent card waiting for a yes, for headless renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn ai_consent(&self) -> Option<&Change> {
         self.ai.consent.as_ref()

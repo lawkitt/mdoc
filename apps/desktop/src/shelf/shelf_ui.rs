@@ -355,14 +355,11 @@ impl ShelfView {
         self.fit = Some(Rc::new(Fit::new(height, max)));
     }
 
-    /// The row whose Copy for AI was refused, for tests and renders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// The row whose Copy for AI was refused, for headless renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn refused(&self, cx: &App) -> Option<usize> {
         self.rows.read(cx).refused()

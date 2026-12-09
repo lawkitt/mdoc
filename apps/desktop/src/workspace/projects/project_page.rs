@@ -69,13 +69,10 @@ impl ProjectPage {
     }
 
     /// The names list's Rename field and the refusal under its row.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(in crate::workspace) fn rename_state(
         &self,

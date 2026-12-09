@@ -257,13 +257,10 @@ impl CommentRail {
     }
 
     /// Thread `i`'s card, to focus.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn card_focus(&self, i: usize) -> FocusHandle {
         self.cards[i].clone()

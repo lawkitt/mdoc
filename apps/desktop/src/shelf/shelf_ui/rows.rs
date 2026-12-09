@@ -215,14 +215,11 @@ impl ShelfRows {
         self.copied
     }
 
-    /// The row whose Copy for AI was refused, for tests and renders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// The row whose Copy for AI was refused, for headless renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn refused(&self) -> Option<usize> {
         self.refused
