@@ -143,4 +143,18 @@ case = [
   # A coined or real word in the term defines nothing: the person and the
   # company keep their short names.
   { text = "Edda Brannock (“Brannock”) and Larkfield Supply LLC (“Larkfield”) fund the Kew Project (the “Kew Project”). Brannock and Larkfield sign.", model = [["person", "Edda Brannock"], ["person", "Brannock", 1], ["organization", "Larkfield Supply LLC"], ["organization", "Larkfield", 1]], expect = [["Edda Brannock", "PERSON"], ["Brannock", "PERSON"], ["Larkfield Supply LLC", "ORG"], ["Larkfield", "ORG"], ["Brannock", "PERSON"], ["Larkfield", "ORG"]] },
+
+  # Not a definition: a reference, a plain bracket, a quotation. A defined
+  # generic word is no organization; one in these keeps the model's span (a
+  # bracketed "the “Distributor”" drops it).
+  { text = "as stated (see “Exhibit A”)", model = [["organization", "Exhibit A"]], expect = [["Exhibit A", "ORG"]] },
+  { text = "as stated (see “Distributor”)", model = [["organization", "Distributor"]], expect = [["Distributor", "ORG"]] },
+  { text = "as stated (the “Distributor”)", model = [["organization", "Distributor"]], expect = [] },
+  { text = "the network (Network) runs", model = [["organization", "Network"]], expect = [["Network", "ORG"]] },
+  { text = "he said “Distributor” twice", model = [["organization", "Distributor"]], expect = [["Distributor", "ORG"]] },
+  # An unmatched quotation is insufficient evidence to drop a name; matched
+  # single quotes define it.
+  { text = "Larkfield Ltd (the ‘Distributor\").", model = [["organization", "Distributor"]], expect = [["Distributor", "ORG"]] },
+  { text = "Larkfield Ltd (the 'Distributor’).", model = [["organization", "Distributor"]], expect = [["Distributor", "ORG"]] },
+  { text = "Larkfield Ltd (the ‘Distributor’).", model = [["organization", "Distributor"]], expect = [] },
 ]

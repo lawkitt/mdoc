@@ -16,9 +16,15 @@
 //! An expected span is `[text, CATEGORY]`, or `[text, CATEGORY, n]` at the
 //! text's `n`th place; a bare `text` or the category `*` matches any
 //! category. `expect = []` is "nothing found".
+//!
+//! Nothing passes by being left out: an unknown key, a category or model
+//! label no one uses, an empty file and anything in `cases/` but a `.toml`
+//! file fail.
 use mdoc_detect::RawEntity;
 use mdoc_detect::recognition::{Span, proposals};
-use std::path::{Path, PathBuf};
+use mdoc_pii::Category;
+use serde::Deserialize;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use toml::Value;
 
@@ -51,6 +57,36 @@ fn nth(text: &str, needle: &str, n: &Value) -> Result<usize, String> {
         .ok_or_else(|| format!("{needle:?} #{n} not in the text"))
 }
 
+/// The model's labels, as the detector maps them, and the three the model
+/// does not have that some cases carry (a date or a case number it tags is
+/// read by the rules alone).
+const LABELS: &[&str] = &[
+    "person",
+    "full_name",
+    "organization",
+    "email",
+    "phone_number",
+    "address",
+    "passport_number",
+    "national_id_number",
+    "tax_id",
+    "bank_account",
+    "iban",
+    "routing_number",
+    "date",
+    "case",
+    "case number",
+];
+
+/// A category's token, or an error for one no category has.
+fn category(token: &str) -> Result<String, String> {
+    Category::ALL
+        .iter()
+        .any(|c| c.token() == token)
+        .then(|| token.to_owned())
+        .ok_or(format!("no category is {token:?}"))
+}
+
 fn want(text: &str, value: &Value) -> Result<Want, String> {
     if let Value::String(span) = value {
         return Ok(Want {
@@ -65,28 +101,28 @@ fn want(text: &str, value: &Value) -> Result<Want, String> {
         .and_then(Value::as_str)
         .ok_or("no span text")?;
     let category = parts.get(1).and_then(Value::as_str).ok_or("no category")?;
+    let category = match category {
+        "*" => None,
+        token => Some(self::category(token)?),
+    };
     Ok(Want {
         text: span.to_owned(),
-        category: (category != "*").then(|| category.to_owned()),
+        category,
         at: parts.get(2).map(|n| nth(text, span, n)).transpose()?,
     })
 }
 
-fn wants(text: &str, case: &toml::Table, key: &str) -> Result<Option<Vec<Want>>, String> {
-    case.get(key)
-        .map(|list| {
-            list.as_array()
-                .ok_or(format!("{key} is a list"))?
-                .iter()
-                .map(|value| want(text, value))
-                .collect()
-        })
+fn wants(text: &str, list: Option<&Vec<Value>>) -> Result<Option<Vec<Want>>, String> {
+    list.map(|list| list.iter().map(|value| want(text, value)).collect())
         .transpose()
 }
 
 fn model_span(text: &str, span: &Value) -> Result<RawEntity, String> {
     let parts = span.as_array().ok_or("a model span is a list")?;
     let label = parts.first().and_then(Value::as_str).ok_or("no label")?;
+    if !LABELS.contains(&label) {
+        return Err(format!("the model has no label {label:?}"));
+    }
     let span = parts.get(1).and_then(Value::as_str).ok_or("no span text")?;
     let start = nth(text, span, parts.get(2).unwrap_or(&Value::Integer(0)))?;
     let score = parts
@@ -102,39 +138,46 @@ fn model_span(text: &str, span: &Value) -> Result<RawEntity, String> {
     })
 }
 
-fn case(file: &str, index: usize, case: &toml::Table) -> Result<Case, String> {
-    let text = case
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or("no text")?
-        .to_owned();
-    let model = match case.get("model") {
-        Some(model) => model
-            .as_array()
-            .ok_or("model is a list")?
-            .iter()
-            .map(|span| model_span(&text, span))
-            .collect::<Result<_, _>>()?,
-        None => Vec::new(),
-    };
-    let correct_only = match case.get("stage").map(Value::as_str) {
+/// A cases file: its cases and nothing else.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    case: Vec<Entry>,
+}
+
+/// One case as written: only these keys.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    text: String,
+    #[serde(default)]
+    model: Vec<Value>,
+    stage: Option<String>,
+    only: Option<Vec<String>>,
+    expect: Option<Vec<Value>>,
+    present: Option<Vec<Value>>,
+    absent: Option<Vec<Value>>,
+}
+
+fn case(file: &str, index: usize, entry: Entry) -> Result<Case, String> {
+    let text = entry.text;
+    let model = entry
+        .model
+        .iter()
+        .map(|span| model_span(&text, span))
+        .collect::<Result<_, _>>()?;
+    let correct_only = match entry.stage.as_deref() {
         None => false,
-        Some(Some("correct")) => true,
+        Some("correct") => true,
         Some(_) => return Err("the only stage is \"correct\"".into()),
     };
-    let only = case
-        .get("only")
-        .map(|only| {
-            only.as_array()
-                .ok_or("only is a list")?
-                .iter()
-                .map(|c| c.as_str().map(str::to_owned).ok_or("a category"))
-                .collect::<Result<Vec<_>, _>>()
-        })
+    let only = entry
+        .only
+        .map(|only| only.iter().map(|c| category(c)).collect::<Result<_, _>>())
         .transpose()?;
-    let expect = wants(&text, case, "expect")?;
-    let present = wants(&text, case, "present")?.unwrap_or_default();
-    let absent = wants(&text, case, "absent")?.unwrap_or_default();
+    let expect = wants(&text, entry.expect.as_ref())?;
+    let present = wants(&text, entry.present.as_ref())?.unwrap_or_default();
+    let absent = wants(&text, entry.absent.as_ref())?.unwrap_or_default();
     if expect.is_none() && present.is_empty() && absent.is_empty() {
         return Err("no expect, present or absent".into());
     }
@@ -153,19 +196,17 @@ fn case(file: &str, index: usize, case: &toml::Table) -> Result<Case, String> {
 
 fn read(path: &Path) -> Result<Vec<Case>, String> {
     let file = path.file_name().unwrap().to_string_lossy().into_owned();
-    let table: toml::Table = std::fs::read_to_string(path)
-        .map_err(|e| format!("{file}: {e}"))?
-        .parse()
-        .map_err(|e| format!("{file}: {e}"))?;
-    table
-        .get("case")
-        .and_then(Value::as_array)
-        .ok_or(format!("{file}: no case array"))?
-        .iter()
+    let read: File =
+        toml::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?)
+            .map_err(|e| format!("{file}: {e}"))?;
+    if read.case.is_empty() {
+        return Err(format!("{file}: no cases"));
+    }
+    read.case
+        .into_iter()
         .enumerate()
-        .map(|(index, value)| {
-            let table = value.as_table().ok_or("a case is a table")?;
-            case(&file, index + 1, table).map_err(|e| format!("{file} case {}: {e}", index + 1))
+        .map(|(index, entry)| {
+            case(&file, index + 1, entry).map_err(|e| format!("{file} case {}: {e}", index + 1))
         })
         .collect()
 }
@@ -272,12 +313,20 @@ fn check(case: &Case) -> Option<String> {
 #[test]
 fn every_detection_case_shows_what_it_expects() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("cases");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&root)
+    let mut paths: Vec<_> = std::fs::read_dir(&root)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|e| e == "toml"))
         .collect();
     paths.sort();
+    // Every entry is a cases file read here: a folder or another file
+    // would be cases no one runs.
+    for path in &paths {
+        assert!(
+            path.is_file() && path.extension().is_some_and(|e| e == "toml"),
+            "{} is not a cases file",
+            path.display()
+        );
+    }
     assert!(!paths.is_empty(), "no cases under {}", root.display());
     let mut cases = Vec::new();
     for path in &paths {
