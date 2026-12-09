@@ -267,6 +267,53 @@ fn a_source_gone_before_the_first_save_saves_nothing() {
     assert!(session.save_into_vault(vault.clone()).is_err());
     assert!(vault.documents().is_empty());
 }
+/// A PDF's pages, counted by their page objects: enough for the image
+/// builder's PDFs, which write each page once.
+fn pdf_pages(pdf: &[u8]) -> usize {
+    let needle = b"/Type /Page";
+    (pdf.windows(needle.len() + 1))
+        .filter(|w| &w[..needle.len()] == needle && w[needle.len()] != b's')
+        .count()
+}
+
+/// Pages picked together keep the PDF the scan became, one page each,
+/// named after the scan; `copy_original` and `original_bytes` return it.
+/// The import itself needs OCR (see the end-to-end test below), so this
+/// keeps the image builder's PDF of three pages as the import does.
+#[test]
+fn a_three_page_scan_keeps_its_pdf() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let photo = std::fs::read(fixture("images/gps-rotated.jpg")).unwrap();
+    let built = mdoc_import::image_pdf::build(
+        &[&photo, &photo, &photo],
+        mdoc_import::image_pdf::DEFAULT_DPI,
+    )
+    .unwrap();
+    assert_eq!(built.pages, 3);
+    assert_eq!(pdf_pages(&built.pdf), 3);
+
+    let session = DocumentSession::new();
+    session
+        .import_text_as(String::new(), "Lease".into(), DocumentOrigin::Ordinary)
+        .unwrap();
+    let shared = mdoc_import::import::Source::new("Lease.pdf".into(), None, built.pdf.clone())
+        .shared_bytes();
+    session.keep_as_original(crate::document_session::Source::scan(shared, "Lease"));
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    let original = vault.original(id.clone()).unwrap().unwrap();
+    assert_eq!(original.file_name, "Lease.pdf");
+    assert_eq!(original.length, built.pdf.len() as u64);
+    assert!(!original.password_protected);
+    let bytes = vault.original_bytes(id.clone()).unwrap();
+    assert_eq!(bytes, built.pdf);
+    assert_eq!(pdf_pages(&bytes), 3);
+    let view = scratch.path().join("view");
+    let copy = vault.copy_original(id, view.display().to_string()).unwrap();
+    assert_eq!(PathBuf::from(&copy), view.join("Lease.pdf"));
+    assert_eq!(std::fs::read(copy).unwrap(), built.pdf);
+}
+
 /// A source gone by the end of its import (the app moved or deleted it
 /// while the import ran) leaves the import working and the document
 /// without an original.

@@ -790,6 +790,17 @@ impl DocumentSession {
     }
 }
 
+#[cfg(test)]
+impl DocumentSession {
+    /// Make `source` what the open document's first Vault save keeps, as an
+    /// import would: for sources a test cannot import without OCR.
+    pub(crate) fn keep_as_original(&self, source: intake::Source) {
+        if let Some(document) = self.lock_document().as_mut() {
+            document.source = Some(source);
+        }
+    }
+}
+
 fn no_document() -> CoreError {
     CoreError::invalid("Import a document first.")
 }
