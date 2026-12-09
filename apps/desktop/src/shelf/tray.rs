@@ -137,7 +137,9 @@ pub(crate) fn popup_bounds(
 /// A popup's new top and bottom when it grows by `delta`: the edge next
 /// to the taskbar stays put, so a popup in the lower half of `work` grows
 /// upwards. Device pixels.
-#[cfg_attr(not(windows), allow(dead_code))]
+// Only `native.rs` and the Windows companion call these, and neither is
+// built for tests.
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
 pub(crate) fn resized(
     top: i32,
     bottom: i32,
@@ -155,12 +157,12 @@ pub(crate) fn resized(
 /// The shell may report one select twice (Enter, or a double click):
 /// one within `within` of the last is the same.
 #[derive(Debug, Default)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
 pub(crate) struct SelectGuard {
     last: Option<Instant>,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
 impl SelectGuard {
     pub(crate) fn accept(&mut self, now: Instant, within: Duration) -> bool {
         let repeat = self

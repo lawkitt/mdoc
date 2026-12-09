@@ -102,8 +102,8 @@ pub(crate) fn companion_closed(cx: &mut App) {
     }
 }
 
-/// The open companion, for tests.
-#[cfg(all(test, any(target_os = "macos", windows)))]
+/// The open companion, for the macOS companion tests.
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) fn companion(cx: &App) -> Option<WindowHandle<CompanionView>> {
     cx.try_global::<MenuBar>().and_then(|bar| bar.companion)
 }
