@@ -211,3 +211,92 @@ impl Drop for Mount {
             .output();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_staged_copy_leaves_the_installed_app_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let installed = root.path().join("mdoc.app");
+        fs::create_dir_all(installed.join("Contents")).unwrap();
+        fs::write(installed.join("Contents/marker"), "old").unwrap();
+        assert!(swap(&root.path().join("missing.app"), &installed, "9.0.0").is_err());
+        assert_eq!(
+            fs::read_to_string(installed.join("Contents/marker")).unwrap(),
+            "old"
+        );
+        assert!(!root.path().join(".mdoc.app.update").exists());
+        assert!(!root.path().join(".mdoc.app.old").exists());
+    }
+
+    /// End to end with real signatures: needs a Developer ID
+    /// Application identity for team F33DLM8K53 in the keychain, named by
+    /// `APPLE_SIGNING_IDENTITY`. Gatekeeper is skipped: fixtures aren't notarized.
+    #[test]
+    #[ignore = "needs the Developer ID identity; run with `cargo test -- --ignored`"]
+    fn signed_fixtures_swap_and_foreign_or_tampered_bundles_do_not() {
+        let identity = std::env::var("APPLE_SIGNING_IDENTITY")
+            .expect("set APPLE_SIGNING_IDENTITY to the Developer ID Application identity");
+        let root = tempfile::tempdir().unwrap();
+        let fixture = |name: &str, version: &str, id: &str, sign: Option<&str>| {
+            let app = root.path().join(name).join("mdoc.app");
+            fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+            fs::copy("/usr/bin/true", app.join("Contents/MacOS/mdoc")).unwrap();
+            fs::write(
+                app.join("Contents/Info.plist"),
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>mdoc</string>
+<key>CFBundleIdentifier</key><string>{id}</string>
+<key>CFBundleShortVersionString</key><string>{version}</string>
+</dict></plist>"#
+                ),
+            )
+            .unwrap();
+            run(Command::new("/usr/bin/codesign")
+                .args(["--force", "--timestamp=none", "--sign", sign.unwrap_or("-")])
+                .arg(&app))
+            .unwrap();
+            app
+        };
+        let installed = fixture(
+            "Applications",
+            "1.0.0",
+            "io.github.lawkitt.mdoc",
+            Some(&identity),
+        );
+        let marker = |app: &Path| bundle_version(app).unwrap();
+
+        // A properly signed newer bundle passes and swaps in.
+        let good = fixture("good", "2.0.0", "io.github.lawkitt.mdoc", Some(&identity));
+        verify(&good, "2.0.0", false).unwrap();
+        assert!(verify(&good, "3.0.0", false).is_err(), "version must match");
+        swap_with(&good, &installed, "2.0.0", false).unwrap();
+        assert_eq!(marker(&installed), "2.0.0");
+
+        // Ad-hoc signed and wrong-bundle-id copies are refused.
+        let adhoc = fixture("adhoc", "3.0.0", "io.github.lawkitt.mdoc", None);
+        assert!(verify(&adhoc, "3.0.0", false).is_err());
+        let foreign = fixture("foreign", "3.0.0", "com.example.mdoc", Some(&identity));
+        assert!(verify(&foreign, "3.0.0", false).is_err());
+
+        // Tampering after signing breaks the seal.
+        let tampered = fixture(
+            "tampered",
+            "3.0.0",
+            "io.github.lawkitt.mdoc",
+            Some(&identity),
+        );
+        fs::write(tampered.join("Contents/MacOS/mdoc"), "evil").unwrap();
+        assert!(verify(&tampered, "3.0.0", false).is_err());
+        assert_eq!(
+            marker(&installed),
+            "2.0.0",
+            "refused updates change nothing"
+        );
+    }
+}

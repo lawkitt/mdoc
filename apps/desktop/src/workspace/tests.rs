@@ -34,6 +34,7 @@ mod refusals;
 mod replies;
 mod review;
 mod saving;
+mod settings;
 mod shelf;
 mod sidebar;
 mod vault;
