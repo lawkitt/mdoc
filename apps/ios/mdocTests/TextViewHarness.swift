@@ -4,8 +4,7 @@ import XCTest
 
 /// The editing tests' one text-view harness (#1076, seam 2): a document on
 /// the real core, its model, and the text view and coordinator SwiftUI
-/// makes for it, in a phone-sized window. `ReviewScrollTests` and the
-/// read-only `MarkdownTextViewTests` keep their own setup.
+/// makes for it, in a phone-sized window.
 @MainActor
 struct TextViewHarness {
     let library: any mdoc.Library
@@ -69,12 +68,11 @@ extension TextViewHarnessTests {
         return harness
     }
 
-    /// What SwiftUI does when the model changes; `inViewUpdate` as from
-    /// SwiftUI's own update of the view.
-    func show(_ harness: Harness, rendered: Bool? = nil, inViewUpdate: Bool = false) {
+    /// What SwiftUI does when the model changes.
+    func show(_ harness: Harness) {
         harness.coordinator.update(
-            harness.view, with: Harness.textView(harness.model, rendered: rendered ?? harness.rendered),
-            dynamicTypeSize: .large, colorScheme: .light, inViewUpdate: inViewUpdate)
+            harness.view, with: Harness.textView(harness.model, rendered: harness.rendered),
+            dynamicTypeSize: .large, colorScheme: .light)
         harness.view.layoutIfNeeded()
     }
 
@@ -137,29 +135,5 @@ extension TextViewHarnessTests {
 
     func coreText(_ harness: Harness) -> String {
         harness.session.snapshot().markdown
-    }
-
-    /// `act` is one core edit and one Formatting step: the view's string is
-    /// the core's, Undo takes back exactly it, Redo brings it again.
-    func assertOneStep(
-        _ harness: Harness, file: StaticString = #filePath, line: UInt = #line, _ act: () -> Void
-    ) {
-        let before = harness.shown
-        let sent = harness.coordinator.bridge.sent
-        act()
-        let after = harness.shown
-        let selection = harness.view.selectedRange
-        // The command's own selection again, once undone and redone.
-        defer { select(harness, selection) }
-        XCTAssertNotEqual(after, before, "nothing changed", file: file, line: line)
-        XCTAssertEqual(harness.coordinator.bridge.sent, sent + 1, "one core edit", file: file, line: line)
-        XCTAssertEqual(coreText(harness), after, file: file, line: line)
-        XCTAssertEqual(harness.session.snapshot().undoStep?.label, "Formatting", file: file, line: line)
-        harness.model.undoTapped()
-        show(harness)
-        XCTAssertEqual(harness.shown, before, "one undo step", file: file, line: line)
-        harness.model.redoTapped()
-        show(harness)
-        XCTAssertEqual(harness.shown, after, file: file, line: line)
     }
 }
