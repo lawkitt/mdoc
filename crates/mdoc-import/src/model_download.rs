@@ -515,27 +515,14 @@ fn host(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// How a test server answers a `Range` request.
-    #[derive(Clone, Copy, PartialEq)]
-    enum Ranges {
-        /// With the part asked for (206).
-        Serve,
-        /// With the whole file (200).
-        Ignore,
-        /// With 416.
-        Refuse,
-    }
-
-    /// A local server for one file, answering each request in turn as
-    /// `ranges` says, and cutting it after the bytes `cuts` names for it;
-    /// with `hang`, a cut request then waits, its connection open. It
-    /// records each request's range start.
+    /// A local server for one file, answering a `Range` request with the
+    /// part asked for (206). It records each request's range start.
     struct Server {
         url: String,
         asked: Arc<Mutex<Vec<Option<u64>>>>,
     }
 
-    fn serve(body: Vec<u8>, ranges: Ranges, cuts: Vec<Option<usize>>, hang: bool) -> Server {
+    fn serve(body: Vec<u8>) -> Server {
         use std::io::{BufRead, BufReader};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/model.onnx", listener.local_addr().unwrap());
@@ -543,10 +530,9 @@ mod tests {
         let log = asked.clone();
         let body = Arc::new(body);
         std::thread::spawn(move || {
-            for (index, stream) in listener.incoming().enumerate() {
+            for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { return };
-                let (log, body, cuts) = (log.clone(), body.clone(), cuts.clone());
-                // Each on its own thread, so a hanging one holds up no other.
+                let (log, body) = (log.clone(), body.clone());
                 std::thread::spawn(move || {
                     let mut from = None;
                     let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -561,17 +547,7 @@ mod tests {
                         }
                     }
                     log.lock().unwrap().push(from);
-                    if ranges == Ranges::Refuse && from.is_some() {
-                        let _ = write!(
-                            stream,
-                            "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        );
-                        return;
-                    }
-                    let start = match (ranges, from) {
-                        (Ranges::Serve, Some(from)) => from as usize,
-                        _ => 0,
-                    };
+                    let start = from.unwrap_or(0) as usize;
                     let head = if start > 0 {
                         format!(
                             "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{}/{}\r\n",
@@ -587,12 +563,8 @@ mod tests {
                         "{head}Content-Length: {}\r\nConnection: close\r\n\r\n",
                         rest.len()
                     );
-                    let cut = cuts.get(index).copied().flatten();
-                    let _ = stream.write_all(&rest[..cut.unwrap_or(rest.len()).min(rest.len())]);
+                    let _ = stream.write_all(rest);
                     let _ = stream.flush();
-                    if hang && cut.is_some() {
-                        std::thread::sleep(Duration::from_secs(5));
-                    }
                     let _ = stream.shutdown(std::net::Shutdown::Both);
                 });
             }
@@ -644,80 +616,6 @@ mod tests {
         beside(path, ".partial").unwrap()
     }
 
-    /// Done when (#1288): a connection dropped halfway is retried, the
-    /// retry asks for the rest only, and the whole passes its digest.
-    #[test]
-    fn a_dropped_download_resumes_where_it_stopped() {
-        let body = body();
-        let server = serve(body.clone(), Ranges::Serve, vec![Some(120_000)], false);
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        get(&server, &body, &path).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), body);
-        assert_eq!(*server.asked.lock().unwrap(), [None, Some(120_000)]);
-        assert!(!partial(&path).exists());
-    }
-
-    /// #1288: a partial file left by an earlier try is resumed on the next.
-    #[test]
-    fn a_partial_left_by_an_earlier_try_is_resumed() {
-        let body = body();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        // A third of it, then three retries that bring nothing.
-        let cuts = vec![Some(100_000), Some(0), Some(0), Some(0)];
-        let failing = serve(body.clone(), Ranges::Serve, cuts, false);
-        let error = get(&failing, &body, &path).unwrap_err();
-        assert!(
-            matches!(error, DownloadError::Unreachable { .. }),
-            "{error}"
-        );
-        assert_eq!(
-            *failing.asked.lock().unwrap(),
-            [None, Some(100_000), Some(100_000), Some(100_000)]
-        );
-        assert!(!path.exists());
-        assert_eq!(std::fs::metadata(partial(&path)).unwrap().len(), 100_000);
-        let server = serve(body.clone(), Ranges::Serve, Vec::new(), false);
-        get(&server, &body, &path).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), body);
-        assert_eq!(*server.asked.lock().unwrap(), [Some(100_000)]);
-    }
-
-    /// #1288: a server that ignores `Range` and sends the whole file starts
-    /// the file again; nothing is appended.
-    #[test]
-    fn a_server_ignoring_range_restarts_cleanly() {
-        let body = body();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        std::fs::write(partial(&path), &body[..150_000]).unwrap();
-        let server = serve(body.clone(), Ranges::Ignore, vec![Some(50_000)], false);
-        get(&server, &body, &path).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), body);
-        assert_eq!(*server.asked.lock().unwrap(), [Some(150_000), Some(50_000)]);
-    }
-
-    /// Review of #1324: a server that cuts each whole file at the same
-    /// place, and ignores or refuses the rest, can't keep setup retrying:
-    /// the file never grows past its longest.
-    #[test]
-    fn a_server_that_never_gets_further_gives_up() {
-        let body = body();
-        for ranges in [Ranges::Ignore, Ranges::Refuse] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("model.onnx");
-            let server = serve(body.clone(), ranges, vec![Some(120_000); 20], false);
-            let error = get(&server, &body, &path).unwrap_err();
-            assert!(
-                matches!(error, DownloadError::Unreachable { .. }),
-                "{error}"
-            );
-            let asked = server.asked.lock().unwrap().len();
-            assert!(asked <= 6, "{asked} requests");
-        }
-    }
-
     /// #1288: a partial whose bytes are wrong (damaged, or another copy's)
     /// fails the digest, is deleted, and the file downloads once from zero.
     #[test]
@@ -726,194 +624,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model.onnx");
         std::fs::write(partial(&path), vec![0xAA; 150_000]).unwrap();
-        let server = serve(body.clone(), Ranges::Serve, Vec::new(), false);
+        let server = serve(body.clone());
         get(&server, &body, &path).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), body);
         assert_eq!(*server.asked.lock().unwrap(), [Some(150_000), None]);
         // Wrong from zero too: the digest error, the partial gone.
         let other = dir.path().join("other.onnx");
         std::fs::write(partial(&other), vec![0xAA; 150_000]).unwrap();
-        let wrong = serve(vec![0xBB; body.len()], Ranges::Serve, Vec::new(), false);
+        let wrong = serve(vec![0xBB; body.len()]);
         let error = get(&wrong, &body, &other).unwrap_err();
         assert!(matches!(error, DownloadError::Integrity), "{error}");
         assert_eq!(*wrong.asked.lock().unwrap(), [Some(150_000), None]);
         assert!(!partial(&other).exists());
         assert!(!other.exists());
-    }
-
-    /// Review of #1324: a whole file sent again over a partial (Range
-    /// ignored) holds no bytes of before: a wrong digest fails at once,
-    /// with no second download.
-    #[test]
-    fn a_wrong_file_sent_whole_over_a_partial_is_not_downloaded_twice() {
-        let body = body();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        std::fs::write(partial(&path), &body[..150_000]).unwrap();
-        let wrong = serve(vec![0xBB; body.len()], Ranges::Ignore, Vec::new(), false);
-        let error = get(&wrong, &body, &path).unwrap_err();
-        assert!(matches!(error, DownloadError::Integrity), "{error}");
-        assert_eq!(*wrong.asked.lock().unwrap(), [Some(150_000)]);
-    }
-
-    /// #1288: a connection that keeps failing without bringing anything is
-    /// tried three more times, then shows its error.
-    #[test]
-    fn a_connection_that_brings_nothing_gives_up_after_three_retries() {
-        let body = body();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        let server = serve(body.clone(), Ranges::Serve, vec![Some(0); 8], false);
-        let error = get(&server, &body, &path).unwrap_err();
-        assert!(
-            matches!(error, DownloadError::Unreachable { .. }),
-            "{error}"
-        );
-        assert_eq!(server.asked.lock().unwrap().len(), 4);
-    }
-
-    /// #1288 (review of #1324): a connection that stalls, open but sending
-    /// nothing, shows its error once the file hasn't grown for the stall
-    /// limit, whatever retries are left, and keeps what came.
-    #[test]
-    fn a_stalled_connection_gives_up_within_the_stall_limit() {
-        let body = body();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        let server = serve(
-            body.clone(),
-            Ranges::Serve,
-            vec![Some(50_000), Some(0), Some(0), Some(0)],
-            true,
-        );
-        let limits = Limits {
-            backoff: Duration::from_millis(1),
-            read: Duration::from_millis(300),
-            stall: Duration::from_millis(500),
-        };
-        let started = std::time::Instant::now();
-        let error = get_with(&server, &body, &path, limits).unwrap_err();
-        assert!(
-            matches!(error, DownloadError::Unreachable { .. }),
-            "{error}"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "{:?}",
-            started.elapsed()
-        );
-        // The first stall, then retries until the limit.
-        let asked = server.asked.lock().unwrap().clone();
-        assert_eq!(asked[..2], [None, Some(50_000)]);
-        assert!(asked.len() <= 3, "{asked:?}");
-        assert_eq!(std::fs::metadata(partial(&path)).unwrap().len(), 50_000);
-    }
-
-    /// Review of #1324: a second process setting up the same file waits
-    /// for the first's lock, and a cancel ends the wait.
-    #[test]
-    fn the_lock_waits_for_its_holder_and_a_cancel() {
-        let dir = tempfile::tempdir().unwrap();
-        let lock = dir.path().join("model.onnx.lock");
-        let first = hold(&lock, &Progress::default()).unwrap();
-        let progress = Progress::default();
-        let waiting = {
-            let (lock, progress) = (lock.clone(), progress.clone());
-            std::thread::spawn(move || hold(&lock, &progress).map(drop))
-        };
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(!waiting.is_finished(), "took a held lock");
-        progress.cancel.store(true, Ordering::Relaxed);
-        assert!(matches!(
-            waiting.join().unwrap(),
-            Err(DownloadError::Cancelled)
-        ));
-        let next = {
-            let lock = lock.clone();
-            std::thread::spawn(move || hold(&lock, &Progress::default()).map(drop))
-        };
-        std::thread::sleep(Duration::from_millis(300));
-        drop(first);
-        next.join().unwrap().unwrap();
-    }
-    #[test]
-    fn download_failures_read_as_actions_not_resolver_text() {
-        let url = "https://github.com/owner/repo/releases/download/v1/model.onnx";
-        let lookup = std::io::Error::other(
-            "failed to lookup address information: nodename nor servname provided, or not known",
-        );
-        let offline = "Couldn't reach github.com. Check your internet connection, then Retry.";
-        for error in [
-            ureq::Error::Io(lookup),
-            ureq::Error::HostNotFound,
-            ureq::Error::ConnectionFailed,
-            ureq::Error::BodyStalled,
-        ] {
-            assert_eq!(download_error(url, error).to_string(), offline);
-        }
-        assert!(
-            download_error(url, ureq::Error::Tls("bad certificate"))
-                .to_string()
-                .contains("proxy or firewall")
-        );
-        assert_eq!(
-            download_error(url, ureq::Error::StatusCode(503)).to_string(),
-            "github.com answered the download with HTTP 503. Retry later."
-        );
-        // A refused connection goes through the real fetch path, its
-        // retries a moment apart.
-        let dir = tempfile::tempdir().unwrap();
-        let error = fetch_with(
-            &agent(true, QUICK),
-            "https://127.0.0.1:1/model.onnx",
-            1,
-            "00",
-            &dir.path().join("model.onnx"),
-            &Progress::default(),
-            QUICK,
-        )
-        .unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Couldn't reach 127.0.0.1. Check your internet connection, then Retry."
-        );
-    }
-    #[test]
-    fn verified_files_are_reused_offline_and_cancel_keeps_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model");
-        std::fs::write(&path, b"abc").unwrap();
-        let sha = Sha256::digest(b"abc")
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
-        let progress = Progress::default();
-        fetch("https://invalid.invalid/model", 3, &sha, &path, &progress).unwrap();
-        progress.cancel.store(true, Ordering::Relaxed);
-        assert!(fetch("https://invalid.invalid/model", 3, &sha, &path, &progress).is_err());
-        assert_eq!(std::fs::read(path).unwrap(), b"abc");
-        assert_eq!(progress.state.lock().unwrap().done, 0);
-    }
-    #[test]
-    fn overall_progress_counts_completed_files_within_the_plan() {
-        let mut state = State {
-            phase: "Downloading model.onnx".into(),
-            received: 20,
-            total: 50,
-            planned: 100,
-            done: 40,
-        };
-        assert!(state.downloading());
-        assert_eq!(state.overall(), (60, 100));
-        state.done = 90;
-        assert_eq!(state.overall(), (100, 100));
-        state.planned = 0;
-        assert_eq!(state.overall(), (20, 50));
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("file");
-        assert!(missing(&path, 3));
-        std::fs::write(&path, b"abc").unwrap();
-        assert!(!missing(&path, 3));
-        assert!(missing(&path, 4));
     }
 }

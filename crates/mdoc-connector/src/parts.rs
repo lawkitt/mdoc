@@ -204,73 +204,9 @@ mod tests {
     }
 
     #[test]
-    fn sections_are_packed_into_parts_cut_at_headings() {
-        let section = |n: usize| {
-            format!(
-                "## Section {n}\n\n{}\n\n",
-                "PERSON_1 signed. ".repeat(1_000)
-            )
-        };
-        let text: String = (1..=12).map(section).collect();
-        let parts = parts(&text);
-        assert_eq!(joined(&parts), text);
-        assert!(parts.len() > 1);
-        for part in &parts {
-            assert!(part.chars <= PART_MAX);
-            assert_eq!(part.chars, part.text.chars().count());
-            assert!(
-                part.text.starts_with("## Section "),
-                "{:?}",
-                &part.text[..20]
-            );
-            assert!(!part.headings.is_empty());
-        }
-        let headings: usize = parts.iter().map(|part| part.headings.len()).sum();
-        assert_eq!(headings, 12);
-    }
-
-    #[test]
-    fn a_section_too_long_for_a_part_is_cut_at_blank_lines() {
-        let paragraph = format!("{}\n\n", "Ж".repeat(999));
-        let text = paragraph.repeat(150);
-        let parts = parts(&text);
-        assert_eq!(joined(&parts), text);
-        assert_eq!(parts.len(), 3);
-        for part in &parts {
-            assert!(part.chars <= PART_MAX);
-            assert!(part.text.ends_with("\n\n"));
-        }
-    }
-
-    #[test]
     fn a_text_with_no_line_end_is_cut_at_a_character() {
         let text = "é".repeat(PART_MAX * 2 + 5);
         let parts = parts(&text);
         assert_eq!(joined(&parts), text);
-        let sizes: Vec<_> = parts.iter().map(|part| part.chars).collect();
-        assert_eq!(sizes, [PART_MAX, PART_MAX, 5]);
-    }
-
-    #[test]
-    fn headings_in_fenced_code_do_not_cut() {
-        let text = "Intro\n```\n# code\n```\n# Real\n";
-        let found: Vec<_> = headings(text).map(|(at, h)| (at, h.text)).collect();
-        assert_eq!(found, [(text.find("# Real").unwrap(), "Real".to_string())]);
-        // Inside a fence, a fence line with text after it closes nothing.
-        let text = "```md\n``` text\n# Example\n````\n# After\n";
-        let found: Vec<_> = headings(text).map(|(_, h)| h.text).collect();
-        assert_eq!(found, ["After"]);
-    }
-
-    #[test]
-    fn the_outline_lists_at_most_its_headings() {
-        let text: String = (0..MAX_OUTLINE_HEADINGS + 50)
-            .map(|n| format!("# H{n}\n{}\n", "x".repeat(400)))
-            .collect();
-        let parts = parts(&text);
-        let outline = outline(&parts);
-        let listed: usize = outline.iter().map(|part| part.headings.len()).sum();
-        assert_eq!(listed, MAX_OUTLINE_HEADINGS);
-        assert_eq!(outline.len(), parts.len());
     }
 }

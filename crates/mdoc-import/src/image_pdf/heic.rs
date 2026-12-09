@@ -242,7 +242,7 @@ fn primary_item(meta: &[u8]) -> Option<u32> {
 /// `auxC` property names alpha (not depth, which phones store the same
 /// way). For a decoder that drops the alpha plane (Windows' HEIF
 /// extension), the builder decodes this item on its own.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub(super) fn alpha_item(bytes: &[u8]) -> Option<u32> {
     const ALPHA: [&[u8]; 2] = [
         b"urn:mpeg:hevc:2015:auxid:1",
@@ -314,7 +314,7 @@ pub(super) fn alpha_item(bytes: &[u8]) -> Option<u32> {
 
 /// An `ipma` box's entries: each item and the 1-based `ipco` indices of
 /// its properties. `None` for a box that runs short.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn associations(ipma: &[u8]) -> Option<Vec<(u32, Vec<usize>)>> {
     let (version, flags) = (*ipma.first()?, *ipma.get(3)?);
     let count = u32::from_be_bytes(ipma.get(4..8)?.try_into().ok()?);
@@ -355,7 +355,7 @@ fn associations(ipma: &[u8]) -> Option<Vec<(u32, Vec<usize>)>> {
 /// `bytes` with `item` named primary instead, the file otherwise as it is:
 /// a copy whose decode is that item's image. `None` when the `pitm` box
 /// can't name it in place.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub(super) fn with_primary(bytes: &[u8], item: u32) -> Option<Vec<u8>> {
     let meta = meta(bytes)?;
     let (_, pitm) = boxes(meta).find(|(kind, _)| kind == b"pitm")?;

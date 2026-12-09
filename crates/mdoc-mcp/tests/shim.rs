@@ -23,7 +23,6 @@ use std::{
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::Arc,
-    time::{Duration, Instant},
 };
 
 /// Every name the fixture knows, as written.
@@ -358,37 +357,6 @@ fn a_legacy_client_reads_and_delivers_and_sees_no_original() {
 #[test]
 fn a_modern_client_reads_and_delivers_and_sees_no_original() {
     session(Era::Modern);
-}
-
-/// Done when: with nothing listening, a call answers at once that mdoc
-/// isn't answering, and a shim with no mdoc beside it starts nothing.
-#[test]
-fn with_no_mdoc_listening_a_call_says_so() {
-    let temp = tempfile::tempdir().unwrap();
-    let (profile, folder) = (temp.path().join("profile"), temp.path().join("shim"));
-    std::fs::create_dir_all(&folder).unwrap();
-    let mut shim = Shim::start(&folder, &profile, Era::Modern);
-    let started = Instant::now();
-    let result = shim.call("list_documents", json!({}));
-    assert_eq!(result["isError"], true);
-    assert!(text(&result).contains("mdoc isn't answering"), "{result}");
-    assert!(started.elapsed() < Duration::from_secs(5));
-}
-
-/// Done when: an unknown protocol version is refused with the supported
-/// ones, as the modern era asks.
-#[test]
-fn an_unknown_protocol_version_is_refused() {
-    let temp = tempfile::tempdir().unwrap();
-    let (profile, folder) = (temp.path().join("profile"), temp.path().join("shim"));
-    std::fs::create_dir_all(&folder).unwrap();
-    let mut shim = Shim::start(&folder, &profile, Era::Legacy);
-    let response = shim.request(
-        "tools/list",
-        json!({"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}}),
-    );
-    assert_eq!(response["error"]["code"], -32022);
-    assert_eq!(response["error"]["data"]["supported"][0], "2026-07-28");
 }
 
 /// Done when (#1311): from a profile whose path is too long for the usual

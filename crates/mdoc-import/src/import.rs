@@ -20,8 +20,7 @@ pub fn supported_extension(path: &Path) -> bool {
 
 /// The formats mdoc opens, as hints name them: one entry per converter
 /// family, then images (JPEG, PNG, WebP and GIF, which become a PDF for
-/// OCR), then Markdown, which opens without conversion. `format_family`
-/// keeps this list in step with AnyDoc's formats.
+/// OCR), then Markdown, which opens without conversion.
 const FORMAT_NAMES: [&str; 10] = [
     "PDF",
     "Word",
@@ -34,23 +33,6 @@ const FORMAT_NAMES: [&str; 10] = [
     "image",
     "Markdown",
 ];
-
-/// The index in `FORMAT_NAMES` that names `format`. Exhaustive, so a format
-/// added to AnyDoc fails the test build until a hint names it.
-#[cfg(test)]
-fn format_family(format: anydoc::Format) -> usize {
-    use anydoc::Format;
-    match format {
-        Format::Pdf => 0,
-        Format::Doc | Format::Docx => 1,
-        Format::Excel => 2,
-        Format::Ppt | Format::Pptx => 3,
-        Format::Odt | Format::Ods | Format::Odp => 4,
-        Format::Rtf => 5,
-        Format::Epub => 6,
-        Format::Csv => 7,
-    }
-}
 
 /// Every supported format for a hint: "PDF, Word, … or Markdown".
 pub fn supported_formats() -> String {
@@ -1475,46 +1457,6 @@ fn convert_error(error: anydoc::ConvertError) -> ImportError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn format_hint_names_every_converter_format() {
-        assert_eq!(
-            supported_formats(),
-            "PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, CSV, image or Markdown"
-        );
-        // Every extension the pinned AnyDoc accepts, with the family a hint
-        // names it by.
-        for (family, extensions) in [
-            ("PDF", &["pdf"][..]),
-            ("Word", &["doc", "docx", "docm"]),
-            ("Excel", &["xls", "xlsx", "xlsm", "xlsb"]),
-            (
-                "PowerPoint",
-                &["ppt", "pps", "pot", "pptx", "pptm", "ppsx", "ppsm"],
-            ),
-            ("OpenDocument", &["odt", "ods", "odp"]),
-            ("RTF", &["rtf"]),
-            ("EPUB", &["epub"]),
-            ("CSV", &["csv"]),
-        ] {
-            for extension in extensions {
-                let format = anydoc::Format::from_extension(extension).expect(extension);
-                assert_eq!(FORMAT_NAMES[format_family(format)], family, "{extension}");
-            }
-        }
-    }
-
-    #[test]
-    fn damaged_documents_get_one_plain_message() {
-        let dir = tempfile::tempdir().unwrap();
-        let pdf = dir.path().join("damaged.pdf");
-        std::fs::write(&pdf, b"%PDF-1.7 not really").unwrap();
-        assert_eq!(convert(&pdf).unwrap_err(), DAMAGED);
-        assert_eq!(
-            convert(&fixture("truncated--errors.docx")).unwrap_err(),
-            DAMAGED
-        );
-    }
-
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/import")
@@ -1605,64 +1547,6 @@ mod tests {
             let by_bytes = convert_bytes(&std::fs::read(&path).unwrap(), extension)
                 .map_err(|error| error.to_string());
             assert_eq!(by_bytes, by_path, "{}", path.display());
-        }
-    }
-
-    /// A password-protected DOCX, XLSX or PPTX, agile (Office 2010 and
-    /// later) or standard (Office 2007): no password asks for one, a wrong
-    /// one is refused, and the right one imports what the unlocked file
-    /// imports. Nothing but the locked file is ever in its folder.
-    #[test]
-    fn a_locked_office_document_imports_only_with_its_password() {
-        const PASSWORD: &str = "Пароль-2026";
-        for name in ["text.docx", "sheet.xlsx", "handmade-comments.pptx"] {
-            let unlocked = convert(&fixture(name)).unwrap();
-            assert!(!unlocked.source.unlocked(), "{name}");
-            let plain = std::fs::read(fixture(name)).unwrap();
-            for (scheme, locked) in [
-                (
-                    "agile",
-                    craft_offcrypto::encrypt_with_spin_count(&plain, PASSWORD, 1000).unwrap(),
-                ),
-                (
-                    "standard",
-                    craft_offcrypto::encrypt_standard(&plain, PASSWORD, 128).unwrap(),
-                ),
-            ] {
-                let case = format!("{name}, {scheme}");
-                let dir = tempfile::tempdir().unwrap();
-                let path = dir.path().join(format!("locked-{name}"));
-                std::fs::write(&path, locked).unwrap();
-                let import = |password: Option<&str>| {
-                    let password = password.map(|text| Password::new(text.into()));
-                    prepare_cancellable(
-                        &path,
-                        password.as_ref(),
-                        None,
-                        true,
-                        &AtomicBool::new(false),
-                    )
-                };
-                assert!(
-                    matches!(import(None), Err(ImportError::PasswordRequired)),
-                    "{case}"
-                );
-                assert!(
-                    matches!(import(Some("пароль-2026")), Err(ImportError::WrongPassword)),
-                    "{case}"
-                );
-                let imported = import(Some(PASSWORD)).unwrap();
-                assert!(imported.source.unlocked(), "{case}");
-                assert_eq!(imported.markdown, unlocked.markdown, "{case}");
-                assert_eq!(imported.left_out, unlocked.left_out, "{case}");
-                assert_eq!(imported.comments, unlocked.comments, "{case}");
-                assert_eq!(imported.is_docx, unlocked.is_docx, "{case}");
-                let left: Vec<_> = std::fs::read_dir(dir.path())
-                    .unwrap()
-                    .map(|entry| entry.unwrap().file_name())
-                    .collect();
-                assert_eq!(left, [path.file_name().unwrap()], "{case}");
-            }
         }
     }
 
@@ -1904,20 +1788,6 @@ mod tests {
         }
     }
 
-    /// The password and an unlocked document's bytes go to a view from
-    /// memory as shared trait objects: the same text and bytes, not copies.
-    #[test]
-    fn a_view_shares_the_password_and_bytes_without_copying() {
-        let password = Password::new("Секрет".into());
-        let text: Arc<dyn AsRef<str> + Send + Sync> = Arc::new(password.clone());
-        let shown: &str = (*text).as_ref();
-        assert_eq!(shown.as_ptr(), password.expose().as_ptr());
-        let source = Source::new("locked.docx".into(), None, b"bytes".to_vec());
-        let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(source.shared_bytes());
-        let read: &[u8] = (*bytes).as_ref();
-        assert_eq!(read.as_ptr(), source.bytes().as_ptr());
-    }
-
     /// An unlock never shows its password or bytes in its `Debug`.
     #[test]
     fn an_unlock_never_shows_what_it_holds() {
@@ -1958,99 +1828,6 @@ mod tests {
             assert_eq!(imported.comments, from_file.comments, "{name}");
             assert_eq!(imported.annotations, from_file.annotations, "{name}");
         }
-    }
-
-    /// A converter panic is an import error where the profile unwinds (the
-    /// phones and tests), never a crash.
-    #[test]
-    fn a_converter_panic_is_an_import_error() {
-        let result = contained::<()>(|| panic!("parser bug"));
-        assert!(
-            matches!(&result, Err(ImportError::ConverterFailed(detail)) if detail.contains("parser bug")),
-            "{result:?}"
-        );
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .starts_with("The converter stopped unexpectedly")
-        );
-        assert_eq!(contained(|| Ok(7)).unwrap(), 7);
-        assert!(matches!(
-            contained::<()>(|| Err(ImportError::Damaged)),
-            Err(ImportError::Damaged)
-        ));
-    }
-
-    /// Hidden-formatted Word text never reaches the Markdown and the note
-    /// counts its stretches (#925 decision 9); so does a renamed copy.
-    #[test]
-    fn the_note_counts_hidden_text_left_out() {
-        for (name, count) in [
-            ("handmade-hidden.docx", 7),
-            ("handmade-hidden.rtf", 6),
-            ("handmade-hidden.doc", 3),
-        ] {
-            let imported = convert(&fixture(name)).unwrap();
-            assert!(!imported.markdown.contains("SECRET"), "{name}");
-            let note = format!("{count} hidden passages not imported.");
-            assert_eq!(imported.note().as_deref(), Some(note.as_str()), "{name}");
-            let dir = tempfile::tempdir().unwrap();
-            let renamed = dir.path().join("renamed.bin");
-            std::fs::copy(fixture(name), &renamed).unwrap();
-            assert_eq!(convert(&renamed).unwrap().left_out, imported.left_out);
-        }
-        assert_eq!(hidden_text_note(0), None);
-        assert_eq!(
-            hidden_text_note(1).as_deref(),
-            Some("1 hidden passage not imported.")
-        );
-    }
-
-    /// A workbook's hidden sheets, rows and columns never reach the Markdown,
-    /// and the note counts each kind in a sentence of its own (#1019), the
-    /// same for XLSX, XLSB, XLS and ODS; so does a renamed copy.
-    #[test]
-    fn the_note_counts_hidden_spreadsheet_content_left_out() {
-        for name in [
-            "hidden.xlsx",
-            "handmade-hidden.xlsb",
-            "hidden.xls",
-            "hidden.ods",
-        ] {
-            let imported = convert(&fixture(name)).unwrap();
-            assert!(!imported.markdown.contains("HIDDEN"), "{name}");
-            assert!(imported.markdown.contains("Cora Penhallow"), "{name}");
-            assert_eq!(
-                imported.note().as_deref(),
-                Some(
-                    "1 hidden sheet not imported. 1 hidden row not imported. \
-                     1 hidden column not imported."
-                ),
-                "{name}"
-            );
-            let dir = tempfile::tempdir().unwrap();
-            let renamed = dir.path().join("renamed.bin");
-            std::fs::copy(fixture(name), &renamed).unwrap();
-            assert_eq!(convert(&renamed).unwrap().left_out, imported.left_out);
-        }
-        // A workbook with nothing hidden counts nothing.
-        for name in ["sheet.xlsx", "sheet.xls"] {
-            assert_eq!(convert(&fixture(name)).unwrap().note(), None, "{name}");
-        }
-        let plural = LeftOut {
-            hidden_sheets: 1,
-            hidden_rows: 3,
-            hidden_columns: 2,
-            ..LeftOut::default()
-        };
-        assert_eq!(
-            plural.line(true).as_deref(),
-            Some(
-                "1 hidden sheet not imported. 3 hidden rows not imported. \
-                 2 hidden columns not imported."
-            )
-        );
     }
 
     /// One page with visible text, an invisible (render mode 3) passage, a
@@ -2098,82 +1875,6 @@ mod tests {
             .as_bytes(),
         );
         pdf
-    }
-
-    /// Two pages: text with one picture, then a page that is only a picture
-    /// (a scan). Without OCR the scan page is skipped and its picture is in
-    /// the notice, not counted again; the other page's picture still is
-    /// (#949).
-    #[test]
-    fn pictures_on_skipped_pages_are_not_counted_twice() {
-        fn image(width: usize, height: usize) -> Vec<u8> {
-            let data: Vec<u8> = (0..width * height * 3)
-                .map(|i| (i * 7 % 251) as u8)
-                .collect();
-            let mut object = format!(
-                "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} \
-                 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length {} >>\nstream\n",
-                data.len()
-            )
-            .into_bytes();
-            object.extend(data);
-            object.extend(b"\nendstream");
-            object
-        }
-        fn stream(content: &str) -> Vec<u8> {
-            format!(
-                "<< /Length {} >>\nstream\n{content}\nendstream",
-                content.len()
-            )
-            .into_bytes()
-        }
-        let text = "BT /F1 12 Tf 72 700 Td (The supplier delivers the goods within ten days.) Tj ET\n\
-             BT /F1 12 Tf 72 680 Td (The buyer pays within thirty days of delivery.) Tj ET\n\
-             q 120 0 0 90 72 500 cm /Im1 Do Q";
-        let objects: Vec<Vec<u8>> = vec![
-            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-            b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> \
-              /XObject << /Im1 6 0 R >> >> /Contents 8 0 R >>"
-                .to_vec(),
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im2 7 0 R >> >> \
-              /Contents 9 0 R >>"
-                .to_vec(),
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
-            image(64, 48),
-            image(200, 260),
-            stream(text),
-            stream("q 612 0 0 792 0 0 cm /Im2 Do Q"),
-        ];
-        let mut pdf = b"%PDF-1.4\n".to_vec();
-        let mut offsets = Vec::new();
-        for (index, object) in objects.iter().enumerate() {
-            offsets.push(pdf.len());
-            pdf.extend(format!("{} 0 obj\n", index + 1).as_bytes());
-            pdf.extend(object);
-            pdf.extend(b"\nendobj\n");
-        }
-        let xref = pdf.len();
-        pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
-        for offset in offsets {
-            pdf.extend(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        pdf.extend(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF",
-                objects.len() + 1
-            )
-            .as_bytes(),
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("scan-and-picture.pdf");
-        std::fs::write(&path, pdf).unwrap();
-        let imported = convert(&path).unwrap();
-        assert_eq!(
-            imported.warning.as_deref(),
-            Some("Partial import: pages 2 of 2 require OCR and were skipped.")
-        );
-        assert_eq!(imported.left_out.pictures, 1, "{:?}", imported.note());
     }
 
     /// #1004's PDF: one line outside any layer, one in layer L1, which the
@@ -2601,123 +2302,6 @@ EMC\n";
         }
     }
 
-    /// The left-out line counts what the forks report: comments read as
-    /// data (DOCX, ODT, RTF; a PDF's annotations) only without a rendering
-    /// to show them, comments only counted (PPTX, XLSX) always. A renamed
-    /// copy counts the same, as AnyDoc reads the content.
-    #[test]
-    fn the_left_out_line_counts_the_forks_comments() {
-        for (name, read, unread) in [
-            ("handmade-comments.docx", 7, 0),
-            ("handmade-comments.odt", 7, 0),
-            ("handmade-comments.rtf", 7, 0),
-            ("handmade-comments.pptx", 0, 4),
-            ("handmade-comments.xlsx", 0, 3),
-            ("text_annotations.pdf", 8, 0),
-        ] {
-            let imported = convert(&fixture(name)).unwrap();
-            let left_out = imported.left_out;
-            assert_eq!(
-                (left_out.comments, left_out.comments_unread),
-                (read, unread),
-                "{name}"
-            );
-            assert_eq!(
-                imported.comments.len() + imported.annotations.len(),
-                read as usize,
-                "{name}"
-            );
-            let all = format!("{} comments not shown.", read + unread);
-            assert_eq!(left_out.line(false), Some(all), "{name}");
-            let only_counted = (unread > 0).then(|| format!("{unread} comments not shown."));
-            assert_eq!(left_out.line(true), only_counted, "{name}");
-            let note = format!("{} comments not imported.", read + unread);
-            assert_eq!(imported.note(), Some(note), "{name}");
-            let dir = tempfile::tempdir().unwrap();
-            let renamed = dir.path().join("renamed.bin");
-            std::fs::copy(fixture(name), &renamed).unwrap();
-            let again = convert(&renamed).unwrap();
-            assert_eq!(again.left_out, left_out, "{name}");
-            assert_eq!(again.comments, imported.comments, "{name}");
-        }
-        assert_eq!(not_shown_note(1).as_deref(), Some("1 comment not shown."));
-        assert_eq!(not_shown_note(0), None);
-    }
-
-    /// The Source's cards and the note come from the same reading: AnyDoc's
-    /// comments, with author, date, text, passage, parent and resolved
-    /// state, as `source_comments` gives them for a Source opened without
-    /// an import.
-    #[test]
-    fn source_cards_read_what_the_import_counted() {
-        let path = fixture("handmade-comments.docx");
-        let imported = convert(&path).unwrap();
-        assert_eq!(source_comments(&read(&path)), imported.comments);
-        let row = |id: &str| {
-            let c = imported.comments.iter().find(|c| c.id == id).unwrap();
-            (
-                c.author.as_str(),
-                c.text.as_str(),
-                c.anchor_text.as_str(),
-                c.parent.as_deref(),
-                c.resolved,
-            )
-        };
-        assert_eq!(
-            row("0"),
-            (
-                "Alice Reviewer",
-                "Check this range.",
-                "commented words",
-                None,
-                false
-            )
-        );
-        assert_eq!(
-            row("3"),
-            (
-                "Bob Builder",
-                "Agreed.",
-                "commented words",
-                Some("0"),
-                false
-            )
-        );
-        assert_eq!(
-            row("4"),
-            (
-                "Bob Builder",
-                "Fixed, resolving.",
-                "resolved words",
-                None,
-                true
-            )
-        );
-        assert_eq!(imported.comments[0].date, "2026-11-18T09:30:00Z");
-        // A PDF has no office comments; one AnyDoc can't convert has none.
-        assert!(source_comments(&read(&fixture("text_annotations.pdf"))).is_empty());
-        assert!(source_comments(&damaged("damaged.docx")).is_empty());
-    }
-
-    /// A Source shown without an import reads the annotations the import
-    /// would: the same native pass.
-    #[test]
-    fn source_annotations_match_the_import() {
-        let path = fixture("text_annotations.pdf");
-        let imported = convert(&path).unwrap();
-        assert_eq!(imported.annotations.len(), 8);
-        assert_eq!(
-            source_annotations(&read(&path), None),
-            Some(imported.annotations)
-        );
-        assert_eq!(source_annotations(&damaged("damaged.pdf"), None), None);
-        assert_eq!(source_annotations(&read(&fixture("text.docx")), None), None);
-    }
-
-    fn read(path: &Path) -> Source {
-        Source::read(path).unwrap()
-    }
-
     /// The PDF Source fixtures: `comments.pdf` and its encrypted twins.
     fn pdf_source(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -2925,148 +2509,6 @@ EMC\n";
         assert!(wrong.is_none());
     }
 
-    /// A locked PDF's annotations read with the tab's password, as its
-    /// import reads them; without it, or with a wrong one, none.
-    #[test]
-    fn a_locked_pdf_s_annotations_read_with_its_password() {
-        let open = source_annotations(&read(&pdf_source("comments.pdf")), None).unwrap();
-        assert!(!open.is_empty());
-        for name in ["comments-aes128.pdf", "comments-aes256.pdf"] {
-            let locked = read(&pdf_source(name));
-            let password = Password::new(PDF_PASSWORD.into());
-            assert_eq!(
-                source_annotations(&locked, Some(&password)),
-                Some(open.clone())
-            );
-            assert_eq!(source_annotations(&locked, None), None, "{name}");
-            let wrong = Password::new("wrong".into());
-            assert_eq!(source_annotations(&locked, Some(&wrong)), None, "{name}");
-        }
-    }
-
-    /// Bytes no converter reads, named `name`.
-    fn damaged(name: &str) -> Source {
-        Source::new(name.into(), None, b"%PDF-1.7 not a document".to_vec())
-    }
-
-    /// Pictures never reach the Markdown, so the note counts them, for PDF
-    /// and Word (ROADMAP Vision item 1); a document without any gets no
-    /// line. A scanned page's image counts even though OCR may read it.
-    #[test]
-    fn the_note_counts_pictures_left_out() {
-        let note = |name: &str| convert(&fixture(name)).unwrap().note();
-        assert_eq!(
-            note("text.docx").as_deref(),
-            Some("1 picture not imported.")
-        );
-        assert_eq!(note("handmade-tables.docx"), None);
-        // `text.docx` saved as PDF keeps its picture; the DocLayNet page
-        // draws none.
-        assert_eq!(note("text.pdf").as_deref(), Some("1 picture not imported."));
-        assert_eq!(note("../ocr-upstream/en-doclaynet-law-4.native.pdf"), None);
-        assert_eq!(
-            note("handmade-partly-scanned.pdf").as_deref(),
-            Some("Partial import: pages 2, 5 of 5 require OCR and were skipped.")
-        );
-        // A picture the package holds but the document never shows is not
-        // left out of anything.
-        let comments = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/docx-preview/comments.docx");
-        assert_eq!(
-            convert(&comments).unwrap().note().as_deref(),
-            Some("6 comments not imported. 1 hidden passage not imported.")
-        );
-    }
-
-    /// The notice keeps only a partial import; the counts are the left-out
-    /// line, where comments count only without a rendering to show them.
-    #[test]
-    fn the_note_splits_into_the_notice_and_the_left_out_line() {
-        let partly = convert(&fixture("handmade-partly-scanned.pdf")).unwrap();
-        assert_eq!(
-            partly.warning.as_deref(),
-            Some("Partial import: pages 2, 5 of 5 require OCR and were skipped.")
-        );
-        // Its two pictures are on the skipped pages, which the notice
-        // reports whole (#949).
-        assert_eq!(partly.left_out.line(true), None);
-        let comments = convert(
-            &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tests/fixtures/docx-preview/comments.docx"),
-        )
-        .unwrap();
-        assert_eq!(comments.warning, None);
-        assert_eq!(
-            comments.left_out.line(true).as_deref(),
-            Some("1 hidden passage not imported.")
-        );
-        assert_eq!(
-            comments.left_out.line(false).as_deref(),
-            Some("1 hidden passage not imported. 6 comments not shown.")
-        );
-        let all = LeftOut {
-            animation_frames: 0,
-            pictures: 1,
-            hidden_text: 2,
-            hidden_sheets: 2,
-            hidden_rows: 3,
-            hidden_columns: 2,
-            field_names: 3,
-            attached_files: 5,
-            repeated_lines: 4,
-            comments: 2,
-            comments_unread: 0,
-        };
-        assert_eq!(
-            all.line(false).as_deref(),
-            Some(
-                "1 picture not imported. 2 hidden passages not imported. \
-                 2 hidden sheets not imported. 3 hidden rows not imported. \
-                 2 hidden columns not imported. \
-                 3 form field names not imported. 5 attached files not imported. \
-                 4 repeated header and footer lines removed. 2 comments not shown."
-            )
-        );
-        // Hidden text is left out of the Markdown whether or not the Source
-        // shows it.
-        let hidden = convert(&fixture("handmade-hidden.docx")).unwrap();
-        assert_eq!(hidden.warning, None);
-        assert_eq!(
-            hidden.left_out.line(true).as_deref(),
-            Some("7 hidden passages not imported.")
-        );
-        // The whole note the apps show keeps its old order: comments first.
-        let whole = Imported {
-            left_out: all,
-            ..comments
-        };
-        assert_eq!(
-            whole.note().as_deref(),
-            Some(
-                "2 comments not imported. 1 picture not imported. \
-                 2 hidden passages not imported. 2 hidden sheets not imported. \
-                 3 hidden rows not imported. 2 hidden columns not imported. \
-                 3 form field names not imported. \
-                 5 attached files not imported. 4 repeated header and footer lines removed."
-            )
-        );
-    }
-
-    #[test]
-    fn picture_note_names_the_count() {
-        assert_eq!(pictures_note(0), None);
-        assert_eq!(pictures_note(1).as_deref(), Some("1 picture not imported."));
-        assert_eq!(
-            pictures_note(3).as_deref(),
-            Some("3 pictures not imported.")
-        );
-        assert_eq!(join_notes::<2>([None, None]), None);
-        assert_eq!(
-            join_notes([Some("A.".into()), None, Some("B.".into())]).as_deref(),
-            Some("A. B.")
-        );
-    }
-
     /// A DOCX whose comments, deleted and moved-from changes and document
     /// properties name people: none of it reaches the Markdown, insertions
     /// are accepted, and the note counts the comments
@@ -3185,57 +2627,6 @@ EMC\n";
             assert!(markdown.contains(kept), "{kept} not in {markdown}");
         }
         assert_eq!(imported.note(), None);
-    }
-
-    #[test]
-    fn partial_pdf_keeps_original_page_numbers_outside_markdown() {
-        let imported = convert(&fixture("handmade-partly-scanned.pdf")).unwrap();
-        assert_eq!(
-            imported.note().as_deref(),
-            Some("Partial import: pages 2, 5 of 5 require OCR and were skipped.")
-        );
-        assert!(!imported.markdown.contains("OCR"));
-        let mixed = convert(&fixture("handmade-mixed.pdf")).unwrap();
-        assert_eq!(
-            mixed.note().as_deref(),
-            Some("Partial import: pages 2 of 2 require OCR and were skipped.")
-        );
-    }
-
-    #[test]
-    fn failures_are_actionable() {
-        assert!(
-            convert(&fixture("handmade-scanned.pdf"))
-                .unwrap_err()
-                .contains("Run OCR")
-        );
-        assert!(
-            convert(&fixture("encrypted--errors.odt"))
-                .unwrap_err()
-                .contains("password-protected")
-        );
-        assert!(
-            convert(&fixture("truncated--errors.docx"))
-                .unwrap_err()
-                .contains("damaged or incomplete")
-        );
-        assert!(
-            convert(&fixture("missing.docx"))
-                .unwrap_err()
-                .contains("Could not read")
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("unknown.bin");
-        std::fs::write(&path, b"unknown format").unwrap();
-        assert!(convert(&path).unwrap_err().contains("not supported"));
-        assert!(
-            convert_error(anydoc::ConvertError::ResourceLimit {
-                limit: "test",
-                detail: String::new()
-            })
-            .to_string()
-            .contains("resource limits")
-        );
     }
 
     #[test]

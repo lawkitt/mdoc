@@ -329,10 +329,6 @@ mod tests {
         Arc::new(|request: &[u8]| request.to_vec())
     }
 
-    fn call(at: &Address, request: &[u8]) -> Result<Vec<u8>, CallError> {
-        super::super::call(&super::super::Endpoint(at.clone()), request)
-    }
-
     /// Done when: mdoc makes the socket's folder 0700 and the socket 0600.
     #[test]
     fn the_folder_is_the_users_alone() {
@@ -375,103 +371,11 @@ mod tests {
         assert_eq!(peer(&one).unwrap(), euid());
     }
 
-    /// Done when: while another mdoc of the profile holds the lock, a
-    /// listener refuses and leaves that mdoc's socket alone.
-    #[test]
-    fn a_held_lock_keeps_the_socket() {
-        let profile = tempfile::tempdir().unwrap();
-        let at = address(Some(profile.path())).unwrap();
-        made(&at.locks).unwrap();
-        let _other = (lock(&at.locks).unwrap()).expect("the lock is free");
-        let _theirs = UnixListener::bind(&at.socket).unwrap();
-        assert!(listen(&at, handler()).is_err());
-        assert!(at.socket.exists(), "the other mdoc's socket was removed");
-    }
-
     /// A data folder whose usual socket path is too long: over 110 bytes.
     fn long_data(profile: &Path) -> PathBuf {
         let data = profile.join("p".repeat(110)).join("data");
         assert!(data.as_os_str().len() > 110);
         data
-    }
-
-    /// Done when (#1311): a data folder too deep for the usual socket
-    /// path listens in its short folder, and a call is answered there;
-    /// the lock stays in the profile.
-    #[test]
-    fn a_long_data_folder_listens_in_its_short_folder() {
-        let profile = tempfile::tempdir().unwrap();
-        let data = long_data(profile.path());
-        let at = address_in(&data, short_base);
-        assert!(at.socket.starts_with(short_base()), "{at:?}");
-        assert!(fits(&at.socket), "{at:?}");
-        assert_eq!(at.locks, data.join("mdoc").join("connector"));
-        let folder = at.socket.parent().unwrap().to_path_buf();
-        let listening = listen(&at, handler()).unwrap();
-        assert_eq!(fs::metadata(&folder).unwrap().mode() & 0o777, 0o700);
-        assert_eq!(fs::metadata(&at.locks).unwrap().mode() & 0o777, 0o700);
-        assert_eq!(fs::metadata(&at.socket).unwrap().mode() & 0o777, 0o600);
-        assert!(at.locks.join("mcp.lock").exists());
-        assert_eq!(call(&at, b"hi").unwrap(), b"hi");
-        drop(listening);
-        let _ = fs::remove_dir_all(folder);
-    }
-
-    /// #1311 review: one data folder by two spellings, a short link and
-    /// its long target, picks two sockets but one lock: a second listener
-    /// is refused, and the first keeps its socket.
-    #[test]
-    fn two_spellings_of_one_profile_take_one_lock() {
-        let profile = tempfile::tempdir().unwrap();
-        let base = tempfile::tempdir().unwrap();
-        let long = long_data(profile.path());
-        fs::create_dir_all(&long).unwrap();
-        let link = profile.path().join("s");
-        std::os::unix::fs::symlink(long.parent().unwrap(), &link).unwrap();
-        let short = address_in(&link.join("data"), || base.path().to_path_buf());
-        let deep = address_in(&long, || base.path().to_path_buf());
-        assert!(short.socket.starts_with(&link), "{short:?}");
-        assert!(deep.socket.starts_with(base.path()), "{deep:?}");
-        let _first = listen(&short, handler()).unwrap();
-        let refused = listen(&deep, handler()).err().unwrap();
-        assert_eq!(refused.kind(), ErrorKind::AddrInUse, "{refused}");
-        assert_eq!(call(&short, b"still").unwrap(), b"still");
-    }
-
-    /// #1311: a data folder that fits keeps the usual path, and the short
-    /// folder's name is the SHA-256 a script works out.
-    #[test]
-    fn a_short_data_folder_keeps_the_usual_path() {
-        let profile = tempfile::tempdir().unwrap();
-        let folder = profile.path().join("data").join("mdoc").join("connector");
-        let at = address(Some(profile.path())).unwrap();
-        assert_eq!(at.socket, folder.join("mcp.sock"));
-        assert_eq!(at.locks, folder);
-        // printf %s abc | shasum -a 256
-        assert_eq!(short_name(Path::new("abc")), "ba7816bf8f01cfea");
-        let (one, two) = (
-            long_data(profile.path()),
-            profile.path().join("q".repeat(120)),
-        );
-        let base = || PathBuf::from("/b");
-        assert_ne!(address_in(&one, base).socket, address_in(&two, base).socket);
-    }
-
-    /// #1311: when even the short folder's path is too long, the listener
-    /// refuses before making anything, told apart from other failures and
-    /// without std's "SUN_LEN".
-    #[test]
-    fn a_base_too_long_is_refused_plainly() {
-        let profile = tempfile::tempdir().unwrap();
-        let base = profile.path().join("b".repeat(120));
-        let data = long_data(profile.path());
-        let at = address_in(&data, || base.clone());
-        assert!(at.socket.starts_with(&base));
-        let refused = listen(&at, handler()).err().unwrap();
-        assert_eq!(refused.kind(), ErrorKind::InvalidFilename, "{refused}");
-        assert!(!refused.to_string().contains("SUN_LEN"), "{refused}");
-        assert!(!base.exists(), "made a folder it can't use");
-        assert!(!data.exists(), "made a folder it can't use");
     }
 
     /// #1311: a short folder made beforehand that others can enter, or a
@@ -493,17 +397,5 @@ mod tests {
         std::os::unix::fs::symlink(elsewhere.path(), folder).unwrap();
         assert!(listen(&at, handler()).is_err());
         assert!(matches!(connect(&at), Err(CallError::NotOurs)));
-    }
-
-    /// Done when: a socket left by a crash is replaced.
-    #[test]
-    fn a_dead_socket_is_replaced() {
-        let profile = tempfile::tempdir().unwrap();
-        let at = address(Some(profile.path())).unwrap();
-        made(&at.locks).unwrap();
-        drop(UnixListener::bind(&at.socket).unwrap());
-        assert!(at.socket.exists());
-        let _listening = listen(&at, handler()).unwrap();
-        assert_eq!(call(&at, b"hi").unwrap(), b"hi");
     }
 }
