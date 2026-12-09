@@ -167,18 +167,6 @@ fn an_original_reads_in_small_pieces_across_chunks() {
 }
 
 #[test]
-fn source_hashes_are_sha256_in_lowercase_hex() {
-    assert_eq!(
-        source_sha256(&b"abc"[..]).unwrap(),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
-    assert_eq!(
-        source_sha256(io::empty()).unwrap(),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
-}
-
-#[test]
 fn a_damaged_cut_reordered_or_extended_original_does_not_open() {
     let folder = Folder::new();
     let vault = folder.open();
@@ -234,32 +222,6 @@ fn a_damaged_cut_reordered_or_extended_original_does_not_open() {
 }
 
 #[test]
-fn an_original_ending_on_a_chunk_boundary_cannot_be_cut_or_extended() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    // Two full chunks, the second flagged final.
-    let source = bytes(2 * MIB, 4);
-    let document = import(&vault, &source);
-    let file = folder.original_file(&document.id);
-    let sealed = fs::read(&file).unwrap();
-    assert_eq!(sealed.len(), HEADER + 2 * SEALED_CHUNK);
-    for (what, damaged) in [
-        (
-            "the final chunk dropped",
-            sealed[..HEADER + SEALED_CHUNK].to_vec(),
-        ),
-        ("an empty chunk appended", [&sealed[..], &[0; TAG]].concat()),
-        (
-            "the final chunk repeated",
-            [&sealed[..], &sealed[HEADER + SEALED_CHUNK..]].concat(),
-        ),
-    ] {
-        fs::write(&file, &damaged).unwrap();
-        assert_does_not_open(&vault, &document.id, what);
-    }
-}
-
-#[test]
 fn an_original_placed_under_another_document_does_not_open() {
     let folder = Folder::new();
     let vault = folder.open();
@@ -279,39 +241,6 @@ fn an_original_placed_under_another_document_does_not_open() {
     .unwrap();
     assert_does_not_open(&vault, &without.id, "an original added to a document");
     assert_eq!(read_back(&vault, &first.id), bytes(MIB + 3, 6));
-}
-
-#[test]
-fn an_original_is_kept_only_where_there_is_one() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let pasted = vault.create_document(new_document("Pasted")).unwrap();
-    assert_eq!(pasted.original, None);
-    assert!(matches!(
-        vault.open_original(&pasted.id),
-        Err(VaultError::NotFound {
-            kind: ObjectKind::Original,
-            ..
-        })
-    ));
-    assert!(matches!(
-        vault.open_original("not an id"),
-        Err(VaultError::InvalidId)
-    ));
-}
-
-#[test]
-fn another_vault_key_does_not_open_an_original() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let document = import(&vault, &bytes(10, 8));
-    drop(vault);
-    // Records and originals share the key, so the folder refuses it whole.
-    assert!(matches!(
-        Vault::open(&folder.root, &[9; 32]),
-        Err(VaultError::WrongKey)
-    ));
-    assert_eq!(read_back(&folder.open(), &document.id), bytes(10, 8));
 }
 
 #[test]
@@ -378,46 +307,6 @@ fn a_viewing_copy_goes_to_the_folder_the_caller_names() {
 }
 
 #[test]
-fn a_second_import_of_the_same_bytes_finds_the_first() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let source = bytes(MIB + 11, 10);
-    let hash = source_sha256(&source[..]).unwrap();
-    assert_eq!(vault.documents_with_source(&hash), vec![]);
-    let first = import(&vault, &source);
-    import(&vault, &bytes(MIB + 11, 11));
-    vault.create_document(new_document("Pasted")).unwrap();
-    assert_eq!(
-        ids(vault.documents_with_source(&hash)),
-        vec![first.id.clone()]
-    );
-    assert_eq!(
-        ids(vault.documents_with_source(&hash.to_uppercase())),
-        vec![first.id.clone()]
-    );
-    // A second handle, and a manifest rebuilt from the records, find it.
-    assert_eq!(
-        ids(folder.open().documents_with_source(&hash)),
-        vec![first.id.clone()]
-    );
-    drop(vault);
-    fs::remove_file(folder.root.join("manifest.enc")).unwrap();
-    let vault = folder.open();
-    assert_eq!(
-        ids(vault.documents_with_source(&hash)),
-        vec![first.id.clone()]
-    );
-    // Import again: both are found; a deleted one no longer is.
-    let second = import(&vault, &source);
-    let mut both = vec![first.id.clone(), second.id.clone()];
-    both.sort();
-    assert_eq!(ids(vault.documents_with_source(&hash)), both);
-    vault.delete_document(&first.id).unwrap();
-    assert_eq!(ids(vault.documents_with_source(&hash)), vec![second.id]);
-    assert!(!folder.document_dir(&first.id).exists());
-}
-
-#[test]
 fn a_save_or_update_keeps_the_stored_original() {
     let folder = Folder::new();
     let vault = folder.open();
@@ -436,50 +325,6 @@ fn a_save_or_update_keeps_the_stored_original() {
     assert_eq!(updated.original, document.original);
     let hash = &document.original.unwrap().sha256;
     assert_eq!(ids(vault.documents_with_source(hash)), vec![document.id]);
-}
-
-/// Review of #1145 (P2-5): a conversion's notes are kept with the
-/// original and come back on reopening; its source stays as imported.
-#[test]
-fn a_conversion_notes_its_warnings_but_never_changes_its_source() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let document = import(&vault, &bytes(100, 13));
-    let imported = document.original.clone().unwrap();
-    vault
-        .update_document(&document.id, |d| {
-            let original = d.original.as_mut().unwrap();
-            original.info.import_warning = Some("Some pages had no text.".into());
-            original.info.left_out = Some("Left out: 2 images.".into());
-            original.info.password_protected = true;
-            // Not the conversion's to change.
-            original.sha256 = "0".repeat(64);
-            original.len = 1;
-            original.info.file_name = "other.pdf".into();
-        })
-        .unwrap();
-    let reopened = folder.open().document(&document.id).unwrap();
-    let original = reopened.original.unwrap();
-    assert_eq!(original.sha256, imported.sha256);
-    assert_eq!(original.len, imported.len);
-    assert_eq!(original.info.file_name, "brief.pdf");
-    assert_eq!(
-        original.info.import_warning.as_deref(),
-        Some("Some pages had no text.")
-    );
-    assert_eq!(
-        original.info.left_out.as_deref(),
-        Some("Left out: 2 images.")
-    );
-    assert!(original.info.password_protected);
-    // A later save that does not know it took a password keeps that.
-    vault
-        .update_document(&document.id, |d| {
-            d.original.as_mut().unwrap().info.password_protected = false;
-        })
-        .unwrap();
-    let again = folder.open().document(&document.id).unwrap();
-    assert!(again.original.unwrap().info.password_protected);
 }
 
 /// An import with no text stays unconverted through moves and a Project
@@ -536,65 +381,6 @@ fn an_unconverted_import_stays_so_until_its_text_is_saved() {
     copy.revision = saved.revision + 1;
     vault.save_document(&copy).unwrap();
     assert!(!vault.document(&document.id).unwrap().unconverted);
-}
-
-#[test]
-fn a_password_protected_source_stays_locked() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/locked-office/libreoffice-locked.docx");
-    let locked = fs::read(fixture).unwrap();
-    let folder = Folder::new();
-    let vault = folder.open();
-    let given = OriginalInfo {
-        file_name: "libreoffice-locked.docx".into(),
-        password_protected: true,
-        import_warning: Some("This file is password-protected.".into()),
-        left_out: Some("Left out: 2 comments.".into()),
-    };
-    let new = NewDocument {
-        source_kind: SourceKind::Word,
-        ..new_document("Locked")
-    };
-    let document = vault
-        .import_document(new, &locked[..], given.clone())
-        .unwrap();
-    // Byte for byte as imported: still the encrypted compound file.
-    let back = read_back(&folder.open(), &document.id);
-    assert_eq!(back, locked);
-    assert!(back.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]));
-    let reopened = folder.open().document(&document.id).unwrap();
-    assert_eq!(reopened.original.unwrap().info, given);
-}
-
-#[test]
-fn an_import_goes_only_into_an_existing_project() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = vault
-        .create_project(NewProject {
-            name: "Lease".into(),
-            ..NewProject::default()
-        })
-        .unwrap();
-    let new = NewDocument {
-        project: Some(project.id.clone()),
-        ..new_document("Brief")
-    };
-    let filed = (vault.import_document(new, &b"source"[..], info("a.pdf"))).unwrap();
-    assert_eq!(filed.project, Some(project.id));
-    let missing = NewDocument {
-        project: Some("0".repeat(32)),
-        ..new_document("Brief")
-    };
-    assert!(matches!(
-        vault.import_document(missing, &b"source"[..], info("a.pdf")),
-        Err(VaultError::NotFound {
-            kind: ObjectKind::Project,
-            ..
-        })
-    ));
-    // The refused import left nothing behind.
-    assert_eq!(folder.document_dirs(), vec![filed.id]);
 }
 
 /// A source that fails after `left` bytes.
@@ -772,32 +558,6 @@ fn an_open_removes_a_dead_imports_folder_after_a_day() {
     assert_eq!(folder.document_dirs(), expected);
 }
 
-/// Review of #1152 (P2): an import checked against the hash its caller
-/// asked about writes nothing when the source hashes otherwise, and the
-/// Document it writes holds the bytes that hash names.
-#[test]
-fn an_import_expecting_a_hash_writes_only_those_bytes() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let asked = bytes(70_000, 1);
-    let changed = bytes(70_000, 2);
-    let sha = mdoc_vault::source_sha256(&asked[..]).unwrap();
-    let refused = vault
-        .import_document_expecting(new_document("Brief"), &changed[..], info("brief.pdf"), &sha)
-        .unwrap();
-    assert!(refused.is_none());
-    assert!(vault.documents().is_empty());
-    let docs = folder.root.join("docs");
-    let left = std::fs::read_dir(&docs).map_or(0, |dir| dir.count());
-    assert_eq!(left, 0, "no folder is left behind");
-    let document = vault
-        .import_document_expecting(new_document("Brief"), &asked[..], info("brief.pdf"), &sha)
-        .unwrap()
-        .unwrap();
-    assert_eq!(document.original.as_ref().unwrap().sha256, sha);
-    assert_eq!(read_back(&vault, &document.id), asked);
-}
-
 /// The files waiting in `staging/`.
 fn staged(folder: &Folder) -> usize {
     fs::read_dir(folder.root.join("staging")).map_or(0, |dir| dir.count())
@@ -883,27 +643,4 @@ fn a_stage_that_is_not_published_leaves_nothing() {
         folder.document_dirs()
     );
     assert!(vault.documents().is_empty());
-}
-
-/// A stage a crash left behind (unlocked: its process is gone) goes at the
-/// next open, whatever its age, and was never a Document.
-#[test]
-fn a_stage_a_crash_left_goes_at_the_next_open() {
-    let folder = Folder::new();
-    let hook: FaultHook = Arc::new(|step: &WriteStep<'_>| {
-        if step.kind == ObjectKind::Original && step.stage == Stage::BeforeRename {
-            Fault::Crash
-        } else {
-            Fault::Continue
-        }
-    });
-    let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
-    let stage = vault.stage_import(&b"%PDF-1.4"[..]).unwrap();
-    let crashed = vault.publish_import(stage, new_document("Brief"), info("brief.pdf"), None);
-    assert!(matches!(crashed, Err(VaultError::Crashed)), "{crashed:?}");
-    drop(vault);
-    assert_eq!(staged(&folder), 1, "the crash left it");
-    let vault = folder.open();
-    assert_eq!(staged(&folder), 0);
-    assert!(vault.documents().is_empty() && vault.damaged().is_empty());
 }

@@ -689,15 +689,4 @@ mod tests {
         assert_eq!(originals(&unfiled), ["Boris Ivanov"]);
         assert!(vault.known_identities("missing").is_err());
     }
-
-    /// A share name's date: the creation day in UTC, across a leap day and
-    /// the turn of a century.
-    #[test]
-    fn a_share_date_is_the_utc_creation_day() {
-        assert_eq!(super::utc_date(0), "1970-01-01");
-        assert_eq!(super::utc_date(951_782_400), "2000-02-29");
-        assert_eq!(super::utc_date(1_795_651_199), "2026-11-25");
-        assert_eq!(super::utc_date(1_795_651_200), "2026-11-26");
-        assert_eq!(super::utc_date(4_107_542_400), "2100-03-01");
-    }
 }

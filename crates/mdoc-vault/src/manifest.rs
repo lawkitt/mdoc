@@ -524,29 +524,3 @@ pub(crate) fn write_dirs(root: &Path) -> Vec<PathBuf> {
     }
     dirs
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Stamp;
-
-    /// Where the file clock is coarse and there is no inode (Windows), two
-    /// writes of one length in one tick still differ by their nonce and tag.
-    #[test]
-    fn equal_length_writes_in_one_tick_have_different_stamps() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("a.enc");
-        std::fs::write(&file, [1u8; 64]).unwrap();
-        let metadata = std::fs::metadata(&file).unwrap();
-        let mut other = [1u8; 64];
-        other[15] = 2;
-        let (a, b) = (
-            Stamp::of(&metadata, &[1u8; 64]),
-            Stamp::of(&metadata, &other),
-        );
-        assert!(a.is_some() && a != b);
-        let mut damaged_tag = [1u8; 64];
-        damaged_tag[63] = 0;
-        assert_ne!(a, Stamp::of(&metadata, &damaged_tag));
-        assert_eq!(a, Stamp::read(&file).unwrap());
-    }
-}

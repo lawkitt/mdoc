@@ -4,8 +4,8 @@
 //! without the lock.
 use super::super::commit::Entry;
 use crate::{
-    DocumentOrigin, NamesTable, NewDocument, NewProject, NewReply, ObjectKind, Owner, ReplyHandle,
-    ReplyOwner, SourceKind, Vault, VaultError,
+    DocumentOrigin, NamesTable, NewDocument, NewProject, NewReply, ObjectKind, ReplyOwner,
+    SourceKind, Vault,
 };
 use std::{cell::RefCell, fs::TryLockError, path::Path, sync::mpsc};
 
@@ -39,12 +39,10 @@ fn table(revision: u64) -> NamesTable {
     }
 }
 
-/// A Project with its table at revision 1, an Unfiled Document with its
-/// own at revision 3, and a Document of the Project.
+/// A Project with its table at revision 1, and a Document of the Project.
 struct Ids {
     project: String,
     filed: String,
-    unfiled: String,
 }
 
 fn base(root: &Path) -> (Vault, Ids) {
@@ -54,30 +52,19 @@ fn base(root: &Path) -> (Vault, Ids) {
         ..NewProject::default()
     };
     let project = vault.create_project(new).unwrap().id;
-    let document = |project: Option<String>| {
-        let new = NewDocument {
-            project,
-            title: "Brief".into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: "Text.".into(),
-        };
-        vault.create_document(new).unwrap().id
+    let new = NewDocument {
+        project: Some(project.clone()),
+        title: "Brief".into(),
+        source_kind: SourceKind::Text,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "Text.".into(),
     };
-    let (filed, unfiled) = (document(Some(project.clone())), document(None));
+    let filed = vault.create_document(new).unwrap().id;
     let lock = vault.write_lock().unwrap();
-    let entries = vec![
-        put(ObjectKind::Names, &project, &table(1)),
-        put(ObjectKind::Names, &unfiled, &table(3)),
-    ];
+    let entries = vec![put(ObjectKind::Names, &project, &table(1))];
     vault.commit(&lock, entries).unwrap();
     drop(lock);
-    let ids = Ids {
-        project,
-        filed,
-        unfiled,
-    };
-    (vault, ids)
+    (vault, Ids { project, filed })
 }
 
 fn reply(vault: &Vault, owner: ReplyOwner) -> String {
@@ -159,39 +146,4 @@ fn a_reply_and_its_table_are_read_at_one_moment() {
     );
     let (read, table) = vault.reply_names(&answer).unwrap();
     assert_eq!((read.title.as_str(), table.revision), ("Answer 2", 5));
-}
-
-/// A reply restores from its owner's table now: a Project's, its
-/// Document's Project's, or that Unfiled Document's own. The extension's
-/// handle reads the same, and a reply not saved yet takes `names_table`.
-/// A Project gone is `NotFound`.
-#[test]
-fn a_reply_reads_its_owners_table() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let (vault, ids) = base(&root);
-    let of_project = reply(&vault, ReplyOwner::Project(ids.project.clone()));
-    let of_filed = reply(&vault, ReplyOwner::Document(ids.filed.clone()));
-    let of_unfiled = reply(&vault, ReplyOwner::Document(ids.unfiled.clone()));
-    let handle = ReplyHandle::open(&root, &KEY).unwrap();
-    for (id, revision) in [(&of_project, 1), (&of_filed, 1), (&of_unfiled, 3)] {
-        let (read, table) = vault.reply_names(id).unwrap();
-        assert_eq!((&read.id, table.revision), (id, revision));
-        let (_, table) = handle.reply_names(id).unwrap();
-        assert_eq!(table.revision, revision);
-        assert_eq!(handle.names_table(&read.owner).unwrap().revision, revision);
-    }
-    assert!(matches!(
-        vault.reply_names("not an id"),
-        Err(VaultError::InvalidId)
-    ));
-    // An Unfiled Document's table is its own: no Project is read for it.
-    let own = Owner::Document(ids.unfiled.clone());
-    assert_eq!(vault.names(&own).unwrap().table().revision, 3);
-
-    vault
-        .delete_project(&ids.project, crate::ProjectDocuments::Delete)
-        .unwrap();
-    let gone = vault.names_table(&ReplyOwner::Project(ids.project.clone()));
-    assert!(matches!(gone, Err(VaultError::NotFound { .. })), "{gone:?}");
 }

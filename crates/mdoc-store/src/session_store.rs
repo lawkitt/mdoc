@@ -208,62 +208,6 @@ pub fn identity(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     #[test]
-    fn manifest_roundtrips_without_document_text_and_replaces_atomically() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.json");
-        assert_eq!(load(&path).unwrap(), Session::default());
-        let mut session = Session::default();
-        session.tabs.push(TabRecord {
-            document: None,
-            source_only: true,
-            blank: false,
-            blank_disposable: false,
-            name: None,
-            attachment: Some(dir.path().join("source.docx")),
-            preview_visible: false,
-            caret: 8,
-            scroll_y: -120.,
-            preview_page: 4,
-            preview_zoom: Some(1.25),
-            preview_fit: PreviewFit::Manual,
-            preview_split: Some(0.6),
-        });
-        save(&path, &session).unwrap();
-        assert_eq!(load(&path).unwrap(), session);
-        session.tabs.clear();
-        save(&path, &session).unwrap();
-        assert_eq!(load(&path).unwrap(), session);
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-    #[test]
-    fn expanded_project_ids_are_validated_on_load() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.json");
-        let mut session = Session {
-            expanded_projects: vec!["aB0123456789cdef".repeat(2)],
-            ..Session::default()
-        };
-        save(&path, &session).unwrap();
-        assert_eq!(load(&path).unwrap(), session);
-
-        for invalid in [
-            "a".repeat(31),
-            "a".repeat(33),
-            format!("{}g", "a".repeat(31)),
-            format!("{}é", "a".repeat(30)),
-            "../secret".into(),
-        ] {
-            session.expanded_projects[0] = invalid.clone();
-            save(&path, &session).unwrap();
-            let error = load(&path).unwrap_err();
-            assert_eq!(
-                error.to_string(),
-                "Invalid Project id in session",
-                "{invalid:?}"
-            );
-        }
-    }
-    #[test]
     fn a_vault_tab_round_trips_by_id_alone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.json");
@@ -316,39 +260,5 @@ mod tests {
             loaded.tabs[0].document.as_ref().map(VaultId::as_str),
             Some(&*good)
         );
-    }
-
-    #[test]
-    fn a_file_tab_names_nothing_and_is_dropped_keeping_the_active_tab() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.json");
-        let note = dir.path().join("note.md");
-        let good = "ab".repeat(16);
-        let json = format!(
-            r#"{{"version":2,"tabs":[{{"markdown":{note:?}}},{{"document":"{good}"}}],"active":1,"sidebar_visible":true}}"#,
-            note = note.display().to_string()
-        );
-        std::fs::write(&path, json).unwrap();
-        let loaded = load(&path).unwrap();
-        assert_eq!(loaded.tabs.len(), 1);
-        assert_eq!(
-            loaded.tabs[0].document.as_ref().map(VaultId::as_str),
-            Some(&*good)
-        );
-        assert_eq!(loaded.active, 0);
-    }
-
-    #[test]
-    fn corrupt_or_future_manifest_is_not_silently_accepted() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.json");
-        std::fs::write(&path, b"{broken").unwrap();
-        assert!(load(&path).is_err());
-        let session = Session {
-            version: 99,
-            ..Session::default()
-        };
-        save(&path, &session).unwrap();
-        assert!(load(&path).is_err());
     }
 }

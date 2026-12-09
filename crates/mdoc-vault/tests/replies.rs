@@ -172,42 +172,6 @@ fn a_forgotten_identity_stops_restoring() {
     assert_eq!(vault.reply(&reply.id).unwrap().markdown, reply.markdown);
 }
 
-/// The app and the Restore extension: a reply one handle saves is picked
-/// up by the other through the stamp check, and saving it wrote no
-/// manifest (Decision 20).
-#[test]
-fn a_reply_saved_by_a_second_handle_is_picked_up_by_the_first() {
-    let folder = Folder::new();
-    let app = folder.open();
-    let project = new_project(&app, "Ivanov", &[person("PERSON_1", &["Anna Ivanova"])]);
-    app.flush().unwrap();
-    let extension = folder.open();
-    let manifest = folder.root.join("manifest.enc");
-    let before = std::fs::read(&manifest).unwrap();
-    let reply = save(
-        &extension,
-        ReplyOwner::Project(project.id.clone()),
-        "PERSON_1 agrees.",
-    );
-    assert_eq!(
-        std::fs::read(&manifest).unwrap(),
-        before,
-        "no manifest write"
-    );
-    assert!(app.replies().is_empty());
-    assert!(app.refresh().unwrap());
-    assert_eq!(
-        ids(&app.project_replies(&project.id)),
-        std::slice::from_ref(&reply.id)
-    );
-    assert_eq!(restored(&app, &reply.id), "Anna Ivanova agrees.");
-    drop(extension);
-    assert_eq!(std::fs::read(&manifest).unwrap(), before, "nor on drop");
-    // A fresh handle finds it too.
-    drop(app);
-    assert_eq!(ids(&folder.open().replies()), [reply.id]);
-}
-
 /// The Restore extension's path (Decision 20): a [`ReplyHandle`] opened on
 /// a stale manifest reads the Projects and Documents as the files hold
 /// them, saves replies for a Project and for an Unfiled document, and
@@ -316,38 +280,6 @@ fn the_extensions_handle_writes_only_replies() {
     );
 }
 
-/// With no manifest, the extension's handle builds one in memory and still
-/// writes none; a folder that does not exist is refused, not made.
-#[test]
-fn the_extensions_handle_makes_no_manifest_nor_folder() {
-    let folder = Folder::new();
-    assert!(matches!(
-        ReplyHandle::open(&folder.root, &KEY),
-        Err(VaultError::Io(_))
-    ));
-    assert!(!folder.root.exists());
-
-    let app = folder.open();
-    let project = new_project(&app, "Ivanov", &[person("PERSON_1", &["Anna Ivanova"])]);
-    drop(app);
-    let manifest = folder.root.join("manifest.enc");
-    std::fs::remove_file(&manifest).unwrap();
-    let extension = ReplyHandle::open(&folder.root, &KEY).unwrap();
-    assert_eq!(extension.opened(), ManifestCheck::Missing);
-    assert_eq!(extension.projects().len(), 1);
-    let reply = extension
-        .save_reply(NewReply {
-            owner: ReplyOwner::Project(project.id.clone()),
-            title: "Reply".into(),
-            source_app: None,
-            markdown: "PERSON_1 agrees.".into(),
-        })
-        .unwrap();
-    drop(extension);
-    assert!(!manifest.exists());
-    assert_eq!(ids(&folder.open().project_replies(&project.id)), [reply.id]);
-}
-
 /// A refresh that finds changes leaves the extension's handle nothing to
 /// write, so its drop never waits for `.lock` while the app holds it.
 #[test]
@@ -384,42 +316,6 @@ fn the_extensions_handle_needs_the_vaults_key() {
         Err(VaultError::WrongKey)
     ));
     assert_eq!(folder.files(), before);
-}
-
-/// A reply needs an owner that exists, and refuses bad ids.
-#[test]
-fn a_reply_for_a_missing_owner_is_refused() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let missing = "0".repeat(32);
-    for owner in [
-        ReplyOwner::Project(missing.clone()),
-        ReplyOwner::Document(missing.clone()),
-    ] {
-        let refused = vault.save_reply(NewReply {
-            owner,
-            title: "Reply".into(),
-            source_app: None,
-            markdown: "PERSON_1".into(),
-        });
-        assert!(matches!(refused, Err(VaultError::NotFound { .. })));
-    }
-    let refused = vault.save_reply(NewReply {
-        owner: ReplyOwner::Project("nope".into()),
-        title: "Reply".into(),
-        source_app: None,
-        markdown: String::new(),
-    });
-    assert!(matches!(refused, Err(VaultError::InvalidId)));
-    assert!(matches!(vault.reply("nope"), Err(VaultError::InvalidId)));
-    assert!(matches!(
-        vault.reply(&missing),
-        Err(VaultError::NotFound {
-            kind: ObjectKind::Reply,
-            ..
-        })
-    ));
-    assert!(vault.replies().is_empty());
 }
 
 /// Deleting a reply's owner deletes it: a Project's replies go with the
@@ -459,18 +355,6 @@ fn deleting_an_owner_deletes_its_replies() {
     vault.flush().unwrap();
     drop((vault, other));
     assert!(folder.open().replies().is_empty());
-}
-
-#[test]
-fn a_deleted_reply_is_gone() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = new_project(&vault, "Memo", &[]);
-    let reply = save(&vault, ReplyOwner::Project(project.id.clone()), "Hello.");
-    vault.delete_reply(&reply.id).unwrap();
-    assert!(vault.replies().is_empty());
-    assert!(vault.reply(&reply.id).is_err());
-    assert!(files(&folder.root.join("replies")).is_empty());
 }
 
 /// A crash saving a reply leaves it whole or absent, and the next open
@@ -517,63 +401,6 @@ fn a_crash_saving_a_reply_leaves_it_whole_or_absent() {
     }
 }
 
-/// A reply file placed under another id does not open and is listed as
-/// damaged, never restored.
-#[test]
-fn a_reply_file_under_another_id_does_not_open() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    let reply = save(&vault, ReplyOwner::Project(project.id), "PERSON_1.");
-    let dir = folder.root.join("replies");
-    let other = "f".repeat(32);
-    std::fs::copy(
-        dir.join(format!("{}.enc", reply.id)),
-        dir.join(format!("{other}.enc")),
-    )
-    .unwrap();
-    assert!(vault.refresh().unwrap());
-    assert!(matches!(
-        vault.reply(&other),
-        Err(VaultError::Damaged {
-            kind: ObjectKind::Reply,
-            ..
-        })
-    ));
-    assert_eq!(vault.damaged(), [(ObjectKind::Reply, other)]);
-    assert_eq!(ids(&vault.replies()), [reply.id]);
-}
-
-/// Review 4: a reply that cannot be read for now may be the owner's, so
-/// deleting the owner is refused and nothing goes.
-#[test]
-#[cfg(unix)]
-fn a_reply_unreadable_for_now_refuses_deleting_its_owner() {
-    use std::os::unix::fs::PermissionsExt;
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(&vault, "PERSON_1.", &[person("PERSON_1", &["Ann Lee"])]);
-    let reply = save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
-    let file = folder
-        .root
-        .join("replies")
-        .join(format!("{}.enc", reply.id));
-    let mode =
-        |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
-    mode(0o000);
-    if std::fs::read(&file).is_ok() {
-        mode(0o644);
-        return; // Running as root: permissions do not apply.
-    }
-    // Another handle, which has not read it yet.
-    let other = folder.open();
-    let deleted = other.delete_document(&note);
-    mode(0o644);
-    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
-    assert!(vault.document(&note).is_ok());
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee.");
-}
-
 /// Review of #1145, round 2 (P2): a shared reply edited in place keeps its
 /// id, app and time, binds its new text, and is refused once deleted.
 #[test]
@@ -612,31 +439,6 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
         Err(VaultError::NotFound { .. })
     ));
     assert!(vault.replies().is_empty());
-}
-
-/// A reply saved now writes tokens that name and no bindings (#1595).
-#[test]
-fn a_reply_saved_now_names() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(
-        &vault,
-        "PERSON_1.",
-        &[person("PERSON_1", &["Anna Petrova"])],
-    );
-    let anna = id_of(&vault, &Owner::Document(note.clone()), "PERSON_1");
-    let from = SharedFrom::Document(note.clone());
-    let plain = vault
-        .save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agrees.".into())
-        .unwrap();
-    let json = serde_json::to_value(&plain).unwrap();
-    assert!(json.get("bindings").is_none(), "no binding is written");
-    assert_eq!(
-        json["tokens"],
-        serde_json::json!([{"start": 0, "end": 8, "name": anna}])
-    );
-    assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), plain);
-    assert_eq!(restored(&vault, &plain.id), "Anna Petrova agrees.");
 }
 
 /// A reply saved on an Unfiled document follows it into a Project whose

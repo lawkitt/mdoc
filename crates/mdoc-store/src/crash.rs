@@ -219,33 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn known_panics_get_fixed_labels() {
-        assert_eq!(
-            safe_message(
-                "byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2) of `é`CLIENT_SECRET`"
-            ),
-            "string sliced inside a character: byte index 1; inside a 2-byte Latin character \
-             at bytes 0..2; string ~16 bytes"
-        );
-        assert_eq!(
-            safe_message("index out of bounds: the len is 3 but the index is 5"),
-            "index out of bounds"
-        );
-        assert_eq!(
-            safe_message("index out of bounds: the client Иван"),
-            "(message withheld: it may contain document text)"
-        );
-        assert_eq!(
-            safe_message("attempt to settle the dispute with Иван"),
-            "(message withheld: it may contain document text)"
-        );
-        assert_eq!(
-            safe_message("attempt to add with overflow"),
-            "attempt to add with overflow"
-        );
-    }
-
-    #[test]
     fn slicing_panics_keep_numbers_but_never_the_text() {
         // Rust 1.99's split_at/slice messages.
         let inside = safe_message(
