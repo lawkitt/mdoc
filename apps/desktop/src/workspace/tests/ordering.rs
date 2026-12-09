@@ -537,7 +537,6 @@ const WRITES: &[&str] = &[
     "save_project",
     "create_document",
     "import_document",
-    "import_document_expecting",
     "publish_import",
     "update_document",
     "update_document_at",

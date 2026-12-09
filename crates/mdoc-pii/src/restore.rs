@@ -549,16 +549,6 @@ impl RestoreMap {
             sources,
         }
     }
-    /// Identity indices to offer for an unresolved `token`: those of the
-    /// category it names first (`PERSON_9` offers people first).
-    pub fn choices(&self, token: &str) -> Vec<usize> {
-        let category = generated_tokens(token, &|_| None)
-            .first()
-            .map(|(_, (category, _), _)| *category);
-        let mut choices: Vec<_> = (0..self.identities.len()).collect();
-        choices.sort_by_key(|&i| Some(self.identities[i].category) != category);
-        choices
-    }
     /// The reverse of [`Self::restore`]: replace every known original in
     /// `text` with its identity's alias (exact wording, whole words, longest
     /// first). Returns the text and how many names were replaced. Names this
