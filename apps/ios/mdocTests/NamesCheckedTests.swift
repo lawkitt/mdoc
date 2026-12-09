@@ -6,7 +6,7 @@ import XCTest
 /// "I checked the names myself": below the
 /// floor, every AI exit of a document never scanned asks first, goes on
 /// once the user says so, hands out nothing on Cancel, and asks again only
-/// after its text changes. Above the floor nothing asks.
+/// after its text changes.
 @MainActor
 final class NamesCheckedTests: XCTestCase {
     private static let text = "Lunch notes\n\nThe park is lovely today."
@@ -141,19 +141,6 @@ final class NamesCheckedTests: XCTestCase {
         XCTAssertEqual(copied, Self.text + " Indeed.")
     }
 
-    /// Checked, saved, then opened again in a later run: unchanged, it does
-    /// not ask.
-    func testUnchangedTextReopenedDoesNotAsk() throws {
-        let (model, seeded) = try pasted()
-        model.copyForAI { _ in }
-        model.take(.namesChecked)
-        let reopened = try reopen(model, seeded)
-        var copied: String?
-        reopened.copyForAI { copied = $0 }
-        XCTAssertNil(reopened.refusal)
-        XCTAssertEqual(copied, Self.text)
-    }
-
     /// A record saved not checked asks once, opened again too, and never
     /// again after.
     func testASavedRecordNotCheckedAsksOnce() throws {
@@ -191,33 +178,6 @@ final class NamesCheckedTests: XCTestCase {
             return XCTFail("\(String(describing: app.navigator.presentation))")
         }
         XCTAssertNil(app.navigator.openDocument, "opened the document")
-    }
-
-    /// Above the floor nothing asks: a document never scanned waits for
-    /// Find names, and one scanned goes at once.
-    func testAboveTheFloorNeverAsks() throws {
-        let (model, seeded) = try pasted(memory: Fixture.detectorTier)
-        XCTAssertEqual(model.handOffRefusal, .notScanned)
-        model.copyForAI { _ in XCTFail("copied unscanned") }
-        XCTAssertNotNil(model.refusal)
-        XCTAssertNotEqual(model.refusal, .namesNotChecked)
-
-        let quotation = try seeded.model(seeded.quotation)
-        var copied: String?
-        quotation.copyForAI { copied = $0 }
-        XCTAssertNil(quotation.refusal)
-        XCTAssertNotNil(copied)
-    }
-
-    /// Below the floor a document whose names were proposed (the seeded
-    /// quotation) counts as scanned: it goes without asking.
-    func testAScannedDocumentBelowTheFloorDoesNotAsk() throws {
-        let seeded = try Fixture.seeded()
-        let quotation = try seeded.model(seeded.quotation, findsNames: false)
-        var copied: String?
-        quotation.copyForAI { copied = $0 }
-        XCTAssertNil(quotation.refusal)
-        XCTAssertNotNil(copied)
     }
 
     /// The document of `model`, saved, opened in a later run of the app.

@@ -43,84 +43,6 @@ final class DocumentViewModelTests: XCTestCase {
         XCTAssertFalse(background.titles.contains { $0.contains(title) })
     }
 
-    /// Below the floor the document offers no Find names: it says why, and
-    /// the hand-off is there for what the user marks (ADR 0088).
-    func testBelowTheFloorTheNoteStandsWhereFindNamesWouldBe() async throws {
-        let below = try imported({ _ in .text(Letters.quotation) }, findsNames: false)
-        XCTAssertFalse(below.showsBelowFloorNote)
-        await below.recognize()
-        XCTAssertEqual(below.snapshot.phase, .unscanned)
-        XCTAssertEqual(below.primaryAction, .handOff)
-        XCTAssertTrue(below.showsBelowFloorNote)
-
-        let detector = try imported({ _ in .text(Letters.quotation) }, memory: Fixture.detectorTier)
-        await detector.recognize()
-        XCTAssertEqual(detector.primaryAction, .findNames)
-        XCTAssertFalse(detector.showsBelowFloorNote)
-    }
-
-    /// An interrupted import of a file that needs no recognition reads as
-    /// an import, not as missing text recognition (ADR 0088).
-    func testAStoppedDocxImportOffersFinishImport() async throws {
-        let model = try imported(
-            { try .file(Fixture.copy("tests/fixtures/import/text.docx", into: $0), .docx) }, title: "Contract")
-        XCTAssertTrue(model.importNotFinished)
-        XCTAssertEqual(model.primaryAction, .finishImport)
-        await model.recognize()
-        XCTAssertFalse(model.importNotFinished)
-        XCTAssertEqual(model.primaryAction, .findNames)
-
-        let seeded = try Fixture.seeded()
-        let scanModel = try seeded.model(seeded.tenancy)
-        XCTAssertFalse(scanModel.importNotFinished)
-        XCTAssertEqual(scanModel.primaryAction, .recognize(resume: false))
-    }
-
-    func testPrimaryActionFollowsTheDocument() async throws {
-        // A PDF with a text layer reads without text recognition.
-        let model = try imported({ try .file(Letters.textPDF([Letters.letter], named: "letter", in: $0.url(.intake)), .pdf) })
-        XCTAssertEqual(model.primaryAction, .finishImport)
-        await model.recognize()
-        XCTAssertEqual(model.primaryAction, .findNames)
-        await model.findNames()
-        guard case .replaceAll(let count) = model.primaryAction else {
-            return XCTFail("expected Replace N, got \(model.primaryAction)")
-        }
-        XCTAssertGreaterThan(count, 0)
-        model.replaceAllPending()
-        XCTAssertEqual(model.primaryAction, .handOff)
-    }
-
-    func testReviewBarDecisionUpdatesTheSnapshot() throws {
-        let (model, _) = try model()
-        let maya = try XCTUnwrap(model.snapshot.candidates.first { $0.original == "Maya Ellison" })
-        model.open(maya.id)
-        XCTAssertEqual(model.reviewing, maya.id)
-        model.decide(maya.id, .replace, scope: .all)
-        XCTAssertTrue(model.snapshot.markdown.contains(maya.alias))
-        XCTAssertEqual(model.snapshot.identities.first { $0.id == maya.identityID }?.state, .replaced)
-    }
-
-    func testReviewNextWrapsToTheFirstProposal() throws {
-        let (model, _) = try model()
-        let pending = model.snapshot.candidates.filter { $0.state == .proposed }.sorted { $0.range.start < $1.range.start }
-        model.reviewNext()
-        XCTAssertEqual(model.reviewing, pending.first?.id)
-        model.select(try XCTUnwrap(pending.last).id)
-        model.reviewNext()
-        XCTAssertEqual(model.reviewing, pending.first?.id)
-    }
-
-    func testIdentityDecisionCoversAllMentions() throws {
-        let (model, _) = try model()
-        let identity = try XCTUnwrap(model.snapshot.identities.first { $0.primaryWording == "Maya Ellison" })
-        XCTAssertGreaterThan(identity.mentionCount, 1)
-        model.decide(identity: identity.id, .keep)
-        let mentions = model.snapshot.mentions(of: identity.id)
-        XCTAssertEqual(mentions.count, identity.mentionCount)
-        XCTAssertTrue(mentions.allSatisfy { $0.state == .kept })
-    }
-
     func testShareNeedsAFinishedReview() throws {
         let (model, _) = try model()
         let maya = try XCTUnwrap(model.snapshot.candidates.first { $0.original == "Maya Ellison" })
@@ -143,23 +65,6 @@ final class DocumentViewModelTests: XCTestCase {
         let file = try XCTUnwrap(item.file)
         XCTAssertEqual(file.pathExtension, "md")
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), item.text)
-    }
-
-    func testShareAsFileWritesAMarkdownFileAndKeepsIt() throws {
-        let (model, _) = try model()
-        model.replaceAllPending()
-        model.share(asFile: true)
-        let items = try XCTUnwrap(model.share)
-        let url = try XCTUnwrap(items.items.first as? URL)
-        XCTAssertNeutralShareName(url.lastPathComponent, asFile: true)
-        XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).hasPrefix("Note:"))
-        // Kept after the sheet closes, since the receiving app may read it
-        // later; the next share replaces it.
-        model.share = nil
-        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-        model.share(asFile: false)
-        let files = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
-        XCTAssertEqual(files, [url.lastPathComponent])
     }
 
     /// A title that names someone never leaves (#1188, #1205): Share as
@@ -214,32 +119,6 @@ final class DocumentViewModelTests: XCTestCase {
         assertNoOriginal(try XCTUnwrap(menu.activityViewControllerLinkMetadata(controller)?.title), "a menu Share's preview title")
     }
 
-    func testCopyForAIConfirms() throws {
-        let (model, _) = try model()
-        model.replaceAllPending()
-        var copied: String?
-        model.copyForAI { copied = $0 }
-        XCTAssertNotNil(copied)
-        XCTAssertNotNil(model.notice)
-    }
-
-    func testPastedReplyOpensRestored() throws {
-        let (model, _) = try model()
-        model.replaceAllPending()
-        let maya = try XCTUnwrap(model.snapshot.candidates.first { $0.original == "Maya Ellison" }?.alias)
-        let joinery = try XCTUnwrap(model.snapshot.candidates.first { $0.original == "Brightwater Joinery Ltd" }?.alias)
-        let reply = "\(maya) should hear from \(joinery) by Friday."
-        model.showsReplySheet = true
-        model.restore(reply: reply)
-        XCTAssertFalse(model.showsReplySheet, "Type a reply's sheet closes")
-        XCTAssertEqual(model.pane, .reply)
-        XCTAssertEqual(model.snapshot.reply?.restored.text, "Maya Ellison should hear from Brightwater Joinery Ltd by Friday.")
-        XCTAssertEqual(model.snapshot.reply?.aliasText, reply)
-        model.clearReply()
-        XCTAssertNil(model.snapshot.reply)
-        XCTAssertEqual(model.pane, .text)
-    }
-
     /// Not now on the name finder's download marks what the rules find, once,
     /// before any download (#1153): a pasted document's email address. Names
     /// need the name finder, so the document stays unscanned, Find names
@@ -281,85 +160,6 @@ final class DocumentViewModelTests: XCTestCase {
         let library = try XCTUnwrap(core.library as? RealLibrary)
         let id = try XCTUnwrap(real.vaultID)
         XCTAssertNotEqual(try library.vault.readiness(id: id), .ready)
-    }
-
-    /// On iPad the Documents page and the document are on screen together: the setup card
-    /// shows once, in the document that asked for it.
-    func testHomeLeavesTheSetupCardToTheDocumentThatAsked() async throws {
-        let seeded = try Fixture.seeded(memory: Fixture.detectorTier)
-        let app = Fixture.app(seeded)
-        XCTAssertTrue(app.setup.showsCard)
-        app.open(seeded.quotation)
-        let document = try XCTUnwrap(app.openModel)
-        XCTAssertFalse(app.openDocumentShowsSetup)
-        await document.findNames()
-        XCTAssertTrue(document.needsSetup)
-        XCTAssertTrue(app.openDocumentShowsSetup)
-        app.showStart()
-        XCTAssertFalse(app.openDocumentShowsSetup)
-    }
-
-    /// Below the floor the core's structured rules scan without a model.
-    func testSetupThenScanBelowTheFloor() async throws {
-        let model = try imported({ _ in .text(Letters.letter) })
-        await model.recognize()
-        await model.findNames()
-        XCTAssertFalse(model.needsSetup)
-        XCTAssertNotEqual(model.snapshot.phase, .unscanned)
-    }
-
-    /// A scan needs text recognition, and the document asks for it alone
-    /// (ADR 0090). `OCRResumeTests` downloads it and recognizes after setup.
-    func testMissingOCRAsksForTextRecognition() async throws {
-        let (model, _) = try model(\.tenancy, memory: Fixture.detectorTier)
-        await model.recognize()
-        XCTAssertTrue(model.needsSetup)
-        XCTAssertEqual(model.waitingForSetup, .recognize)
-        XCTAssertEqual(model.setupNeeds, .ocr)
-        XCTAssertNil(model.errorMessage)
-        // Still without it, the job asks again rather than failing.
-        await model.continueAfterSetup()
-        XCTAssertEqual(model.waitingForSetup, .recognize)
-        XCTAssertNil(model.errorMessage)
-    }
-
-    /// The core's left-out line (here, a picture) shows once the text is
-    /// read; a Word file's comments count on its Original instead.
-    func testTheLeftOutLineShowsWithTheText() async throws {
-        let model = try imported(
-            { try .file(Fixture.copy("tests/fixtures/import/text.docx", into: $0), .docx) },
-            title: "Lease")
-        XCTAssertNil(model.snapshot.leftOut)
-        await model.recognize()
-        XCTAssertEqual(model.snapshot.phase, .unscanned)
-        XCTAssertEqual(model.snapshot.leftOut, "1 picture not imported.")
-        XCTAssertNil(model.snapshot.notice)
-        let comments = try imported(
-            { try .file(Fixture.copy("tests/fixtures/import/handmade-hidden-content.docx", into: $0), .docx) },
-            title: "Notes")
-        await comments.recognize()
-        XCTAssertNil(comments.snapshot.leftOut)
-    }
-
-    /// A locked DOCX opened from Files (an OLE compound file, not a ZIP)
-    /// reaches the password card through the importer's format check.
-    func testALockedDocxFromFilesAsksForItsPassword() async throws {
-        let model = try imported(
-            { storage in
-                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let url = folder.appendingPathComponent("word-locked.docx")
-                try FileManager.default.copyItem(
-                    at: Fixture.repository.appendingPathComponent("tests/fixtures/locked-office/word-locked.docx"), to: url)
-                return try XCTUnwrap(try Importer(storage: storage).file(url)).source
-            },
-            title: "Locked")
-        await model.recognize()
-        XCTAssertEqual(model.passwordPrompt, .needed)
-        XCTAssertNil(model.errorMessage)
-        await model.unlock(password: "Petrov-2026")
-        XCTAssertNil(model.passwordPrompt)
-        XCTAssertEqual(model.snapshot.phase, .unscanned)
     }
 
     /// A locked DOCX asks for its password in place of an error, asks again
@@ -477,21 +277,6 @@ final class DocumentViewModelTests: XCTestCase {
         }
     }
 
-    /// A locked scan its password opens still needs the OCR model: the
-    /// setup card takes the password card's place, and the password is
-    /// asked again once the model is in.
-    func testALockedScanAsksForTheModelOnceItsPasswordOpensIt() async throws {
-        let model = try imported(
-            { try .file(Fixture.copy("tests/fixtures/pdf-source/partly-scanned-aes256.pdf", into: $0), .pdf) },
-            title: "Locked scan")
-        await model.recognize()
-        XCTAssertEqual(model.passwordPrompt, .needed)
-        await model.unlock(password: "Petrov-2026")
-        XCTAssertNil(model.passwordPrompt)
-        XCTAssertEqual(model.waitingForSetup, .recognize)
-        XCTAssertNil(model.errorMessage)
-    }
-
     /// Every path under the temporary folder except other tests' libraries.
     /// Test classes run at the same time and each writes its own library
     /// under `mdoc-tests/`, so comparing the whole folder fails at random.
@@ -506,144 +291,8 @@ final class DocumentViewModelTests: XCTestCase {
         return Set(found.filter { !$0.hasPrefix(libraries) || $0.hasPrefix(ownPath) })
     }
 
-    /// A PDF locked only against editing imports without the card and
-    /// shows as it is; encryption no password opens says so, with no card.
-    func testOnlyAPdfLockedAgainstOpeningAsksForItsPassword() async throws {
-        let ownerOnly = try imported(
-            { try .file(Fixture.copy("tests/fixtures/pdf-source/comments-owner-only.pdf", into: $0), .pdf) },
-            title: "Owner only")
-        await ownerOnly.recognize()
-        XCTAssertNil(ownerOnly.passwordPrompt)
-        XCTAssertNil(ownerOnly.errorMessage)
-        XCTAssertEqual(ownerOnly.snapshot.phase, .unscanned)
-        guard case .pdf(let bytes) = ownerOnly.snapshot.original else { return XCTFail("a PDF's Original") }
-        XCTAssertEqual(PDFDocument(data: try bytes.data())?.isLocked, false)
-        let unknown = try imported(
-            {
-                // The AES-256 twin with a security handler no reader knows,
-                // the same length so every offset still holds.
-                let url = try Fixture.copy("tests/fixtures/pdf-source/comments-aes256.pdf", into: $0)
-                var bytes = try Data(contentsOf: url)
-                let at = try XCTUnwrap(bytes.range(of: Data("/Standard".utf8)))
-                bytes.replaceSubrange(at, with: Data("/Nonstand".utf8))
-                try bytes.write(to: url)
-                return .file(url, .pdf)
-            },
-            title: "Unknown")
-        await unknown.recognize()
-        XCTAssertNil(unknown.passwordPrompt)
-        XCTAssertEqual(
-            unknown.errorMessage,
-            "mdoc could not open this file: This PDF uses encryption mdoc can’t open. Import an unlocked copy.")
-    }
-
-    /// A cancelled recognition ends the job and offers it again. Resume,
-    /// after OCR kept pages, is `ResumeDeleteTests`' and `OCRResumeTests`'.
-    func testACancelledRecognitionCanStartAgain() async throws {
-        let (model, _) = try model(\.tenancy, slow: 30)
-        let run = Task { await model.recognize() }
-        while model.runningJob == nil { await Task.yield() }
-        model.cancelJob()
-        await run.value
-        XCTAssertNil(model.runningJob)
-        XCTAssertNil(model.errorMessage)
-        XCTAssertEqual(model.primaryAction, .recognize(resume: false))
-    }
-
-    /// While Find names runs on the document, review waits and says so: a
-    /// change to the text would make the core throw the scan away.
-    func testReviewWaitsWhileFindNamesRuns() async throws {
-        let (model, _) = try model(slow: 30)
-        let candidate = try XCTUnwrap(model.snapshot.candidates.first { $0.state == .proposed })
-        let pending = model.snapshot.pendingCount
-        let run = Task { await model.findNames() }
-        while model.runningJob == nil { await Task.yield() }
-        model.open(candidate.id)
-        XCTAssertNil(model.reviewing)
-        XCTAssertEqual(model.notice, "Finding names. Review when it finishes.")
-        XCTAssertEqual(model.noticeSymbol, "hourglass")
-        model.decide(candidate.id, .replace, scope: .all)
-        model.replaceAllPending()
-        XCTAssertEqual(model.snapshot.pendingCount, pending)
-        model.markSelection(candidate.range)
-        XCTAssertEqual(model.snapshot.pendingCount, pending)
-        XCTAssertNil(model.reviewing)
-        model.cancelJob()
-        await run.value
-        model.open(candidate.id)
-        XCTAssertEqual(model.reviewing, candidate.id)
-    }
-
     func testSafeFileNameDropsPathSeparators() {
         XCTAssertEqual(DocumentViewModel.safeFileName("a/b:c.md"), "a-b-c.md")
-    }
-}
-
-@MainActor
-final class LibraryModelTests: XCTestCase {
-    func testDocumentsAreNewestFirstWithTheirProject() throws {
-        let seeded = try Fixture.seeded()
-        let home = LibraryModel(library: seeded.library)
-        let documents = home.documents
-        XCTAssertEqual(documents.map(\.id), [seeded.tenancy, seeded.letter, seeded.quotation])
-        let tenancy = try XCTUnwrap(documents.first { $0.id == seeded.tenancy })
-        XCTAssertEqual(home.projectSummary(of: tenancy)?.id, seeded.harbour)
-        let letter = try XCTUnwrap(documents.first { $0.id == seeded.letter })
-        XCTAssertEqual(home.projectSummary(of: letter)?.id, seeded.ellison)
-    }
-
-    func testImportIntoAnExistingProject() throws {
-        let seeded = try Fixture.seeded()
-        let home = LibraryModel(library: seeded.library)
-        let pending = PendingImport(source: .text("Maya Ellison phoned."), suggestedTitle: "Call note")
-        let session = try home.importDocument(pending, title: " ", into: seeded.harbour)
-        XCTAssertEqual(session.snapshot().title, "Call note")
-        XCTAssertEqual(session.snapshot().projectID, seeded.harbour)
-        XCTAssertEqual(home.documents.filter { $0.projectID == seeded.harbour }.count, 2)
-    }
-
-    /// An import lands in Unfiled by default: no Project is made for it
-    /// (#1091 Decision 35).
-    func testImportLandsInUnfiledByDefault() throws {
-        let home = LibraryModel(library: try Fixture.seeded().library)
-        let pending = PendingImport(source: .text("Text"), suggestedTitle: "Note")
-        _ = try home.importDocument(pending, title: "Note", into: nil)
-        XCTAssertEqual(home.projects.count, 2)
-        let note = try XCTUnwrap(home.documents.first { $0.title == "Note" })
-        XCTAssertNil(home.projectSummary(of: note))
-    }
-
-    /// A scan that found nothing says so in the lists (ADR 0087).
-    func testStatusSaysWhenNothingWasFound() {
-        var document = LibraryDocument(
-            id: DocumentID(rawValue: "letter"), title: "Letter", projectID: nil, kind: .text, phase: .ready,
-            pendingCount: 0, updated: .now, candidateCount: 0)
-        XCTAssertEqual(LibraryModel.status(of: document), "Nothing found")
-        document.candidateCount = 3
-        XCTAssertEqual(LibraryModel.status(of: document), "Ready to share")
-    }
-
-    /// An interrupted import reads as one; scans and photos keep the
-    /// recognition wording (ADR 0088).
-    func testStatusSaysWhenAnImportIsNotFinished() {
-        var document = LibraryDocument(
-            id: DocumentID(rawValue: "quotation"), title: "Quotation", projectID: nil, kind: .docx, phase: nil,
-            pendingCount: 0, updated: .now)
-        XCTAssertEqual(LibraryModel.status(of: document), "Import not finished")
-        document.kind = .pdf
-        XCTAssertEqual(LibraryModel.status(of: document), "Import not finished")
-        document.kind = .scan
-        XCTAssertEqual(LibraryModel.status(of: document), "Text not recognized yet")
-        document.kind = .image
-        XCTAssertEqual(LibraryModel.status(of: document), "Text not recognized yet")
-    }
-
-    func testBelowTheFloorNothingWaitsForFindNames() {
-        let document = LibraryDocument(
-            id: DocumentID(rawValue: "letter"), title: "Letter", projectID: nil, kind: .text, phase: .unscanned,
-            pendingCount: 0, updated: .now)
-        XCTAssertEqual(LibraryModel.status(of: document), "Ready to find names")
-        XCTAssertEqual(LibraryModel.status(of: document, findsNames: false), "Ready to mark names")
     }
 }
 

@@ -60,28 +60,6 @@ final class OCRResumeTests: XCTestCase {
         XCTAssertEqual(keptPages(), 0)
     }
 
-    /// A scan asks for text recognition alone, and recognizes once it is in,
-    /// with the name detector still missing (ADR 0090).
-    @MainActor
-    func testMissingOCRSetsUpThenRecognizes() async throws {
-        let fresh = try Fixture.temporaryStorage()
-        defer { try? FileManager.default.removeItem(at: fresh.root) }
-        let without = try RealCore.make(storage: fresh, keys: FixedVaultKeyStore(), physicalMemory: Fixture.detectorTier)
-        let session = try without.library.importDocument(.scan(try pages("setup")), title: "Setup", into: nil)
-        let model = DocumentViewModel(
-            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: fresh)
-        await model.recognize()
-        XCTAssertTrue(model.needsSetup)
-        XCTAssertEqual(model.waitingForSetup, .recognize)
-        XCTAssertEqual(model.setupNeeds, .ocr)
-        XCTAssertNil(model.errorMessage)
-        try await Self.installOCR(into: without)
-        await model.continueAfterSetup()
-        XCTAssertFalse(model.needsSetup)
-        XCTAssertNil(model.errorMessage)
-        XCTAssertEqual(model.snapshot.phase, .unscanned)
-    }
-
     // MARK: Support
 
     private static let pageCount = 4

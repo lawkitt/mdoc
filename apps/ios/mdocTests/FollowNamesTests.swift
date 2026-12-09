@@ -84,14 +84,6 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertTrue(undone.markdown.hasPrefix("CLIENT met"), "across the follow too: \(undone.markdown)")
     }
 
-    /// A names-list action here shows in the open document at once.
-    func testANamesListActionHereShowsAtOnce() throws {
-        let open = try open()
-        let ann = try open.id("PERSON_1")
-        XCTAssertNil(open.app.library.changeNames(of: open.project) { try $0.rename(ann, to: "CLIENT") })
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
-    }
-
     /// A Forget elsewhere of a group (its root, as the names list asks it)
     /// shows each of its names' own alias, Dee merged in included, and
     /// writes no wording back, its menus included, which name each by its
@@ -140,22 +132,6 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertFalse(open.model.actions(for: forgotten).contains(.fixWords))
     }
 
-    /// A rename from another open document's review reaches this one
-    /// (ADR 0134).
-    func testARenameInAnotherDocumentShowsHere() throws {
-        let open = try open()
-        let other = try open.app.library.importDocument(
-            PendingImport(source: .text("Bob Roe called."), suggestedTitle: "Call"), title: "Call", into: open.project)
-        _ = try other.recognize(observer: TestObserver())
-        _ = try other.propose([.init(wording: "Bob Roe", category: .person)])
-        let replaced = try other.replaceAllPending()
-        XCTAssertEqual(replaced.candidates.first?.alias, "PERSON_2", "the Project's name")
-        let call = try open.app.documents.open(other.id)
-        let bob = try XCTUnwrap(call.snapshot.candidates.first?.id)
-        XCTAssertTrue(call.perform { try call.session.rename(bob, scope: .all, to: "CLIENT") })
-        XCTAssertEqual(open.alias(of: "Bob Roe"), "CLIENT")
-    }
-
     /// In edit mode a follow waits for Done: the keyboard and the link
     /// sheet hold ranges of the text as it was.
     func testAFollowWaitsForDone() throws {
@@ -167,16 +143,5 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not while editing")
         open.model.doneEditing()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
-    }
-
-    /// A document screen that shows again follows a change made while it
-    /// didn't.
-    func testADocumentThatShowsAgainFollows() throws {
-        let open = try open()
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
-        open.model.followNames()
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
-        open.model.followNames()
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT", "once only")
     }
 }

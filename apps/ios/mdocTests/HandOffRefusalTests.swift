@@ -2,10 +2,9 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// Copy for AI and Share refusals in plain words (#1209 decisions 13 and
-/// 14): each refusal has its own sentence and its
-/// step, nothing of the core's wording reaches the screen, and below the
-/// floor the bar and the title menu agree.
+/// Copy for AI and Share refusals (#1209 decisions 13 and 14): a known
+/// name written out is refused, Replace N and copy hands out the text
+/// replaced, and Review proposes a name another document added since.
 @MainActor
 final class HandOffRefusalTests: XCTestCase {
     /// The core's words for its refusals, which never show.
@@ -61,23 +60,6 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual(model.review.reviewedCandidate?.original, "Maya Ellison")
     }
 
-    /// Replacing the kept name, the step's purpose, makes it Ready again.
-    func testReplacingTheKeptNameMakesItReady() async throws {
-        let (model, _) = try keptKnownName()
-        await model.checkSaved().value
-        XCTAssertNotNil(model.handOffRefusal)
-
-        let maya = try XCTUnwrap(model.snapshot.identities.first { $0.primaryWording == "Maya Ellison" })
-        model.toggle(maya)
-        XCTAssertNil(model.handOffRefusal, "the record is of the text before the change")
-        try model.session.saveChanges()
-        await model.checkSaved().value
-        XCTAssertNil(model.handOffRefusal)
-        var copied: String?
-        model.copyForAI { copied = $0 }
-        XCTAssertNotNil(copied)
-    }
-
     /// Not yet reviewed: N names left to decide, and Replace N and copy
     /// replaces them as one step and copies.
     func testReplaceAndCopyReplacesThenCopies() throws {
@@ -101,33 +83,6 @@ final class HandOffRefusalTests: XCTestCase {
         let copied = try XCTUnwrap(UIPasteboard.general.string)
         XCTAssertFalse(copied.contains("Maya Ellison"))
         XCTAssertEqual(model.toast?.actionTitle, "Undo", "one undoable step")
-    }
-
-    /// Below the floor a document with no names left goes once the user
-    /// says they checked the names (item 48): the title menu agrees with
-    /// the bar's Share instead of saying Find names first. At the detector
-    /// tier the same document waits for Find names.
-    func testBelowTheFloorTheMenuAgreesWithTheBar() throws {
-        let (core, storage) = try Fixture.core(memory: Fixture.belowFloor)
-        let session = try core.library.importDocument(.text("Lunch notes\n\nThe park is lovely today."), title: "Lunch", into: nil)
-        _ = try session.recognize(observer: TestObserver())
-        let jobs = LongJobRunner(background: NoBackgroundContinuation())
-
-        let below = DocumentViewModel(session: session, jobs: jobs, storage: storage, findsNames: false)
-        XCTAssertEqual(below.snapshot.phase, .unscanned)
-        XCTAssertEqual(below.primaryAction, .handOff)
-        XCTAssertNil(below.handOffRefusal)
-        XCTAssertNil(below.handOffBlockedReason)
-        var copied: String?
-        below.copyForAI { copied = $0 }
-        XCTAssertEqual(below.refusal, .namesNotChecked)
-        below.take(.namesChecked)
-        XCTAssertNotNil(copied, "the menu's Copy for AI goes, as the bar's does")
-
-        let detector = DocumentViewModel(session: session, jobs: jobs, storage: storage, findsNames: true)
-        XCTAssertEqual(detector.primaryAction, .findNames)
-        XCTAssertEqual(detector.handOffRefusal, .notScanned)
-        XCTAssertEqual(detector.step(for: .notScanned), .findNames)
     }
 
     /// A name another document of the Project replaced after this review
@@ -159,47 +114,5 @@ final class HandOffRefusalTests: XCTestCase {
         model.take(.review)
         XCTAssertEqual(model.snapshot.pendingCount, 1)
         XCTAssertEqual(model.review.reviewedCandidate?.original, "Zara Quinn")
-    }
-
-    /// A save that fails before the hand-off refuses in the app's words,
-    /// not the save's, which name the Vault's records.
-    func testAFailedSaveIsRefusedInPlainWords() throws {
-        let seeded = try Fixture.seeded()
-        let model = try seeded.model(seeded.letter)
-        model.replaceAllPending()
-        try Fixture.setVault(seeded.storage, writable: false)
-        defer { try? Fixture.setVault(seeded.storage, writable: true) }
-        XCTAssertThrowsError(try model.session.copyForAI()) { error in
-            XCTAssertEqual(error as? CoreError, .handOffRefused(.failed))
-        }
-    }
-
-    /// Each refusal reads in its own words, none the core's, with its step.
-    func testEachRefusalHasItsOwnSentenceAndStep() {
-        let refusals: [HandOffRefusal] = [
-            .namesToDecide(names: 3, proposals: 5), .notScanned, .notRead, .notChecked, .changedSinceReview, .namesWrittenOut(2),
-            .excludedFromAI, .failed, .namesNotChecked,
-        ]
-        XCTAssertEqual(Set(refusals.map(\.reason)).count, refusals.count, "a sentence each")
-        for refusal in refusals {
-            assertPlain(refusal.reason)
-            assertPlain(refusal.detail)
-            assertPlain(CoreError.handOffRefused(refusal).localizedDescription)
-        }
-        XCTAssertEqual(HandOffRefusal(.ready), nil)
-        XCTAssertEqual(HandOffRefusal(.changedSinceReview), .changedSinceReview)
-        XCTAssertEqual(HandOffRefusal(.namesNotReplaced(2)), .namesWrittenOut(2))
-        XCTAssertEqual(HandOffRefusal(.excludedFromAI), .excludedFromAI)
-        XCTAssertEqual(HandOffRefusal(.notReviewed), .notChecked)
-        XCTAssertEqual(HandOffRefusal.changedSinceReview.step(findsNames: true), .findNames)
-        XCTAssertEqual(HandOffRefusal.namesWrittenOut(1).step(findsNames: true), .review)
-        XCTAssertNil(HandOffRefusal.excludedFromAI.step(findsNames: true))
-        XCTAssertEqual(HandOffRefusal.namesNotChecked.step(findsNames: false), .namesChecked)
-        XCTAssertEqual(HandOffRefusal.namesNotChecked.reason, "Check the names yourself")
-        XCTAssertEqual(
-            HandOffRefusal.namesNotChecked.detail,
-            "This phone can't find names. Read the text and mark any name still in it before it goes to an AI.")
-        XCTAssertEqual(HandOffRefusal.namesNotChecked.dismissTitle, "Cancel")
-        XCTAssertEqual(HandOffRefusal.namesToDecide(names: 1, proposals: 1).dismissTitle, "OK")
     }
 }

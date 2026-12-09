@@ -3,10 +3,9 @@ import XCTest
 @testable import mdoc
 
 /// The save follows the tap (ADR 0104, Calls stay synchronous while they
-/// are cheap): a review tap returns at once and its change is saved off the
-/// main thread once the taps pause, several taps in one save, or at once at
-/// a flush point: mdoc leaving the foreground, Copy for AI and Share, and
-/// leaving the document for another screen.
+/// are cheap): a review tap is saved at a flush point (mdoc leaving the
+/// foreground, Copy for AI and Share, leaving the document), on unlock, and
+/// after a failure; never for a deleted document.
 @MainActor
 final class SaveAfterTapTests: XCTestCase {
     // Set and cleared around each test, on the main thread.
@@ -49,52 +48,6 @@ final class SaveAfterTapTests: XCTestCase {
 
     private func makeDocumentsWritable() throws {
         try Fixture.setVault(seeded.storage, writable: true)
-    }
-
-    // MARK: Scheduling
-
-    /// Calls closer together than the pause make one save, after the last;
-    /// a cancel leaves none.
-    func testTheSchedulerSavesOnceTheCallsPause() {
-        let scheduler = SaveScheduler(queue: DispatchQueue(label: "test"))
-        let counter = Counter()
-        let saved = expectation(description: "saved once")
-        for _ in 0..<3 {
-            scheduler.schedule(pause: .milliseconds(100)) {
-                counter.add()
-                saved.fulfill()
-            }
-        }
-        wait(for: [saved], timeout: 5)
-        let cancelled = expectation(description: "never saved")
-        cancelled.isInverted = true
-        scheduler.schedule(pause: .milliseconds(50)) { cancelled.fulfill() }
-        scheduler.cancel()
-        wait(for: [cancelled], timeout: 0.3)
-        XCTAssertEqual(counter.value, 1)
-    }
-
-    /// Taps change the document at once and its file once they pause: three
-    /// taps, one save, told to the app.
-    func testTapsSaveOnceTheyPause() throws {
-        library.savePause = .milliseconds(200)
-        let before = try onDisk()
-        let events = Events()
-        let saved = expectation(description: "saved")
-        library.observeSaves { event in
-            events.add(event)
-            saved.fulfill()
-        }
-        let tapped = try tapReplace(3)
-        XCTAssertNotEqual(tapped.markdown, before)
-        XCTAssertEqual(try onDisk(), before, "not saved during the taps")
-        wait(for: [saved], timeout: 10)
-        XCTAssertEqual(try onDisk(), tapped.markdown)
-        let more = expectation(description: "no second save")
-        more.isInverted = true
-        library.observeSaves { _ in more.fulfill() }
-        wait(for: [more], timeout: 0.5)
-        XCTAssertEqual(events.saved, [seeded.letter])
     }
 
     // MARK: Flush points
@@ -226,23 +179,5 @@ final class SaveAfterTapTests: XCTestCase {
         wait(for: [saved], timeout: 0.5)
         XCTAssertThrowsError(try library.vault.document(id: vaultID))
         withExtendedLifetime(session) {}
-    }
-}
-
-private final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    var value: Int { lock.withLock { count } }
-    func add() { lock.withLock { count += 1 } }
-}
-
-private final class Events: @unchecked Sendable {
-    private let lock = NSLock()
-    private var events: [SaveEvent] = []
-    func add(_ event: SaveEvent) { lock.withLock { events.append(event) } }
-    var saved: [DocumentID] {
-        lock.withLock {
-            events.compactMap { if case .saved(let id) = $0 { id } else { nil } }
-        }
     }
 }

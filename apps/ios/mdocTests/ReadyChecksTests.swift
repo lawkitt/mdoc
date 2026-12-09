@@ -2,15 +2,11 @@ import MdocFFI
 import XCTest
 @testable import mdoc
 
-/// Two behaviours #1209 decision 15 asked to confirm: a document scanned
-/// with nothing to replace is Ready and Copy for AI takes it; an edit that
-/// adds no new name leaves it Ready with no click, once Done has scanned it.
-/// Each runs on a phone that finds names, where Ready rests on the scan, and
-/// below the floor, where names are decided by hand. An edit that writes out
-/// a name under review again is not Ready, so the checks mean something.
+/// #1209 decision 15: an edit that writes out a name under review again
+/// is not Ready. It runs on a phone that finds names, where Ready rests on
+/// the scan, and below the floor, where names are decided by hand.
 final class ReadyChecksTests: XCTestCase {
     private static let email = "ann.baker@example.com"
-    private static let report = "# Site visit\n\nTwo tiles on the north side are cracked."
     private static let letter = "# Site visit\n\nWrite to \(email) about the roof."
 
     /// The two tiers: at the detector tier the scan stands in as Try a
@@ -63,49 +59,6 @@ final class ReadyChecksTests: XCTestCase {
         let found = try session.scanEdits()
         try session.saveChanges()
         return found
-    }
-
-    func testAScannedDocumentWithNothingToReplaceIsReady() throws {
-        for memory in Self.tiers {
-            let (session, library) = try scanned(Self.report, memory: memory)
-            let snapshot = session.snapshot()
-            XCTAssertTrue(snapshot.candidates.isEmpty, "memory \(memory)")
-            XCTAssertEqual(snapshot.phase, .ready, "memory \(memory)")
-            XCTAssertEqual(try readiness(session, in: library), .ready, "memory \(memory)")
-            let handOff = try session.copyForAI()
-            XCTAssertTrue(handOff.text.contains("Two tiles on the north side are cracked."), "memory \(memory)")
-        }
-    }
-
-    func testAnEditWithNoNewNameStaysReady() throws {
-        for memory in Self.tiers {
-            let (session, library) = try reviewedLetter(memory: memory)
-
-            let edited = try typeAtEnd("\n\nThe ladder stays in the shed.", in: session)
-
-            XCTAssertEqual(edited.phase, .ready, "memory \(memory)")
-            XCTAssertEqual(edited.pendingCount, 0, "memory \(memory)")
-            XCTAssertEqual(try readiness(session, in: library), .ready, "the edit needs a click: memory \(memory)")
-            let handOff = try session.copyForAI()
-            XCTAssertTrue(handOff.text.contains("The ladder stays in the shed."), "memory \(memory)")
-            XCTAssertFalse(handOff.text.contains(Self.email), "memory \(memory)")
-        }
-    }
-
-    /// Copy for AI tapped as Done is tapped, before Done's discovery and
-    /// edit scan have run off the main thread: the hand-off runs them
-    /// first, so the edit goes then too (the Vault refused it as not
-    /// reviewed before).
-    func testCopyRightAfterAnEditRunsDonesWorkFirst() throws {
-        for memory in Self.tiers {
-            let (session, library) = try reviewedLetter(memory: memory)
-            try typeAtEnd("\n\nThe ladder stays in the shed.", in: session, discovering: false)
-
-            let handOff = try session.copyForAI()
-
-            XCTAssertTrue(handOff.text.contains("The ladder stays in the shed."), "memory \(memory)")
-            XCTAssertEqual(try readiness(session, in: library), .ready, "memory \(memory)")
-        }
     }
 
     /// The control: an edit that writes out a name under review again

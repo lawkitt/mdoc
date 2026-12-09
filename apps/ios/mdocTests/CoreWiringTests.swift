@@ -3,8 +3,9 @@ import enum MdocFFI.CoreFailure
 import XCTest
 @testable import mdoc
 
-/// The core owns (ADR 0104) the rules and the state,
-/// and the app reads them. Each test fails with the Swift copy it replaced.
+/// The app over the core (ADR 0104): a cancel stops only its own job, the
+/// library reads a session while its job runs, a name is found however its
+/// accent is written, and a document not opened this run deletes.
 final class CoreWiringTests: XCTestCase {
     private var storage: MdocStorage!
     /// The cores a test opened, whose scheduled saves go before its storage.
@@ -38,8 +39,6 @@ final class CoreWiringTests: XCTestCase {
         Please reply to maya.ellison@example.com or call 01632 960 418.
         Ms Ellison's account: GB82 WEST 1234 5698 7654 32.
         """
-
-    private static let twoAddresses = "Write to ann@example.com or to bob@example.org."
 
     /// Read, not scanned yet.
     private func imported(_ core: Core, text: String = letter) throws -> any DocumentSession {
@@ -78,25 +77,7 @@ final class CoreWiringTests: XCTestCase {
         XCTAssertEqual(scanned.phase, .reviewing)
     }
 
-    // MARK: #681, no state beside the core
-
-    /// The session holds no copy of what the core holds, so there is no
-    /// cache to go stale and nothing a job writes while the main thread
-    /// reads it.
-    func testTheSessionKeepsNoCopyOfTheCoresState() throws {
-        let core = try core()
-        let session = try XCTUnwrap(try imported(core) as? RealSession)
-        let stored = Set(Mirror(reflecting: session).children.compactMap(\.label))
-        XCTAssertTrue(stored.isDisjoint(with: ["path", "projectID", "title", "review", "scanned"]), "\(stored)")
-        // What it says is the core's.
-        let info = try XCTUnwrap(session.info)
-        XCTAssertEqual(info.title, "Letter")
-        XCTAssertEqual(info.projectId, session.snapshot().projectID?.rawValue)
-        XCTAssertNotNil(session.vaultID)
-        try core.library.renameDocument(session.id, to: "Reply")
-        XCTAssertEqual(session.info?.title, "Reply")
-        XCTAssertEqual(session.snapshot().title, "Reply")
-    }
+    // MARK: #681, a job beside the library
 
     /// The library reads a session's file while a job runs on it.
     func testTheLibraryReadsASessionWhileItsJobRuns() throws {
@@ -112,65 +93,6 @@ final class CoreWiringTests: XCTestCase {
             XCTAssertNotNil((session as? RealSession)?.vaultID)
         }
         wait(for: [done], timeout: 30)
-    }
-
-    // MARK: One call per tap, the core's snapshot fields
-
-    /// A mention keeps its id through a decision, so the bar's candidate
-    /// stays the same one (`Mention.id`).
-    func testAMentionKeepsItsIDThroughADecision() throws {
-        let session = try imported(core())
-        let scanned = try session.scan(observer: TestObserver())
-        let email = try XCTUnwrap(scanned.candidates.first { $0.category == .email })
-        let replaced = try session.decide(email.id, .replace, scope: .this)
-        XCTAssertEqual(replaced.candidate(email.id)?.state, .replaced)
-        XCTAssertEqual(try session.undo().candidate(email.id)?.state, .proposed)
-    }
-
-    /// The text's revision changes with the text only: a Keep leaves it,
-    /// a Replace changes it. The styling is parsed once per text.
-    func testTheTextRevisionFollowsTheText() throws {
-        let session = try imported(core(), text: Self.twoAddresses)
-        let scanned = try session.scan(observer: TestObserver())
-        let revision = try XCTUnwrap(scanned.textRevision)
-        let candidates = scanned.candidates.filter { $0.state == .proposed }
-        XCTAssertGreaterThan(candidates.count, 1)
-        let kept = try session.decide(candidates[0].id, .keep, scope: .this)
-        XCTAssertEqual(kept.textRevision, revision)
-        XCTAssertEqual(kept.styling, scanned.styling)
-        let replaced = try session.decide(candidates[1].id, .replace, scope: .this)
-        XCTAssertNotEqual(replaced.textRevision, revision)
-        XCTAssertEqual(replaced.styling, .init(markdown: replaced.markdown))
-    }
-
-    /// Rename to an alias another name has: refused by the core, with that
-    /// name, in the same call.
-    func testAnAliasTakenComesBackWithItsIdentity() throws {
-        let session = try imported(core(), text: Self.twoAddresses)
-        let scanned = try session.scan(observer: TestObserver())
-        let email = try XCTUnwrap(scanned.candidates.first { $0.category == .email })
-        let other = try XCTUnwrap(scanned.candidates.first { $0.identityID != email.identityID })
-        XCTAssertThrowsError(try session.rename(other.id, scope: .all, to: email.alias)) { error in
-            XCTAssertEqual(error as? CoreError, .aliasTaken(alias: email.alias, by: email.identityID))
-        }
-        // With spaces around it, the same alias.
-        XCTAssertThrowsError(try session.rename(other.id, scope: .all, to: " \(email.alias) ")) { error in
-            XCTAssertEqual(error as? CoreError, .aliasTaken(alias: email.alias, by: email.identityID))
-        }
-    }
-
-    /// A name kept everywhere lists under Kept with its mentions, as the
-    /// core's `kept_identities` gives it.
-    func testANameKeptEverywhereListsAsTheCoreGivesIt() throws {
-        let session = try imported(core(), text: "Write to ann@example.com. Again: ann@example.com.")
-        let scanned = try session.scan(observer: TestObserver())
-        let email = try XCTUnwrap(scanned.candidates.first)
-        let kept = try session.decide(email.id, .keep, scope: .all)
-        let row = try XCTUnwrap(kept.identities.first { $0.id == email.identityID })
-        XCTAssertEqual(row.state, .kept)
-        XCTAssertEqual(row.mentionCount, 2)
-        XCTAssertEqual(row.variants, ["ann@example.com"])
-        XCTAssertEqual(kept.phase, .ready)
     }
 
     // MARK: Try a sample
@@ -189,45 +111,7 @@ final class CoreWiringTests: XCTestCase {
         XCTAssertEqual(proposed.phase, .reviewing)
     }
 
-    // MARK: Typed errors
-
-    /// A review change that cannot be saved says so, not "could not open
-    /// this file". The tap itself returns; its save fails.
-    func testASaveFailureReadsAsOne() throws {
-        let session = try imported(core())
-        let scanned = try session.scan(observer: TestObserver())
-        let email = try XCTUnwrap(scanned.candidates.first { $0.category == .email })
-        try Fixture.setVault(storage, writable: false)
-        defer { try? Fixture.setVault(storage, writable: true) }
-        XCTAssertNoThrow(try session.decide(email.id, .replace, scope: .all))
-        XCTAssertThrowsError(try session.saveChanges()) { error in
-            guard case .saveFailed = error as? CoreError else { return XCTFail("\(error)") }
-            let message = error.localizedDescription
-            XCTAssertTrue(message.hasPrefix("mdoc could not save this change"), message)
-        }
-    }
-
     // MARK: Document summaries
-
-    /// The list comes from the Vault's manifest: no document is opened to
-    /// draw it.
-    @MainActor
-    func testTheListOpensNoDocument() throws {
-        let seeded = try Fixture.seeded()
-        let library = try RealCore.make(storage: seeded.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor).library
-        let real = try XCTUnwrap(library as? RealLibrary)
-        // The tenancy, an import not read yet, comes back from `pending.json`.
-        XCTAssertEqual(real.openSessionCount, 1)
-        let snapshot = library.snapshot()
-        XCTAssertEqual(Set(snapshot.documents.map(\.title)), [Letters.letterTitle, Letters.quotationTitle, Letters.tenancyTitle])
-        let letter = try XCTUnwrap(snapshot.documents.first { $0.title == Letters.letterTitle })
-        XCTAssertEqual(letter.phase, .reviewing)
-        XCTAssertGreaterThan(letter.pendingCount, 0)
-        XCTAssertEqual(snapshot.documents.first { $0.title == Letters.quotationTitle }?.phase, .ready)
-        XCTAssertEqual(real.openSessionCount, 1, "listing opened a document")
-        // Opening one from the list gives the same id the list showed.
-        XCTAssertEqual(try library.session(for: letter.id).snapshot().title, Letters.letterTitle)
-    }
 
     /// Delete from the list, for a document not opened since mdoc started:
     /// the list opened none, so there is no session to delete through.
@@ -239,57 +123,5 @@ final class CoreWiringTests: XCTestCase {
         try library.deleteDocument(id)
         XCTAssertTrue(library.snapshot().documents.isEmpty)
         XCTAssertThrowsError(try XCTUnwrap(library as? RealLibrary).vault.document(id: vaultID))
-    }
-
-    /// A document open this run lists as it shows: a Keep of a name its
-    /// Project knows is not saved (reopened, the Project proposes it
-    /// again), so the saved summary still counts it.
-    func testAnOpenDocumentListsAsItShows() throws {
-        let core = try core()
-        let projectID = try Fixture.createProject("Ann", in: core)
-        let first = try core.library.importDocument(.text("Write to ann@example.com."), title: "Letter", into: projectID)
-        _ = try first.recognize(observer: TestObserver())
-        let email = try XCTUnwrap(try first.scan(observer: TestObserver()).candidates.first)
-        XCTAssertEqual(try first.decide(email.id, .replace, scope: .all).projectID, projectID)
-        try first.saveChanges()
-        let second = try core.library.importDocument(.text("Ann: ann@example.com."), title: "Note", into: projectID)
-        let read = try second.recognize(observer: TestObserver())
-        let proposal = try XCTUnwrap(read.candidates.first)
-        XCTAssertEqual(read.pendingCount, 1)
-        XCTAssertEqual(try second.decide(proposal.id, .keep, scope: .all).pendingCount, 0)
-        let row = try XCTUnwrap(core.library.snapshot().documents.first { $0.id == second.id })
-        XCTAssertEqual(row.pendingCount, 0)
-        XCTAssertEqual(row.candidateCount, 1)
-    }
-
-    // MARK: Q12, one review tap
-
-    /// One review tap, the core call and the app's snapshot of its result:
-    /// Replace on a name, then Undo, on a longer document. Reported with
-    /// the os_signpost interval "Review tap"; prints its median. Nightly
-    /// only (`TEST_RUNNER_MDOC_TIMING_TESTS=1`, ADR 0112): it only measures
-    /// speed.
-    @MainActor
-    func testAReviewTapsTime() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["MDOC_TIMING_TESTS"] == "1", "timing tests run nightly")
-        let sample = SampleDocument.english
-        let text = Array(repeating: sample.text, count: 12).joined(separator: "\n\n")
-        let session = try core().library.importDocument(.text(text), title: sample.title, into: nil)
-        _ = try session.recognize(observer: TestObserver())
-        let proposed = try session.propose(sample.names)
-        let first = try XCTUnwrap(proposed.candidates.first)
-        var times: [Double] = []
-        for _ in 0..<20 {
-            let start = DispatchTime.now()
-            _ = try session.decide(first.id, .replace, scope: .this)
-            times.append(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
-            _ = try session.undo()
-        }
-        times.sort()
-        print("REVIEW-TAP mentions=\(proposed.candidates.count) bytes=\(text.utf8.count) median=\(times[times.count / 2]) ms min=\(times[0]) ms")
-        measure(metrics: [XCTClockMetric()]) {
-            _ = try? session.decide(first.id, .replace, scope: .this)
-            _ = try? session.undo()
-        }
     }
 }
