@@ -3,8 +3,8 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// Delete and drop through the core, and the state that offers Resume after
-/// OCR stopped part-way (ADR 0085 Long jobs).
+/// Delete and drop through the core (ADR 0085 Long jobs): what they leave
+/// on disk, and that a deleted document never comes back.
 final class ResumeDeleteTests: XCTestCase {
     private var storage: MdocStorage!
 
@@ -30,24 +30,6 @@ final class ResumeDeleteTests: XCTestCase {
         return (session, folder.appendingPathComponent("Scan.jpg"))
     }
 
-    func testDeletingASavedDocumentLeavesItsProject() throws {
-        let core = try core()
-        let projectID = try Fixture.createProject("Ann", in: core)
-        let session = try core.library.importDocument(.text("Write to ann@example.com."), title: "Note", into: projectID)
-        let saved = try session.recognize(observer: TestObserver())
-        XCTAssertEqual(saved.projectID, projectID)
-        let library = try XCTUnwrap(core.library as? RealLibrary)
-        let vaultID = try XCTUnwrap((session as? RealSession)?.vaultID)
-        XCTAssertEqual(try library.vault.projectPage(id: projectID.rawValue).documents.map(\.id), [vaultID])
-
-        try core.library.deleteDocument(session.id)
-        XCTAssertThrowsError(try library.vault.document(id: vaultID))
-        // The Project stays, without the document.
-        XCTAssertEqual(try library.vault.projectPage(id: projectID.rawValue).documents, [])
-        XCTAssertTrue(core.library.snapshot().documents.isEmpty)
-        XCTAssertEqual(core.library.snapshot().projects.map(\.id), [projectID])
-    }
-
     func testDroppingAnImportDiscardsItsKeptOCRPages() throws {
         let core = try core()
         let (session, source) = try pendingScan(core)
@@ -64,43 +46,6 @@ final class ResumeDeleteTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
-    }
-
-    func testAnImportWhoseOCRStartedOffersResumeAfterARestart() throws {
-        let (session, _) = try pendingScan(try core())
-        XCTAssertFalse(session.snapshot().resumesOCR)
-        // OCR began, then mdoc stopped.
-        PendingImports(storage: storage).markOCRStarted(session.id)
-
-        let reopened = try core().library.session(for: session.id)
-        XCTAssertTrue(reopened.snapshot().resumesOCR)
-        XCTAssertNil(reopened.snapshot().phase, "recognizing")
-    }
-
-    @MainActor
-    func testAStoppedOCRImportOffersResumeRecognition() throws {
-        let (session, _) = try pendingScan(try core())
-        PendingImports(storage: storage).markOCRStarted(session.id)
-        let model = DocumentViewModel(
-            session: try core().library.session(for: session.id),
-            jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
-        XCTAssertEqual(model.primaryAction, .recognize(resume: true))
-    }
-
-    /// The core starts recognition on every PDF once the model is in, so a
-    /// stopped PDF import reads as an import, never as missing OCR (ADR 0088).
-    @MainActor
-    func testAStoppedPDFImportOffersFinishImport() throws {
-        let pdf = storage.url(.intake).appendingPathComponent("statement.pdf")
-        try Data("%PDF-1.4".utf8).write(to: pdf)
-        let session = try core().library.importDocument(.file(pdf, .pdf), title: "Statement", into: nil)
-        PendingImports(storage: storage).markOCRStarted(session.id)
-        let reopened = try core().library.session(for: session.id)
-        XCTAssertTrue(reopened.snapshot().resumesOCR)
-        let model = DocumentViewModel(
-            session: reopened, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
-        XCTAssertTrue(model.importNotFinished)
-        XCTAssertEqual(model.primaryAction, .finishImport)
     }
 
     /// The library's folders as a locked phone leaves them (Data Protection

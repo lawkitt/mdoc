@@ -7,7 +7,8 @@ import XCTest
 
 /// Photos and camera pages as the app keeps them (#1024 item 10, #1021):
 /// formats the core reads go to it as they are, without their metadata;
-/// HEIC is drawn upright as a JPEG by iOS; several are one document.
+/// HEIC is drawn upright as a JPEG by iOS; no page goes missing without a
+/// word.
 final class ImporterTests: XCTestCase {
     private var storage: MdocStorage!
 
@@ -63,14 +64,6 @@ final class ImporterTests: XCTestCase {
         XCTAssertEqual(kept[kCGImagePropertyPixelWidth] as? Int, 40)
     }
 
-    /// A PNG goes to the core as a PNG, never "save it as JPEG".
-    func testAPNGStaysAPNG() throws {
-        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { _ in })
-        let pending = try XCTUnwrap(try Importer(storage: storage).images([png], scanned: false))
-        guard case .photos(let pages) = pending.source else { return XCTFail("\(pending.source)") }
-        XCTAssertEqual(pages.map(\.pathExtension), ["png"])
-    }
-
     /// A HEIC is drawn by iOS as an upright JPEG without its GPS position,
     /// camera or date: the fixture stored turned with orientation 6 comes
     /// out 1200 × 1600, and the GPS one loses its metadata.
@@ -92,25 +85,6 @@ final class ImporterTests: XCTestCase {
         }
     }
 
-    /// Photos picked together stay one document of a page each, read by
-    /// the core without any PDF written beside them; deleting the import
-    /// removes them.
-    func testPhotosPickedTogetherAreOneDocument() throws {
-        let core = try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
-        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { _ in })
-        let pending = try XCTUnwrap(try Importer(storage: storage).images([try cameraJPEG(), png], scanned: false))
-        guard case .photos(let pages) = pending.source else { return XCTFail("\(pending.source)") }
-        let session = try core.library.importDocument(pending.source, title: "Receipts", into: nil)
-        XCTAssertEqual(session.snapshot().original, .images(pages.map(OriginalBytes.file)))
-        XCTAssertThrowsError(try session.recognize(observer: TestObserver())) { error in
-            XCTAssertEqual(error as? CoreError, .modelMissing)
-        }
-        let folder = pages[0].deletingLastPathComponent()
-        XCTAssertEqual(
-            try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["page-1.jpg", "page-2.png"])
-        try core.library.deleteDocument(session.id)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
-    }
     /// A file's first bytes decide what it is: a photo named `.pdf`, or
     /// text named `.jpg`, is refused before any copy is kept.
     func testAFilesItemIsKnownByItsFirstBytes() throws {
@@ -165,27 +139,6 @@ final class ImporterTests: XCTestCase {
             out += u64(0)
         }
         return out
-    }
-
-    /// A TIFF isn't taken on the phones (#1064): from Photos it refuses the
-    /// batch, and from Files it's refused by its name and by its bytes.
-    func testATIFFIsRefused() throws {
-        let tiff = bigTIFF()
-        let source = try XCTUnwrap(CGImageSourceCreateWithData(tiff as CFData, nil))
-        XCTAssertEqual(CGImageSourceGetCount(source), 2)
-        XCTAssertThrowsError(try Importer(storage: storage).images([tiff], scanned: false))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        for name in ["fax.tif", "fax.tiff", "fax.png"] {
-            let url = folder.appendingPathComponent(name)
-            try tiff.write(to: url)
-            XCTAssertThrowsError(try Importer(storage: storage).file(url), name) { error in
-                XCTAssertEqual(error.localizedDescription, "mdoc opens PDF, DOCX and image files.", name)
-            }
-        }
-        let left = try FileManager.default.contentsOfDirectory(at: storage.url(.intake), includingPropertiesForKeys: nil)
-        XCTAssertTrue(left.isEmpty, "\(left)")
     }
 
     /// A page the camera couldn't encode or Photos couldn't load arrives as

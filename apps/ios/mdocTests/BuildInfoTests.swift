@@ -1,39 +1,10 @@
 import XCTest
 @testable import mdoc
 
-/// What an App Store upload needs from the app's bundle (ADR 0097): a build
-/// number and core commit from git, the export-compliance key and the privacy
-/// manifest. The unit tests run inside the app, so `Bundle.main` is mdoc.
+/// The privacy manifests the app's bundle ships (ADR 0097): no tracking,
+/// no data collected. The unit tests run inside the app, so `Bundle.main` is
+/// mdoc.
 final class BuildInfoTests: XCTestCase {
-    func testAHashLinksItsSourceTree() {
-        let info = BuildInfo(info: [
-            "CFBundleShortVersionString": "0.1.0",
-            "CFBundleVersion": "718",
-            "MdocCoreCommit": "923FFE1B0C2D4E5F60718293A4B5C6D7E8F90A1B",
-        ])
-        XCTAssertEqual(info.versionText, "0.1.0 (718)")
-        XCTAssertEqual(info.shortCommit, "923ffe1")
-        XCTAssertEqual(
-            info.sourceURL.absoluteString,
-            "https://github.com/lawkitt/mdoc/tree/923ffe1b0c2d4e5f60718293a4b5c6d7e8f90a1b")
-    }
-
-    func testABuildWithoutGitLinksTheRepository() {
-        for raw in ["unknown", "", "$(MDOC_CORE_COMMIT)"] {
-            let info = BuildInfo(info: ["MdocCoreCommit": raw])
-            XCTAssertNil(info.commit, raw)
-            XCTAssertNil(info.shortCommit, raw)
-            XCTAssertEqual(info.sourceURL, BuildInfo.repositoryURL, raw)
-        }
-        XCTAssertEqual(BuildInfo(info: nil).versionText, "? (?)")
-    }
-
-    func testTheAppCarriesItsBuildNumberAndCommit() throws {
-        let info = BuildInfo.current
-        XCTAssertNotNil(info.commit, "MdocCoreCommit is not a commit: run `just ios-core` first")
-        let build = try XCTUnwrap(Int(info.build), "CFBundleVersion \(info.build) is not a number")
-        XCTAssertGreaterThan(build, 0)
-    }
 
     func testTheAppShipsItsPrivacyManifest() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))

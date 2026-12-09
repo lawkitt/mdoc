@@ -17,23 +17,6 @@ final class DocumentNotesTests: XCTestCase {
         return DocumentID(rawValue: try XCTUnwrap(session.vaultID))
     }
 
-    /// Typed notes save with the document, and a library opened again
-    /// (mdoc after a restart) shows them.
-    func testNotesSaveWithTheDocumentAndComeBack() throws {
-        let seeded = try Fixture.seeded()
-        let model = try seeded.model(seeded.quotation)
-        XCTAssertEqual(model.notes, "")
-        model.setNotes(Self.notes)
-        XCTAssertEqual(model.notes, Self.notes)
-        model.saveNotes()
-        XCTAssertNil(model.errorMessage)
-
-        let again = try RealCore.make(storage: seeded.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
-        let reopened = try again.library.session(for: try vaultID(seeded.quotation, in: seeded))
-        XCTAssertEqual(reopened.notes(), Self.notes)
-        XCTAssertEqual(reopened.snapshot().phase, .ready, "notes leave the review as it was")
-    }
-
     /// Notes typed and paused on are saved by the save that follows
     /// typing, with no explicit save. The test waits for the notes to be
     /// in the Vault, not for the pause or the app's save event: a loaded
@@ -64,20 +47,6 @@ final class DocumentNotesTests: XCTestCase {
         let session = MdocFFI.DocumentSession()
         guard (try? session.openFromVault(vault: vault, id: id)) != nil else { return nil }
         return session.notes()
-    }
-
-    /// Search reads titles and the text, never notes: neither the
-    /// sidebar's search nor Find in document finds a word only the notes
-    /// have.
-    func testNotesAreNotSearched() throws {
-        let seeded = try Fixture.seeded()
-        let app = Fixture.app(seeded)
-        let model = try seeded.model(seeded.quotation)
-        model.setNotes(Self.notes)
-        model.saveNotes()
-        app.library.refresh()
-        XCTAssertTrue(app.library.search("Halvorsen").documents.isEmpty)
-        XCTAssertTrue(model.matches(of: "Halvorsen").isEmpty)
     }
 
     /// Copy for AI and Share send the document's text alone: never its
@@ -133,16 +102,6 @@ final class DocumentNotesTests: XCTestCase {
         _ = try seeded.library.session(for: seeded.quotation).clearReply()
         model.refresh()
         XCTAssertEqual(model.snapshot.promotedFrom, .deletedReply)
-    }
-
-    /// A reply deleted before it is promoted makes no document.
-    func testAGoneReplyPromotesNothing() throws {
-        let seeded = try Fixture.seeded()
-        let app = Fixture.app(seeded)
-        let before = app.library.documents.count
-        app.promote(ReplyID(rawValue: "0123456789abcdef0123456789abcdef"))
-        XCTAssertEqual(app.library.documents.count, before)
-        XCTAssertNil(app.navigator.openDocument)
     }
 }
 

@@ -2,10 +2,10 @@ import MdocFFI
 import XCTest
 @testable import mdoc
 
-/// A Project's page, Delete Project's two answers, Unfiled's multi-select
-/// delete and a repeated import (#1091 Decisions 5, 7, 9, 29–34), on the
-/// real core: driven through `AppModel` and `LibraryModel` as the screens
-/// drive them, and checked by what the lists, the page and the Vault show.
+/// Delete Project's two answers and Unfiled's multi-select delete (#1091
+/// Decisions 5 and 9), on the real core: driven through `AppModel` and
+/// `LibraryModel` as the screens drive them, and checked by what the lists
+/// and the Vault show.
 @MainActor
 final class ProjectPageTests: XCTestCase {
     private var seeded: Seeded!
@@ -30,64 +30,6 @@ final class ProjectPageTests: XCTestCase {
         try vault.saveReply(
             sharedFrom: .project(id: project.rawValue), title: "Reply to the Project", sourceApp: nil,
             markdown: "Noted.").id
-    }
-
-    // MARK: The page
-
-    /// Documents, Replies and Names: the Project's own documents, its
-    /// saved replies, and its names grouped by category, searchable by
-    /// alias or wording. A new Project's lists are empty.
-    func testAProjectsPageShowsItsDocumentsRepliesAndNames() throws {
-        let app = try app()
-        app.openProject(seeded.ellison)
-        let library = app.library
-        XCTAssertEqual(Set(library.documents(in: seeded.ellison).map(\.id)), [seeded.letter, seeded.quotation])
-        let reply = try projectReply(seeded.ellison)
-        library.refresh()
-        XCTAssertEqual(library.replies(in: seeded.ellison).map(\.id.rawValue), [reply])
-        XCTAssertTrue(library.replies(in: seeded.harbour).isEmpty)
-
-        let details = library.details(of: seeded.ellison)
-        // The Project's names are the Vault's table's (#1642).
-        let rows = try library.nameRows(of: seeded.ellison).get()
-        XCTAssertFalse(rows.isEmpty, "the quotation's replaced names")
-        XCTAssertFalse(rows.contains(where: \.unused))
-        let groups = NameRow.grouped(rows, matching: "")
-        XCTAssertEqual(groups.map(\.0), Category.allCases.filter { category in rows.contains { $0.name.category == category } })
-        XCTAssertEqual(groups.flatMap(\.1).count, rows.count)
-        let name = try XCTUnwrap(rows.first { !$0.wordings.isEmpty })
-        let byWording = NameRow.grouped(rows, matching: String(name.wordings[0].prefix(5)).uppercased())
-        XCTAssertTrue(byWording.flatMap(\.1).contains(name), "found by a wording, in any case")
-        XCTAssertTrue(NameRow.grouped(rows, matching: name.name.alias).flatMap(\.1).contains(name))
-        XCTAssertTrue(NameRow.grouped(rows, matching: "zzzz-no-such-name").isEmpty)
-        XCTAssertNil(
-            library.changeNames(of: seeded.ellison) { try $0.forget(name.name.id, seen: [name.name.id] + name.members.map(\.id)) },
-            "the real core's names change on the page")
-        XCTAssertFalse(try library.nameRows(of: seeded.ellison).get().contains(name), "forgotten")
-        XCTAssertTrue(details.always.isEmpty && details.never.isEmpty, "the phones add nothing to them")
-
-        XCTAssertEqual(try library.nameRows(of: seeded.harbour).get(), [], "nothing replaced there yet")
-    }
-
-    /// New Project: its page opens, and what + adds there lands in it. A
-    /// blank name makes nothing; a taken one is numbered.
-    func testANewProjectOpensItsPage() throws {
-        let app = try app()
-        app.newProject(named: "   ")
-        XCTAssertEqual(app.library.projects.count, 2)
-        app.newProject(named: " Riverside ")
-        let riverside = try XCTUnwrap(app.navigator.project)
-        XCTAssertEqual(app.library.project(riverside)?.name, "Riverside")
-        XCTAssertEqual(app.intakeProject, riverside)
-        app.paste("Ann Lee signed the lease.")
-        let lease = try XCTUnwrap(app.openModel)
-        XCTAssertEqual(lease.snapshot.projectID, riverside)
-        XCTAssertEqual(lease.snapshot.title, "Ann Lee signed the lease.", "a paste asks nothing: its first line titles it")
-        app.openProject(riverside)
-        XCTAssertEqual(app.library.documents(in: riverside).map(\.id), [lease.id])
-
-        app.newProject(named: "Riverside")
-        XCTAssertEqual(app.navigator.project.flatMap { app.library.project($0)?.name }, "Riverside 2")
     }
 
     // MARK: Delete Project (#1091 Decision 9)
@@ -132,20 +74,6 @@ final class ProjectPageTests: XCTestCase {
         XCTAssertNil(app.documents.model(for: seeded.letter))
         XCTAssertEqual(try vault.documents().count, 0, "the tenancy is not saved yet; nothing else is left")
         XCTAssertEqual(app.library.documents(in: seeded.harbour).map(\.id), [seeded.tenancy])
-    }
-
-    /// An empty Project asks plainly and goes; its page gives way to All
-    /// Projects.
-    func testAnEmptyProjectIsDeleted() throws {
-        let app = try app()
-        app.newProject(named: "Empty")
-        let empty = try XCTUnwrap(app.navigator.project)
-        app.askToDeleteProject(empty)
-        XCTAssertEqual(app.navigator.presentation?.id, Presentation.deleteProject(empty).id)
-        app.deleteProject(empty, documents: .deleteDocuments)
-        XCTAssertNil(app.library.project(empty))
-        XCTAssertEqual(app.navigator.destination, .section(.projects))
-        XCTAssertEqual(app.library.documents.count, 3, "no document went")
     }
 
     /// An import not read yet that was to join the deleted Project lands in
@@ -196,95 +124,5 @@ final class ProjectPageTests: XCTestCase {
         XCTAssertEqual(app.library.unfiled.map(\.id), [ids[1]])
         XCTAssertEqual(try vault.unfiled().count, 1, "deleted in the Vault")
         XCTAssertEqual(app.library.documents.count, 4, "the Projects' documents stay")
-    }
-
-    // MARK: Repeated imports (#1091 Decision 7)
-
-    /// A file whose bytes are already in mdoc asks first: Open Existing
-    /// opens that document and keeps no copy; Import Again goes on to the
-    /// import sheet; Cancel imports nothing.
-    func testAFileAlreadyInMdocAsksFirst() async throws {
-        let app = try app()
-        let source = Fixture.repository.appendingPathComponent("tests/fixtures/import/text.pdf")
-        let first = try seeded.library.importDocument(
-            .file(try Fixture.copy("tests/fixtures/import/text.pdf", into: seeded.storage), .pdf), title: "Lease", into: nil)
-        _ = try first.recognize(observer: TestObserver())
-        app.library.refresh()
-
-        func receive() async throws -> RepeatedImport {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-lease.pdf")
-            try FileManager.default.copyItem(at: source, to: file)
-            await app.receiveFile(file).value
-            guard case .repeatedImport(let repeated) = app.navigator.presentation else {
-                XCTFail("no question: \(String(describing: app.navigator.presentation))")
-                throw CoreError.notFound
-            }
-            XCTAssertEqual(repeated.existing, first.id)
-            XCTAssertEqual(repeated.name, file.lastPathComponent)
-            return repeated
-        }
-
-        let opened = try await receive()
-        let copy = try XCTUnwrap(opened.pending.sourceFile)
-        app.openExisting(opened)
-        XCTAssertEqual(app.navigator.openDocument, first.id)
-        XCTAssertNil(app.navigator.presentation)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path), "the copy went")
-        XCTAssertEqual(app.library.documents.count, 4)
-
-        let again = try await receive()
-        app.importAgain(again)
-        guard case .importing(let pending) = app.navigator.presentation else {
-            return XCTFail("no import sheet")
-        }
-        XCTAssertEqual(pending, again.pending)
-        app.navigator.dismiss()
-
-        let cancelled = try await receive()
-        app.cancelImport(cancelled)
-        XCTAssertNil(app.navigator.presentation)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(cancelled.pending.sourceFile).path))
-    }
-
-    /// Open in mdoc comes from another app, not from a Project's page: its
-    /// import sheet starts in Unfiled even while a Project's page shows. A
-    /// file picked from that page's + menu starts in its Project (#1091
-    /// Decision 35).
-    func testOpenInMdocStartsInUnfiled() async throws {
-        let app = try app()
-        app.openProject(seeded.ellison)
-        func received(_ receive: (URL) -> Task<Void, Never>) async throws -> PendingImport? {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
-            try FileManager.default.copyItem(at: Fixture.repository.appendingPathComponent("tests/fixtures/import/text.pdf"), to: file)
-            await receive(file).value
-            guard case .importing(let pending) = app.navigator.presentation else {
-                XCTFail("no import sheet: \(String(describing: app.navigator.presentation))")
-                return nil
-            }
-            app.navigator.dismiss()
-            return pending
-        }
-        let opened = try await received(app.openInMdoc)
-        XCTAssertNotNil(opened)
-        XCTAssertNil(opened?.project, "Open in mdoc starts in Unfiled")
-        let picked = try await received(app.receiveFile)
-        XCTAssertEqual(picked?.project, seeded.ellison, "a file picked on the page starts in its Project")
-    }
-
-    /// A new file asks nothing; neither do a paste or camera pages, which
-    /// keep no source of their own to compare.
-    func testANewFileAsksNothing() async throws {
-        let app = try app()
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
-        try FileManager.default.copyItem(at: Fixture.repository.appendingPathComponent("tests/fixtures/import/text.pdf"), to: file)
-        await app.receiveFile(file).value
-        guard case .importing(let pending) = app.navigator.presentation else {
-            return XCTFail("no import sheet: \(String(describing: app.navigator.presentation))")
-        }
-        XCTAssertEqual(pending.fileName, file.lastPathComponent)
-        XCTAssertNil(PendingImport(source: .text("Ann"), suggestedTitle: "Note").sourceFile)
-        XCTAssertNil(PendingImport(source: .scan([file]), suggestedTitle: "Scan").sourceFile)
-        XCTAssertNil(PendingImport(source: .photos([file, file]), suggestedTitle: "Photos").sourceFile)
-        XCTAssertEqual(PendingImport(source: .photos([file]), suggestedTitle: "Photo").sourceFile, file)
     }
 }

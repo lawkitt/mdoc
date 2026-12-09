@@ -140,8 +140,6 @@ final class Signal: @unchecked Sendable {
     private let condition = NSCondition()
     private var raised = false
 
-    var isRaised: Bool { condition.withLock { raised } }
-
     func raise() {
         condition.withLock {
             raised = true
