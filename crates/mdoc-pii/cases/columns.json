@@ -1,0 +1,184 @@
+{
+  "about": "Name cells of a table and labelled names: `columns::name_cells`, `columns::labelled_names` and `columns::backed_labelled_names` (a value is named unless it is one of `roles`). Each list is the exact ranges found, as `[text]` or `[text, n]` at the text's nth place.",
+  "roles": ["Trustee", "Claimant", "Defendant", "Истец"],
+  "groups": [
+    {
+      "about": "hunt-ru-r2-09: each name part's cell is a name; the passport column is not a name column.",
+      "cases": [
+        {"text": "| Фамилия | Имя | Отчество | Паспорт |\n| --- | --- | --- | --- |\n| Кий | Ева | Оскаровна | 46 82 731609 |\n| Лю | **Леон** | Янович | 46 83 862710 |\n", "name_cells": [["Кий"], ["Ева"], ["Оскаровна"], ["Лю"], ["Леон"], ["Янович"]]},
+        {"text": "| Given name | Surname | Initials | Function |\n|---|---|---|---|\n| Avelina | McVellin | A. M. | Witness |\n| Nerovan | O’Kell | N. O. | Recipient |\n", "name_cells": [["Avelina"], ["McVellin"], ["Nerovan"], ["O’Kell"]]}
+      ]
+    },
+    {
+      "about": "No digits, placeholders, totals, repeated headers; no table, no body, a \"Name\" column alone and a column outside the name parts give nothing.",
+      "cases": [
+        {"text": "| ФИО | Роль |\n| --- | --- |\n| ФИО1 | Истец |\n| Не указано | Свидетель |\n| Итого | 2 |\n| ФИО | Роль |\n| Ф.И.О. | — |\n|  | Эксперт |\n", "name_cells": []},
+        {"text": "| Name | Type |\n| --- | --- |\n| Orvel Lanmark | Company |\n| Ledger Notes | File |\n", "name_cells": []},
+        {"text": "| Name | Surname |\n| --- | --- |\n| Orvel | Lanmark |\n", "name_cells": [["Orvel"], ["Lanmark"]]},
+        {"text": "| Фамилия | Имя |\n| --- | --- |\n", "name_cells": []},
+        {"text": "| Фамилия | Имя |\n| Кий | Ева |\n", "name_cells": []},
+        {"text": "Фамилия: Кий. Имя: Ева.\n\nКий | Ева\n", "name_cells": []},
+        {"text": "```\n| Surname |\n| --- |\n| Lanmark |\n```\n", "name_cells": []},
+        {"text": "| Surname |\n| --- |\n\n| Lanmark |\n", "name_cells": []}
+      ]
+    },
+    {
+      "about": "Offsets cover the value only.",
+      "cases": [
+        {"text": "Intro\n\n| Surname |\n| --- |\n|  __Lanmark__  |\n", "name_cells": [["Lanmark"]]}
+      ]
+    },
+    {
+      "about": "hunt-en-r6-06: an OCR'd two-column form, label and value side by side on one line.",
+      "cases": [
+        {"text": "Surname: McVellin\n", "labelled_names": [["McVellin"]]},
+        {"text": "LEFT COLUMN: PRINCIPAL                  RIGHT COLUMN: ATTORNEY\nGiven name: Alvora                        Given name: Nerian\nSurname: McVellin                        Surname: O’Kell–Venn\nPhone: +44 7700 900482                  Phone: +44 7700 900593\n", "labelled_names": [["Alvora"], ["Nerian"], ["McVellin"], ["O’Kell–Venn"]]},
+        {"text": "First name:\tAna de la Vela\tLast name: O'Neill\r\n", "labelled_names": [["Ana de la Vela"], ["O'Neill"]]},
+        {"text": "- **Forename:** Orvel Surname: __Lanmark__ | Middle name(s): Ivo\n", "labelled_names": [["Orvel"], ["Lanmark"], ["Ivo"]]}
+      ]
+    },
+    {
+      "about": "Labelled values russian.",
+      "cases": [
+        {"text": "Фамилия: Кий    Имя: Ева    Отчество: Оскаровна\nФАМИЛИЯ: Мамин-Сибиряк\n", "labelled_names": [["Кий"], ["Ева"], ["Оскаровна"], ["Мамин-Сибиряк"]]}
+      ]
+    },
+    {
+      "about": "Labelled negatives.",
+      "cases": [
+        {"text": "Name: Acme Ltd\n", "labelled_names": []},
+        {"text": "File name: Ledger Notes\n", "labelled_names": []},
+        {"text": "In this form the surname: is required.\n", "labelled_names": []},
+        {"text": "The applicant's Surname: Lanmark\n", "labelled_names": []},
+        {"text": "Surname: Ivan2\n", "labelled_names": []},
+        {"text": "Фамилия: ФИО1\n", "labelled_names": []},
+        {"text": "Surname: Unknown\n", "labelled_names": []},
+        {"text": "Surname: XXX\n", "labelled_names": []},
+        {"text": "Surname: lanmark\n", "labelled_names": []},
+        {"text": "Surnames listed: Lanmark\n", "labelled_names": []},
+        {"text": "Full name: Orvel Ivo Lanmark Petrov Jr\n", "labelled_names": []},
+        {"text": "`Surname: Lanmark`\n", "labelled_names": []},
+        {"text": "[form](https://x.test/?Surname: Lanmark)\n", "labelled_names": []},
+        {"text": "```\nSurname: Lanmark\n```\n", "labelled_names": []},
+        {"text": "Surname:\n", "labelled_names": []},
+        {"text": "Given name:        Given name: Nerian\n", "labelled_names": [["Nerian"]]},
+        {"text": "Given name: Surname: Lanmark\n", "labelled_names": [["Lanmark"]]},
+        {"text": "~~~\nSurname: A\n~~~\nSurname: Lanmark\n", "labelled_names": [["Lanmark"]]}
+      ]
+    },
+    {
+      "about": "#736: the `.`, `,` or `;` that ends a value is outside it, and a comma before the next label ends the value before it.",
+      "cases": [
+        {"text": "Surname: Trustee.\n", "labelled_names": [["Trustee"]]},
+        {"text": "Surname: Trustee, Given name: Edda.\nФ.И.О.: Ветлин Нил Олегович.\n", "labelled_names": [["Trustee"], ["Edda"], ["Ветлин Нил Олегович"]]},
+        {"text": "Фамилия: Кий; Имя: Ева; Отчество: Оскаровна.\n", "labelled_names": [["Кий"], ["Ева"], ["Оскаровна"]]},
+        {"text": "**Surname:** __Lanmark__.\n", "labelled_names": [["Lanmark"]]},
+        {"text": "Surname: **Lanmark.**\n", "labelled_names": [["Lanmark"]]},
+        {"text": "Surname: Lanmark...\n", "labelled_names": [["Lanmark"]]},
+        {"text": "Surname: Lanmark .\n", "labelled_names": [["Lanmark"]]},
+        {"text": "Surname: Lanmark.\tDate: 3 May\n", "labelled_names": [["Lanmark"]]},
+        {"text": "Surname: Lanmark,  Given name: Orvel;\n", "labelled_names": [["Lanmark"], ["Orvel"]]},
+        {"text": "Surname: .\n", "labelled_names": []},
+        {"text": "Surname: ,Lanmark\n", "labelled_names": []},
+        {"text": "Surname: Trustee,Edda\n", "labelled_names": []},
+        {"text": "Full name: Orvel Lanmark, Esq.  Phone: 7\n", "labelled_names": []},
+        {"text": "Surname: Lanmark:\n", "labelled_names": []},
+        {"text": "Surname: N/A.\n", "labelled_names": []},
+        {"text": "Surname: ________.\n", "labelled_names": []},
+        {"text": "Surname: Unknown.\n", "labelled_names": []},
+        {"text": "Full name: Orvel Lanmark Jr.\n", "labelled_names": []},
+        {"text": "Full name: Orvel Lanmark Sr.\n", "labelled_names": []},
+        {"text": "Full name: Orvel Lanmark jr.,\n", "labelled_names": []},
+        {"text": "Surname: Lanmark Jr.\n", "labelled_names": []},
+        {"text": "Full name: Lanmark St.\n", "labelled_names": []},
+        {"text": "**Full name:** *Orvel Lanmark Jr.*\n", "labelled_names": []},
+        {"text": "Surname: Starr.\n", "labelled_names": [["Starr"]]}
+      ]
+    },
+    {
+      "about": "#736: a form's other field words after a blank label are no names.",
+      "cases": [
+        {"text": "ФИО: Подпись\n", "labelled_names": []},
+        {"text": "Full name: Подпись.\n", "labelled_names": []},
+        {"text": "Surname: Подпись,  Given name: Подпись\n", "labelled_names": []},
+        {"text": "ФИО: Дата\n", "labelled_names": []},
+        {"text": "Full name: Дата.\n", "labelled_names": []},
+        {"text": "Surname: Дата,  Given name: Дата\n", "labelled_names": []},
+        {"text": "ФИО: Должность\n", "labelled_names": []},
+        {"text": "Full name: Должность.\n", "labelled_names": []},
+        {"text": "Surname: Должность,  Given name: Должность\n", "labelled_names": []},
+        {"text": "ФИО: Полностью\n", "labelled_names": []},
+        {"text": "Full name: Полностью.\n", "labelled_names": []},
+        {"text": "Surname: Полностью,  Given name: Полностью\n", "labelled_names": []},
+        {"text": "ФИО: Прочерк\n", "labelled_names": []},
+        {"text": "Full name: Прочерк.\n", "labelled_names": []},
+        {"text": "Surname: Прочерк,  Given name: Прочерк\n", "labelled_names": []},
+        {"text": "ФИО: Расшифровка\n", "labelled_names": []},
+        {"text": "Full name: Расшифровка.\n", "labelled_names": []},
+        {"text": "Surname: Расшифровка,  Given name: Расшифровка\n", "labelled_names": []},
+        {"text": "ФИО: Signature\n", "labelled_names": []},
+        {"text": "Full name: Signature.\n", "labelled_names": []},
+        {"text": "Surname: Signature,  Given name: Signature\n", "labelled_names": []},
+        {"text": "ФИО: Sign\n", "labelled_names": []},
+        {"text": "Full name: Sign.\n", "labelled_names": []},
+        {"text": "Surname: Sign,  Given name: Sign\n", "labelled_names": []},
+        {"text": "ФИО: Date\n", "labelled_names": []},
+        {"text": "Full name: Date.\n", "labelled_names": []},
+        {"text": "Surname: Date,  Given name: Date\n", "labelled_names": []},
+        {"text": "ФИО: Print Name\n", "labelled_names": []},
+        {"text": "Full name: Print Name.\n", "labelled_names": []},
+        {"text": "Surname: Print Name,  Given name: Print Name\n", "labelled_names": []},
+        {"text": "ФИО: Title\n", "labelled_names": []},
+        {"text": "Full name: Title.\n", "labelled_names": []},
+        {"text": "Surname: Title,  Given name: Title\n", "labelled_names": []},
+        {"text": "ФИО: Position\n", "labelled_names": []},
+        {"text": "Full name: Position.\n", "labelled_names": []},
+        {"text": "Surname: Position,  Given name: Position\n", "labelled_names": []}
+      ]
+    },
+    {
+      "about": "#736: «ФИО» labels a full name however it is dotted and spaced.",
+      "cases": [
+        {"text": "ФИО: Ветлин Нил Олегович\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "Ф.И.О.: Ветлин Нил Олегович.\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "Ф.И.О: Ветлин Нил Олегович\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "Ф. И. О.: Ветлин Нил Олегович;\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "**ФИО:** Ветлин Нил Олегович\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "- фио: Ветлин Нил Олегович\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "Должность: юрист    ФИО: Ветлин Нил Олегович\n", "labelled_names": [["Ветлин Нил Олегович"]]},
+        {"text": "в графе ФИО: указать фамилию полностью\n", "labelled_names": []},
+        {"text": "В графе ФИО: Ветлин Нил Олегович\n", "labelled_names": []},
+        {"text": "ФИО: не указано.\n", "labelled_names": []},
+        {"text": "ФИО: Не указано.\n", "labelled_names": []},
+        {"text": "ФИО: ________\n", "labelled_names": []},
+        {"text": "ФИО: ФИО1\n", "labelled_names": []},
+        {"text": "ФИО: Ф.И.О.\n", "labelled_names": []},
+        {"text": "ФИО1: Ветлин Нил Олегович\n", "labelled_names": []},
+        {"text": "ИФИО: Ветлин Нил Олегович\n", "labelled_names": []},
+        {"text": "`ФИО: Ветлин Нил Олегович`\n", "labelled_names": []},
+        {"text": "```\nФИО: Ветлин Нил Олегович\n```\n", "labelled_names": []}
+      ]
+    },
+    {
+      "about": "#601: a value is backed by another labelled name on its line or the line next to it, never by itself or a role word.",
+      "cases": [
+        {"text": "Given name: Edda\nSurname: Trustee\n", "backed": [["Trustee"]]},
+        {"text": "Given name: Edda  Surname: Trustee\n", "backed": [["Trustee"]]},
+        {"text": "Given name: Edda\nMiddle name: Ivo\nSurname: Trustee\n", "backed": [["Edda"], ["Ivo"], ["Trustee"]]},
+        {"text": "Surname: Trustee\n", "backed": []},
+        {"text": "Фамилия: Истец\n", "backed": []},
+        {"text": "ФИО: Истец.\n", "backed": []},
+        {"text": "Full name: Claimant\nFull name: Defendant\n", "backed": []},
+        {"text": "Given name: Edda\n\nSurname: Trustee\n", "backed": []},
+        {"text": "Ф.И.О.: Ветлин Нил Олегович\nФИО: Истец\n", "backed": []},
+        {"text": "Full name: Edda Brannock\nFull name: Claimant\n", "backed": []},
+        {"text": "Full name: Edda Brannock  Full name: Claimant\n", "backed": []},
+        {"text": "Full name: Edda Brannock\nSurname: Trustee\n", "backed": [["Trustee"]]},
+        {"text": "Full name: Edda Brannock  Surname: Trustee\n", "backed": [["Trustee"]]},
+        {"text": "Full name: Edda\nSurname: Trustee\n", "backed": [["Trustee"]]},
+        {"text": "Given name: Edda\nFull name: Claimant\n", "backed": [["Claimant"]]},
+        {"text": "Full name: Edda Brannock\nGiven name: Ivo\nSurname: Trustee\n", "backed": [["Edda Brannock"], ["Ivo"], ["Trustee"]]}
+      ]
+    }
+  ]
+}

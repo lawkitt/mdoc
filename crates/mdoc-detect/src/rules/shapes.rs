@@ -70,15 +70,6 @@ impl Pack {
         })
     }
 
-    /// Whether a model span has its category's `shape` and is not a role
-    /// phrase or public body by the `never` section. Common words name no
-    /// one here: no context says otherwise.
-    #[cfg(test)]
-    pub(crate) fn identifying(&self, text: &str, category: Category) -> bool {
-        self.unlabelled_shape(text, category)
-            && self.identifying_named(text, category, &|_| false, false)
-    }
-
     /// `identifying`, where `named` says which common words (lowercase)
     /// context makes a person's name, and `titled` whether a person's
     /// title stands before the span.

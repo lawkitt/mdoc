@@ -1,0 +1,127 @@
+{
+  "about": "What detection reads: `View::new(text).text` is `view`; each of `spans` is `[view text, source text, n]`, the nth place of the view text standing for that source text (`View::source_range`); each of `back` is `[source text, view text, n]`, the inverse (`View::view_range`).",
+  "groups": [
+    {
+      "about": "Adjacent emphasis and script tags read as one value.",
+      "cases": [
+        {"text": "See *Pellam* *Industries Inc*.", "view": "See *Pellam Industries Inc*.", "spans": [["Pellam Industries Inc", "Pellam* *Industries Inc"]], "back": [["Pellam* *Industries Inc", "Pellam Industries Inc"]]},
+        {"text": "**Rooke & Venn** **Groundworks Ltd**", "view": "**Rooke & Venn Groundworks Ltd**", "spans": [["Rooke & Venn Groundworks Ltd", "Rooke & Venn** **Groundworks Ltd"]], "back": [["Rooke & Venn** **Groundworks Ltd", "Rooke & Venn Groundworks Ltd"]]},
+        {"text": "d/b/a Quillon** **Freight Media", "view": "d/b/a Quillon Freight Media", "spans": [["Quillon Freight Media", "Quillon** **Freight Media"]], "back": [["Quillon** **Freight Media", "Quillon Freight Media"]]},
+        {"text": "**4410 Quarry Street** **Brindlecombe, CA 95999**", "view": "**4410 Quarry Street Brindlecombe, CA 95999**", "spans": [["4410 Quarry Street Brindlecombe, CA 95999", "4410 Quarry Street** **Brindlecombe, CA 95999"]], "back": [["4410 Quarry Street** **Brindlecombe, CA 95999", "4410 Quarry Street Brindlecombe, CA 95999"]]},
+        {"text": "_Pellam_ _Industries Inc_", "view": "Pellam Industries Inc", "spans": [["Pellam Industries Inc", "Pellam_ _Industries Inc"]], "back": [["Pellam_ _Industries Inc", "Pellam Industries Inc"]]},
+        {"text": "4300 South 26<sup>th</sup> Street", "view": "4300 South 26th Street", "spans": [["26th Street", "26<sup>th</sup> Street"]], "back": [["26<sup>th</sup> Street", "26th Street"]]},
+        {"text": "4300 South 26<SUB>th</SUB> Street", "view": "4300 South 26th Street", "spans": [["26th Street", "26<SUB>th</SUB> Street"]], "back": [["26<SUB>th</SUB> Street", "26th Street"]]},
+        {"text": "At 26<sup>t&#104;</sup> Street", "view": "At 26th Street", "spans": [["26th Street", "26<sup>t&#104;</sup> Street"]], "back": [["26<sup>t&#104;</sup> Street", "26th Street"]]},
+        {"text": "At 26<sup>th</sup> Street", "view": "At 26th Street", "spans": [["t", "t", 1], ["h", "h"]]}
+      ]
+    },
+    {
+      "about": "#498: an underline the importer closed and reopened between a value's words reads as one value with a space; tags with no text on one side, or other tags, stay as written.",
+      "cases": [
+        {"text": "<u>Larch Building</u> <u>Pellow Lane, London</u>", "view": "<u>Larch Building Pellow Lane, London</u>", "spans": [["Larch Building Pellow Lane", "Larch Building</u> <u>Pellow Lane"]]},
+        {"text": "<u>Larch Building</u> <i>Pellow Lane</i>", "view": "<u>Larch Building</u> <i>Pellow Lane</i>"},
+        {"text": "<u>Larch Building</u><u>Pellow Lane</u>", "view": "<u>Larch Building</u><u>Pellow Lane</u>"},
+        {"text": "<u>Larch Building </u> <u>Pellow Lane</u>", "view": "<u>Larch Building </u> <u>Pellow Lane</u>"},
+        {"text": "`<u>Larch</u> <u>Pellow</u>`", "view": "`<u>Larch</u> <u>Pellow</u>`"}
+      ]
+    },
+    {
+      "about": "Ordinals glue but other superscripts are separate words.",
+      "cases": [
+        {"text": "Flat 2<sup>st</sup>", "view": "Flat 2st", "spans": [["Flat 2st", "Flat 2<sup>st</sup>"], ["st", "<sup>st</sup>"]]},
+        {"text": "Flat 2<sup>nd</sup>", "view": "Flat 2nd", "spans": [["Flat 2nd", "Flat 2<sup>nd</sup>"], ["nd", "<sup>nd</sup>"]]},
+        {"text": "Flat 2<sup>rd</sup>", "view": "Flat 2rd", "spans": [["Flat 2rd", "Flat 2<sup>rd</sup>"], ["rd", "<sup>rd</sup>"]]},
+        {"text": "Flat 2<sup>th</sup>", "view": "Flat 2th", "spans": [["Flat 2th", "Flat 2<sup>th</sup>"], ["th", "<sup>th</sup>"]]},
+        {"text": "Flat 2<sup>TH</sup>", "view": "Flat 2TH", "spans": [["Flat 2TH", "Flat 2<sup>TH</sup>"], ["TH", "<sup>TH</sup>"]]},
+        {"text": "Flat 2<sup>-й</sup>", "view": "Flat 2-й", "spans": [["Flat 2-й", "Flat 2<sup>-й</sup>"], ["-й", "<sup>-й</sup>"]]},
+        {"text": "Flat 2<sup>-я</sup>", "view": "Flat 2-я", "spans": [["Flat 2-я", "Flat 2<sup>-я</sup>"], ["-я", "<sup>-я</sup>"]]},
+        {"text": "Flat 2<sup>-е</sup>", "view": "Flat 2-е", "spans": [["Flat 2-е", "Flat 2<sup>-е</sup>"], ["-е", "<sup>-е</sup>"]]},
+        {"text": "Flat 2<sup>-го</sup>", "view": "Flat 2-го", "spans": [["Flat 2-го", "Flat 2<sup>-го</sup>"], ["-го", "<sup>-го</sup>"]]},
+        {"text": "Durnell<sup>th</sup>", "view": "Durnell th"},
+        {"text": "26<sup>1</sup>", "view": "26 1"},
+        {"text": "26<sup>other</sup>", "view": "26 other"},
+        {"text": "Flat 2<sub>st</sub>", "view": "Flat 2st", "spans": [["Flat 2st", "Flat 2<sub>st</sub>"], ["st", "<sub>st</sub>"]]},
+        {"text": "Flat 2<sub>nd</sub>", "view": "Flat 2nd", "spans": [["Flat 2nd", "Flat 2<sub>nd</sub>"], ["nd", "<sub>nd</sub>"]]},
+        {"text": "Flat 2<sub>rd</sub>", "view": "Flat 2rd", "spans": [["Flat 2rd", "Flat 2<sub>rd</sub>"], ["rd", "<sub>rd</sub>"]]},
+        {"text": "Flat 2<sub>th</sub>", "view": "Flat 2th", "spans": [["Flat 2th", "Flat 2<sub>th</sub>"], ["th", "<sub>th</sub>"]]},
+        {"text": "Flat 2<sub>TH</sub>", "view": "Flat 2TH", "spans": [["Flat 2TH", "Flat 2<sub>TH</sub>"], ["TH", "<sub>TH</sub>"]]},
+        {"text": "Flat 2<sub>-й</sub>", "view": "Flat 2-й", "spans": [["Flat 2-й", "Flat 2<sub>-й</sub>"], ["-й", "<sub>-й</sub>"]]},
+        {"text": "Flat 2<sub>-я</sub>", "view": "Flat 2-я", "spans": [["Flat 2-я", "Flat 2<sub>-я</sub>"], ["-я", "<sub>-я</sub>"]]},
+        {"text": "Flat 2<sub>-е</sub>", "view": "Flat 2-е", "spans": [["Flat 2-е", "Flat 2<sub>-е</sub>"], ["-е", "<sub>-е</sub>"]]},
+        {"text": "Flat 2<sub>-го</sub>", "view": "Flat 2-го", "spans": [["Flat 2-го", "Flat 2<sub>-го</sub>"], ["-го", "<sub>-го</sub>"]]},
+        {"text": "Durnell<sub>th</sub>", "view": "Durnell th"},
+        {"text": "26<sub>1</sub>", "view": "26 1"},
+        {"text": "26<sub>other</sub>", "view": "26 other"}
+      ]
+    },
+    {
+      "about": "Character references decode and map back to whole references.",
+      "cases": [
+        {"text": "Dear Ann&#97; Petrova &amp; Ism&#x61;y O&#39;Verren, &nope; &#; AT&T", "view": "Dear Anna Petrova & Ismay O'Verren, &nope; &#; AT&T", "spans": [["Anna Petrova", "Ann&#97; Petrova"], ["Ismay O'Verren", "Ism&#x61;y O&#39;Verren"], ["Petrova", "Petrova"], ["& Ism", "&amp; Ism"], ["Anna", "Ann&#97;"], ["Ann", "Ann"], ["AT&T", "AT&T"]]},
+        {"text": "no references", "view": "no references"},
+        {"text": "Ма­рина и Артём Зайцев, pavel@​vector.invalid", "view": "Марина и Артём Зайцев, pavel@vector.invalid", "spans": [["Марина", "Ма­рина"], ["рина", "рина"], ["Ма", "Ма"], ["Артём Зайцев", "Артём Зайцев"], ["ё", "ё"], ["pavel@vector.invalid", "pavel@​vector.invalid"]]},
+        {"text": "Maëla Runnell", "view": "Maëla Runnell"},
+        {"text": "Melora Brin-\nsett, Верес-\r\n  това, Ли-\nВельт, 000-\n74, list -\nnext, ksen@\n svod.invalid", "view": "Melora Brinsett, Верестова, Ли-\nВельт, 000-\n74, list -\nnext, ksen@svod.invalid"},
+        {"text": "[a](x.invalid/Liora%20Nesket/%D0%90%D0%BD%D0%BD%D0%B0_Ёлкина?q=%3D) a_b Liora%20Nesket ![s](Alice_Morgan.png \"t_t\")", "view": "[a](x.invalid/Liora Nesket/Анна Ёлкина?q=%3D) a_b Liora%20Nesket ![s](Alice Morgan.png \"t_t\")", "spans": [["Анна Ёлкина", "%D0%90%D0%BD%D0%BD%D0%B0_Ёлкина"], ["Liora Nesket", "Liora%20Nesket"]]},
+        {"text": "Avelina Durnell¹, _Alva Ruskett_ and snake_case x². Mail _roman@kadry.invalid or ann_@x.invalid.", "view": "Avelina Durnell ¹, Alva Ruskett and snake_case x ². Mail _roman@kadry.invalid or ann_@x.invalid.", "spans": [["Avelina Durnell", "Avelina Durnell"], ["Alva Ruskett", "Alva Ruskett"]]},
+        {"text": "Паспорт ４６８２　７３１６０４.", "view": "Паспорт 4682 731604.", "spans": [["4682 731604", "４６８２　７３１６０４"]]},
+        {"text": "Melora Brin-\nsett", "view": "Melora Brinsett", "spans": [["Melora Brinsett", "Melora Brin-\nsett"]]},
+        {"text": "plain", "view": "plain"}
+      ]
+    },
+    {
+      "about": "#400, #448: a letter-spaced name or label reads as its words, and a span over them maps to the spaced source.",
+      "cases": [
+        {"text": "Caption:\n\nD E L V A   R O S K\nИ Н Н: 508641732966\nС Н И Л С: 1\n| Ё Л К А |", "view": "Caption:\n\nDELVA ROSK\nИНН: 508641732966\nСНИЛС: 1\n| ЁЛКА |", "spans": [["DELVA ROSK", "D E L V A   R O S K"], ["ROSK", "R O S K"], ["DELVA", "D E L V A"], ["ИНН", "И Н Н"], ["508641732966", "508641732966"]], "back": [["R O S K", "ROSK"]]},
+        {"text": "D E L V A  R O S K   Date", "view": "DELVA ROSK   Date"},
+        {"text": "Подпись: Й О Ж", "view": "Подпись: ЙОЖ"},
+        {"text": "И Н Н¹: 5", "view": "ИНН ¹: 5"},
+        {"text": "J R R¹ Tolkien", "view": "J R R ¹ Tolkien"},
+        {"text": "**J R R** **Tolkien** and J R R Tolkien", "view": "**J R R Tolkien** and J R R Tolkien"},
+        {"text": "J. R. R. Tolkien and J R R Tolkien", "view": "J. R. R. Tolkien and J R R Tolkien"},
+        {"text": "J R R  Tolkien", "view": "J R R  Tolkien"},
+        {"text": "**J R R** Tolkien and J R R\tTolkien", "view": "**J R R** Tolkien and J R R\tTolkien"},
+        {"text": "Smith *J R R*", "view": "Smith *J R R*"},
+        {"text": "Я и я.", "view": "Я и я."},
+        {"text": "D e l v a  R o s k", "view": "D e l v a  R o s k"},
+        {"text": "Signed by A B C Holdings", "view": "Signed by A B C Holdings"},
+        {"text": "Пункты А Б В утратили силу.", "view": "Пункты А Б В утратили силу."},
+        {"text": "и в с к о у я", "view": "и в с к о у я"},
+        {"text": "Сторона А и Сторона Б, к о у", "view": "Сторона А и Сторона Б, к о у"},
+        {"text": "options a b c are open", "view": "options a b c are open"},
+        {"text": "a b c", "view": "a b c"},
+        {"text": "A B", "view": "A B"},
+        {"text": "A B   C D", "view": "A B   C D"},
+        {"text": "| a | b | c |\n|---|---|---|\n|A|B|C|", "view": "| a | b | c |\n|---|---|---|\n|A|B|C|"},
+        {"text": "+ - - - +", "view": "+ - - - +"},
+        {"text": "C H И Л C", "view": "C H И Л C"},
+        {"text": "A b C d", "view": "A b C d"},
+        {"text": "D  E  L  V  A", "view": "D  E  L  V  A"}
+      ]
+    },
+    {
+      "about": "#448: a footnote reference reads as nothing, so a label keeps its value (`**ИНН**[^1]:`); a footnote's definition stays.",
+      "cases": [
+        {"text": "__ИНН__[^1]: 508614372930\n**ИНН[^tax]:** 1\nKira Gelts[^n2] signed.\n\n[^1]: Значение.\n  [^tax]: Note.\n> [^q]: Quote.\n- [^l]: Item.\n12) [^n]: Item.\n[^ x] [^] [^a", "view": "ИНН: 508614372930\n**ИНН:** 1\nKira Gelts signed.\n\n[^1]: Значение.\n  [^tax]: Note.\n> [^q]: Quote.\n- [^l]: Item.\n12) [^n]: Item.\n[^ x] [^] [^a", "spans": [["Kira Gelts", "Kira Gelts"], ["ИНН: 5", "ИНН__[^1]: 5"]]},
+        {"text": "**ИНН**[^1]: 1", "view": "**ИНН**: 1"},
+        {"text": "Name ____Ann", "view": "Name ____Ann"},
+        {"text": " _Alva Ruskett_", "view": " Alva Ruskett"}
+      ]
+    },
+    {
+      "about": "#494: a target of another scheme is a reference into another program; its hashes and short numbers are hidden, its names, emails and long numbers read. Web, email and phone targets read as before.",
+      "cases": [
+        {"text": "[п. 2](consultantplus://offline/ref=0A1B2C3D4E5F60718293A4B5C6D7E8F9;dst=100012) [ст. 5](garant://12345678/5) [скан](file:///C:/Users/Liora%20Nesket-2026/scan_7c2e9a41.pdf) [ф](file:///C:/scans/7707083893.pdf) [чат](xmpp:ivan1985+legal@x.invalid?chat) [д](C:/docs/12.pdf)", "view": "[п. 2](consultantplus://offline/ref=;dst=) [ст. 5](garant:///) [скан](file:///C:/Users/Liora Nesket-/scan_.pdf) [ф](file:///C:/scans/7707083893.pdf) [чат](xmpp:ivan1985+legal@x.invalid?chat) [д](C:/docs/12.pdf)", "spans": [["ref=;", "ref=0A1B2C3D4E5F60718293A4B5C6D7E8F9;"], ["Liora Nesket", "Liora%20Nesket"]]},
+        {"text": "[a](HTTP://x.invalid/7707083893)", "view": "[a](HTTP://x.invalid/7707083893)"},
+        {"text": "[m](mailto:alice_morgan1985@example.invalid)", "view": "[m](mailto:alice_morgan1985@example.invalid)"},
+        {"text": "[t](tel:+79000008214)", "view": "[t](tel:+79000008214)"},
+        {"text": "[s](sms:+7-900-000-82-14)", "view": "[s](sms:+7-900-000-82-14)"},
+        {"text": "[c](callto:+79000008214)", "view": "[c](callto:+79000008214)"},
+        {"text": "[a](https://x.invalid/case/7707083893/Liora%20Nesket)", "view": "[a](https://x.invalid/case/7707083893/Liora Nesket)"},
+        {"text": "[ч](xmpp:ivan1985&#64;x.invalid) [п](xmpp:ivan1985%40x.invalid)", "view": "[ч](xmpp:ivan1985@x.invalid) [п](xmpp:ivan1985%40x.invalid)"},
+        {"text": "[д](garant://%D0%94%D0%BE%D0%BA12/5)", "view": "[д](garant://Док/)"},
+        {"text": "[x](file:///clients/Liora_Nesket2026.pdf) [h](garant://ab12/fade1234) [e](xmpp:alice1985=legal@x.invalid) [s](file:///snils:112-233-445%2095) [p](file:///7%20(900)%20000-82-14/2026-11-02) [a](<consultantplus://offline/ref=0A1B2C3D;dst=100012>)", "view": "[x](file:///clients/Liora Nesket.pdf) [h](garant://ab/) [e](xmpp:alice1985=legal@x.invalid) [s](file:///snils:112-233-445 95) [p](file:///7 (900) 000-82-14/--) [a](<consultantplus://offline/ref=;dst=>)"}
+      ]
+    }
+  ]
+}

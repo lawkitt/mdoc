@@ -1,0 +1,157 @@
+# Web addresses and emails: whole, as written, in link targets and
+# escaped Markdown, and never a file, a number or a public site.
+
+case = [
+  # A web address reaches the review whole, after a field's colon or an
+  # attribute's "=", with its own "_", brackets and port, and wins over a
+  # labelled value inside it.
+  { text = "[profile](https://private.invalid/staff%20ID:AB1234)", stage = "correct", expect = [["AB1234", "IDENTITY"], ["https://private.invalid/staff%20ID:AB1234", "URL"]] },
+  { text = "[profile](https://private.invalid/staff%20ID:AB1234)", expect = [["https://private.invalid/staff%20ID:AB1234", "URL"]] },
+  { text = "Website:https://private.invalid/Alice", stage = "correct", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "Website:https://private.invalid/Alice", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "<a href=https://private.invalid/Alice>profile</a>", stage = "correct", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "<a href=https://private.invalid/Alice>profile</a>", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "[file](https://share.invalid/token_)", stage = "correct", expect = [["https://share.invalid/token_", "URL"]] },
+  { text = "[file](https://share.invalid/token_)", expect = [["https://share.invalid/token_", "URL"]] },
+  { text = "See https://private.invalid/?ids[]=123 now.", stage = "correct", expect = [["https://private.invalid/?ids[]=123", "URL"]] },
+  { text = "See https://private.invalid/?ids[]=123 now.", expect = [["https://private.invalid/?ids[]=123", "URL"]] },
+  { text = "Visit site.invalid:8080/client/Alice today.", stage = "correct", expect = [["site.invalid:8080/client/Alice", "URL"]] },
+  { text = "Visit site.invalid:8080/client/Alice today.", expect = [["site.invalid:8080/client/Alice", "URL"]] },
+  { text = "Profile https://site.invalid/u/alice_r today.", stage = "correct", expect = [["https://site.invalid/u/alice_r", "URL"]] },
+  { text = "Profile https://site.invalid/u/alice_r today.", expect = [["https://site.invalid/u/alice_r", "URL"]] },
+  { text = "See https://site.invalid/~alice/page#top_section.", stage = "correct", expect = [["https://site.invalid/~alice/page#top_section", "URL"]] },
+  { text = "See https://site.invalid/~alice/page#top_section.", expect = [["https://site.invalid/~alice/page#top_section", "URL"]] },
+  { text = "Or www.site.invalid/u/alice_r.", stage = "correct", expect = [["www.site.invalid/u/alice_r", "URL"]] },
+  { text = "Or www.site.invalid/u/alice_r.", expect = [["www.site.invalid/u/alice_r", "URL"]] },
+  { text = "Form: site.invalid/?email=alice@mail.invalid", stage = "correct", expect = [["alice@mail.invalid", "EMAIL"], ["site.invalid/?email=alice@mail.invalid", "URL"]] },
+  { text = "Form: site.invalid/?email=alice@mail.invalid", expect = [["site.invalid/?email=alice@mail.invalid", "URL"]] },
+  { text = "_https://private.invalid/Alice_ wrote.", stage = "correct", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "_https://private.invalid/Alice_ wrote.", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "__https://private.invalid/Alice__ wrote.", stage = "correct", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "__https://private.invalid/Alice__ wrote.", expect = [["https://private.invalid/Alice", "URL"]] },
+  { text = "Profile: <https://private.invalid/alice_r>.", stage = "correct", expect = [["https://private.invalid/alice_r", "URL"]] },
+  { text = "Profile: <https://private.invalid/alice_r>.", expect = [["https://private.invalid/alice_r", "URL"]] },
+  { text = "- <https://private.invalid/u/alice_r>", stage = "correct", expect = [["https://private.invalid/u/alice_r", "URL"]] },
+  { text = "- <https://private.invalid/u/alice_r>", expect = [["https://private.invalid/u/alice_r", "URL"]] },
+  { text = "Profile:\n<https://private.invalid/u/alice_r>", stage = "correct", expect = [["https://private.invalid/u/alice_r", "URL"]] },
+  { text = "Profile:\n<https://private.invalid/u/alice_r>", expect = [["https://private.invalid/u/alice_r", "URL"]] },
+  { text = "<https://private.invalid/u/alice_r>\n\nNext.", stage = "correct", expect = [["https://private.invalid/u/alice_r", "URL"]] },
+  { text = "<https://private.invalid/u/alice_r>\n\nNext.", expect = [["https://private.invalid/u/alice_r", "URL"]] },
+  { text = "Old: ~~https://private.invalid/x~~ gone.", stage = "correct", expect = [["https://private.invalid/x", "URL"]] },
+  { text = "Old: ~~https://private.invalid/x~~ gone.", expect = [["https://private.invalid/x", "URL"]] },
+  { text = "See https://private.invalid/it's here.", stage = "correct", expect = [["https://private.invalid/it's", "URL"]] },
+  { text = "See https://private.invalid/it's here.", expect = [["https://private.invalid/it's", "URL"]] },
+  { text = "[file](<https://private.invalid/My File.pdf>)", stage = "correct", expect = [["https://private.invalid/My File.pdf", "URL"]] },
+  { text = "[file](<https://private.invalid/My File.pdf>)", expect = [["https://private.invalid/My File.pdf", "URL"]] },
+  { text = "[file](https://share.invalid/receipt\\).pdf)", stage = "correct", expect = [["https://share.invalid/receipt\\).pdf", "URL"]] },
+  { text = "[file](https://share.invalid/receipt\\).pdf)", expect = [["https://share.invalid/receipt\\).pdf", "URL"]] },
+
+  # A link target's spellings: a name only there is read decoded, an
+  # underscore before an encoded letter is a space too, and an email address
+  # keeps its underscores.
+  { text = "See [x](https://b.invalid/%41lice%20Morgan).", model = [["person", "%41lice%20Morgan"]], stage = "correct", expect = [["%41lice%20Morgan", "PERSON"], ["https://b.invalid/%41lice%20Morgan", "URL"]] },
+  { text = "Client: Liora Nesket. [x](https://b.invalid/Liora_%4Eesket)", model = [["person", "Liora Nesket"]], stage = "correct", expect = [["Liora Nesket", "PERSON"], ["Liora_%4Eesket", "PERSON"], ["https://b.invalid/Liora_%4Eesket", "URL"]] },
+  { text = "Write to [mail](mailto:alice_morgan@example.invalid?subject=a_b).", stage = "correct", expect = [["alice_morgan@example.invalid", "EMAIL"]] },
+  { text = "Write to [mail](mailto:alice_morgan&#64;example.invalid).", stage = "correct", expect = [["alice_morgan&#64;example.invalid", "EMAIL"]] },
+  { text = "Write to [mail](mailto:alice_morgan&commat;example.invalid).", stage = "correct", expect = [["alice_morgan&commat;example.invalid", "EMAIL"]] },
+  { text = "Write to [mail](mailto:alice_morgan＠example.invalid).", stage = "correct", expect = [["alice_morgan＠example.invalid", "EMAIL"]] },
+  # Spaces may come before a destination.
+  { text = "Client: Liora Nesket. [x]( https://b.invalid/Liora%20Nesket)", model = [["person", "Liora Nesket"]], stage = "correct", expect = [["Liora Nesket", "PERSON"], ["Liora%20Nesket", "PERSON"], ["https://b.invalid/Liora%20Nesket", "URL"]] },
+
+  # #412: an email address is the whole address, whatever its local part
+  # holds: `_` (in an autolink's brackets too, without them), a leading `_`
+  # that opens no emphasis, quotes and an apostrophe, with or without the
+  # model's span. Prose apostrophes and quotes around the address, emphasis
+  # around it, a mention and a bare `name@` stay out.
+  { text = "Write to quill_and_ink_77@post-box.invalid or <tam_roe@fen-mail.invalid>.", expect = [["quill_and_ink_77@post-box.invalid", "EMAIL"], ["tam_roe@fen-mail.invalid", "EMAIL"]] },
+  { text = "Write to quill_and_ink_77@post-box.invalid or <tam_roe@fen-mail.invalid>.", model = [["email", "quill_and_ink_77@post-box.invalid"], ["email", "<tam_roe@fen-mail.invalid>"]], expect = [["quill_and_ink_77@post-box.invalid", "EMAIL"], ["tam_roe@fen-mail.invalid", "EMAIL"]] },
+  { text = "Write to \"rhea desk\"@ripple-spur.invalid today.", expect = [["\"rhea desk\"@ripple-spur.invalid", "EMAIL"]] },
+  { text = "Write to \"rhea desk\"@ripple-spur.invalid today.", model = [["person", "rhea desk"], ["email", "ripple-spur.invalid"]], expect = [["\"rhea desk\"@ripple-spur.invalid", "EMAIL"]] },
+  { text = "O'Venn's email is <eira.o'venn@copper-skein.invalid> now.", expect = [["eira.o'venn@copper-skein.invalid", "EMAIL"]] },
+  { text = "O'Venn's email is <eira.o'venn@copper-skein.invalid> now.", model = [["email", "venn@copper-skein.invalid"]], expect = [["eira.o'venn@copper-skein.invalid", "EMAIL"]] },
+  { text = "Адрес: _roman@kadry.invalid.", expect = [["_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Адрес: _roman@kadry.invalid.", model = [["email", "roman@kadry.invalid"]], expect = [["_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Mail \"a_b@host.invalid\" now.", expect = [["a_b@host.invalid", "EMAIL"]] },
+  { text = "Write to _quill@host.invalid_ now.", expect = [["quill@host.invalid", "EMAIL"]] },
+  { text = "Write to __quill@host.invalid__ now.", expect = [["quill@host.invalid", "EMAIL"]] },
+  { text = "Some _emph_ then x_y@host.invalid.", expect = [["x_y@host.invalid", "EMAIL"]] },
+  { text = "Ping @tam_roe or tam_roe@ today.", expect = [] },
+
+  # #746: an escaped `_` (as the importer writes one) is the local part's, its
+  # `\` too, with or without the model's span; so is emphasis wholly inside
+  # the address, whose rendered text it is. In code and raw HTML the whole run
+  # is the address, as a plain one is. Emphasis around an address, `\_` in
+  # prose or a web address, an escaped `\` and a mention stay as they were.
+  { text = "Write to snake\\_case@kadry.invalid or \\_roman@kadry.invalid.", expect = [["snake\\_case@kadry.invalid", "EMAIL"], ["\\_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Write to snake\\_case@kadry.invalid or \\_roman@kadry.invalid.", model = [["email", "case@kadry.invalid"], ["email", "roman@kadry.invalid"]], expect = [["snake\\_case@kadry.invalid", "EMAIL"], ["\\_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Write to snake\\_case@kadry.invalid or \\_roman@kadry.invalid.", model = [["email", "_case@kadry.invalid"], ["email", "_roman@kadry.invalid"]], expect = [["snake\\_case@kadry.invalid", "EMAIL"], ["\\_roman@kadry.invalid", "EMAIL"]] },
+  { text = "- \\_first\\_last@kadry.invalid", expect = [["\\_first\\_last@kadry.invalid", "EMAIL"]] },
+  { text = "Mail __init__@kadry.invalid.", expect = [["__init__@kadry.invalid", "EMAIL"]] },
+  { text = "Mail __init__@kadry.invalid.", model = [["email", "init__@kadry.invalid"]], expect = [["__init__@kadry.invalid", "EMAIL"]] },
+  { text = "Mail _a_@kadry.invalid.", expect = [["_a_@kadry.invalid", "EMAIL"]] },
+  { text = "Write to _x@y.invalid_ now.", expect = [["x@y.invalid", "EMAIL"]] },
+  { text = "An escaped \\\\_roman@kadry.invalid.", expect = [["_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Use snake\\_case names.", expect = [] },
+  { text = "See https://wiki.invalid/snake\\_case/page.", expect = [["https://wiki.invalid/snake\\_case/page", "URL"]] },
+  { text = "Ping @snake\\_case today.", expect = [] },
+  { text = "Copy `snake\\_case@kadry.invalid` here.", expect = [["snake\\_case@kadry.invalid", "EMAIL"]] },
+  { text = "Copy `snake\\_case@kadry.invalid` here.", model = [["email", "case@kadry.invalid"]], expect = [["snake\\_case@kadry.invalid", "EMAIL"]] },
+  { text = "```\nsnake\\_case@kadry.invalid\n```", expect = [["snake\\_case@kadry.invalid", "EMAIL"]] },
+  { text = "<!-- snake\\_case@kadry.invalid -->", expect = [["snake\\_case@kadry.invalid", "EMAIL"]] },
+  { text = "```\ncode\n\n```\n\\_roman@kadry.invalid now", expect = [["\\_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Write \\_roman@kadry.invalid or [mail](mailto:_roman@kadry.invalid).", stage = "correct", expect = [["\\_roman@kadry.invalid", "EMAIL"], ["_roman@kadry.invalid", "EMAIL", 1]] },
+
+  # Addresses by scheme www or a bare domain in a zone.
+  { text = "Profile: https://example.invalid/clients/Alice_Morgan.", stage = "correct", only = ["URL"], expect = [["https://example.invalid/clients/Alice_Morgan", "URL"]] },
+  { text = "See www.ivanov-law.ru, then call.", stage = "correct", only = ["URL"], expect = [["www.ivanov-law.ru", "URL"]] },
+  { text = "сайт ivanov-law.ru.", stage = "correct", only = ["URL"], expect = [["ivanov-law.ru", "URL"]] },
+  { text = "на сайте FORMY.SVOD.INVALID.", stage = "correct", only = ["URL"], expect = [["FORMY.SVOD.INVALID", "URL"]] },
+  { text = "Website: STUDIO7.INVALID/share/AbCd123, STUDIO7.INVALID, STUDIO7.UK/share/x.", stage = "correct", only = ["URL"], expect = [["STUDIO7.INVALID/share/AbCd123", "URL"], ["STUDIO7.INVALID", "URL", 1], ["STUDIO7.UK/share/x", "URL"]] },
+  { text = "канал t.chat.invalid/kovrigin_r", stage = "correct", only = ["URL"], expect = [["t.chat.invalid/kovrigin_r", "URL"]] },
+  { text = "Telegram: t.invalid/alva_r", stage = "correct", only = ["URL"], expect = [["t.invalid/alva_r", "URL"]] },
+  { text = "https://lawyers.justia.com/lawyer/jane-roe-123 and https://fedresurs.ru/persons/abc", stage = "correct", only = ["URL"], expect = [["https://lawyers.justia.com/lawyer/jane-roe-123", "URL"], ["https://fedresurs.ru/persons/abc", "URL"]] },
+  { text = "сайт адвоката: юрист-петров.рф", stage = "correct", only = ["URL"], expect = [["юрист-петров.рф", "URL"]] },
+  { text = "(see https://drive.example.invalid/s/Qx7_k9?usp=sharing)", stage = "correct", only = ["URL"], expect = [["https://drive.example.invalid/s/Qx7_k9?usp=sharing", "URL"]] },
+  { text = "[the claim](https://share.invalid/d/AbC123 \"Claim\")", stage = "correct", only = ["URL"], expect = [["https://share.invalid/d/AbC123", "URL"]] },
+  { text = "[https://t.invalid/alva_r](https://t.invalid/alva_r)", stage = "correct", only = ["URL"], expect = [["https://t.invalid/alva_r", "URL"], ["https://t.invalid/alva_r", "URL", 1]] },
+  { text = "https://wiki.invalid/Page_(disambiguation) and <ftp://files.invalid/a>", stage = "correct", only = ["URL"], expect = [["https://wiki.invalid/Page_(disambiguation)", "URL"], ["ftp://files.invalid/a", "URL"]] },
+  { text = "**https://vk.social.invalid/id48213077**", stage = "correct", only = ["URL"], expect = [["https://vk.social.invalid/id48213077", "URL"]] },
+  { text = "https://site.invalid/u/alice@mail.invalid/", stage = "correct", only = ["URL"], expect = [["https://site.invalid/u/alice@mail.invalid/", "URL"]] },
+  { text = "http://localhost:8080/x", stage = "correct", only = ["URL"], expect = [["http://localhost:8080/x", "URL"]] },
+  { text = "HTTPS://Example.INVALID/A", stage = "correct", only = ["URL"], expect = [["HTTPS://Example.INVALID/A", "URL"]] },
+
+  # Emails links files numbers and public sites are no addresses.
+  { text = "Email alice.morgan@example.invalid or mailto:alice@example.invalid", stage = "correct", only = ["URL"], expect = [] },
+  { text = "tel:+79001234567", stage = "correct", only = ["URL"], expect = [] },
+  { text = "The claim ends here.It was filed late. Contract.No 5 of ГК.РФ applies.", stage = "correct", only = ["URL"], expect = [] },
+  { text = "OCR: the parties agree.Be it noted; see clause.Us and the term.De facto.", stage = "correct", only = ["URL"], expect = [] },
+  { text = "ab.ru, т.е.рф", stage = "correct", only = ["URL"], expect = [] },
+  { text = "readme.md, run.sh, contract.docx, report.pdf", stage = "correct", only = ["URL"], expect = [] },
+  { text = "п. 3.2.1, ст. 12.15, v1.2.3, т.е., e.g., U.S.", stage = "correct", only = ["URL"], expect = [] },
+  { text = "See https://kad.arbitr.ru/Card/0c1f and www.consultant.ru/document/cons_doc_LAW_5142/", stage = "correct", only = ["URL"], expect = [] },
+  { text = "http://pravo.gov.ru/proxy/ips/?docbody=&nd=102041891", stage = "correct", only = ["URL"], expect = [] },
+  { text = "https://www.legislation.gov.uk/ukpga/2018/12 and https://www.gov.uk/x", stage = "correct", only = ["URL"], expect = [] },
+  { text = "mos-gorsud.ru, garant.ru, NALOG.GOV.RU, https://www.courtlistener.com/opinion/1/", stage = "correct", only = ["URL"], expect = [] },
+  { text = "https://msk.sudrf.ru/modules.php?name=sud_delo", stage = "correct", only = ["URL"], expect = [] },
+  { text = "https://law.justia.com/cases/federal/1/ and https://caselaw.findlaw.com/x", stage = "correct", only = ["URL"], expect = [] },
+  { text = "https://egrul.nalog.ru, http://pravo.gov.ru, https://curia.europa.eu/juris", stage = "correct", only = ["URL"], expect = [] },
+  { text = "https://www.uscourts.gov/forms and https://hudoc.echr.coe.int", stage = "correct", only = ["URL"], expect = [] },
+  { text = "files/site.ru and C:\\docs\\site.ru", stage = "correct", only = ["URL"], expect = [] },
+  { text = "<pavel@​vector.invalid>, ksen.rav@\nsvod.invalid, a&#64;b-c.invalid", stage = "correct", only = ["URL"], expect = [] },
+  { text = "the email uses the reserved example.com domain", stage = "correct", only = ["URL"], expect = [] },
+  { text = "ООО«Север».Москва", stage = "correct", only = ["URL"], expect = [] },
+  { text = "form STD009X.UK, code STD001Y2K.UK", stage = "correct", only = ["URL"], expect = [] },
+
+  # #412: a plus-tagged or quoted local part is the whole address.
+  { text = "Пишите на +snezhana@footer.invalid сегодня.", stage = "correct", only = ["EMAIL"], expect = [["+snezhana@footer.invalid", "EMAIL"]] },
+  { text = "Write to \"rhea desk\"@ripple-spur.invalid today.", stage = "correct", only = ["EMAIL"], expect = [["\"rhea desk\"@ripple-spur.invalid", "EMAIL"]] },
+  { text = "From: <eira.o'venn@copper-skein.invalid>", stage = "correct", only = ["EMAIL"], expect = [["eira.o'venn@copper-skein.invalid", "EMAIL"]] },
+  { text = "Call +7 900 000-00-00 or a@b", stage = "correct", only = ["EMAIL"], expect = [] },
+
+  # #746: a Markdown-escaped `_` is the local part's, its `\` too; an escaped
+  # `\` is text, and `\_` without an address is none.
+  { text = "Write to snake\\_case@kadry.invalid or \\_roman@kadry.invalid.", stage = "correct", only = ["EMAIL"], expect = [["snake\\_case@kadry.invalid", "EMAIL"], ["\\_roman@kadry.invalid", "EMAIL"]] },
+  { text = "Mail \\_first\\_last@kadry.invalid", stage = "correct", only = ["EMAIL"], expect = [["\\_first\\_last@kadry.invalid", "EMAIL"]] },
+  { text = "Mail \\\\_roman@kadry.invalid or a\\\\_b@kadry.invalid", stage = "correct", only = ["EMAIL"], expect = [["_roman@kadry.invalid", "EMAIL"], ["_b@kadry.invalid", "EMAIL"]] },
+  { text = "Use snake\\_case or @snake\\_case, not snake\\_@.", stage = "correct", only = ["EMAIL"], expect = [] },
+]

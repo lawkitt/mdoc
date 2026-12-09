@@ -203,104 +203,10 @@ pub(super) fn scan(text: &str) -> Vec<Detection> {
     }
     out
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exact_hidden_unicode_and_contextual_checksum_spans() {
-        let source = "😀 [mail](mailto:юрист@example.invalid) <span title='ИНН: 7707083893'>Ё</span> `СНИЛС: 112-233-445 95`";
-        let mut hits = scan(source);
-        hits.sort_by_key(|h| h.range.start);
-        assert_eq!(
-            hits.iter()
-                .map(|h| &source[h.range.clone()])
-                .collect::<Vec<_>>(),
-            ["юрист@example.invalid", "7707083893", "112-233-445 95"]
-        );
-        assert_eq!(
-            hits.iter().map(|h| h.recognizer).collect::<Vec<_>>(),
-            [Recognizer::Email, Recognizer::Inn, Recognizer::Snils]
-        );
-    }
-    #[test]
-    fn legal_numbers_and_invalid_checksums_decline_without_model_veto() {
-        assert!(scan("Договор 7707083893; ИНН: 7707083894; СНИЛС: 112-233-445 96; ИНН: 0000000000; case 112-233-445 95").is_empty());
-        assert!(inn_valid("500100732259"));
-        assert!(!inn_valid("500100732258"));
-        let source = "ИНН: 7707083894";
-        let mut review = mdoc_pii::Review::default();
-        review
-            .ingest(
-                source,
-                vec![Detection {
-                    range: source.find("770").unwrap()..source.len(),
-                    category: Category::Tax,
-                    score: 0.8,
-                    recognizer: Recognizer::Model,
-                }],
-            )
-            .unwrap();
-        assert_eq!(review.remaining(), 1);
-    }
-}
 
 #[cfg(test)]
 mod captured_corpus {
     use super::*;
-    /// #412: a plus-tagged or quoted local part is the whole address.
-    #[test]
-    fn plus_and_quoted_local_parts_are_whole_addresses() {
-        let emails = |source: &str| -> Vec<String> {
-            scan(source)
-                .into_iter()
-                .filter(|d| d.category == Category::Email)
-                .map(|d| source[d.range].to_owned())
-                .collect()
-        };
-        assert_eq!(
-            emails("Пишите на +snezhana@footer.invalid сегодня."),
-            ["+snezhana@footer.invalid"]
-        );
-        assert_eq!(
-            emails(r#"Write to "rhea desk"@ripple-spur.invalid today."#),
-            [r#""rhea desk"@ripple-spur.invalid"#]
-        );
-        assert_eq!(
-            emails("From: <eira.o'venn@copper-skein.invalid>"),
-            ["eira.o'venn@copper-skein.invalid"]
-        );
-        assert_eq!(emails("Call +7 900 000-00-00 or a@b"), Vec::<String>::new());
-    }
-
-    /// #746: a Markdown-escaped `_` is the local part's, its `\` too; an
-    /// escaped `\` is text, and `\_` without an address is none.
-    #[test]
-    fn escaped_underscores_are_the_local_parts() {
-        let emails = |source: &str| -> Vec<String> {
-            scan(source)
-                .into_iter()
-                .filter(|d| d.category == Category::Email)
-                .map(|d| source[d.range].to_owned())
-                .collect()
-        };
-        assert_eq!(
-            emails(r"Write to snake\_case@kadry.invalid or \_roman@kadry.invalid."),
-            [r"snake\_case@kadry.invalid", r"\_roman@kadry.invalid"]
-        );
-        assert_eq!(
-            emails(r"Mail \_first\_last@kadry.invalid"),
-            [r"\_first\_last@kadry.invalid"]
-        );
-        assert_eq!(
-            emails(r"Mail \\_roman@kadry.invalid or a\\_b@kadry.invalid"),
-            ["_roman@kadry.invalid", "_b@kadry.invalid"]
-        );
-        assert_eq!(
-            emails(r"Use snake\_case or @snake\_case, not snake\_@."),
-            Vec::<String>::new()
-        );
-    }
 
     #[test]
     fn selected_recognizers_match_the_frozen_research_predictions() {

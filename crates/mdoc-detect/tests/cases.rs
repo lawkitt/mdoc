@@ -1,4 +1,4 @@
-//! The rule pack's detection cases: each `cases/*.toml` case's text, with
+//! mdoc-detect's detection cases: each `cases/*.toml` case's text, with
 //! the model's spans if any, through `recognition::proposals`, against what
 //! the user should be shown. Each file is one `case = [...]` array, a case
 //! per line, an inline table of:
