@@ -53,6 +53,23 @@ pub fn generated_alias(written: &str) -> Option<String> {
     Some(format!("{}_{number}", category.token()))
 }
 
+/// The alias `written` is in a reply over `names` (#1785): as written when
+/// a name holds it so, current or earlier, forgotten included, and it is
+/// not a generated alias's own spelling (a custom alias reads first);
+/// else the generated alias it spells, else as written. Grouping a
+/// reply's tokens and its kept bindings, both sides use it.
+pub fn alias_key(names: &[crate::names::NameView], written: &str) -> String {
+    generated_key(names, written).unwrap_or_else(|| written.to_string())
+}
+
+/// [`alias_key`] when that is a generated alias.
+fn generated_key(names: &[crate::names::NameView], written: &str) -> Option<String> {
+    let generated = generated_alias(written)?;
+    let held = (names.iter())
+        .any(|name| name.alias == written || name.earlier.iter().any(|alias| alias == written));
+    (generated == written || !held).then_some(generated)
+}
+
 /// One name a restore map reads: its id in its table (empty for a
 /// wording no name holds yet), its alias and category, and its wordings.
 #[derive(Clone, Debug, PartialEq)]
@@ -407,41 +424,41 @@ impl RestoreMap {
     /// spelling of a generated alias by that alias, else its holder; with
     /// `origin` unread, no one. Before that, another spelling of a
     /// generated alias `kept` binds takes its id, when every spelling of
-    /// it `kept` binds names one (#1804: one alias, one name in a reply);
-    /// a name's own custom alias stays its own.
+    /// it `kept` binds names one (#1804: one alias, one name in a reply).
+    /// Both sides are grouped by [`alias_key`]: a spelling a name holds as
+    /// written is its own alias.
     pub fn read_reply_from(
         names: &[crate::names::NameView],
         text: &str,
         kept: &HashMap<&str, &str>,
         origin: &Origin,
     ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
+        // Kept spellings of generated aliases, by alias: one a name holds
+        // as written is its own alias, never a spelling of another.
         let mut spelled: HashMap<String, Option<&str>> = HashMap::new();
         for (written, id) in kept {
-            if let Some(alias) = generated_alias(written) {
+            if let Some(alias) = generated_key(names, written) {
                 let agreed = spelled.entry(alias).or_insert(Some(id));
                 if *agreed != Some(*id) {
                     *agreed = None;
                 }
             }
         }
-        let custom =
-            |written: &str| (names.iter()).any(|name| name.custom && name.alias == written);
         (Self::read_reply(names, text, kept).into_iter())
             .map(|(range, name)| {
                 let written = text.get(range.clone()).unwrap_or_default();
                 if kept.contains_key(written) {
                     return (range, name);
                 }
-                let generated = generated_alias(written);
-                let bound = (generated.as_ref())
-                    .filter(|_| !custom(written))
-                    .and_then(|alias| spelled.get(alias).copied().flatten());
+                let bound = (generated_key(names, written))
+                    .and_then(|alias| spelled.get(&alias).copied().flatten());
                 if let Some(id) = bound {
                     return (range, Some(id.to_string()));
                 }
                 if origin.unread {
                     return (range, None);
                 }
+                let generated = generated_alias(written);
                 let handed = (origin.handed.get(written)).or_else(|| {
                     generated
                         .as_ref()

@@ -202,3 +202,47 @@ fn an_edit_spelling_a_named_alias_otherwise_names_the_same_person() {
         "Anna Petrova agreed. Ask Anna Petrova."
     );
 }
+
+/// Independent read of d30e87e4, P1: a stored `PERSON-1` that names Carl
+/// through his custom alias is not a spelling of `PERSON_1`, Anna's
+/// generated alias: an edit's `PERSON_1` is Anna.
+#[test]
+fn a_kept_custom_alias_does_not_bind_a_generated_alias_like_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _, _) = petrova(&vault);
+    let mut carl = person("PERSON-1", &["Carl Moss"]);
+    carl.custom = true;
+    seed(&vault, &Owner::Project(project.clone()), &[carl]);
+    let id = reply(&vault, &project, "PERSON-1 agreed.");
+
+    let from = SharedFrom::Project(project.clone());
+    let edited = "PERSON-1 agreed. Ask PERSON_1.".to_string();
+    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
+
+    assert_eq!(restored(&vault, &id), "Carl Moss agreed. Ask Anna Petrova.");
+}
+
+/// Independent read of d30e87e4, P2: once Carl, whose custom alias the
+/// reply keeps as `PERSON-1`, is forgotten, an edit's `PERSON_1` is still
+/// Anna's.
+#[test]
+fn a_forgotten_kept_custom_alias_leaves_a_generated_alias_like_it_its_holders() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _, _) = petrova(&vault);
+    let owner = Owner::Project(project.clone());
+    let mut carl = person("PERSON-1", &["Carl Moss"]);
+    carl.custom = true;
+    seed(&vault, &owner, &[carl]);
+    let id = reply(&vault, &project, "PERSON-1 agreed.");
+    let door = vault.names(&owner).unwrap();
+    door.forget(&door.alias_holder("PERSON-1").unwrap())
+        .unwrap();
+
+    let from = SharedFrom::Project(project.clone());
+    let edited = "PERSON-1 agreed. Ask PERSON_1.".to_string();
+    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
+
+    assert_eq!(restored(&vault, &id), "PERSON-1 agreed. Ask Anna Petrova.");
+}

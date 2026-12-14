@@ -154,11 +154,12 @@ reply alone.
   table, handoffs and other replies stay as they were.
 - It refuses, writing nothing, a name `reply_choices` does not offer, and
   an alias that restores someone wherever the reply has it.
-- Tokens are one alias when spelled alike, or as spellings of one
-  generated alias, unless the table holds the text as written (a custom
-  alias reads first). Within a reply, an edit's other spelling of a
-  generated alias the reply binds takes that binding, when its bindings
-  agree.
+- One key groups a reply's spellings, for the assignment and for
+  reading (`restore::alias_key`): text a name holds as written, current
+  or earlier, forgotten included, is its own alias unless it is the
+  canonical `PERSON_n` form; any other spelling of a generated alias is
+  that alias. An edit's spelling of a generated alias the reply binds
+  takes that binding, unless the reply binds it to two names.
 - Desktop: a click on a red token on the Reply page or in a box's Reply
   view opens the menu, a box's only after its draft is saved, as a writer
   job; the choice names that reply by its id. iOS: the Reply pane's
