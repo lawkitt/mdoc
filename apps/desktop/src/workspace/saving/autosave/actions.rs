@@ -367,6 +367,10 @@ impl Workspace {
                 self.run_assign(assign, window, cx);
                 Ran::Ended
             }
+            Write::BoxAliasMenu(menu) => {
+                self.run_box_alias_menu(menu, window, cx);
+                Ran::Ended
+            }
             Write::Export(export) => self.run_export(export, window, cx),
             Write::Import(staged) => {
                 self.run_import(staged, window, cx);

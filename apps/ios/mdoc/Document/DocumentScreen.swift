@@ -202,7 +202,7 @@ struct DocumentScreen: View {
                     ReplyPane(
                         reply: reply, replies: model.snapshot.replies, onShow: model.showReply,
                         onPromote: promote(reply), onClear: model.clearReply,
-                        choices: model.replyChoices, onAssign: model.assignReplyAlias)
+                        choices: model.replyChoices, onAssign: { model.assignReplyAlias($0, $1, name: $2) })
                 } else {
                     originalPane()
                 }
@@ -227,7 +227,7 @@ struct DocumentScreen: View {
                         ReplyPane(
                             reply: reply, replies: model.snapshot.replies, onShow: model.showReply,
                             onPromote: promote(reply), onClear: model.clearReply,
-                            choices: model.replyChoices, onAssign: model.assignReplyAlias)
+                            choices: model.replyChoices, onAssign: { model.assignReplyAlias($0, $1, name: $2) })
                     }
                 }
             }

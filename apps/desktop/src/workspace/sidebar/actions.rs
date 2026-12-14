@@ -737,6 +737,8 @@ impl Workspace {
         }
     }
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
+        // The menu of names belongs to the reply it was opened over.
+        self.reply_menu = None;
         let stop = self.place(cx);
         self.note_ai_viewed(&stop);
         self.navigation.arrive(stop, arrival);
@@ -835,6 +837,7 @@ impl Workspace {
         self.sidebar_controls.document_menu = None;
         self.project_ui.header_menu = None;
         self.project_ui.ask_menu = None;
+        self.reply_menu = None;
         self.menus.menu_return = None;
         // The cursor is already on this stop, so the destination's own
         // visit is a no-op and preserves the forward branch.

@@ -154,3 +154,51 @@ fn an_assignment_stands_across_an_edit_and_a_move() {
         "Anna Petrova agreed. Ask Anna Petrova."
     );
 }
+
+/// Review of #1804, P1 1: a forgotten name's custom alias `PERSON-9`
+/// and an invented `PERSON_9` both restore no one, but they are not one
+/// alias: naming `PERSON_9` leaves `PERSON-9` as written.
+#[test]
+fn naming_a_generated_alias_leaves_a_custom_alias_like_it_alone() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, anna, _) = petrova(&vault);
+    let owner = Owner::Project(project.clone());
+    let mut carl = person("PERSON-9", &["Carl Moss"]);
+    carl.custom = true;
+    seed(&vault, &owner, &[carl]);
+    let door = vault.names(&owner).unwrap();
+    door.forget(&door.alias_holder("PERSON-9").unwrap())
+        .unwrap();
+    let id = reply(&vault, &project, "PERSON-9 and PERSON_9 agreed.");
+
+    vault.assign_reply_alias(&id, "PERSON_9", &anna).unwrap();
+
+    assert_eq!(restored(&vault, &id), "PERSON-9 and Anna Petrova agreed.");
+}
+
+/// Review of #1804, P1 2: once `PERSON_9` is Anna in a reply, another
+/// spelling of it added by an edit is Anna too, never the name the
+/// Project gives `PERSON_9` since: one alias names one name in a reply.
+#[test]
+fn an_edit_spelling_a_named_alias_otherwise_names_the_same_person() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, anna, _) = petrova(&vault);
+    let id = reply(&vault, &project, "PERSON_9 agreed.");
+    vault.assign_reply_alias(&id, "PERSON_9", &anna).unwrap();
+    seed(
+        &vault,
+        &Owner::Project(project.clone()),
+        &[person("PERSON_9", &["Carl Moss"])],
+    );
+
+    let from = SharedFrom::Project(project.clone());
+    let edited = "PERSON_9 agreed. Ask PERSON-9.".to_string();
+    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
+
+    assert_eq!(
+        restored(&vault, &id),
+        "Anna Petrova agreed. Ask Anna Petrova."
+    );
+}

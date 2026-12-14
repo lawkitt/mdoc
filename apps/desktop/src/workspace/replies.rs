@@ -16,7 +16,7 @@ mod assign;
 pub(super) mod text;
 mod view;
 
-pub(super) use assign::{AliasMenu, Assign, Assigned};
+pub(super) use assign::{AliasMenu, Assign, BoxMenu};
 
 pub(super) use view::reply_detail;
 

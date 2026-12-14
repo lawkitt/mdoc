@@ -30,6 +30,8 @@ pub(in crate::workspace) enum Write {
     DeleteReply(String),
     /// Give an alias of a saved reply a name, in that reply alone.
     Assign(crate::workspace::replies::Assign),
+    /// Save a box, then open the menu of names for an alias of its reply.
+    BoxAliasMenu(crate::workspace::replies::BoxMenu),
     /// Export Project into the folder the user chose.
     Export(crate::workspace::projects::export_project::Export),
     /// Publish files sealed beside the queue, as documents.

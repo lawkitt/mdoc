@@ -1,7 +1,10 @@
 //! Giving an alias that restores no one a name, in one saved reply alone
 //! (#1785): a click on it in the Reply page or a box's Reply view opens a
 //! menu of the names its reply's table offers, and the choice is written
-//! as a job of the writer (ADR 0130). Nothing remembers Leave unresolved.
+//! as a job of the writer (ADR 0130), for that reply by its id. A box's
+//! draft is saved before its menu opens, so the names are those of the
+//! reply it saved, where the document is (#1804 review). Nothing
+//! remembers Leave unresolved; any navigation closes the menu.
 use super::text;
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
@@ -9,53 +12,79 @@ use crate::workspace::saving::{autosave::Write, document_writer::Target};
 use gpui::{AnyElement, Context, Pixels, Point, Window, div, prelude::*, px};
 use mdoc_vault::ReplyChoice;
 
-/// Whose reply an alias was clicked in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::workspace) enum Assigned {
-    /// The box of tab `tab`: its draft is saved first.
-    Box(u64),
-    /// The Reply page's saved reply.
-    Page(String),
+/// An alias clicked in tab `tab`'s box: its draft is saved first, where
+/// it was pasted, and the menu offers the names of the reply that saved.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workspace) struct BoxMenu {
+    tab: u64,
+    alias: String,
+    at: Point<Pixels>,
 }
 
-/// A name chosen for an alias, waiting for its write.
+/// A name chosen for an alias of saved reply `reply`, waiting for its
+/// write: it names that reply whatever its box holds by then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Assign {
-    from: Assigned,
+    reply: String,
     alias: String,
     name: String,
 }
 
-/// The open menu: the alias as written, and its choices.
+/// The open menu: the reply, the alias as written, and its choices.
 pub(in crate::workspace) struct AliasMenu {
-    from: Assigned,
+    reply: String,
     alias: String,
     choices: Vec<ReplyChoice>,
     at: Point<Pixels>,
 }
 
 impl Workspace {
-    /// Offer the names `alias` may be given in its saved reply, in a menu
-    /// at `at`. A box with no saved reply yet offers none: its save comes
-    /// as its text settles.
-    pub(in crate::workspace) fn open_alias_menu(
+    /// An alias that restores no one, clicked in tab `tab`'s box: the box
+    /// is saved at the head of the writer's queue before its menu opens.
+    pub(in crate::workspace) fn queue_box_alias_menu(
         &mut self,
-        from: Assigned,
+        tab: u64,
         alias: String,
         at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.vault.vault().is_none() {
+            return;
+        }
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
+        let menu = BoxMenu { tab, alias, at };
+        self.queue_write(target, Write::BoxAliasMenu(menu), window, cx);
+    }
+
+    /// Save the box, then offer the names its saved reply's table gives.
+    /// A draft that could not be saved says why, and no menu opens.
+    pub(in crate::workspace) fn run_box_alias_menu(
+        &mut self,
+        menu: BoxMenu,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        let reply = match &from {
-            Assigned::Page(id) => Some(id.clone()),
-            Assigned::Box(tab) => {
-                (self.tab_view(*tab)).and_then(|view| view.read(cx).reply.saved_id())
-            }
-        };
-        let Some(reply) = reply else {
+        if let Ok(Some(reply)) = self.save_box(menu.tab, false, &vault, window, cx) {
+            self.open_alias_menu(reply, menu.alias, menu.at, window, cx);
+        }
+    }
+
+    /// Offer the names `alias` may be given in saved reply `reply`, in a
+    /// menu at `at`.
+    pub(in crate::workspace) fn open_alias_menu(
+        &mut self,
+        reply: String,
+        alias: String,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
         let choices = match vault.reply_choices(&reply, &alias) {
@@ -68,7 +97,7 @@ impl Workspace {
         };
         self.menus.menu_return = window.focused(cx);
         self.reply_menu = Some(AliasMenu {
-            from,
+            reply,
             alias,
             choices,
             at,
@@ -95,7 +124,7 @@ impl Workspace {
             window.focus(&focus, cx);
         }
         let assign = Assign {
-            from: menu.from,
+            reply: menu.reply,
             alias: menu.alias,
             name,
         };
@@ -105,29 +134,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Give the alias its name at the head of the writer's queue: a box's
-    /// draft is saved first, where it was pasted, then the reply it saved
-    /// takes the name; the page and every box that hold it read it again.
+    /// Give the alias its name in its reply at the head of the writer's
+    /// queue; the page and every box that hold that reply read it again.
     pub(in crate::workspace) fn run_assign(
         &mut self,
         assign: Assign,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        let reply = match &assign.from {
-            Assigned::Page(id) => Some(id.clone()),
-            // A draft that could not be saved says why.
-            Assigned::Box(tab) => match self.save_box(*tab, false, &vault, window, cx) {
-                Ok(id) => id,
-                Err(_) => return,
-            },
-        };
-        let Some(reply) = reply else {
-            return;
-        };
+        let reply = assign.reply;
         match vault.assign_reply_alias(&reply, &assign.alias, &assign.name) {
             Ok(assigned) => {
                 if let Some(page) = self.reply_page.as_mut()
@@ -195,9 +213,17 @@ impl Workspace {
                     .child(text::NO_NAMES_TO_CHOOSE),
             );
         }
+        // A long list scrolls; the question and Leave unresolved stay.
+        let mut list = div()
+            .id("reply-alias-choices")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_h(px(320.))
+            .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
             let name = choice.name.clone();
-            panel = panel.child(
+            list = list.child(
                 ui::control(
                     ("reply-alias-choice", at),
                     choice.wording.clone(),

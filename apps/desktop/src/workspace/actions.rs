@@ -242,8 +242,7 @@ impl Workspace {
                 ReplyEvent::Pasted(text) => self.queue_pasted_reply(id, text.clone(), window, cx),
                 ReplyEvent::Open(reply) => self.open_reply(reply, window, cx),
                 ReplyEvent::Unresolved { alias, at } => {
-                    let from = super::replies::Assigned::Box(id);
-                    self.open_alias_menu(from, alias.clone(), *at, window, cx);
+                    self.queue_box_alias_menu(id, alias.clone(), *at, window, cx);
                 }
             },
             TabEvent::Import(ImportEvent::State) => {

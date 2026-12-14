@@ -76,12 +76,14 @@ struct ReplyPane: View {
     /// Nil: the reply can't be promoted here.
     var onPromote: (() -> Void)? = nil
     let onClear: () -> Void
-    /// The names an unrecognized alias may be given in this reply.
-    var choices: (String) -> [AliasChoice] = { _ in [] }
-    var onAssign: (String, String) -> Void = { _, _ in }
+    /// The names an unrecognized alias may be given in a saved reply.
+    var choices: (ReplyID, String) -> [AliasChoice] = { _, _ in [] }
+    /// A name chosen: the reply asked about, the alias, the name's id.
+    var onAssign: (ReplyID, String, String) -> Void = { _, _, _ in }
     @State private var confirmsRemove = false
-    /// The alias asked about, with the names offered for it.
-    @State private var asking: (alias: String, choices: [AliasChoice])?
+    /// The reply and alias asked about, with the names offered: the choice
+    /// goes to that reply even when another shows by then.
+    @State private var asking: (reply: ReplyID, alias: String, choices: [AliasChoice])?
 
     /// The reply's unrecognized aliases, each once, in order.
     private var unrecognized: [String] {
@@ -158,7 +160,7 @@ struct ReplyPane: View {
             titleVisibility: .visible, presenting: asking
         ) { asked in
             ForEach(asked.choices) { choice in
-                Button(choice.wording) { onAssign(asked.alias, choice.id) }
+                Button(choice.wording) { onAssign(asked.reply, asked.alias, choice.id) }
             }
             Button("Leave unresolved", role: .cancel) {}
         } message: { asked in
@@ -171,7 +173,8 @@ struct ReplyPane: View {
     }
 
     private func ask(_ alias: String) {
-        asking = (alias, choices(alias))
+        guard let id = reply.id else { return }
+        asking = (id, alias, choices(id, alias))
     }
 
     /// The saved replies, newest first: the shown one is checked.

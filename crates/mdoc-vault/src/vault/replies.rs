@@ -275,8 +275,9 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        let reply: Reply = self.load_record(id)?;
-        Ok(choices(&self.owner_table(&reply.owner)?, alias))
+        // The reply and its table as of one moment (names-commit.md).
+        let (_, table) = self.reply_names(id)?;
+        Ok(choices(&table, alias))
     }
 
     /// Gives `alias` the name `name` in reply `id` alone (#1785): each of
@@ -296,22 +297,21 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
-        let mut reply: Reply = self.load_record(id)?;
-        let table = self.owner_table(&reply.owner)?;
+        let (mut reply, table) = self.reply_names(id)?;
         if !choices(&table, alias)
             .iter()
             .any(|choice| choice.name == name)
         {
             return Err(VaultError::NotAChoice);
         }
-        let key = alias_key(alias);
+        let key = alias_key(&table, alias);
         let mut assigned = false;
         for token in reply.tokens.iter_mut().flatten() {
             let Some(written) = reply.markdown.get(token.start..token.end) else {
                 continue;
             };
             let restores = (token.name.as_deref()).is_some_and(|id| table.primary(id).is_some());
-            if !restores && alias_key(written) == key {
+            if !restores && alias_key(&table, written) == key {
                 token.name = Some(name.into());
                 assigned = true;
             }
@@ -620,7 +620,7 @@ pub struct ReplyChoice {
 
 /// [`Vault::reply_choices`] from the reply's owner table.
 fn choices(table: &NamesTable, alias: &str) -> Vec<ReplyChoice> {
-    let category = parse_alias(&alias_key(alias)).map(|(category, _)| category);
+    let category = parse_alias(&alias_key(table, alias)).map(|(category, _)| category);
     (table.names.iter())
         .filter(|name| !name.forgotten() && table.shown_id(&name.id) == Some(name.id.as_str()))
         .filter(|name| category.is_none_or(|category| name.category == category))
@@ -639,8 +639,14 @@ fn choices(table: &NamesTable, alias: &str) -> Vec<ReplyChoice> {
         .collect()
 }
 
-/// The alias `written` spells: a generated alias however it is spelled,
-/// else as written.
-fn alias_key(written: &str) -> String {
-    generated_alias(written).unwrap_or_else(|| written.to_string())
+/// The alias `written` spells: as written when the table holds it so
+/// and it is not a generated alias's own spelling (a custom alias reads
+/// before a generated one, as the reply's reading does); else a generated
+/// alias however it is spelled, else as written.
+fn alias_key(table: &NamesTable, written: &str) -> String {
+    let generated = generated_alias(written);
+    if table.alias_holder(written).is_some() && generated.as_deref() != Some(written) {
+        return written.to_string();
+    }
+    generated.unwrap_or_else(|| written.to_string())
 }

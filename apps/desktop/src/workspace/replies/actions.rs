@@ -426,8 +426,8 @@ impl Workspace {
             return;
         };
         let at = gpui::point(bounds.left(), bounds.bottom() + gpui::px(4.));
-        let from = super::Assigned::Page(page.id.clone());
-        self.open_alias_menu(from, alias, at, window, cx);
+        let reply = page.id.clone();
+        self.open_alias_menu(reply, alias, at, window, cx);
     }
 
     /// Reply `reply` as stored now, restored: its tokens read against its
