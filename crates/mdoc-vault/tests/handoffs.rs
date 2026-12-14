@@ -1025,3 +1025,30 @@ fn an_earlier_alias_a_move_dropped_names_no_one_its_new_holder() {
 
     assert_eq!(reply_restores(&vault, &letter), "PERSON_1 agreed.");
 }
+
+/// Codex on #1824, P1: in the letter's Project the note's Nina showed as
+/// that Project's Nina, `WITNESS`; the move's Undo took her back to her
+/// own `PERSON_1`, and `WITNESS` later went to Carl. Text from the Project
+/// saying `WITNESS` names no one, never Carl.
+#[test]
+fn an_alias_its_group_showed_that_an_undo_drops_names_no_one_its_new_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let nina = Person {
+        custom: true,
+        ..person("WITNESS", &["Nina Bell"])
+    };
+    let project = new_project(&vault, "Bell", &[nina]).id;
+    let note = unfiled_copied(&vault);
+    let moved = vault.move_document(&note, Some(&project)).unwrap();
+    vault.undo_move(&moved.undo).unwrap();
+    let carl = Person {
+        custom: true,
+        ..person("WITNESS", &["Carl Dunn"])
+    };
+    common::seed(&vault, &Owner::Document(note.clone()), &[carl]);
+
+    let reply = "WITNESS replied.";
+    let from = mdoc_vault::SharedFrom::Document(note);
+    assert_eq!(restores_from(&vault, from, reply), reply);
+}

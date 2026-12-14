@@ -95,10 +95,11 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   and keeps `project`; a name that did not come reads `None`.
 - Forget writes nothing to it: the forgotten name restores nothing from
   then on. Deleting the Document deletes the file with its folder.
-- A move writes one `moved` entry: each alias the text showed that the
-  destination holds for another name, and each earlier alias a name it
-  brings drops (#1824, a cost as #1809's), with that name's id there
-  (none if forgotten) and the Project it left; else none.
+- A move writes one `moved` entry, bringing no name: each alias the
+  text showed that the destination gives another name, and each
+  alias (current, earlier, its group's) a name it brings shows no more
+  (#1824, costs as #1809), with its id there (none if forgotten), and
+  its old Project.
 - `Vault::handoffs` reads it; `Vault::reply_origin` reads replies by it,
   and `Vault::reply_places` names the places whose handoffs (never move
   entries) carried most of a reply's aliases: the Restore extension and
