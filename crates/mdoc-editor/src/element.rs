@@ -2742,6 +2742,7 @@ impl Element for EditorElement {
                         }
                         let (bs, be) = ed.drag_block_rows(row);
                         ed.line_drag = Some((bs, be, bs));
+                        ed.line_drag_gen = ed.content_gen;
                         ed.is_selecting = false;
                         ed.menu = None;
                         cx.notify();
@@ -2782,6 +2783,10 @@ impl Element for EditorElement {
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, _w, cx| {
                 if phase == gpui::DispatchPhase::Bubble {
                     editor.update(cx, |ed, cx| {
+                        // The boundary is hit-tested against the last paint.
+                        if ed.layout_is_stale() {
+                            return;
+                        }
                         if let Some((bs, be, t)) = ed.line_drag {
                             let b = ed.snap_drop_boundary(ed.drop_boundary_at(e.position));
                             if b != t {

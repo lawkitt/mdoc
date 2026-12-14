@@ -806,6 +806,9 @@ pub struct EditorState {
     /// block's first + last rows and the current drop boundary (a row index;
     /// `== rows` drops at the document end).
     line_drag: Option<(usize, usize, usize)>,
+    /// `content_gen` when the gutter drag started: its rows name that text,
+    /// so a drop after any change since is cancelled.
+    line_drag_gen: u64,
     /// The row whose gutter grip the pointer hovers (mirrors prepaint's
     /// computation) — tracked so hover changes repaint the grip.
     grip_hover_row: Option<usize>,
@@ -940,6 +943,7 @@ impl EditorState {
             shape_caches: ShapeCaches::default(),
             shape_band: std::cell::Cell::new(None),
             line_drag: None,
+            line_drag_gen: 0,
             grip_hover_row: None,
             table_scroll_x: std::collections::HashMap::new(),
             table_thumbs: Vec::new(),
@@ -1670,7 +1674,9 @@ impl EditorState {
     /// Where Up/Down take the caret (or a selection's head): through a table
     /// cell's own rows, then the next table row, else the next visual row.
     fn vertical_step(&mut self, dir: i32, window: &mut Window) -> VerticalStep {
-        if self.caret_in_table() {
+        // Table navigation reads the painted table; while that paint predates
+        // the text, move by logical lines (see `move_vertical`).
+        if self.caret_in_table() && !self.layout_is_stale() {
             let goal = self
                 .cell_goal
                 .filter(|&(at, generation, _)| {
@@ -3070,6 +3076,11 @@ impl EditorState {
     /// Land the grabbed block at boundary `t` — one undoable splice of the
     /// span between the block and the target, caret seated on the block.
     fn apply_line_drag(&mut self, bs: usize, be: usize, t: usize, cx: &mut Context<Self>) {
+        // The drag's rows name the text it started on; an edit since (an
+        // undo, a host's `set_text`) would move other lines.
+        if self.line_drag_gen != self.content_gen {
+            return;
+        }
         let starts = self.line_starts();
         let n = starts.len();
         if bs >= n || be >= n || (t >= bs && t <= be + 1) {
@@ -3265,7 +3276,11 @@ impl EditorState {
             scroll.set_offset(offset);
             window.refresh();
         }
-        // Hit-test against the last paint, shifted by this step's scroll.
+        // Hit-test against the last paint, shifted by this step's scroll;
+        // skip the hit while that paint predates the text.
+        if self.layout_is_stale() {
+            return true;
+        }
         let at = point(mouse.x, mouse.y - (offset.y - before));
         let (target, upstream) = self.caret_hit(at, window);
         if target != self.cursor_offset() {

@@ -1446,4 +1446,27 @@ mod tests {
         cx.update(|window, cx| window.dispatch_action(Box::new(crate::Up), cx));
         assert_eq!(editor.read_with(cx, |e, _| e.selection()), 0..0);
     }
+
+    /// The same in a table: Down from a body cell right after the note was
+    /// replaced, before the table's painted rows are gone.
+    #[gpui::test]
+    fn arrow_keys_after_replacing_a_table_walk_the_new_text(cx: &mut gpui::TestAppContext) {
+        let text = "| one | two |\n| --- | --- |\n| red | blue |\n| green | grey |\n";
+        let (editor, cx) = cx.add_window_view(EditorState::new);
+        editor.update_in(cx, |e, window, cx| {
+            e.set_markdown_style(crate::markdown_syntax::search_style(), cx);
+            e.set_text(text, cx);
+            e.set_cursor(text.find("red").unwrap(), cx);
+            e.focus(window, cx);
+        });
+        paint(cx);
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                let all = e.text().encode_utf16().count();
+                e.replace_text_in_range(Some(0..all), "x", window, cx);
+            });
+            window.dispatch_action(Box::new(crate::Down), cx);
+        });
+        assert_eq!(editor.read_with(cx, |e, _| e.selection()), 1..1);
+    }
 }
