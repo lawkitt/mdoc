@@ -631,6 +631,51 @@ fn a_box_whose_project_was_deleted_saves_a_new_reply(cx: &mut TestAppContext) {
     assert_eq!(saved.markdown, "PERSON_1 replied again.");
 }
 
+/// Who is on an alias of that box, its reply deleted with the Project,
+/// saves the box anew and offers the names (Codex on #1813, P2).
+#[gpui::test]
+fn who_is_in_a_box_whose_project_was_deleted_opens_its_menu(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova wrote.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_9 replied.", window, cx)
+    });
+    settle(cx);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.delete_project(project.clone(), window, cx)
+    });
+    cx.simulate_prompt_answer("Move to Unfiled");
+    cx.run_until_parked();
+    settle(cx);
+    assert!(vault(&tabs, cx).replies().is_empty(), "deleted with it");
+
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.queue_box_alias_menu(tab, "PERSON_9".into(), gpui::Point::default(), window, cx)
+    });
+    cx.run_until_parked();
+
+    let replies = vault(&tabs, cx).replies();
+    assert_eq!(replies.len(), 1, "saved anew");
+    assert!(
+        cx.update(|_, cx| tabs.read(cx).reply_menu.is_some()),
+        "the menu"
+    );
+}
+
 /// The box cleared after a save during a merge, then the merge undone (an
 /// unmerge, Decision 39). Within one reply an alias names one name
 /// (Decision 76): the saved reply holds the merged alias twice, so its page

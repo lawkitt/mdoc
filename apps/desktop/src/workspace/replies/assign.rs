@@ -69,6 +69,9 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
+        if let Some(view) = self.tab_view(menu.tab) {
+            view.update(cx, |view, _| view.reply.unsave_forgotten());
+        }
         if let Ok(Some(reply)) = self.save_box(menu.tab, false, &vault, window, cx) {
             self.open_alias_menu(reply, menu.alias, menu.at, window, cx);
         }

@@ -173,6 +173,14 @@ impl ReplyBox {
         }
     }
 
+    /// Its reply deleted, the text unsaved again: only an explicit save
+    /// (Who is) makes it a new reply, never an autosave.
+    pub(crate) fn unsave_forgotten(&mut self) {
+        if matches!(self.saved, Some((None, _))) {
+            self.saved = None;
+        }
+    }
+
     /// Restore from `names`, the door's as they are now, unless the
     /// reply, names and stored reply are what the last restoration used.
     /// Each token restores to the primary wording of the group its name
