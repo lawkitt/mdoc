@@ -18,7 +18,7 @@ use mdoc_pii::{
         v3::{SavedReview, SavedWording},
     },
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// What a moving document holds, as stored.
 #[derive(Clone, Copy, Debug)]
@@ -110,7 +110,23 @@ pub fn carry(
         let moved = wording.name.as_ref().and_then(spelling);
         moved.is_some() && spelling(seed) == moved
     };
+    // A wording with no mention, pending or replaced through it, and no
+    // mark of its own, is one the open review keeps of its table, not one
+    // the document uses: it brings nothing, and it does not move unless
+    // what it names comes for another use (#1581, seed 42000019).
+    let pending: HashSet<u64> = review.pending.iter().map(|m| m.wording).collect();
+    let sources: HashSet<u64> = review.wordings.iter().filter_map(|w| w.source).collect();
+    let in_use = |wording: &SavedWording| {
+        !wording.mentions.is_empty()
+            || pending.contains(&wording.id)
+            || sources.contains(&wording.id)
+            || wording.keep.is_some()
+            || wording.seed.is_some()
+            || wording.own.is_some()
+            || wording.managed
+    };
     let refs: Vec<NameRef> = (review.wordings.iter())
+        .filter(|wording| in_use(wording))
         .flat_map(|wording| {
             let seed = (wording.seed.iter()).filter(|seed| holds(wording, seed));
             wording.name.iter().chain(seed)
@@ -181,7 +197,11 @@ pub fn carry(
             renumbered.insert(id);
         }
     }
-    let (review, text) = review.clone().translated(carried.text, &by, &alias);
+    let mut review = review.clone();
+    review.wordings.retain(|wording| {
+        in_use(wording) || (wording.name.as_ref()).is_none_or(|r| by.wordings.contains_key(r))
+    });
+    let (review, text) = review.translated(carried.text, &by, &alias);
 
     // A token's name that did not come, one the source never held, names
     // no one there: it keeps no id the table it joins may give another.

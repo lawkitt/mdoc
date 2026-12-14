@@ -229,6 +229,11 @@ impl Workspace {
             cx.notify();
             return Ran::Ended;
         }
+        // A reply pasted in its box and not saved yet is saved now, read
+        // where it was pasted, never where the move takes it (#1781).
+        if let Some(tab) = tab {
+            self.save_box(tab, false, &vault, window, cx);
+        }
         let from = self.project_of(id);
         let before = vault.document(id).ok();
         let title = before.as_ref().map(|d| d.title.clone()).unwrap_or_default();

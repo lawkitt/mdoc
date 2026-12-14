@@ -11,7 +11,7 @@ use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
+use mdoc_vault::{Reply, ReplyOwner, SharedFrom, Vault, VaultError};
 
 impl Workspace {
     /// The reply in tab `tab`'s box settled, or Open reply asked for it:
@@ -137,81 +137,12 @@ impl Workspace {
         }
         let (id, open) = match save {
             ReplySave::Box { tab, open } => {
-                let (Some(view), Some(document)) = (self.tab_view(tab), self.tab_document(tab, cx))
-                else {
-                    return;
-                };
-                // A move of it waits behind this save: it loads again with
-                // its new aliases, and its next autosave queues the box.
-                if self.projects.moving.contains(&document) {
+                // A move of it saved the box first, where it was pasted
+                // (`run_op`); it loads again with its new aliases.
+                if (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d)) {
                     return;
                 }
-                let (saved, unsaved, title) = view.read_with(cx, |view, _| {
-                    let name = view.display_name();
-                    let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
-                    (
-                        view.reply.saved_id(),
-                        view.reply.unsaved(),
-                        text::reply_to(stem),
-                    )
-                });
-                let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
-                let id = match unsaved {
-                    None => saved,
-                    Some(_) if unready.is_some() => {
-                        // Left unsaved for its next save, unless something
-                        // waits on it now.
-                        if open
-                            || self.tabs.closing_after_write.contains(&tab)
-                            || self.quit_flow.quitting()
-                        {
-                            let why = unready.unwrap_or_default().to_string();
-                            self.reply_failed(Some(tab), why, window, cx);
-                        }
-                        None
-                    }
-                    Some((markdown, revision)) => {
-                        let from = SharedFrom::Document(document.as_str().to_string());
-                        // One fill of the box makes one reply, its id kept
-                        // across edits: a document promoted from it still
-                        // finds it. Deleted meanwhile, it is saved anew.
-                        let updated = match &saved {
-                            Some(old) => match vault.update_shared_reply(
-                                old,
-                                &from,
-                                title.clone(),
-                                markdown.clone(),
-                            ) {
-                                Err(VaultError::NotFound { .. }) => None,
-                                result => Some(result),
-                            },
-                            None => None,
-                        };
-                        let result = updated.unwrap_or_else(|| {
-                            vault.save_shared_reply(&from, title, None, markdown)
-                        });
-                        match result {
-                            Ok(reply) => {
-                                view.update(cx, |view, _| view.reply.mark_saved(&reply, revision));
-                                // Edited in place: its page shows it as saved,
-                                // which is what Promote takes.
-                                if let Some(page) = self.reply_page.as_mut()
-                                    && page.id == reply.id
-                                {
-                                    page.loaded = Ok(reply.clone());
-                                    page.made_from = None;
-                                    self.refresh_reply_page(cx);
-                                }
-                                Some(reply.id)
-                            }
-                            Err(error) => {
-                                self.reply_failed(Some(tab), error.to_string(), window, cx);
-                                None
-                            }
-                        }
-                    }
-                };
-                (id, open)
+                (self.save_box(tab, open, &vault, window, cx), open)
             }
             ReplySave::Pasted {
                 tab,
@@ -243,6 +174,85 @@ impl Workspace {
             self.open_reply(&id, window, cx);
         }
         cx.notify();
+    }
+
+    /// Save tab `tab`'s box reply, unsaved, as a reply to text shared from
+    /// its document where it is now: run as a save comes up, and by a move
+    /// of its document before it moves, so a draft is read where it was
+    /// pasted, never where the move takes it (#1774, #1781). The reply's
+    /// id, saved or kept.
+    pub(in crate::workspace) fn save_box(
+        &mut self,
+        tab: u64,
+        open: bool,
+        vault: &Vault,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let (Some(view), Some(document)) = (self.tab_view(tab), self.tab_document(tab, cx)) else {
+            return None;
+        };
+        let (saved, unsaved, title) = view.read_with(cx, |view, _| {
+            let name = view.display_name();
+            let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
+            (
+                view.reply.saved_id(),
+                view.reply.unsaved(),
+                text::reply_to(stem),
+            )
+        });
+        let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
+        let id = match unsaved {
+            None => saved,
+            Some(_) if unready.is_some() => {
+                // Left unsaved for its next save, unless something
+                // waits on it now.
+                if open || self.tabs.closing_after_write.contains(&tab) || self.quit_flow.quitting()
+                {
+                    let why = unready.unwrap_or_default().to_string();
+                    self.reply_failed(Some(tab), why, window, cx);
+                }
+                None
+            }
+            Some((markdown, revision)) => {
+                let from = SharedFrom::Document(document.as_str().to_string());
+                // One fill of the box makes one reply, its id kept
+                // across edits: a document promoted from it still
+                // finds it. Deleted meanwhile, it is saved anew.
+                let updated = match &saved {
+                    Some(old) => {
+                        match vault.update_shared_reply(old, &from, title.clone(), markdown.clone())
+                        {
+                            Err(VaultError::NotFound { .. }) => None,
+                            result => Some(result),
+                        }
+                    }
+                    None => None,
+                };
+                let result = updated
+                    .unwrap_or_else(|| vault.save_shared_reply(&from, title, None, markdown));
+                match result {
+                    Ok(reply) => {
+                        view.update(cx, |view, _| view.reply.mark_saved(&reply, revision));
+                        // Edited in place: its page shows it as saved,
+                        // which is what Promote takes.
+                        if let Some(page) = self.reply_page.as_mut()
+                            && page.id == reply.id
+                        {
+                            page.loaded = Ok(reply.clone());
+                            page.made_from = None;
+                            self.refresh_reply_page(cx);
+                        }
+                        Some(reply.id)
+                    }
+                    Err(error) => {
+                        self.reply_failed(Some(tab), error.to_string(), window, cx);
+                        None
+                    }
+                }
+            }
+        };
+        id
     }
 
     /// `view`'s box reads its saved reply again, with its owner's table, as
