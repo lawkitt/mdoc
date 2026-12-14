@@ -6,7 +6,8 @@
 //! another person (in a document, in the reply box, in a saved reply), no
 //! alias, current or earlier, may name two ids among the open members and
 //! their Project, an undone merge leaves every alias naming whom it named
-//! before, and no copy may hold a name the document or its Project knows.
+//! before, and no copy may hold a name the document or its Project knows,
+//! but one an Undo there wrote out again (names-saved.md, Decision 55).
 //!
 //! What is right is known from outside the app: each document's text is a
 //! row of [`CUTS`] with one name between each two, so a text, a copy and a
@@ -431,6 +432,11 @@ struct Written {
     marked_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<usize>>,
     /// The names a scan found in it, known for good.
     found: BTreeSet<usize>,
+    /// The names an Undo here wrote out again where it showed an alias,
+    /// until it shows one for them again or moves: it may send them as
+    /// written while no other document of its owner hides them
+    /// (names-saved.md, Decision 55).
+    taken_back: BTreeSet<usize>,
     /// The names merged by hand, two by two, as its editor is now.
     merged: BTreeSet<(usize, usize)>,
     /// `merged` at each state of the editor's history.
@@ -1556,6 +1562,7 @@ impl Run<'_> {
                 .entry(before)
                 .or_insert(written.marked.clone());
             written.marked.insert(name);
+            written.taken_back.remove(&name);
             written.marked_at.insert(after, written.marked.clone());
         }
         Ok(())
@@ -1581,6 +1588,7 @@ impl Run<'_> {
         // Showing it ended a move that waited, whose reload starts a new
         // history.
         self.follow_history();
+        let before = self.text(&view);
         view.update_in(self.cx, |view, window, cx| {
             view.editor.update(cx, |editor, cx| {
                 if undo {
@@ -1591,7 +1599,15 @@ impl Run<'_> {
             })
         });
         let at = self.at(&view);
+        let after = self.text(&view);
         let written = &mut self.world.documents[document];
+        if undo && let (Ok(before), Ok(after)) = (slots_of(&before), slots_of(&after)) {
+            for ((was, now), name) in before.iter().zip(&after).zip(written.names) {
+                if name_in(was.1) == Ok(None) && name_in(now.1) == Ok(Some(name)) {
+                    written.taken_back.insert(name);
+                }
+            }
+        }
         // A state not seen before: what was marked there is not known.
         written.marked = written.marked_at.get(&at).cloned().unwrap_or_default();
         if let Some(merged) = written.merged_at.get(&at) {
@@ -1632,6 +1648,15 @@ impl Run<'_> {
     }
 
     fn known(&mut self, document: usize) -> BTreeSet<usize> {
+        let mut known = self.known_elsewhere(document);
+        let written = &self.world.documents[document];
+        known.extend(&written.marked);
+        known.extend(&written.found);
+        known
+    }
+
+    /// The names the other documents of `document`'s Project mark.
+    fn known_elsewhere(&mut self, document: usize) -> BTreeSet<usize> {
         let summaries = vault(&self.tabs, self.cx).documents();
         let project = |written: &Written| {
             (summaries.iter())
@@ -1641,11 +1666,10 @@ impl Run<'_> {
         let here = project(&self.world.documents[document]);
         let mut known = BTreeSet::new();
         for (other, written) in self.world.documents.iter().enumerate() {
-            if other == document || (here.is_some() && project(written) == here) {
+            if other != document && here.is_some() && project(written) == here {
                 known.extend(&written.marked);
             }
         }
-        known.extend(&self.world.documents[document].found);
         known
     }
 
@@ -1720,7 +1744,13 @@ impl Run<'_> {
         copied: &str,
         map: &RestoreMap,
     ) -> Result<(), String> {
-        for name in self.known(document) {
+        let others = self.known_elsewhere(document);
+        let known = self.known(document);
+        let left_off = &self.world.documents[document].taken_back;
+        let sent: Vec<usize> = (known.into_iter())
+            .filter(|name| !left_off.contains(name) || others.contains(name))
+            .collect();
+        for name in sent {
             let name = NAMES[name].0;
             if copied.contains(name) {
                 return Err(format!(
@@ -1775,6 +1805,8 @@ impl Run<'_> {
                 if before == now {
                     continue;
                 }
+                // A move clears what an Undo took back (names-moves.md).
+                self.world.documents[d].taken_back.clear();
                 if let Some(Some(left)) = before {
                     (self.world.kept).extend(pairs.iter().map(|(a, b)| (left.clone(), *a, *b)));
                 }
@@ -1840,6 +1872,15 @@ impl Run<'_> {
             // Not loaded yet: it shows nothing.
             if !ready || text.is_empty() {
                 continue;
+            }
+            // Shown as an alias again, a name taken back is not left off.
+            if let Ok(slots) = slots_of(&text) {
+                let written = &mut self.world.documents[document];
+                for ((_, slot), name) in slots.iter().zip(names) {
+                    if name_in(slot) == Ok(None) {
+                        written.taken_back.remove(&name);
+                    }
+                }
             }
             let map = RestoreMap::from_names(identities);
             let what = format!("document {document}");
@@ -2140,6 +2181,7 @@ fn run_in(
                     marked: BTreeSet::new(),
                     marked_at: HashMap::new(),
                     found: BTreeSet::new(),
+                    taken_back: BTreeSet::new(),
                     merged: BTreeSet::new(),
                     merged_at: HashMap::new(),
                     carried: BTreeSet::new(),
