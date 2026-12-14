@@ -296,7 +296,8 @@ impl DocumentView {
     }
 
     /// The Share tab's status line. It says the names are aliases only
-    /// while readiness finds none left as written (#301).
+    /// while readiness finds none left as written (#301), after a scan
+    /// (#1821).
     pub(in crate::review) fn share_status(&self, cx: &App) -> String {
         let pending = self.pii.review.remaining();
         let applied = self.pii.review.applied().len();
@@ -310,7 +311,8 @@ impl DocumentView {
         } else {
             self.applied_name_count(cx)
         };
-        share_status(names, pending, applied, self.kept_mention_count(cx), left)
+        let kept = self.kept_mention_count(cx);
+        share_status(names, pending, applied, kept, left, self.names_looked_for())
     }
 
     /// The "AI reply" box under Copy for AI: pasting restores at

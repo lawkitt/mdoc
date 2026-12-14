@@ -66,6 +66,14 @@ impl DocumentView {
         }));
     }
 
+    /// Whether its names were looked for: a scan of all of it ran, or one
+    /// owed since it was left mid-edit is due, whose result decides.
+    /// Reviewed needs it: an applied alias alone, such as a mark by hand,
+    /// is no scan (#1821).
+    pub(crate) fn names_looked_for(&self) -> bool {
+        !self.pii.scans().is_empty() || self.session.document.scanned || self.pii.edit_scan.whole
+    }
+
     /// A Vault document just loaded, its review or names back: saved
     /// unscanned and not Ready, with a review or aliases (a move clears the
     /// review), it may have been left mid-edit, so it owes a scan of all of

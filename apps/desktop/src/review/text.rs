@@ -405,13 +405,15 @@ pub(super) const COPY_FOR_AI: &str = crate::commands::table::COPY_FOR_AI.label;
 /// The Share status for `pending` proposals, `applied` replacements, `kept`
 /// mentions and `left` known names still in the text as written. It counts
 /// `names`, the Review tab's unit: those still to replace while any is,
-/// then those replaced (#1314).
+/// then those replaced (#1314). Unless `scanned`, names may be left
+/// unfound (#1821).
 pub(super) fn share_status(
     names: usize,
     pending: usize,
     applied: usize,
     kept: usize,
     left: usize,
+    scanned: bool,
 ) -> String {
     let unit = if names == 1 { "name" } else { "names" };
     if pending > 0 {
@@ -431,6 +433,7 @@ pub(super) fn share_status(
         String::new()
     };
     match left {
+        0 if !scanned => format!("{applied} replaced{kept}. Its names haven't been found yet."),
         0 => format!("{applied} replaced{kept}. Names in the text are aliases now."),
         1 => format!("{applied} replaced{kept}. 1 name not replaced."),
         n => format!("{applied} replaced{kept}. {n} names not replaced."),
