@@ -1052,3 +1052,49 @@ fn an_alias_its_group_showed_that_an_undo_drops_names_no_one_its_new_holder() {
     let from = mdoc_vault::SharedFrom::Document(note);
     assert_eq!(restores_from(&vault, from, reply), reply);
 }
+
+/// Codex on #1824, P1: the note's Nina, `PERSON_1`, joined the Project's
+/// Nina Bell there, who holds `PERSON_1` too; the note still shows it, as
+/// hers. After an Unmerge, a reply saved there restores the Project's
+/// Nina Bell, as its table read it, never the note's own name.
+#[test]
+fn an_alias_a_name_still_shows_through_its_group_reads_as_its_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let bell = person("PERSON_1", &["Nina Bell", "Nina"]);
+    let project = new_project(&vault, "Bell", &[bell]).id;
+    let owner = Owner::Project(project.clone());
+    let bell = holder(&vault, &owner, "PERSON_1");
+    let note = (vault.create_document(new_document(None, "Note", "PERSON_1 wrote.")))
+        .unwrap()
+        .id;
+    let own = Owner::Document(note.clone());
+    common::seed(&vault, &own, &[person("PERSON_1", &["Nina"])]);
+    let applied = SavedApplied {
+        id: 1,
+        range: 0..8,
+        name: NameRef {
+            name: holder(&vault, &own, "PERSON_1"),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        next_id: 2,
+        applied: vec![applied],
+        ..Default::default()
+    };
+    set_ready(&vault, &note, Some(review));
+    vault.move_document(&note, Some(&project)).unwrap();
+    let from = mdoc_vault::SharedFrom::Document(note);
+    let reply = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 replied.".into());
+    let reply = reply.unwrap().id;
+    let names = vault.names(&owner).unwrap();
+    let joined = (names.table().names.iter())
+        .find(|name| name.id != bell && !name.forgotten())
+        .map(|name| name.id.clone())
+        .unwrap();
+    names.unmerge(&joined).unwrap();
+
+    let restored = vault.restore_reply(&reply).unwrap().text;
+    assert_eq!(restored, "Nina Bell replied.");
+}
