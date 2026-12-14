@@ -9,6 +9,26 @@ use std::{
     sync::Arc,
 };
 
+/// Where a reply's aliases came from (#1781): what the documents of the
+/// table it restores from handed out, as read there now. The default
+/// knows nothing and limits nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// Each alias handed out, with the one name every handoff read it as;
+    /// `None` where they disagree or it names no one there now.
+    pub handed: HashMap<String, Option<crate::names::NameId>>,
+    /// The names an alias no handoff carried may name: those the table's
+    /// documents use. `None`: any holder.
+    pub uses: Option<HashSet<crate::names::NameId>>,
+}
+
+impl Origin {
+    /// Whether an alias no handoff carried may name `id`.
+    pub fn lets(&self, id: &str) -> bool {
+        self.uses.as_ref().is_none_or(|uses| uses.contains(id))
+    }
+}
+
 /// One name a restore map reads: its id in its table (empty for a
 /// wording no name holds yet), its alias and category, and its wordings.
 #[derive(Clone, Debug, PartialEq)]
@@ -352,6 +372,35 @@ impl RestoreMap {
             .map(|(range, name)| match written(&range) {
                 Some(id) => (range, Some(id.to_string())),
                 None => (range, name),
+            })
+            .collect()
+    }
+    /// [`Self::read_reply`] of a reply to text its owner's documents
+    /// handed out (#1781; docs/specs/names-replies.md, Where an alias came
+    /// from): an alias `kept` binds keeps that id; else one `origin` says
+    /// was handed out names what every handoff read it as, or no one where
+    /// they disagree, whoever holds it now; else it names its holder only
+    /// when `origin` lets an unrecorded alias name that holder.
+    pub fn read_reply_from(
+        names: &[crate::names::NameView],
+        text: &str,
+        kept: &HashMap<&str, &str>,
+        origin: &Origin,
+    ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
+        let mut bound: HashMap<&str, &str> = (origin.handed.iter())
+            .filter_map(|(alias, id)| Some((alias.as_str(), id.as_deref()?)))
+            .collect();
+        bound.extend(kept.iter().map(|(alias, id)| (*alias, *id)));
+        (Self::read_reply(names, text, &bound).into_iter())
+            .map(|(range, name)| {
+                let written = text.get(range.clone()).unwrap_or_default();
+                if kept.contains_key(written) {
+                    return (range, name);
+                }
+                if let Some(handed) = origin.handed.get(written) {
+                    return (range, handed.clone());
+                }
+                (range, name.filter(|id| origin.lets(id)))
             })
             .collect()
     }
