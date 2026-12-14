@@ -126,6 +126,7 @@ import-password-pdf-wrong
 pdf-original-password
 pdf-original-password-wrong
 docx-source
+rtl-text
 shelf
 shelf-refusals
 shelf-refused

@@ -270,17 +270,20 @@ pub(super) fn failures(
         .collect()
 }
 
-pub(super) fn open_probe(cx: &mut App, clicks: Rc<Cell<u32>>) -> Option<WindowHandle<Probe>> {
+pub(super) fn open_probe(
+    cx: &mut App,
+    clicks: Rc<Cell<u32>>,
+) -> Option<gpui::Task<gpui::Result<WindowHandle<Probe>>>> {
     let display = cx.primary_display()?;
     let screen = display.bounds();
     let bounds = Bounds {
         origin: point(screen.size.width - px(380.), px(40.)),
         size: size(px(360.), px(200.)),
     };
-    super::open(bounds, display.id(), cx, |_, cx| {
+    // GPUI opens windows from a task.
+    Some(super::open(bounds, display.id(), cx, |_, cx| {
         cx.new(|_| Probe { clicks })
-    })
-    .ok()
+    }))
 }
 
 pub(super) fn inspect_window(
@@ -302,11 +305,15 @@ pub(crate) fn run() -> ! {
             println!("{}", text::FRONTMOST_BEFORE_WINDOW);
         }
         let clicks = Rc::new(Cell::new(0));
-        let Some(window) = open_probe(cx, clicks.clone()) else {
+        let Some(opening) = open_probe(cx, clicks.clone()) else {
             eprintln!("{}", text::DID_NOT_OPEN);
             std::process::exit(1);
         };
         cx.spawn(async move |cx| {
+            let Ok(window) = opening.await else {
+                eprintln!("{}", text::DID_NOT_OPEN);
+                std::process::exit(1);
+            };
             let mut failed = false;
             let mut report = |step: &str, native: Option<Native>, extra: Option<&str>| {
                 let mut found = failures(native, before, own);
@@ -339,7 +346,10 @@ pub(crate) fn run() -> ! {
             // Hidden and shown again, as the menu bar item toggles it.
             let _ = window.update(cx, |_, window, _| window.remove_window());
             settle.timer(SETTLE).await;
-            let reopened = cx.update(|cx| open_probe(cx, clicks.clone()));
+            let reopened = match cx.update(|cx| open_probe(cx, clicks.clone())) {
+                Some(opening) => opening.await.ok(),
+                None => None,
+            };
             settle.timer(SETTLE).await;
             report(
                 "reopened",

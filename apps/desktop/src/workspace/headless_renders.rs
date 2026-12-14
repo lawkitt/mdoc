@@ -321,6 +321,55 @@ impl Driver {
     }
 }
 
+/// This OS's offscreen renderer: Metal on macOS, and on Windows upstream
+/// #282's D3D11 renderer (backported to 0.3.0) pinned to the WARP adapter,
+/// so Windows baselines match on every machine.
+fn headless_renderer() -> gpui::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>> {
+    #[cfg(target_os = "macos")]
+    {
+        gpui_platform::current_headless_renderer()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        gpui_windows::D3D11HeadlessRenderer::warp()
+            .map(|renderer| Some(Box::new(renderer) as Box<dyn gpui::PlatformHeadlessRenderer>))
+    }
+}
+
+/// Text must reach the pixels. A text system that shapes but draws no glyphs
+/// (the headless platform's on Windows) passes every screen's state checks
+/// and leaves every picture without text, so one word on white is drawn
+/// first and must leave dark pixels.
+fn check_text_draws(text_system: &Arc<dyn gpui::PlatformTextSystem>) -> Result<()> {
+    struct Word;
+    impl gpui::Render for Word {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+                .size_full()
+                .bg(gpui::white())
+                .text_color(gpui::black())
+                .text_size(px(32.))
+                .child("Services Agreement")
+        }
+    }
+    let mut cx =
+        HeadlessAppContext::with_platform(text_system.clone(), Arc::new(()), headless_renderer);
+    let window = cx
+        .open_window(size(px(400.), px(80.)), |_, cx| cx.new(|_| Word))
+        .map_err(|e| e.to_string())?;
+    cx.run_until_parked();
+    let image = cx
+        .capture_screenshot(window.into())
+        .map_err(|e| e.to_string())?;
+    let dark = image.pixels().filter(|pixel| pixel.0[0] < 128).count();
+    if dark < 100 {
+        return Err(format!(
+            "the headless text system draws no text ({dark} dark pixels for one word)"
+        ));
+    }
+    Ok(())
+}
+
 fn write_png(path: &Path, image: &image::RgbaImage) -> Result<()> {
     let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
     image::codecs::png::PngEncoder::new_with_quality(
@@ -413,6 +462,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(document::pdf_source::unlocked(d))?;
     scene!(document::pdf_source::locked(d))?;
     scene!(document::docx_source::scenes(d))?;
+    scene!(document::rtl::scenes(d))?;
     scene!(review::merge_hint(d))?;
     scene!(review::long_counts(d))?;
     scene!(review::restore::share_leftover(d))?;
@@ -695,8 +745,11 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     let text_system = gpui_platform::current_platform(true).text_system();
+    // The headless platform's text system draws nothing on Windows
+    // (`NoopTextSystem`); DirectWrite needs no device or window.
     #[cfg(target_os = "windows")]
     let text_system = gpui_windows::headless_text_system().map_err(|e| e.to_string())?;
+    check_text_draws(&text_system)?;
     let (text, detections) = fixture()?;
     let path = profile.path().join("Services Agreement.md");
     let mut screens = Vec::new();
@@ -707,18 +760,8 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
         std::fs::write(&path, &text).map_err(|e| e.to_string())?;
         mdoc_vault::seed_ids_for_renders(tag);
         crate::app::clock::pin_for_renders();
-        let mut cx = HeadlessAppContext::with_platform(text_system.clone(), Arc::new(()), || {
-            #[cfg(target_os = "macos")]
-            {
-                gpui_platform::current_headless_renderer()
-            }
-            #[cfg(target_os = "windows")]
-            {
-                gpui_windows::DirectXHeadlessRenderer::new().map(|renderer| {
-                    Some(Box::new(renderer) as Box<dyn gpui::PlatformHeadlessRenderer>)
-                })
-            }
-        });
+        let mut cx =
+            HeadlessAppContext::with_platform(text_system.clone(), Arc::new(()), headless_renderer);
         cx.update(|cx| {
             cx.set_reduce_motion(true);
             bind_all_keys(cx);

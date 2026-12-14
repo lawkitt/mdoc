@@ -184,32 +184,38 @@ impl Workspace {
                 if this.upgrade().is_none() {
                     return;
                 }
-                let _ = cx.open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        ..Default::default()
-                    },
-                    move |window, cx| {
-                        window.set_window_title(if matches!(input, comparison::Input::Pdf(_)) {
-                            text::COMPARE_OCR_TITLE
-                        } else {
-                            text::COMPARE_PSEUDONYMIZATION_TITLE
-                        });
-                        let view = cx.new(|cx| {
-                            comparison_ui::View::new(
-                                (input, hash),
-                                defaults,
-                                theme,
-                                owner,
-                                panel,
-                                protected,
-                                cx,
-                            )
-                        });
-                        window.focus(&view.read(cx).focus_handle(cx), cx);
-                        view
-                    },
-                );
+                // GPUI opens windows from a task, and dropping it cancels
+                // the window.
+                let _ = cx
+                    .open_window(
+                        WindowOptions {
+                            window_bounds: Some(WindowBounds::Windowed(bounds)),
+                            ..Default::default()
+                        },
+                        move |window, cx| {
+                            window.set_window_title(
+                                if matches!(input, comparison::Input::Pdf(_)) {
+                                    text::COMPARE_OCR_TITLE
+                                } else {
+                                    text::COMPARE_PSEUDONYMIZATION_TITLE
+                                },
+                            );
+                            let view = cx.new(|cx| {
+                                comparison_ui::View::new(
+                                    (input, hash),
+                                    defaults,
+                                    theme,
+                                    owner,
+                                    panel,
+                                    protected,
+                                    cx,
+                                )
+                            });
+                            window.focus(&view.read(cx).focus_handle(cx), cx);
+                            view
+                        },
+                    )
+                    .await;
             }
             Err(e) => {
                 let _ = this.update(cx, |this, cx| {

@@ -95,12 +95,6 @@ impl InteractiveElement for FocusRing {
     }
 }
 impl StatefulInteractiveElement for FocusRing {}
-impl IntoElement for FocusRing {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
 impl Element for FocusRing {
     type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
     type PrepaintState = <Stateful<Div> as Element>::PrepaintState;

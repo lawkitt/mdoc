@@ -64,10 +64,10 @@ qrcode = { version = "0.14", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 # The quit question (src/app/system_quit.rs) and the menu bar shelf
 # (src/shelf/menu_bar.rs).
-gpui_macos = { package = "gpui-pre-macos", version = "=0.3.12" }
+gpui_macos = { package = "gpui_platform_macos", version = "=0.3.0" }
 # The companion window's AppKit calls and its probe (src/ai/companion/): its
 # sharing type and key status, which GPUI has no call for. Both are in the
-# lockfile already, through gpui-pre-macos.
+# lockfile already, through gpui_platform_macos.
 objc2 = "0.6"
 raw-window-handle = "0.6"
 # The companion's system-wide hotkey (src/ai/companion/hotkey.rs, ADR 0128).
@@ -76,7 +76,7 @@ global-hotkey = "0.10.0"
 
 [target.'cfg(windows)'.dependencies]
 # The headless renderer.
-gpui_windows = { package = "gpui-pre-windows", version = "=0.3.12" }
+gpui_windows = { package = "gpui_platform_windows", version = "=0.3.0" }
 # The companion window's HWND (src/ai/companion/windows.rs); in the lockfile
 # already, through GPUI.
 raw-window-handle = "0.6"

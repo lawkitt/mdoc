@@ -311,7 +311,10 @@ fn failures(native: Option<Native>, before: Front, own: u32) -> Vec<String> {
         .collect()
 }
 
-fn open_probe(cx: &mut App, clicks: Rc<Cell<u32>>) -> Option<WindowHandle<Probe>> {
+fn open_probe(
+    cx: &mut App,
+    clicks: Rc<Cell<u32>>,
+) -> Option<gpui::Task<gpui::Result<WindowHandle<Probe>>>> {
     let display = cx.primary_display()?;
     let work = display.visible_bounds();
     let bounds = Bounds {
@@ -321,10 +324,10 @@ fn open_probe(cx: &mut App, clicks: Rc<Cell<u32>>) -> Option<WindowHandle<Probe>
         ),
         size: size(px(360.), px(200.)),
     };
-    super::open(bounds, display.id(), cx, |_, cx| {
+    // GPUI opens windows from a task.
+    Some(super::open(bounds, display.id(), cx, |_, cx| {
         cx.new(|_| Probe { clicks })
-    })
-    .ok()
+    }))
 }
 
 fn hwnd_of(window: WindowHandle<Probe>, cx: &mut gpui::AsyncApp) -> HWND {
@@ -345,11 +348,15 @@ pub(crate) fn run() -> ! {
         cx.set_quit_mode(gpui::QuitMode::Explicit);
         crate::shelf::tray::show(cx);
         let clicks = Rc::new(Cell::new(0));
-        let Some(window) = open_probe(cx, clicks.clone()) else {
+        let Some(opening) = open_probe(cx, clicks.clone()) else {
             eprintln!("{}", text::DID_NOT_OPEN);
             std::process::exit(1);
         };
         cx.spawn(async move |cx| {
+            let Ok(window) = opening.await else {
+                eprintln!("{}", text::DID_NOT_OPEN);
+                std::process::exit(1);
+            };
             let mut failed = false;
             let mut report = |step: &str, native: Option<Native>, extra: Vec<&str>| {
                 let mut found = failures(native, before, own);
@@ -396,7 +403,10 @@ pub(crate) fn run() -> ! {
             // Closed and opened again, as the tray icon toggles it.
             let _ = window.update(cx, |_, window, _| window.remove_window());
             settle.timer(SETTLE).await;
-            let reopened = cx.update(|cx| open_probe(cx, clicks.clone()));
+            let reopened = match cx.update(|cx| open_probe(cx, clicks.clone())) {
+                Some(opening) => opening.await.ok(),
+                None => None,
+            };
             settle.timer(SETTLE).await;
             let reopened = reopened
                 .map(|window| hwnd_of(window, cx))

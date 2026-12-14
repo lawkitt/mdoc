@@ -217,104 +217,110 @@ fn main() {
         workspace::bind_app_actions(cx);
         commands::menus::install(cx);
         let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
-        let handle = cx
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    // One unified row for traffic lights, sidebar toggle and the
-                    // document header. Linux asks for client-side
-                    // decorations and falls back to the compositor's title bar.
-                    titlebar: Some(gpui::TitlebarOptions {
-                        title: Some("mdoc".into()),
-                        appears_transparent: true,
-                        traffic_light_position: Some(gpui::point(
-                            px(ui::style::TRAFFIC_LIGHT_X),
-                            px(ui::style::TRAFFIC_LIGHT_Y),
-                        )),
-                    }),
-                    window_decorations: Some(gpui::WindowDecorations::Client),
-                    window_min_size: Some(size(px(720.), px(480.))),
-                    focus: !for_connector,
-                    ..Default::default()
-                },
-                |window, cx| {
-                    cx.new(|cx| {
-                        let mut workspace = workspace::Workspace::new(window, cx);
-                        workspace.install_prompts(cx);
-                        workspace.open_paths(initial, window, cx);
-                        workspace
+        // GPUI opens windows from a task; the rest of launch runs once the
+        // workspace window is open.
+        let opening = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // One unified row for traffic lights, sidebar toggle and the
+                // document header. Linux asks for client-side
+                // decorations and falls back to the compositor's title bar.
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("mdoc".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(gpui::point(
+                        px(ui::style::TRAFFIC_LIGHT_X),
+                        px(ui::style::TRAFFIC_LIGHT_Y),
+                    )),
+                }),
+                window_decorations: Some(gpui::WindowDecorations::Client),
+                window_min_size: Some(size(px(720.), px(480.))),
+                focus: !for_connector,
+                ..Default::default()
+            },
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut workspace = workspace::Workspace::new(window, cx);
+                    workspace.install_prompts(cx);
+                    workspace.open_paths(initial, window, cx);
+                    workspace
+                })
+            },
+        );
+        cx.spawn(async move |cx| {
+            let handle = opening.await.expect(app::text::WINDOW_DID_NOT_OPEN);
+            cx.update(move |cx| {
+                let pending = std::mem::take(&mut *pending_url.borrow_mut());
+                if !pending.is_empty() {
+                    let _ = handle.update(cx, |workspace, window, cx| {
+                        workspace.open_paths(pending, window, cx)
+                    });
+                }
+                let _ = handle.update(cx, |workspace, _, cx| {
+                    workspace.check_for_updates_at_launch(cx)
+                });
+                let (menu_bar, note_shown, companion) = handle
+                    .read(cx)
+                    .map(|workspace| {
+                        (
+                            workspace.menu_bar_setting(),
+                            workspace.menu_bar_note_shown(),
+                            workspace.ai_preview_setting(),
+                        )
                     })
-                },
-            )
-            .expect(app::text::WINDOW_DID_NOT_OPEN);
-        let pending = std::mem::take(&mut *pending_url.borrow_mut());
-        if !pending.is_empty() {
-            let _ = handle.update(cx, |workspace, window, cx| {
-                workspace.open_paths(pending, window, cx)
-            });
-        }
-        let _ = handle.update(cx, |workspace, _, cx| {
-            workspace.check_for_updates_at_launch(cx)
-        });
-        let (menu_bar, note_shown, companion) = handle
-            .read(cx)
-            .map(|workspace| {
-                (
-                    workspace.menu_bar_setting(),
-                    workspace.menu_bar_note_shown(),
-                    workspace.ai_preview_setting(),
-                )
-            })
-            .unwrap_or_default();
-        shelf::menu_bar::install(handle, menu_bar, note_shown, cx);
-        shelf::menu_bar::set_companion(companion, cx);
-        let _ = handle.update(cx, |workspace, _, cx| workspace.refresh_hotkey(cx));
-        *open_context.borrow_mut() = Some((handle, cx.to_async()));
-        if let Some(launches) = later_launches {
-            // Polled: the listener is a plain thread, and a launch is rare.
-            cx.spawn(async move |cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(200))
-                        .await;
-                    while let Ok(paths) = launches.try_recv() {
-                        let _ = handle.update(cx, |workspace, window, cx| {
-                            // Shown first if hidden in the tray.
-                            shelf::menu_bar::reveal_window(window, cx);
-                            workspace.open_paths(paths, window, cx)
-                        });
+                    .unwrap_or_default();
+                shelf::menu_bar::install(handle, menu_bar, note_shown, cx);
+                shelf::menu_bar::set_companion(companion, cx);
+                let _ = handle.update(cx, |workspace, _, cx| workspace.refresh_hotkey(cx));
+                *open_context.borrow_mut() = Some((handle, cx.to_async()));
+                if let Some(launches) = later_launches {
+                    // Polled: the listener is a plain thread, and a launch is rare.
+                    cx.spawn(async move |cx| {
+                        loop {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(200))
+                                .await;
+                            while let Ok(paths) = launches.try_recv() {
+                                let _ = handle.update(cx, |workspace, window, cx| {
+                                    // Shown first if hidden in the tray.
+                                    shelf::menu_bar::reveal_window(window, cx);
+                                    workspace.open_paths(paths, window, cx)
+                                });
+                            }
+                        }
+                    })
+                    .detach();
+                }
+                cx.on_window_closed(move |cx, _| {
+                    // The shelf or a comparison window may outlive the workspace's:
+                    // mdoc quits once the workspace window is gone.
+                    let workspace_open = cx
+                        .windows()
+                        .iter()
+                        .any(|window| window.downcast::<workspace::Workspace>().is_some());
+                    if !workspace_open {
+                        shelf::menu_bar::close_shelf(cx);
+                        shelf::menu_bar::close_companion(cx);
+                        // A system quit waiting on the quit flow terminates now.
+                        #[cfg(target_os = "macos")]
+                        if quit_gate.last_window_closed() {
+                            return;
+                        }
+                        // Restart now: relaunch after the swap at quit.
+                        if app::updater::restart_requested(cx) {
+                            cx.restart();
+                        } else {
+                            cx.quit();
+                        }
                     }
+                })
+                .detach();
+                if !for_connector {
+                    cx.activate(true);
                 }
-            })
-            .detach();
-        }
-        cx.on_window_closed(move |cx, _| {
-            // The shelf or a comparison window may outlive the workspace's:
-            // mdoc quits once the workspace window is gone.
-            let workspace_open = cx
-                .windows()
-                .iter()
-                .any(|window| window.downcast::<workspace::Workspace>().is_some());
-            if !workspace_open {
-                shelf::menu_bar::close_shelf(cx);
-                shelf::menu_bar::close_companion(cx);
-                // A system quit waiting on the quit flow terminates now.
-                #[cfg(target_os = "macos")]
-                if quit_gate.last_window_closed() {
-                    return;
-                }
-                // Restart now: relaunch after the swap at quit.
-                if app::updater::restart_requested(cx) {
-                    cx.restart();
-                } else {
-                    cx.quit();
-                }
-            }
+            });
         })
         .detach();
-        if !for_connector {
-            cx.activate(true);
-        }
     });
 }
 

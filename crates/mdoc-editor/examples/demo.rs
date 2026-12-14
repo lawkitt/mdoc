@@ -11,7 +11,8 @@
 use gpui::{
     App, AppContext, Bounds, Context, Entity, Focusable, InteractiveElement, IntoElement,
     KeyBinding, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled,
-    Subscription, Window, WindowBounds, WindowOptions, actions, div, font, hsla, px, rgb, size,
+    Subscription, TaskExt, Window, WindowBounds, WindowOptions, actions, div, font, hsla, px, rgb,
+    size,
 };
 use mdoc_editor::{Diagnostic, EditorEvent, EditorState, SyntaxStyle};
 use mdoc_spell::{Exclusions, Options, Speller};
@@ -152,7 +153,7 @@ fn main() {
                 })
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

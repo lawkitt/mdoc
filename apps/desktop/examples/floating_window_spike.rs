@@ -193,11 +193,14 @@ mod spike {
                 }
                 cx.new(|_| Spike)
             });
-            if let Err(error) = opened {
-                report("open-failed", error);
-                cx.quit();
-                return;
-            }
+            // GPUI opens windows from a task.
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    report("open-failed", error);
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
             if !control {
                 install_owner();
             }

@@ -616,14 +616,6 @@ struct SearchInputPrepaint {
     selection: Option<PaintQuad>,
 }
 
-impl IntoElement for SearchInputElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for SearchInputElement {
     type RequestLayoutState = ();
     type PrepaintState = SearchInputPrepaint;

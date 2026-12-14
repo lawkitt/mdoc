@@ -23,18 +23,17 @@ undocumented_unsafe_blocks = "deny"
 [workspace.lints.rust]
 unsafe_code = "deny"
 
-# Remove when an adopted GPUI release includes the combining-mark correction.
-# Preserve the current GPUI family; see vendor/gpui-pre-wgpu/ZORITE-PATCH.md.
+# The official GPUI family (ADR 0119): mdoc's macOS and Windows patches, and
+# upstream #282's Windows headless renderer until a release includes it. Each
+# directory's MDOC-PATCH.md says why and when to drop it.
 [patch.crates-io]
-gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
-# Save dialog reasons, on macOS the quit question, and on Windows the
-# test-only WARP adapter; see each MDOC-PATCH.md.
-gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+gpui_platform_macos = { path = "vendor/gpui-platform-macos" }
+gpui_platform_windows = { path = "vendor/gpui-platform-windows" }
+gpui_renderer_d3d11 = { path = "vendor/gpui-renderer-d3d11" }
 
 [workspace.dependencies]
-gpui = { package = "gpui-pre", version = "0.3.12" }
-gpui_platform = { package = "gpui-pre-platform", version = "0.3.12", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+gpui = { version = "=0.3.0" }
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 # Exact: unlocks password-protected DOCX, XLSX and PPTX in memory (#1007);
 # storytold's craft-libs is not on crates.io and churns (ADR 0001). The app's
 # tests lock fixtures with it.
@@ -58,14 +57,14 @@ debug = 0
 
 # GPUI's element tree, layout and paint (taffy): half of the Windows render
 # test's time and most of the other GUI tests' (ADR 0082, #240).
-[profile.dev.package.gpui-pre]
+[profile.dev.package.gpui]
 opt-level = 2
 [profile.dev.package.taffy]
 opt-level = 2
 # Headless evidence spends most of its time in BGRA readback conversion and
 # PNG encoding. Level 2 keeps these loops from reusing unoptimized generic
 # helpers. Keep app/editor code at 0.
-[profile.dev.package.gpui-pre-windows]
+[profile.dev.package.gpui_renderer_d3d11]
 opt-level = 2
 [profile.dev.package.png]
 opt-level = 2
@@ -73,7 +72,7 @@ opt-level = 2
 opt-level = 2
 # The macOS path: Metal texture readback, the image crate's buffer copies and
 # channel swaps, and fdeflate's PNG compression (ADR 0082).
-[profile.dev.package.gpui-pre-apple]
+[profile.dev.package.gpui_platform_apple]
 opt-level = 2
 [profile.dev.package.image]
 opt-level = 2
