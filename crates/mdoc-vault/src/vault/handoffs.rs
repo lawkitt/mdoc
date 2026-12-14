@@ -209,11 +209,12 @@ impl Vault {
             // The aliases it shows, as the reply matcher reads them with
             // that place's names: a loose spelling as its alias.
             let table = names::read_table(&self.access, &owner)?;
-            let shown: HashSet<String> = (table.name_tokens(markdown).into_iter())
-                .filter_map(|token| markdown.get(token.start..token.end))
-                .flat_map(|written| [Some(written.to_string()), generated_alias(written)])
-                .flatten()
-                .collect();
+            let shown: HashSet<String> =
+                (table.name_tokens(markdown, &Origin::default()).into_iter())
+                    .filter_map(|token| markdown.get(token.start..token.end))
+                    .flat_map(|written| [Some(written.to_string()), generated_alias(written)])
+                    .flatten()
+                    .collect();
             // A handed alias the table no longer holds counts as written.
             let shown = (handed.iter())
                 .filter(|alias| shown.contains(*alias) || shows(markdown, alias))

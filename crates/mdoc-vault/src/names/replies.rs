@@ -14,16 +14,11 @@ impl NamesTable {
     /// table, current and earlier, forgotten names' included, with the id
     /// of the name holding it; `None` for one that names no one here. An
     /// alias as written names its holder: the matcher reads a looser
-    /// spelling of a generated alias first.
-    pub fn name_tokens(&self, markdown: &str) -> Vec<NameToken> {
-        self.read_tokens(markdown, &HashMap::new(), &Origin::default())
-    }
-
-    /// [`Self::name_tokens`] of a reply to text whose `origin` is known
-    /// (#1781): an alias its documents handed out names what every
-    /// handoff read it as, or no one where they disagree; one none handed
-    /// out names its holder only where `origin` lets it.
-    pub fn name_tokens_from(&self, markdown: &str, origin: &Origin) -> Vec<NameToken> {
+    /// spelling of a generated alias first. With `origin` known (#1781),
+    /// an alias its documents handed out names what every handoff read it
+    /// as, or no one where they disagree; one none handed out names its
+    /// holder only where `origin` lets it. `Origin::default()`: no record.
+    pub fn name_tokens(&self, markdown: &str, origin: &Origin) -> Vec<NameToken> {
         self.read_tokens(markdown, &HashMap::new(), origin)
     }
 
@@ -57,7 +52,7 @@ impl NamesTable {
                 add(written, id);
             }
         }
-        for token in self.name_tokens(markdown) {
+        for token in self.name_tokens(markdown, &Origin::default()) {
             let range = token.start..token.end;
             let (Some(id), Some(written)) = (token.name, markdown.get(range.clone())) else {
                 continue;
@@ -85,12 +80,11 @@ impl NamesTable {
         stored: &Reply,
         origin: &Origin,
     ) -> Vec<NameToken> {
-        let kept: HashMap<&str, &str> = (stored.tokens.iter().flatten())
-            .filter_map(|token| {
-                let written = stored.markdown.get(token.start..token.end)?;
-                Some((written, token.name.as_deref()?))
-            })
-            .collect();
+        let tokens = stored.tokens.iter().flatten();
+        let kept = RestoreMap::kept(
+            &stored.markdown,
+            tokens.map(|token| (token.start..token.end, token.name.as_deref())),
+        );
         self.read_tokens(markdown, &kept, origin)
     }
 
@@ -118,15 +112,11 @@ impl NamesTable {
         }
     }
 
-    /// `markdown` restored as it would be saved now: [`Self::restore_reply`]
-    /// of its [`Self::name_tokens`], for a reply not saved yet.
-    pub fn restore_preview(&self, markdown: &str) -> RestoredText {
-        self.restore_tokens(markdown, &self.name_tokens(markdown))
-    }
-
-    /// [`Self::restore_preview`] as a reply with that `origin` saves.
-    pub fn restore_preview_from(&self, markdown: &str, origin: &Origin) -> RestoredText {
-        self.restore_tokens(markdown, &self.name_tokens_from(markdown, origin))
+    /// `markdown` restored as a reply with that `origin` would be saved
+    /// now: [`Self::restore_reply`] of its [`Self::name_tokens`], for a
+    /// reply not saved yet.
+    pub fn restore_preview(&self, markdown: &str, origin: &Origin) -> RestoredText {
+        self.restore_tokens(markdown, &self.name_tokens(markdown, origin))
     }
 
     fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {

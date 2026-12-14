@@ -218,7 +218,7 @@ fn the_extensions_handle_writes_only_replies() {
     };
     let owner = ReplyOwner::Project(ivanov.id.clone());
     let preview = (extension.names_table(&owner).unwrap())
-        .restore_preview("PERSON_1 agrees.")
+        .restore_preview("PERSON_1 agrees.", &Default::default())
         .text;
     assert_eq!(preview, "Anna Ivanova agrees.");
     let for_project = extension

@@ -223,12 +223,11 @@ impl ReplyBox {
         if !kept {
             return self.read_new(names, &HashMap::new());
         }
-        let bound: HashMap<&str, &str> = (reply.tokens.iter().flatten())
-            .filter_map(|token| {
-                let written = reply.markdown.get(token.start..token.end)?;
-                Some((written, token.name.as_deref()?))
-            })
-            .collect();
+        let tokens = reply.tokens.iter().flatten();
+        let bound = RestoreMap::kept(
+            &reply.markdown,
+            tokens.map(|token| (token.start..token.end, token.name.as_deref())),
+        );
         self.read_new(names, &bound)
     }
 

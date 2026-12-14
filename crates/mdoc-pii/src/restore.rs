@@ -333,13 +333,6 @@ impl RestoreMap {
     pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
         Self::build(entries_of(&names), retired_of(&names))
     }
-    /// `text`, a reply, restored from a table's names: its tokens read as
-    /// [`Self::read_reply`] reads them, with no stored reply, then each
-    /// restored as [`Self::restore_tokens`] restores it.
-    pub fn restore_reply(names: &[crate::names::NameView], text: &str) -> RestoredText {
-        let read = Self::read_reply(names, text, &HashMap::new());
-        Self::restore_tokens(names, text, &read)
-    }
     /// The alias tokens of `text`, a reply, read over every alias of
     /// `names`, current and earlier, forgotten names' included
     /// ([`read_spellings`]): each token's range and the id of the name
@@ -350,7 +343,7 @@ impl RestoreMap {
     /// they no longer hold, and stands where it is written, before a
     /// longer alias over it. Only an alias new to the reply is read from
     /// `names` (names-replies.md, Changing a reply; #1527 Decision 59).
-    pub fn read_reply(
+    fn read_reply(
         names: &[crate::names::NameView],
         text: &str,
         kept: &HashMap<&str, &str>,
@@ -414,6 +407,16 @@ impl RestoreMap {
                 Some(id) => (range, Some(id.to_string())),
                 None => (range, name),
             })
+            .collect()
+    }
+    /// What a stored reply binds, for [`Self::read_reply_from`]'s `kept`:
+    /// each token of `markdown` that names someone, as written, with its id.
+    pub fn kept<'a>(
+        markdown: &'a str,
+        tokens: impl IntoIterator<Item = (Range<usize>, Option<&'a str>)>,
+    ) -> HashMap<&'a str, &'a str> {
+        (tokens.into_iter())
+            .filter_map(|(range, id)| Some((markdown.get(range)?, id?)))
             .collect()
     }
     /// [`Self::read_reply`] of a reply to text its owner's documents

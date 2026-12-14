@@ -92,7 +92,11 @@ impl Vault {
         let given = (delivery.title.as_deref())
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
         let title = match given {
-            Some(title) => table.restore_preview(title).text,
+            Some(title) => {
+                table
+                    .restore_preview(title, &mdoc_pii::restore::Origin::default())
+                    .text
+            }
             None => reply_to(&titles),
         };
         let app = app_name(&delivery.app);
@@ -101,7 +105,9 @@ impl Vault {
             owner: ReplyOwner::Project(project.to_string()),
             title: title.chars().take(TITLE_CHARS).collect(),
             source_app: (!app.is_empty()).then(|| app.clone()),
-            tokens: Some(table.name_tokens(&delivery.markdown)),
+            tokens: Some(
+                table.name_tokens(&delivery.markdown, &mdoc_pii::restore::Origin::default()),
+            ),
             markdown: delivery.markdown,
             created: now(),
         };

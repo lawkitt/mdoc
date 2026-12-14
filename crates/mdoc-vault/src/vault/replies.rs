@@ -161,7 +161,7 @@ impl Vault {
             ReplyOwner::Document(id) => SharedFrom::Document(id.clone()),
         };
         let origin = self.origin_locked(&from)?;
-        let tokens = (self.owner_table(&new.owner)?).name_tokens_from(&new.markdown, &origin);
+        let tokens = (self.owner_table(&new.owner)?).name_tokens(&new.markdown, &origin);
         self.save_bound_locked(&lock, new, tokens)
     }
 
@@ -181,9 +181,7 @@ impl Vault {
         let lock = self.write_lock()?;
         let owner = self.shared_owner(from)?;
         let origin = self.origin_locked(from)?;
-        let tokens = self
-            .owner_table(&owner)?
-            .name_tokens_from(&markdown, &origin);
+        let tokens = self.owner_table(&owner)?.name_tokens(&markdown, &origin);
         let new = NewReply {
             owner,
             title,
@@ -221,9 +219,7 @@ impl Vault {
         // A reply a Project owns stays there: once its document has left
         // that Project, the edit is a new reply's.
         if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
-            let tokens = self
-                .owner_table(&owner)?
-                .name_tokens_from(&markdown, &origin);
+            let tokens = self.owner_table(&owner)?.name_tokens(&markdown, &origin);
             let new = NewReply {
                 owner,
                 title,
@@ -544,7 +540,7 @@ impl Vault {
         let owner = self.shared_owner(from)?;
         let table = self.owner_table(&owner)?;
         let origin = self.origin_locked(from)?;
-        Ok((table.restore_preview_from(markdown, &origin), table))
+        Ok((table.restore_preview(markdown, &origin), table))
     }
 
     /// The table a reply of `owner` restores from now, read under one

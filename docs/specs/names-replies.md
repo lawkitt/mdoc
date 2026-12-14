@@ -129,8 +129,6 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   name (Decision 76), and which of two such tokens an edit kept does not matter. Only
   an alias new to the reply is read from the owner's table, as a new
   save reads it.
-- `update_shared_reply_bound`, `save_shared_reply_bound` and the tab's
-  reading they carried go.
 - Nothing else changes a reply's `markdown`. A move translates its
   tokens' ids only; `markdown` stays as received (Decision 59).
 - Promote to Document restores the reply as above; promoted into Unfiled,
