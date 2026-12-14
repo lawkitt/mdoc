@@ -485,11 +485,42 @@ fn an_undone_move_leaves_a_review_that_opens() {
 /// decide: nothing counts it Ready, so Copy for AI sends no name it found.
 #[test]
 fn an_undone_move_keeps_the_finds_the_project_named() {
-    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
     let folder = Folder::new();
     let vault = folder.open();
-    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
-    let bob = holder(&vault, &Owner::Project(to.clone()), "PERSON_1");
+    let (letter, stored) = undone_pending_find(&vault, |_, _| ());
+
+    // It opens with Bob Hart still to decide, so nothing counts it Ready.
+    let names = vault.names(&Owner::Document(letter.clone())).unwrap();
+    let review = Review::restore_names(stored.review.unwrap(), &stored.markdown, names, 0).unwrap();
+    let found: Vec<&str> = (review.candidates().iter())
+        .map(|candidate| &stored.markdown[candidate.range.clone()])
+        .collect();
+    assert_eq!(found, ["Bob Hart"]);
+}
+
+/// #1820, Codex on #1823, P1: a find whose wording Adjust Words narrowed
+/// in the Project since is not proposed wider than the name now reads;
+/// the next open scans again, as it would have in the Project.
+#[test]
+fn an_undone_move_scans_again_for_a_find_narrowed_since() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, stored) = undone_pending_find(&vault, |names, bob| {
+        names.erase_wording(bob, "Bob Hart").unwrap();
+    });
+    assert!(!stored.scanned);
+}
+
+/// "Bob Hart signed.", scanned in Project Hart, where Bob Hart (or Bob) is
+/// PERSON_1, with the find still pending; `between` acts on the Project's
+/// names before the move is undone. The letter's id and record.
+fn undone_pending_find(
+    vault: &Vault,
+    between: impl FnOnce(&mdoc_vault::VaultNames, &str),
+) -> (String, mdoc_vault::Document) {
+    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+    let to = new_project(vault, "Hart", &[person("PERSON_1", &["Bob Hart", "Bob"])]).id;
+    let bob = holder(vault, &Owner::Project(to.clone()), "PERSON_1");
     let letter = vault
         .create_document(new_document(None, "Letter", "Bob Hart signed."))
         .unwrap()
@@ -533,16 +564,10 @@ fn an_undone_move_keeps_the_finds_the_project_named() {
         d.scanned = true;
     }))
     .unwrap();
+    between(&vault.names(&Owner::Project(to)).unwrap(), &bob);
     vault.undo_move(&moved.undo).unwrap();
-
-    // It opens with Bob Hart still to decide, so nothing counts it Ready.
     let stored = vault.document(&letter).unwrap();
-    let names = vault.names(&Owner::Document(letter.clone())).unwrap();
-    let review = Review::restore_names(stored.review.unwrap(), &stored.markdown, names, 0).unwrap();
-    let found: Vec<&str> = (review.candidates().iter())
-        .map(|candidate| &stored.markdown[candidate.range.clone()])
-        .collect();
-    assert_eq!(found, ["Bob Hart"]);
+    (letter, stored)
 }
 
 /// Codex on #1799, P1 3: a reply's stored binding of `PERSON_1` to Anna

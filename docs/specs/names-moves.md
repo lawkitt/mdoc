@@ -48,10 +48,11 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
 - A wording with no mention, pending or replaced, nor mark is no use; it
   stays unless its name comes anyway. With `back`, so is an undetected
   wording of a name `back` does not map (#1781), whose pending mentions
-  come as unnamed finds (#1820).
+  come as unnamed finds; forgotten since, they go; erased since, the next
+  open scans again (#1820).
 - An exclusion, a `left_off` reference and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
-  never used, with a wording of another document.
+  never used.
 - A name comes with the wordings the review's references give, and no
   other. The primary wording of the group a reply token's name shows in
   comes too, with the name that holds it, so the reply restores as it
@@ -67,8 +68,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   as a name with no slot. No wording crosses that the document and its
   replies do not use, and a move and its move back add no wording to the
   table the document left.
-- A forgotten name comes with `forgotten` set, its `slots` and no link,
-  and no wording (Decision 104).
+- A forgotten name comes with `forgotten` set, its `slots`, and no link
+  or wording (Decision 104).
 - `translated` maps every reference and gives each applied occurrence the
   alias its name shows where it goes, a forgotten name's included, moving
   the positions after it. It sets an exclusion's `name` to `None` when
@@ -95,7 +96,7 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   when `Unknown`, else a fresh id, its alias by the rule below.
 - Any other name whose id is `Live` is that name, which takes each
   wording brought that it lacks, appended, and keeps the link it has in
-  `to`; nothing it had changes (Decision 61).
+  `to` (Decision 61).
 - The destination's links win (Decisions 21, 62): a name `Live` there shows
   as it does there. Its occurrences take that group's alias and still
   restore their own wordings; a reply's token of it restores that
@@ -141,8 +142,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   (its translation, inverted), which the host keeps with its Undo. It is
   never refused for what changed since; a Project deleted since is
   `NotFound`.
-- It carries the move's translation, because an ordinary move back
-  cannot return a name whose id the move changed (Decision 67).
+- It carries the move's translation: an ordinary move back cannot
+  return a name whose id the move changed (Decision 67).
 - Back in a Project, or in an Unfiled document's table, which still
   holds the names (Decisions 36, 37, 66), `back` returns every name to
   the id and numbers it had there, and its occurrences to the same

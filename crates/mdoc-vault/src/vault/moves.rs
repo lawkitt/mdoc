@@ -350,7 +350,7 @@ impl Vault {
         // name and the wording of each occurrence stay. One still finding
         // its names comes too (#1527 Decision 17: its Keeps survive), and
         // the next open scans again.
-        moved.scanned &= !review.awaiting_discovery;
+        moved.scanned &= !carried.review.awaiting_discovery;
         moved.review = (stored.review.as_ref()).map(|_| carried.review.clone());
         // Its counts were of the names where it was.
         moved.counts = None;
