@@ -19,3 +19,9 @@
 # Dropped #1556 (macOS, 2026-12-03 08:38 UTC) and #1578 (the PC's Windows job,
 # 2026-12-03 18:02 UTC) from the queue; about 3% on main (#1573).
 test(=workspace::tests::ordering::the_interleavings_catch_a_move_that_reads_its_tab_too_late)  #1573  2026-12-31
+
+# Dropped #1795 (hosted macOS queue, 2026-12-14 04:57 UTC) and #1797 (the PC's
+# Windows job, 2026-12-14 05:50 UTC): wall-clock limits read TooSlow under load
+# (#1798).
+test(=limits::tests::a_pause_longer_than_the_limit_stops_neither_limit)  #1798  2026-12-31
+test(=limits::tests::a_phone_runs_past_two_minutes_while_it_progresses_and_stops_after_a_minute_without)  #1798  2026-12-31
