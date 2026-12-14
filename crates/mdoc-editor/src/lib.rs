@@ -1344,6 +1344,17 @@ impl EditorState {
 
     /// Window-space bounds of the last painted layout, for hosts that handle
     /// clicks around the text (e.g. below its last line).
+    /// Whether the text changed since the last paint. The per-paint layout
+    /// (`wrapped`, `line_tops`, the hit rects, …) then still describes the
+    /// old text: its rows and columns can lie past the end of the new one, so
+    /// nothing may be hit-tested against it until the next paint. Input does
+    /// arrive in that window: a host handling a link click with `set_text`
+    /// gets the mouse-up before the repaint, and events queue behind a slow
+    /// frame.
+    pub(crate) fn layout_is_stale(&self) -> bool {
+        self.last_paint_gen != self.content_gen
+    }
+
     pub fn painted_bounds(&self) -> Option<Bounds<Pixels>> {
         self.last_bounds
     }
@@ -2005,6 +2016,14 @@ impl EditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Every hit-test below reads the last paint. If the text changed
+        // since, a row or rect from it can point past the new document (an
+        // index out of bounds, in a callback that can't unwind) or at the
+        // wrong line (a checkbox toggling another task): drop the press; the
+        // repaint the change already requested is one frame away.
+        if self.layout_is_stale() {
+            return;
+        }
         self.cell_goal = None;
         if self.annotation_revision == self.content_gen
             && !event.modifiers.shift
@@ -2310,6 +2329,11 @@ impl EditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Hover and drag tracking hit-test the last paint; skip the move
+        // while that paint predates the text (see `on_mouse_down`).
+        if self.layout_is_stale() {
+            return;
+        }
         let annotation = if self.annotation_revision == self.content_gen {
             self.annotation_bounds
                 .iter()
@@ -2512,6 +2536,11 @@ impl EditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Same as the left press: no hit-testing against a paint that
+        // predates the text.
+        if self.layout_is_stale() {
+            return;
+        }
         // Right-click on an inline image: Word-style object menu (Delete) — the
         // row renders as a picture, there's no text under the pointer to edit.
         // Only for real `![](src)` rows: mermaid/math rasters share the widget
@@ -3294,9 +3323,11 @@ impl EditorState {
     /// (x) across the run, and whether it ends its row (upstream affinity: the
     /// goal is past the end of a row that broke inside a word). Falls back to
     /// logical-line movement before the first paint (when no wrapped layout is
-    /// cached yet).
+    /// cached yet) and between a content change and the paint that follows it.
     fn move_vertical(&mut self, dir: i32) -> (usize, bool) {
-        if self.wrapped.is_empty() {
+        // A layout older than the text is no better than none: its rows can
+        // lie past the end of the document.
+        if self.wrapped.is_empty() || self.layout_is_stale() {
             return (self.vertical_offset(dir), false);
         }
         let (row, col) = self.row_col(self.cursor_offset());

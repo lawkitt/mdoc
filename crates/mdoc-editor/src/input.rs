@@ -1031,6 +1031,9 @@ impl EntityInputHandler for EditorState {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
+        if self.layout_is_stale() {
+            return None;
+        }
         Some(self.offset_to_utf16(self.index_for_mouse_position(point)))
     }
 }
@@ -1306,5 +1309,141 @@ mod tests {
             editor.replace_text_in_range(None, "!", window, cx);
             assert_eq!(editor.text(), "abc仮名!");
         });
+    }
+
+    // Input between a content change and the next paint: hit-testing reads
+    // the layout the last paint left, which still describes the old text.
+
+    /// Sixty short lines, so a press low in the note lands on a row that a
+    /// shorter replacement no longer has.
+    fn sixty_lines() -> String {
+        (0..60).map(|i| format!("Line {i}\n")).collect()
+    }
+
+    fn paint(cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    /// An editor showing `text`, painted once, and the window position of the
+    /// painted text at `offset`.
+    fn painted_at<'a>(
+        cx: &'a mut gpui::TestAppContext,
+        text: &str,
+        offset: usize,
+    ) -> (
+        gpui::Entity<EditorState>,
+        Point<Pixels>,
+        &'a mut gpui::VisualTestContext,
+    ) {
+        let (editor, cx) = cx.add_window_view(EditorState::new);
+        editor.update_in(cx, |e, window, cx| {
+            e.set_text(text, cx);
+            e.set_cursor(offset, cx);
+            e.focus(window, cx);
+        });
+        paint(cx);
+        let caret = editor
+            .read_with(cx, |e, _| e.caret_bounds())
+            .expect("the caret was painted");
+        let position = point(caret.left() + px(2.), caret.top() + caret.size.height / 2.);
+        (editor, position, cx)
+    }
+
+    /// Runs `act` on the editor and delivers a left click at `position` in the
+    /// same update, before anything can repaint.
+    fn click_before_paint(
+        editor: &gpui::Entity<EditorState>,
+        position: Point<Pixels>,
+        act: impl FnOnce(&mut EditorState, &mut Window, &mut Context<EditorState>),
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| act(e, window, cx));
+            for event in [
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    button: gpui::MouseButton::Left,
+                    position,
+                    modifiers: gpui::Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    button: gpui::MouseButton::Left,
+                    position,
+                    modifiers: gpui::Modifiers::none(),
+                    click_count: 1,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
+        });
+    }
+
+    /// A host opening another note with `set_text` (from a link click, say)
+    /// and a click arriving before the repaint: the click lands on a row the
+    /// new note doesn't have. Once painted, the same click counts again.
+    #[gpui::test]
+    fn a_click_after_set_text_waits_for_the_new_layout(cx: &mut gpui::TestAppContext) {
+        let text = sixty_lines();
+        let (editor, position, cx) = painted_at(cx, &text, text.find("Line 40").unwrap());
+        click_before_paint(&editor, position, |e, _, cx| e.set_text("a\nb", cx), cx);
+        editor.update_in(cx, |e, window, cx| {
+            assert!(e.selection().end <= e.text().len());
+            e.replace_text_in_range(None, "!", window, cx);
+        });
+        assert!(editor.read_with(cx, |e, _| e.text().contains('!')));
+        paint(cx);
+        click_before_paint(&editor, position, |_, _, _| {}, cx);
+        // Below the note: the start of its last row.
+        let last_row = editor.read_with(cx, |e, _| e.text().rfind('\n').unwrap() + 1);
+        assert_eq!(
+            editor.read_with(cx, |e, _| e.selection()),
+            last_row..last_row
+        );
+    }
+
+    /// The editor's own edit path: an edit that keeps the line count but
+    /// shortens every line, then a click where a long line's end was. The
+    /// caret must not land past the new text.
+    #[gpui::test]
+    fn a_click_after_an_edit_shortens_lines_stays_in_the_text(cx: &mut gpui::TestAppContext) {
+        let text: String = (0..30)
+            .map(|i| format!("Line {i} with a long tail of words\n"))
+            .collect();
+        let (editor, position, cx) = painted_at(cx, &text, text.rfind("words").unwrap());
+        click_before_paint(
+            &editor,
+            position,
+            |e, window, cx| {
+                let all = e.text().encode_utf16().count();
+                e.replace_text_in_range(Some(0..all), &"x\n".repeat(30), window, cx);
+            },
+            cx,
+        );
+        editor.update_in(cx, |e, window, cx| {
+            e.replace_text_in_range(None, "y", window, cx);
+            assert_eq!(e.text(), "x\n".repeat(30) + "y");
+        });
+    }
+
+    /// Down right after an edit removed every row below the caret: the
+    /// painted rows below are gone.
+    #[gpui::test]
+    fn arrow_keys_after_an_edit_walk_the_new_text(cx: &mut gpui::TestAppContext) {
+        let text = sixty_lines();
+        let (editor, _, cx) = painted_at(cx, &text, 0);
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                let all = e.text().encode_utf16().count();
+                e.replace_text_in_range(Some(0..all), "x", window, cx);
+            });
+            window.dispatch_action(Box::new(crate::Down), cx);
+        });
+        assert_eq!(editor.read_with(cx, |e, _| e.selection()), 1..1);
+        cx.update(|window, cx| window.dispatch_action(Box::new(crate::Up), cx));
+        assert_eq!(editor.read_with(cx, |e, _| e.selection()), 0..0);
     }
 }
