@@ -55,6 +55,14 @@ pub struct SavedReply {
     pub markdown: String,
 }
 
+/// A name an alias may be given in one saved reply (#1785): a live group of
+/// the reply's table, under the wording it restores as.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ReplyChoice {
+    pub name: String,
+    pub wording: String,
+}
+
 /// The Restore extension's handle on the Vault: it reads the Projects and
 /// documents and saves new replies, and writes nothing else. It never
 /// writes the manifest, not even one it finds stale or missing; the app
@@ -110,6 +118,33 @@ impl Vault {
     /// Saved reply `id` restored with the people it named when saved, as
     /// they are now: a forgotten one stays an alias.
     pub fn restore_reply(&self, id: String) -> Result<RestoredReply, CoreError> {
+        restore(&self.store, &id)
+    }
+
+    /// `Vault::reply_choices`: the names `alias`, as written in saved reply
+    /// `id`, may be given there; none forgotten, merged away or another
+    /// Project's.
+    pub fn reply_choices(&self, id: String, alias: String) -> Result<Vec<ReplyChoice>, CoreError> {
+        Ok((self.store.reply_choices(&id, &alias)?.into_iter())
+            .map(|choice| ReplyChoice {
+                name: choice.name,
+                wording: choice.wording,
+            })
+            .collect())
+    }
+
+    /// `Vault::assign_reply_alias`: `alias` reads `name` in saved reply
+    /// `id` alone wherever it restored no one there; the reply restored
+    /// so. Refused for a name `reply_choices` does not offer, or an alias
+    /// that restores someone already; nothing is written then.
+    pub fn assign_reply_alias(
+        &self,
+        id: String,
+        alias: String,
+        name: String,
+    ) -> Result<RestoredReply, CoreError> {
+        let _writes = self.lock_writes();
+        self.store.assign_reply_alias(&id, &alias, &name)?;
         restore(&self.store, &id)
     }
 

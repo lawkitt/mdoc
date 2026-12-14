@@ -48,7 +48,7 @@ pub use records::{
 pub use vault::{
     ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exported, Fault, FaultHook,
     ManifestCheck, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments, ReadAt, Readiness,
-    ReplyHandle, Saved, Stage, StagedImport, Vault, WriteStep,
+    ReplyChoice, ReplyHandle, Saved, Stage, StagedImport, Vault, WriteStep,
 };
 
 use std::io;
@@ -157,6 +157,11 @@ pub enum VaultError {
     /// since, by another handle or app; nothing was written (#1706).
     #[error("Another window or app changed the document since it opened.")]
     Changed,
+    /// A name a reply was not offered for an alias, or an alias that
+    /// restores someone in every place the reply has it (#1785); nothing
+    /// was written.
+    #[error("That name can't be given to this alias in this reply.")]
+    NotAChoice,
     /// A fault hook stopped a write; the handle writes nothing more.
     #[error("The Vault handle stopped at an injected fault.")]
     Crashed,

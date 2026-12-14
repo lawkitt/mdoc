@@ -14,7 +14,11 @@ use crate::{
         ProjectSummary, Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind,
     },
 };
-use mdoc_pii::{names::NameError, restore::RestoredText};
+use mdoc_pii::{
+    Category,
+    names::{NameError, NameId},
+    restore::{RestoredText, generated_alias, parse_alias},
+};
 use std::{io, path::PathBuf};
 
 /// The Restore extension's handle (#1091 Decision 20): it reads the
@@ -259,6 +263,63 @@ impl Vault {
             created: now(),
         };
         self.write_reply(lock, &reply)?;
+        Ok(reply)
+    }
+
+    /// The names an alias of reply `id` may be given in it alone (#1785,
+    /// #1774 Q7): each live group of the reply's owner table once, under
+    /// the wording it restores as, in the table's order; only names of the
+    /// alias's category when it is a generated one. Never a forgotten
+    /// name, a name merged into another, or another table's.
+    pub fn reply_choices(&self, id: &str, alias: &str) -> Result<Vec<ReplyChoice>, VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let reply: Reply = self.load_record(id)?;
+        Ok(choices(&self.owner_table(&reply.owner)?, alias))
+    }
+
+    /// Gives `alias` the name `name` in reply `id` alone (#1785): each of
+    /// its tokens there that restores no one reads `name` from now on, as
+    /// a binding the reply was saved with does, so an edit keeps it and a
+    /// move translates it. The table, handoffs and other replies are left
+    /// as they were. [`VaultError::NotAChoice`] for a name
+    /// [`Self::reply_choices`] does not offer, or when no token of `alias`
+    /// restores no one; nothing is written then.
+    pub fn assign_reply_alias(
+        &self,
+        id: &str,
+        alias: &str,
+        name: &str,
+    ) -> Result<Reply, VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        let mut reply: Reply = self.load_record(id)?;
+        let table = self.owner_table(&reply.owner)?;
+        if !choices(&table, alias)
+            .iter()
+            .any(|choice| choice.name == name)
+        {
+            return Err(VaultError::NotAChoice);
+        }
+        let key = alias_key(alias);
+        let mut assigned = false;
+        for token in reply.tokens.iter_mut().flatten() {
+            let Some(written) = reply.markdown.get(token.start..token.end) else {
+                continue;
+            };
+            let restores = (token.name.as_deref()).is_some_and(|id| table.primary(id).is_some());
+            if !restores && alias_key(written) == key {
+                token.name = Some(name.into());
+                assigned = true;
+            }
+        }
+        if !assigned {
+            return Err(VaultError::NotAChoice);
+        }
+        self.write_reply(&lock, &reply)?;
         Ok(reply)
     }
 
@@ -545,4 +606,41 @@ fn sort_newest_first(replies: &mut [ReplySummary]) {
             .then_with(|| a.title.cmp(&b.title))
             .then_with(|| a.id.cmp(&b.id))
     });
+}
+
+/// A name an alias may be given in one reply ([`Vault::reply_choices`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplyChoice {
+    /// The group's own id: the one [`Vault::assign_reply_alias`] takes.
+    pub name: NameId,
+    /// The wording the alias restores as once given it.
+    pub wording: String,
+    pub category: Category,
+}
+
+/// [`Vault::reply_choices`] from the reply's owner table.
+fn choices(table: &NamesTable, alias: &str) -> Vec<ReplyChoice> {
+    let category = parse_alias(&alias_key(alias)).map(|(category, _)| category);
+    (table.names.iter())
+        .filter(|name| !name.forgotten() && table.shown_id(&name.id) == Some(name.id.as_str()))
+        .filter(|name| category.is_none_or(|category| name.category == category))
+        .filter_map(|name| {
+            let primary = table.primary(&name.id)?;
+            let wording = table
+                .name(&primary.name)?
+                .wordings
+                .get(primary.wording as usize)?;
+            Some(ReplyChoice {
+                name: name.id.clone(),
+                wording: wording.clone()?,
+                category: name.category,
+            })
+        })
+        .collect()
+}
+
+/// The alias `written` spells: a generated alias however it is spelled,
+/// else as written.
+fn alias_key(written: &str) -> String {
+    generated_alias(written).unwrap_or_else(|| written.to_string())
 }
