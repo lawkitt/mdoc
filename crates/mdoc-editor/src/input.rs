@@ -967,10 +967,18 @@ impl EntityInputHandler for EditorState {
             self.content[0..range.start].to_owned() + new_text + &self.content[range.end..];
         self.marked_range =
             (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
+        // The selection inside a composition counts UTF-16 units from the
+        // start of `new_text`, not of the document (Windows sends the IME
+        // caret this way; AppKit's `setMarkedText` defines it so too). Read
+        // against the document it landed mid-character once the composed
+        // text was multi-byte, and the next edit's slice aborted the app on
+        // the first Japanese keystroke.
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|r| self.range_from_utf16(r))
-            .map(|r| r.start + range.start..r.end + range.start)
+            .map(|r| {
+                range.start + utf16_to_byte(new_text, r.start)
+                    ..range.start + utf16_to_byte(new_text, r.end)
+            })
             .unwrap_or_else(|| {
                 let caret = range.start + new_text.len();
                 caret..caret
@@ -1025,6 +1033,19 @@ impl EntityInputHandler for EditorState {
     ) -> Option<usize> {
         Some(self.offset_to_utf16(self.index_for_mouse_position(point)))
     }
+}
+
+/// `utf16` code units into `text`, as a byte offset: clamped to
+/// `text.len()`, and never inside a character.
+fn utf16_to_byte(text: &str, utf16: usize) -> usize {
+    let mut units = 0;
+    for (byte, ch) in text.char_indices() {
+        if units >= utf16 {
+            return byte;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
 }
 
 /// The byte range of `old` that differs from `new` (after the longest common
@@ -1260,6 +1281,30 @@ mod tests {
             editor.select_all(&SelectAll, window, cx);
             editor.copy(&Copy, window, cx);
             assert_eq!(cx.read_from_clipboard().unwrap().metadata(), None);
+        });
+    }
+
+    /// Japanese input after existing text: AppKit and Windows report the
+    /// caret inside a composition in UTF-16 units of the composed text. Read
+    /// against the document it landed inside か, and the next edit's slice
+    /// aborted the app on the first keystroke.
+    #[gpui::test]
+    fn ime_composition_caret_counts_within_the_composed_text(cx: &mut gpui::TestAppContext) {
+        let (editor, cx) = cx.add_window_view(EditorState::new);
+        editor.update_in(cx, |editor, window, cx| {
+            editor.set_text("abc", cx);
+            editor.set_cursor(3, cx);
+            // "ka" composes か with the caret after it: 1..1 of the composition.
+            editor.replace_and_mark_text_in_range(None, "か", Some(1..1), window, cx);
+            assert_eq!(editor.text(), "abcか");
+            assert_eq!(editor.selection(), 6..6);
+            editor.replace_and_mark_text_in_range(None, "かな", Some(2..2), window, cx);
+            assert_eq!(editor.text(), "abcかな");
+            assert_eq!(editor.selection(), 9..9);
+            editor.replace_text_in_range(None, "仮名", window, cx);
+            // Typing on after the commit edits at the caret.
+            editor.replace_text_in_range(None, "!", window, cx);
+            assert_eq!(editor.text(), "abc仮名!");
         });
     }
 }
