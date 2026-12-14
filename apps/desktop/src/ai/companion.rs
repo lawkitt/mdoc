@@ -90,16 +90,23 @@ pub(crate) fn open<V: Render + 'static>(
 ) -> gpui::Task<gpui::Result<WindowHandle<V>>> {
     // GPUI opens windows from a task.
     let opening = cx.open_window(window_options(bounds, display), move |window, cx| {
-        // Before its first frame (`windows.rs`).
+        // Before its first frame (`windows.rs`). GPUI presents that frame
+        // after this task, so a window capture would see is hidden here,
+        // before it shows anything, and closed below.
         #[cfg(all(windows, not(test)))]
-        windows::float(window, bounds);
+        {
+            windows::float(window, bounds);
+            if !windows::excluded(window) {
+                windows::hide(window);
+            }
+        }
         build(window, cx)
     });
     cx.spawn(async move |cx| {
         let window = opening.await?;
         let _ = &cx;
-        // Never up where a capture would see it: notifications and the Reply
-        // page remain.
+        // Never up where a capture would see it (hidden above): notifications
+        // and the Reply page remain.
         #[cfg(all(windows, not(test)))]
         if !window.update(cx, |_, window, _| windows::excluded(window))? {
             window.update(cx, |_, window, _| window.remove_window())?;

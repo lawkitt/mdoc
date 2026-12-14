@@ -31,9 +31,10 @@ use windows_sys::Win32::{
     },
     UI::WindowsAndMessaging::{
         CallWindowProcW, GWL_EXSTYLE, GWLP_WNDPROC, GetClientRect, GetWindowDisplayAffinity,
-        GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsWindow, MA_NOACTIVATE, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowLongPtrW,
-        SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_MOUSEACTIVATE, WNDPROC, WS_EX_NOACTIVATE,
+        GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsWindow, MA_NOACTIVATE, SW_HIDE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowDisplayAffinity,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_MOUSEACTIVATE,
+        WNDPROC, WS_EX_NOACTIVATE,
     },
 };
 
@@ -59,6 +60,16 @@ pub(crate) fn excluded(window: &Window) -> bool {
     !hwnd.is_null()
         && unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) } != 0
         && affinity == WDA_EXCLUDEFROMCAPTURE
+}
+
+/// Hide `window` at once, before GPUI presents a frame: a companion that
+/// capture can see is never shown, and is closed after.
+pub(crate) fn hide(window: &Window) {
+    let hwnd = hwnd(window);
+    if !hwnd.is_null() {
+        // SAFETY: the live GPUI window, on its thread; it is only hidden.
+        unsafe { ShowWindow(hwnd, SW_HIDE) };
+    }
 }
 
 /// Whether `hwnd` answers through `companion_proc`.

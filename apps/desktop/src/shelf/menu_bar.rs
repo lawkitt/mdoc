@@ -45,9 +45,43 @@ struct MenuBar {
     shelf: Option<WindowHandle<ShelfView>>,
     companion: Option<WindowHandle<CompanionView>>,
     note: Option<WindowHandle<NoteView>>,
+    opening: Opening,
 }
 
 impl Global for MenuBar {}
+
+/// The popups opening now, one token each. GPUI opens a window from a
+/// task, so a close or a reveal can come first: it clears the token, and
+/// the window that lands then is closed instead of kept.
+#[derive(Default)]
+struct Opening {
+    next: u64,
+    shelf: Option<u64>,
+    companion: Option<u64>,
+    note: Option<u64>,
+}
+
+/// Which popup an [`Opening`] token is for.
+type Slot = fn(&mut Opening) -> &mut Option<u64>;
+
+/// Start opening the popup in `slot`; its token.
+fn begin(slot: Slot, cx: &mut App) -> u64 {
+    let opening = &mut cx.global_mut::<MenuBar>().opening;
+    opening.next += 1;
+    let token = opening.next;
+    *slot(opening) = Some(token);
+    token
+}
+
+/// Whether the open with `token` is still wanted; it ends either way.
+fn finish(slot: Slot, token: u64, cx: &mut App) -> bool {
+    let current = slot(&mut cx.global_mut::<MenuBar>().opening);
+    let wanted = *current == Some(token);
+    if wanted {
+        *current = None;
+    }
+    wanted
+}
 
 /// Start following the setting for `workspace`, the app's one workspace;
 /// `note_shown` says the first-close note has shown before.
@@ -65,6 +99,7 @@ pub(crate) fn install(
         shelf: None,
         companion: None,
         note: None,
+        opening: Opening::default(),
     });
     set_enabled(enabled, cx);
 }
@@ -233,6 +268,9 @@ pub(crate) fn close_companion(cx: &mut App) {
 
 /// Close the first-close note if it shows.
 pub(crate) fn close_note(cx: &mut App) {
+    if cx.try_global::<MenuBar>().is_some() {
+        cx.global_mut::<MenuBar>().opening.note = None;
+    }
     let Some(note) = cx
         .try_global::<MenuBar>()
         .is_some()
@@ -288,6 +326,7 @@ fn carry_out(effect: MenuBarEffect, cx: &mut App) {
         // note once that is done.
         MenuBarEffect::ShowNote => cx.defer(open_note),
         MenuBarEffect::CloseShelf => {
+            cx.global_mut::<MenuBar>().opening.shelf = None;
             let shelf = cx.global_mut::<MenuBar>().shelf.take();
             if let Some(shelf) = shelf {
                 let _ = shelf.update(cx, |_, window, _| window.remove_window());
@@ -323,6 +362,7 @@ fn carry_out(effect: MenuBarEffect, cx: &mut App) {
             cx.defer(open_companion);
         }
         MenuBarEffect::CloseCompanion => {
+            cx.global_mut::<MenuBar>().opening.companion = None;
             let companion = cx.global_mut::<MenuBar>().companion.take();
             cx.global_mut::<MenuBar>().state.companion_closed();
             if let Some(companion) = companion {
@@ -483,23 +523,30 @@ fn open_note(cx: &mut App) {
     let Some(workspace) = cx.try_global::<MenuBar>().map(|bar| bar.workspace) else {
         return;
     };
-    // GPUI opens windows from a task.
     let Some(opening) = try_open_note(workspace, cx) else {
         cx.global_mut::<MenuBar>().state.note_pending(true);
         return;
     };
+    let token = begin(|o| &mut o.note, cx);
     cx.spawn(async move |cx| {
         let note = opening.await;
         cx.update(|cx| {
             if cx.try_global::<MenuBar>().is_none() {
                 return;
             }
+            let wanted = finish(|o| &mut o.note, token, cx);
             match note {
-                Ok(note) => {
+                Ok(note) if wanted => {
                     cx.global_mut::<MenuBar>().note = Some(note);
                     let _ = workspace.update(cx, |workspace, _, cx| {
                         workspace.update_general(|general| general.menu_bar_note_shown = true, cx)
                     });
+                }
+                // The window came back (or another note opened) first: it
+                // was never seen, so the next close tries again.
+                Ok(note) => {
+                    let _ = note.update(cx, |_, window, _| window.remove_window());
+                    cx.global_mut::<MenuBar>().state.note_pending(true);
                 }
                 Err(_) => cx.global_mut::<MenuBar>().state.note_pending(true),
             }
@@ -535,30 +582,35 @@ fn open_companion(cx: &mut App) {
     if cx.try_global::<MenuBar>().is_none() {
         return;
     }
-    // Already open: a click and a delivery in one turn.
-    if cx.global::<MenuBar>().companion.is_some() {
+    // Already open, or opening: a click and a delivery in one turn.
+    let bar = cx.global::<MenuBar>();
+    if bar.companion.is_some() || bar.opening.companion.is_some() {
         return;
     }
-    // GPUI opens windows from a task, so the outcome is applied once it
-    // lands.
     let Some(opening) = try_open_companion(cx) else {
         cx.global_mut::<MenuBar>().state.companion_closed();
         return;
     };
+    let token = begin(|o| &mut o.companion, cx);
     cx.spawn(async move |cx| {
         let opened = opening.await.ok();
         cx.update(|cx| {
             if cx.try_global::<MenuBar>().is_none() {
                 return;
             }
-            let wanted = cx.global::<MenuBar>().state.companion_open;
+            let wanted = finish(|o| &mut o.companion, token, cx)
+                && cx.global::<MenuBar>().state.companion_open;
             match opened {
                 // Closed again before it opened (a second click, the preview off).
                 Some(companion) if !wanted => {
-                    cx.global_mut::<MenuBar>().companion = None;
                     let _ = companion.update(cx, |_, window, _| window.remove_window());
                 }
-                Some(companion) => cx.global_mut::<MenuBar>().companion = Some(companion),
+                Some(companion) => {
+                    cx.global_mut::<MenuBar>().companion = Some(companion);
+                    // A delivery while it opened found no window to refresh:
+                    // it reads the workspace now.
+                    let _ = companion.update(cx, |view, window, cx| view.refresh(window, cx));
+                }
                 None => cx.global_mut::<MenuBar>().state.companion_closed(),
             }
         });
@@ -594,6 +646,10 @@ fn try_open_companion(
 }
 
 fn open_shelf(cx: &mut App) {
+    // Opening already: a second click before it shows.
+    if cx.global::<MenuBar>().opening.shelf.is_some() {
+        return;
+    }
     let Some((display_id, anchor)) = item_anchor(cx) else {
         return;
     };
@@ -618,18 +674,27 @@ fn open_shelf(cx: &mut App) {
             shelf
         })
     });
-    // GPUI opens windows from a task.
+    let token = begin(|o| &mut o.shelf, cx);
     cx.spawn(async move |cx| {
-        if let Ok(shelf) = opening.await {
-            cx.update(|cx| {
-                if cx.try_global::<MenuBar>().is_none() {
-                    return;
+        let opened = opening.await;
+        cx.update(|cx| {
+            if cx.try_global::<MenuBar>().is_none() {
+                return;
+            }
+            let wanted = finish(|o| &mut o.shelf, token, cx);
+            match opened {
+                Ok(shelf) if wanted => {
+                    let bar = cx.global_mut::<MenuBar>();
+                    bar.shelf = Some(shelf);
+                    bar.state.shelf_opened();
                 }
-                let bar = cx.global_mut::<MenuBar>();
-                bar.shelf = Some(shelf);
-                bar.state.shelf_opened();
-            });
-        }
+                // Closed before it opened (the window came back, Esc).
+                Ok(shelf) => {
+                    let _ = shelf.update(cx, |_, window, _| window.remove_window());
+                }
+                Err(_) => {}
+            }
+        });
     })
     .detach();
 }
