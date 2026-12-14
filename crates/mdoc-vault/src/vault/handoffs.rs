@@ -116,6 +116,15 @@ impl Vault {
         };
         let table = names::read_table(&self.access, &owner)?;
         let shown = |id: &str| table.shown_id(id).map(str::to_string);
+        // Whether `alias`'s holder here shows as `id`; `None`: none holds it.
+        let agrees = |alias: &str, id: &str| {
+            let holder = table.alias_holder(alias).and_then(shown);
+            holder.map(|at| shown(id) == Some(at))
+        };
+        let project = match &owner {
+            Owner::Project(project) => Some(project.as_str()),
+            Owner::Document(_) => None,
+        };
         // Each alias with the one name every vote reads it as, else none.
         let vote = |into: &mut HashMap<String, Option<NameId>>, alias: String, name| {
             (into.entry(alias))
@@ -135,15 +144,20 @@ impl Vault {
             // again where the document went, and votes beside it (#1809).
             let mut own: HashSet<&str> = HashSet::new();
             let mut votes: Vec<(String, Option<NameId>)> = Vec::new();
+            let theirs = matches!(from, SharedFrom::Document(id) if id == member);
             for handoff in &handoffs {
                 if !handoff.moved {
                     own.extend(handoff.aliases.iter().map(|a| a.alias.as_str()));
-                    votes.extend(
-                        handoff
-                            .aliases
-                            .iter()
-                            .map(|a| (a.alias.clone(), a.name.clone())),
-                    );
+                    // A copy made outside this Project speaks for its own
+                    // document's replies; for the others it names no one
+                    // where this Project's holder disagrees (#1818).
+                    let elsewhere = project.is_some_and(|p| handoff.project.as_deref() != Some(p));
+                    votes.extend(handoff.aliases.iter().map(|a| {
+                        let name = (a.name.clone()).filter(|id| {
+                            theirs || !elsewhere || agrees(&a.alias, id) != Some(false)
+                        });
+                        (a.alias.clone(), name)
+                    }));
                     continue;
                 }
                 // A move's entry speaks for its own document's text: a
@@ -154,12 +168,8 @@ impl Vault {
                 for alias in (handoff.aliases.iter()).filter(|a| !own.contains(a.alias.as_str())) {
                     // It reads as its name only while that name holds the
                     // alias again (an Undo); else as no one.
-                    let name = alias.name.clone().filter(|id| {
-                        let holder = table.alias_holder(&alias.alias);
-                        holder
-                            .and_then(shown)
-                            .is_some_and(|at| shown(id) == Some(at))
-                    });
+                    let name =
+                        (alias.name.clone()).filter(|id| agrees(&alias.alias, id) == Some(true));
                     votes.push((alias.alias.clone(), name));
                 }
             }

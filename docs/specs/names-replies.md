@@ -44,9 +44,8 @@ pub struct ReplyToken {
 - A custom alias held as written that the matcher also reads as a
   generated alias (`PERSON-1`, not `PERSON__1`), where any handoff carried
   that alias for someone else than it reads, reads as no one until Who is
-  names it, carried itself or not (#1810): it is either. So a copy that
-  carried both Anna's `PERSON-1` and Carl's `PERSON_1` leaves `PERSON-1`
-  to Who is.
+  names it, copied itself or not (#1810): a copy carrying both Anna's
+  `PERSON-1` and Carl's `PERSON_1` leaves it to Who is.
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
 - Text sent while X was merged into Y carries Y's alias, so after an
@@ -60,10 +59,13 @@ pub struct ReplyToken {
   holds the alias, else as no one, for a reply from its own document or
   its Project as a whole. Text nobody recorded never restores the name a
   move's collision gave its alias.
+- A member's copy made outside the Project speaks for its own document's
+  replies; for others it names no one where the Project's holder differs
+  (#1818).
 - A move's entry gives way only to its document's copies made before it;
   a later copy votes beside it (#1809). So a reply to a copy made after a
   colliding move, in the alias that collided, reads as no one until Who
-  is names it: no rule tells which copy pasted text answers.
+  is names it.
 - A draft in the reply box when its document moves is saved first, where
   it was pasted; a later paste reads by the rule above.
 
