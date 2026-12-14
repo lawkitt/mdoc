@@ -7,7 +7,9 @@
 //! alias, current or earlier, may name two ids among the open members and
 //! their Project, an undone merge leaves every alias naming whom it named
 //! before, and no copy may hold a name the document or its Project knows,
-//! but one an Undo there wrote out again (names-saved.md, Decision 55).
+//! but one an Undo there wrote out again, while no other document of its
+//! owner hides a name of its group and no reply of it names one
+//! (names-saved.md, Decision 55).
 //!
 //! What is right is known from outside the app: each document's text is a
 //! row of [`CUTS`] with one name between each two, so a text, a copy and a
@@ -1648,15 +1650,38 @@ impl Run<'_> {
     }
 
     fn known(&mut self, document: usize) -> BTreeSet<usize> {
-        let mut known = self.known_elsewhere(document);
+        let mut known = self.elsewhere(document, false);
         let written = &self.world.documents[document];
         known.extend(&written.marked);
         known.extend(&written.found);
         known
     }
 
-    /// The names the other documents of `document`'s Project mark.
-    fn known_elsewhere(&mut self, document: usize) -> BTreeSet<usize> {
+    /// The names an Undo in `document` took back that a copy of it may
+    /// send as written: only while no other document of its owner hides a
+    /// name of its group and no reply of it names one (names-saved.md,
+    /// Decision 55). Where the model cannot tell, none: a merge touching
+    /// the name anywhere or any reply pasted for `document` keeps it.
+    fn left_off(&mut self, document: usize) -> BTreeSet<usize> {
+        if self
+            .world
+            .replies
+            .iter()
+            .any(|reply| reply.document == document)
+        {
+            return BTreeSet::new();
+        }
+        let hidden = self.elsewhere(document, true);
+        let same = self.same_anywhere();
+        let alone = |name: usize| (0..same.len()).all(|m| m == name || same[m] != same[name]);
+        (self.world.documents[document].taken_back.iter().copied())
+            .filter(|name| alone(*name) && !hidden.contains(name))
+            .collect()
+    }
+
+    /// The names the other documents of `document`'s Project mark, and
+    /// with `found` those their scans found too.
+    fn elsewhere(&mut self, document: usize, found: bool) -> BTreeSet<usize> {
         let summaries = vault(&self.tabs, self.cx).documents();
         let project = |written: &Written| {
             (summaries.iter())
@@ -1668,6 +1693,9 @@ impl Run<'_> {
         for (other, written) in self.world.documents.iter().enumerate() {
             if other != document && here.is_some() && project(written) == here {
                 known.extend(&written.marked);
+                if found {
+                    known.extend(&written.found);
+                }
             }
         }
         known
@@ -1744,11 +1772,9 @@ impl Run<'_> {
         copied: &str,
         map: &RestoreMap,
     ) -> Result<(), String> {
-        let others = self.known_elsewhere(document);
-        let known = self.known(document);
-        let left_off = &self.world.documents[document].taken_back;
-        let sent: Vec<usize> = (known.into_iter())
-            .filter(|name| !left_off.contains(name) || others.contains(name))
+        let left_off = self.left_off(document);
+        let sent: Vec<usize> = (self.known(document).into_iter())
+            .filter(|name| !left_off.contains(name))
             .collect();
         for name in sent {
             let name = NAMES[name].0;
