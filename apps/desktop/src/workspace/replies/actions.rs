@@ -384,6 +384,11 @@ impl Workspace {
             editor.set_copy_metadata(Some(crate::review::restored_clipboard::TAG.into()));
             editor
         });
+        let clicks = cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
+            if let mdoc_editor::EditorEvent::ActivateAnnotation(id) = event {
+                this.page_alias_clicked(*id, window, cx);
+            }
+        });
         let focus = || cx.focus_handle().tab_index(0).tab_stop(true);
         let (copy_focus, next_focus, promote_focus, delete_focus) =
             (focus(), focus(), focus(), focus());
@@ -400,11 +405,29 @@ impl Workspace {
             next_focus,
             promote_focus,
             delete_focus,
+            _clicks: clicks,
         });
         self.refresh_reply_page(cx);
         self.note_destination(arrival, cx);
         window.defer(cx, move |window, cx| window.focus(&copy_focus, cx));
         cx.notify();
+    }
+
+    /// A click on the page's annotation `id`: an alias that restores no one
+    /// offers the names it may be given in this reply (#1785).
+    fn page_alias_clicked(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.reply_page.as_ref() else {
+            return;
+        };
+        let Some(alias) = crate::review::unresolved_alias(&page.restored, id) else {
+            return;
+        };
+        let Some(bounds) = page.editor.read(cx).annotation_bounds(id) else {
+            return;
+        };
+        let at = gpui::point(bounds.left(), bounds.bottom() + gpui::px(4.));
+        let from = super::Assigned::Page(page.id.clone());
+        self.open_alias_menu(from, alias, at, window, cx);
     }
 
     /// Reply `reply` as stored now, restored: its tokens read against its

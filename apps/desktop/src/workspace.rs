@@ -147,6 +147,12 @@ pub(super) enum ReplyEvent {
     Pasted(String),
     /// Show saved reply `id`.
     Open(String),
+    /// An alias that restores no one was clicked in the Reply view: offer
+    /// the names it may be given, in a menu at `at` (#1785).
+    Unresolved {
+        alias: String,
+        at: gpui::Point<gpui::Pixels>,
+    },
 }
 
 /// Conversions and OCR setup.
@@ -282,6 +288,8 @@ pub(super) struct Workspace {
     project_ui: projects::ProjectsState,
     /// The Reply page, when it shows: view state only.
     reply_page: Option<replies::ReplyPage>,
+    /// The menu of names for an alias that restores no one, when open.
+    reply_menu: Option<replies::AliasMenu>,
     projects: projects::Projects,
     /// The Vault, once the key opened it.
     vault: vault::VaultState,
@@ -510,6 +518,7 @@ impl Workspace {
             session_writer: saving::session_writer::SessionWriter::new(None),
             project_ui: projects::ProjectsState::new(cx),
             reply_page: None,
+            reply_menu: None,
             projects: Default::default(),
             vault: Default::default(),
             keychain: vault::KeychainExplainer::new(cx),

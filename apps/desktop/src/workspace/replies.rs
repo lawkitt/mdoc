@@ -12,8 +12,11 @@ use mdoc_store::document_id::VaultId;
 use mdoc_vault::Reply;
 
 mod actions;
+mod assign;
 pub(super) mod text;
 mod view;
+
+pub(super) use assign::{AliasMenu, Assign, Assigned};
 
 pub(super) use view::reply_detail;
 
@@ -52,6 +55,8 @@ pub(super) struct ReplyPage {
     next_focus: FocusHandle,
     promote_focus: FocusHandle,
     delete_focus: FocusHandle,
+    /// A click on an alias that restores no one opens its menu.
+    _clicks: gpui::Subscription,
 }
 
 impl ReplyPage {

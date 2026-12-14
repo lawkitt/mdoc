@@ -293,6 +293,7 @@ impl Render for Workspace {
             .children(self.move_toast(cx))
             .children(self.ai_prompt_view(window, cx))
             .children(self.project_header_menu(cx))
+            .children(self.alias_menu_view(cx))
             .children(self.project_ask_menu(cx))
             .children(self.folder_sheet_view(window, cx))
             .children(self.new_project_view(window, cx))

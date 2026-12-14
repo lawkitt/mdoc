@@ -28,6 +28,8 @@ pub(in crate::workspace) enum Write {
     Promote(String),
     /// Delete this saved AI reply.
     DeleteReply(String),
+    /// Give an alias of a saved reply a name, in that reply alone.
+    Assign(crate::workspace::replies::Assign),
     /// Export Project into the folder the user chose.
     Export(crate::workspace::projects::export_project::Export),
     /// Publish files sealed beside the queue, as documents.

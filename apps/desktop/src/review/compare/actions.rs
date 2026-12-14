@@ -80,6 +80,23 @@ impl DocumentView {
             editor.set_copy_metadata(Some(crate::review::restored_clipboard::TAG.into()));
             editor
         });
+        // An alias that restores no one, clicked: the window offers the
+        // names it may be given in this reply (#1785).
+        let clicks = cx.subscribe_in(&reply, window, |this, editor, event, _, cx| {
+            let mdoc_editor::EditorEvent::ActivateAnnotation(id) = event else {
+                return;
+            };
+            let Some(alias) = crate::review::unresolved_alias(this.reply.restored(), *id) else {
+                return;
+            };
+            let Some(bounds) = editor.read(cx).annotation_bounds(*id) else {
+                return;
+            };
+            let at = gpui::point(bounds.left(), bounds.bottom() + px(4.));
+            cx.emit(crate::workspace::TabEvent::Reply(
+                crate::workspace::ReplyEvent::Unresolved { alias, at },
+            ));
+        });
         self.pii.dismiss_popup();
         let hid_preview = self.preview.hide();
         let focus = cx.focus_handle();
@@ -101,7 +118,7 @@ impl DocumentView {
             hid_preview,
             original_only: false,
             mode,
-            _subscriptions: [left, right],
+            _subscriptions: [left, right, clicks],
         });
         self.refresh_compare(window, cx);
         cx.notify();

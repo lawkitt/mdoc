@@ -105,3 +105,18 @@ pub(crate) fn from_document(title: impl Display) -> String {
 }
 /// Where a reply came from: its Project.
 pub(crate) const FROM_THE_PROJECT: &str = "From the Project";
+
+// Who an alias is, in one reply (#1785).
+
+/// The menu's question about `alias`.
+pub(crate) fn who_is(alias: impl Display) -> String {
+    format!("Who is {alias} in this reply?")
+}
+/// The menu when its reply's place has no name to give.
+pub(crate) const NO_NAMES_TO_CHOOSE: &str = "No names to choose from here.";
+/// The menu's way out, which leaves the alias as it is.
+pub(crate) const LEAVE_UNRESOLVED: &str = "Leave unresolved";
+/// The notice when the name could not be given, with `error`.
+pub(crate) fn could_not_assign(error: impl Display) -> String {
+    format!("Could not give the name in this reply: {error}")
+}

@@ -45,3 +45,14 @@ pub(crate) fn reply_marks(
         )
         .collect()
 }
+
+/// The alias as written of annotation `id` of [`reply_marks`], when it
+/// marks a token that restores no one.
+pub(crate) fn unresolved_alias(restored: &RestoredText, id: u64) -> Option<String> {
+    if id & UNRESOLVED_ID == 0 {
+        return None;
+    }
+    let start = (id & !UNRESOLVED_ID) as usize;
+    let range = (restored.unresolved.iter()).find(|range| range.start == start)?;
+    restored.text.get(range.clone()).map(str::to_string)
+}

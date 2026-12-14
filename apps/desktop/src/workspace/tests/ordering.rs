@@ -558,6 +558,7 @@ const WRITES: &[&str] = &[
     "update_shared_reply",
     "promote_reply",
     "delete_reply",
+    "assign_reply_alias",
     "flush",
     "export_project",
 ];
@@ -580,6 +581,7 @@ const JOBS: &[(&str, &str)] = &[
     ("workspace/replies/actions.rs", "save_box"),
     ("workspace/replies/actions.rs", "run_promote"),
     ("workspace/replies/actions.rs", "run_delete_reply"),
+    ("workspace/replies/assign.rs", "run_assign"),
     ("workspace/saving/intake/actions.rs", "run_import"),
     (
         "workspace/projects/folder_sheet/actions.rs",

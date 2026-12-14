@@ -20,7 +20,7 @@ mod mapping;
 pub(crate) mod refusal;
 mod reply;
 mod view;
-pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks};
+pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks, unresolved_alias};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
 mod scan;

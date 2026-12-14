@@ -57,7 +57,7 @@ pub(crate) struct CompareState {
     /// In a narrow window, the one column shown is the original.
     original_only: bool,
     pub(crate) mode: CompareMode,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// A kept replacement: its input index and its span in the original and in
