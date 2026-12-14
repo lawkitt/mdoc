@@ -364,8 +364,8 @@ struct Pasted {
     then: [usize; 6],
     /// The document it answers.
     document: usize,
-    /// Whom each alias its document had handed out to AI when it was
-    /// written was sent for, read then: only those copies can it answer.
+    /// Whom its document's copies for AI had sent each alias for when it
+    /// was written: only those can it answer.
     handed: HashMap<String, BTreeSet<usize>>,
 }
 
@@ -2017,29 +2017,29 @@ impl Run<'_> {
             // written answers those copies (#1781): it means whom they
             // sent it for, whoever holds it now, or no one where they
             // disagree.
-            let sent = (slots.get(at)).and_then(|(_, slot)| handed.get(*slot));
-            let truth = match sent.map(|sent| sent.iter().copied().collect::<Vec<_>>()) {
-                Some(sent) if sent.len() > 1 => {
-                    let one = |same: &[usize; 6]| sent.iter().all(|p| same[*p] == same[sent[0]]);
-                    if !one(&now) && !one(&then) {
-                        check_no_one(what, text, restored, at)?;
-                        continue;
-                    }
-                    sent[0]
+            let sent: Vec<usize> = (slots.get(at).and_then(|(_, slot)| handed.get(*slot)))
+                .map_or(Vec::new(), |sent| sent.iter().copied().collect());
+            let one = |same: &[usize; 6]| sent.iter().all(|p| same[*p] == same[sent[0]]);
+            if !one(&now) && !one(&then) {
+                if let Some((_, slot)) = slots_of(restored)?.get(at)
+                    && name_in(slot)?.is_some()
+                {
+                    return Err(format!(
+                        "{what} names {slot} where its copies disagreed: {text:?} restored to {restored:?}"
+                    ));
                 }
-                Some(sent) => sent[0],
-                None => *truth,
-            };
-            let slot = |same: &[usize; 6]| check_slot(what, text, restored, at, truth, same, &none);
+                continue;
+            }
+            let truth = sent.first().unwrap_or(truth);
+            let slot =
+                |same: &[usize; 6]| check_slot(what, text, restored, at, *truth, same, &none);
             slot(&now).or_else(|_| slot(&then))?;
         }
         Ok(())
     }
 
-    /// Whom each alias `document` has handed out to AI was sent for, by
-    /// every copy so far, as [`NAMES`]: the primary wording of that name in
-    /// the table the document is in now. A name with no wording there
-    /// counts for no one.
+    /// Whom `document`'s copies for AI so far sent each alias for, as
+    /// [`NAMES`] by the primary wording in its table now.
     fn handed(&mut self, document: usize) -> HashMap<String, BTreeSet<usize>> {
         let vault = vault(&self.tabs, self.cx);
         let id = self.world.documents[document].id.to_string();
@@ -2060,11 +2060,11 @@ impl Run<'_> {
                 .and_then(|name| table.primary(name))
                 .and_then(|at| table.name(&at.name)?.wordings[at.wording as usize].clone())
                 .and_then(|wording| NAMES.iter().position(|(name, _)| *name == wording));
-            let people = handed.entry(alias.alias.clone()).or_default();
-            people.extend(person);
+            handed
+                .entry(alias.alias.clone())
+                .or_default()
+                .extend(person);
         }
-        // An alias sent for no one it can name now leaves the slot's own.
-        handed.retain(|_, people| !people.is_empty());
         handed
     }
 }
@@ -2141,20 +2141,6 @@ fn check_slot(
         ));
     }
     Ok(())
-}
-
-/// Slot `at` of the reply `text`, `restored`, names no one: the copies
-/// it answers sent its alias for different people (#1781).
-fn check_no_one(what: &str, text: &str, restored: &str, at: usize) -> Result<(), String> {
-    let Some((_, slot)) = slots_of(restored)?.into_iter().nth(at) else {
-        return Ok(());
-    };
-    match name_in(slot)? {
-        Some(_) => Err(format!(
-            "{what} names {slot} where its copies disagreed: {text:?} restored to {restored:?}"
-        )),
-        None => Ok(()),
-    }
 }
 
 /// Run `ops` from three documents just opened.
