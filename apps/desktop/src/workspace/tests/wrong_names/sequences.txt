@@ -420,3 +420,15 @@
 # pending; Undo of its move dropped them with their wordings (#1781), so
 # Copy for AI sent the names as written. They now come back unnamed.
 (1001001, &[op(Mark, 2, 1, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(UndoMove, 2, 0, true), op(CopyOut, 2, 0, true), ])
+# A merge in another owner's table joins nothing here: an Undo of the
+# Apply leaves every wording as written (Decision 55, names-saved.md), and
+# the oracle reads a name's group by the merges in force where it is.
+(1001925, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Scan, 2, 0, true), op(Merge, 2, 0, true), op(Undo, 0, 0, true), op(CopyOut, 0, 0, true), ])
+# A reply keeps a left-off wording counted only when its tokens name one of
+# its group (names-saved.md, ReplySummary.names); a scan's proposal ends no
+# left_off. The oracle records what each reply's tokens stand for.
+(1002559, &[op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(Mark, 2, 4, true), op(Mark, 2, 0, true), op(Cancel, 2, 0, true), op(Undo, 2, 0, true), op(Scan, 2, 0, true), op(PasteReply, 2, 0, true), op(CopyOut, 2, 0, true), ])
+# A name of the same id takes the wordings brought that it lacks, appended,
+# and keeps its link (names-moves.md, Admitting, Decision 61): here a name
+# with no wording, come on a merge link, takes Anna Petrova.
+(1001839, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Mark, 1, 1, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(MoveNew, 1, 0, true), op(Move, 2, 5, true), ])

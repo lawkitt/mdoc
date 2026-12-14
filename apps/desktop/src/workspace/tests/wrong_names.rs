@@ -364,6 +364,8 @@ struct Pasted {
     then: [usize; 6],
     /// The document it answers.
     document: usize,
+    /// The names its tokens stand for: the slots that held an alias.
+    tokens: BTreeSet<usize>,
     /// Whom its document's copies for AI had sent each alias for when it
     /// was written: only those can it answer.
     handed: HashMap<String, BTreeSet<usize>>,
@@ -1279,7 +1281,8 @@ impl Run<'_> {
     }
 
     /// The move rule: a move adds names to the place a document joins, and
-    /// never changes one held there before, its alias, wordings or links.
+    /// never changes one held there before, its alias, links or wordings,
+    /// but for wordings it appends.
     fn check_held(&mut self, before: &Held, undo: bool) -> Result<(), String> {
         let now = self.held();
         let apart = now.notice != before.notice
@@ -1317,9 +1320,11 @@ impl Run<'_> {
                         old.alias
                     ));
                 };
-                let wordings = |i: &NameRow| i.originals.iter().cloned().collect::<BTreeSet<_>>();
+                // A name of the same id takes the wordings brought that it
+                // lacks, appended: no number moves (names-moves.md,
+                // Admitting, Decision 61).
                 if new.alias != old.alias
-                    || wordings(new) != wordings(old)
+                    || !new.originals.starts_with(&old.originals)
                     || new.merged_into != old.merged_into
                 {
                     return Err(format!(
@@ -1683,27 +1688,29 @@ impl Run<'_> {
     /// The names an Undo in `document` took back that a copy of it may
     /// send as written: only while no other document of its owner hides a
     /// name of its group and no reply of it names one (names-saved.md,
-    /// Decision 55). Where the model cannot tell, none: a merge touching
-    /// the name anywhere or any reply pasted for `document` keeps it.
+    /// Decision 55). Its group is read by the merges in force where it
+    /// is: a merge in another owner's table joins nothing here. A reply
+    /// names what its tokens stand for, by the merges then too, since a
+    /// token may name either name of a merge since undone.
     fn left_off(&mut self, document: usize) -> BTreeSet<usize> {
-        if self
-            .world
-            .replies
-            .iter()
-            .any(|reply| reply.document == document)
-        {
-            return BTreeSet::new();
-        }
         let Some(hidden) = self.hidden_elsewhere(document) else {
             return BTreeSet::new();
         };
-        let same = self.same_anywhere();
-        let alone = |name: usize| (0..same.len()).all(|m| m == name || same[m] != same[name]);
+        let same = self.same(document);
+        let named: Vec<(usize, [usize; 6])> = (self.world.replies.iter())
+            .filter(|reply| reply.document == document)
+            .flat_map(|reply| reply.tokens.iter().map(|token| (*token, reply.then)))
+            .collect();
+        let kept = |name: usize| {
+            hidden.iter().any(|other| same[*other] == same[name])
+                || (named.iter())
+                    .any(|(token, then)| same[*token] == same[name] || then[*token] == then[name])
+        };
         let written = &self.world.documents[document];
         // A mark still in place here is not taken back.
         (written.taken_back.iter().copied())
             .filter(|name| !written.marked.contains(name))
-            .filter(|name| alone(*name) && !hidden.contains(name))
+            .filter(|name| !kept(*name))
             .collect()
     }
 
@@ -1779,11 +1786,16 @@ impl Run<'_> {
         let tag = self.world.replies.len();
         let then = self.same_anywhere();
         let names = self.world.documents[document].names.to_vec();
+        let tokens = (slots.iter().zip(&names))
+            .filter(|(slot, _)| name_in(slot) == Ok(None))
+            .map(|(_, name)| *name)
+            .collect();
         let handed = self.handed(document);
         (self.world.replies).push(Pasted {
             names,
             then,
             document,
+            tokens,
             handed,
         });
         Some(written_with(&format!("Reply {tag}"), &slots))
