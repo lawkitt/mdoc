@@ -127,6 +127,10 @@ renders show the screens. Terms are in
   in its `MDOC-PATCH.md`. The app crate's only Objective-C calls are the
   companion window's (`apps/desktop/src/ai/companion/`), through `objc2`, because GPUI has
   no call for a window's sharing type.
+- GPUI upkeep: `just gpui-upstream` reports the locked and candidate
+  families, upstream changes and the patches to re-port or retire. Read it
+  weekly; decide an upgrade monthly or for a relevant fix, in its own PR
+  through the checks it lists.
 
 ## Focus and theme
 

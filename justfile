@@ -108,6 +108,10 @@ headless-renders out *args:
 perf:
     scripts/desktop/perf.sh
 
+# Read-only GPUI upkeep report: locked and candidate family, upstream changes, local patches (#1780)
+gpui-upstream:
+    scripts/desktop/gpui-upstream.sh
+
 # The long run of the property test for wrong names (#1493): MDOC_WRONG_NAMES_SECONDS (600) of sequences from MDOC_WRONG_NAMES_SEED
 wrong-names:
     cargo test --locked -p mdoc --features headless-renders --bin mdoc -- --exact --ignored --nocapture workspace::tests::wrong_names::no_sequence_leaks_or_swaps_a_name_long
