@@ -9,11 +9,12 @@
 #   2. Candidates: official `gpui` releases on crates.io (and the locked
 #      family's newest, if that family is not the official one), each with
 #      the date it clears the publish-age rule.
-#   3. Upstream changes: tags, commits on the default branch since the
-#      latest tag that name a patched crate, and RELEASE_NOTES.md lines for
-#      the desktop platforms, [patched] where they touch a vendored crate.
-#   4. The local patches in vendor/: each file that differs from the
-#      published crate it was copied from, where that file lives in the
+#   3. Upstream changes: the latest tag, desktop platform commits on the
+#      default branch since it, and RELEASE_NOTES.md (Unreleased, and the
+#      newest release or those after the locked one): breaking changes and
+#      desktop platform entries, [patched] where a local patch lives.
+#   4. The local patches in vendor/: each file that differs from or was
+#      added to the published crate it copies, where that file lives in the
 #      candidate family and whether upstream changed it, and the patch
 #      note's removal condition.
 #   5. The checks an upgrade must pass.
@@ -47,8 +48,10 @@ crates_io() {
 fetch_crate() {
   local dir="$work/$1-$2"
   if [ ! -d "$dir" ]; then
-    curl -fsSL "https://static.crates.io/crates/$1/$1-$2.crate" | tar -xzf - -C "$work"
+    curl -fsSL "https://static.crates.io/crates/$1/$1-$2.crate" | tar -xzf - -C "$work" ||
+      die "cannot fetch $1 $2 from crates.io"
   fi
+  [ -d "$dir" ] || die "$1 $2 did not unpack to $dir"
   echo "$dir"
 }
 
@@ -88,13 +91,24 @@ echo "== 1. Locked family: $root $root_version"
 [ "$(awk -v r="$root" '$1 == r' <<<"$family" | wc -l)" -eq 1 ] || echo "!! more than one $root in Cargo.lock"
 awk -v v="$root_version" '{ s = ($3 == "-") ? "vendored" : ($3 ~ /^git/) ? "git" : "registry"
   printf "  %-34s %-10s %s%s\n", $1, $2, s, ($2 == v ? "" : "  !! not " v) }' <<<"$family"
-if [ "$root" != "$official" ] && awk -v o="$official" '$1 == o { f = 1 } END { exit !f }' <<<"$packages"; then
-  echo "!! two GPUI families in Cargo.lock: $root and $official"
-fi
-consumers=$(awk -v r="$root" '/^\[\[package\]\]/ { n = ""; s = 0 } /^name = / { n = $3 } /^source = / { s = 1 }
-  /^ "/ && !s && ($1 == "\"" r "\"," || $1 == "\"" r) { print n }' Cargo.lock | tr -d '"' | sort -u | grep -vx -f <(echo "$vendored") || true)
-echo "  consumers on $root: $(echo "$consumers" | tr '\n' ' ')"
-grep -B3 -n 'git = "[^"]*gpui' Cargo.toml | sed 's/^/  exact revision: /' || true
+# Every locked GPUI family: a gpui package with a -platform or _platform sibling.
+roots=$(awk '{ n[$1] = 1 } END { for (r in n) if (r ~ /^gpui/ && ((r "-platform") in n || (r "_platform") in n)) print r }' <<<"$packages" | sort)
+[ "$(wc -l <<<"$roots")" -eq 1 ] || echo "!! more than one GPUI family in Cargo.lock: $(xargs <<<"$roots")"
+for family_root in $roots; do
+  consumers=$(awk -v r="$family_root" '/^\[\[package\]\]/ { n = ""; s = 0 } /^name = / { n = $3 } /^source = / { s = 1 }
+    /^ "/ && !s && ($1 == "\"" r "\"," || $1 == "\"" r) { print n }' Cargo.lock | tr -d '"' | sort -u | grep -vx -f <(echo "$vendored") || true)
+  echo "  consumers on $family_root: $(xargs <<<"$consumers")"
+done
+# A Git source must be an exact `rev` with its reason and removal condition
+# in the comment above it (#1774).
+{ grep -n 'git = "[^"]*gpui' Cargo.toml || true; } | while IFS= read -r line; do
+  case "$line" in
+    *'rev = "'*) echo "  exact revision: ${line#*:}" ;;
+    *) echo "  !! moving Git source (no rev): ${line#*:}" ;;
+  esac
+  reason=$(awk -v n="${line%%:*}" 'NR == n { print r; exit } /^#/ { r = r " " $0; next } { r = "" }' Cargo.toml)
+  echo "    reason:${reason:- !! none; add the fix and its removal condition as a comment above it}"
+done
 
 echo
 echo "== 2. Candidates (publish-age rule: $min_age days)"
@@ -159,6 +173,7 @@ for dir in vendor/*/; do
     state="!! not in Cargo.lock"
   fi
   patch_report+="  $dir: $name $version ($state); nearest in $official $candidate: $best"$'\n'
+  changes=$(diff -rq -x 'Cargo.*' -x '*.md' -x '.cargo*' "$base" "$dir") || [ $? -eq 1 ] || die "cannot compare $dir with $name $version"
   while read -r line; do
     case "$line" in
       "Only in $dir"*)
@@ -173,7 +188,19 @@ for dir in vendor/*/; do
       *) continue ;;
     esac
     if [ ! -f "$base/$file" ]; then
-      patch_report+="    $file: mdoc's own file"$'\n'
+      own="mdoc's own file"
+      for crate in "$best" $seen; do
+        if [ -f "$work/$crate-$candidate/$file" ]; then
+          if diff -q "$dir/$file" "$work/$crate-$candidate/$file" >/dev/null; then
+            own="added; identical to $crate/$file upstream: retire"
+          else
+            own="added; $crate/$file exists upstream: compare, retire if it has the change"
+          fi
+          touched=$(printf '%s\n%s' "$touched" "$crate")
+          break
+        fi
+      done
+      patch_report+="    $file: $own"$'\n'
       continue
     fi
     where="" there=$file
@@ -197,9 +224,9 @@ for dir in vendor/*/; do
     else
       patch_report+="    $file: patched; $where/$there differs from the base: re-port, or retire if upstream has the change"$'\n'
     fi
-  done < <(diff -rq -x 'Cargo.*' -x '*.md' -x '.cargo*' "$base" "$dir" || true)
+  done <<<"$changes"
   for note in "$dir"/*.md; do
-    drop=$(awk '/^\*{0,2}(Drop|Remove)/ { on = 1 } on && /^$/ { exit } on { print "    " $0 }' "$note")
+    drop=$(awk 'BEGIN { RS = "" } /([Dd]rop|[Rr]emove) (this|the|it)/ { gsub(/\n/, "\n    "); print "    " $0 }' "$note")
     [ -z "$drop" ] || patch_report+="$drop"$'\n'
   done
 done
@@ -210,15 +237,20 @@ echo "== 3. Upstream changes ($repo; [patched] names a crate a local patch lives
 if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
   tag=$(gh api "repos/$repo/tags" --jq '.[0].name')
   echo "  latest tag $tag; default branch $(gh api "repos/$repo/compare/$tag...HEAD" --jq '.ahead_by') commits ahead; desktop platform commits:"
-  gh api "repos/$repo/compare/$tag...HEAD" --jq '.commits[] | .sha[:9] + " " + (.commit.message | split("\n")[0])' |
-    grep -E ' gpui_(platform_(macos|apple|windows|linux)|renderer_(d3d11|wgpu))[,:]' |
+  gh api --paginate "repos/$repo/compare/$tag...HEAD?per_page=100" --jq '.commits[] | .sha[:9] + " " + (.commit.message | split("\n")[0])' |
+    grep -E ' gpui_(platform(_(macos|apple|windows|linux))?|renderer_(d3d11|wgpu))[,:]' |
     sed -E "s/ (($touched)[,:])/ [patched] \1/; s/^/    /" || true
-  echo "  RELEASE_NOTES.md, Unreleased$([ "$root" != "$official" ] || echo " and releases after $root_version"): breaking changes, and other desktop platform entries:"
+  echo "  RELEASE_NOTES.md, Unreleased and $([ "$root" != "$official" ] && echo "the newest release" || echo "releases after $root_version"): breaking changes, and the desktop platforms' other entries:"
   gh api "repos/$repo/contents/RELEASE_NOTES.md" -H "Accept: application/vnd.github.raw" |
     awk -v locked="$([ "$root" != "$official" ] || echo "$root_version")" '
-      /^## / { v = $2; if (v == locked) stop = 1; on = !stop && (v == "Unreleased" || locked != ""); next }
+      /^## / {
+        v = $2; if (v == locked) stop = 1
+        if (v == "Unreleased") on = 1; else if (v !~ /^v?[0-9]/) on = 0
+        else if (locked == "") on = !taken++; else on = !stop
+        if (on) print "   ## " v; next
+      }
       /^### / { breaking = ($2 == "Breaking"); next }
-      on && /^- / && (breaking || /^- gpui_(platform_(macos|apple|windows|linux)|renderer_(d3d11|wgpu))[,:]/) { print "    " substr($0, 1, 160) }' |
+      on && /^- / && (breaking || /^- gpui_(platform(_(macos|apple|windows|linux))?|renderer_(d3d11|wgpu))[,:]/) { print "    " substr($0, 1, 160) }' |
     sed -E "s/^    - ([^:]*($touched)[^:]*):/    - [patched] \1:/" || true
 else
   echo "  skipped: gh is not signed in"
