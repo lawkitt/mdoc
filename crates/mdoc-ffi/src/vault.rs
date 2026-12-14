@@ -418,8 +418,10 @@ impl Vault {
     }
 
     /// Copy for AI's text of document `id` as saved, refused unless it is
-    /// Ready now and not excluded from AI; nothing of it is stored. What
-    /// the apps' Copy for AI and Share send, as text and as a file.
+    /// Ready now and not excluded from AI: what the apps' Copy for AI and
+    /// Share send, as text and as a file. Called at the exit only: the
+    /// aliases it carries are recorded as a handoff (`Vault::hand_out`),
+    /// never the text.
     pub fn text_for_ai(&self, id: String) -> Result<String, CoreError> {
         #[cfg(test)]
         let text = if crate::exits::taken_out(crate::exits::Gate::TextForAi) {
@@ -427,10 +429,10 @@ impl Vault {
             let document = self.store.document(&id)?;
             mdoc_pii::handoff::for_ai(&document.markdown, std::iter::empty())
         } else {
-            self.store.text_for_ai(&id)?
+            self.store.hand_out(&id)?
         };
         #[cfg(not(test))]
-        let text = self.store.text_for_ai(&id)?;
+        let text = self.store.hand_out(&id)?;
         Ok(text)
     }
 

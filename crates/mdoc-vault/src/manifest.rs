@@ -440,6 +440,11 @@ pub(crate) fn original_path(root: &Path, id: &str) -> PathBuf {
     document_dir(root, id).join("original.enc")
 }
 
+/// A Document's AI handoffs, in its folder, so they go with it.
+pub(crate) fn handoffs_path(root: &Path, id: &str) -> PathBuf {
+    document_dir(root, id).join("handoffs.enc")
+}
+
 /// The entries of `dir`; none when it does not exist.
 fn entries(dir: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
     match std::fs::read_dir(dir) {

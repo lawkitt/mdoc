@@ -98,6 +98,7 @@ fn moved(
         text: TEXT,
         review,
         replies,
+        handoffs: &[],
     };
     carry(carried, from, to, back, &mut fresh())
 }
@@ -118,6 +119,7 @@ fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
         text: &there.text,
         review: &there.review,
         replies: &replies,
+        handoffs: &[],
     };
     let back = carry(
         returned,

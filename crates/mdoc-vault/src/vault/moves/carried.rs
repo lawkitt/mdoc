@@ -1,8 +1,9 @@
 //! A move's names through the tables (docs/specs/names-moves.md, The
-//! move): what the document's review and its own replies use comes from
-//! the table it leaves into the table it joins, and the document, that
-//! table and the replies whose tokens changed are written as one commit.
-use super::super::{Vault, WriteLock, commit::Entry};
+//! move): what the document's review, its own replies and its handoffs use
+//! comes from the table it leaves into the table it joins, and the
+//! document, that table, the replies whose tokens changed and its handoffs
+//! are written as one commit.
+use super::super::{Vault, WriteLock, commit::Entry, handoffs::HandoffsFile};
 use crate::{
     ObjectKind, VaultError,
     names::{self, Carried, Carry, NamesTable, Owner, Refused, carry},
@@ -35,10 +36,14 @@ impl Vault {
         let source = names::read_table(&self.access, &from)?;
         let joined = names::read_table(&self.access, to)?;
         let replies = self.own_replies(&document.id)?;
+        // Handoffs that cannot be read for now refuse the move, as a reply
+        // does: they may not stay with ids of the table it leaves.
+        let handoffs = self.handoffs_file(&document.id)?.handoffs;
         let carried = Carried {
             text: &document.markdown,
             review,
             replies: &replies,
+            handoffs: &handoffs,
         };
         let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
         carry(carried, &source, joined, back, &mut new_id).map_err(|refused| match refused {
@@ -60,9 +65,9 @@ impl Vault {
     }
 
     /// Write the moved `document`, as settled over its stored revision,
-    /// `made`, the new Project it joins, `to`'s table as `carried` left it
-    /// and the replies whose tokens it changed, in one commit; the table
-    /// only when it changed. The handle's door of `to` then shows the
+    /// `made`, the new Project it joins, `to`'s table as `carried` left it,
+    /// the replies whose tokens it changed and its handoffs, in one commit;
+    /// the table and the handoffs only when they changed. The handle's door of `to` then shows the
     /// table, before the lock is released. The document as written.
     pub(super) fn commit_carried(
         &self,
@@ -105,6 +110,16 @@ impl Vault {
                 ObjectKind::Reply,
                 &reply.id,
                 serde_json::to_vec(reply),
+            )?);
+        }
+        if let Some(handoffs) = &carried.handoffs {
+            let file = HandoffsFile {
+                handoffs: handoffs.clone(),
+            };
+            entries.push(put(
+                ObjectKind::Handoffs,
+                &document.id,
+                serde_json::to_vec(&file),
             )?);
         }
         let committed = self.commit(lock, entries);

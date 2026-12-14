@@ -51,6 +51,33 @@ pub struct ReplyToken {
   table the document is in at the save, where its aliases may be other
   names' (Decision 57).
 
+## What was handed out
+
+```rust
+// crates/mdoc-vault/src/records.rs; docs/<id>/handoffs.enc
+pub struct Handoff {
+    pub id: String,
+    pub project: Option<String>,   // the Project it left from
+    pub aliases: Vec<HandedAlias>, // each once, in order
+}
+pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
+```
+
+- `Vault::hand_out` is the exit of Copy for AI, Share and the shelf's
+  copy and drag, the mobile core's `text_for_ai` included: `text_for_ai`'s
+  check and the record in one moment under `.lock` (#1776). A refusal
+  records nothing.
+- It records each token written exactly as its name's alias, current or
+  earlier, with that name's id; never text, a wording, a title or a time.
+  A handoff equal to one kept (same Project, same aliases) is not added.
+- A selection copied by hand, Copy Markdown, Export Markdown and
+  Pseudonymize Clipboard record nothing; connector reads join with #1783.
+- A move translates each name with its `Translation`, as a reply's tokens,
+  and keeps `project`; a name that did not come reads `None`.
+- Forget writes nothing to it: the forgotten name restores nothing from
+  then on. Deleting the Document deletes the file with its folder.
+- `Vault::handoffs` reads it; restoring by it is #1781.
+
 ## Restoring
 
 - A group's *primary wording* is the fullest wording of the name it shows

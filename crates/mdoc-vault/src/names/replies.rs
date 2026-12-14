@@ -4,7 +4,7 @@
 //! primary wording of the group its name shows in; and every wording a
 //! document's text is checked against (docs/specs/names-saved.md).
 use super::NamesTable;
-use crate::records::{NameToken, Reply};
+use crate::records::{HandedAlias, NameToken, Reply};
 use mdoc_pii::restore::{RestoreMap, RestoredText};
 use std::collections::HashMap;
 
@@ -16,6 +16,31 @@ impl NamesTable {
     /// spelling of a generated alias first.
     pub fn name_tokens(&self, markdown: &str) -> Vec<NameToken> {
         self.read_tokens(markdown, &HashMap::new())
+    }
+
+    /// The aliases a text for AI carries, each once in the order it gives
+    /// them, with the name holding each: a token written exactly as its
+    /// name's alias, current or earlier. A looser spelling or an
+    /// alias-shaped token naming no one is the document's own text, not an
+    /// alias handed out.
+    pub fn handed_aliases(&self, markdown: &str) -> Vec<HandedAlias> {
+        let mut handed: Vec<HandedAlias> = Vec::new();
+        for token in self.name_tokens(markdown) {
+            let (Some(id), Some(written)) = (token.name, markdown.get(token.start..token.end))
+            else {
+                continue;
+            };
+            let exact = self.name(&id).is_some_and(|name| {
+                name.alias == written || name.earlier.iter().any(|alias| alias == written)
+            });
+            if exact && !handed.iter().any(|seen| seen.alias == written) {
+                handed.push(HandedAlias {
+                    alias: written.to_string(),
+                    name: Some(id),
+                });
+            }
+        }
+        handed
     }
 
     /// [`Self::name_tokens`] of `markdown`, edited from `stored`: a token

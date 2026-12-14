@@ -371,6 +371,18 @@ impl ShelfDocument {
     pub(crate) fn set_share_name(&mut self, name: Option<String>) {
         self.share_name = name;
     }
+
+    /// As it leaves: the text the Vault handed out and recorded, or why
+    /// it may not leave now (`Workspace::hand_out`, #1776).
+    pub(crate) fn handed_out(&mut self, outbound: Outbound) {
+        match outbound {
+            Ok(text) => self.for_ai = Some(text),
+            Err(readiness) => {
+                self.for_ai = None;
+                self.readiness = refused(readiness);
+            }
+        }
+    }
 }
 
 /// The mentions `text` holds by an alias, and the distinct names they are,

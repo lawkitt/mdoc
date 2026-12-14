@@ -1,15 +1,15 @@
 //! A move's names as a pure function of the records it reads
 //! (docs/specs/names-moves.md, The move): the document's text and
-//! saved review and its own replies, the table it leaves and the table it
-//! joins. [`carry`] admits what they use into the table it joins and
+//! saved review, its own replies and its handoffs, the table it leaves and
+//! the table it joins. [`carry`] admits what they use into the table it joins and
 //! gives everything as it reads there; it reads and writes no file, and
 //! the Vault's move writes its answer as one commit.
 use super::{
     MemoryNames, NamesTable,
-    admit::{Incoming, Uses, admit},
+    admit::{Incoming, Standing, Uses, admit},
     rules::NewId,
 };
-use crate::records::Reply;
+use crate::records::{Handoff, Reply};
 use mdoc_pii::{
     Review,
     names::{NameError, NameId, NameRef, Translation},
@@ -28,6 +28,8 @@ pub struct Carried<'a> {
     pub review: &'a SavedReview,
     /// Its own replies.
     pub replies: &'a [Reply],
+    /// Its handoffs, oldest first.
+    pub handoffs: &'a [Handoff],
 }
 
 /// [`Carried`] as it reads in the table it joins.
@@ -37,6 +39,9 @@ pub struct Carry {
     pub review: SavedReview,
     /// The replies whose tokens it changed, those alone.
     pub replies: Vec<Reply>,
+    /// Its handoffs as they read in the table it joins, when a name of
+    /// one changed.
+    pub handoffs: Option<Vec<Handoff>>,
     /// The table it joins, with what it brought.
     pub table: NamesTable,
     /// This move's translation, inverted: an Undo carries it.
@@ -73,6 +78,16 @@ pub fn carry(
         let tokens = reply.tokens.iter().flatten();
         for name in tokens.filter_map(|token| token.name.as_ref()) {
             if !named.contains(name) {
+                named.push(name.clone());
+            }
+        }
+    }
+    // A name its handoffs carried comes as a reply token's does, so a late
+    // reply to that text still restores; a forgotten one never comes for
+    // a handoff's sake, nor its wording (#1776).
+    for handoff in carried.handoffs {
+        for name in (handoff.aliases.iter()).filter_map(|alias| alias.name.as_ref()) {
+            if from.standing(name) == Standing::Live && !named.contains(name) {
                 named.push(name.clone());
             }
         }
@@ -186,10 +201,23 @@ pub fn carry(
             })
         })
         .collect();
+    // Likewise each handed-out alias: a name that did not come names no
+    // one there, and its alias stays recorded as handed out.
+    let moved: Vec<Handoff> = (carried.handoffs.iter())
+        .map(|handoff| {
+            let mut handoff = handoff.clone();
+            for alias in &mut handoff.aliases {
+                alias.name = (alias.name.as_ref()).and_then(|id| by.names.get(id).cloned());
+            }
+            handoff
+        })
+        .collect();
+    let handoffs = (moved != carried.handoffs).then_some(moved);
     Ok(Carry {
         text,
         review,
         replies,
+        handoffs,
         table: to,
         back: inverted(&by),
         renumbered: renumbered.len(),

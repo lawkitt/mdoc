@@ -126,7 +126,7 @@ impl Document {
 }
 
 /// The names a document is checked against, read with it under one lock.
-struct Known {
+pub(super) struct Known {
     /// The wordings it marked Not a name, which the table keeps for
     /// another document's sake.
     not_names: Vec<String>,
@@ -340,7 +340,7 @@ impl Vault {
 
     /// `document` and the names its owner's table holds now, unless it is
     /// excluded from AI; `.lock` held.
-    fn checkable(&self, document: Document) -> Result<(Document, Known), VaultError> {
+    pub(super) fn checkable(&self, document: Document) -> Result<(Document, Known), VaultError> {
         if document.exclude_from_ai {
             return Err(VaultError::ExcludedFromAi);
         }
@@ -486,7 +486,7 @@ impl Vault {
 
 /// The one outbound check: `document`'s readiness against `known`, the
 /// names its owner held when it was read.
-fn checked_for_ai(mut document: Document, known: &Known) -> Result<AiText, Readiness> {
+pub(super) fn checked_for_ai(mut document: Document, known: &Known) -> Result<AiText, Readiness> {
     match document.readiness(known) {
         Readiness::Ready => {}
         not => return Err(not),

@@ -6,6 +6,7 @@ mod activity;
 mod commit;
 mod deliveries;
 mod export;
+mod handoffs;
 mod moves;
 mod readiness;
 mod replies;

@@ -10,6 +10,7 @@
 //!   projects/<id>.enc        Project record
 //!   docs/<id>/doc.enc        Document record
 //!   docs/<id>/original.enc   the Document's Source Original, as imported
+//!   docs/<id>/handoffs.enc   the aliases its AI handoffs carried, by name id
 //!   replies/<id>.enc         AI Reply record
 //!   activity/<id>.enc        a Project's AI activity, by the Project's id
 //!   names/<id>.enc           a table of names, by its Project's or Unfiled Document's id
@@ -40,9 +41,9 @@ pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
 pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
-    Colour, Document, DocumentOrigin, DocumentSummary, NameToken, NewDocument, NewProject,
-    NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply, ReplyOwner, ReplySummary,
-    ReviewCounts, SharedFrom, SourceKind, UserLists,
+    Colour, Document, DocumentOrigin, DocumentSummary, HandedAlias, Handoff, NameToken,
+    NewDocument, NewProject, NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply,
+    ReplyOwner, ReplySummary, ReviewCounts, SharedFrom, SourceKind, UserLists,
 };
 pub use vault::{
     ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exported, Fault, FaultHook,
@@ -68,6 +69,8 @@ pub enum ObjectKind {
     Names,
     /// What a commit of several records publishes (`commit.enc`).
     Commit,
+    /// A Document's AI handoffs (`docs/<id>/handoffs.enc`).
+    Handoffs,
 }
 
 impl ObjectKind {
@@ -83,6 +86,7 @@ impl ObjectKind {
             Self::Activity => 7,
             Self::Names => 8,
             Self::Commit => 9,
+            Self::Handoffs => 10,
         }
     }
 
@@ -97,6 +101,7 @@ impl ObjectKind {
             Self::Activity => "AI activity",
             Self::Names => "names",
             Self::Commit => "commit",
+            Self::Handoffs => "handoffs",
         }
     }
 }

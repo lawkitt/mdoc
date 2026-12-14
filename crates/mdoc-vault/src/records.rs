@@ -523,6 +523,29 @@ impl ReplySummary {
     }
 }
 
+/// One AI handoff of a Document (#1776): the aliases its text carried
+/// and the name each read then. No text, wording, title or time
+/// (docs/specs/names-replies.md, What was handed out).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    pub id: String,
+    /// The Project it left from; `None`: Unfiled. A move keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Each alias it carried once, in the order the text gives them.
+    pub aliases: Vec<HandedAlias>,
+}
+
+/// An alias a handoff carried and the name it read in the table it left
+/// from, translated by each move since; `None`: it names no one where the
+/// document is now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedAlias {
+    pub alias: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<NameId>,
+}
+
 /// The user-wide Always and Never lists (Settings › Detection), sealed in
 /// `user-lists.enc`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

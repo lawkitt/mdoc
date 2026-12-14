@@ -13,41 +13,44 @@ of the [desktop](CHANGELOG.md), [iOS](apps/ios/CHANGELOG.md) and
 
 Desktop, iOS and Android release separately, each when ready.
 
-- **[Fewer manual checks](https://github.com/lawkitt/mdoc/milestone/16):**
-  CI, tests and agents run what the maintainer ran by hand.
-- **[Headless renders](https://github.com/lawkitt/mdoc/milestone/18):**
-  cheaper runs and a sheet of what changed, before the redesign's tokens
-  start.
+- **[Official GPUI](https://github.com/lawkitt/mdoc/milestone/23):** official
+  released GPUI against mdoc's locked family, reported as go or defer before
+  the redesign starts.
+- **[Safe reply restoration](https://github.com/lawkitt/mdoc/milestone/24):**
+  an alias never names another person after a move. It blocks desktop 0.5.0.
 - **[iOS 0.2.0](https://github.com/lawkitt/mdoc/milestone/10):** on
   TestFlight, waiting for the maintainer's acceptance.
-- **[Android 0.1.0](https://github.com/lawkitt/mdoc/milestone/11):** the
-  first Play closed test and Play-signed APK.
 - **[Recognition backlog](https://github.com/lawkitt/mdoc/milestone/8):**
   detection misses that hold no release.
 
+Android is paused under #1610:
+**[Android 0.1.0](https://github.com/lawkitt/mdoc/milestone/11)** and
+**[Identity ids, Android](https://github.com/lawkitt/mdoc/milestone/22)**
+wait until the maintainer resumes it.
+
 ## Next
 
-First, **[Identity ids](https://github.com/lawkitt/mdoc/milestone/19)**, in
-0.5.0: one id for a name from the review to the Vault, which the redesign's
-names and Vault transfer build on. Then, in this order:
+In this order:
 
 1. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
-   0.5.0.
-2. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**, on by
-   default from 0.5.0.
+   0.5.0, once Official GPUI has reported.
+2. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**: on by
+   default for fresh installs only once its consent and delivery work lands,
+   otherwise opt-in.
 3. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
    once its form set passes.
 4. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
    devices.
 
-Beside the redesign,
-**[Recognition 0.5](https://github.com/lawkitt/mdoc/milestone/17)**: two
-name forms an accepted name leaves unreplaced, about two days.
-
-After Identity ids,
 **[Craft & Zorite sync](https://github.com/lawkitt/mdoc/milestone/20)**:
-two editor crash fixes, GPUI 0.3.15, copy from the source pane, and the
-converter forks' fixes.
+#1558 unblocks the editor side of the GPUI migration; the other source and
+fork work follows it.
+
+Neither holds desktop 0.5.0:
+**[Recognition 0.5](https://github.com/lawkitt/mdoc/milestone/17)**, two
+name forms an accepted name leaves unreplaced, and the separate
+**[Recognition baseline](https://github.com/lawkitt/mdoc/milestone/25)** on
+fresh English and Russian legal documents.
 
 ## Not planned
 

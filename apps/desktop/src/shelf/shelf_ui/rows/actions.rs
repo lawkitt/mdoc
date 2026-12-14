@@ -46,14 +46,17 @@ impl ShelfRows {
     }
 
     /// Row `index`, if listed ready, checked again as its text is about to
-    /// leave: the Vault's outbound check runs now, and a row it refuses
-    /// shows why and hands out nothing.
+    /// leave: the Vault's outbound check runs now and records the handoff
+    /// (`Vault::hand_out`), and a row it refuses shows why and hands out
+    /// nothing.
     fn checked_again(&mut self, index: usize, window: &mut Window, cx: &App) -> Option<String> {
         let listed = self.documents.get(index)?;
         listed.text_for_ai()?;
-        let now = (self.workspace.read(cx).ok())
-            .and_then(|workspace| workspace.shelf_row(&listed.key, cx))
-            .filter(|now| now.key == listed.key)?;
+        let workspace = self.workspace.read(cx).ok()?;
+        let mut now = (workspace.shelf_row(&listed.key, cx)).filter(|now| now.key == listed.key)?;
+        if now.text_for_ai().is_some() {
+            now.handed_out(workspace.hand_out(&now.key, cx)?);
+        }
         let text = now.text_for_ai().map(str::to_owned);
         self.fitted[index] = (now.preview.as_ref())
             .map(|preview| row::fit_preview(preview, row::PREVIEW_WIDTH, window));

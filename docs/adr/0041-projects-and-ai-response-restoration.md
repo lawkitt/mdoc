@@ -16,6 +16,11 @@ the same user. Aliases are never reused in a Project, so an old reply still
 restores. Pseudonymized text remains personal data, and the UI never calls
 a Project or its output anonymous.
 
+Each AI handoff of a Document keeps, sealed with it, the aliases it carried
+and the name each meant ([#1776](https://github.com/lawkitt/mdoc/issues/1776)),
+translated by every move, so a late reply is told apart from the alias's
+holder where the Document went.
+
 ## Rejected
 
 - **A plaintext key file or fallback**: it would undo encryption at rest.
