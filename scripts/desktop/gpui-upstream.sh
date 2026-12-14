@@ -44,14 +44,14 @@ crates_io() {
   curl -fsS -A "mdoc gpui-upstream (https://github.com/lawkitt/mdoc)" "https://crates.io/api/v1/crates/$1"
 }
 
-# Unpacks a published crate into $work/<name>-<version>; prints that path.
+# Unpacks a published crate into $work/<name>-<version> and prints that
+# path; fails (status 1) when crates.io has no such crate.
 fetch_crate() {
   local dir="$work/$1-$2"
   if [ ! -d "$dir" ]; then
-    curl -fsSL "https://static.crates.io/crates/$1/$1-$2.crate" | tar -xzf - -C "$work" ||
-      die "cannot fetch $1 $2 from crates.io"
+    curl -fsSL "https://static.crates.io/crates/$1/$1-$2.crate" 2>/dev/null | tar -xzf - -C "$work" 2>/dev/null || return 1
   fi
-  [ -d "$dir" ] || die "$1 $2 did not unpack to $dir"
+  [ -d "$dir" ] || return 1
   echo "$dir"
 }
 
@@ -68,6 +68,7 @@ root=$(awk '/^\[workspace.dependencies\]/ { on = 1; next } /^\[/ { on = 0 }
 [ -n "$root" ] || die "no gpui in [workspace.dependencies]"
 
 vendored=$(for toml in vendor/*/Cargo.toml; do
+  [ -f "$toml" ] || continue
   awk '/^\[package\]/ { on = 1; next } /^\[/ { on = 0 } on && /^name = / { gsub(/"/, "", $3); print $3; exit }' "$toml"
 done)
 packages=$(lock_packages)
@@ -112,20 +113,33 @@ done
 
 echo
 echo "== 2. Candidates (publish-age rule: $min_age days)"
+# "version published clears status" lines, newest first; status is "ok" once
+# the release is $min_age days old. Nothing when crates.io has no such crate.
 candidates() {
-  crates_io "$1" | jq -r --argjson age "$min_age" '.versions[] | select(.yanked | not)
-    | select(.num | test("-") | not) | "\(.num) \(.created_at[:10]) \((.created_at[:19] + "Z" | fromdate) + $age * 86400 | todate[:10])"' | head -n "$2"
+  local json
+  json=$(crates_io "$1" 2>/dev/null) || return 0
+  jq -r --argjson age "$min_age" --argjson n "$2" '[.versions[] | select(.yanked | not) | select(.num | test("-") | not)
+    | ((.created_at[:19] + "Z" | fromdate) + $age * 86400) as $clears
+    | "\(.num) \(.created_at[:10]) \($clears | todate[:10]) \(if $clears <= now then "ok" else "too-new" end)"] | .[:$n][]' <<<"$json"
 }
-newest=$(candidates "$official" 1)
-[ -n "$newest" ] || die "crates.io lists no $official release"
+official_releases=$(candidates "$official" 20)
+[ -n "$official_releases" ] || die "crates.io lists no $official release"
+# The newest release, labelled with its age: an older release that clears the
+# rule may predate the locked family, so it is never picked instead.
+newest=$(sed -n 1p <<<"$official_releases")
 candidate=${newest%% *}
-echo "  official $official (newest first; published, clears the rule):"
-candidates "$official" 3 | sed 's/^/    /'
+echo "  official $official (version, published, clears the rule on, status):"
+sed -n 1,3p <<<"$official_releases" | sed 's/^/    /'
+if [ "${newest##* }" = ok ]; then
+  echo "  candidate: $official $candidate"
+else
+  echo "  candidate: $official $candidate !! under $min_age days old: adopt it on $(cut -d' ' -f3 <<<"$newest") or later"
+fi
 if [ "$root" != "$official" ]; then
   echo "  locked family $root, newest (a fallback only):"
   candidates "$root" 1 | sed 's/^/    /'
 fi
-repo=$(crates_io "$official" | jq -r '.crate.repository' | sed -E 's#^https://github.com/##; s#\.git$##; s#/$##')
+repo=$(crates_io "$official" | jq -r '.crate.repository // empty' | sed -E 's#^https://github.com/##; s#\.git$##; s#/$##')
 
 # The candidate family: gpui-named crates reachable from its platform crate.
 seen=""
@@ -135,9 +149,12 @@ while [ -n "$queue" ]; do
   queue=$(echo "${queue#"$name"}" | xargs)
   ! grep -qx "$name" <<<"$seen" || continue
   seen=$(printf '%s\n%s' "$seen" "$name" | sed '/^$/d')
-  fetch_crate "$name" "$candidate" >/dev/null
-  queue="$queue $(crates_io "$name/$candidate/dependencies" |
-    jq -r '.dependencies[] | select(.kind == "normal") | .crate_id | select(test("^gpui[-_]|^gpui$"))' | xargs)"
+  fetch_crate "$name" "$candidate" >/dev/null || echo "  !! cannot fetch $name $candidate from crates.io"
+  if deps=$(crates_io "$name/$candidate/dependencies" 2>/dev/null); then
+    queue="$queue $(jq -r '.dependencies[] | select(.kind == "normal") | .crate_id | select(test("^gpui[-_]|^gpui$"))' <<<"$deps" | xargs)"
+  else
+    echo "  !! crates.io has no dependency list for $name $candidate"
+  fi
   queue=$(echo "$queue" | xargs)
 done
 [ "$root $root_version" != "$official $candidate" ] || echo "  the newest release is the locked one: section 4 compares against it"
@@ -149,20 +166,24 @@ toml_value() { # file section key
     on && $1 == key { gsub(/"/, "", $3); print $3; exit }' "$1"
 }
 lib_of() { # crate dir
-  local path
-  path=$(toml_value "$1/Cargo.toml" lib path)
+  local path=""
+  [ ! -f "$1/Cargo.toml" ] || path=$(toml_value "$1/Cargo.toml" lib path)
   echo "${path:-src/lib.rs}"
 }
 patch_report=""
 touched=""
 for dir in vendor/*/; do
   dir=${dir%/}
+  [ -f "$dir/Cargo.toml" ] || continue
   name=$(toml_value "$dir/Cargo.toml" package name)
   version=$(toml_value "$dir/Cargo.toml" package version)
-  base=$(fetch_crate "$name" "$version")
+  if ! base=$(fetch_crate "$name" "$version"); then
+    patch_report+="  $dir: $name $version !! not on crates.io: nothing to compare against"$'\n'
+    continue
+  fi
   # The candidate crate that shares most source paths with the vendored one.
   best=$(for crate in $seen; do
-    printf '%s %s\n' "$(cd "$base" && find src -name '*.rs' | while read -r f; do
+    printf '%s %s\n' "$(cd "$base" && { find src -name '*.rs' 2>/dev/null || true; } | while read -r f; do
       if [ -f "$work/$crate-$candidate/$f" ]; then echo; fi
     done | wc -l | tr -d ' ')" "$crate"
   done | sort -rn | awk 'NR == 1 { print $2 }')
@@ -172,7 +193,7 @@ for dir in vendor/*/; do
   else
     state="!! not in Cargo.lock"
   fi
-  patch_report+="  $dir: $name $version ($state); nearest in $official $candidate: $best"$'\n'
+  patch_report+="  $dir: $name $version ($state); nearest in $official $candidate: ${best:-none}"$'\n'
   changes=$(diff -rq -x 'Cargo.*' -x '*.md' -x '.cargo*' "$base" "$dir") || [ $? -eq 1 ] || die "cannot compare $dir with $name $version"
   while read -r line; do
     case "$line" in
@@ -204,7 +225,7 @@ for dir in vendor/*/; do
       continue
     fi
     where="" there=$file
-    if [ "$file" = "$(lib_of "$base")" ]; then
+    if [ -n "$best" ] && [ "$file" = "$(lib_of "$base")" ]; then
       where=$best there=$(lib_of "$work/$best-$candidate")
     else
       for crate in "$best" $seen; do
@@ -225,12 +246,22 @@ for dir in vendor/*/; do
       patch_report+="    $file: patched; $where/$there differs from the base: re-port, or retire if upstream has the change"$'\n'
     fi
   done <<<"$changes"
+  notes=0
   for note in "$dir"/*.md; do
-    drop=$(awk 'BEGIN { RS = "" } /([Dd]rop|[Rr]emove) (this|the|it)/ { gsub(/\n/, "\n    "); print "    " $0 }' "$note")
+    [ -f "$note" ] || continue
+    notes=1
+    # A paragraph with a sentence that starts with Drop or Remove.
+    drop=$(awk 'BEGIN { RS = "" } /(^|[.:] +|\*\*)(Drop|Remove) (this|the|it)/ { gsub(/\n/, "\n    "); print "    " $0 }' "$note")
     [ -z "$drop" ] || patch_report+="$drop"$'\n'
   done
+  [ "$notes" = 1 ] || patch_report+="    !! no patch note (.md) in $dir"$'\n'
 done
 touched=$(sort -u <<<"$touched" | sed '/^$/d' | paste -sd '|' -)
+[ -n "$patch_report" ] || patch_report="  none"$'\n'
+# Marks lines naming a patched crate; without patches it marks nothing.
+mark() {
+  if [ -n "$touched" ]; then sed -E "$1"; else cat; fi
+}
 
 echo
 echo "== 3. Upstream changes ($repo; [patched] names a crate a local patch lives in)"
@@ -239,19 +270,19 @@ if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
   echo "  latest tag $tag; default branch $(gh api "repos/$repo/compare/$tag...HEAD" --jq '.ahead_by') commits ahead; desktop platform commits:"
   gh api --paginate "repos/$repo/compare/$tag...HEAD?per_page=100" --jq '.commits[] | .sha[:9] + " " + (.commit.message | split("\n")[0])' |
     grep -E ' gpui_(platform(_(macos|apple|windows|linux))?|renderer_(d3d11|wgpu))[,:]' |
-    sed -E "s/ (($touched)[,:])/ [patched] \1/; s/^/    /" || true
+    mark "s/ (($touched)[,:])/ [patched] \1/" | sed 's/^/    /' || true
   echo "  RELEASE_NOTES.md, Unreleased and $([ "$root" != "$official" ] && echo "the newest release" || echo "releases after $root_version"): breaking changes, and the desktop platforms' other entries:"
   gh api "repos/$repo/contents/RELEASE_NOTES.md" -H "Accept: application/vnd.github.raw" |
     awk -v locked="$([ "$root" != "$official" ] || echo "$root_version")" '
       /^## / {
-        v = $2; if (v == locked) stop = 1
+        v = $2; breaking = 0; if (v == locked) stop = 1
         if (v == "Unreleased") on = 1; else if (v !~ /^v?[0-9]/) on = 0
         else if (locked == "") on = !taken++; else on = !stop
         if (on) print "   ## " v; next
       }
       /^### / { breaking = ($2 == "Breaking"); next }
       on && /^- / && (breaking || /^- gpui_(platform(_(macos|apple|windows|linux))?|renderer_(d3d11|wgpu))[,:]/) { print "    " substr($0, 1, 160) }' |
-    sed -E "s/^    - ([^:]*($touched)[^:]*):/    - [patched] \1:/" || true
+    mark "s/^    - ([^:]*($touched)[^:]*):/    - [patched] \1:/" || true
 else
   echo "  skipped: gh is not signed in"
 fi
