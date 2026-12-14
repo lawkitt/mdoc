@@ -32,16 +32,16 @@ Local changes, marked `mdoc patch`:
   `draggingSession:endedAtPoint:operation:`, with `false` when a later drag
   starts first, or at once when the drag cannot start. The source window and
   the image are retained until the drag ends.
-- `presence.rs` (new): `hide_window` (`orderOut:`, which GPUI lacks) and
-  `set_dock_visible` (the activation policy, Regular or Accessory), so with
-  the menu bar item on, closing mdoc's window hides it and mdoc leaves the
-  Dock until it shows again (ADR 0084). `set_window_height_keeping_top`
+- `presence.rs` (new): `hide_window` (`orderOut:`, which GPUI lacks), so
+  with the menu bar item on, closing mdoc's window hides it; mdoc leaves the
+  Dock through GPUI's `App::set_activation_policy` until it shows again
+  (ADR 0084). `set_window_height_keeping_top`
   gives a window a new content height with its top edge kept and no
   animation, clamped to its screen's visible frame, so the shelf popup fits
   its content under the menu bar item; the layer's contents are pinned to
   the top and the window refreshes 20 ms later, once AppKit's own redraw is
-  past. Debug builds assert they run on the main thread and that AppKit
-  accepts the policy. The native effect is a GUI check.
+  past. Debug builds assert they run on the main thread. The native effect
+  is a GUI check.
 - `pasteboard.rs`: a string written with the metadata
   `CONCEALED_CLIPBOARD_METADATA` is written for this Mac only
   (`prepareForNewContentsWithOptions:` with
@@ -54,14 +54,9 @@ Local changes, marked `mdoc patch`:
 Dropped in the move to 0.3.0: the save panel message
 (`set_next_save_prompt_message`), which had no caller since #1145.
 
-`set_dock_visible` calls AppKit directly. 0.3.0 adds
-`App::set_activation_policy` and windowing requests, but its platform
-skips the policy for a headless app; whether they can replace it is
-checked with the next upgrade, not assumed here.
-
 Drop this directory, the patch entry and the `gpui_macos` dependency once
 the adopted GPUI family can answer `applicationShouldTerminate:` and offers
-a status item, a text and file drag, window hiding, the activation policy
-for a windowed app and concealed clipboard text. When updating GPUI,
+a status item, a text and file drag, window hiding and concealed clipboard
+text. When updating GPUI,
 re-vendor the adopted version and reapply only these changes
 (`just gpui-upstream` lists each file to re-port or retire).

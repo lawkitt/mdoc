@@ -352,11 +352,11 @@ fn carry_out(effect: MenuBarEffect, cx: &mut App) {
                 window.activate_window()
             });
         }
-        MenuBarEffect::Dock(visible) => {
-            #[cfg(all(target_os = "macos", not(test)))]
-            gpui_macos::set_dock_visible(visible);
-            let _ = visible;
-        }
+        // macOS only: the activation policy, Regular or Accessory.
+        MenuBarEffect::Dock(visible) => cx.set_activation_policy(match visible {
+            true => gpui::ActivationPolicy::Regular,
+            false => gpui::ActivationPolicy::Accessory,
+        }),
         // Asked from inside the workspace's own update (a delivery, a
         // share): it reads the workspace once that is done.
         MenuBarEffect::OpenCompanion => {

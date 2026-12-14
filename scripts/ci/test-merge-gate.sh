@@ -179,7 +179,7 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
   g add -A && g commit -qm base
   g update-ref refs/remotes/origin/main HEAD
   # App-only changes keep ci/macos and ci/windows, without detection shards.
-  for path in src/main.rs vendor/gpui/src/lib.rs build/windows.rc tests/fixtures/import/a.docx; do
+  for path in src/main.rs vendor/gpui-platform-macos/src/platform.rs build/windows.rc tests/fixtures/import/a.docx; do
     mkdir -p "$(dirname "$path")" && echo x >"$path"
     g add -A && g commit -qm "App-only $path"
     eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \

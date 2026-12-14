@@ -1,9 +1,8 @@
 //! mdoc patch (ADR 0084): with the menu bar item on, closing mdoc's last
-//! window hides it instead (its tabs and undo stay in memory) and mdoc
-//! leaves the Dock until a window shows again. GPUI shows a window with
-//! `Window::activate_window`, but has no way to hide one. The shelf's popup
-//! also resizes to its content with its top kept under the menu bar item:
-//! GPUI's `Window::resize` keeps the bottom edge instead.
+//! window hides it instead (its tabs and undo stay in memory). GPUI shows
+//! a window with `Window::activate_window`, but has no way to hide one. The
+//! shelf's popup also resizes to its content with its top kept under the
+//! menu bar item: GPUI's `Window::resize` keeps the bottom edge instead.
 
 use objc2::{
     class, msg_send,
@@ -11,10 +10,6 @@ use objc2::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSUInteger};
 use std::ptr;
-
-/// `NSApplicationActivationPolicyRegular` and `…Accessory`.
-const REGULAR: isize = 0;
-const ACCESSORY: isize = 1;
 
 /// Long enough for AppKit's redraw at the end of this run-loop turn, short
 /// enough not to show.
@@ -140,17 +135,4 @@ fn resize_keeping_top(window: &gpui::Window, height: f32) -> bool {
         }
     }
     true
-}
-
-/// Show mdoc in the Dock and the app switcher, or leave both (the menu bar
-/// item stays). Main thread only.
-pub fn set_dock_visible(visible: bool) {
-    debug_assert_main_thread();
-    // SAFETY: main thread; NSApp exists once GPUI runs.
-    unsafe {
-        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-        let policy = if visible { REGULAR } else { ACCESSORY };
-        let changed: Bool = msg_send![app, setActivationPolicy: policy];
-        debug_assert!(changed.as_bool(), "activation policy refused");
-    }
 }

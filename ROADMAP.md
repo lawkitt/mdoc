@@ -13,9 +13,6 @@ of the [desktop](CHANGELOG.md), [iOS](apps/ios/CHANGELOG.md) and
 
 Desktop, iOS and Android release separately, each when ready.
 
-- **[Official GPUI](https://github.com/lawkitt/mdoc/milestone/23):** official
-  released GPUI against mdoc's locked family, reported as go or defer before
-  the redesign starts.
 - **[Safe reply restoration](https://github.com/lawkitt/mdoc/milestone/24):**
   an alias never names another person after a move. It blocks desktop 0.5.0.
 - **[iOS 0.2.0](https://github.com/lawkitt/mdoc/milestone/10):** on
@@ -33,7 +30,7 @@ wait until the maintainer resumes it.
 In this order:
 
 1. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
-   0.5.0, once Official GPUI has reported.
+   0.5.0.
 2. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**: on by
    default for fresh installs only once its consent and delivery work lands,
    otherwise opt-in.

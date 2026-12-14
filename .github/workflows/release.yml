@@ -44,8 +44,6 @@ env:
   EFFECTIVE_VERSION: ${{ inputs.version || github.ref_name }}
   # Tag builds always sign; test builds only when asked.
   SIGN: ${{ github.event_name == 'push' || inputs.sign }}
-  # System git fetches the large gpui git dependency more reliably than libgit2.
-  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
 
 # Queue, don't cancel: never interrupt a half-uploaded release.
 concurrency:
