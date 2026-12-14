@@ -395,12 +395,11 @@
 # they were filled (the Decision 57 exemption gone). Document 1's box,
 # filled in a Project, its document moved out, the move undone and
 # another Project deleted: Replace and Copy leaves the box naming Anna
-# where Boris stood. Not diagnosed.
+# where Boris stood (#1809).
 open document 1's reply box names Anna Petrova where Boris Ivanov stood: (19, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(UndoMove, 1, 0, true), op(DeleteProject, 2, 0, true), op(ReplaceAndCopy, 1, 0, true), ])
-# #1787: found by the long search on main a25c3c86 too (the old oracle
-# judged them as well). A copy for AI in one place, a move, then the box
-# filled with the document's aliases as it shows them now: the handoff
-# from before the move restores who the alias was sent for. The rule
-# (#1781) and the oracle disagree; for the hub.
-open document 2's reply box names Anna Petrova where Clara Moss stood: (1000023, &[op(MoveNew, 0, 0, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), ])
-open document 1's reply box names Anna Petrova where Boris Ivanov stood: (1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(FillBox, 1, 0, true), ])
+# #1787: found by the long search on main a25c3c86 too. A copy for AI in
+# one place, a move, then the box filled: the oracle expected the name the
+# alias has where the document is now, but any real reply answers that
+# copy, so its handoff's name is right (#1781); the oracle reads it now.
+(1000023, &[op(MoveNew, 0, 0, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), ])
+(1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(FillBox, 1, 0, true), ])
