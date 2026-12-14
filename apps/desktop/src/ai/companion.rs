@@ -90,9 +90,12 @@ pub(crate) fn open<V: Render + 'static>(
 ) -> gpui::Task<gpui::Result<WindowHandle<V>>> {
     // GPUI opens windows from a task.
     let opening = cx.open_window(window_options(bounds, display), move |window, cx| {
-        // Before its first frame (`windows.rs`). GPUI presents that frame
-        // after this task, so a window capture would see is hidden here,
-        // before it shows anything, and closed below.
+        // Left out of capture before its first frame: GPUI presents that
+        // frame after this build. On Windows, a window the exclusion did not
+        // take for is hidden here, before it shows anything, and closed
+        // below (`windows.rs`).
+        #[cfg(all(target_os = "macos", not(test)))]
+        native::exclude(window);
         #[cfg(all(windows, not(test)))]
         {
             windows::float(window, bounds);
@@ -114,6 +117,7 @@ pub(crate) fn open<V: Render + 'static>(
                 std::io::Error::other("the companion cannot be left out of capture").into(),
             );
         }
+        // Shown only now, in front of other apps' windows.
         #[cfg(all(target_os = "macos", not(test)))]
         window.update(cx, |_, window, _| native::float(window))?;
         Ok(window)

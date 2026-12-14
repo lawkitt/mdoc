@@ -326,10 +326,13 @@ fn carry_out(effect: MenuBarEffect, cx: &mut App) {
         // note once that is done.
         MenuBarEffect::ShowNote => cx.defer(open_note),
         MenuBarEffect::CloseShelf => {
-            cx.global_mut::<MenuBar>().opening.shelf = None;
+            // A shelf still opening counts as open: it closes as it lands.
+            let opening = cx.global_mut::<MenuBar>().opening.shelf.take();
             let shelf = cx.global_mut::<MenuBar>().shelf.take();
             if let Some(shelf) = shelf {
                 let _ = shelf.update(cx, |_, window, _| window.remove_window());
+            }
+            if shelf.is_some() || opening.is_some() {
                 cx.global_mut::<MenuBar>()
                     .state
                     .shelf_closed(Instant::now());
@@ -536,7 +539,7 @@ fn open_note(cx: &mut App) {
             }
             let wanted = finish(|o| &mut o.note, token, cx);
             match note {
-                Ok(note) if wanted => {
+                Ok(note) if wanted && note.update(cx, |_, _, _| ()).is_ok() => {
                     cx.global_mut::<MenuBar>().note = Some(note);
                     let _ = workspace.update(cx, |workspace, _, cx| {
                         workspace.update_general(|general| general.menu_bar_note_shown = true, cx)
@@ -544,11 +547,12 @@ fn open_note(cx: &mut App) {
                 }
                 // The window came back (or another note opened) first: it
                 // was never seen, so the next close tries again.
-                Ok(note) => {
+                Ok(note) if !wanted => {
                     let _ = note.update(cx, |_, window, _| window.remove_window());
                     cx.global_mut::<MenuBar>().state.note_pending(true);
                 }
-                Err(_) => cx.global_mut::<MenuBar>().state.note_pending(true),
+                // It failed to open, or closed as it opened.
+                _ => cx.global_mut::<MenuBar>().state.note_pending(true),
             }
         });
     })
@@ -598,20 +602,24 @@ fn open_companion(cx: &mut App) {
             if cx.try_global::<MenuBar>().is_none() {
                 return;
             }
-            let wanted = finish(|o| &mut o.companion, token, cx)
-                && cx.global::<MenuBar>().state.companion_open;
+            // Not current: a close and a newer open came since, and that
+            // open is the one that decides.
+            let current = finish(|o| &mut o.companion, token, cx);
+            let wanted = current && cx.global::<MenuBar>().state.companion_open;
             match opened {
                 // Closed again before it opened (a second click, the preview off).
                 Some(companion) if !wanted => {
                     let _ = companion.update(cx, |_, window, _| window.remove_window());
                 }
-                Some(companion) => {
+                Some(companion) if companion.update(cx, |_, _, _| ()).is_ok() => {
                     cx.global_mut::<MenuBar>().companion = Some(companion);
                     // A delivery while it opened found no window to refresh:
                     // it reads the workspace now.
                     let _ = companion.update(cx, |view, window, cx| view.refresh(window, cx));
                 }
-                None => cx.global_mut::<MenuBar>().state.companion_closed(),
+                // It failed to open, or closed as it opened.
+                _ if current => cx.global_mut::<MenuBar>().state.companion_closed(),
+                _ => {}
             }
         });
     })
@@ -675,6 +683,9 @@ fn open_shelf(cx: &mut App) {
         })
     });
     let token = begin(|o| &mut o.shelf, cx);
+    // Open from now on: turning the item or the companion on, or a click,
+    // closes it as it would a shown one.
+    cx.global_mut::<MenuBar>().state.shelf_opened();
     cx.spawn(async move |cx| {
         let opened = opening.await;
         cx.update(|cx| {
@@ -683,16 +694,20 @@ fn open_shelf(cx: &mut App) {
             }
             let wanted = finish(|o| &mut o.shelf, token, cx);
             match opened {
-                Ok(shelf) if wanted => {
-                    let bar = cx.global_mut::<MenuBar>();
-                    bar.shelf = Some(shelf);
-                    bar.state.shelf_opened();
+                Ok(shelf) if wanted && shelf.update(cx, |_, _, _| ()).is_ok() => {
+                    cx.global_mut::<MenuBar>().shelf = Some(shelf);
                 }
-                // Closed before it opened (the window came back, Esc).
-                Ok(shelf) => {
+                // Closed before it opened (the window came back, Esc, the
+                // item or the companion turned on).
+                Ok(shelf) if !wanted => {
                     let _ = shelf.update(cx, |_, window, _| window.remove_window());
                 }
-                Err(_) => {}
+                // It failed to open, or closed as it opened.
+                _ if wanted => cx
+                    .global_mut::<MenuBar>()
+                    .state
+                    .shelf_closed(Instant::now()),
+                _ => {}
             }
         });
     })

@@ -148,3 +148,25 @@ fn unsaved(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContex
     cx.run_until_parked();
     (tabs, cx)
 }
+
+/// Review of #1806: GPUI opens windows from a task, so a shelf still opening
+/// when the item or the companion preview turns on must not land after.
+#[gpui::test]
+fn a_shelf_still_opening_closes_with_the_item_or_the_companion(cx: &mut TestAppContext) {
+    let (tabs, cx) = unsaved(cx);
+    install(&tabs, true, cx);
+    cx.cx.update(menu_bar::item_clicked);
+    cx.cx.update(|cx| menu_bar::set_enabled(false, cx));
+    cx.run_until_parked();
+    assert!(!shelf_open(cx));
+
+    cx.cx.update(|cx| menu_bar::set_enabled(true, cx));
+    cx.cx.update(menu_bar::item_clicked);
+    cx.cx.update(|cx| menu_bar::set_companion(true, cx));
+    cx.run_until_parked();
+    assert!(!shelf_open(cx));
+    // A shelf it closed leaves the item a click away from the companion.
+    cx.cx.update(menu_bar::item_clicked);
+    cx.run_until_parked();
+    assert!(!shelf_open(cx));
+}

@@ -18,14 +18,15 @@ Local changes:
   DirectComposition are optional (always present for a window), and resize,
   presentation and device recovery follow the target. A window's first
   frame, resize, minimize and restore, display changes and device loss
-  after sleep are native Windows checks for this PR. `D3D11HeadlessRenderer::new` takes the first adapter with
-  GPUI's feature level, and WARP only when no GPU is found.
+  after sleep are native Windows checks for this PR.
+  `D3D11HeadlessRenderer::new` takes the first adapter with GPUI's feature
+  level, and WARP only when no GPU is found.
 - `mdoc patch`: `D3D11HeadlessRenderer::warp` and `DirectXDevices::warp`
   always take the WARP software adapter, which every Windows machine has.
   mdoc's headless renders use it, so Windows baselines match on every
   machine: a GPU and WARP differ in anti-aliasing (#1775).
 
-Drop the `warp` constructor only for a released way to pick the adapter, and this
-directory and the patch entry go once a released GPUI includes #282 and that
-way. When updating GPUI, compare against the published source first
+Drop the `warp` constructor only for a released way to pick the adapter,
+and this directory and the patch entry go once a released GPUI includes
+#282 and that way. When updating GPUI, compare against the published source first
 (`just gpui-upstream` marks `headless.rs` "retire" when upstream has it).

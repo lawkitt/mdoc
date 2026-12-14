@@ -24,6 +24,19 @@ use std::ptr;
 /// `NSWindowSharingNone`.
 pub(super) const SHARING_NONE: usize = 0;
 
+/// Leave `window` out of screenshots and screen sharing
+/// (`NSWindowSharingNone`), before it draws anything. Main thread only.
+pub(crate) fn exclude(window: &gpui::Window) {
+    let native = native_window(window);
+    if native.is_null() {
+        return;
+    }
+    // SAFETY: main thread (GPUI builds windows there); a live NSWindow.
+    unsafe {
+        let _: () = msg_send![native, setSharingType: SHARING_NONE];
+    }
+}
+
 /// The `NSWindow` behind `window`, or null.
 pub(super) fn native_window(window: &gpui::Window) -> *mut AnyObject {
     let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else {
