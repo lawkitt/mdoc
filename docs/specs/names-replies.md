@@ -136,8 +136,8 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 - A token whose alias the stored reply already binds takes that id,
   after a move the translated one (Decision 59): within one reply an
   alias names one name (Decision 76). Unless another name holds it now
-  and the handoffs read it as someone else: then no one (#1826), the
-  cost for an old reply edited after a move gave its alias away. Known risk (#1804): a Who is on an alias no one held, later
+  and the handoffs read it as someone else: then no one (#1826), a cost
+  for old replies edited after a move. Known risk (#1804): a Who is on an alias no one held, later
   taken there, names its name for a reply to an unrecorded copy.
   Only an alias new to the reply is read from the owner's table.
 - Nothing else changes a reply's `markdown`. A move translates its
@@ -159,8 +159,8 @@ reply alone.
 - `Vault::assign_reply_alias(reply, alias, name)` writes `name` on that
   reply's tokens of `alias` (any spelling of a generated alias) that
   restore no one, under the write lock. It is then a binding like any
-  other: an edit keeps it, a move translates it, Forget undoes it. The
-  table, handoffs and other replies stay as they were.
+  other: an edit keeps it unless a move gave its alias away (#1826), a
+  move translates it, Forget undoes it. Nothing else changes.
 - It refuses, writing nothing, a name `reply_choices` does not offer, and
   an alias that restores someone wherever the reply has it.
 - One key groups a reply's spellings, for the assignment and for

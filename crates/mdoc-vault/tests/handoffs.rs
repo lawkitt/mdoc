@@ -1290,7 +1290,8 @@ fn an_edit_keeps_a_kept_alias_inside_a_longer_one_held_there() {
 /// Codex on #1826, P2 6: the note's reply named Carl's `PERSON_1` and
 /// Nina's custom `PERSON-1`; renamed `WITNESS`, Nina's spelling is
 /// `PERSON_1`'s after the move. An edit reads Nina's as no one and still
-/// Carl's as Carl, a new spelling of it too (#1804).
+/// Carl's as Carl; a new spelling of `PERSON_1`, which the reply binds to
+/// both, as no one (#1804).
 #[test]
 fn a_kept_spelling_that_binds_no_more_leaves_its_alias_kept() {
     let folder = Folder::new();
@@ -1319,6 +1320,34 @@ fn a_kept_spelling_that_binds_no_more_leaves_its_alias_kept() {
     let restored = vault.restore_reply(&edited).unwrap().text;
     assert_eq!(
         restored,
-        "Carl Dunn and PERSON-1 agreed again. Ask Carl Dunn."
+        "Carl Dunn and PERSON-1 agreed again. Ask PERSON 1."
     );
+}
+
+/// #1826's cost: after a colliding move and a copy giving Bob `PERSON_1`,
+/// Who is names it Anna in a reply; that reply restores her, but its next
+/// edit reads `PERSON_1` as no one again, until Who is.
+#[test]
+fn a_who_is_for_an_alias_a_move_gave_away_lasts_until_the_next_edit() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, bob) = recopied_after_a_colliding_move(&vault);
+    let project = vault.document(&letter).unwrap().project.unwrap();
+    let names = vault.names(&Owner::Project(project)).unwrap();
+    let anna = (names.table().names.iter())
+        .find(|name| name.id != bob && !name.forgotten())
+        .map(|name| name.id.clone())
+        .unwrap();
+    let from = mdoc_vault::SharedFrom::Document(letter);
+    let saved = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agreed.".into());
+    let saved = saved.unwrap().id;
+    vault.assign_reply_alias(&saved, "PERSON_1", &anna).unwrap();
+    assert_eq!(
+        vault.restore_reply(&saved).unwrap().text,
+        "Anna Petrova agreed."
+    );
+
+    let edit = "PERSON_1 agreed!";
+    (vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into())).unwrap();
+    assert_eq!(vault.restore_reply(&saved).unwrap().text, edit);
 }

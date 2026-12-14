@@ -495,12 +495,15 @@ impl RestoreMap {
             .collect();
         let kept = &kept;
         // Kept spellings of generated aliases, by alias: one a name holds
-        // as written is its own alias, never a spelling of another.
+        // as written is its own alias, never a spelling of another. One
+        // that binds no more still counts as a name it binds, so it binds
+        // no other spelling and leaves none to another name (#1804).
         let mut spelled: HashMap<String, Option<&str>> = HashMap::new();
-        for (written, id) in kept {
+        for (written, id) in &bound {
             if let Some(alias) = generated_key(names, written) {
-                let agreed = spelled.entry(alias).or_insert(Some(id));
-                if *agreed != Some(*id) {
+                let id = (!none.contains(written)).then_some(*id);
+                let agreed = spelled.entry(alias).or_insert(id);
+                if *agreed != id {
                     *agreed = None;
                 }
             }
