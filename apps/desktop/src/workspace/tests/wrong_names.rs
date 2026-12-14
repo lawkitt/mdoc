@@ -364,9 +364,9 @@ struct Pasted {
     then: [usize; 6],
     /// The document it answers.
     document: usize,
-    /// How many copies for AI that document had made when it was written:
-    /// only those can it answer.
-    copies: usize,
+    /// Whom each alias its document had handed out to AI when it was
+    /// written was sent for, read then: only those copies can it answer.
+    handed: HashMap<String, BTreeSet<usize>>,
 }
 
 /// What one sequence knows from outside the app.
@@ -1709,12 +1709,12 @@ impl Run<'_> {
         let tag = self.world.replies.len();
         let then = self.same_anywhere();
         let names = self.world.documents[document].names.to_vec();
-        let copies = self.handoffs(document).len();
+        let handed = self.handed(document);
         (self.world.replies).push(Pasted {
             names,
             then,
             document,
-            copies,
+            handed,
         });
         Some(written_with(&format!("Reply {tag}"), &slots))
     }
@@ -2002,8 +2002,8 @@ impl Run<'_> {
         let Pasted {
             names,
             then,
-            document,
-            copies,
+            handed,
+            ..
         } = self.world.replies[tag_of(text)?].clone();
         // A saved reply lives where it was saved, not where its document is
         // now: merges anywhere count.
@@ -2011,35 +2011,41 @@ impl Run<'_> {
         // A reply's token may name no one: a Forget since, or an alias the
         // review gave up (#1548), leaves it unrecognized, never wrong.
         let none = BTreeSet::new();
-        let handed = self.handed(document, copies);
         let slots = slots_of(text)?;
         for (at, truth) in names.iter().enumerate() {
             // An alias its document handed out before the reply was
-            // written answers that copy: it means whom the latest such
-            // copy sent it for (#1781), whoever holds it now.
-            let alias = slots.get(at).map(|(_, slot)| *slot);
-            let truth = alias.and_then(|a| handed.get(a)).copied().unwrap_or(*truth);
+            // written answers those copies (#1781): it means whom they
+            // sent it for, whoever holds it now, or no one where they
+            // disagree.
+            let sent = (slots.get(at)).and_then(|(_, slot)| handed.get(*slot));
+            let truth = match sent.map(|sent| sent.iter().copied().collect::<Vec<_>>()) {
+                Some(sent) if sent.len() > 1 => {
+                    let one = |same: &[usize; 6]| sent.iter().all(|p| same[*p] == same[sent[0]]);
+                    if !one(&now) && !one(&then) {
+                        check_no_one(what, text, restored, at)?;
+                        continue;
+                    }
+                    sent[0]
+                }
+                Some(sent) => sent[0],
+                None => *truth,
+            };
             let slot = |same: &[usize; 6]| check_slot(what, text, restored, at, truth, same, &none);
             slot(&now).or_else(|_| slot(&then))?;
         }
         Ok(())
     }
 
-    /// `document`'s copies for AI as the Vault records them, oldest first.
-    fn handoffs(&mut self, document: usize) -> Vec<mdoc_vault::Handoff> {
+    /// Whom each alias `document` has handed out to AI was sent for, by
+    /// every copy so far, as [`NAMES`]: the primary wording of that name in
+    /// the table the document is in now. A name with no wording there
+    /// counts for no one.
+    fn handed(&mut self, document: usize) -> HashMap<String, BTreeSet<usize>> {
         let vault = vault(&self.tabs, self.cx);
         let id = self.world.documents[document].id.to_string();
-        vault.handoffs(&id).unwrap_or_default()
-    }
-
-    /// Whom each alias `document`'s first `copies` copies for AI handed
-    /// out was sent for, by the latest of them, as [`NAMES`]: the primary
-    /// wording of that name in the table the document is in now. An alias
-    /// whose name has no wording there is left out.
-    fn handed(&mut self, document: usize, copies: usize) -> HashMap<String, usize> {
-        let handoffs = self.handoffs(document);
-        let vault = vault(&self.tabs, self.cx);
-        let id = self.world.documents[document].id.to_string();
+        let Ok(handoffs) = vault.handoffs(&id) else {
+            return HashMap::new();
+        };
         let owner = match vault.document(&id).ok().and_then(|d| d.project) {
             Some(project) => mdoc_vault::Owner::Project(project),
             None => mdoc_vault::Owner::Document(id.clone()),
@@ -2047,18 +2053,18 @@ impl Run<'_> {
         let Ok(table) = vault.names(&owner).map(|door| door.table()) else {
             return HashMap::new();
         };
-        let mut handed = HashMap::new();
-        let sent = (handoffs.iter().take(copies)).filter(|handoff| !handoff.moved);
+        let mut handed: HashMap<String, BTreeSet<usize>> = HashMap::new();
+        let sent = handoffs.iter().filter(|handoff| !handoff.moved);
         for alias in sent.flat_map(|handoff| &handoff.aliases) {
             let person = (alias.name.as_deref())
                 .and_then(|name| table.primary(name))
                 .and_then(|at| table.name(&at.name)?.wordings[at.wording as usize].clone())
                 .and_then(|wording| NAMES.iter().position(|(name, _)| *name == wording));
-            match person {
-                Some(person) => handed.insert(alias.alias.clone(), person),
-                None => handed.remove(&alias.alias),
-            };
+            let people = handed.entry(alias.alias.clone()).or_default();
+            people.extend(person);
         }
+        // An alias sent for no one it can name now leaves the slot's own.
+        handed.retain(|_, people| !people.is_empty());
         handed
     }
 }
@@ -2135,6 +2141,20 @@ fn check_slot(
         ));
     }
     Ok(())
+}
+
+/// Slot `at` of the reply `text`, `restored`, names no one: the copies
+/// it answers sent its alias for different people (#1781).
+fn check_no_one(what: &str, text: &str, restored: &str, at: usize) -> Result<(), String> {
+    let Some((_, slot)) = slots_of(restored)?.into_iter().nth(at) else {
+        return Ok(());
+    };
+    match name_in(slot)? {
+        Some(_) => Err(format!(
+            "{what} names {slot} where its copies disagreed: {text:?} restored to {restored:?}"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Run `ops` from three documents just opened.
