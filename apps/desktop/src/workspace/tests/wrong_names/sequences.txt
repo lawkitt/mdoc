@@ -402,6 +402,5 @@
 (1000023, &[op(MoveNew, 0, 0, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), ])
 (1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(FillBox, 1, 0, true), ])
 # Found by #1809's long search, on main too: Scan, Apply all, Undo, a
-# Mark and its Cancel, then Copy for AI sends Anna's real name. For the
-# hub.
+# Mark and its Cancel, then Copy for AI sends Anna's real name (#1812).
 open Copy for AI of document 0 leaked Anna Petrova: (1000630, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Undo, 0, 0, true), op(Mark, 0, 0, true), op(Cancel, 0, 0, true), op(CopyOut, 0, 0, true), ])
