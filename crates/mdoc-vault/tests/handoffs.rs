@@ -5,6 +5,7 @@
 mod common;
 
 use common::{Folder, Person, new_document, new_project, person};
+use mdoc_pii::Review;
 use mdoc_pii::names::{NameRef, Names};
 use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
 use mdoc_vault::{Owner, Vault, VaultError};
@@ -477,6 +478,71 @@ fn an_undone_move_leaves_a_review_that_opens() {
     vault.undo_move(&moved.undo).unwrap();
 
     vault.move_document(&letter, Some(&to)).unwrap();
+}
+
+/// #1820, seed 1001001: a scanned letter whose finds the Project's names
+/// named, still pending when the move is undone, opens with them still to
+/// decide: nothing counts it Ready, so Copy for AI sends no name it found.
+#[test]
+fn an_undone_move_keeps_the_finds_the_project_named() {
+    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    let bob = holder(&vault, &Owner::Project(to.clone()), "PERSON_1");
+    let letter = vault
+        .create_document(new_document(None, "Letter", "Bob Hart signed."))
+        .unwrap()
+        .id;
+    let moved = vault.move_document(&letter, Some(&to)).unwrap();
+    let proposed = SavedWording {
+        id: 1,
+        name: Some(NameRef {
+            name: bob.clone(),
+            wording: 0,
+        }),
+        category: Some(mdoc_pii::Category::Person),
+        mentions: std::iter::once(0..8).collect(),
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: false,
+        recognizer: None,
+        mid_sentence: false,
+        cues: None,
+        managed: false,
+        own: None,
+        seed: None,
+        automatic: false,
+        every_mention: false,
+        surname: false,
+    };
+    let review = SavedReview {
+        wordings: vec![proposed],
+        pending: vec![SavedMention {
+            id: 2,
+            wording: 1,
+            range: 0..8,
+        }],
+        next_id: 3,
+        ..Default::default()
+    };
+    (vault.update_document(&letter, |d| {
+        d.review = Some(review);
+        d.scanned = true;
+    }))
+    .unwrap();
+    vault.undo_move(&moved.undo).unwrap();
+
+    // It opens with Bob Hart still to decide, so nothing counts it Ready.
+    let stored = vault.document(&letter).unwrap();
+    let names = vault.names(&Owner::Document(letter.clone())).unwrap();
+    let review = Review::restore_names(stored.review.unwrap(), &stored.markdown, names, 0).unwrap();
+    let found: Vec<&str> = (review.candidates().iter())
+        .map(|candidate| &stored.markdown[candidate.range.clone()])
+        .collect();
+    assert_eq!(found, ["Bob Hart"]);
 }
 
 /// Codex on #1799, P1 3: a reply's stored binding of `PERSON_1` to Anna

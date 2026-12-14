@@ -404,3 +404,7 @@
 # Found by #1809's long search, on main too: Scan, Apply all, Undo, a
 # Mark and its Cancel, then Copy for AI sends Anna's real name (#1812).
 open Copy for AI of document 0 leaked Anna Petrova: (1000630, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Undo, 0, 0, true), op(Mark, 0, 0, true), op(Cancel, 0, 0, true), op(CopyOut, 0, 0, true), ])
+# #1820: a Project's names named the finds a scan of document 2 left
+# pending; Undo of its move dropped them with their wordings (#1781), so
+# Copy for AI sent the names as written. They now come back unnamed.
+(1001001, &[op(Mark, 2, 1, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(UndoMove, 2, 0, true), op(CopyOut, 2, 0, true), ])

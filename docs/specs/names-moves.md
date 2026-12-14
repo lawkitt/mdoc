@@ -18,8 +18,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   empty table for a new Project and for an Unfiled document's first
   entry; `translated` over the review and text; each reply's token names
   through `Translation::names`; one commit.
-- The moved document is not Ready (Decision 7), also when its text is the
-  same byte for byte: `ready_fingerprint`, `names_checked_by_hand` and
+- The moved document is not Ready (Decision 7), even when its text is
+  unchanged: `ready_fingerprint`, `names_checked_by_hand` and
   `counts` are cleared, and `scanned` when its review awaits discovery.
 - It moves stored records only: the host saves an open tab of the
   document before and reloads it after.
@@ -33,8 +33,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   not reached by a Project's later Forget, as at any source.
 - `MoveTo::NewProject`'s closure sets the new Project's skipped
   categories and the hints its document dismissed, whose ids hold there.
-- Deleting a Project with Move to Unfiled moves each document with this
-  function, then removes the Project and its table.
+- Deleting a Project with Move to Unfiled moves each document so,
+  then removes the Project and its table.
 - A Keep whose wording a name where the document went holds is asked
   again at its next open (Decision 17), read through the door.
 
@@ -46,8 +46,9 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
 - Its handoffs' names come as reply tokens' do, unless forgotten
   (#1776); each handed-out alias reads the name it came as, or none.
 - A wording with no mention, pending or replaced, nor mark is no use; it
-  stays unless its name comes anyway. With `back`, an undetected wording of
-  a name `back` does not map is no use either (#1781).
+  stays unless its name comes anyway. With `back`, so is an undetected
+  wording of a name `back` does not map (#1781), whose pending mentions
+  come as unnamed finds (#1820).
 - An exclusion, a `left_off` reference and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
   never used, with a wording of another document.
