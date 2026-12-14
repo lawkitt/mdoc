@@ -4,42 +4,67 @@
 //! and deletion leave nothing to restore.
 mod common;
 
-use common::{Folder, new_document, new_project, person};
+use common::{Folder, Person, new_document, new_project, person};
 use mdoc_pii::names::{NameRef, Names};
 use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
 use mdoc_vault::{Owner, Vault, VaultError};
+use std::ops::Range;
+
+/// A Ready Document of `project` holding `text`, each of `applied`
+/// replaced as that name's first wording.
+fn ready(vault: &Vault, project: &str, text: &str, applied: &[(Range<usize>, &str)]) -> String {
+    let new = new_document(Some(project), "Letter", text);
+    let id = vault.create_document(new).unwrap().id;
+    let table = vault
+        .names(&Owner::Project(project.into()))
+        .unwrap()
+        .table();
+    let applied = (applied.iter().enumerate())
+        .map(|(at, (range, name))| SavedApplied {
+            id: at as u64 + 1,
+            range: range.clone(),
+            name: NameRef {
+                name: name.to_string(),
+                wording: (table.name(name).unwrap().wordings.iter())
+                    .position(Option::is_some)
+                    .unwrap() as _,
+            },
+        })
+        .collect::<Vec<_>>();
+    let review = SavedReview {
+        next_id: applied.len() as u64 + 1,
+        applied,
+        ..Default::default()
+    };
+    set_ready(vault, &id, Some(review));
+    id
+}
+
+/// Saved Ready, scanned, with `review` when given.
+fn set_ready(vault: &Vault, id: &str, review: Option<SavedReview>) {
+    vault
+        .update_document(id, |d| {
+            if let Some(review) = review {
+                d.review = Some(review);
+            }
+            d.scanned = true;
+            d.set_ready(true);
+        })
+        .unwrap();
+}
+
+/// The id of the name holding `alias` in `owner`'s table.
+fn holder(vault: &Vault, owner: &Owner, alias: &str) -> String {
+    vault.names(owner).unwrap().alias_holder(alias).unwrap()
+}
 
 /// A Ready "PERSON_1 signed." in a Project where Anna Petrova is
 /// `PERSON_1`; the Document's id, the Project's and Anna's.
 fn letter(vault: &Vault) -> (String, String, String) {
     let project = new_project(vault, "Petrova", &[person("PERSON_1", &["Anna Petrova"])]).id;
-    let anna = vault
-        .names(&Owner::Project(project.clone()))
-        .unwrap()
-        .names()
-        .remove(0);
-    let new = new_document(Some(&project), "Letter", "PERSON_1 signed.");
-    let letter = vault.create_document(new).unwrap().id;
-    let review = SavedReview {
-        applied: vec![SavedApplied {
-            id: 1,
-            range: 0.."PERSON_1".len(),
-            name: NameRef {
-                name: anna.id.clone(),
-                wording: anna.wordings[0].0,
-            },
-        }],
-        next_id: 2,
-        ..Default::default()
-    };
-    vault
-        .update_document(&letter, |d| {
-            d.review = Some(review);
-            d.scanned = true;
-            d.set_ready(true);
-        })
-        .unwrap();
-    (letter, project, anna.id)
+    let anna = holder(vault, &Owner::Project(project.clone()), "PERSON_1");
+    let letter = ready(vault, &project, "PERSON_1 signed.", &[(0..8, &anna)]);
+    (letter, project, anna)
 }
 
 /// The id `alias` read when Document `id` handed it out, as it reads now.
@@ -185,5 +210,103 @@ fn deleting_a_document_deletes_its_handoffs() {
             .keys()
             .all(|path| !path.starts_with(folder.root.join("docs"))
                 || !path.to_string_lossy().contains(&letter))
+    );
+}
+
+/// Codex on #1796, P1: an applied `PERSON_1` decides what it names, even
+/// where a longer custom alias (`PERSON_1-staff`, Boris's) runs over it or
+/// underscores hug it; Boris's wording never comes with a move.
+#[test]
+fn a_replaced_occurrence_records_its_own_name_whatever_surrounds_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let staff = Person {
+        custom: true,
+        ..person("PERSON_1-staff", &["Boris Ivanov"])
+    };
+    let from = new_project(
+        &vault,
+        "Petrova",
+        &[person("PERSON_1", &["Anna Petrova"]), staff],
+    )
+    .id;
+    let anna = holder(&vault, &Owner::Project(from.clone()), "PERSON_1");
+    let text = "PERSON_1-staff wrote; _PERSON_1_ signed.";
+    let at = text.rfind("PERSON_1_").unwrap();
+    let letter = ready(&vault, &from, text, &[(0..8, &anna), (at..at + 8, &anna)]);
+    vault.hand_out(&letter).unwrap();
+    let handoffs = vault.handoffs(&letter).unwrap();
+    assert!(
+        handoffs[0]
+            .aliases
+            .iter()
+            .all(|handed| handed.alias == "PERSON_1")
+    );
+
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+    let there = Owner::Project(to);
+    let moved = handed(&vault, &letter, "PERSON_1").unwrap();
+    assert_eq!(
+        restores(&vault, &there, &moved).as_deref(),
+        Some("Anna Petrova")
+    );
+    let table = vault.names(&there).unwrap().table();
+    let wordings = (table.names.iter()).flat_map(|name| name.wordings.iter().flatten());
+    assert!(
+        wordings
+            .into_iter()
+            .all(|wording| wording != "Boris Ivanov")
+    );
+}
+
+/// Codex on #1796, P3: `PERSON_1` handed out for Anna before a move and for
+/// Bob after it stay two handoffs, each with its own name and Project,
+/// across a restart.
+#[test]
+fn two_handoffs_of_one_alias_keep_their_own_names_and_projects() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let people = [
+        person("PERSON_1", &["Anna Petrova"]),
+        person("PERSON_2", &["Bob Hart"]),
+    ];
+    let from = new_project(&vault, "Petrova", &people).id;
+    let source = Owner::Project(from.clone());
+    let (anna, bob) = (
+        holder(&vault, &source, "PERSON_1"),
+        holder(&vault, &source, "PERSON_2"),
+    );
+    let text = "PERSON_1 met PERSON_2.";
+    let letter = ready(&vault, &from, text, &[(0..8, &anna), (13..21, &bob)]);
+    vault.hand_out(&letter).unwrap();
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+    set_ready(&vault, &letter, None);
+    let sent = vault.hand_out(&letter).unwrap();
+    drop(vault);
+
+    let vault = folder.open();
+    let there = Owner::Project(to.clone());
+    let handoffs = vault.handoffs(&letter).unwrap();
+    assert_eq!(handoffs.len(), 2);
+    assert_eq!(handoffs[0].project.as_deref(), Some(from.as_str()));
+    assert_eq!(handoffs[1].project.as_deref(), Some(to.as_str()));
+    let read = |at: usize| {
+        let handoff = &handoffs[at];
+        let handed = handoff
+            .aliases
+            .iter()
+            .find(|handed| handed.alias == "PERSON_1");
+        handed.and_then(|handed| handed.name.clone()).unwrap()
+    };
+    assert!(sent.ends_with("PERSON_1."), "Bob is PERSON_1 there: {sent}");
+    assert_eq!(
+        restores(&vault, &there, &read(0)).as_deref(),
+        Some("Anna Petrova")
+    );
+    assert_eq!(
+        restores(&vault, &there, &read(1)).as_deref(),
+        Some("Bob Hart")
     );
 }

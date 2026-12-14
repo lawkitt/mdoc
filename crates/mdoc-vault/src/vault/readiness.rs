@@ -193,13 +193,7 @@ fn rendered(
         from = range.end;
     }
     out.push_str(&text[from..]);
-    let moved = |at: usize| {
-        (edits.iter())
-            .filter(|(range, _)| range.end <= at)
-            .fold(at as isize, |at, (range, alias)| {
-                at + alias.len() as isize - range.len() as isize
-            }) as usize
-    };
+    let moved = |at: usize| moved(edits, at);
     let ranges = (ranges.iter())
         .filter(|range| {
             !edits
@@ -209,6 +203,40 @@ fn rendered(
         .map(|range| moved(range.start)..moved(range.end))
         .collect();
     (out, ranges)
+}
+
+/// Where offset `at` of a stored text lands once `edits` are made.
+fn moved(edits: &[(Range<usize>, String)], at: usize) -> usize {
+    (edits.iter())
+        .filter(|(range, _)| range.end <= at)
+        .fold(at as isize, |at, (range, alias)| {
+            at + alias.len() as isize - range.len() as isize
+        }) as usize
+}
+
+/// Each replaced occurrence of `document` in its text as
+/// [`checked_for_ai`] renders it, with the name whose alias it shows: its
+/// group's shown name, the holder of that alias in `table` (#1776). None
+/// while its review does not open over the table.
+pub(super) fn shown_occurrences(
+    document: &Document,
+    known: &Known,
+    table: &NamesTable,
+) -> Vec<(Range<usize>, mdoc_pii::names::NameId)> {
+    let (Some(review), Some(render)) = (&document.review, &known.render) else {
+        return Vec::new();
+    };
+    (review.applied.iter())
+        .filter_map(|applied| {
+            let shown = table.shown_id(&applied.name.name)?;
+            let start = moved(render, applied.range.start);
+            let end = match render.iter().find(|(range, _)| *range == applied.range) {
+                Some((_, alias)) => start + alias.len(),
+                None => moved(render, applied.range.end),
+            };
+            Some((start..end, shown.to_string()))
+        })
+        .collect()
 }
 
 impl Known {

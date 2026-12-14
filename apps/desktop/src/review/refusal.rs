@@ -56,6 +56,15 @@ impl Refusal {
         }
     }
 
+    /// A ready document whose handoff could not be recorded (#1776): a
+    /// storage failure, which no review step resolves.
+    pub(crate) fn unrecorded() -> Self {
+        Self {
+            reason: text::HANDOFF_UNRECORDED.into(),
+            step: None,
+        }
+    }
+
     /// A document kept from AI: no step on desktop changes that.
     pub(crate) fn excluded() -> Self {
         Self {

@@ -64,6 +64,16 @@ pub(crate) enum ShelfKey {
 /// document as stored: the text Copy for AI sends, or why it may not leave.
 pub(crate) type Outbound = Result<String, mdoc_vault::Readiness>;
 
+/// Why a ready row's text did not leave at its exit (`Vault::hand_out`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Withheld {
+    /// The check refused it now.
+    Refused(mdoc_vault::Readiness),
+    /// The handoff could not be recorded: a storage failure, not its
+    /// review. Nothing leaves, and it stays listed ready.
+    Unrecorded,
+}
+
 /// A stored document's state as the shelf shows it, when the outbound
 /// check refused it.
 fn refused(readiness: mdoc_vault::Readiness) -> Readiness {
@@ -374,13 +384,14 @@ impl ShelfDocument {
 
     /// As it leaves: the text the Vault handed out and recorded, or why
     /// it may not leave now (`Workspace::hand_out`, #1776).
-    pub(crate) fn handed_out(&mut self, outbound: Outbound) {
-        match outbound {
+    pub(crate) fn handed_out(&mut self, handed: Result<String, Withheld>) {
+        match handed {
             Ok(text) => self.for_ai = Some(text),
-            Err(readiness) => {
+            Err(Withheld::Refused(readiness)) => {
                 self.for_ai = None;
                 self.readiness = refused(readiness);
             }
+            Err(Withheld::Unrecorded) => self.for_ai = None,
         }
     }
 }

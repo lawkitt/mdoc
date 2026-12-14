@@ -9,7 +9,10 @@
 //! tab's save and no connector read. It holds ids and aliases only: no
 //! text, wording, title or time. A Vault from before it has no such file,
 //! which reads as nothing handed out.
-use super::{Vault, WriteLock, readiness::checked_for_ai};
+use super::{
+    Vault, WriteLock,
+    readiness::{checked_for_ai, shown_occurrences},
+};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::handoffs_path,
@@ -47,8 +50,9 @@ impl Vault {
         };
         let (document, known) = self.checkable(document)?;
         let table = names::read_table(&self.access, &owner)?;
+        let shown = shown_occurrences(&document, &known, &table);
         let checked = checked_for_ai(document, &known).map_err(VaultError::NotReady)?;
-        let aliases = table.handed_aliases(&checked.markdown);
+        let aliases = table.handed_aliases(&checked.markdown, &shown);
         if !aliases.is_empty() {
             self.record_handoff(&lock, id, project, aliases)?;
         }

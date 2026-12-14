@@ -5,8 +5,9 @@
 //! document's text is checked against (docs/specs/names-saved.md).
 use super::NamesTable;
 use crate::records::{HandedAlias, NameToken, Reply};
+use mdoc_pii::names::NameId;
 use mdoc_pii::restore::{RestoreMap, RestoredText};
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
 
 impl NamesTable {
     /// Each alias token of `markdown`, read over every alias of the
@@ -18,26 +19,48 @@ impl NamesTable {
         self.read_tokens(markdown, &HashMap::new())
     }
 
-    /// The aliases a text for AI carries, each once in the order it gives
-    /// them, with the name holding each: a token written exactly as its
-    /// name's alias, current or earlier. A looser spelling or an
+    /// The aliases a text for AI carries, each once, with the name holding
+    /// each: first its replaced occurrences, `shown`, each a range of
+    /// `markdown` and the name whose alias it shows there, which decide
+    /// whatever surrounds them; then, outside them, a token written exactly
+    /// as its name's alias, current or earlier. A looser spelling or an
     /// alias-shaped token naming no one is the document's own text, not an
     /// alias handed out.
-    pub fn handed_aliases(&self, markdown: &str) -> Vec<HandedAlias> {
+    pub fn handed_aliases(
+        &self,
+        markdown: &str,
+        shown: &[(Range<usize>, NameId)],
+    ) -> Vec<HandedAlias> {
         let mut handed: Vec<HandedAlias> = Vec::new();
+        let mut add = |alias: &str, id: &str| {
+            if !handed.iter().any(|seen| seen.alias == alias) {
+                handed.push(HandedAlias {
+                    alias: alias.to_string(),
+                    name: Some(id.to_string()),
+                });
+            }
+        };
+        let mut occurrences: Vec<&(Range<usize>, NameId)> = shown.iter().collect();
+        occurrences.sort_by_key(|(range, _)| range.start);
+        for (range, id) in &occurrences {
+            let written = markdown.get(range.clone());
+            if let Some(written) = written.filter(|w| self.name(id).is_some_and(|n| n.alias == *w))
+            {
+                add(written, id);
+            }
+        }
         for token in self.name_tokens(markdown) {
-            let (Some(id), Some(written)) = (token.name, markdown.get(token.start..token.end))
-            else {
+            let range = token.start..token.end;
+            let (Some(id), Some(written)) = (token.name, markdown.get(range.clone())) else {
                 continue;
             };
+            let inside =
+                (occurrences.iter()).any(|(r, _)| r.start < range.end && range.start < r.end);
             let exact = self.name(&id).is_some_and(|name| {
                 name.alias == written || name.earlier.iter().any(|alias| alias == written)
             });
-            if exact && !handed.iter().any(|seen| seen.alias == written) {
-                handed.push(HandedAlias {
-                    alias: written.to_string(),
-                    name: Some(id),
-                });
+            if exact && !inside {
+                add(written, &id);
             }
         }
         handed
