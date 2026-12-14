@@ -118,9 +118,18 @@ pub fn carry(
     // what it names comes for another use (#1581, seed 42000019).
     let pending: HashSet<u64> = review.pending.iter().map(|m| m.wording).collect();
     let sources: HashSet<u64> = review.wordings.iter().filter_map(|w| w.source).collect();
+    // A move back adds no wording to the table the document left
+    // (#1781, seed 1000621): text matched only by the table it leaves,
+    // of a name the table it returns to never held (`back` does not map
+    // it), is no use; one the document's own finding found, a mark or a
+    // replacement still is.
+    let found = |wording: &SavedWording| {
+        let back_holds = |r: &NameRef| back.is_none_or(|back| back.names.contains_key(&r.name));
+        (!wording.mentions.is_empty() || pending.contains(&wording.id))
+            && (wording.detected || wording.name.as_ref().is_none_or(back_holds))
+    };
     let in_use = |wording: &SavedWording| {
-        !wording.mentions.is_empty()
-            || pending.contains(&wording.id)
+        found(wording)
             || sources.contains(&wording.id)
             || wording.keep.is_some()
             || wording.seed.is_some()

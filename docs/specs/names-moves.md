@@ -43,11 +43,11 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
 - `Incoming::of` brings the names the saved review's wordings, applied
   occurrences and assignments refer to, the names the document's own
   replies' tokens name, and each name on their merge links at the source.
-- The names its handoffs carry come as a reply token's name does, unless
-  forgotten at the source (#1776); each handed-out alias then reads the
-  name it came as, or none.
-- A wording with no mention, pending or replaced, nor mark of its own
-  is no use: it stays unless its name comes anyway (#1781).
+- Its handoffs' names come as reply tokens' do, unless forgotten
+  (#1776); each handed-out alias reads the name it came as, or none.
+- A wording with no mention, pending or replaced, nor mark is no use; it
+  stays unless its name comes anyway. With `back`, an undetected wording of
+  a name `back` does not map is no use either (#1781).
 - An exclusion, a `left_off` reference and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
   never used, with a wording of another document.
