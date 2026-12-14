@@ -12,12 +12,11 @@ enum RestoreSheet {
 
     @MainActor
     static func make(
-        text: String?, store: () throws -> (store: any ReplyStore, sharedLast: RestorePlace?)
+        text: String?, store: () throws -> any ReplyStore
     ) -> RestoreSheet {
         guard let text else { return .noText }
         do {
-            let (store, sharedLast) = try store()
-            return .ready(RestoreViewModel(store: store, reply: text, sharedLast: sharedLast))
+            return .ready(RestoreViewModel(store: try store(), reply: text))
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -27,9 +26,9 @@ enum RestoreSheet {
 /// Restores a shared AI reply in place for the Restore with mdoc extension,
 /// and saves it in the Vault for the app to list. It uses one place at a
 /// time, a Project or an Unfiled document, so aliases from different
-/// places never mix (ADR 0084's rule): the place that handed out the
-/// reply's aliases, else the place of the last Copy for AI or Share, unless
-/// the user picks another (#1091, the maintainer's (a); #1781). It needs no
+/// places never mix (ADR 0084's rule): the one place whose copies for AI
+/// carried the reply's aliases, else the one the user picks; never a
+/// guess from the last copy or the order of places (#1781). It needs no
 /// model.
 @MainActor
 @Observable
@@ -45,38 +44,22 @@ final class RestoreViewModel {
     /// The restored text shown was copied.
     private(set) var copied = false
 
-    init(store: any ReplyStore, reply: String, sharedLast: RestorePlace?) {
+    init(store: any ReplyStore, reply: String) {
         self.store = store
         self.reply = reply
         let places = store.places()
-        // Where it came from could not be read: the user picks, as for a
-        // tie.
-        let sent = (try? store.sentFrom(reply).filter(places.contains)) ?? places.all
         self.places = places
-        tied = sent.count > 1
-        selected = Self.defaultPlace(sent: sent, sharedLast: sharedLast, in: places)
+        // Picked only when one place sent its aliases: with none or
+        // several, or where they went could not be read, the user picks.
+        let sent = Result { try store.sentFrom(reply).filter(places.contains) }
+        unread = (try? sent.get()) == nil
+        let only = (try? sent.get()).flatMap { $0.count == 1 ? $0.first : nil }
+        selected = only
         restore()
     }
 
-    /// More than one place handed out this reply's aliases: none is
-    /// picked for the user (#1781).
-    private let tied: Bool
-
-    /// The one place that handed out the reply's aliases; none when more
-    /// than one did, as neither the last copy nor the order of places may
-    /// pick between them (#1781). With no such place, the place of the
-    /// last Copy for AI or Share while it is there, else the first Project
-    /// (pinned, then most recently updated), else the first Unfiled
-    /// document. A document shared from Unfiled that has moved into a
-    /// Project since is no longer a place of its own.
-    static func defaultPlace(
-        sent: [RestorePlace], sharedLast: RestorePlace?, in places: RestorePlaces
-    ) -> RestorePlace? {
-        if sent.count == 1 { return sent[0] }
-        if sent.count > 1 { return nil }
-        if let sharedLast, places.contains(sharedLast) { return sharedLast }
-        return places.all.first
-    }
+    /// Where the reply's aliases went could not be read.
+    private let unread: Bool
 
     var selectedName: String? {
         selected.flatMap(places.name(of:))
@@ -94,9 +77,13 @@ final class RestoreViewModel {
         guard let selected else {
             result = nil
             errorMessage =
-                tied
-                ? String(localized: "More than one place sent these aliases. Choose where the text came from.")
-                : CoreError.noProject.errorDescription
+                if places.isEmpty {
+                    CoreError.noProject.errorDescription
+                } else if unread {
+                    String(localized: "mdoc could not read where this text was copied from. Choose the Project or document it came from.")
+                } else {
+                    String(localized: "Choose the Project or document this text came from.")
+                }
             return
         }
         do {

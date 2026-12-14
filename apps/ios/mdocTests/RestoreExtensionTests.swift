@@ -18,13 +18,13 @@ final class RestoreExtensionTests: XCTestCase {
 
     /// The extension's sheet model over its own handle on the seeded Vault.
     private func extensionModel(_ seeded: Seeded, reply: String) throws -> RestoreViewModel {
-        RestoreViewModel(store: try seeded.replyStore(), reply: reply, sharedLast: seeded.sharedLast)
+        RestoreViewModel(store: try seeded.replyStore(), reply: reply)
     }
 
     private var manifestName: String { "manifest.enc" }
 
     /// Done-when (#1091 Testing Decisions, two handles on one folder): a
-    /// reply the extension saves for the Project shared last writes only a
+    /// reply the extension saves for the Project its copy went to writes only a
     /// reply file, never the manifest. The app sees it once it takes in
     /// the change, lists it on the Project's page and in its documents'
     /// Reply panes, and shows it restored.
@@ -38,7 +38,7 @@ final class RestoreExtensionTests: XCTestCase {
         let before = try Data(contentsOf: manifest)
 
         let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
-        XCTAssertEqual(sheet.selected, .project(seeded.ellison), "the Project shared last")
+        XCTAssertEqual(sheet.selected, .project(seeded.ellison), "the Project the quotation was copied from")
         XCTAssertEqual(sheet.result?.text, "Maya Ellison agrees.")
         sheet.save()
         let saved = try XCTUnwrap(sheet.saved)
@@ -61,6 +61,18 @@ final class RestoreExtensionTests: XCTestCase {
         // A document opened later, through a fresh handle, finds it too.
         let reopened = try self.reopened(seeded, seeded.quotation)
         XCTAssertEqual(reopened.snapshot().reply?.restored.text, "Maya Ellison agrees.")
+    }
+
+    /// #1781: a reply whose aliases no copy for AI carried picks no place,
+    /// never the last copy or the first Project: the sheet asks.
+    func testAReplyNoCopyCarriedAsksForItsPlace() throws {
+        let (seeded, _) = try seeded()
+        let sheet = try extensionModel(seeded, reply: "PERSON_99 agrees.")
+        XCTAssertNil(sheet.selected)
+        XCTAssertNil(sheet.result)
+        XCTAssertEqual(sheet.errorMessage, "Choose the Project or document this text came from.")
+        sheet.select(.project(seeded.ellison))
+        XCTAssertNotNil(sheet.result)
     }
 
     func testPickingAnotherPlaceRestoresWithItsNamesOnly() throws {
@@ -104,7 +116,7 @@ final class RestoreExtensionTests: XCTestCase {
         XCTAssertThrowsError(try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore()))
         XCTAssertFalse(FileManager.default.fileExists(atPath: storage.vault.path))
         guard case .failed(let message) = RestoreSheet.make(text: "PERSON_1", store: {
-            (try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore()), nil)
+            try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore())
         }) else {
             return XCTFail("refused")
         }

@@ -3,7 +3,7 @@ import XCTest
 
 /// Pseudonymize text and Restore text as Shortcuts actions (#1164)
 /// on the real core over the seeded Vault: Restore text uses only the
-/// place asked for or shared last, and nothing comes back while the preview
+/// place asked for or the one its copy went to, and nothing comes back while the preview
 /// is off or a document is not Ready.
 @MainActor
 final class ShortcutActionsTests: XCTestCase {
@@ -39,19 +39,18 @@ final class ShortcutActionsTests: XCTestCase {
     // MARK: Restore text
 
     /// Done-when: an alias the Project knows comes back as its original,
-    /// with the place shared last by default and with the Project named,
+    /// with the Project its copy went to by default and with it named,
     /// and nothing is saved.
     func testRestoreTextReturnsTheOriginalsOfKnownAliases() throws {
         let (seeded, alias) = try seeded()
-        XCTAssertEqual(seeded.sharedLast, .project(seeded.ellison), "the quotation was shared last")
         let before = vaultFiles(seeded)
 
         let restored = try ShortcutActions.restore(
-            "\(alias) agrees.", project: nil, store: try seeded.replyStore(), sharedLast: seeded.sharedLast,
+            "\(alias) agrees.", project: nil, store: try seeded.replyStore(),
             preferences: previewOn())
         XCTAssertEqual(restored, "Maya Ellison agrees.")
         let named = try ShortcutActions.restore(
-            "\(alias) agrees.", project: seeded.ellison, store: try seeded.replyStore(), sharedLast: nil,
+            "\(alias) agrees.", project: seeded.ellison, store: try seeded.replyStore(),
             preferences: previewOn())
         XCTAssertEqual(named, "Maya Ellison agrees.")
         XCTAssertEqual(vaultFiles(seeded), before, "Restore text saves nothing")
@@ -62,7 +61,7 @@ final class ShortcutActionsTests: XCTestCase {
         let (seeded, alias) = try seeded()
         let restored = try ShortcutActions.restore(
             "\(alias) agrees.", project: seeded.harbour, store: try seeded.replyStore(),
-            sharedLast: seeded.sharedLast, preferences: previewOn())
+            preferences: previewOn())
         XCTAssertEqual(restored, "\(alias) agrees.")
     }
 
@@ -70,28 +69,24 @@ final class ShortcutActionsTests: XCTestCase {
         let (seeded, alias) = try seeded()
         XCTAssertThrowsError(try ShortcutActions.restore(
             "\(alias) agrees.", project: ProjectID(rawValue: String(repeating: "0", count: 32)),
-            store: try seeded.replyStore(), sharedLast: nil, preferences: previewOn())
+            store: try seeded.replyStore(), preferences: previewOn())
         ) { XCTAssertEqual($0 as? ShortcutFailure, .projectGone) }
     }
 
-    /// With no Project and an alias no copy for AI carried, only the place
-    /// shared last restores: never the first Project instead, whose aliases
-    /// may name other people.
-    func testRestoreTextWithNoProjectNeedsThePlaceSharedLast() throws {
+    /// With no Project and an alias no copy for AI carried, nothing
+    /// restores: never the last place copied from or the first Project, whose
+    /// aliases may name other people (#1781).
+    func testRestoreTextWithNoRecordedPlaceAsksForAProject() throws {
         let (seeded, _) = try seeded()
-        let gone = RestorePlace.document(DocumentID(rawValue: String(repeating: "0", count: 32)))
-        for sharedLast in [nil, gone] {
-            XCTAssertThrowsError(try ShortcutActions.restore(
-                "PERSON_99 agrees.", project: nil, store: try seeded.replyStore(), sharedLast: sharedLast,
-                preferences: previewOn())
-            ) { XCTAssertEqual($0 as? ShortcutFailure, .chooseProject) }
-        }
+        XCTAssertThrowsError(try ShortcutActions.restore(
+            "PERSON_99 agrees.", project: nil, store: try seeded.replyStore(), preferences: previewOn())
+        ) { XCTAssertEqual($0 as? ShortcutFailure, .chooseProject) }
     }
 
     func testRestoreTextRefusesWhileThePreviewIsOff() throws {
         let (seeded, alias) = try seeded()
         XCTAssertThrowsError(try ShortcutActions.restore(
-            "\(alias) agrees.", project: nil, store: try seeded.replyStore(), sharedLast: seeded.sharedLast,
+            "\(alias) agrees.", project: nil, store: try seeded.replyStore(),
             preferences: Fixture.preferences())
         ) { error in
             XCTAssertEqual(error as? ShortcutFailure, .previewOff)

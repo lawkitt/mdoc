@@ -66,28 +66,6 @@ final class RealCoreTests: XCTestCase {
         XCTAssertEqual(restored.reply?.aliasText.hasPrefix("Write to \(alias)"), true)
     }
 
-    /// Copy for AI and Share remember where the text went, by id only:
-    /// the Restore extension restores with it by default (#1091, the
-    /// maintainer's (a)).
-    func testSharingRemembersThePlaceForRestore() throws {
-        let core = try core()
-        let session = try reviewed(core)
-        let ready = try session.replaceAllPending()
-        XCTAssertNil(RestorePlaceFile(storage).read())
-        _ = try session.copyForAI()
-        XCTAssertEqual(RestorePlaceFile(storage).read(), .project(try XCTUnwrap(ready.projectID)))
-
-        let memo = try core.library.importDocument(.text("Write to ann@example.com."), title: "Memo", into: nil)
-        _ = try memo.recognize(observer: TestObserver())
-        _ = try memo.scan(observer: TestObserver())
-        _ = try memo.replaceAllPending()
-        _ = try memo.copyForAI()
-        let memoID = try XCTUnwrap((memo as? RealSession)?.vaultID)
-        XCTAssertEqual(RestorePlaceFile(storage).read(), .document(DocumentID(rawValue: memoID)))
-        let file = try String(contentsOf: storage.restorePlace, encoding: .utf8)
-        XCTAssertEqual(file, "{\"document\":\"\(memoID)\"}", "the id only")
-    }
-
     /// A scan that found nothing is still a scan (#673): after mdoc
     /// restarts the document is ready, not offered Find names again.
     func testAScanThatFoundNothingStaysScannedAfterARestart() throws {

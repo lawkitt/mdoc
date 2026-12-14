@@ -57,9 +57,9 @@ struct RestoreTextIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         try ShortcutActions.checkPreview(.shared)
-        let (store, sharedLast) = try CoreFactory.restoreExtension()
+        let store = try CoreFactory.restoreExtension()
         let restored = try ShortcutActions.restore(
-            reply, project: project.map { ProjectID(rawValue: $0.id) }, store: store, sharedLast: sharedLast,
+            reply, project: project.map { ProjectID(rawValue: $0.id) }, store: store,
             preferences: .shared)
         return .result(value: restored)
     }
@@ -98,7 +98,7 @@ struct ProjectQuery: EntityQuery {
 
     /// The Restore extension's read-only handle on the Vault.
     private static func store() throws -> any ReplyStore {
-        try CoreFactory.restoreExtension().store
+        try CoreFactory.restoreExtension()
     }
 }
 

@@ -3,8 +3,9 @@ import XCTest
 /// Restore with mdoc on a phone (#1091 Decisions 20 and 37, Vault &
 /// Projects item 10), as the maintainer checks it by hand: Copy for AI in
 /// mdoc, then a reply shared as text from Notes to the "mdoc" share
-/// extension, which restores with the place of the last Copy for AI and
-/// saves the reply; back in mdoc, the Reply panes list the replies,
+/// extension, which restores with the one place whose Copy for AI carried
+/// the reply's aliases, or asks where both did (#1781), and saves the
+/// reply; back in mdoc, the Reply panes list the replies,
 /// restored. mdoc's own Share sends a file, which the text-only extension
 /// does not take, so the text comes from Notes. The scratch notes it makes
 /// carry this run's title and are deleted. Device only: the Simulator has
@@ -28,7 +29,7 @@ final class DeviceRestoreUITests: XCTestCase {
     }
 
     @MainActor
-    func testRepliesSharedFromNotesRestoreWithThePlaceSharedLast() throws {
+    func testRepliesSharedFromNotesRestoreWithThePlaceTheirCopyCameFrom() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
         app.launchEnvironment["MDOC_SEED_RESTORE"] = "1"
@@ -45,11 +46,14 @@ final class DeviceRestoreUITests: XCTestCase {
         let projectReply = "Project reply: write to \(projectAlias) today."
         shareFromNotes(projectReply, notes: notes, expecting: "Project: \(Self.project)")
 
-        // The Unfiled document: the extension now defaults to it.
+        // The Unfiled document: the extension defaults to it, unless the
+        // Project handed out the same alias, when it asks.
         app.activate()
         let unfiledAlias = try copyForAI(Self.unfiledDocument, in: app)
         let unfiledReply = "Unfiled reply: ask \(unfiledAlias) first."
-        shareFromNotes(unfiledReply, notes: notes, expecting: "Document: \(Self.unfiledDocument)")
+        shareFromNotes(
+            unfiledReply, notes: notes, expecting: "Document: \(Self.unfiledDocument)",
+            picking: unfiledAlias == projectAlias ? Self.unfiledDocument : nil)
 
         // Back in mdoc: each Reply pane lists its reply, restored.
         app.activate()
@@ -159,9 +163,12 @@ final class DeviceRestoreUITests: XCTestCase {
     // MARK: Notes and the extension
 
     /// A scratch note with `reply`, shared to "mdoc": the extension's
-    /// picker shows `place`, then Save and Done.
+    /// picker shows `place`, picked from its menu as `choice` when the
+    /// extension could not pick, then Save and Done.
     @MainActor
-    private func shareFromNotes(_ reply: String, notes: XCUIApplication, expecting place: String) {
+    private func shareFromNotes(
+        _ reply: String, notes: XCUIApplication, expecting place: String, picking choice: String? = nil
+    ) {
         newNote(reply, notes: notes)
         let share = Self.first(notes.buttons, labels: ["Share", "Compartir"], identifiers: ["share"])
         XCTAssertTrue(share.waitForExistence(timeout: MdocUITest.timeout), dump(notes, "notes-note"))
@@ -177,7 +184,14 @@ final class DeviceRestoreUITests: XCTestCase {
 
         let picker = notes.descendants(matching: .any)["restore-project-picker"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 30), dump(notes, "extension"))
-        XCTAssertEqual(picker.label, place, "the extension's default place")
+        if let choice {
+            XCTAssertNotEqual(picker.label, place, "a tie picks no place")
+            picker.tap()
+            let item = notes.buttons[choice].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: MdocUITest.timeout), dump(notes, "place-menu"))
+            item.tap()
+        }
+        XCTAssertEqual(picker.label, place, "the extension's place")
         let save = notes.buttons["restore-save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: MdocUITest.timeout))
         save.tap()

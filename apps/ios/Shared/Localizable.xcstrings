@@ -517,7 +517,10 @@
     "Keeps the reply in mdoc with %@." : {
 
     },
-    "More than one place sent these aliases. Choose where the text came from." : {
+    "Choose the Project or document this text came from." : {
+
+    },
+    "mdoc could not read where this text was copied from. Choose the Project or document it came from." : {
 
     },
     "Move its documents to Unfiled" : {

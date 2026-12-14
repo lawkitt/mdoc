@@ -90,8 +90,8 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 - `Vault::handoffs` reads it; `Vault::reply_origin` reads replies by it,
   and `Vault::reply_places` names the places whose handoffs (never move
   entries) carried most of a reply's aliases: the Restore extension and
-  its shortcut preselect that place only when it is one, never the last
-  copy over a tie.
+  its shortcut use that place only when it is one, else ask; never the
+  last copy (#1781).
 
 ## Restoring
 

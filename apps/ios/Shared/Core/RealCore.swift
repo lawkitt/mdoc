@@ -351,21 +351,6 @@ final class RealLibrary: Library, @unchecked Sendable {
         return replies.map(SavedReply.init)
     }
 
-    /// Copy for AI or Share left from this saved document: the Restore
-    /// extension restores with its Project, or with it while it is Unfiled,
-    /// until the next one (#1091, the maintainer's (a)). Only the id is
-    /// written. A file that can't be written leaves the extension its
-    /// fallback, so it fails nothing.
-    fileprivate func rememberShared(vaultID: String) {
-        guard let info = try? vault.document(id: vaultID) else { return }
-        let place: RestorePlace = if let project = info.projectId {
-            .project(ProjectID(rawValue: project))
-        } else {
-            .document(DocumentID(rawValue: vaultID))
-        }
-        try? RestorePlaceFile(storage).write(place)
-    }
-
     /// The documents this run has a session for: opened, or imported.
     var openSessionCount: Int { lock.withLock { sessions.count } }
 
@@ -1354,8 +1339,6 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             // A change between the check and the read: why, as it is now.
             throw CoreError.handOffRefused(savedReadiness().flatMap(HandOffRefusal.init) ?? .failed)
         }
-        // The Restore extension restores with where it went.
-        library.rememberShared(vaultID: vaultID)
         return HandOff(text: text, fileName: handOff.fileName)
     }
 

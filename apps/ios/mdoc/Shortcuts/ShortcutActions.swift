@@ -10,7 +10,8 @@ import Foundation
 ///   document it made is not reviewed yet, and no action hides names
 ///   without review.
 /// - Restore text restores an AI reply with a Project's names, or with the
-///   place of the last Copy for AI or Share, as Restore with mdoc does. It
+///   one place whose Copy for AI carried its aliases, as Restore with mdoc
+///   does (#1781). It
 ///   saves nothing; the restored text goes wherever the shortcut sends it.
 enum ShortcutActions {
     /// Refused while Settings › AI connector (preview) is off.
@@ -19,14 +20,14 @@ enum ShortcutActions {
     }
 
     /// Restore text: `reply` restored with `project`'s names, or, with no
-    /// Project, with the one place that handed out its aliases, else the
-    /// place of the last Copy for AI or Share; never through a tie (#1781). Unlike the
+    /// Project, with the one place whose copies for AI carried its aliases;
+    /// with none or several, it asks for a Project (#1781). Unlike the
     /// Restore sheet, which shows the place it picked, nothing falls back
     /// to another Project: two Projects can give one alias to different
     /// people, and nobody sees which restored. Nothing is saved.
     @MainActor
     static func restore(
-        _ reply: String, project: ProjectID?, store: any ReplyStore, sharedLast: RestorePlace?,
+        _ reply: String, project: ProjectID?, store: any ReplyStore,
         preferences: Preferences
     ) throws -> String {
         try checkPreview(preferences)
@@ -37,15 +38,11 @@ enum ShortcutActions {
             place = .project(project)
             guard places.contains(place) else { throw ShortcutFailure.projectGone }
         } else {
-            // Where it came from could not be read: no place is guessed.
-            guard let sent = try? store.sentFrom(reply).filter(places.contains) else {
-                throw ShortcutFailure.chooseProject
-            }
-            guard sent.count <= 1 else { throw ShortcutFailure.chooseProject }
-            guard let only = sent.first ?? sharedLast.flatMap({ places.contains($0) ? $0 : nil }) else {
-                throw ShortcutFailure.chooseProject
-            }
-            place = only
+            // Where it came from could not be read, or not to one place: no
+            // place is guessed.
+            let sent = (try? store.sentFrom(reply).filter(places.contains)) ?? []
+            guard sent.count == 1 else { throw ShortcutFailure.chooseProject }
+            place = sent[0]
         }
         return try store.restore(reply, with: place).text
     }
@@ -64,7 +61,7 @@ enum ShortcutActions {
     /// has it, or kept by its id under a placeholder name when it is no
     /// longer there, or while the preview is off (the Vault is not read
     /// then). The action then runs and says why it refuses, rather than
-    /// running with no Project: Unfiled, or the place shared last.
+    /// running with no Project: Unfiled, or the place its copy went to.
     static func savedProjects(
         _ ids: [String], preferences: Preferences, store: () throws -> any ReplyStore
     ) -> [ProjectEntity] {
@@ -86,7 +83,8 @@ enum ShortcutFailure: Error, Equatable, LocalizedError {
     case noText
     case noReply
     case projectGone
-    /// Restore text with no Project, and no place shared last in mdoc.
+    /// Restore text with no Project, and not one place its aliases' copies
+    /// went to (#1781).
     case chooseProject
     /// The new document is open in mdoc, not yet Ready.
     case needsReview

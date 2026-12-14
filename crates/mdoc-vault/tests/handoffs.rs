@@ -520,3 +520,21 @@ fn a_stored_binding_stands_before_a_longer_handed_out_alias() {
     let restored = vault.restore_reply(&edited.id).unwrap().text;
     assert!(restored.starts_with("Anna Petrova"), "{restored}");
 }
+
+/// Independent read of d30f68f0, P1: another member's recorded copy of
+/// Bob's `PERSON_1` does not silence the letter's own move entry: they
+/// disagree, so a reply from the letter restores no one, never Bob.
+#[test]
+fn another_members_copy_does_not_silence_a_move_entry() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _, _) = letter(&vault);
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    let bob = holder(&vault, &Owner::Project(to.clone()), "PERSON_1");
+    let memo = ready(&vault, &to, "PERSON_1 wrote.", &[(0..8, &bob)]);
+    vault.hand_out(&memo).unwrap();
+    vault.move_document(&letter, Some(&to)).unwrap();
+
+    let restored = reply_restores(&vault, &letter);
+    assert!(!restored.contains("Bob Hart"), "{restored}");
+}

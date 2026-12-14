@@ -148,9 +148,6 @@ struct Seeded {
         try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore())
     }
 
-    /// The place of the last Copy for AI or Share, as the extension reads it.
-    var sharedLast: RestorePlace? { RestorePlaceFile(storage).read() }
-
     func session(_ id: DocumentID) throws -> any mdoc.DocumentSession {
         try core.library.session(for: id)
     }
