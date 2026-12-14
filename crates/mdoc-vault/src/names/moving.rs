@@ -225,7 +225,8 @@ pub fn carry(
     let mut renumbered: BTreeSet<NameId> = BTreeSet::new();
     // Each alias the text showed for a name that another name holds
     // where it goes: text nobody recorded may not restore that other one
-    // (#1781). Only this move's collisions, each once.
+    // (#1781). Only this move's collisions, each once; below, the earlier
+    // aliases it drops.
     let mut collided: Vec<HandedAlias> = Vec::new();
     for applied in &review.applied {
         let id = match by.wordings.get(&applied.name) {
@@ -252,6 +253,25 @@ pub fn carry(
                 });
             }
             renumbered.insert(id);
+        }
+    }
+    // Each earlier alias a name had at the source that it does not bring
+    // (Decision 64): older text with it may not restore whoever takes it
+    // there later (#1824).
+    for name in &incoming.names {
+        let (Some(is), Some(was)) = (by.names.get(&name.id), from.name(&name.id)) else {
+            continue;
+        };
+        let there = to.name(is);
+        for earlier in &was.earlier {
+            let kept = there.is_some_and(|n| n.alias == *earlier || n.earlier.contains(earlier));
+            if kept || collided.iter().any(|entry| entry.alias == *earlier) {
+                continue;
+            }
+            collided.push(HandedAlias {
+                alias: earlier.clone(),
+                name: (!name.forgotten).then(|| is.clone()),
+            });
         }
     }
     let mut review = review.clone();

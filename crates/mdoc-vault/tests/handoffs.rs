@@ -1007,3 +1007,21 @@ fn a_copy_from_outside_whose_alias_spells_the_projects_names_no_one() {
     let from = mdoc_vault::SharedFrom::Document(letter);
     assert_eq!(restores_from(&vault, from, reply), reply);
 }
+
+/// #1824: Anna, `PERSON_1` in the letter's Project, was renamed `CLIENT`;
+/// the letter moved out, and a move brings no earlier alias (Decision 64),
+/// so its own table gave `PERSON_1` to Nina. Older text saying `PERSON_1`
+/// for Anna names no one, never Nina.
+#[test]
+fn an_earlier_alias_a_move_dropped_names_no_one_its_new_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, project, anna) = letter(&vault);
+    let owner = Owner::Project(project.clone());
+    (vault.names(&owner).unwrap().rename(&anna, "CLIENT")).unwrap();
+    vault.move_document(&letter, None).unwrap();
+    let own = Owner::Document(letter.clone());
+    common::seed(&vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
+
+    assert_eq!(reply_restores(&vault, &letter), "PERSON_1 agreed.");
+}
