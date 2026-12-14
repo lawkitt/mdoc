@@ -393,9 +393,11 @@
 # in the Project (PERSON_2 = Anna), waits behind the move to Unfiled and
 # is saved there, read against the Unfiled table, where the move brought
 # Clara, a name document 1 never uses, as PERSON_2; the saved token comes
-# back to the Project with Clara.
-open document 1's reply box names Clara Moss where Anna Petrova stood: (42000019, &[op(Mark, 0, 4, true), op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(CopyOut, 1, 0, true), op(Move, 1, 5, true), ])
+# back to the Project with Clara. Fixed with #1781: a move saves the box
+# first, where it was pasted, and carries only wordings in use.
+(42000019, &[op(Mark, 0, 4, true), op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(CopyOut, 1, 0, true), op(Move, 1, 5, true), ])
 # #1581, for #1781: found by the long search on #1797 and failing on main
 # fa141cc9 too. After merges and undone moves, Apply in document 2
-# writes PERSON_4 for Dmitry, an alias its table gives Boris; not diagnosed.
-open document 2 names Boris Ivanov where Dmitry Orlov stood: (1000621, &[op(Mark, 0, 0, true), op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 1, 5, true), op(Rename, 1, 0, true), op(DeleteProject, 1, 0, true), op(MoveNew, 1, 0, true), op(Mark, 1, 0, true), op(Move, 1, 0, true), op(Mark, 1, 4, true), op(Merge, 1, 0, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(UndoMove, 1, 0, true), op(Move, 2, 1, true), op(UndoMove, 2, 0, true), op(Apply, 2, 0, true), ])
+# writes PERSON_4 for Dmitry, an alias its table gives Boris. Fixed with
+# #1781: an Undo brings back no name only its Project matched.
+(1000621, &[op(Mark, 0, 0, true), op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 1, 5, true), op(Rename, 1, 0, true), op(DeleteProject, 1, 0, true), op(MoveNew, 1, 0, true), op(Mark, 1, 0, true), op(Move, 1, 0, true), op(Mark, 1, 4, true), op(Merge, 1, 0, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(UndoMove, 1, 0, true), op(Move, 2, 1, true), op(UndoMove, 2, 0, true), op(Apply, 2, 0, true), ])
