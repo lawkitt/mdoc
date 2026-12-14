@@ -41,10 +41,12 @@ pub struct ReplyToken {
   no alias as written covers that text: today's matcher gives the loose
   reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
   name.
-- A custom alias held as written whose generated spelling any handoff
-  carried for someone else reads as no one until Who is names it, carried
-  itself or not (#1810): it is either. So a copy that carried both Anna's
-  `PERSON-1` and Carl's `PERSON_1` leaves `PERSON-1` to Who is.
+- A custom alias held as written that the matcher also reads as a
+  generated alias (`PERSON-1`, not `PERSON__1`), where any handoff carried
+  that alias for someone else than it reads, reads as no one until Who is
+  names it, carried itself or not (#1810): it is either. So a copy that
+  carried both Anna's `PERSON-1` and Carl's `PERSON_1` leaves `PERSON-1`
+  to Who is.
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
 - Text sent while X was merged into Y carries Y's alias, so after an

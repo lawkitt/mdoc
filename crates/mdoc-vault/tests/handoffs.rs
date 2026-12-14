@@ -754,3 +754,64 @@ fn a_copy_of_a_custom_alias_and_its_generated_spelling_leaves_it_to_who_is() {
     let restored = vault.restore_reply(&reply).unwrap().text;
     assert_eq!(restored, "Anna Petrova agreed.");
 }
+
+/// Codex on #1814's delta, P1: Anna handed out `PERSON_1`, then was
+/// renamed `PERSON-1`; Boris's letter, which handed out its own custom
+/// `PERSON-1`, moved in. A reply's `PERSON-1` is Boris's copy or Anna's
+/// spelled loosely: no one, never Boris.
+#[test]
+fn a_custom_alias_whose_copies_disagree_with_its_spelling_names_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, project, anna) = letter(&vault);
+    vault.hand_out(&letter).unwrap();
+    let owner = Owner::Project(project.clone());
+    (vault.names(&owner).unwrap().rename(&anna, "PERSON-1")).unwrap();
+    let boris = Person {
+        custom: true,
+        ..person("PERSON-1", &["Boris Ivanov"])
+    };
+    let hart = new_project(&vault, "Ivanov", &[boris]).id;
+    let boris = holder(&vault, &Owner::Project(hart.clone()), "PERSON-1");
+    let note = ready(&vault, &hart, "PERSON-1 wrote.", &[(0..8, &boris)]);
+    vault.hand_out(&note).unwrap();
+    vault.move_document(&note, Some(&project)).unwrap();
+
+    let reply = berg_reply(&vault, &project, "PERSON-1 agreed.");
+    assert_eq!(
+        vault.restore_reply(&reply).unwrap().text,
+        "PERSON-1 agreed."
+    );
+}
+
+/// Codex on #1814's delta, P2: `PERSON__1` is no spelling of `PERSON_1`
+/// the matcher reads, so Carl's `PERSON_1` beside it leaves Anna's
+/// custom `PERSON__1` hers.
+#[test]
+fn a_custom_alias_no_generated_spelling_reads_names_its_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let anna = Person {
+        custom: true,
+        ..person("PERSON__1", &["Anna Petrova"])
+    };
+    let project = new_project(&vault, "Berg", &[person("PERSON_1", &["Carl Berg"]), anna]).id;
+    let owner = Owner::Project(project.clone());
+    let (carl, anna) = (
+        holder(&vault, &owner, "PERSON_1"),
+        holder(&vault, &owner, "PERSON__1"),
+    );
+    let memo = ready(
+        &vault,
+        &project,
+        "PERSON__1 met PERSON_1.",
+        &[(0..9, &anna), (14..22, &carl)],
+    );
+    vault.hand_out(&memo).unwrap();
+
+    let reply = berg_reply(&vault, &project, "PERSON__1 agreed.");
+    assert_eq!(
+        vault.restore_reply(&reply).unwrap().text,
+        "Anna Petrova agreed."
+    );
+}

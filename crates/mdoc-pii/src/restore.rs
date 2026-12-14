@@ -463,18 +463,17 @@ impl RestoreMap {
                 }
                 // Its handoffs by the alias it is (`alias_key`): a spelling
                 // of a generated alias reads as that alias's. A custom one
-                // held as written whose generated spelling went out for
-                // someone else is either: no one (#1810).
+                // held as written that the matcher also reads as a
+                // generated alias is either where that alias went out for
+                // someone else than it reads: no one (#1810).
                 let key = alias_key(names, written);
-                let custom = (key == written).then(|| generated_alias(written)).flatten();
-                let other = (custom.filter(|alias| alias != written))
-                    .and_then(|alias| origin.handed.get(&alias))
-                    .is_some_and(|handed| *handed != name);
-                if other {
-                    return (range, None);
-                }
                 let handed = (origin.handed.get(written)).or_else(|| origin.handed.get(&key));
-                (range, handed.cloned().unwrap_or(name))
+                let read = handed.cloned().unwrap_or(name);
+                let spelled = (key == written).then(|| matched_alias(written)).flatten();
+                let other = (spelled.filter(|alias| alias != written))
+                    .and_then(|alias| origin.handed.get(&alias))
+                    .is_some_and(|handed| *handed != read);
+                (range, if other { None } else { read })
             })
             .collect()
     }
@@ -1021,6 +1020,16 @@ fn word_end(text: &str, at: usize) -> bool {
 }
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
+}
+
+/// The generated alias the matcher reads all of `written` as, if any.
+fn matched_alias(written: &str) -> Option<String> {
+    match generated_tokens(written, &|_| None).as_slice() {
+        [(range, (category, number), _)] if *range == (0..written.len()) => {
+            Some(format!("{}_{number}", category.token()))
+        }
+        _ => None,
+    }
 }
 
 /// Generated-alias candidates: a category token in any case, one separator
