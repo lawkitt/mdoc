@@ -230,9 +230,17 @@ impl Workspace {
             return Ran::Ended;
         }
         // A reply pasted in its box and not saved yet is saved now, read
-        // where it was pasted, never where the move takes it (#1781).
-        if let Some(tab) = tab {
-            self.save_box(tab, false, &vault, window, cx);
+        // where it was pasted, never where the move takes it (#1781). If
+        // it can't be, nothing moves.
+        if let Some(tab) = tab
+            && let Err(why) = self.save_box(tab, false, &vault, window, cx)
+        {
+            self.projects.moving.remove(&document);
+            let title =
+                (self.tab_view(tab)).map_or_else(String::new, |v| v.read(cx).display_name());
+            self.notices.post(text::could_not_move_curly(&title, why));
+            cx.notify();
+            return Ran::Ended;
         }
         let from = self.project_of(id);
         let before = vault.document(id).ok();

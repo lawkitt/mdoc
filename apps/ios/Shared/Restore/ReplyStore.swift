@@ -10,8 +10,9 @@ protocol ReplyStore: AnyObject, Sendable {
     /// The places a reply can restore with, as the picker lists them.
     func places() -> RestorePlaces
     /// Where `reply`'s text was most likely shared from, by what mdoc
-    /// recorded it handed out (#1781): one place, a tie, or none.
-    func sentFrom(_ reply: String) -> [RestorePlace]
+    /// recorded it handed out (#1781): one place, a tie, or none. Throws
+    /// when that could not be read.
+    func sentFrom(_ reply: String) throws -> [RestorePlace]
     /// `reply` restored as saving it with `place` would restore it.
     func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult
     /// Saves `reply`, as received, for `place`: a Project's reply, or an
@@ -63,8 +64,8 @@ final class VaultReplyStore: ReplyStore, @unchecked Sendable {
             unfiled: vault.unfiled().map { LibraryDocument($0, id: DocumentID(rawValue: $0.id)) })
     }
 
-    func sentFrom(_ reply: String) -> [RestorePlace] {
-        ((try? vault.replyPlaces(markdown: reply)) ?? []).map(RestorePlace.init)
+    func sentFrom(_ reply: String) throws -> [RestorePlace] {
+        try vaultCall { try vault.replyPlaces(markdown: reply) }.map(RestorePlace.init)
     }
 
     func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult {

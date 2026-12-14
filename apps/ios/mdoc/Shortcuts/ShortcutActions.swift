@@ -37,7 +37,10 @@ enum ShortcutActions {
             place = .project(project)
             guard places.contains(place) else { throw ShortcutFailure.projectGone }
         } else {
-            let sent = store.sentFrom(reply).filter(places.contains)
+            // Where it came from could not be read: no place is guessed.
+            guard let sent = try? store.sentFrom(reply).filter(places.contains) else {
+                throw ShortcutFailure.chooseProject
+            }
             guard sent.count <= 1 else { throw ShortcutFailure.chooseProject }
             guard let only = sent.first ?? sharedLast.flatMap({ places.contains($0) ? $0 : nil }) else {
                 throw ShortcutFailure.chooseProject

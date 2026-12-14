@@ -294,10 +294,14 @@ impl Workspace {
             },
             None => Err(self.no_row_refusal(&view, cx)),
         };
+        let copied = outcome.is_ok();
         view.update(cx, |view, cx| match outcome {
             Ok(text) => view.copy_checked_for_ai(text, cx),
             Err(why) => view.copy_for_ai_refused(why, cx),
         });
+        if copied {
+            self.refresh_box_origins(cx);
+        }
     }
 
     /// Run a refused Copy for AI's step in tab `id`, unless its document is

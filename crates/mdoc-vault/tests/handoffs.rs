@@ -353,3 +353,170 @@ fn an_unrecorded_alias_restores_again_once_its_move_is_undone() {
 
     assert_eq!(reply_restores(&vault, &letter), "Anna Petrova agreed.");
 }
+
+/// Codex on #1799, P2 7: a recorded Copy for AI says `PERSON_1` was Anna,
+/// so after the move into Bob's `PERSON_1` Project a late reply restores
+/// her; the move's own entry speaks only for text nobody recorded.
+#[test]
+fn a_recorded_copy_still_restores_after_a_colliding_move() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _, _) = letter(&vault);
+    vault.hand_out(&letter).unwrap();
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+
+    assert_eq!(reply_restores(&vault, &letter), "Anna Petrova agreed.");
+}
+
+/// Codex on #1799, P1 2: a loose spelling of the collided alias restores
+/// no one either, never Bob.
+#[test]
+fn a_loose_spelling_of_a_collided_alias_restores_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _, _) = letter(&vault);
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+
+    let from = mdoc_vault::SharedFrom::Document(letter.clone());
+    for text in ["PERSON-1 agreed.", "person 1 agreed."] {
+        let reply = vault
+            .save_shared_reply(&from, "Reply".into(), None, text.into())
+            .unwrap();
+        let restored = vault.restore_reply(&reply.id).unwrap().text;
+        assert!(!restored.contains("Bob Hart"), "{restored}");
+    }
+}
+
+/// Codex on #1799, P1 4: Anna forgotten before the move still leaves her
+/// `PERSON_1` naming no one where Bob holds it.
+#[test]
+fn a_forgotten_names_collided_alias_restores_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, from, anna) = letter(&vault);
+    vault
+        .names(&Owner::Project(from))
+        .unwrap()
+        .forget(&anna)
+        .unwrap();
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+
+    let restored = reply_restores(&vault, &letter);
+    assert!(!restored.contains("Bob Hart"), "{restored}");
+}
+
+/// Codex on #1799, P1 6: two Projects handed out `PERSON_1`; a reply with
+/// it inflected (`PERSON_1у`) ties them, never picks one.
+#[test]
+fn an_inflected_alias_two_places_handed_out_ties_them() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (first, _, _) = letter(&vault);
+    let (second, _, _) = letter(&vault);
+    vault.hand_out(&first).unwrap();
+    vault.hand_out(&second).unwrap();
+
+    let places = vault.reply_places("PERSON_1у согласна.").unwrap();
+    assert_eq!(places.len(), 2, "{places:?}");
+}
+
+/// Codex on #1799, P1 1: a proposal the Project made, still pending when
+/// the move is undone, goes with its wording: the document opens again,
+/// and so moves again.
+#[test]
+fn an_undone_move_leaves_a_review_that_opens() {
+    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    let bob = holder(&vault, &Owner::Project(to.clone()), "PERSON_1");
+    let text = "Bob Hart signed.";
+    let letter = vault
+        .create_document(new_document(None, "Letter", text))
+        .unwrap()
+        .id;
+    let moved = vault.move_document(&letter, Some(&to)).unwrap();
+    // The Project's names propose Bob, undetected, still pending.
+    let proposed = SavedWording {
+        id: 1,
+        name: Some(NameRef {
+            name: bob.clone(),
+            wording: 0,
+        }),
+        category: Some(mdoc_pii::Category::Person),
+        mentions: std::iter::once(0..8).collect(),
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: false,
+        recognizer: None,
+        mid_sentence: false,
+        cues: None,
+        managed: false,
+        own: None,
+        seed: None,
+        automatic: false,
+        every_mention: false,
+        surname: false,
+    };
+    let review = SavedReview {
+        wordings: vec![proposed],
+        pending: vec![SavedMention {
+            id: 2,
+            wording: 1,
+            range: 0..8,
+        }],
+        next_id: 3,
+        ..Default::default()
+    };
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    vault.undo_move(&moved.undo).unwrap();
+
+    vault.move_document(&letter, Some(&to)).unwrap();
+}
+
+/// Codex on #1799, P1 3: a reply's stored binding of `PERSON_1` to Anna
+/// stands where it is written after its Unfiled document joins a Project
+/// whose handoffs carried Boris's longer `PERSON_1-staff`: an edit keeps
+/// Anna (#1527 Decision 59).
+#[test]
+fn a_stored_binding_stands_before_a_longer_handed_out_alias() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let to = new_project(
+        &vault,
+        "Ivanov",
+        &[person("PERSON_1-staff", &["Boris Ivanov"])],
+    )
+    .id;
+    let boris = holder(&vault, &Owner::Project(to.clone()), "PERSON_1-staff");
+    let memo = ready(&vault, &to, "PERSON_1-staff wrote.", &[(0..14, &boris)]);
+    vault.hand_out(&memo).unwrap();
+
+    let letter = vault
+        .create_document(new_document(None, "Letter", "PERSON_1 signed."))
+        .unwrap()
+        .id;
+    let own = Owner::Document(letter.clone());
+    common::seed(&vault, &own, &[person("PERSON_1", &["Anna Petrova"])]);
+    let from = mdoc_vault::SharedFrom::Document(letter.clone());
+    let reply = vault
+        .save_shared_reply(&from, "Reply".into(), None, "PERSON_1-staff met.".into())
+        .unwrap();
+    vault.move_document(&letter, Some(&to)).unwrap();
+
+    let edited = vault
+        .update_shared_reply(
+            &reply.id,
+            &from,
+            "Reply".into(),
+            "PERSON_1-staff met again.".into(),
+        )
+        .unwrap();
+    let restored = vault.restore_reply(&edited.id).unwrap().text;
+    assert!(restored.starts_with("Anna Petrova"), "{restored}");
+}

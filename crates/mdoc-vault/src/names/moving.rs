@@ -195,7 +195,7 @@ pub fn carry(
         to.name(shown).map(|name| name.alias.clone())
     };
     let mut renumbered: BTreeSet<NameId> = BTreeSet::new();
-    // Each alias the text showed for a live name that another name holds
+    // Each alias the text showed for a name that another name holds
     // where it goes: text nobody recorded may not restore that other one
     // (#1781). Only this move's collisions, each once.
     let mut collided: Vec<HandedAlias> = Vec::new();
@@ -210,15 +210,17 @@ pub fn carry(
         if let Some(alias) = alias(&id)
             && shown != Some(alias.as_str())
         {
+            // A forgotten name's occurrence collides too, recorded as no
+            // one: its id restores nothing, and no id is recorded for it.
             if let Some(shown) = shown
-                && from.standing(&applied.name.name) == Standing::Live
                 && let Some(holder) = to.alias_holder(shown)
                 && to.shown_id(holder) != to.shown_id(&id)
                 && !collided.iter().any(|entry| entry.alias == shown)
             {
+                let live = from.standing(&applied.name.name) == Standing::Live;
                 collided.push(HandedAlias {
                     alias: shown.to_string(),
-                    name: Some(id.clone()),
+                    name: live.then(|| id.clone()),
                 });
             }
             renumbered.insert(id);
@@ -228,6 +230,11 @@ pub fn carry(
     review.wordings.retain(|wording| {
         in_use(wording) || (wording.name.as_ref()).is_none_or(|r| by.wordings.contains_key(r))
     });
+    // A mention pending on a wording left behind goes with it.
+    let left: HashSet<u64> = review.wordings.iter().map(|w| w.id).collect();
+    review
+        .pending
+        .retain(|mention| left.contains(&mention.wording));
     let (review, text) = review.translated(carried.text, &by, &alias);
 
     // A token's name that did not come, one the source never held, names

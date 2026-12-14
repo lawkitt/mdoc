@@ -49,7 +49,9 @@ final class RestoreViewModel {
         self.store = store
         self.reply = reply
         let places = store.places()
-        let sent = store.sentFrom(reply).filter(places.contains)
+        // Where it came from could not be read: the user picks, as for a
+        // tie.
+        let sent = (try? store.sentFrom(reply).filter(places.contains)) ?? places.all
         self.places = places
         tied = sent.count > 1
         selected = Self.defaultPlace(sent: sent, sharedLast: sharedLast, in: places)

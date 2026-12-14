@@ -451,6 +451,9 @@ impl Workspace {
                 if let Some(view) = this.tab_view(id) {
                     this.reread_box_reply(&view, cx);
                 }
+                // A move it landed from changes what its Project's
+                // documents handed out (#1781).
+                this.refresh_box_origins(cx);
                 // Move to New Project's reload: its name is ready to edit.
                 if moved {
                     this.name_moved_project(Some(id), &loading, window, cx);

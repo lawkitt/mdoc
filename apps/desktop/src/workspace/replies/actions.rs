@@ -9,7 +9,7 @@ use crate::workspace::{
 };
 use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
-use mdoc_pii::restore::RestoredText;
+use mdoc_pii::restore::{Origin, RestoredText};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, Vault, VaultError};
 
@@ -146,7 +146,10 @@ impl Workspace {
                 if (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d)) {
                     return;
                 }
-                (self.save_box(tab, open, &vault, window, cx), open)
+                (
+                    self.save_box(tab, open, &vault, window, cx).ok().flatten(),
+                    open,
+                )
             }
             ReplySave::Pasted {
                 tab,
@@ -184,7 +187,7 @@ impl Workspace {
     /// its document where it is now: run as a save comes up, and by a move
     /// of its document before it moves, so a draft is read where it was
     /// pasted, never where the move takes it (#1774, #1781). The reply's
-    /// id, saved or kept.
+    /// id, saved or kept; why, when a draft the box holds was not saved.
     pub(in crate::workspace) fn save_box(
         &mut self,
         tab: u64,
@@ -192,9 +195,9 @@ impl Workspace {
         vault: &Vault,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
+    ) -> Result<Option<String>, String> {
         let (Some(view), Some(document)) = (self.tab_view(tab), self.tab_document(tab, cx)) else {
-            return None;
+            return Ok(None);
         };
         let (saved, unsaved, title) = view.read_with(cx, |view, _| {
             let name = view.display_name();
@@ -207,16 +210,16 @@ impl Workspace {
         });
         let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
         match unsaved {
-            None => saved,
+            None => Ok(saved),
             Some(_) if unready.is_some() => {
                 // Left unsaved for its next save, unless something
                 // waits on it now.
+                let why = unready.unwrap_or_default().to_string();
                 if open || self.tabs.closing_after_write.contains(&tab) || self.quit_flow.quitting()
                 {
-                    let why = unready.unwrap_or_default().to_string();
-                    self.reply_failed(Some(tab), why, window, cx);
+                    self.reply_failed(Some(tab), why.clone(), window, cx);
                 }
-                None
+                Err(why)
             }
             Some((markdown, revision)) => {
                 let from = SharedFrom::Document(document.as_str().to_string());
@@ -247,11 +250,11 @@ impl Workspace {
                             page.made_from = None;
                             self.refresh_reply_page(cx);
                         }
-                        Some(reply.id)
+                        Ok(Some(reply.id))
                     }
                     Err(error) => {
                         self.reply_failed(Some(tab), error.to_string(), window, cx);
-                        None
+                        Err(error.to_string())
                     }
                 }
             }
@@ -260,16 +263,34 @@ impl Workspace {
 
     /// Where `view`'s document handed out its aliases, as the Vault holds
     /// it now: its box reads an alias new to its reply by it (#1781).
+    /// One that can't be read restores no alias new to its reply.
     fn read_box_origin(&self, view: &Entity<DocumentView>, vault: &Vault, cx: &mut Context<Self>) {
         let document = view.read_with(cx, |view, _| view.session.document.vault.clone());
-        if let Some(document) = document
-            && let Ok(origin) =
-                vault.reply_origin(&SharedFrom::Document(document.as_str().to_string()))
-        {
+        if let Some(document) = document {
+            let from = SharedFrom::Document(document.as_str().to_string());
+            let origin = vault
+                .reply_origin(&from)
+                .unwrap_or_else(|_| Origin::unread());
             view.update(cx, |view, cx| {
                 view.reply.set_origin(origin);
                 cx.notify();
             });
+        }
+    }
+
+    /// Every open box reads its document's origin again: a copy for AI or
+    /// a move changed what a Project's documents handed out (#1781).
+    pub(crate) fn refresh_box_origins(&mut self, cx: &mut Context<Self>) {
+        let Some(vault) = self.vault.vault().cloned() else {
+            return;
+        };
+        let views: Vec<_> = (self.tabs.iter())
+            .filter_map(|tab| tab.view().cloned())
+            .collect();
+        for view in views {
+            if view.read(cx).reply.exists() {
+                self.read_box_origin(&view, &vault, cx);
+            }
         }
     }
 

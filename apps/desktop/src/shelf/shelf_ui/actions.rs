@@ -63,6 +63,8 @@ impl ShelfView {
 
     /// The row is the document used last: the clipboard source follows it.
     pub(super) fn used(&mut self, index: usize, cx: &mut Context<Self>) {
+        // What it handed out changes how open boxes read a reply (#1781).
+        let _ = (self.workspace).update(cx, |workspace, _, cx| workspace.refresh_box_origins(cx));
         let Some(document) = self.rows.read(cx).documents().get(index) else {
             return;
         };

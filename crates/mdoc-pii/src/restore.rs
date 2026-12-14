@@ -17,6 +17,40 @@ pub struct Origin {
     /// Each alias handed out, with the one name every handoff read it as;
     /// `None` where they disagree or it names no one there now.
     pub handed: HashMap<String, Option<crate::names::NameId>>,
+    /// It could not be read: no alias a stored binding does not hold
+    /// names anyone.
+    pub unread: bool,
+}
+
+impl Origin {
+    /// What a reader that could not read the origin uses.
+    pub fn unread() -> Self {
+        Self {
+            unread: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// The generated alias `written` spells loosely (`person 1`, `PERSON-1`,
+/// `Person_01` for `PERSON_1`), as the reply matcher reads it; `None` for
+/// any other text.
+pub fn generated_alias(written: &str) -> Option<String> {
+    let mut joined = String::new();
+    let mut gap = false;
+    for c in written.trim().chars() {
+        if c.is_alphanumeric() {
+            if gap && !joined.is_empty() {
+                joined.push('_');
+            }
+            gap = false;
+            joined.extend(c.to_uppercase());
+        } else {
+            gap = true;
+        }
+    }
+    let (category, number) = parse_alias(&joined)?;
+    Some(format!("{}_{number}", category.token()))
 }
 
 /// One name a restore map reads: its id in its table (empty for a
@@ -367,30 +401,36 @@ impl RestoreMap {
     }
     /// [`Self::read_reply`] of a reply to text its owner's documents
     /// handed out (#1781; docs/specs/names-replies.md, Where an alias came
-    /// from): an alias `kept` binds keeps that id; else one `origin` says
-    /// was handed out names what every handoff read it as, or no one where
-    /// they disagree, whoever holds it now; else it names its holder only
-    /// when `origin` lets an unrecorded alias name that holder.
+    /// from). Read with `kept` alone first, so a stored binding stands
+    /// where it is written whatever was handed out over it; then a token
+    /// `kept` does not bind names what `origin` read its alias as, a loose
+    /// spelling of a generated alias by that alias, else its holder; with
+    /// `origin` unread, no one.
     pub fn read_reply_from(
         names: &[crate::names::NameView],
         text: &str,
         kept: &HashMap<&str, &str>,
         origin: &Origin,
     ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
-        let mut bound: HashMap<&str, &str> = (origin.handed.iter())
-            .filter_map(|(alias, id)| Some((alias.as_str(), id.as_deref()?)))
-            .collect();
-        bound.extend(kept.iter().map(|(alias, id)| (*alias, *id)));
-        (Self::read_reply(names, text, &bound).into_iter())
+        (Self::read_reply(names, text, kept).into_iter())
             .map(|(range, name)| {
                 let written = text.get(range.clone()).unwrap_or_default();
                 if kept.contains_key(written) {
                     return (range, name);
                 }
-                if let Some(handed) = origin.handed.get(written) {
-                    return (range, handed.clone());
+                if origin.unread {
+                    return (range, None);
                 }
-                (range, name)
+                let generated = generated_alias(written);
+                let handed = (origin.handed.get(written)).or_else(|| {
+                    generated
+                        .as_ref()
+                        .and_then(|alias| origin.handed.get(alias))
+                });
+                match handed {
+                    Some(handed) => (range, handed.clone()),
+                    None => (range, name),
+                }
             })
             .collect()
     }
