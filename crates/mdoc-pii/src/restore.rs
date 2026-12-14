@@ -410,14 +410,22 @@ impl RestoreMap {
             .collect()
     }
     /// What a stored reply binds, for [`Self::read_reply_from`]'s `kept`:
-    /// each token of `markdown` that names someone, as written, with its id.
+    /// each token of `markdown` as written, with the id it names, `None`
+    /// where it names no one; one that names someone wins.
     pub fn kept<'a>(
         markdown: &'a str,
         tokens: impl IntoIterator<Item = (Range<usize>, Option<&'a str>)>,
-    ) -> HashMap<&'a str, &'a str> {
-        (tokens.into_iter())
-            .filter_map(|(range, id)| Some((markdown.get(range)?, id?)))
-            .collect()
+    ) -> HashMap<&'a str, Option<&'a str>> {
+        let mut kept: HashMap<&str, Option<&str>> = HashMap::new();
+        for (range, id) in tokens {
+            if let Some(written) = markdown.get(range) {
+                let entry = kept.entry(written).or_insert(id);
+                if entry.is_none() {
+                    *entry = id;
+                }
+            }
+        }
+        kept
     }
     /// [`Self::read_reply`] of a reply to text its owner's documents
     /// handed out (#1781; docs/specs/names-replies.md, Where an alias came
@@ -433,20 +441,19 @@ impl RestoreMap {
     pub fn read_reply_from(
         names: &[crate::names::NameView],
         text: &str,
-        kept: &HashMap<&str, &str>,
+        kept: &HashMap<&str, Option<&str>>,
         origin: &Origin,
     ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
-        // A kept alias another name holds now, which the document's
-        // handoffs read as someone else (a move gave it away), binds no
-        // more: text with it reads as no one (#1826).
+        // The name `id` shows as: links followed, a forgotten name itself.
         let shown = |id: &str| -> String {
             let mut at = id.to_string();
             for _ in 0..names.len() {
-                let next = (names.iter().find(|name| name.id == at))
-                    .and_then(|name| name.merged_into.clone());
-                match next {
-                    Some(next) => at = next,
-                    None => break,
+                let Some(name) = names.iter().find(|name| name.id == at) else {
+                    break;
+                };
+                match (&name.merged_into, name.forgotten) {
+                    (Some(next), false) => at = next.clone(),
+                    _ => break,
                 }
             }
             at
@@ -456,20 +463,34 @@ impl RestoreMap {
                 .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
                 .map(|name| name.id.as_str())
         };
-        let stale: HashSet<String> = (kept.iter())
-            .filter(|(written, id)| {
-                let key = alias_key(names, written);
-                let handed = (origin.handed.get(**written)).or_else(|| origin.handed.get(&key));
-                let other =
-                    handed.is_some_and(|handed| handed.as_deref().map(shown) != Some(shown(id)));
-                other
-                    && (holder(&key).or_else(|| holder(written)))
-                        .is_some_and(|at| shown(at) != shown(id))
-            })
-            .map(|(written, _)| alias_key(names, written))
+        // A kept alias another name holds now, which the document's
+        // handoffs read as someone else (a move gave it away), binds no
+        // more (#1826).
+        let stale = |written: &str, id: &str| {
+            let key = alias_key(names, written);
+            let other = |alias: &str| {
+                (origin.handed.get(alias))
+                    .is_some_and(|handed| handed.as_deref().map(shown) != Some(shown(id)))
+            };
+            (other(written) || other(&key))
+                && (holder(&key).or_else(|| holder(written)))
+                    .is_some_and(|at| shown(at) != shown(id))
+        };
+        // What the stored reply reads as no one stays so until Who is: an
+        // alias it holds is never new to it.
+        let none: HashSet<&str> = (kept.iter())
+            .filter(|(written, id)| id.is_none_or(|id| stale(written, id)))
+            .map(|(written, _)| *written)
             .collect();
-        let kept: HashMap<&str, &str> = (kept.iter())
-            .filter(|(written, _)| !stale.contains(&alias_key(names, written)))
+        let none_keys: HashSet<String> = none
+            .iter()
+            .map(|written| alias_key(names, written))
+            .collect();
+        let bound: HashMap<&str, &str> = (kept.iter())
+            .filter_map(|(written, id)| Some((*written, (*id)?)))
+            .collect();
+        let kept: HashMap<&str, &str> = (bound.iter())
+            .filter(|(written, _)| !none.contains(*written))
             .map(|(written, id)| (*written, *id))
             .collect();
         let kept = &kept;
@@ -484,14 +505,19 @@ impl RestoreMap {
                 }
             }
         }
-        (Self::read_reply(names, text, kept).into_iter())
+        // Read with every binding, so the stored spellings tokenize as
+        // they did; those that bind no more are cleared below.
+        (Self::read_reply(names, text, &bound).into_iter())
             .map(|(range, name)| {
                 let written = text.get(range.clone()).unwrap_or_default();
-                if stale.contains(&alias_key(names, written)) {
+                if none.contains(written) {
                     return (range, None);
                 }
                 if kept.contains_key(written) {
                     return (range, name);
+                }
+                if none_keys.contains(&alias_key(names, written)) {
+                    return (range, None);
                 }
                 let bound = (generated_key(names, written))
                     .and_then(|alias| spelled.get(&alias).copied().flatten());

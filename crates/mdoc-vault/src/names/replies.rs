@@ -93,7 +93,7 @@ impl NamesTable {
     fn read_tokens(
         &self,
         markdown: &str,
-        kept: &HashMap<&str, &str>,
+        kept: &HashMap<&str, Option<&str>>,
         origin: &Origin,
     ) -> Vec<NameToken> {
         (RestoreMap::read_reply_from(&self.views(), markdown, kept, origin).into_iter())

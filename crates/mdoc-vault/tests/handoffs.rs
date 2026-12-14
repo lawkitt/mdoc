@@ -1151,3 +1151,167 @@ fn an_edit_reads_an_alias_who_is_named_that_a_move_found_held_as_no_one() {
     let edited = edited.unwrap().id;
     assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
 }
+
+/// Codex on #1826, P1 3: Who is named the note's `PERSON_9` Nina while no
+/// one held it; Carl took it since, and a copy carried it for him. The
+/// first edit reads it as no one, and so does the next, never Carl for
+/// text that may mean Nina.
+#[test]
+fn a_token_an_edit_read_as_no_one_stays_so_in_the_next() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_1 wrote to PERSON_9.";
+    let note = (vault.create_document(new_document(None, "Note", text)))
+        .unwrap()
+        .id;
+    let own = Owner::Document(note.clone());
+    common::seed(&vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
+    let nina = holder(&vault, &own, "PERSON_1");
+    let applied = |id: u64, range: std::ops::Range<usize>, name: &str| SavedApplied {
+        id,
+        range,
+        name: NameRef {
+            name: name.to_string(),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        next_id: 2,
+        applied: vec![applied(1, 0..8, &nina)],
+        ..Default::default()
+    };
+    set_ready(&vault, &note, Some(review));
+    let from = mdoc_vault::SharedFrom::Document(note.clone());
+    let saved = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_9 agreed.".into());
+    let saved = saved.unwrap().id;
+    vault.assign_reply_alias(&saved, "PERSON_9", &nina).unwrap();
+    common::seed(&vault, &own, &[person("PERSON_9", &["Carl Dunn"])]);
+    let carl = holder(&vault, &own, "PERSON_9");
+    let review = SavedReview {
+        next_id: 3,
+        applied: vec![applied(1, 0..8, &nina), applied(2, 18..26, &carl)],
+        ..Default::default()
+    };
+    set_ready(&vault, &note, Some(review));
+    vault.hand_out(&note).unwrap();
+
+    for edit in ["PERSON_9 agreed. Fine.", "PERSON_9 agreed. Fine!"] {
+        let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
+        let edited = edited.unwrap().id;
+        assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+    }
+}
+
+/// Codex on #1826, P1 2: the note copied and saved Nina's custom
+/// `PERSON-1`, renamed her `WITNESS` and moved where `PERSON_1`, which
+/// `PERSON-1` spells there, is Anna's. An edit's `PERSON-1` and
+/// `PERSON_1` name no one, never Nina for text that may mean Anna.
+#[test]
+fn an_edit_reads_a_kept_custom_spelling_the_move_gave_away_as_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, project, _) = letter(&vault);
+    let note = (vault.create_document(new_document(None, "Note", "PERSON-1 wrote.")))
+        .unwrap()
+        .id;
+    let own = Owner::Document(note.clone());
+    let nina = Person {
+        custom: true,
+        ..person("PERSON-1", &["Nina Bell"])
+    };
+    common::seed(&vault, &own, &[nina]);
+    let nina = holder(&vault, &own, "PERSON-1");
+    let applied = SavedApplied {
+        id: 1,
+        range: 0..8,
+        name: NameRef {
+            name: nina.clone(),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        next_id: 2,
+        applied: vec![applied],
+        ..Default::default()
+    };
+    set_ready(&vault, &note, Some(review));
+    vault.hand_out(&note).unwrap();
+    let from = mdoc_vault::SharedFrom::Document(note.clone());
+    let saved = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON-1 agreed.".into());
+    let saved = saved.unwrap().id;
+    (vault.names(&own).unwrap().rename(&nina, "WITNESS")).unwrap();
+    vault.move_document(&note, Some(&project)).unwrap();
+
+    let edit = "PERSON-1 agreed. Ask PERSON_1.";
+    let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
+    let edited = edited.unwrap().id;
+    assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+}
+
+/// Codex on #1826, P1 1: the note's reply read `PERSON_1-staff` as Nina's
+/// `PERSON_1` and a word; it moved where `PERSON_1` is Carl's and Boris
+/// holds `PERSON_1-staff`. An edit still reads Nina's `PERSON_1` there,
+/// now as no one, never Boris.
+#[test]
+fn an_edit_keeps_a_kept_alias_inside_a_longer_one_held_there() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let boris = Person {
+        custom: true,
+        ..person("PERSON_1-staff", &["Boris Ivanov"])
+    };
+    let carl = person("PERSON_1", &["Carl Dunn"]);
+    let project = new_project(&vault, "Dunn", &[carl, boris]).id;
+    let note = (vault.create_document(new_document(None, "Note", "PERSON_1 wrote.")))
+        .unwrap()
+        .id;
+    let own = Owner::Document(note.clone());
+    common::seed(&vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
+    let from = mdoc_vault::SharedFrom::Document(note.clone());
+    let reply = "PERSON_1-staff agreed.";
+    let saved = vault.save_shared_reply(&from, "Reply".into(), None, reply.into());
+    let saved = saved.unwrap().id;
+    assert_eq!(
+        vault.restore_reply(&saved).unwrap().text,
+        "Nina Bell-staff agreed."
+    );
+    vault.move_document(&note, Some(&project)).unwrap();
+
+    let edit = "PERSON_1-staff agreed again.";
+    let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
+    let edited = edited.unwrap().id;
+    assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+}
+
+/// Codex on #1826, P2 6: the note's reply named Carl's `PERSON_1` and
+/// Nina's custom `PERSON-1`; renamed `WITNESS`, Nina's spelling is
+/// `PERSON_1`'s after the move. An edit reads Nina's as no one and still
+/// Carl's as Carl.
+#[test]
+fn a_kept_spelling_that_binds_no_more_leaves_its_alias_kept() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(&vault, "Empty", &[]).id;
+    let note = (vault.create_document(new_document(None, "Note", "PERSON_1 wrote.")))
+        .unwrap()
+        .id;
+    let own = Owner::Document(note.clone());
+    let nina = Person {
+        custom: true,
+        ..person("PERSON-1", &["Nina Bell"])
+    };
+    common::seed(&vault, &own, &[person("PERSON_1", &["Carl Dunn"]), nina]);
+    let nina = holder(&vault, &own, "PERSON-1");
+    let from = mdoc_vault::SharedFrom::Document(note.clone());
+    let reply = "PERSON_1 and PERSON-1 agreed.";
+    let saved = vault.save_shared_reply(&from, "Reply".into(), None, reply.into());
+    let saved = saved.unwrap().id;
+    (vault.names(&own).unwrap().rename(&nina, "WITNESS")).unwrap();
+    vault.move_document(&note, Some(&project)).unwrap();
+
+    let edit = "PERSON_1 and PERSON-1 agreed again.";
+    let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
+    let edited = edited.unwrap().id;
+    let restored = vault.restore_reply(&edited).unwrap().text;
+    assert_eq!(restored, "Carl Dunn and PERSON-1 agreed again.");
+}

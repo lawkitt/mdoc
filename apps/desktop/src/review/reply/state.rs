@@ -236,13 +236,14 @@ impl ReplyBox {
             &reply.markdown,
             tokens.map(|token| (token.start..token.end, token.name.as_deref())),
         );
-        self.read_new(names, &bound)
+        // As its save reads it: from the owner's table as reread.
+        self.read_new(own.as_deref().unwrap_or(names), &bound)
     }
 
     /// The box's text restored as its save reads it: `kept` binds the
     /// aliases the reply it saved bound, and an alias new to it reads by
     /// the document's origin.
-    fn read_new(&self, names: &[NameView], kept: &HashMap<&str, &str>) -> RestoredText {
+    fn read_new(&self, names: &[NameView], kept: &HashMap<&str, Option<&str>>) -> RestoredText {
         let read = RestoreMap::read_reply_from(names, &self.text, kept, &self.origin);
         RestoreMap::restore_tokens(names, &self.text, &read)
     }
@@ -360,5 +361,47 @@ mod tests {
         reply.reread(stored, Some(boris), true);
         reply.refresh(anna());
         assert_eq!(reply.restored().text, "Boris Ivanov wrote.");
+    }
+
+    /// Codex on #1826, P1 4: the box's edit reads its kept alias with the
+    /// table it reread, as its save does: there Boris holds `PERSON_1`,
+    /// which the move gave away, so it names no one, though the door still
+    /// has Anna holding it.
+    #[test]
+    fn an_edit_with_a_table_its_door_lags_reads_as_its_save() {
+        let mut there = anna();
+        there[0].alias = "PERSON_2".into();
+        there.push(NameView {
+            id: "b".into(),
+            alias: "PERSON_1".into(),
+            wordings: vec![(1, "Boris Ivanov".into())],
+            ..anna().remove(0)
+        });
+        let mut reply = ReplyBox::default();
+        reply.edited("PERSON_1 wrote.", false);
+        let stored = Reply {
+            id: "r".into(),
+            owner: mdoc_vault::ReplyOwner::Document("d".into()),
+            title: String::new(),
+            source_app: None,
+            markdown: "PERSON_1 wrote.".into(),
+            created: 0,
+            tokens: Some(vec![mdoc_vault::NameToken {
+                start: 0,
+                end: 8,
+                name: Some("a".into()),
+            }]),
+        };
+        let (_, revision) = reply.unsaved().unwrap();
+        reply.mark_saved(&stored, revision);
+        reply.reread(stored, Some(there), true);
+        let handed = HashMap::from([("PERSON_1".to_string(), None)]);
+        reply.set_origin(Origin {
+            handed,
+            ..Default::default()
+        });
+        reply.edited("PERSON_1 wrote again.", false);
+        reply.refresh(anna());
+        assert_eq!(reply.restored().text, "PERSON_1 wrote again.");
     }
 }
