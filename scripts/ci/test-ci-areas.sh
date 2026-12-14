@@ -80,7 +80,7 @@ routes "core desktop recognition ios android ci" scripts/lib.sh
 routes "core desktop recognition ios android ci" justfile apps/ios/mdoc/App/MdocApp.swift
 routes "core desktop recognition ios android ci" scripts/ci/ci-areas.txt
 routes desktop apps/desktop/src/main.rs apps/desktop/Cargo.toml apps/desktop/resources/icons/icon.png
-routes desktop apps/desktop/tests/render.rs tests/fixtures/import/a.docx vendor/gpui-pre-macos/src/lib.rs build/windows.rc
+routes desktop apps/desktop/tests/render.rs tests/fixtures/import/a.docx vendor/gpui-platform-macos/src/platform.rs build/windows.rc
 routes "desktop recognition" .github/actions/setup/action.yml .github/workflows/ci-detection.yml scripts/ci/detection-gate.sh
 routes "desktop recognition" resources/pseudonymization-model.json
 routes "desktop recognition" resources/other-input.json crates/mdoc-detect/src/lib.rs

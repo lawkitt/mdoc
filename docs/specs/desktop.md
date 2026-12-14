@@ -123,7 +123,7 @@ renders show the screens. Terms are in
 
 ## Platform
 
-- The shelf's native patches live in `vendor/gpui-pre-macos`, each listed
+- The shelf's native patches live in `vendor/gpui-platform-macos`, each listed
   in its `MDOC-PATCH.md`. The app crate's only Objective-C calls are the
   companion window's (`apps/desktop/src/ai/companion/`), through `objc2`, because GPUI has
   no call for a window's sharing type.

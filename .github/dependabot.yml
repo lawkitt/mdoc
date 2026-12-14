@@ -25,14 +25,14 @@ updates:
     # gpui pins these internally (resvg via gpui itself, sha2 via its
     # http_client); bumping our copy past gpui's compiles TWO versions into
     # the binary. They move only in lockstep with a gpui upgrade — and the
-    # gpui family itself (the `gpui-pre` crates, weekly zed snapshots) plus
+    # gpui family itself (the official `gpui` crates, ADR 0119) plus
     # GPUI Kit's crates are exact-pinned and moved together by hand (see the
     # gpui comment in Cargo.toml), so Dependabot must not bump them singly.
     ignore:
       - dependency-name: "resvg"
       - dependency-name: "sha2"
-      - dependency-name: "gpui-pre"
-      - dependency-name: "gpui-pre-platform"
+      - dependency-name: "gpui"
+      - dependency-name: "gpui_*"
       - dependency-name: "gpui-component"
       - dependency-name: "gpui-kit-assets"
       - dependency-name: "gpui-fps"

@@ -1,13 +1,43 @@
-# PROBE #1775: gpui_platform_windows 0.3.0 with mdoc's clipboard patch
+# Vendored: gpui_platform_windows 0.3.0
 
-Throwaway branch only (never a PR). Source: crates.io `gpui_platform_windows`
-0.3.0 (zed-industries/gpui v0.3.0; Apache-2.0). Changes:
+Source: crates.io `gpui_platform_windows` 0.3.0 (zed-industries/gpui
+v0.3.0, 531fd5df; Apache-2.0, see LICENSE-APACHE). Registry checksum:
+`95287a8a84146797f782a341fabb59650cb433cb24c5b02711406c3a5b30b700`.
+Re-ported from `gpui-pre-windows` 0.3.12 for [#1560](https://github.com/lawkitt/mdoc/issues/1560)
+(ADR 0119).
 
-- `clipboard.rs`: concealed clipboard text (from `vendor/gpui-pre-windows`,
-  applied with an offset).
-- `gpui_platform_windows.rs`: exports `CONCEALED_CLIPBOARD_METADATA`, and
-  re-exports `gpui_renderer_d3d11::D3D11HeadlessRenderer` under
-  `test-support` as upstream #282 does.
+Local changes, marked `mdoc patch`:
 
-Dropped: the save dialog title (no caller since #1145). The old WARP
-headless patch is replaced by upstream #282 in `vendor/gpui-renderer-d3d11`.
+- `clipboard.rs`, with `CONCEALED_CLIPBOARD_METADATA` exported from
+  `gpui_platform_windows.rs`: a string written with that metadata also
+  carries the registered formats
+  `ExcludeClipboardContentFromMonitorProcessing`,
+  `CanIncludeInClipboardHistory` (DWORD 0) and `CanUploadToCloudClipboard`
+  (DWORD 0), so Win+V history, cloud clipboard sync and clipboard monitors
+  skip it. Every other copy is unchanged. mdoc tags restored text with it
+  (`src/review/restored_clipboard.rs`).
+- `gpui_platform_windows.rs`, feature `test-support`:
+  `headless_text_system` builds the DirectWrite text system on its own. It
+  needs no Direct3D device, window or event loop; 0.3.0's headless platform
+  on Windows has a text system that draws nothing (`NoopTextSystem`), so
+  every headless picture would have no text. mdoc's headless renders use
+  it, and check first that one word leaves dark pixels.
+- `gpui_platform_windows.rs`, features `d3d11` and `test-support`:
+  re-exports `D3D11HeadlessRenderer` from `vendor/gpui-renderer-d3d11`, as
+  upstream #282 does.
+
+Line endings: 0.3.0 writes CF_UNICODETEXT with CRLF and reads it back with
+LF (upstream, unchanged here), so a copy and paste within mdoc turns CRLF
+into LF; main's 0.3.12 kept text as it was both ways. mdoc's own text uses
+LF, so app code is not affected; Notepad receives CRLF as before.
+
+Dropped in the move to 0.3.0: the save dialog title
+(`set_next_save_prompt_message`), which had no caller since #1145, and the
+WARP headless renderer, which upstream #282 replaces
+(`vendor/gpui-renderer-d3d11`).
+
+Drop the `headless_text_system` export once a released GPUI's Windows headless
+platform draws text, and the directory, the patch entry and the
+`gpui_windows` dependency once its clipboard can also mark text concealed.
+When updating GPUI, re-vendor the adopted version and reapply only these
+changes (`just gpui-upstream` lists each file to re-port or retire).
