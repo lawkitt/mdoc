@@ -116,10 +116,16 @@ impl Vault {
         };
         let table = names::read_table(&self.access, &owner)?;
         let shown = |id: &str| table.shown_id(id).map(str::to_string);
-        // Whether `alias`'s holder here shows as `id`; `None`: none holds it.
-        let agrees = |alias: &str, id: &str| {
-            let holder = table.alias_holder(alias).and_then(shown);
+        // Whether `holder` here shows as `id`; `None`: there is none.
+        let agrees = |holder: Option<&str>, id: &str| {
+            let holder = holder.and_then(shown);
             holder.map(|at| shown(id) == Some(at))
+        };
+        let views = table.views();
+        // Whom `alias` reads as here: its holder, else the generated
+        // alias's it spells (`alias_key`).
+        let reads_as = |alias: &str| {
+            (table.alias_holder(alias)).or_else(|| table.alias_holder(&alias_key(&views, alias)))
         };
         let project = match &owner {
             Owner::Project(project) => Some(project.as_str()),
@@ -154,7 +160,7 @@ impl Vault {
                     let elsewhere = project.is_some_and(|p| handoff.project.as_deref() != Some(p));
                     votes.extend(handoff.aliases.iter().map(|a| {
                         let name = (a.name.clone()).filter(|id| {
-                            theirs || !elsewhere || agrees(&a.alias, id) != Some(false)
+                            theirs || !elsewhere || agrees(reads_as(&a.alias), id) != Some(false)
                         });
                         (a.alias.clone(), name)
                     }));
@@ -168,8 +174,8 @@ impl Vault {
                 for alias in (handoff.aliases.iter()).filter(|a| !own.contains(a.alias.as_str())) {
                     // It reads as its name only while that name holds the
                     // alias again (an Undo); else as no one.
-                    let name =
-                        (alias.name.clone()).filter(|id| agrees(&alias.alias, id) == Some(true));
+                    let name = (alias.name.clone())
+                        .filter(|id| agrees(table.alias_holder(&alias.alias), id) == Some(true));
                     votes.push((alias.alias.clone(), name));
                 }
             }

@@ -965,3 +965,45 @@ fn a_members_copy_from_outside_the_project_speaks_only_for_its_own_replies() {
     let own = restores_from(&vault, Document(note), reply);
     assert_eq!(own, "Nina Bell replied.", "the note's own");
 }
+
+/// Codex on #1818, P1: the note handed out Nina's custom `PERSON-1`, then
+/// renamed her `WITNESS`, and moved into the letter's Project, where no
+/// one holds `PERSON-1` and it spells Anna's `PERSON_1`. The letter's
+/// reply names no one, never Nina.
+#[test]
+fn a_copy_from_outside_whose_alias_spells_the_projects_names_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, project, _) = letter(&vault);
+    let note = (vault.create_document(new_document(None, "Note", "PERSON-1 wrote.")))
+        .unwrap()
+        .id;
+    let own = Owner::Document(note.clone());
+    let nina = Person {
+        custom: true,
+        ..person("PERSON-1", &["Nina Bell"])
+    };
+    common::seed(&vault, &own, &[nina]);
+    let nina = holder(&vault, &own, "PERSON-1");
+    let applied = SavedApplied {
+        id: 1,
+        range: 0..8,
+        name: NameRef {
+            name: nina.clone(),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        next_id: 2,
+        applied: vec![applied],
+        ..Default::default()
+    };
+    set_ready(&vault, &note, Some(review));
+    vault.hand_out(&note).unwrap();
+    (vault.names(&own).unwrap().rename(&nina, "WITNESS")).unwrap();
+    vault.move_document(&note, Some(&project)).unwrap();
+
+    let reply = "PERSON-1 replied.";
+    let from = mdoc_vault::SharedFrom::Document(letter);
+    assert_eq!(restores_from(&vault, from, reply), reply);
+}
