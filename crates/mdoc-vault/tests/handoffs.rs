@@ -602,3 +602,78 @@ fn a_reply_to_a_copy_after_a_colliding_move_is_named_by_who_is() {
         "Bob Hart agreed."
     );
 }
+
+/// A Project where Carl Berg is `PERSON_1`, Dan Ross `PERSON_2` and Anna
+/// Petrova the custom `PERSON-1`, with a document handing out `text`, each
+/// of `PERSON_1` and `PERSON_2` it holds replaced; the Project's id and
+/// Anna's and Carl's.
+fn berg(vault: &Vault, text: &str) -> (String, String, String) {
+    let anna = Person {
+        custom: true,
+        ..person("PERSON-1", &["Anna Petrova"])
+    };
+    let names = [
+        person("PERSON_1", &["Carl Berg"]),
+        person("PERSON_2", &["Dan Ross"]),
+        anna,
+    ];
+    let project = new_project(vault, "Berg", &names).id;
+    let owner = Owner::Project(project.clone());
+    let applied: Vec<_> = ["PERSON_1", "PERSON_2"]
+        .into_iter()
+        .filter_map(|alias| {
+            let at = text.find(alias)?;
+            Some((at..at + alias.len(), holder(vault, &owner, alias)))
+        })
+        .collect();
+    let applied: Vec<_> = (applied.iter())
+        .map(|(r, id)| (r.clone(), id.as_str()))
+        .collect();
+    let memo = ready(vault, &project, text, &applied);
+    vault.hand_out(&memo).unwrap();
+    let anna = holder(vault, &owner, "PERSON-1");
+    let carl = holder(vault, &owner, "PERSON_1");
+    (project, anna, carl)
+}
+
+fn berg_reply(vault: &Vault, project: &str, markdown: &str) -> String {
+    let from = mdoc_vault::SharedFrom::Project(project.into());
+    (vault.save_shared_reply(&from, "Reply".into(), None, markdown.into()))
+        .unwrap()
+        .id
+}
+
+/// #1810: `PERSON-1` is Anna's custom alias, which no copy carried, and
+/// the spelling of the `PERSON_1` a copy carried for Carl: two readings,
+/// so it names no one until Who is names either.
+#[test]
+fn a_custom_alias_like_a_generated_one_handed_out_for_another_names_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, anna, _) = berg(&vault, "PERSON_1 met PERSON_2.");
+    let reply = berg_reply(&vault, &project, "PERSON-1 wrote to PERSON_2.");
+
+    let restored = vault.restore_reply(&reply).unwrap().text;
+    assert_eq!(restored, "PERSON-1 wrote to Dan Ross.");
+    let offered: Vec<_> = (vault.reply_choices(&reply, "PERSON-1").unwrap().into_iter())
+        .map(|choice| choice.wording)
+        .collect();
+    assert!(offered.iter().any(|w| w == "Anna Petrova"), "{offered:?}");
+    assert!(offered.iter().any(|w| w == "Carl Berg"), "{offered:?}");
+    vault.assign_reply_alias(&reply, "PERSON-1", &anna).unwrap();
+    let restored = vault.restore_reply(&reply).unwrap().text;
+    assert_eq!(restored, "Anna Petrova wrote to Dan Ross.");
+}
+
+/// A custom alias whose generated spelling no copy carried still names
+/// its holder.
+#[test]
+fn a_custom_alias_no_copy_contradicts_names_its_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _, _) = berg(&vault, "Then PERSON_2 left.");
+    let reply = berg_reply(&vault, &project, "PERSON-1 wrote to PERSON_2.");
+
+    let restored = vault.restore_reply(&reply).unwrap().text;
+    assert_eq!(restored, "Anna Petrova wrote to Dan Ross.");
+}
