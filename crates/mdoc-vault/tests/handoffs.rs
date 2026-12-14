@@ -538,3 +538,67 @@ fn another_members_copy_does_not_silence_a_move_entry() {
     let restored = reply_restores(&vault, &letter);
     assert!(!restored.contains("Bob Hart"), "{restored}");
 }
+
+/// The letter moved into Bob Hart's `PERSON_1` Project, then copied for
+/// AI with a line where Bob is `PERSON_1`: a copy made after the move
+/// gives the collided alias to Bob. The letter's id and Bob's.
+fn recopied_after_a_colliding_move(vault: &Vault) -> (String, String) {
+    let (letter, _, _) = letter(vault);
+    let to = new_project(vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+    let bob = holder(vault, &Owner::Project(to), "PERSON_1");
+    let markdown = vault.document(&letter).unwrap().markdown;
+    let witnessed = markdown.trim_end().to_string() + " PERSON_1 witnessed.";
+    let at = witnessed.len() - "PERSON_1 witnessed.".len();
+    vault
+        .update_document(&letter, |d| {
+            d.markdown = witnessed.clone();
+            let review = d.review.as_mut().unwrap();
+            review.applied.push(SavedApplied {
+                id: review.next_id,
+                range: at..at + 8,
+                name: NameRef {
+                    name: bob.clone(),
+                    wording: 0,
+                },
+            });
+            review.next_id += 1;
+        })
+        .unwrap();
+    set_ready(vault, &letter, None);
+    vault.hand_out(&letter).unwrap();
+    (letter, bob)
+}
+
+/// #1809: text from before a copy made after a colliding move, saying
+/// `PERSON_1` for Anna, never restores the Bob that copy gave the alias:
+/// the move's entry and the later copy disagree, so it names no one.
+#[test]
+fn a_copy_after_a_colliding_move_does_not_name_older_text() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _) = recopied_after_a_colliding_move(&vault);
+
+    let restored = reply_restores(&vault, &letter);
+    assert_eq!(restored, "PERSON_1 agreed.");
+}
+
+/// #1809's cost: a reply to that later copy reads its `PERSON_1` as no
+/// one too, and Who is names it.
+#[test]
+fn a_reply_to_a_copy_after_a_colliding_move_is_named_by_who_is() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, bob) = recopied_after_a_colliding_move(&vault);
+    let from = mdoc_vault::SharedFrom::Document(letter);
+    let reply = (vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agreed.".into()))
+        .unwrap()
+        .id;
+
+    vault.assign_reply_alias(&reply, "PERSON_1", &bob).unwrap();
+
+    assert_eq!(
+        vault.restore_reply(&reply).unwrap().text,
+        "Bob Hart agreed."
+    );
+}

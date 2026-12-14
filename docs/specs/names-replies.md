@@ -54,6 +54,10 @@ pub struct ReplyToken {
   holds the alias, else as no one, for a reply from its own document or
   its Project as a whole. Text nobody recorded never restores the name a
   move's collision gave its alias.
+- A move's entry gives way only to its document's copies made before it;
+  a later copy votes beside it (#1809). So a reply to a copy made after a
+  colliding move, in the alias that collided, reads as no one until Who
+  is names it: no rule tells which copy pasted text answers.
 - A draft in the reply box when its document moves is saved first, where
   it was pasted; a later paste reads by the rule above.
 

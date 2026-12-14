@@ -130,13 +130,14 @@ impl Vault {
         for member in &members {
             let handoffs = self.handoffs_file(member)?.handoffs;
             // A document's move entry gives way only to its own copies of
-            // that alias: what it handed out says what its text meant.
-            let own: HashSet<&str> = (handoffs.iter().filter(|h| !h.moved))
-                .flat_map(|h| h.aliases.iter().map(|a| a.alias.as_str()))
-                .collect();
+            // that alias made before it, oldest first: what it handed out
+            // says what its text meant. A later copy gave the alias out
+            // again where the document went, and votes beside it (#1809).
+            let mut own: HashSet<&str> = HashSet::new();
             let mut votes: Vec<(String, Option<NameId>)> = Vec::new();
             for handoff in &handoffs {
                 if !handoff.moved {
+                    own.extend(handoff.aliases.iter().map(|a| a.alias.as_str()));
                     votes.extend(
                         handoff
                             .aliases

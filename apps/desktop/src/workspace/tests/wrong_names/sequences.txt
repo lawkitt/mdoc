@@ -391,15 +391,17 @@
 # writes PERSON_4 for Dmitry, an alias its table gives Boris. Fixed with
 # #1781: an Undo brings back no name only its Project matched.
 (1000621, &[op(Mark, 0, 0, true), op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 1, 5, true), op(Rename, 1, 0, true), op(DeleteProject, 1, 0, true), op(MoveNew, 1, 0, true), op(Mark, 1, 0, true), op(Move, 1, 0, true), op(Mark, 1, 4, true), op(Merge, 1, 0, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(UndoMove, 1, 0, true), op(Move, 2, 1, true), op(UndoMove, 2, 0, true), op(Apply, 2, 0, true), ])
-# #1787: found once the oracle judged boxes whose document moved after
-# they were filled (the Decision 57 exemption gone). Document 1's box,
-# filled in a Project, its document moved out, the move undone and
-# another Project deleted: Replace and Copy leaves the box naming Anna
-# where Boris stood (#1809).
-open document 1's reply box names Anna Petrova where Boris Ivanov stood: (19, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(UndoMove, 1, 0, true), op(DeleteProject, 2, 0, true), op(ReplaceAndCopy, 1, 0, true), ])
+# #1809: a box filled in a Project, which a delete took its reply from;
+# a copy made after the moves then gave its alias to Anna. A move's entry
+# now gives way only to copies made before it, so the box names no one.
+(19, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(UndoMove, 1, 0, true), op(DeleteProject, 2, 0, true), op(ReplaceAndCopy, 1, 0, true), ])
 # #1787: found by the long search on main a25c3c86 too. A copy for AI in
 # one place, a move, then the box filled: the oracle expected the name the
 # alias has where the document is now, but any real reply answers that
 # copy, so its handoff's name is right (#1781); the oracle reads it now.
 (1000023, &[op(MoveNew, 0, 0, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), ])
 (1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(FillBox, 1, 0, true), ])
+# Found by #1809's long search, on main too: Scan, Apply all, Undo, a
+# Mark and its Cancel, then Copy for AI sends Anna's real name. For the
+# hub.
+open Copy for AI of document 0 leaked Anna Petrova: (1000630, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Undo, 0, 0, true), op(Mark, 0, 0, true), op(Cancel, 0, 0, true), op(CopyOut, 0, 0, true), ])
