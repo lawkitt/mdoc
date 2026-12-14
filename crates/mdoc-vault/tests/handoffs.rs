@@ -1277,16 +1277,20 @@ fn an_edit_keeps_a_kept_alias_inside_a_longer_one_held_there() {
     );
     vault.move_document(&note, Some(&project)).unwrap();
 
-    let edit = "PERSON_1-staff agreed again.";
-    let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
-    let edited = edited.unwrap().id;
-    assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+    for edit in [
+        "PERSON_1-staff agreed again.",
+        "PERSON_1-staff agreed again!",
+    ] {
+        let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
+        let edited = edited.unwrap().id;
+        assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+    }
 }
 
 /// Codex on #1826, P2 6: the note's reply named Carl's `PERSON_1` and
 /// Nina's custom `PERSON-1`; renamed `WITNESS`, Nina's spelling is
 /// `PERSON_1`'s after the move. An edit reads Nina's as no one and still
-/// Carl's as Carl.
+/// Carl's as Carl, a new spelling of it too (#1804).
 #[test]
 fn a_kept_spelling_that_binds_no_more_leaves_its_alias_kept() {
     let folder = Folder::new();
@@ -1309,9 +1313,12 @@ fn a_kept_spelling_that_binds_no_more_leaves_its_alias_kept() {
     (vault.names(&own).unwrap().rename(&nina, "WITNESS")).unwrap();
     vault.move_document(&note, Some(&project)).unwrap();
 
-    let edit = "PERSON_1 and PERSON-1 agreed again.";
+    let edit = "PERSON_1 and PERSON-1 agreed again. Ask PERSON 1.";
     let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
     let edited = edited.unwrap().id;
     let restored = vault.restore_reply(&edited).unwrap().text;
-    assert_eq!(restored, "Carl Dunn and PERSON-1 agreed again.");
+    assert_eq!(
+        restored,
+        "Carl Dunn and PERSON-1 agreed again. Ask Carl Dunn."
+    );
 }

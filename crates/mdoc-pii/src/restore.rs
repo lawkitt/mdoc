@@ -505,9 +505,15 @@ impl RestoreMap {
                 }
             }
         }
-        // Read with every binding, so the stored spellings tokenize as
-        // they did; those that bind no more are cleared below.
-        (Self::read_reply(names, text, &bound).into_iter())
+        // Read with every stored spelling, those that name no one too, so
+        // they tokenize as they did; those are cleared below.
+        let spellings: HashMap<&str, &str> = (kept.iter().map(|(written, id)| (*written, *id)))
+            .chain(
+                none.iter()
+                    .map(|written| (*written, bound.get(written).copied().unwrap_or(""))),
+            )
+            .collect();
+        (Self::read_reply(names, text, &spellings).into_iter())
             .map(|(range, name)| {
                 let written = text.get(range.clone()).unwrap_or_default();
                 if none.contains(written) {
@@ -516,13 +522,13 @@ impl RestoreMap {
                 if kept.contains_key(written) {
                     return (range, name);
                 }
-                if none_keys.contains(&alias_key(names, written)) {
-                    return (range, None);
-                }
                 let bound = (generated_key(names, written))
                     .and_then(|alias| spelled.get(&alias).copied().flatten());
                 if let Some(id) = bound {
                     return (range, Some(id.to_string()));
+                }
+                if none_keys.contains(&alias_key(names, written)) {
+                    return (range, None);
                 }
                 if origin.unread {
                     return (range, None);
