@@ -389,6 +389,9 @@ struct World {
     /// Each document's place, the merges in force there and the notice, as
     /// the last check saw them: a move since brings those merges along.
     seen: Option<Seen>,
+    /// The names each Project forgot: a document arriving there later
+    /// brings them forgotten, under a fresh id (names-moves.md, Undo).
+    forgotten_in: BTreeMap<String, BTreeSet<usize>>,
 }
 
 /// Each document's place, the merges in force there and the notice.
@@ -434,6 +437,8 @@ struct Written {
     /// until it shows one for them again or moves: it may send them as
     /// written while no other document of its owner hides them
     /// (names-saved.md, Decision 55).
+    /// A hand mark an Undo takes back counts too, as `Review::took_back`
+    /// counts it: an Undo of a mark is what a Cancel of it runs.
     taken_back: BTreeSet<usize>,
     /// The names merged by hand, two by two, as its editor is now.
     merged: BTreeSet<(usize, usize)>,
@@ -445,6 +450,14 @@ struct Written {
     /// Names forgotten while it was a member: its text may keep their old
     /// aliases, which nothing restores, though they are marked again.
     forgotten: BTreeSet<usize>,
+}
+
+impl Written {
+    /// After an Undo, with `before`, what it marked before it: each name
+    /// whose mark the Undo took back is taken back (Decision 55).
+    fn took_back(&mut self, before: &BTreeSet<usize>) {
+        self.taken_back.extend(before.difference(&self.marked));
+    }
 }
 
 /// What sequences did, so a generator that stops reaching something fails.
@@ -1010,6 +1023,7 @@ impl Run<'_> {
             tabs.forget_project_group(&project, &target.id, cx)
         });
         self.world.reached.forgets += 1;
+        (self.world.forgotten_in.entry(project.clone()).or_default()).extend(&forgotten);
         // Its members know those names no more, in their history too, until
         // marked or found again.
         for written in &mut self.world.documents {
@@ -1562,15 +1576,25 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Cancel on the mark just made, while its popup offers it.
+    /// Cancel on the mark just made, while its popup offers it: an Undo
+    /// of the mark, which takes it back as any Undo does.
     fn cancel(&mut self) {
         self.park();
         draw(self.cx);
         if let Some(button) = self.cx.debug_bounds("direct-cancel-addition") {
+            self.follow_history();
+            let marked: Vec<_> = (self.world.documents.iter())
+                .map(|written| written.marked.clone())
+                .collect();
             self.cx
                 .simulate_click(button.center(), gpui::Modifiers::none());
             self.park();
             self.world.reached.cancels += 1;
+            // A state not seen before keeps its marks: none taken back.
+            self.follow_history();
+            for (written, marked) in self.world.documents.iter_mut().zip(&marked) {
+                written.took_back(marked);
+            }
         }
     }
 
@@ -1602,8 +1626,15 @@ impl Run<'_> {
                 }
             }
         }
-        // A state not seen before: what was marked there is not known.
-        written.marked = written.marked_at.get(&at).cloned().unwrap_or_default();
+        // A state not seen before: what was marked there is not known, and
+        // no mark is known to be taken back.
+        let marked = std::mem::take(&mut written.marked);
+        if let Some(now) = written.marked_at.get(&at) {
+            written.marked = now.clone();
+            if undo {
+                written.took_back(&marked);
+            }
+        }
         if let Some(merged) = written.merged_at.get(&at) {
             written.merged = merged.clone();
         }
@@ -1642,7 +1673,7 @@ impl Run<'_> {
     }
 
     fn known(&mut self, document: usize) -> BTreeSet<usize> {
-        let mut known = self.elsewhere(document, false);
+        let mut known = self.elsewhere(document);
         let written = &self.world.documents[document];
         known.extend(&written.marked);
         known.extend(&written.found);
@@ -1663,7 +1694,9 @@ impl Run<'_> {
         {
             return BTreeSet::new();
         }
-        let hidden = self.elsewhere(document, true);
+        let Some(hidden) = self.hidden_elsewhere(document) else {
+            return BTreeSet::new();
+        };
         let same = self.same_anywhere();
         let alone = |name: usize| (0..same.len()).all(|m| m == name || same[m] != same[name]);
         let written = &self.world.documents[document];
@@ -1674,9 +1707,8 @@ impl Run<'_> {
             .collect()
     }
 
-    /// The names the other documents of `document`'s Project mark, and
-    /// with `found` those their scans found too.
-    fn elsewhere(&mut self, document: usize, found: bool) -> BTreeSet<usize> {
+    /// The other documents of `document`'s Project.
+    fn members_besides(&mut self, document: usize) -> Vec<usize> {
         let summaries = vault(&self.tabs, self.cx).documents();
         let project = |written: &Written| {
             (summaries.iter())
@@ -1684,16 +1716,54 @@ impl Run<'_> {
                 .and_then(|summary| summary.project.clone())
         };
         let here = project(&self.world.documents[document]);
-        let mut known = BTreeSet::new();
-        for (other, written) in self.world.documents.iter().enumerate() {
-            if other != document && here.is_some() && project(written) == here {
-                known.extend(&written.marked);
-                if found {
-                    known.extend(&written.found);
+        (self.world.documents.iter().enumerate())
+            .filter(|(other, written)| {
+                *other != document && here.is_some() && project(written) == here
+            })
+            .map(|(other, _)| other)
+            .collect()
+    }
+
+    /// The names the other documents of `document`'s Project mark.
+    fn elsewhere(&mut self, document: usize) -> BTreeSet<usize> {
+        (self.members_besides(document).into_iter())
+            .flat_map(|other| self.world.documents[other].marked.clone())
+            .collect()
+    }
+
+    /// The names another document of `document`'s Project hides: replaces,
+    /// or pins a mention of to its name, as stored or in its open tab. A
+    /// mark or a scan's find still pending there hides nothing
+    /// (names-saved.md, Decision 55). `None` while one does not open: it
+    /// excuses nothing.
+    fn hidden_elsewhere(&mut self, document: usize) -> Option<BTreeSet<usize>> {
+        let mut hidden = BTreeSet::new();
+        for other in self.members_besides(document) {
+            let id = self.world.documents[other].id.to_string();
+            let stored = vault(&self.tabs, self.cx).document(&id).ok()?;
+            let pins: Vec<usize> = (stored.review.iter())
+                .flat_map(|review| review.assignments.iter().map(|pin| pin.range.start))
+                .collect();
+            let mut texts = vec![(stored.markdown, pins)];
+            if let Some(view) = self.view(other) {
+                let pins = view.read_with(self.cx, |view, _| {
+                    (view.pii.review().assignments().iter())
+                        .map(|pin| pin.range.start)
+                        .collect()
+                });
+                texts.push((self.text(&view), pins));
+            }
+            let names = self.world.documents[other].names;
+            for (text, pins) in &texts {
+                for ((range, slot), name) in slots_of(text).ok()?.into_iter().zip(names) {
+                    let pinned = pins.iter().any(|at| range.contains(at));
+                    if pinned || name_in(slot) == Ok(None) {
+                        hidden.insert(name);
+                    }
                 }
             }
         }
-        known
+        Some(hidden)
     }
 
     /// An AI's reply to `document` as it reads now, its slots the
@@ -1842,6 +1912,12 @@ impl Run<'_> {
                 }
                 // A move clears what an Undo took back (names-moves.md).
                 self.world.documents[d].taken_back.clear();
+                // It brings the names its new Project forgot as forgotten.
+                if let Some(gone) = now.and_then(|now| self.world.forgotten_in.get(now.as_ref()?)) {
+                    let written = &mut self.world.documents[d];
+                    let brought = written.names.iter().filter(|name| gone.contains(name));
+                    written.forgotten.extend(brought);
+                }
                 if let Some(Some(left)) = before {
                     (self.world.kept).extend(pairs.iter().map(|(a, b)| (left.clone(), *a, *b)));
                 }
@@ -2197,6 +2273,7 @@ fn run_in(
         kept: BTreeSet::new(),
         left_unfiled: BTreeMap::new(),
         seen: None,
+        forgotten_in: BTreeMap::new(),
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
