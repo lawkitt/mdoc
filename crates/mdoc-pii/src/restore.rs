@@ -463,17 +463,18 @@ impl RestoreMap {
                 }
                 // Its handoffs by the alias it is (`alias_key`): a spelling
                 // of a generated alias reads as that alias's. A custom one
-                // no handoff carried names its holder, unless its generated
-                // spelling went out for someone else: no one then (#1810).
+                // held as written whose generated spelling went out for
+                // someone else is either: no one (#1810).
                 let key = alias_key(names, written);
-                let handed = match origin.handed.get(written) {
-                    Some(handed) => Some(handed.clone()),
-                    None if key != written => origin.handed.get(&key).cloned(),
-                    None => (generated_alias(written))
-                        .and_then(|alias| origin.handed.get(&alias))
-                        .map(|handed| name.clone().filter(|_| *handed == name)),
-                };
-                (range, handed.unwrap_or(name))
+                let custom = (key == written).then(|| generated_alias(written)).flatten();
+                let other = (custom.filter(|alias| alias != written))
+                    .and_then(|alias| origin.handed.get(&alias))
+                    .is_some_and(|handed| *handed != name);
+                if other {
+                    return (range, None);
+                }
+                let handed = (origin.handed.get(written)).or_else(|| origin.handed.get(&key));
+                (range, handed.cloned().unwrap_or(name))
             })
             .collect()
     }
