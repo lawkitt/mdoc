@@ -219,6 +219,8 @@ fn applied_document<'a>(
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
         view.pii.set_reviewing(true);
+        // Found by a scan: an applied alias alone is not reviewed (#1821).
+        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
         view.pii
             .review_mut()
             .add_manual(source, 0..12, Category::Person)
@@ -233,7 +235,8 @@ fn applied_document<'a>(
     (tabs, cx, path)
 }
 
-/// Import `text` as `name` in `dir`, mark `names` and apply them.
+/// Import `text` as `name` in `dir`, mark `names` as a scan finds them, and
+/// apply them.
 fn open_applied(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
@@ -249,6 +252,8 @@ fn open_applied(
     let view = active(tabs, cx);
     view.update_in(cx, |view, window, cx| {
         view.pii.set_reviewing(true);
+        // Found by a scan: an applied alias alone is not reviewed (#1821).
+        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
         for (original, category) in names {
             let start = text.find(original).unwrap();
             view.pii

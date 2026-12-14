@@ -160,6 +160,10 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - A proposal pending in another document hides nothing.
 - This narrowed `left_off` is Decision 55: without it an Undo would
   leave its document not Ready until the name is forgotten.
+- Reviewed means scanned: only a scan of all the text stores `scanned`
+  (a phone that finds no names stores `names_checked_by_hand`). An
+  applied alias alone, such as a mark by hand, is neither: Copy for AI,
+  Share and the connector refuse its document (#1821).
 
 ## Wording numbers
 

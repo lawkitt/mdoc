@@ -52,8 +52,8 @@ pub(in crate::workspace) struct Strip {
     pub(in crate::workspace) need_review: usize,
 }
 
-/// Whether `summary` needs review: it was never saved Ready (desktop marks
-/// a document scanned only by a Ready save), or it has proposals left
+/// Whether `summary` needs review: no scan of all its text was saved, or
+/// it has proposals left
 /// ([`proposals`]). A document kept from AI never does. The Project page's
 /// Documents segment uses the same rule.
 pub(in crate::workspace) fn needs_review(

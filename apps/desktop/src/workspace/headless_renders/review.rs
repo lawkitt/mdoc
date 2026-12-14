@@ -254,6 +254,8 @@ pub(super) fn before_after(d: &mut Driver, view: &Entity<DocumentView>) -> Resul
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.pii.set_decision_clock(|| "14:02".into());
+            // The finds stand for a scan's (#1821).
+            v.pii.add_scan(Default::default());
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.toggle_compare(window, cx);
         })

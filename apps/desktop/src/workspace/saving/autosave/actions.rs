@@ -112,9 +112,9 @@ pub(super) fn save_vault(
         if let Some(title) = &save.title {
             document.title.clone_from(title);
         }
-        // `scanned`: all of its text was scanned.
-        document.scanned =
-            !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
+        // `scanned`: all of its text was scanned. Only a scan sets it: a
+        // Ready save was scanned already (#1821).
+        document.scanned = !save.edits_unscanned && (document.scanned || save.scanned);
         document.set_ready(save.ready);
     };
     // Its review's names are its owner's: another handle's move or write
@@ -734,7 +734,6 @@ impl Workspace {
                 view.session.document.saved = save.markdown.clone();
                 view.session.document.review = save.review.clone();
                 view.session.document.ready = save.ready;
-                view.session.document.scanned |= save.ready;
                 view.session.write_due = false;
                 if let Some(title) = &save.title {
                     view.session.name = Some(title.clone());

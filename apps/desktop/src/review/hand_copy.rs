@@ -104,9 +104,7 @@ impl DocumentView {
         let review = &self.pii.review;
         // Reviewed as the shelf reads a tab (`shelf_source::open_tab`), so
         // a Ready document copies clean.
-        let reviewed = !review.applied().is_empty()
-            || !self.pii.scans().is_empty()
-            || self.session.document.scanned;
+        let reviewed = !self.pii.scans().is_empty() || self.session.document.scanned;
         let known = RestoreMap::from_restorable(self.known_identities());
         review.check_selection(text, range, reviewed, &known).ok()
     }

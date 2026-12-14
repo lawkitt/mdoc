@@ -187,22 +187,31 @@ impl DocumentView {
         if review.remaining() > 0 {
             return Some(Step::ReplaceAndCopy(review.remaining()));
         }
+        let scanned = !self.pii.scans().is_empty() || self.session.document.scanned;
         if review.applied().is_empty() {
             // Every proposal kept as written: nothing to replace, nothing to
             // find (Vault & Projects item 39).
             // Scanned with nothing found, it may leave as it is.
-            let scanned = !self.pii.scans().is_empty() || self.session.document.scanned;
             return (review.known_variants().next().is_none() && !scanned)
                 .then_some(Step::FindNames);
         }
+        // An applied alias alone, such as a mark by hand, is no scan (#1821).
+        if !scanned {
+            return Some(Step::FindNames);
+        }
         (self.names_not_replaced(cx) > 0).then_some(Step::Review)
     }
-    /// Why Copy for AI refuses a tab with no applied alias.
+    /// Why Copy for AI refuses a tab the shelf reads no row of: no applied
+    /// alias, or one never scanned (#1821).
     pub(crate) fn no_alias_refusal(&self) -> Refusal {
         if self.pii.scanning() {
             return Refusal::of(Readiness::Checking, true, false);
         }
         let review = &self.pii.review;
+        let scanned = !self.pii.scans().is_empty() || self.session.document.scanned;
+        if review.remaining() == 0 && !review.applied().is_empty() && !scanned {
+            return Refusal::of(Readiness::NotReviewed, false, false);
+        }
         Refusal::nothing_applied(review.remaining(), review.known_variants().next().is_some())
     }
     /// Run a refusal's step. "Replace N and copy" replaces the pending names

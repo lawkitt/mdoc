@@ -379,16 +379,15 @@ fn clipboard_text(cx: &App) -> Option<String> {
     cx.read_from_clipboard().and_then(|item| item.text())
 }
 
-/// A tab's review is ready as a write records it: an applied alias,
-/// nothing pending or still being found, and no known name left as
-/// written. The Vault's own check is the shelf's, as text leaves.
+/// A tab's review is ready as a write records it: scanned, nothing
+/// pending or still being found, and no known name left as written. The Vault's own check is the shelf's, as text leaves.
 pub(super) fn ready(view: &DocumentView, cx: &App) -> bool {
     let names = view.known_identities();
     open_tab(0, view, "", &names, cx).is_some_and(|tab| tab.review_readiness().is_ready())
 }
 
 /// An open tab as the shelf reads it, the Vault not asked yet; `None`
-/// without an applied alias or before it has loaded.
+/// before a scan of it ran or before it has loaded.
 fn open_tab<'a>(
     id: u64,
     view: &'a DocumentView,
@@ -397,10 +396,9 @@ fn open_tab<'a>(
     cx: &'a App,
 ) -> Option<OpenTab<'a>> {
     let review = view.pii.review();
-    // Scanned with nothing found to replace is reviewed too.
-    let reviewed = !review.applied().is_empty()
-        || !view.pii.scans().is_empty()
-        || view.session.document.scanned;
+    // Reviewed means scanned, with or without a name found to replace: an
+    // applied alias alone, such as a mark by hand, is not (#1821).
+    let reviewed = !view.pii.scans().is_empty() || view.session.document.scanned;
     if !reviewed || !view.lifecycle.ready() {
         return None;
     }

@@ -44,6 +44,8 @@ fn document(d: &mut Driver, propose: bool, applied: bool) -> Result<()> {
                 v.toggle_replacements_panel(window, cx);
             }
             if applied {
+                // The finds stand for a scan's (#1821).
+                v.pii.add_scan(Default::default());
                 v.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
             }
             v.inspector = Inspector::Share;

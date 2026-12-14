@@ -331,7 +331,16 @@ impl ReviewUi {
         &self.scans
     }
 
-    #[cfg(test)]
+    /// Record a scan that ran, for fixtures whose finds stand for one
+    /// (#1821).
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
     pub(crate) fn add_scan(&mut self, scan: settings::PiiConfig) {
         self.scans.push(scan);
     }

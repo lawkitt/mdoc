@@ -101,6 +101,8 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
+            // The finds stand for a scan's (#1821).
+            v.pii.add_scan(Default::default());
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.inspector = crate::document::Inspector::Share;
             window.focus(&v.replacements_focus(), cx);

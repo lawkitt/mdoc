@@ -684,6 +684,8 @@ fn kept_names_and_scans_in_flight_keep_an_open_tab_on_the_shelf(cx: &mut TestApp
     let id = cx.update(|_, cx| tabs.read(cx).tabs.active());
     view.update_in(cx, |view, window, cx| {
         view.pii.set_reviewing(true);
+        // A scan's finds.
+        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
         view.pii
             .review_mut()
             .add_manual(source, 0..12, Person)
