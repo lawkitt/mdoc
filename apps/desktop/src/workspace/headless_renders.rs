@@ -693,10 +693,9 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
     ) {
         return Err("network guard is not active".into());
     }
-    #[cfg(target_os = "macos")]
+    // PROBE #1775: 0.3.0 has no standalone Windows text system; the
+    // headless platform's (no window, no event loop) is used on both.
     let text_system = gpui_platform::current_platform(true).text_system();
-    #[cfg(target_os = "windows")]
-    let text_system = gpui_windows::headless_text_system().map_err(|e| e.to_string())?;
     let (text, detections) = fixture()?;
     let path = profile.path().join("Services Agreement.md");
     let mut screens = Vec::new();
@@ -712,9 +711,10 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
             {
                 gpui_platform::current_headless_renderer()
             }
+            // PROBE #1775: upstream #282's D3D11 renderer, backported to 0.3.0.
             #[cfg(target_os = "windows")]
             {
-                gpui_windows::DirectXHeadlessRenderer::new().map(|renderer| {
+                gpui_windows::D3D11HeadlessRenderer::new().map(|renderer| {
                     Some(Box::new(renderer) as Box<dyn gpui::PlatformHeadlessRenderer>)
                 })
             }

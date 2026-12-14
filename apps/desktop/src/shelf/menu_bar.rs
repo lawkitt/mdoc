@@ -483,39 +483,49 @@ fn open_note(cx: &mut App) {
     let Some(workspace) = cx.try_global::<MenuBar>().map(|bar| bar.workspace) else {
         return;
     };
-    let opened = try_open_note(workspace, cx);
-    if opened {
-        let _ = workspace.update(cx, |workspace, _, cx| {
-            workspace.update_general(|general| general.menu_bar_note_shown = true, cx)
-        });
-    } else {
+    // PROBE #1775: GPUI 0.3.0 opens windows from a task.
+    let Some(opening) = try_open_note(workspace, cx) else {
         cx.global_mut::<MenuBar>().state.note_pending(true);
-    }
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let note = opening.await;
+        cx.update(|cx| {
+            if cx.try_global::<MenuBar>().is_none() {
+                return;
+            }
+            match note {
+                Ok(note) => {
+                    cx.global_mut::<MenuBar>().note = Some(note);
+                    let _ = workspace.update(cx, |workspace, _, cx| {
+                        workspace.update_general(|general| general.menu_bar_note_shown = true, cx)
+                    });
+                }
+                Err(_) => cx.global_mut::<MenuBar>().state.note_pending(true),
+            }
+        });
+    })
+    .detach();
 }
 
-/// Open the note window; whether it opened.
-fn try_open_note(workspace: WindowHandle<Workspace>, cx: &mut App) -> bool {
-    let Some((display_id, anchor)) = item_anchor(cx) else {
-        return false;
-    };
-    let Some(display) = cx.find_display(display_id) else {
-        return false;
-    };
-    let Ok(theme) = workspace.read(cx).map(|workspace| workspace.theme_cell()) else {
-        return false;
-    };
+/// Start opening the note window; `None` if it cannot open.
+fn try_open_note(
+    workspace: WindowHandle<Workspace>,
+    cx: &mut App,
+) -> Option<gpui::Task<gpui::Result<WindowHandle<NoteView>>>> {
+    let (display_id, anchor) = item_anchor(cx)?;
+    let display = cx.find_display(display_id)?;
+    let theme = workspace
+        .read(cx)
+        .ok()
+        .map(|workspace| workspace.theme_cell())?;
     close_note(cx);
     let bounds = popup_bounds(anchor, popup_area(&*display), NOTE_WIDTH, NOTE_HEIGHT);
-    let note = cx.open_window(popup_options(bounds, display_id), |window, cx| {
-        cx.new(|cx| NoteView::new(workspace, theme, window, cx))
-    });
-    match note {
-        Ok(note) => {
-            cx.global_mut::<MenuBar>().note = Some(note);
-            true
-        }
-        Err(_) => false,
-    }
+    Some(
+        cx.open_window(popup_options(bounds, display_id), move |window, cx| {
+            cx.new(|cx| NoteView::new(workspace, theme, window, cx))
+        }),
+    )
 }
 
 /// The companion under the item, where the shelf would sit, never taking
@@ -525,24 +535,40 @@ fn open_companion(cx: &mut App) {
     if cx.try_global::<MenuBar>().is_none() {
         return;
     }
-    let opened = try_open_companion(cx);
-    let wanted = cx.global::<MenuBar>().state.companion_open;
-    match opened {
-        // Closed again before it opened (a second click, the preview off).
-        Some(companion) if !wanted => {
-            cx.global_mut::<MenuBar>().companion = None;
-            let _ = companion.update(cx, |_, window, _| window.remove_window());
-        }
-        Some(companion) => cx.global_mut::<MenuBar>().companion = Some(companion),
-        None => cx.global_mut::<MenuBar>().state.companion_closed(),
+    // Already open: a click and a delivery in one turn.
+    if cx.global::<MenuBar>().companion.is_some() {
+        return;
     }
+    // PROBE #1775: GPUI 0.3.0 opens windows from a task, so the outcome is
+    // applied once it lands.
+    let Some(opening) = try_open_companion(cx) else {
+        cx.global_mut::<MenuBar>().state.companion_closed();
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let opened = opening.await.ok();
+        cx.update(|cx| {
+            if cx.try_global::<MenuBar>().is_none() {
+                return;
+            }
+            let wanted = cx.global::<MenuBar>().state.companion_open;
+            match opened {
+                // Closed again before it opened (a second click, the preview off).
+                Some(companion) if !wanted => {
+                    cx.global_mut::<MenuBar>().companion = None;
+                    let _ = companion.update(cx, |_, window, _| window.remove_window());
+                }
+                Some(companion) => cx.global_mut::<MenuBar>().companion = Some(companion),
+                None => cx.global_mut::<MenuBar>().state.companion_closed(),
+            }
+        });
+    })
+    .detach();
 }
 
-fn try_open_companion(cx: &mut App) -> Option<WindowHandle<CompanionView>> {
-    // Already open: a click and a delivery in one turn.
-    if let Some(open) = cx.global::<MenuBar>().companion {
-        return Some(open);
-    }
+fn try_open_companion(
+    cx: &mut App,
+) -> Option<gpui::Task<gpui::Result<WindowHandle<CompanionView>>>> {
     let (display_id, anchor) = item_anchor(cx)?;
     let display = cx.find_display(display_id)?;
     let workspace = cx.global::<MenuBar>().workspace;
@@ -553,14 +579,18 @@ fn try_open_companion(cx: &mut App) -> Option<WindowHandle<CompanionView>> {
     let height = crate::ai::companion::height(&content);
     let bounds = popup_bounds(anchor, popup_area(&*display), COMPANION_WIDTH, height);
     let max_height = popup_max_height(anchor, popup_area(&*display));
-    crate::ai::companion::open(bounds, display_id, cx, move |window, cx| {
-        cx.new(|cx| {
-            let mut companion = CompanionView::new(workspace, content, window, cx);
-            companion.fit_to_screen(bounds.size.height.as_f32(), max_height);
-            companion
-        })
-    })
-    .ok()
+    Some(crate::ai::companion::open(
+        bounds,
+        display_id,
+        cx,
+        move |window, cx| {
+            cx.new(|cx| {
+                let mut companion = CompanionView::new(workspace, content, window, cx);
+                companion.fit_to_screen(bounds.size.height.as_f32(), max_height);
+                companion
+            })
+        },
+    ))
 }
 
 fn open_shelf(cx: &mut App) {
@@ -580,7 +610,7 @@ fn open_shelf(cx: &mut App) {
     };
     let bounds = popup_bounds(anchor, popup_area(&*display), SHELF_WIDTH, content.height());
     let max_height = popup_max_height(anchor, popup_area(&*display));
-    let shelf = cx.open_window(popup_options(bounds, display_id), |window, cx| {
+    let opening = cx.open_window(popup_options(bounds, display_id), move |window, cx| {
         cx.new(|cx| {
             let mut shelf = ShelfView::new(workspace, content, window, cx);
             // It follows its content from here, the picker and hint included.
@@ -588,9 +618,18 @@ fn open_shelf(cx: &mut App) {
             shelf
         })
     });
-    if let Ok(shelf) = shelf {
-        let bar = cx.global_mut::<MenuBar>();
-        bar.shelf = Some(shelf);
-        bar.state.shelf_opened();
-    }
+    // PROBE #1775: GPUI 0.3.0 opens windows from a task.
+    cx.spawn(async move |cx| {
+        if let Ok(shelf) = opening.await {
+            cx.update(|cx| {
+                if cx.try_global::<MenuBar>().is_none() {
+                    return;
+                }
+                let bar = cx.global_mut::<MenuBar>();
+                bar.shelf = Some(shelf);
+                bar.state.shelf_opened();
+            });
+        }
+    })
+    .detach();
 }

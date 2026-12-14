@@ -86,24 +86,31 @@ pub(crate) fn open<V: Render + 'static>(
     bounds: Bounds<Pixels>,
     display: DisplayId,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> gpui::Result<WindowHandle<V>> {
-    let window = cx.open_window(window_options(bounds, display), move |window, cx| {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> gpui::Task<gpui::Result<WindowHandle<V>>> {
+    // PROBE #1775: GPUI 0.3.0 opens windows from a task.
+    let opening = cx.open_window(window_options(bounds, display), move |window, cx| {
         // Before its first frame (`windows.rs`).
         #[cfg(all(windows, not(test)))]
         windows::float(window, bounds);
         build(window, cx)
-    })?;
-    // Never up where a capture would see it: notifications and the Reply
-    // page remain.
-    #[cfg(all(windows, not(test)))]
-    if !window.update(cx, |_, window, _| windows::excluded(window))? {
-        window.update(cx, |_, window, _| window.remove_window())?;
-        return Err(std::io::Error::other("the companion cannot be left out of capture").into());
-    }
-    #[cfg(all(target_os = "macos", not(test)))]
-    window.update(cx, |_, window, _| native::float(window))?;
-    Ok(window)
+    });
+    cx.spawn(async move |cx| {
+        let window = opening.await?;
+        let _ = &cx;
+        // Never up where a capture would see it: notifications and the Reply
+        // page remain.
+        #[cfg(all(windows, not(test)))]
+        if !window.update(cx, |_, window, _| windows::excluded(window))? {
+            window.update(cx, |_, window, _| window.remove_window())?;
+            return Err(
+                std::io::Error::other("the companion cannot be left out of capture").into(),
+            );
+        }
+        #[cfg(all(target_os = "macos", not(test)))]
+        window.update(cx, |_, window, _| native::float(window))?;
+        Ok(window)
+    })
 }
 
 /// The companion's window: a popup kind (on macOS GPUI's non-activating

@@ -20,9 +20,9 @@ use crate::{
 use gpui::{
     App, AvailableSpace, BorderStyle, Bounds, Corners, CursorStyle, Edges, Element, ElementId,
     ElementInputHandler, Entity, Font, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
-    InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PaintQuad, PathBuilder, Pixels, Point, RenderImage, SharedString, Style, TextRun,
-    Window, WrappedLine, fill, hsla, point, px, relative, rgba, size,
+    InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PaintQuad, PathBuilder, Pixels, Point, RenderImage, SharedString, Style, TextRun, Window,
+    WrappedLine, fill, hsla, point, px, relative, rgba, size,
 };
 use mdoc_editor_core::reveal::RevealRule;
 use std::ops::Range;
@@ -116,13 +116,6 @@ pub(crate) struct PrepaintState {
     annotation_bounds: Vec<(u64, Bounds<Pixels>)>,
     hidden_annotation_hits: Vec<(Vec<u64>, Hitbox)>,
     annotation_counts: Vec<(SharedString, Bounds<Pixels>, Hsla)>,
-}
-
-impl IntoElement for EditorElement {
-    type Element = Self;
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for EditorElement {

@@ -414,11 +414,12 @@ fn open_shelf(cx: &mut VisualTestContext) -> gpui::WindowHandle<crate::shelf::sh
             .read(cx)
             .map(|workspace| ShelfContent::of(workspace, cx))
             .unwrap();
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window(gpui::WindowOptions::default(), move |window, cx| {
             cx.new(|cx| ShelfView::new(workspace, content, window, cx))
         })
-        .unwrap()
     });
+    cx.run_until_parked();
+    let shelf = cx.foreground_executor().block_test(shelf).unwrap();
     cx.run_until_parked();
     shelf
 }
@@ -435,11 +436,12 @@ fn open_companion(
             .read(cx)
             .map(|workspace| workspace.companion_content(cx))
             .unwrap();
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window(gpui::WindowOptions::default(), move |window, cx| {
             cx.new(|cx| CompanionView::new(workspace, content, window, cx))
         })
-        .unwrap()
     });
+    cx.run_until_parked();
+    let companion = cx.foreground_executor().block_test(companion).unwrap();
     cx.run_until_parked();
     companion
 }

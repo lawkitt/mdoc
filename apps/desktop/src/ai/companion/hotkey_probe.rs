@@ -82,8 +82,14 @@ fn toggle(cx: &mut App) {
             let _ = window.update(cx, |_, window, _| window.remove_window());
         }
         None => {
-            let window = probe::open_probe(cx, Rc::new(Cell::new(0)));
-            cx.global_mut::<Toggled>().window = window;
+            // PROBE #1775: GPUI 0.3.0 opens windows from a task.
+            if let Some(opening) = probe::open_probe(cx, Rc::new(Cell::new(0))) {
+                cx.spawn(async move |cx| {
+                    let window = opening.await.ok();
+                    cx.update(|cx| cx.global_mut::<Toggled>().window = window);
+                })
+                .detach();
+            }
         }
     }
 }
