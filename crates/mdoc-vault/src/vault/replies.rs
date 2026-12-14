@@ -118,6 +118,20 @@ impl ReplyHandle {
         self.vault.names_table(owner)
     }
 
+    /// [`Vault::reply_places`].
+    pub fn reply_places(&self, markdown: &str) -> Result<Vec<SharedFrom>, VaultError> {
+        self.vault.reply_places(markdown)
+    }
+
+    /// [`Vault::restore_text`]: a reply not saved yet, as it would save.
+    pub fn restore_text(
+        &self,
+        from: &SharedFrom,
+        markdown: &str,
+    ) -> Result<(RestoredText, NamesTable), VaultError> {
+        self.vault.restore_text(from, markdown)
+    }
+
     /// [`Vault::project_replies`].
     pub fn project_replies(&self, project: &str) -> Vec<ReplySummary> {
         self.vault.project_replies(project)
@@ -138,7 +152,12 @@ impl Vault {
     /// it up through [`Self::refresh`].
     pub fn save_reply(&self, new: NewReply) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
-        let tokens = self.owner_table(&new.owner)?.name_tokens(&new.markdown);
+        let from = match &new.owner {
+            ReplyOwner::Project(id) => SharedFrom::Project(id.clone()),
+            ReplyOwner::Document(id) => SharedFrom::Document(id.clone()),
+        };
+        let origin = self.origin_locked(&from)?;
+        let tokens = (self.owner_table(&new.owner)?).name_tokens_from(&new.markdown, &origin);
         self.save_bound_locked(&lock, new, tokens)
     }
 
@@ -157,7 +176,10 @@ impl Vault {
     ) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let owner = self.shared_owner(from)?;
-        let tokens = self.owner_table(&owner)?.name_tokens(&markdown);
+        let origin = self.origin_locked(from)?;
+        let tokens = self
+            .owner_table(&owner)?
+            .name_tokens_from(&markdown, &origin);
         let new = NewReply {
             owner,
             title,
@@ -191,10 +213,13 @@ impl Vault {
         let lock = self.write_lock()?;
         let stored: Reply = self.load_record(id)?;
         let owner = self.shared_owner(from)?;
+        let origin = self.origin_locked(from)?;
         // A reply a Project owns stays there: once its document has left
         // that Project, the edit is a new reply's.
         if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
-            let tokens = self.owner_table(&owner)?.name_tokens(&markdown);
+            let tokens = self
+                .owner_table(&owner)?
+                .name_tokens_from(&markdown, &origin);
             let new = NewReply {
                 owner,
                 title,
@@ -203,7 +228,8 @@ impl Vault {
             };
             return self.save_bound_locked(&lock, new, tokens);
         }
-        let tokens = (self.owner_table(&stored.owner)?).name_tokens_keeping(&markdown, &stored);
+        let tokens =
+            (self.owner_table(&stored.owner)?).name_tokens_keeping(&markdown, &stored, &origin);
         let reply = Reply {
             id: stored.id,
             tokens: Some(tokens),
@@ -441,6 +467,22 @@ impl Vault {
         one_moment::between_reads();
         let table = self.owner_table(&reply.owner)?;
         Ok((reply, table))
+    }
+
+    /// `markdown` restored as saving it as a reply to text shared from
+    /// `from` would restore it now, by where its aliases came from
+    /// ([`Self::reply_origin`]), with the table it restores from: read
+    /// under one `.lock`, as one moment's.
+    pub fn restore_text(
+        &self,
+        from: &SharedFrom,
+        markdown: &str,
+    ) -> Result<(RestoredText, NamesTable), VaultError> {
+        let _lock = self.access.lock_unless_held()?;
+        let owner = self.shared_owner(from)?;
+        let table = self.owner_table(&owner)?;
+        let origin = self.origin_locked(from)?;
+        Ok((table.restore_preview_from(markdown, &origin), table))
     }
 
     /// The table a reply of `owner` restores from now, read under one

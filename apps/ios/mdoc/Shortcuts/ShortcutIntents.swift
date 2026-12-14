@@ -41,13 +41,13 @@ struct PseudonymizeTextIntent: AppIntent {
 struct RestoreTextIntent: AppIntent {
     static let title: LocalizedStringResource = "Restore text"
     static let description = IntentDescription(
-        "Restores an AI reply with the real names, using a Project's names, or those of the last document or Project you shared. Nothing is saved; the restored text goes wherever the shortcut sends it next.")
+        "Restores an AI reply with the real names, using a Project's names, or those of the document or Project the text came from. Nothing is saved; the restored text goes wherever the shortcut sends it next.")
     static let supportedModes: IntentModes = .background
 
     @Parameter(title: "AI reply", inputOptions: String.IntentInputOptions(multiline: true))
     var reply: String
 
-    @Parameter(title: "Project", description: "Leave empty for the last document or Project you shared.")
+    @Parameter(title: "Project", description: "Leave empty for the document or Project the text came from.")
     var project: ProjectEntity?
 
     static var parameterSummary: some ParameterSummary {

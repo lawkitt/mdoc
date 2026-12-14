@@ -6,7 +6,7 @@
 use super::NamesTable;
 use crate::records::{HandedAlias, NameToken, Reply};
 use mdoc_pii::names::NameId;
-use mdoc_pii::restore::{RestoreMap, RestoredText};
+use mdoc_pii::restore::{Origin, RestoreMap, RestoredText};
 use std::{collections::HashMap, ops::Range};
 
 impl NamesTable {
@@ -16,7 +16,15 @@ impl NamesTable {
     /// alias as written names its holder: the matcher reads a looser
     /// spelling of a generated alias first.
     pub fn name_tokens(&self, markdown: &str) -> Vec<NameToken> {
-        self.read_tokens(markdown, &HashMap::new())
+        self.read_tokens(markdown, &HashMap::new(), &Origin::default())
+    }
+
+    /// [`Self::name_tokens`] of a reply to text whose `origin` is known
+    /// (#1781): an alias its documents handed out names what every
+    /// handoff read it as, or no one where they disagree; one none handed
+    /// out names its holder only where `origin` lets it.
+    pub fn name_tokens_from(&self, markdown: &str, origin: &Origin) -> Vec<NameToken> {
+        self.read_tokens(markdown, &HashMap::new(), origin)
     }
 
     /// The aliases a text for AI carries, each once, with the name holding
@@ -71,20 +79,30 @@ impl NamesTable {
     /// a move it keeps the translated one whatever the table gives its
     /// alias now (Decision 59), also a spelling the table no longer holds.
     /// Only an alias new to the reply is read from the table.
-    pub fn name_tokens_keeping(&self, markdown: &str, stored: &Reply) -> Vec<NameToken> {
+    pub fn name_tokens_keeping(
+        &self,
+        markdown: &str,
+        stored: &Reply,
+        origin: &Origin,
+    ) -> Vec<NameToken> {
         let kept: HashMap<&str, &str> = (stored.tokens.iter().flatten())
             .filter_map(|token| {
                 let written = stored.markdown.get(token.start..token.end)?;
                 Some((written, token.name.as_deref()?))
             })
             .collect();
-        self.read_tokens(markdown, &kept)
+        self.read_tokens(markdown, &kept, origin)
     }
 
-    /// The tokens of `markdown` as [`RestoreMap::read_reply`] reads them
-    /// over this table's names and `kept`.
-    fn read_tokens(&self, markdown: &str, kept: &HashMap<&str, &str>) -> Vec<NameToken> {
-        (RestoreMap::read_reply(&self.views(), markdown, kept).into_iter())
+    /// The tokens of `markdown` as [`RestoreMap::read_reply_from`] reads
+    /// them over this table's names, `kept` and `origin`.
+    fn read_tokens(
+        &self,
+        markdown: &str,
+        kept: &HashMap<&str, &str>,
+        origin: &Origin,
+    ) -> Vec<NameToken> {
+        (RestoreMap::read_reply_from(&self.views(), markdown, kept, origin).into_iter())
             .map(|(range, name)| NameToken::new(range.start, range.end, name))
             .collect()
     }
@@ -104,6 +122,11 @@ impl NamesTable {
     /// of its [`Self::name_tokens`], for a reply not saved yet.
     pub fn restore_preview(&self, markdown: &str) -> RestoredText {
         self.restore_tokens(markdown, &self.name_tokens(markdown))
+    }
+
+    /// [`Self::restore_preview`] as a reply with that `origin` saves.
+    pub fn restore_preview_from(&self, markdown: &str, origin: &Origin) -> RestoredText {
+        self.restore_tokens(markdown, &self.name_tokens_from(markdown, origin))
     }
 
     fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {

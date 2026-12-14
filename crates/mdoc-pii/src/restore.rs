@@ -11,22 +11,12 @@ use std::{
 
 /// Where a reply's aliases came from (#1781): what the documents of the
 /// table it restores from handed out, as read there now. The default
-/// knows nothing and limits nothing.
+/// knows nothing: every alias names its holder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Origin {
     /// Each alias handed out, with the one name every handoff read it as;
     /// `None` where they disagree or it names no one there now.
     pub handed: HashMap<String, Option<crate::names::NameId>>,
-    /// The names an alias no handoff carried may name: those the table's
-    /// documents use. `None`: any holder.
-    pub uses: Option<HashSet<crate::names::NameId>>,
-}
-
-impl Origin {
-    /// Whether an alias no handoff carried may name `id`.
-    pub fn lets(&self, id: &str) -> bool {
-        self.uses.as_ref().is_none_or(|uses| uses.contains(id))
-    }
 }
 
 /// One name a restore map reads: its id in its table (empty for a
@@ -400,7 +390,7 @@ impl RestoreMap {
                 if let Some(handed) = origin.handed.get(written) {
                     return (range, handed.clone());
                 }
-                (range, name.filter(|id| origin.lets(id)))
+                (range, name)
             })
             .collect()
     }

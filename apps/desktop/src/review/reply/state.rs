@@ -2,7 +2,7 @@
 //! from the tab's door, and what each edit asks the tab to do.
 use crate::review::text;
 use mdoc_pii::names::NameView;
-use mdoc_pii::restore::{RestoreMap, RestoredText};
+use mdoc_pii::restore::{Origin, RestoreMap, RestoredText};
 use mdoc_vault::Reply;
 use std::{collections::HashMap, ops::Range};
 
@@ -44,8 +44,12 @@ pub(crate) struct ReplyBox {
     /// The AI Reply as the Vault holds it, its tokens as read when saved
     /// and translated by any move since.
     stored: Option<Stored>,
-    /// Bumped whenever `stored` changes.
+    /// Bumped whenever `stored` or `origin` changes.
     stored_at: u64,
+    /// Where the document's handed-out aliases came from, as the Vault
+    /// read it last: an alias new to the reply reads by it, as its save
+    /// will (#1781). Until read, any holder.
+    origin: Origin,
 }
 
 /// The saved reply, the table it restores from and whether an edit keeps it.
@@ -143,6 +147,14 @@ impl ReplyBox {
         }
     }
 
+    /// The document's [`Origin`] as the Vault holds it now.
+    pub(crate) fn set_origin(&mut self, origin: Origin) {
+        if self.origin != origin {
+            self.origin = origin;
+            self.stored_at += 1;
+        }
+    }
+
     fn set_stored(&mut self, stored: Option<Stored>) {
         if self.stored != stored {
             self.stored = stored;
@@ -196,7 +208,7 @@ impl ReplyBox {
             kept,
         }) = &self.stored
         else {
-            return RestoreMap::restore_reply(names, &self.text);
+            return self.read_new(names, &HashMap::new());
         };
         if let Some(tokens) = &reply.tokens
             && self.unsaved().is_none()
@@ -209,7 +221,7 @@ impl ReplyBox {
             return RestoreMap::restore_tokens(names, &self.text, &read);
         }
         if !kept {
-            return RestoreMap::restore_reply(names, &self.text);
+            return self.read_new(names, &HashMap::new());
         }
         let bound: HashMap<&str, &str> = (reply.tokens.iter().flatten())
             .filter_map(|token| {
@@ -217,7 +229,14 @@ impl ReplyBox {
                 Some((written, token.name.as_deref()?))
             })
             .collect();
-        let read = RestoreMap::read_reply(names, &self.text, &bound);
+        self.read_new(names, &bound)
+    }
+
+    /// The box's text restored as its save reads it: `kept` binds the
+    /// aliases the reply it saved bound, and an alias new to it reads by
+    /// the document's origin.
+    fn read_new(&self, names: &[NameView], kept: &HashMap<&str, &str>) -> RestoredText {
+        let read = RestoreMap::read_reply_from(names, &self.text, kept, &self.origin);
         RestoreMap::restore_tokens(names, &self.text, &read)
     }
 

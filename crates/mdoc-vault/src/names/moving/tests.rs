@@ -99,6 +99,7 @@ fn moved(
         review,
         replies,
         handoffs: &[],
+        project: None,
     };
     carry(carried, from, to, back, &mut fresh())
 }
@@ -120,6 +121,7 @@ fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
         review: &there.review,
         replies: &replies,
         handoffs: &[],
+        project: None,
     };
     let back = carry(
         returned,

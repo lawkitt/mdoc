@@ -194,6 +194,14 @@ impl ReplyVault {
         restore_text(&self.store, &shared_from, &markdown)
     }
 
+    /// `Vault::reply_places`: where `markdown` was most likely shared
+    /// from, by its handoffs; more than one is a tie for the user to pick.
+    pub fn reply_places(&self, markdown: String) -> Result<Vec<SharedFrom>, CoreError> {
+        Ok((self.store.reply_places(&markdown)?.into_iter())
+            .map(SharedFrom::from)
+            .collect())
+    }
+
     /// `Vault::project_replies`.
     pub fn project_replies(&self, project_id: String) -> Vec<ReplyInfo> {
         infos(self.store.project_replies(&project_id))
@@ -223,7 +231,11 @@ trait Replies {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<Reply, VaultError>;
-    fn names_table(&self, owner: &mdoc_vault::ReplyOwner) -> Result<NamesTable, VaultError>;
+    fn restore_text(
+        &self,
+        from: &mdoc_vault::SharedFrom,
+        markdown: &str,
+    ) -> Result<(RestoredText, NamesTable), VaultError>;
     fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError>;
 }
 
@@ -239,11 +251,12 @@ macro_rules! replies {
             ) -> Result<Reply, VaultError> {
                 <$handle>::save_shared_reply(self, from, title, source_app, markdown)
             }
-            fn names_table(
+            fn restore_text(
                 &self,
-                owner: &mdoc_vault::ReplyOwner,
-            ) -> Result<NamesTable, VaultError> {
-                <$handle>::names_table(self, owner)
+                from: &mdoc_vault::SharedFrom,
+                markdown: &str,
+            ) -> Result<(RestoredText, NamesTable), VaultError> {
+                <$handle>::restore_text(self, from, markdown)
             }
             fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError> {
                 <$handle>::reply_names(self, id)
@@ -259,6 +272,15 @@ impl From<&SharedFrom> for mdoc_vault::SharedFrom {
         match from {
             SharedFrom::Project { id } => Self::Project(id.clone()),
             SharedFrom::Document { id } => Self::Document(id.clone()),
+        }
+    }
+}
+
+impl From<mdoc_vault::SharedFrom> for SharedFrom {
+    fn from(from: mdoc_vault::SharedFrom) -> Self {
+        match from {
+            mdoc_vault::SharedFrom::Project(id) => Self::Project { id },
+            mdoc_vault::SharedFrom::Document(id) => Self::Document { id },
         }
     }
 }
@@ -291,14 +313,11 @@ fn restore_text(
     from: &SharedFrom,
     markdown: &str,
 ) -> Result<RestoredReply, CoreError> {
-    // Read as a reply of that Document's owner now, under one lock with
-    // the records that say whose it is.
-    let owner = match from {
-        SharedFrom::Project { id } => mdoc_vault::ReplyOwner::Project(id.clone()),
-        SharedFrom::Document { id } => mdoc_vault::ReplyOwner::Document(id.clone()),
-    };
-    let table = store.names_table(&owner)?;
-    Ok(restored(table.restore_preview(markdown), &table))
+    // Read as a reply saved from there now would read, by where its
+    // aliases came from (#1781), under one lock with the records that say
+    // whose it is.
+    let (restored_text, table) = store.restore_text(&from.into(), markdown)?;
+    Ok(restored(restored_text, &table))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {

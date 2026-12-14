@@ -19,7 +19,8 @@ enum ShortcutActions {
     }
 
     /// Restore text: `reply` restored with `project`'s names, or, with no
-    /// Project, with the place of the last Copy for AI or Share. Unlike the
+    /// Project, with the one place that handed out its aliases, else the
+    /// place of the last Copy for AI or Share; never through a tie (#1781). Unlike the
     /// Restore sheet, which shows the place it picked, nothing falls back
     /// to another Project: two Projects can give one alias to different
     /// people, and nobody sees which restored. Nothing is saved.
@@ -36,8 +37,12 @@ enum ShortcutActions {
             place = .project(project)
             guard places.contains(place) else { throw ShortcutFailure.projectGone }
         } else {
-            guard let sharedLast, places.contains(sharedLast) else { throw ShortcutFailure.chooseProject }
-            place = sharedLast
+            let sent = store.sentFrom(reply).filter(places.contains)
+            guard sent.count <= 1 else { throw ShortcutFailure.chooseProject }
+            guard let only = sent.first ?? sharedLast.flatMap({ places.contains($0) ? $0 : nil }) else {
+                throw ShortcutFailure.chooseProject
+            }
+            place = only
         }
         return try store.restore(reply, with: place).text
     }
@@ -97,7 +102,7 @@ enum ShortcutFailure: Error, Equatable, LocalizedError {
         case .projectGone:
             String(localized: "That Project is no longer in mdoc.")
         case .chooseProject:
-            String(localized: "Choose a Project: mdoc has no document or Project you shared last.")
+            String(localized: "Choose a Project: mdoc can't tell which document or Project this text came from.")
         case .notReadYet:
             String(localized: "The text is in mdoc as a new document, not read yet while mdoc finishes another job. Open it in mdoc to read and review it.")
         case .needsReview:

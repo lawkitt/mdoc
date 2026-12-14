@@ -9,6 +9,9 @@ import MdocFFI
 protocol ReplyStore: AnyObject, Sendable {
     /// The places a reply can restore with, as the picker lists them.
     func places() -> RestorePlaces
+    /// Where `reply`'s text was most likely shared from, by what mdoc
+    /// recorded it handed out (#1781): one place, a tie, or none.
+    func sentFrom(_ reply: String) -> [RestorePlace]
     /// `reply` restored as saving it with `place` would restore it.
     func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult
     /// Saves `reply`, as received, for `place`: a Project's reply, or an
@@ -60,6 +63,10 @@ final class VaultReplyStore: ReplyStore, @unchecked Sendable {
             unfiled: vault.unfiled().map { LibraryDocument($0, id: DocumentID(rawValue: $0.id)) })
     }
 
+    func sentFrom(_ reply: String) -> [RestorePlace] {
+        ((try? vault.replyPlaces(markdown: reply)) ?? []).map(RestorePlace.init)
+    }
+
     func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult {
         RestoreResult(try vaultCall { try vault.restoreText(sharedFrom: place.sharedFrom, markdown: reply) })
     }
@@ -72,6 +79,13 @@ final class VaultReplyStore: ReplyStore, @unchecked Sendable {
 }
 
 extension RestorePlace {
+    init(_ from: SharedFrom) {
+        switch from {
+        case .project(let id): self = .project(ProjectID(rawValue: id))
+        case .document(let id): self = .document(DocumentID(rawValue: id))
+        }
+    }
+
     /// What the core restores and saves a reply with: a Project, or an
     /// Unfiled document.
     var sharedFrom: SharedFrom {

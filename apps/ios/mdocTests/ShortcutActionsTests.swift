@@ -74,14 +74,15 @@ final class ShortcutActionsTests: XCTestCase {
         ) { XCTAssertEqual($0 as? ShortcutFailure, .projectGone) }
     }
 
-    /// With no Project, only the place shared last restores: never the
-    /// first Project instead, whose aliases may name other people.
+    /// With no Project and an alias no copy for AI carried, only the place
+    /// shared last restores: never the first Project instead, whose aliases
+    /// may name other people.
     func testRestoreTextWithNoProjectNeedsThePlaceSharedLast() throws {
-        let (seeded, alias) = try seeded()
+        let (seeded, _) = try seeded()
         let gone = RestorePlace.document(DocumentID(rawValue: String(repeating: "0", count: 32)))
         for sharedLast in [nil, gone] {
             XCTAssertThrowsError(try ShortcutActions.restore(
-                "\(alias) agrees.", project: nil, store: try seeded.replyStore(), sharedLast: sharedLast,
+                "PERSON_99 agrees.", project: nil, store: try seeded.replyStore(), sharedLast: sharedLast,
                 preferences: previewOn())
             ) { XCTAssertEqual($0 as? ShortcutFailure, .chooseProject) }
         }

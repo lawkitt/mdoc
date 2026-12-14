@@ -34,6 +34,10 @@ impl Workspace {
             }
             return;
         }
+        // What it shows until then reads by the document's latest handoffs.
+        if let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) {
+            self.read_box_origin(&view, &vault, cx);
+        }
         // Only the box's latest save waits; it reads the box when it runs.
         let save = ReplySave::Box { tab, open };
         self.queue_write(Target::Reply(tab), Write::Reply(save), window, cx);
@@ -202,7 +206,7 @@ impl Workspace {
             )
         });
         let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
-        let id = match unsaved {
+        match unsaved {
             None => saved,
             Some(_) if unready.is_some() => {
                 // Left unsaved for its next save, unless something
@@ -251,8 +255,22 @@ impl Workspace {
                     }
                 }
             }
-        };
-        id
+        }
+    }
+
+    /// Where `view`'s document handed out its aliases, as the Vault holds
+    /// it now: its box reads an alias new to its reply by it (#1781).
+    fn read_box_origin(&self, view: &Entity<DocumentView>, vault: &Vault, cx: &mut Context<Self>) {
+        let document = view.read_with(cx, |view, _| view.session.document.vault.clone());
+        if let Some(document) = document
+            && let Ok(origin) =
+                vault.reply_origin(&SharedFrom::Document(document.as_str().to_string()))
+        {
+            view.update(cx, |view, cx| {
+                view.reply.set_origin(origin);
+                cx.notify();
+            });
+        }
     }
 
     /// `view`'s box reads its saved reply again, with its owner's table, as
@@ -268,6 +286,7 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
+        self.read_box_origin(view, &vault, cx);
         let Some(saved) = view.read_with(cx, |view, _| view.reply.saved_id()) else {
             return;
         };

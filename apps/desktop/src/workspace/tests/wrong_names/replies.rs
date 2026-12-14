@@ -442,10 +442,10 @@ fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
 }
 
 /// A box filled after its document moved into a Project where its alias
-/// is someone else's reads it in the table it is in now (#1527 Decision 57;
-/// Codex on #1724).
+/// is someone else's restores no one for it: nothing recorded says which
+/// table the text was copied in (#1781, replacing #1527 Decision 57).
 #[gpui::test]
-fn a_reply_filled_after_a_move_reads_the_table_it_moved_to(cx: &mut TestAppContext) {
+fn a_reply_filled_after_a_move_restores_no_one_for_a_colliding_alias(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -456,17 +456,17 @@ fn a_reply_filled_after_a_move_reads_the_table_it_moved_to(cx: &mut TestAppConte
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied.", window, cx)
     });
-    let boris = (
+    let nobody = (
         "PERSON_1 replied.".to_string(),
-        "Boris Ivanov replied.".to_string(),
+        "PERSON_1 replied.".to_string(),
     );
-    assert_eq!(boxed(&view, cx), boris, "pending");
+    assert_eq!(boxed(&view, cx), nobody, "pending");
     settle(cx);
-    assert_eq!(boxed(&view, cx), boris, "saved");
+    assert_eq!(boxed(&view, cx), nobody, "saved");
     let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
-    assert_eq!(page_text(&tabs, cx), boris.1, "the Reply page");
+    assert_eq!(page_text(&tabs, cx), nobody.1, "the Reply page");
 }
 
 /// A reply saved in Unfiled, then its document moved back into a Project

@@ -534,6 +534,11 @@ pub struct Handoff {
     pub project: Option<String>,
     /// Each alias it carried once, in the order the text gives them.
     pub aliases: Vec<HandedAlias>,
+    /// Not text handed out but a move's entry (#1781): each alias the
+    /// document showed in `project` for a name the table it joined gives
+    /// another name, with that name's id there. Text nobody recorded
+    /// reads such an alias as no one while another name holds it.
+    pub moved: bool,
 }
 
 /// An alias a handoff carried and the name it read in the table it left

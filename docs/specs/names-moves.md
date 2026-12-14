@@ -46,6 +46,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
 - The names its handoffs carry come as a reply token's name does, unless
   forgotten at the source (#1776); each handed-out alias then reads the
   name it came as, or none.
+- A wording with no mention, pending or replaced, nor mark of its own
+  is no use: it stays unless its name comes anyway (#1781).
 - An exclusion, a `left_off` reference and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
   never used, with a wording of another document.

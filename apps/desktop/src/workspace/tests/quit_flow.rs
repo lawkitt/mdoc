@@ -117,12 +117,14 @@ fn a_failed_late_notes_write_cancels_the_quit(cx: &mut TestAppContext) {
 }
 
 /// Review of #1152 (P2), under ADR 0130: a reply filled in the box while a
-/// move waits is saved before the window closes, the quit the last job,
-/// after the move and its reload. Its text stays as written and its tokens
-/// are read in the Project it moved to, where PERSON_1 is Boris (#1527
-/// Decision 57; Codex on #1724).
+/// move waits is saved before the window closes, the quit the last job.
+/// Its text stays as written, and the move saves it first, read where it
+/// was pasted: in the Project it moved to it still names Anna, never
+/// Boris, who holds PERSON_1 there (#1781, replacing #1527 Decision 57).
 #[gpui::test]
-fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_moved(cx: &mut TestAppContext) {
+fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
+    cx: &mut TestAppContext,
+) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
@@ -168,15 +170,15 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_moved(cx: &mut 
     assert_eq!(replies.len(), 1, "the box's reply is saved");
     let saved = vault.reply(&replies[0].id).unwrap();
     let names = vault.names(&mdoc_vault::Owner::Project(to)).unwrap();
-    let boris = (crate::names::Names::names(&*names).into_iter())
-        .find(|name| name.alias == "PERSON_1")
+    let anna = (crate::names::Names::names(&*names).into_iter())
+        .find(|name| name.wordings.iter().any(|(_, w)| &**w == "Anna Petrova"))
         .unwrap()
         .id;
     assert_eq!(saved.markdown, "PERSON_1 replied.", "never rewritten");
-    assert_eq!(saved.bound_ids(), [boris.as_str()]);
+    assert_eq!(saved.bound_ids(), [anna.as_str()]);
     assert_eq!(
         vault.restore_reply(&replies[0].id).unwrap().text,
-        "Boris Ivanov replied."
+        "Anna Petrova replied."
     );
 }
 

@@ -124,7 +124,7 @@ fn a_kept_token_wins_over_a_longer_alias_over_it() {
     let text = "PERSON_1-staff agreed.";
     let stored = reply(text, vec![NameToken::new(0, 8, Some("anna".into()))]);
     assert_eq!(
-        table.name_tokens_keeping(text, &stored),
+        table.name_tokens_keeping(text, &stored, &Default::default()),
         [NameToken::new(0, 8, Some("anna".into()))]
     );
 }

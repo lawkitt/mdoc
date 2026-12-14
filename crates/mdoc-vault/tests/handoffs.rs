@@ -289,6 +289,7 @@ fn two_handoffs_of_one_alias_keep_their_own_names_and_projects() {
     let vault = folder.open();
     let there = Owner::Project(to.clone());
     let handoffs = vault.handoffs(&letter).unwrap();
+    let handoffs: Vec<_> = handoffs.into_iter().filter(|h| !h.moved).collect();
     assert_eq!(handoffs.len(), 2);
     assert_eq!(handoffs[0].project.as_deref(), Some(from.as_str()));
     assert_eq!(handoffs[1].project.as_deref(), Some(to.as_str()));
@@ -309,4 +310,46 @@ fn two_handoffs_of_one_alias_keep_their_own_names_and_projects() {
         restores(&vault, &there, &read(1)).as_deref(),
         Some("Bob Hart")
     );
+}
+
+/// A reply to "PERSON_1 signed.", saved from Document `id` now, restored.
+fn reply_restores(vault: &Vault, id: &str) -> String {
+    let from = mdoc_vault::SharedFrom::Document(id.into());
+    let reply = vault
+        .save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agreed.".into())
+        .unwrap();
+    vault.restore_reply(&reply.id).unwrap().text
+}
+
+/// #1781: text nobody recorded (copied before #1776, or as Markdown) that
+/// says `PERSON_1` for Anna, replied to after the letter moved into a
+/// Project where Bob Hart is `PERSON_1`, restores no one, never Bob;
+/// across a restart too.
+#[test]
+fn an_unrecorded_alias_a_move_gave_another_name_restores_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _, _) = letter(&vault);
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    vault.move_document(&letter, Some(&to)).unwrap();
+    drop(vault);
+
+    let vault = folder.open();
+    let restored = reply_restores(&vault, &letter);
+    assert!(!restored.contains("Bob Hart"), "{restored}");
+    assert!(restored.contains("PERSON_1"), "{restored}");
+}
+
+/// The move's Undo gives Anna `PERSON_1` again: a reply to that text
+/// restores her.
+#[test]
+fn an_unrecorded_alias_restores_again_once_its_move_is_undone() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _, _) = letter(&vault);
+    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
+    let moved = vault.move_document(&letter, Some(&to)).unwrap();
+    vault.undo_move(&moved.undo).unwrap();
+
+    assert_eq!(reply_restores(&vault, &letter), "Anna Petrova agreed.");
 }

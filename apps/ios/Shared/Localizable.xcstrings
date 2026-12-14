@@ -355,13 +355,13 @@
     "All Projects…" : {
 
     },
-    "Choose a Project: mdoc has no document or Project you shared last." : {
+    "Choose a Project: mdoc can't tell which document or Project this text came from." : {
 
     },
     "Leave empty for a new Unfiled document." : {
 
     },
-    "Leave empty for the last document or Project you shared." : {
+    "Leave empty for the document or Project the text came from." : {
 
     },
     "Project no longer in mdoc" : {
@@ -373,7 +373,7 @@
     "Restore text" : {
 
     },
-    "Restores an AI reply with the real names, using a Project's names, or those of the last document or Project you shared. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
+    "Restores an AI reply with the real names, using a Project's names, or those of the document or Project the text came from. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
 
     },
     "That Project is no longer in mdoc." : {
@@ -515,6 +515,9 @@
 
     },
     "Keeps the reply in mdoc with %@." : {
+
+    },
+    "More than one place sent these aliases. Choose where the text came from." : {
 
     },
     "Move its documents to Unfiled" : {

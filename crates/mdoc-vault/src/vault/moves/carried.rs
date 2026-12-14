@@ -44,6 +44,7 @@ impl Vault {
             review,
             replies: &replies,
             handoffs: &handoffs,
+            project: document.project.as_deref(),
         };
         let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
         carry(carried, &source, joined, back, &mut new_id).map_err(|refused| match refused {

@@ -47,9 +47,15 @@ pub struct ReplyToken {
   Unmerge its reply restores Y, the name it showed (Decision 56).
 - A reply's save reads the table and writes the reply under one lock
   ([names-commit.md](names-commit.md)).
-- A reply to text copied before its document moved is read against the
-  table the document is in at the save, where its aliases may be other
-  names' (Decision 57).
+- Where an alias came from (#1781, replacing Decision 57): an alias the
+  handoffs of the owner's documents carried names the one name they all
+  read it as now, and no one where they disagree; one no handoff carried
+  names its holder. A move's entry reads as its name while that name
+  holds the alias, else as no one, for a reply from its own document or
+  its Project as a whole. Text nobody recorded never restores the name a
+  move's collision gave its alias.
+- A draft in the reply box when its document moves is saved first, where
+  it was pasted; a later paste reads by the rule above.
 
 ## What was handed out
 
@@ -59,6 +65,7 @@ pub struct Handoff {
     pub id: String,
     pub project: Option<String>,   // the Project it left from
     pub aliases: Vec<HandedAlias>, // each once, in order
+    pub moved: bool,               // a move's entry, below
 }
 pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 ```
@@ -76,7 +83,15 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   and keeps `project`; a name that did not come reads `None`.
 - Forget writes nothing to it: the forgotten name restores nothing from
   then on. Deleting the Document deletes the file with its folder.
-- `Vault::handoffs` reads it; restoring by it is #1781.
+- A move whose destination holds an alias the text showed for a live
+  name writes one entry with `moved` set: each such alias, with the moved
+  name's id there, and the Project it left. Nothing else, and nothing when
+  no alias collided.
+- `Vault::handoffs` reads it; `Vault::reply_origin` reads replies by it,
+  and `Vault::reply_places` names the places whose handoffs (never move
+  entries) carried most of a reply's aliases: the Restore extension and
+  its shortcut preselect that place only when it is one, never the last
+  copy over a tie.
 
 ## Restoring
 

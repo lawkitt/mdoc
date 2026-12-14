@@ -27,9 +27,10 @@ enum RestoreSheet {
 /// Restores a shared AI reply in place for the Restore with mdoc extension,
 /// and saves it in the Vault for the app to list. It uses one place at a
 /// time, a Project or an Unfiled document, so aliases from different
-/// places never mix (ADR 0084's rule): the place of the last Copy for AI or
-/// Share unless the user picks another (#1091, the maintainer's (a)). It
-/// needs no model.
+/// places never mix (ADR 0084's rule): the place that handed out the
+/// reply's aliases, else the place of the last Copy for AI or Share, unless
+/// the user picks another (#1091, the maintainer's (a); #1781). It needs no
+/// model.
 @MainActor
 @Observable
 final class RestoreViewModel {
@@ -47,16 +48,30 @@ final class RestoreViewModel {
     init(store: any ReplyStore, reply: String, sharedLast: RestorePlace?) {
         self.store = store
         self.reply = reply
-        places = store.places()
-        selected = Self.defaultPlace(sharedLast: sharedLast, in: places)
+        let places = store.places()
+        let sent = store.sentFrom(reply).filter(places.contains)
+        self.places = places
+        tied = sent.count > 1
+        selected = Self.defaultPlace(sent: sent, sharedLast: sharedLast, in: places)
         restore()
     }
 
-    /// The place of the last Copy for AI or Share while it is there, else
-    /// the first Project (pinned, then most recently updated), else the
-    /// first Unfiled document. A document shared from Unfiled that has
-    /// moved into a Project since is no longer a place of its own.
-    static func defaultPlace(sharedLast: RestorePlace?, in places: RestorePlaces) -> RestorePlace? {
+    /// More than one place handed out this reply's aliases: none is
+    /// picked for the user (#1781).
+    private let tied: Bool
+
+    /// The one place that handed out the reply's aliases; none when more
+    /// than one did, as neither the last copy nor the order of places may
+    /// pick between them (#1781). With no such place, the place of the
+    /// last Copy for AI or Share while it is there, else the first Project
+    /// (pinned, then most recently updated), else the first Unfiled
+    /// document. A document shared from Unfiled that has moved into a
+    /// Project since is no longer a place of its own.
+    static func defaultPlace(
+        sent: [RestorePlace], sharedLast: RestorePlace?, in places: RestorePlaces
+    ) -> RestorePlace? {
+        if sent.count == 1 { return sent[0] }
+        if sent.count > 1 { return nil }
         if let sharedLast, places.contains(sharedLast) { return sharedLast }
         return places.all.first
     }
@@ -76,7 +91,10 @@ final class RestoreViewModel {
     private func restore() {
         guard let selected else {
             result = nil
-            errorMessage = CoreError.noProject.errorDescription
+            errorMessage =
+                tied
+                ? String(localized: "More than one place sent these aliases. Choose where the text came from.")
+                : CoreError.noProject.errorDescription
             return
         }
         do {

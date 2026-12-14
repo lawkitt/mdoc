@@ -9,7 +9,7 @@ use super::{
     admit::{Incoming, Standing, Uses, admit},
     rules::NewId,
 };
-use crate::records::{Handoff, Reply};
+use crate::records::{HandedAlias, Handoff, Reply};
 use mdoc_pii::{
     Review,
     names::{NameError, NameId, NameRef, Translation},
@@ -30,6 +30,8 @@ pub struct Carried<'a> {
     pub replies: &'a [Reply],
     /// Its handoffs, oldest first.
     pub handoffs: &'a [Handoff],
+    /// The Project it leaves; `None`: Unfiled.
+    pub project: Option<&'a str>,
 }
 
 /// [`Carried`] as it reads in the table it joins.
@@ -184,6 +186,10 @@ pub fn carry(
         to.name(shown).map(|name| name.alias.clone())
     };
     let mut renumbered: BTreeSet<NameId> = BTreeSet::new();
+    // Each alias the text showed for a live name that another name holds
+    // where it goes: text nobody recorded may not restore that other one
+    // (#1781). Only this move's collisions, each once.
+    let mut collided: Vec<HandedAlias> = Vec::new();
     for applied in &review.applied {
         let id = match by.wordings.get(&applied.name) {
             Some(to) => to.name.clone(),
@@ -191,9 +197,21 @@ pub fn carry(
                 .unwrap_or(&applied.name.name)
                 .clone(),
         };
+        let shown = carried.text.get(applied.range.clone());
         if let Some(alias) = alias(&id)
-            && carried.text.get(applied.range.clone()) != Some(alias.as_str())
+            && shown != Some(alias.as_str())
         {
+            if let Some(shown) = shown
+                && from.standing(&applied.name.name) == Standing::Live
+                && let Some(holder) = to.alias_holder(shown)
+                && to.shown_id(holder) != to.shown_id(&id)
+                && !collided.iter().any(|entry| entry.alias == shown)
+            {
+                collided.push(HandedAlias {
+                    alias: shown.to_string(),
+                    name: Some(id.clone()),
+                });
+            }
             renumbered.insert(id);
         }
     }
@@ -232,6 +250,15 @@ pub fn carry(
             handoff
         })
         .collect();
+    let mut moved = moved;
+    if !collided.is_empty() {
+        moved.push(Handoff {
+            id: new_id().map_err(Refused::Names)?,
+            project: carried.project.map(str::to_string),
+            aliases: collided,
+            moved: true,
+        });
+    }
     let handoffs = (moved != carried.handoffs).then_some(moved);
     Ok(Carry {
         text,
