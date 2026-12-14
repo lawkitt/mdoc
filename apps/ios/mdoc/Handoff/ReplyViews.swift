@@ -67,7 +67,8 @@ struct TypeReplySheet: View {
 /// one saved reply (its Project's, or its own while Unfiled), a menu picks
 /// the one shown, newest first. A Project's page lists its replies too; an
 /// Unfiled document's are only here (#1091 Decisions 4 and 31). Promote to
-/// Document makes a new document of it (#1091 Decision 3).
+/// Document makes a new document of it (#1091 Decision 3). An unrecognized
+/// alias can be given one of its place's names in this reply alone (#1785).
 struct ReplyPane: View {
     let reply: ReplySnapshot
     var replies: [SavedReply] = []
@@ -75,7 +76,21 @@ struct ReplyPane: View {
     /// Nil: the reply can't be promoted here.
     var onPromote: (() -> Void)? = nil
     let onClear: () -> Void
+    /// The names an unrecognized alias may be given in this reply.
+    var choices: (String) -> [AliasChoice] = { _ in [] }
+    var onAssign: (String, String) -> Void = { _, _ in }
     @State private var confirmsRemove = false
+    /// The alias asked about, with the names offered for it.
+    @State private var asking: (alias: String, choices: [AliasChoice])?
+
+    /// The reply's unrecognized aliases, each once, in order.
+    private var unrecognized: [String] {
+        var seen = Set<String>()
+        return reply.restored.segments.compactMap { segment in
+            guard case .unresolved(let token) = segment, seen.insert(token).inserted else { return nil }
+            return token
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -87,6 +102,9 @@ struct ReplyPane: View {
             HStack {
                 RestoreSummary(result: reply.restored)
                 Spacer()
+                if reply.id != nil, !unrecognized.isEmpty {
+                    whoIs
+                }
                 if let onPromote {
                     PromoteButton(action: onPromote)
                 }
@@ -113,6 +131,47 @@ struct ReplyPane: View {
             Divider()
             RestoredTextView(result: reply.restored)
         }
+    }
+
+    /// Asks who an unrecognized alias is: one alias at once, several from
+    /// a menu of them.
+    private var whoIs: some View {
+        let label = Label("Name an unrecognized alias", systemImage: "person.crop.circle.badge.questionmark")
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        return Group {
+            if unrecognized.count == 1 {
+                Button { ask(unrecognized[0]) } label: { label }
+            } else {
+                Menu {
+                    ForEach(unrecognized, id: \.self) { alias in
+                        Button(String(localized: "Who is \(alias)?")) { ask(alias) }
+                    }
+                } label: { label }
+            }
+        }
+        .accessibilityIdentifier("reply-who-is")
+        .confirmationDialog(
+            Text("Who is \(asking?.alias ?? "") in this reply?"),
+            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+            titleVisibility: .visible, presenting: asking
+        ) { asked in
+            ForEach(asked.choices) { choice in
+                Button(choice.wording) { onAssign(asked.alias, choice.id) }
+            }
+            Button("Leave unresolved", role: .cancel) {}
+        } message: { asked in
+            if asked.choices.isEmpty {
+                Text("No names to choose from here.")
+            } else {
+                Text("Only this reply changes. The names stay as they are.")
+            }
+        }
+    }
+
+    private func ask(_ alias: String) {
+        asking = (alias, choices(alias))
     }
 
     /// The saved replies, newest first: the shown one is checked.

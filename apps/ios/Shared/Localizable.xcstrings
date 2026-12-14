@@ -1,6 +1,24 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Only this reply changes. The names stay as they are." : {
+
+    },
+    "No names to choose from here." : {
+
+    },
+    "Leave unresolved" : {
+
+    },
+    "Who is %@ in this reply?" : {
+
+    },
+    "Who is %@?" : {
+
+    },
+    "Name an unrecognized alias" : {
+
+    },
     "%@ is now %@" : {
 
     },

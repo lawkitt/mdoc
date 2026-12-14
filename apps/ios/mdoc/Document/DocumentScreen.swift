@@ -201,7 +201,8 @@ struct DocumentScreen: View {
                 } else if model.pane == .reply, let reply = model.snapshot.reply {
                     ReplyPane(
                         reply: reply, replies: model.snapshot.replies, onShow: model.showReply,
-                        onPromote: promote(reply), onClear: model.clearReply)
+                        onPromote: promote(reply), onClear: model.clearReply,
+                        choices: model.replyChoices, onAssign: model.assignReplyAlias)
                 } else {
                     originalPane()
                 }
@@ -225,7 +226,8 @@ struct DocumentScreen: View {
                     if let reply = model.snapshot.reply {
                         ReplyPane(
                             reply: reply, replies: model.snapshot.replies, onShow: model.showReply,
-                            onPromote: promote(reply), onClear: model.clearReply)
+                            onPromote: promote(reply), onClear: model.clearReply,
+                            choices: model.replyChoices, onAssign: model.assignReplyAlias)
                     }
                 }
             }

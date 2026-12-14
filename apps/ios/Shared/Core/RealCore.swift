@@ -1429,6 +1429,22 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return snapshot()
     }
 
+    /// The names `alias` may be given in the reply the pane shows.
+    func replyChoices(_ alias: String) throws -> [AliasChoice] {
+        guard let shown = snapshot().reply?.id else { return [] }
+        let choices = try core { try library.vault.replyChoices(id: shown.rawValue, alias: alias) }
+        return choices.map { AliasChoice(id: $0.name, wording: $0.wording) }
+    }
+
+    /// `alias` reads `name` in the reply the pane shows, and the pane
+    /// restores it so.
+    func assignReplyAlias(_ alias: String, name: String) throws -> DocumentSnapshot {
+        guard let shown = snapshot().reply?.id else { throw CoreError.notFound }
+        _ = try core { try library.vault.assignReplyAlias(id: shown.rawValue, alias: alias, name: name) }
+        library.noteChange()
+        return snapshot()
+    }
+
     // MARK: Notes (#1091 Decision 3)
 
     func notes() -> String {

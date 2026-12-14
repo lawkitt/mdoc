@@ -427,6 +427,15 @@ enum PromotedFrom: Hashable, Sendable {
     }
 }
 
+/// A name an unrecognized alias may be given in one saved reply (#1785): a
+/// person or thing of the reply's own Project, or its Unfiled document,
+/// under the wording it restores as.
+struct AliasChoice: Hashable, Identifiable, Sendable {
+    /// The name's id.
+    var id: String
+    var wording: String
+}
+
 /// The document's AI reply shown in its Reply pane, kept in alias form with
 /// its restored reading. `id` is the saved reply's.
 struct ReplySnapshot: Hashable, Sendable {
