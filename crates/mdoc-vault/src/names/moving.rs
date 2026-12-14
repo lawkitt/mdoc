@@ -255,21 +255,21 @@ pub fn carry(
             renumbered.insert(id);
         }
     }
-    // Each earlier alias a name had at the source that it does not bring
-    // (Decision 64): older text with it may not restore whoever takes it
-    // there later (#1824).
+    // Each alias, current or earlier, a name had at the source that it
+    // does not keep there (Decision 64; an Undo's own alias back):
+    // older text with it may not restore whoever takes it later (#1824).
     for name in &incoming.names {
         let (Some(is), Some(was)) = (by.names.get(&name.id), from.name(&name.id)) else {
             continue;
         };
         let there = to.name(is);
-        for earlier in &was.earlier {
-            let kept = there.is_some_and(|n| n.alias == *earlier || n.earlier.contains(earlier));
-            if kept || collided.iter().any(|entry| entry.alias == *earlier) {
+        for had in std::iter::once(&was.alias).chain(&was.earlier) {
+            let kept = there.is_some_and(|n| n.alias == *had || n.earlier.contains(had));
+            if kept || collided.iter().any(|entry| entry.alias == *had) {
                 continue;
             }
             collided.push(HandedAlias {
-                alias: earlier.clone(),
+                alias: had.clone(),
                 name: (!name.forgotten).then(|| is.clone()),
             });
         }
