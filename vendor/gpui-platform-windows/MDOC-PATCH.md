@@ -22,6 +22,18 @@ Local changes, marked `mdoc patch`:
   on Windows has a text system that draws nothing (`NoopTextSystem`), so
   every headless picture would have no text. mdoc's headless renders use
   it, and check first that one word leaves dark pixels.
+- `direct_write.rs`: the change of
+  [zed-industries/gpui#429](https://github.com/zed-industries/gpui/pull/429)
+  (merge commit aadb652f130a1f57fccdf64c61917d6888d6bc1f, merged after the
+  0.3.0 tag), with the `unicode-bidi` dependency it needs (already in the
+  lockfile through gpui-bidi). A paragraph whose first strong character is
+  right to left is laid out right to left, unwrapped, starting from no width
+  and then sized to its text, so its origin is never at infinity. 0.3.0 laid
+  every paragraph out left to right on Windows: in a Persian paragraph with
+  Latin or digits the runs were in the wrong order, and caret and hit-testing
+  (gpui-bidi takes the first strong character's level) disagreed with the
+  glyphs. The headless `rtl-text` screen shows it. #429's own test lives in
+  `gpui_platform`, outside this crate, and isn't ported.
 - `gpui_platform_windows.rs`, features `d3d11` and `test-support`:
   re-exports `D3D11HeadlessRenderer` from `vendor/gpui-renderer-d3d11`, as
   upstream #282 does.
@@ -35,6 +47,9 @@ Dropped in the move to 0.3.0: the save dialog title
 (`set_next_save_prompt_message`), which had no caller since #1145, and the
 WARP headless renderer, which upstream #282 replaces
 (`vendor/gpui-renderer-d3d11`).
+
+Drop the `direct_write.rs` change and the `unicode-bidi` dependency when a
+published gpui_platform_windows includes #429.
 
 Drop the `headless_text_system` export once a released GPUI's Windows headless
 platform draws text, and the directory, the patch entry and the
