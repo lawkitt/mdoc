@@ -436,6 +436,43 @@ impl RestoreMap {
         kept: &HashMap<&str, &str>,
         origin: &Origin,
     ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
+        // A kept alias another name holds now, which the document's
+        // handoffs read as someone else (a move gave it away), binds no
+        // more: text with it reads as no one (#1826).
+        let shown = |id: &str| -> String {
+            let mut at = id.to_string();
+            for _ in 0..names.len() {
+                let next = (names.iter().find(|name| name.id == at))
+                    .and_then(|name| name.merged_into.clone());
+                match next {
+                    Some(next) => at = next,
+                    None => break,
+                }
+            }
+            at
+        };
+        let holder = |alias: &str| {
+            (names.iter())
+                .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
+                .map(|name| name.id.as_str())
+        };
+        let stale: HashSet<String> = (kept.iter())
+            .filter(|(written, id)| {
+                let key = alias_key(names, written);
+                let handed = (origin.handed.get(**written)).or_else(|| origin.handed.get(&key));
+                let other =
+                    handed.is_some_and(|handed| handed.as_deref().map(shown) != Some(shown(id)));
+                other
+                    && (holder(&key).or_else(|| holder(written)))
+                        .is_some_and(|at| shown(at) != shown(id))
+            })
+            .map(|(written, _)| alias_key(names, written))
+            .collect();
+        let kept: HashMap<&str, &str> = (kept.iter())
+            .filter(|(written, _)| !stale.contains(&alias_key(names, written)))
+            .map(|(written, id)| (*written, *id))
+            .collect();
+        let kept = &kept;
         // Kept spellings of generated aliases, by alias: one a name holds
         // as written is its own alias, never a spelling of another.
         let mut spelled: HashMap<String, Option<&str>> = HashMap::new();
@@ -450,6 +487,9 @@ impl RestoreMap {
         (Self::read_reply(names, text, kept).into_iter())
             .map(|(range, name)| {
                 let written = text.get(range.clone()).unwrap_or_default();
+                if stale.contains(&alias_key(names, written)) {
+                    return (range, None);
+                }
                 if kept.contains_key(written) {
                     return (range, name);
                 }

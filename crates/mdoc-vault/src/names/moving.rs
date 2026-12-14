@@ -280,6 +280,32 @@ pub fn carry(
             });
         }
     }
+    // Each alias a carried reply's token names someone by (a Who is
+    // included) that the destination holds for another name (#1826).
+    let views = to.views();
+    for reply in carried.replies {
+        for token in reply.tokens.iter().flatten() {
+            let (Some(name), Some(written)) = (
+                token.name.as_ref(),
+                reply.markdown.get(token.start..token.end),
+            ) else {
+                continue;
+            };
+            let Some(is) = by.names.get(name) else {
+                continue;
+            };
+            let alias = mdoc_pii::restore::alias_key(&views, written);
+            let other =
+                (to.alias_holder(&alias)).is_some_and(|at| to.shown_id(at) != to.shown_id(is));
+            if other && !collided.iter().any(|entry| entry.alias == alias) {
+                let live = from.standing(name) == Standing::Live;
+                collided.push(HandedAlias {
+                    alias,
+                    name: live.then(|| is.clone()),
+                });
+            }
+        }
+    }
     let mut review = review.clone();
     review.wordings.retain(|wording| {
         in_use(wording) || (wording.name.as_ref()).is_none_or(|r| by.wordings.contains_key(r))

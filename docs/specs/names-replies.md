@@ -42,10 +42,9 @@ pub struct ReplyToken {
   reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
   name.
 - A custom alias held as written that the matcher also reads as a
-  generated alias (`PERSON-1`, not `PERSON__1`), where any handoff carried
-  that alias for someone else than it reads, reads as no one until Who is
-  names it, copied itself or not (#1810): a copy carrying both Anna's
-  `PERSON-1` and Carl's `PERSON_1` leaves it to Who is.
+  generated alias (`PERSON-1`, not `PERSON__1`) reads as no one, copied
+  itself or not, where a handoff carried that alias for someone else
+  (#1810).
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
 - Text sent while X was merged into Y carries Y's alias, so after an
@@ -59,13 +58,11 @@ pub struct ReplyToken {
   holds the alias, else as no one, for a reply from its own document or
   its Project as a whole. Text nobody recorded never restores the name a
   move's collision gave its alias.
-- A member's copy made outside the Project speaks for its own document's
-  replies; for others it names no one where the Project's holder differs
-  (#1818).
+- A member's copy made outside the Project speaks for its own replies;
+  for others, no one where the Project's holder differs (#1818).
 - A move's entry gives way only to its document's copies made before it;
-  a later copy votes beside it (#1809). So a reply to a copy made after a
-  colliding move, in the alias that collided, reads as no one until Who
-  is names it.
+  a later copy votes beside it (#1809), so a reply to it in the alias
+  that collided reads as no one.
 - A draft in the reply box when its document moves is saved first, where
   it was pasted; a later paste reads by the rule above.
 
@@ -96,10 +93,10 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 - Forget writes nothing to it: the forgotten name restores nothing from
   then on. Deleting the Document deletes the file with its folder.
 - A move writes one `moved` entry, bringing no name: each alias the
-  text showed that the destination gives another name, and each
-  alias (current, earlier, its group's) a name it brings shows no more
-  (#1824, costs as #1809), with its id there (none if forgotten), and
-  its old Project.
+  text or a reply token showed that the destination gives another name
+  (#1826), and each alias (current, earlier, its group's) a name it
+  brings shows no more (#1824, costs as #1809), with its id there (none
+  if forgotten), and its old Project.
 - `Vault::handoffs` reads it; `Vault::reply_origin` reads replies by it,
   and `Vault::reply_places` names the places whose handoffs (never move
   entries) carried most of a reply's aliases: the Restore extension and
@@ -136,12 +133,13 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   `markdown` and `tokens` together under one lock. `NotFound` once the reply is
   deleted, as today. A reply a Project owns stays there: once its
   document has left that Project, the box's next edit saves a new reply.
-- A token whose alias the stored reply already binds takes that id:
-  after a move that is the translated one, whatever the destination
-  gives its alias (Decision 59). So within one reply an alias names one
-  name (Decision 76), and which of two such tokens an edit kept does not matter. Only
-  an alias new to the reply is read from the owner's table, as a new
-  save reads it.
+- A token whose alias the stored reply already binds takes that id,
+  after a move the translated one (Decision 59): within one reply an
+  alias names one name (Decision 76). Unless another name holds it now
+  and the handoffs read it as someone else: then no one (#1826), the
+  cost for an old reply edited after a move gave its alias away. Known risk (#1804): a Who is on an alias no one held, later
+  taken there, names its name for a reply to an unrecorded copy.
+  Only an alias new to the reply is read from the owner's table.
 - Nothing else changes a reply's `markdown`. A move translates its
   tokens' ids only; `markdown` stays as received (Decision 59).
 - Promote to Document restores the reply as above; promoted into Unfiled,

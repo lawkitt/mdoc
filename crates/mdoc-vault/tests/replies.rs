@@ -503,9 +503,9 @@ fn a_reply_restores_the_same_people_after_its_document_moves() {
 
 /// A Document's reply edited while the document is in a Project stays the
 /// Document's: the edit keeps its owner, so the reply follows the document
-/// on, and its token keeps the name it held where another holds its alias
-/// (Decision 59), also through an edit adding a second such token and one
-/// deleting the first (Decision 76).
+/// on. Where another holds its alias now, which the move gave away, an
+/// edit's token of it names no one (#1826), also through an edit adding a
+/// second such token and one deleting the first (Decision 76).
 #[test]
 fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     let folder = Folder::new();
@@ -533,9 +533,9 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
         )
         .unwrap();
     assert_eq!(edited.owner, ReplyOwner::Document(note.clone()));
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee wrote again.");
+    assert_eq!(restored(&vault, &reply.id), "PERSON_1 wrote again.");
     // An edit that adds a second PERSON_1, then one that deletes the
-    // first: each keeps Ann (Decision 76).
+    // first: each names no one, never Bob.
     let edit = |markdown: &str| {
         let edited =
             (vault.update_shared_reply(&reply.id, &from, "Reply".into(), markdown.into())).unwrap();
@@ -544,9 +544,9 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     };
     assert_eq!(
         edit("PERSON_1 wrote again. PERSON_1 agrees."),
-        "Ann Lee wrote again. Ann Lee agrees."
+        "PERSON_1 wrote again. PERSON_1 agrees."
     );
-    let again = "Ann Lee agrees.";
+    let again = "PERSON_1 agrees.";
     assert_eq!(edit("PERSON_1 agrees."), again);
     let brief = new_project(&vault, "Brief", &[]);
     vault.move_document(&note, Some(&brief.id)).unwrap();

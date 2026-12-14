@@ -403,9 +403,10 @@ fn anna_reply_and_boris_project(
 
 /// A reply saved, then its document moved into a Project where its alias
 /// is someone else's: it keeps the name its tokens bind, translated by the
-/// move, in the box, Copy reply and the Reply page alike; an edit keeps it
-/// too, as its save will (names-replies.md, Restoring; #1527 Decision 59;
-/// Codex on #1731, P1 3).
+/// move, in the box, Copy reply and the Reply page alike (names-replies.md,
+/// Restoring; #1527 Decision 59; Codex on #1731, P1 3). An edit's token of
+/// that alias, which the move gave away, names no one, as its save does
+/// (#1826).
 #[gpui::test]
 fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -432,7 +433,7 @@ fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied again.", window, cx)
     });
-    let again = "Anna Petrova replied again.";
+    let again = "PERSON_1 replied again.";
     assert_eq!(boxed(&view, cx).1, again, "the edit, pending");
     settle(cx);
     assert_eq!(boxed(&view, cx).1, again, "the edit, saved");

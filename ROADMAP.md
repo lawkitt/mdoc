@@ -13,8 +13,6 @@ of the [desktop](CHANGELOG.md), [iOS](apps/ios/CHANGELOG.md) and
 
 Desktop, iOS and Android release separately, each when ready.
 
-- **[Safe reply restoration](https://github.com/lawkitt/mdoc/milestone/24):**
-  an alias never names another person after a move. It blocks desktop 0.5.0.
 - **[iOS 0.2.0](https://github.com/lawkitt/mdoc/milestone/10):** on
   TestFlight, waiting for the maintainer's acceptance.
 - **[Recognition backlog](https://github.com/lawkitt/mdoc/milestone/8):**

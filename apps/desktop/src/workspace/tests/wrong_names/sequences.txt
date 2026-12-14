@@ -448,3 +448,7 @@
 # Anna's PERSON_1, a rename took it off her, and deleting the Project
 # moved the documents out without it; the box named Boris.
 (1003082, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 1, 1, true), op(Apply, 1, 0, true), op(Mark, 2, 5, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(FillBox, 1, 0, true), op(Rename, 0, 1, true), op(DeleteProject, 0, 0, true), ])
+# #1826: a box saved a reply while Unfiled; the document moved where its
+# ORG aliases are other names', and a fresh reply pasted over it named
+# Northwind where Elm Row stood: the kept binding, the move gave away.
+(1001521, &[op(Mark, 1, 2, true), op(Mark, 1, 3, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(Mark, 2, 5, true), op(MoveNew, 2, 0, true), op(FillBox, 1, 0, true), op(Move, 1, 3, true), op(Rename, 1, 9, true), ])
