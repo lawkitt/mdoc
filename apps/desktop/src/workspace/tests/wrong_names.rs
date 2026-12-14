@@ -1674,7 +1674,10 @@ impl Run<'_> {
         let hidden = self.elsewhere(document, true);
         let same = self.same_anywhere();
         let alone = |name: usize| (0..same.len()).all(|m| m == name || same[m] != same[name]);
-        (self.world.documents[document].taken_back.iter().copied())
+        let written = &self.world.documents[document];
+        // A mark still in place here is not taken back.
+        (written.taken_back.iter().copied())
+            .filter(|name| !written.marked.contains(name))
             .filter(|name| alone(*name) && !hidden.contains(name))
             .collect()
     }
@@ -1757,10 +1760,26 @@ impl Run<'_> {
             return Ok(());
         }
         self.world.reached.copies += 1;
+        // A Replace and Copy showed aliases again before it copied.
+        let text = self.text(&view);
+        self.shown_again(document, &text);
         let map = RestoreMap::from_names(
             view.read_with(self.cx, |view, _| view.pii.review().names().names()),
         );
         self.check_copy(document, "Copy for AI", &copied, &map)
+    }
+
+    /// Shown as an alias again in `text`, a name taken back is not left
+    /// off.
+    fn shown_again(&mut self, document: usize, text: &str) {
+        let written = &mut self.world.documents[document];
+        if let Ok(slots) = slots_of(text) {
+            for ((_, slot), name) in slots.iter().zip(written.names) {
+                if name_in(slot) == Ok(None) {
+                    written.taken_back.remove(&name);
+                }
+            }
+        }
     }
 
     /// Nothing that left holds a known name, and its aliases name the
@@ -1899,15 +1918,7 @@ impl Run<'_> {
             if !ready || text.is_empty() {
                 continue;
             }
-            // Shown as an alias again, a name taken back is not left off.
-            if let Ok(slots) = slots_of(&text) {
-                let written = &mut self.world.documents[document];
-                for ((_, slot), name) in slots.iter().zip(names) {
-                    if name_in(slot) == Ok(None) {
-                        written.taken_back.remove(&name);
-                    }
-                }
-            }
+            self.shown_again(document, &text);
             let map = RestoreMap::from_names(identities);
             let what = format!("document {document}");
             let same = self.same(document);
