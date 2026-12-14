@@ -677,3 +677,39 @@ fn a_custom_alias_no_copy_contradicts_names_its_holder() {
     let restored = vault.restore_reply(&reply).unwrap().text;
     assert_eq!(restored, "Anna Petrova wrote to Dan Ross.");
 }
+
+/// Codex on #1814, P1 1: Project X handed out Anna's custom `PERSON-1`;
+/// Project Y its own custom `PERSON-1` for Boris and `PERSON_1` for Carl.
+/// In Y a reply's `PERSON-1` is that custom alias, not `PERSON_1`: each
+/// counts it once, a tie, never Y alone.
+#[test]
+fn a_custom_alias_two_places_handed_out_ties_them() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let custom = |wording: &str| Person {
+        custom: true,
+        ..person("PERSON-1", &[wording])
+    };
+    let x = new_project(&vault, "X", &[custom("Anna Petrova")]).id;
+    let anna = holder(&vault, &Owner::Project(x.clone()), "PERSON-1");
+    vault
+        .hand_out(&ready(&vault, &x, "PERSON-1 signed.", &[(0..8, &anna)]))
+        .unwrap();
+    let names = [person("PERSON_1", &["Carl Berg"]), custom("Boris Ivanov")];
+    let y = new_project(&vault, "Y", &names).id;
+    let owner = Owner::Project(y.clone());
+    let (carl, boris) = (
+        holder(&vault, &owner, "PERSON_1"),
+        holder(&vault, &owner, "PERSON-1"),
+    );
+    let memo = ready(
+        &vault,
+        &y,
+        "PERSON-1 met PERSON_1.",
+        &[(0..8, &boris), (13..21, &carl)],
+    );
+    vault.hand_out(&memo).unwrap();
+
+    let places = vault.reply_places("PERSON-1 agreed.").unwrap();
+    assert_eq!(places.len(), 2, "{places:?}");
+}

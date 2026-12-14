@@ -22,7 +22,7 @@ use crate::{
 };
 use mdoc_pii::{
     names::NameId,
-    restore::{Origin, generated_alias},
+    restore::{Origin, alias_key},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -207,14 +207,15 @@ impl Vault {
             if handed.is_empty() {
                 continue;
             }
-            // The aliases it shows, as the reply matcher reads them with
-            // that place's names: a loose spelling as its alias.
+            // The aliases it shows, as the reply is read with that place's
+            // names (`alias_key`): a loose spelling as its alias, a custom
+            // alias held as written as itself (#1814 review).
             let table = names::read_table(&self.access, &owner)?;
+            let views = table.views();
             let shown: HashSet<String> =
                 (table.name_tokens(markdown, &Origin::default()).into_iter())
                     .filter_map(|token| markdown.get(token.start..token.end))
-                    .flat_map(|written| [Some(written.to_string()), generated_alias(written)])
-                    .flatten()
+                    .map(|written| alias_key(&views, written))
                     .collect();
             // A handed alias the table no longer holds counts as written.
             let shown = (handed.iter())
