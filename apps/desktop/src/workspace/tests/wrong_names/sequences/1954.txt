@@ -1,0 +1,4 @@
+# #1550: a forgotten name's alias, left in a member's text, stayed
+# reserved only in the Project that forgot it; a move to a new
+# Project carried the text, and another name took the alias there.
+(1954, &[op(Mark, 1, 1, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 1, 0, true), op(Forget, 1, 5, true), op(MoveNew, 1, 0, false), op(Forget, 1, 0, true), ])

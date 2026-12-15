@@ -1,0 +1,8 @@
+# No merge: two members follow a third into a new Project, and one
+# alias names two ids among them. Seed 672 once more, a third sequence
+# (the two above in FOUND are fixed).
+# #1553.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+# The other two are 672.txt and 672-2.txt.
+(672, &[op(Mark, 0, 0, true), op(Mark, 1, 1, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 5, true), op(Move, 2, 5, true), ])

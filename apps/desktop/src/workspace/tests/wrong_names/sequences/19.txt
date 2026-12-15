@@ -1,0 +1,4 @@
+# #1809: a box filled in a Project, which a delete took its reply from;
+# a copy made after the moves then gave its alias to Anna. A move's entry
+# now gives way only to copies made before it, so the box names no one.
+(19, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(UndoMove, 1, 0, true), op(DeleteProject, 2, 0, true), op(ReplaceAndCopy, 1, 0, true), ])

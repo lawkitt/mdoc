@@ -1,0 +1,6 @@
+# From the sweep of 1-2024 on the checks the #1556 review asked for:
+# one wording on two records, then a merge (#1568).
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(667, &[op(Mark, 0, 3, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Scan, 1, 0, true), op(Merge, 1, 5, true), ])

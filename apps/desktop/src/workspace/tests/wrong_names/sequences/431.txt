@@ -1,0 +1,5 @@
+# From the closing sweep. One Unfiled review renamed three names,
+# merged two, then renamed another to CLIENT: one alias, two ids in the
+# one review. Fixed by refusing a rename onto an alias a merged name
+# holds.
+(431, &[op(Mark, 1, 0, true), op(Mark, 1, 3, true), op(Mark, 1, 1, true), op(Rename, 1, 0, true), op(Rename, 1, 4, true), op(Merge, 1, 0, true), op(Rename, 1, 1, true), ])

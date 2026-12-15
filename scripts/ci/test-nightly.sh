@@ -70,6 +70,8 @@ check "no run named is an error" eval '! FOUND=x bash scripts/ci/found-issue.sh 
 out=$(DRY_RUN=1 FOUND='seed 9: PERSON_1' bash scripts/ci/found-issue.sh wrong-names)
 check "a dry run calls no gh" [ ! -s "$tmp/gh.log" ]
 check "and prints the issue" eval 'grep -q "^would open or comment on \"Nightly: a sequence of steps gives a wrong name\"" <<<"$out" && grep -q "seed 9: PERSON_1" <<<"$out"'
+out=$(DRY_RUN=1 FOUND=$(printf 'seed %070000d' 9) bash scripts/ci/found-issue.sh wrong-names)
+check "a report longer than an issue holds is cut" eval '[ "${#out}" -lt 65536 ] && grep -q "^(cut here" <<<"$out"'
 : >"$tmp/open"
 
 check "no arguments is an error" eval '! bash scripts/ci/nightly-issue.sh >/dev/null 2>&1'

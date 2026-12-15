@@ -1,0 +1,4 @@
+# A reply keeps a left-off wording counted only when its tokens name one of
+# its group (names-saved.md, ReplySummary.names); a scan's proposal ends no
+# left_off. The oracle records what each reply's tokens stand for.
+(1002559, &[op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(Mark, 2, 4, true), op(Mark, 2, 0, true), op(Cancel, 2, 0, true), op(Undo, 2, 0, true), op(Scan, 2, 0, true), op(PasteReply, 2, 0, true), op(CopyOut, 2, 0, true), ])

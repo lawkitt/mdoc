@@ -1,0 +1,6 @@
+# A Forget in a member, then the Undo of an earlier move: the document
+# went back Unfiled with two names given ORG_1: the open review had
+# dropped the forgotten name's occurrence, so its alias came back
+# naming another. Fixed by keeping a forgotten name's replaced
+# occurrences, as a reopened review does (#1589, a1).
+(18, &[op(Mark, 1, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Mark, 2, 0, true), op(Forget, 2, 0, true), op(UndoMove, 0, 0, true), ])

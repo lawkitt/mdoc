@@ -1,0 +1,4 @@
+# A name its Project forgot while a document was out comes back with it
+# forgotten, under a fresh id (names-moves.md, Undo); the oracle keeps each
+# Project's forgotten names for the documents that arrive.
+(1001193, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Move, 0, 0, true), op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Forget, 2, 0, true), op(UndoMove, 2, 0, true), ])

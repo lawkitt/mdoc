@@ -1,0 +1,3 @@
+# A merge in a member, then its move to another Project: two members
+# gave PERSON_1 to two ids. Fixed by what the Project holds winning.
+(692, &[op(Mark, 1, 1, true), op(Mark, 2, 0, true), op(MoveNew, 1, 0, true), op(MoveNew, 1, 0, true), op(UndoMove, 1, 0, true), op(Mark, 2, 3, true), op(Merge, 2, 0, true), op(Move, 2, 3, true), ])

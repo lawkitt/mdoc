@@ -1,0 +1,5 @@
+# Found by #1572's sweep, unpinned: after a Forget, a move to a new
+# Project and a merge, document 1's Project named Anna Petrova where
+# Boris Ivanov stood: the forgotten alias went to another name. Fixed
+# with #1550.
+(2280, &[op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Apply, 1, 0, false), op(Forget, 1, 3, true), op(MoveNew, 1, 0, true), op(Merge, 0, 3, true), op(Move, 1, 4, true), op(Move, 1, 2, true), ])

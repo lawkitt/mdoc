@@ -1,0 +1,5 @@
+# Found by #1572's sweep, pinned for #1569 there: after a Forget in
+# another member, a document moved in showed ORG_3, which its Project
+# could not restore. Fixed with #1569: a name whose id the Project
+# forgot arrives under a new id.
+(2127, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 0, true), op(Forget, 2, 0, true), op(Move, 1, 4, true), ])

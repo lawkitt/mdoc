@@ -1,0 +1,5 @@
+# From OPEN: one alias for two ids (#1532), most by two members'
+# renames; their door gives an alias to one name for good (#1621).
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+# #1532.
+(2904, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 1, 11, true), op(Rename, 0, 5, true), ])

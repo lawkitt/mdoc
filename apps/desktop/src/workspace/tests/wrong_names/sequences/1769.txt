@@ -1,0 +1,4 @@
+# #1569: a name whose id its new Project had forgotten kept that id
+# at the move, so the Project dropped it and could not restore the
+# alias the document showed.
+(1769, &[op(Mark, 0, 4, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 0, true), op(MoveNew, 2, 0, true), op(Forget, 0, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 9, true), ])

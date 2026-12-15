@@ -1,0 +1,7 @@
+# #1568. Seed 672's class F sequence, out of FOUND: Dmitry arrives
+# linked into Anna's group (PERSON_3 into PERSON_1) while the Project
+# holds him apart as PERSON_5, one wording on two records. The wording
+# check now judges a group by its root.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(672, &[op(Mark, 1, 1, true), op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(Save, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 5, true), op(Merge, 2, 2, true), op(Move, 2, 5, true), ])
