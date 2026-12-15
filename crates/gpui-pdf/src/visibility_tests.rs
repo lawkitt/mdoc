@@ -1094,6 +1094,17 @@ fn the_text_layer_holds_the_converters_words() {
             if file == "invisible_ocr_layer.pdf" {
                 words_in.append(&mut words_out);
             }
+            // Case 6's grazed word: a box over less than half a word takes
+            // the glyphs it holds half of (#1833, as lawkitt/pdf-inspector#31
+            // amends it). Until this oracle moves to #31, its entry keeps
+            // the word whole.
+            if file == "cover_partial_line.pdf" {
+                for word in &mut words_in {
+                    if word == "partwordgrazed" {
+                        *word = "wordgrazed".into();
+                    }
+                }
+            }
             let all: Vec<&str> = words_in
                 .iter()
                 .chain(&words_out)
@@ -1223,27 +1234,44 @@ fn a_drag_along_a_turned_word_takes_it_whole() {
 }
 
 /// A word joined to a covered one in one token ("Account:1234" with only
-/// "1234" under a redaction, less than half the token) is out whole, drawn
-/// or as OCR over a scan's ink (#1850).
+/// "1234" under a redaction, less than half the token) keeps its uncovered
+/// glyphs, drawn in one run or as OCR over a scan's ink (#1850).
 #[test]
-fn a_covered_word_joined_to_an_uncovered_one_is_out() {
-    // In 12 pt Helvetica "Account:" is 46.7 wide and "1234" 26.7.
+fn a_covered_word_joined_to_an_uncovered_one_keeps_the_rest() {
+    // The scan's fine stripes of ink under x 60–160: drawn twice, narrowed.
+    let ink = "q 150 0 0 60 60 100 cm /Im1 Do Q\nq 150 0 0 60 110 100 cm /Im1 Do Q\n";
+    // In 12 pt Helvetica "Account:1234" is 73.4 wide, a twelfth a glyph:
+    // "1234" from 48.9 in.
     let content = format!(
-        "{SCAN}{}{}{}",
+        "{ink}{}{}",
         word(50, 300, "", "Account:1234"),
-        word(50, 200, "", "Alice"),
         // Last: the render mode lasts past `ET`.
-        word(60, 120, "3 Tr", "Account:1234"),
+        word(62, 120, "3 Tr", "Account:1234"),
     );
     let page = &layers(pdf(vec![Page {
         content,
         annots: vec![
-            annot("Redact", [95., 295., 126., 315.], Dictionary::new()),
-            annot("Redact", [105., 115., 136., 135.], Dictionary::new()),
+            annot("Redact", [99., 295., 126., 315.], Dictionary::new()),
+            annot("Redact", [111., 115., 138., 135.], Dictionary::new()),
         ],
         ..Page::default()
     }]))[0];
-    assert!(hits(page, "1234").is_empty(), "{}", page.text());
-    assert!(hits(page, "account").is_empty(), "{}", page.text());
-    assert_eq!(hits(page, "alice").len(), 1);
+    // The OCR colon lies over a blank stripe: no ink, so not there either
+    // way.
+    assert_eq!(page.text(), "Account:\nAccount");
+}
+
+/// A box over part of a word takes the glyphs it holds half of, and leaves
+/// the rest; a sliver under half of every glyph leaves the word.
+#[test]
+fn a_grazing_box_takes_only_the_glyphs_under_it() {
+    // "beta" in 12 pt Helvetica spans x 50–73.4, a quarter a glyph.
+    for (case, right, kept) in [("over \"be\"", 59.4, "ta"), ("a sliver", 52., "beta")] {
+        let page = &layers(pdf(vec![Page {
+            content: word(50, 300, "", "beta"),
+            annots: vec![annot("Redact", [45., 295., right, 315.], Dictionary::new())],
+            ..Page::default()
+        }]))[0];
+        assert_eq!(page.text(), kept, "{case}");
+    }
 }

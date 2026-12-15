@@ -117,8 +117,8 @@ Not Collected", and this section is its privacy policy.
 - Find, selection and Copy in the Original leave out text under a
   redaction mark or an opaque box and text drawn invisibly, but a cover
   that is not a rectangle, a pattern or a blended paint is not read as one;
-  check such a page by eye. A word only partly under a mark, such as a
-  number joined to its label, is left out whole. Invisible OCR text counts
+  check such a page by eye. Where a mark covers only part of a word, such
+  as a number joined to its label, the letters it covers are left out. Invisible OCR text counts
   only where the page shows ink, and is only as right as the app that
   recognized it.
 - A line of text whose drawing moves the pen back past itself at its end,

@@ -1002,30 +1002,11 @@ fn judge_unit(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool
     }
 }
 
-/// The stretches of letters and digits in `chars` (one flag a character,
-/// true for a letter or digit), as ranges of it: "Account:1234" holds
-/// "Account" and "1234".
-fn alnum_stretches(chars: &[bool]) -> Vec<std::ops::Range<usize>> {
-    let mut out = Vec::new();
-    let mut start = None;
-    for (i, &alnum) in chars.iter().chain([&false]).enumerate() {
-        match (alnum, start) {
-            (true, None) => start = Some(i),
-            (false, Some(s)) => {
-                out.push(s..i);
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 /// [`covered_by_marks`] for one show operator's glyphs, or one
-/// `/ActualText` span's (`one_word`). A word is out when a mark covers it,
-/// or any stretch of letters and digits in it as if that were a word: a
-/// name joined to an uncovered word ("Account:1234" with only "1234"
-/// under a mark) never stays (#1850).
+/// `/ActualText` span's (`one_word`). A word is out when a mark covers it;
+/// otherwise each glyph half under one box of a mark is out and the rest
+/// stays, as the converter judges (#1850): "Account:1234" with only "1234"
+/// under a mark keeps "Account:".
 fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]) {
     let Some(first) = run.iter().find(|c| c.text != " ") else {
         return;
@@ -1039,28 +1020,25 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         && (head.up.x / height).abs() <= UPRIGHT
         && head.up.y > 0.;
     if !upright {
-        // A glyph is in a stretch when its text is all letters and digits.
-        let marked = |word: &[Candidate]| {
-            let alnum: Vec<bool> = (word.iter())
-                .map(|c| c.text.chars().all(char::is_alphanumeric))
-                .collect();
-            std::iter::once(0..word.len())
-                .chain(alnum_stretches(&alnum))
-                .any(|part| {
-                    let boxes: Vec<Rect> = word[part].iter().map(|c| c.bbox).collect();
-                    log.marks_word(&boxes, look, also)
-                })
+        // The word whole, else glyph by glyph.
+        let judge = |word: std::ops::Range<usize>, out: &mut [bool]| {
+            let boxes: Vec<Rect> = run[word.clone()].iter().map(|c| c.bbox).collect();
+            if log.marks_word(&boxes, look, also) {
+                out[word].fill(true);
+                return;
+            }
+            for i in word {
+                if run[i].text != " " && log.marks_word(&[run[i].bbox], look, also) {
+                    out[i] = true;
+                }
+            }
         };
         if one_word {
-            if marked(run) {
-                out.fill(true);
-            }
+            judge(0..run.len(), out);
             return;
         }
         for word in words(run) {
-            if marked(&run[word.clone()]) {
-                out[word].fill(true);
-            }
+            judge(word, out);
         }
         return;
     }
@@ -1087,9 +1065,6 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
     let share = width / total as f64;
     let mut at = 0;
     let mut word: Option<(usize, usize)> = None;
-    let alnum: Vec<bool> = (run.iter())
-        .flat_map(|c| c.text.chars().map(char::is_alphanumeric))
-        .collect();
     let covered = |from: usize, to: usize| {
         let (a, b) = (
             head.origin.x + dir * share * from as f64,
@@ -1097,12 +1072,20 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         );
         log.covers_word(Rect::new(a.min(b), bottom, a.max(b), top), look, also)
     };
+    // The word whole, else glyph by glyph: each glyph's share of the
+    // word's characters.
     let judge = |from: usize, to: usize, range: std::ops::Range<usize>, out: &mut [bool]| {
-        let stretches = alnum_stretches(&alnum[from..to]);
-        if covered(from, to)
-            || (stretches.iter()).any(|part| covered(from + part.start, from + part.end))
-        {
+        if covered(from, to) {
             out[range].fill(true);
+            return;
+        }
+        let mut at = from;
+        for i in range {
+            let n = chars(&run[i]);
+            if run[i].text != " " && covered(at, at + n) {
+                out[i] = true;
+            }
+            at += n;
         }
     };
     if one_word {
