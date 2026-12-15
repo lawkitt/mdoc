@@ -34,15 +34,16 @@ gpui_renderer_d3d11 = { path = "vendor/gpui-renderer-d3d11" }
 [workspace.dependencies]
 gpui = { version = "=0.3.0" }
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
-# Exact: unlocks password-protected DOCX, XLSX and PPTX in memory (#1007);
-# storytold's craft-libs is not on crates.io and churns (ADR 0001). The app's
-# tests lock fixtures with it.
-craft-offcrypto = { git = "https://github.com/storytold/craft-libs.git", rev = "712b35379b17e442921c03855d4a5c2a2699968e" }
+# Exact: unlocks password-protected DOCX, XLSX and PPTX in memory (#1007),
+# and has the RC4 cipher the DOC unlock uses (#1566); storytold's craft-libs
+# is not on crates.io and churns (ADR 0001). The app's tests lock fixtures
+# with it.
+craft-offcrypto = { git = "https://github.com/storytold/craft-libs.git", rev = "70e45bb0ed8d15ac7289b5bba406faad2778ba07" }
 # Exact, the same revision as craft-offcrypto: unlocks password-protected DOC
 # (RC4 and RC4 CryptoAPI) in memory (#1007, ADR 0001).
-craft-doc-binary = { git = "https://github.com/storytold/craft-libs.git", rev = "712b35379b17e442921c03855d4a5c2a2699968e" }
+craft-doc-binary = { git = "https://github.com/storytold/craft-libs.git", rev = "70e45bb0ed8d15ac7289b5bba406faad2778ba07" }
 # Exact, the same revision: rewrites an unlocked DOC's compound file in memory.
-craft-cfb = { git = "https://github.com/storytold/craft-libs.git", rev = "712b35379b17e442921c03855d4a5c2a2699968e" }
+craft-cfb = { git = "https://github.com/storytold/craft-libs.git", rev = "70e45bb0ed8d15ac7289b5bba406faad2778ba07" }
 
 # Lean debug information (ADR 0050): workspace crates keep line tables, so
 # backtraces still show file and line; dependencies keep none. The test profile

@@ -1499,34 +1499,34 @@ dependencies = [
 [[package]]
 name = "craft-cfb"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 
 [[package]]
 name = "craft-codepage"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 
 [[package]]
 name = "craft-doc-binary"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 dependencies = [
  "chrono",
  "craft-cfb",
  "craft-codepage",
+ "craft-offcrypto",
  "craft-wordmodel",
  "image",
  "log",
  "md4",
  "miniz_oxide 0.9.1",
- "sha1",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "craft-math"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 dependencies = [
  "craft-xml",
  "roxmltree 0.21.2",
@@ -1536,7 +1536,7 @@ dependencies = [
 [[package]]
 name = "craft-offcrypto"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -1553,7 +1553,7 @@ dependencies = [
 [[package]]
 name = "craft-wordmodel"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 dependencies = [
  "base64 0.23.1",
  "craft-math",
@@ -1567,7 +1567,7 @@ dependencies = [
 [[package]]
 name = "craft-xml"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs.git?rev=712b35379b17e442921c03855d4a5c2a2699968e#712b35379b17e442921c03855d4a5c2a2699968e"
+source = "git+https://github.com/storytold/craft-libs.git?rev=70e45bb0ed8d15ac7289b5bba406faad2778ba07#70e45bb0ed8d15ac7289b5bba406faad2778ba07"
 dependencies = [
  "quick-xml",
  "serde",
@@ -4645,7 +4645,6 @@ dependencies = [
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
- "sha1",
  "sha2 0.11.0",
  "tar",
  "tempfile",
