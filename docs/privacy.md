@@ -124,7 +124,7 @@ Not Collected", and this section is its privacy policy.
   copyable in the Original even though the Markdown leaves it out.
 - On desktop, a copy from the Original is the file's own text, names
   included: mdoc marks it as it marks a restored reply unless the Markdown
-  holds the same words clean. Its text comes in the order the file draws
+  holds the same words clean, as many times as the file does. Its text comes in the order the file draws
   it, a header or footer drawn out of place moved to its edge of the page,
   which can still differ from the order you read the page (columns,
   stamps).

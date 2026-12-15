@@ -11,9 +11,12 @@
 //!
 //! Copy never writes the clipboard: it hands the host the text
 //! ([`PdfEvent::Copy`]), which decides how it goes on the clipboard. The text
-//! is in draw order, with pages joined by one blank line; Copy waits in the
-//! background for every page it covers, copies what was selected when it was
-//! asked, and gives up if another command or a press comes first. It also
+//! is in draw order, with pages joined by one blank line, and comes with the
+//! text of every page joined the same way, so the host can tell how often
+//! the document holds it. Copy waits in the background for every page's
+//! text, joins it there with no cap on its size, copies what was selected
+//! when it was asked, and gives up if another command or a press comes
+//! first. It also
 //! tells the host when Copy was asked for ([`PdfEvent::CopyRequested`]), so
 //! the host drops a copy that finishes after any clipboard write: a late
 //! copy never replaces what the user copied since.
@@ -24,6 +27,7 @@
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -31,7 +35,11 @@ use gpui::{
     SharedString, WeakEntity, Window, point, px,
 };
 
-use crate::{NormPoint, PdfEvent, PdfView, TextSlot};
+use crate::{NormPoint, PageText, PdfEvent, PdfView, TextSlot};
+
+/// The longest selection, in glyphs, the host is asked for items on: what
+/// they act on is a wording, never a page.
+const MOST_ITEM_GLYPHS: usize = 1_000;
 
 /// What a click selects from where it lands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +70,9 @@ pub(crate) enum Selection {
 pub struct SourceCopy {
     /// The selected text as the pages draw it.
     pub text: String,
+    /// The text of every page, joined as `text` joins its pages: where the
+    /// host counts how often the document holds `text`.
+    pub document: String,
     /// A page it covers could not be fully judged (see
     /// [`crate::PageText::is_uncertain`]) or its text could not be read: the
     /// copy is not known clean.
@@ -97,8 +108,11 @@ pub(crate) struct SelectState {
     pending_copy: Option<Selection>,
     /// Ends the wait when another command runs first.
     copy_watch: Option<gpui::Subscription>,
-    /// The press has dragged the selection's head off its anchor, so it is a
-    /// selection and not a click on a link, field or mark.
+    /// Joins a Copy's text in the background; dropped, it gives up.
+    copy_task: Option<gpui::Task<()>>,
+    /// The press has dragged the selection's head off its anchor, or with
+    /// Shift extended the selection, so it is a selection and not a click on
+    /// a link, field or mark.
     moved: bool,
     /// The right-click menu, open at this window point.
     pub(crate) menu: Option<Point<Pixels>>,
@@ -127,13 +141,21 @@ impl PdfView {
     }
 
     /// The host's items for the selection as it stands; none while a page
-    /// it covers is still being read.
+    /// it covers is still being read, and none past [`MOST_ITEM_GLYPHS`], so
+    /// a long selection (Select All) is never joined on the UI thread.
     pub fn selection_items(&self, cx: &App) -> Vec<SelectionItem> {
         let (Some(items), Some(selection)) = (&self.select.items, self.select.selection) else {
             return Vec::new();
         };
+        let glyphs: usize = (self.pages_of(selection))
+            .filter_map(|page| self.range_of(selection, page))
+            .map(|range| range.len())
+            .sum();
+        if glyphs > MOST_ITEM_GLYPHS {
+            return Vec::new();
+        }
         match self.text_of(selection) {
-            Some(copy) if !copy.text.is_empty() => items(&copy.text, cx),
+            Some(text) if !text.is_empty() => items(&text, cx),
             _ => Vec::new(),
         }
     }
@@ -163,7 +185,11 @@ impl PdfView {
         let Some(selection) = self.select.selection else {
             return;
         };
-        self.ensure_pages(selection, cx);
+        self.select.copy_task = None;
+        // Every page: the copy comes with the document's whole text.
+        for page in 0..self.dims.len() {
+            self.ensure_page_text(page, cx);
+        }
         self.select.pending_copy = Some(selection);
         cx.emit(PdfEvent::CopyRequested);
         // Any other command first (Copy for AI, say) supersedes this copy.
@@ -181,6 +207,7 @@ impl PdfView {
     /// Give up a Copy still waiting for its pages.
     pub(crate) fn cancel_copy(&mut self) {
         self.select.pending_copy = None;
+        self.select.copy_task = None;
     }
 
     /// The pages `selection` covers.
@@ -200,30 +227,42 @@ impl PdfView {
         }
     }
 
-    /// Hand the host a pending copy once every page it covers is read (called
-    /// again as each page's text arrives).
+    /// Hand the host a pending copy once every page is read (called again as
+    /// each page's text arrives), its text joined in the background.
     pub(crate) fn finish_copy(&mut self, cx: &mut Context<Self>) {
         let Some(selection) = self.select.pending_copy else {
             return;
         };
-        let pages = self.pages_of(selection);
-        if pages
-            .clone()
+        if (0..self.dims.len())
             .any(|p| matches!(self.page_text.get(&p), None | Some(TextSlot::Loading)))
         {
             return;
         }
         self.select.pending_copy = None;
-        self.select.copy_watch = None;
-        if let Some(copy) = self.text_of(selection)
-            && !copy.text.is_empty()
-        {
-            cx.emit(PdfEvent::Copy(copy));
-        }
+        let covered = self.pages_of(selection);
+        let pages: Vec<_> = (0..self.dims.len())
+            .map(|page| match self.page_text.get(&page) {
+                Some(TextSlot::Ready(text)) => Some((text.clone(), self.range_of(selection, page))),
+                _ => None,
+            })
+            .collect();
+        self.select.copy_task = Some(cx.spawn(async move |this, cx| {
+            let copy = (cx.background_executor())
+                .spawn(async move { join_copy(&pages, covered) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.select.copy_task = None;
+                this.select.copy_watch = None;
+                if let Some(copy) = copy {
+                    cx.emit(PdfEvent::Copy(copy));
+                }
+            })
+            .ok();
+        }));
     }
 
     /// The text `selection` holds, once every page it covers is read.
-    fn text_of(&self, selection: Selection) -> Option<SourceCopy> {
+    fn text_of(&self, selection: Selection) -> Option<String> {
         let pages = self.pages_of(selection);
         if pages
             .clone()
@@ -231,26 +270,16 @@ impl PdfView {
         {
             return None;
         }
-        let mut parts = Vec::new();
-        let mut uncertain = false;
-        for page in pages {
-            match self.page_text.get(&page) {
-                Some(TextSlot::Ready(text)) => {
-                    uncertain |= text.is_uncertain();
-                    if let Some(range) = self.range_of(selection, page) {
-                        let part = text.text_in(range);
-                        if !part.is_empty() {
-                            parts.push(part);
-                        }
-                    }
-                }
-                _ => uncertain = true,
-            }
-        }
-        Some(SourceCopy {
-            text: parts.join("\n\n"),
-            uncertain,
-        })
+        let parts: Vec<String> = pages
+            .filter_map(|page| {
+                let Some(TextSlot::Ready(text)) = self.page_text.get(&page) else {
+                    return None;
+                };
+                let part = text.text_in(self.range_of(selection, page)?);
+                (!part.is_empty()).then_some(part)
+            })
+            .collect();
+        Some(parts.join("\n\n"))
     }
 
     /// The runs of `page` the selection holds, once the page's text is read;
@@ -350,6 +379,7 @@ impl PdfView {
         let head = End { page, at };
         self.select.selection = Some(match self.select.selection {
             Some(Selection::Range { anchor, unit, .. }) if event.modifiers.shift => {
+                self.select.moved = true;
                 Selection::Range { anchor, head, unit }
             }
             _ => Selection::Range {
@@ -499,7 +529,8 @@ impl SelectState {
         self.pending_copy.is_some()
     }
 
-    /// The last press dragged out a selection: no click on what it began on.
+    /// The last press dragged out or extended a selection: no click on what
+    /// it began on.
     pub(crate) fn moved(&self) -> bool {
         self.moved
     }
@@ -529,4 +560,41 @@ pub(crate) fn follow_drag(view: WeakEntity<PdfView>, window: &mut Window) {
             view.update(cx, |this, cx| this.end_press(event, cx)).ok();
         }
     });
+}
+
+/// A Copy's text: the part of each page `pages` selects, and every page's
+/// whole text, joined by one blank line; uncertain when a page it covers
+/// (`covered`) could not be judged or any page could not be read (`None`).
+/// `None` when it selects no text.
+#[allow(clippy::type_complexity)]
+fn join_copy(
+    pages: &[Option<(Arc<PageText>, Option<Range<usize>>)>],
+    covered: Range<usize>,
+) -> Option<SourceCopy> {
+    let (mut parts, mut whole) = (Vec::new(), Vec::new());
+    let mut uncertain = false;
+    for (page, read) in pages.iter().enumerate() {
+        let Some((text, range)) = read else {
+            uncertain = true;
+            continue;
+        };
+        let all = text.text_in(0..text.len());
+        if !all.is_empty() {
+            whole.push(all);
+        }
+        if covered.contains(&page) {
+            uncertain |= text.is_uncertain();
+            if let Some(range) = range {
+                let part = text.text_in(range.clone());
+                if !part.is_empty() {
+                    parts.push(part);
+                }
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| SourceCopy {
+        text: parts.join("\n\n"),
+        document: whole.join("\n\n"),
+        uncertain,
+    })
 }

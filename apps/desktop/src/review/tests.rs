@@ -589,3 +589,109 @@ fn renaming_an_alias_back_frees_its_old_name(cx: &mut gpui::TestAppContext) {
         });
     }
 }
+
+/// `source` in the editor, scanned with `found` (each at its first place)
+/// as its finds, replaced when `apply`.
+fn reviewed(
+    app: &mut DocumentView,
+    source: &str,
+    found: &[(&str, Category)],
+    apply: bool,
+    cx: &mut Context<DocumentView>,
+) {
+    app.editor.update(cx, |e, cx| e.set_text(source, cx));
+    app.pii.reviewing = true;
+    (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+    let detections = (found.iter())
+        .map(|(text, category)| {
+            let at = source.find(text).unwrap();
+            mdoc_pii::Detection {
+                range: at..at + text.len(),
+                category: *category,
+                score: 0.9,
+                recognizer: mdoc_pii::Recognizer::Model,
+            }
+        })
+        .collect();
+    app.pii.review.ingest(source, detections).unwrap();
+    if apply {
+        app.apply_replacements(cx);
+    }
+    app.review_changed(cx);
+}
+
+/// Whether a copy of `text` from the source pane, whose pages read
+/// `document`, goes on the clipboard marked.
+fn source_copy_marked(app: &DocumentView, text: &str, document: &str, cx: &gpui::App) -> bool {
+    let copy = gpui_pdf::SourceCopy {
+        text: text.into(),
+        document: document.into(),
+        uncertain: false,
+    };
+    crate::review::restored_clipboard::is_restored(&app.source_copy_item(&copy, cx))
+}
+
+/// A copy from the source of words the Markdown changed there is marked,
+/// though the same words stand clean elsewhere in the Markdown.
+#[gpui::test]
+fn a_source_copy_of_a_changed_passage_is_marked(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Account 1234 5678 is closed. Section 1234 applies.";
+    app.update(cx, |app, cx| {
+        reviewed(app, source, &[("1234 5678", Category::Bank)], true, cx)
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        assert!(!app.editor.read(cx).text().contains("5678"));
+        assert!(!source_copy_marked(app, "Section 1234 applies", source, cx));
+        assert!(source_copy_marked(app, "1234", source, cx));
+    });
+}
+
+/// Every place a source copy stands in the Markdown is checked, overlapping
+/// ones too.
+#[gpui::test]
+fn a_source_copy_overlapping_a_proposal_is_marked(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "New York, New York, New York Life pays.";
+    app.update(cx, |app, cx| {
+        reviewed(
+            app,
+            source,
+            &[("New York Life", Category::Organization)],
+            false,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        assert!(source_copy_marked(app, "New York, New York", source, cx));
+    });
+}
+
+/// A name the tab knows, split over lines, is still that name.
+#[gpui::test]
+fn a_source_copy_of_a_known_name_over_two_lines_is_marked(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Northwind Traders signed. Later Northwind\nTraders paid.";
+    app.update(cx, |app, cx| {
+        reviewed(
+            app,
+            source,
+            &[("Northwind Traders", Category::Organization)],
+            true,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        let text = app.editor.read(cx).text();
+        assert!(text.contains("Northwind\nTraders paid"), "{text}");
+        assert!(source_copy_marked(
+            app,
+            "Northwind\nTraders paid",
+            source,
+            cx
+        ));
+    });
+}

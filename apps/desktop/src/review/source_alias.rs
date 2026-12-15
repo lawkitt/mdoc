@@ -61,22 +61,30 @@ impl DocumentView {
         let exact = |place: &Range<usize>| review.manual_target(source, place.clone()).ok();
         // The wording a mark takes, trimmed as Replace trims it ("Ann." is
         // "Ann"): its places are what the user picks among.
-        let found = super::hand_copy::places(source, text);
+        let found = super::hand_copy::places(source, text, MOST + 1);
         if found.len() > MOST {
             return Vec::new();
         }
         let Some(wording) = found.iter().find_map(exact).map(|r| source[r].to_owned()) else {
             return Vec::new();
         };
-        let found = super::hand_copy::places(source, &wording);
+        let found = super::hand_copy::places(source, &wording, MOST + 1);
         if found.len() > MOST {
             return Vec::new();
         }
-        found
-            .into_iter()
-            .filter(|place| exact(place).as_ref() == Some(place))
-            .take(limit)
-            .collect()
+        // Marks never overlap: of overlapping places, the first.
+        let mut picked: Vec<Range<usize>> = Vec::new();
+        for place in found {
+            if picked.len() == limit {
+                break;
+            }
+            if exact(&place).as_ref() == Some(&place)
+                && picked.last().is_none_or(|last| last.end <= place.start)
+            {
+                picked.push(place);
+            }
+        }
+        picked
     }
 
     /// The source pane's items for its selected `text`: Replace with alias

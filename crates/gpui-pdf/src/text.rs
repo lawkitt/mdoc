@@ -64,6 +64,9 @@ struct Run {
     /// Its box in points, turned so its baseline runs left to right: lines
     /// and gaps are measured here, so a turned page reads as lines.
     upright: Rect,
+    /// The way its baseline runs, in `rect`'s units scaled back to points:
+    /// which side of it a point lies on.
+    along: (f32, f32),
     /// Glyphs left out (see `visibility`) were drawn just before this one, so
     /// a match never joins the words on either side of them.
     gap_before: bool,
@@ -751,27 +754,42 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         };
         runs.push(Run {
             upright: upright(c.bbox, c.angle),
+            along: (c.angle.cos() as f32 * page_w, c.angle.sin() as f32 * page_h),
             text: c.text,
             rect,
             gap_before: std::mem::take(&mut gap),
             space_before,
         });
     }
-    Some(PageText::new(furniture_to_edges(runs), log.uncertain()))
+    let page = (f64::from(page_w), f64::from(page_h));
+    Some(PageText::new(
+        furniture_to_edges(runs, page),
+        log.uncertain(),
+    ))
 }
 
 /// The most lines moved to each edge by [`furniture_to_edges`].
 const MOST_FURNITURE: usize = 8;
 
-/// `runs` with lines drawn out of place moved to the page's edge: a line
-/// drawn before others but lying wholly below every line that stays (a
-/// footer drawn first) goes to the end, and one drawn after others but
-/// lying wholly above them all (a header drawn last) to the start. So a
-/// selection, which runs in this order, never reaches past its end's line
-/// to take the page's furniture, and a copy reads header, body, footer.
-/// Columns stay as drawn, and a page whose lines don't read downward is
-/// left as drawn.
-fn furniture_to_edges(runs: Vec<Run>) -> Vec<Run> {
+/// How far into the page from its top or bottom edge, as a share of its
+/// height, a header or footer lies.
+const FURNITURE_BAND: f64 = 0.15;
+
+/// The clear space, in its line's heights, between a header or footer and
+/// the nearest line of the body.
+const FURNITURE_GAP: f64 = 1.5;
+
+/// `runs` with a header or footer drawn out of place moved to the page's
+/// edge: a line drawn before others but lying below every line that stays,
+/// in the page's bottom band ([`FURNITURE_BAND`]) and clear of them
+/// ([`FURNITURE_GAP`]) (a footer drawn first), goes to the end, and one
+/// drawn after others but lying above them all in the top band, clear of
+/// them (a header drawn last), to the start. So a selection, which runs in
+/// this order, never reaches past its end's line to take the page's
+/// furniture, and a copy reads header, body, footer. Any other line keeps
+/// its place, so columns read as drawn; a page whose lines don't read
+/// downward is left as drawn. `page` is the page's size in points.
+fn furniture_to_edges(runs: Vec<Run>, page: (f64, f64)) -> Vec<Run> {
     // Lines: runs drawn in a row on one line.
     let mut lines: Vec<(Range<usize>, Rect)> = Vec::new();
     for (i, run) in runs.iter().enumerate() {
@@ -786,19 +804,40 @@ fn furniture_to_edges(runs: Vec<Run>) -> Vec<Run> {
     let mut stays = vec![true; lines.len()];
     let mut end = Vec::new();
     let mut start = Vec::new();
-    // The line lying wholly below (or above) every other line that stays,
-    // when a line that stays is drawn after (or before) it.
+    // The page as each line reads it: turned as its first run is.
+    let page_of = |k: usize| {
+        let (along_x, along_y) = runs[lines[k].0.start].along;
+        let angle = (f64::from(along_y) / page.1).atan2(f64::from(along_x) / page.0);
+        upright(Rect::new(0., 0., page.0, page.1), angle)
+    };
+    // The line in the bottom (or top) band, clear below (or above) every
+    // other line that stays, when a line that stays is drawn after (or
+    // before) it.
     let edge = |stays: &[bool], below: bool| -> Option<usize> {
         let kept: Vec<usize> = (0..lines.len()).filter(|&k| stays[k]).collect();
         kept.iter().copied().find(|&k| {
             let b = lines[k].1;
-            let beyond = |o: Rect| if below { b.y0 >= o.y1 } else { b.y1 <= o.y0 };
+            let edge = page_of(k);
+            let band = FURNITURE_BAND * edge.height();
+            let in_band = if below {
+                b.y0 >= edge.y1 - band
+            } else {
+                b.y1 <= edge.y0 + band
+            };
+            let clear = |o: Rect| {
+                let space = FURNITURE_GAP * b.height().max(o.height());
+                if below {
+                    b.y0 - o.y1 >= space
+                } else {
+                    o.y0 - b.y1 >= space
+                }
+            };
             let out_of_place = if below {
                 kept.iter().any(|&o| o > k)
             } else {
                 kept.iter().any(|&o| o < k)
             };
-            out_of_place && kept.iter().all(|&o| o == k || beyond(lines[o].1))
+            in_band && out_of_place && kept.iter().all(|&o| o == k || clear(lines[o].1))
         })
     };
     while end.len() < MOST_FURNITURE
@@ -1259,12 +1298,22 @@ impl PageText {
     }
 
     /// The offset between runs nearest `p`: before the run under or nearest
-    /// it, or after it when `p` lies past its middle.
+    /// it, or after it when `p` lies past its middle along its baseline.
     pub fn offset_at(&self, p: NormPoint) -> usize {
         let i = self.run_at(p);
         match self.runs.get(i) {
-            Some(run) if p.x > run.rect.x + run.rect.w / 2. => i + 1,
-            _ => i,
+            Some(run) => {
+                let (x, y) = (
+                    p.x - (run.rect.x + run.rect.w / 2.),
+                    p.y - (run.rect.y + run.rect.h / 2.),
+                );
+                if x * run.along.0 + y * run.along.1 > 0. {
+                    i + 1
+                } else {
+                    i
+                }
+            }
+            None => i,
         }
     }
 

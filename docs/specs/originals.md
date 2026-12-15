@@ -58,19 +58,19 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Paint is judged over the part of a glyph its clip shows, text blended
   normally by its colour at any opacity; a Type3 glyph painting nothing
   counts as invisible.
-- Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
-  across pages, a double-click word, a triple-click line, and Select All.
-  The viewer never writes the clipboard: it hands the host the text, in
-  draw order (a header or footer drawn out of place at its page edge) with
-  pages joined by one blank line, and whether a page it
-  touches is uncertain. The host puts it there plainly only when nothing is
-  uncertain and every place its words stand in the Markdown checks clean
-  as a hand copy, with the review settled and no name the tab knows in it;
-  otherwise marked. A Copy still waiting for its pages copies what was
-  selected when asked, and drops itself if the clipboard was written since
-  it was asked (any app write, counted in `app/clipboard.rs`, or the
-  system's change count) or another command or a press came first. ⇧⌘C
-  (Copy for AI) never takes it.
+- Selection and Copy (#1561): drag, Shift-click, double- and triple-click,
+  Select All. The viewer never writes the clipboard: off the UI thread,
+  uncapped, it hands the host the text in draw order (pages joined by a
+  blank line), the whole text layer, and whether a touched page is
+  uncertain. A header or footer drawn out of place, in the page's outer
+  15% and 1.5 lines clear of the body, reads at its page edge. The host
+  copies plainly only when nothing is uncertain, the review is settled,
+  no known name is in it (raw or whitespace collapsed), every place it
+  stands in the Markdown (overlaps too) checks clean, and the Markdown
+  holds it as often as the text layer; else marked. A waiting Copy copies
+  what was selected when asked, and drops itself if the clipboard was
+  written since (`app/clipboard.rs`, or the system's change count) or
+  another command or a press came first. ⇧⌘C (Copy for AI) never takes it.
 - Replace with alias (#1562, #1831 Q4): the selection's right-click menu
   offers it only where the wording a mark would take (trimmed as Replace
   trims it) stands in the current Markdown as whole words, spaces read as
