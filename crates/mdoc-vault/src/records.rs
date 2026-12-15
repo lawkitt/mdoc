@@ -429,8 +429,8 @@ pub enum SharedFrom {
     Document(String),
 }
 
-/// An AI Reply (#1091 Decisions 16 and 18): the pseudonymized text as
-/// received and what each alias in it meant when it was saved. Written once.
+/// An AI Reply: the pseudonymized text as received and the name each
+/// alias token in it reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
     pub id: String,
@@ -443,10 +443,8 @@ pub struct Reply {
     pub markdown: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
-    /// Each alias token in order, with what it reads (#1572); `None`:
-    /// none read yet, and it restores nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tokens: Option<Vec<NameToken>>,
+    /// Each alias token in order, with what it reads.
+    pub tokens: Vec<NameToken>,
 }
 
 /// One alias token of a saved reply (docs/specs/names-replies.md): its
@@ -470,7 +468,7 @@ impl NameToken {
 impl Reply {
     /// Each id it is bound to, once, in order: its tokens' names.
     pub fn bound_ids(&self) -> Vec<&str> {
-        let ids: Vec<&str> = (self.tokens.iter().flatten())
+        let ids: Vec<&str> = (self.tokens.iter())
             .filter_map(|token| token.name.as_deref())
             .collect();
         let mut once: Vec<&str> = Vec::with_capacity(ids.len());
@@ -509,7 +507,7 @@ pub struct ReplySummary {
 
 impl ReplySummary {
     pub fn of(reply: &Reply) -> Self {
-        let names: std::collections::BTreeSet<&NameId> = (reply.tokens.iter().flatten())
+        let names: std::collections::BTreeSet<&NameId> = (reply.tokens.iter())
             .filter_map(|token| token.name.as_ref())
             .collect();
         Self {

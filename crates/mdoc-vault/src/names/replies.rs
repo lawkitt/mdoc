@@ -80,7 +80,7 @@ impl NamesTable {
         stored: &Reply,
         origin: &Origin,
     ) -> Vec<NameToken> {
-        let tokens = stored.tokens.iter().flatten();
+        let tokens = stored.tokens.iter();
         let kept = RestoreMap::kept(
             &stored.markdown,
             tokens.map(|token| (token.start..token.end, token.name.as_deref())),
@@ -106,10 +106,7 @@ impl NamesTable {
     /// holds. A token of a forgotten or unknown name, or of a group with
     /// no wording, names no one.
     pub fn restore_reply(&self, reply: &Reply) -> RestoredText {
-        match &reply.tokens {
-            Some(tokens) => self.restore_tokens(&reply.markdown, tokens),
-            None => RestoreMap::default().restore_in_place(&reply.markdown),
-        }
+        self.restore_tokens(&reply.markdown, &reply.tokens)
     }
 
     /// `markdown` restored as a reply with that `origin` would be saved

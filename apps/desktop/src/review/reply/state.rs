@@ -218,11 +218,8 @@ impl ReplyBox {
         else {
             return self.read_new(names, &HashMap::new());
         };
-        if let Some(tokens) = &reply.tokens
-            && self.unsaved().is_none()
-            && reply.markdown == self.text
-        {
-            let read: Vec<_> = (tokens.iter())
+        if self.unsaved().is_none() && reply.markdown == self.text {
+            let read: Vec<_> = (reply.tokens.iter())
                 .map(|token| (token.start..token.end, token.name.clone()))
                 .collect();
             let names = own.as_deref().unwrap_or(names);
@@ -231,7 +228,7 @@ impl ReplyBox {
         if !kept {
             return self.read_new(names, &HashMap::new());
         }
-        let tokens = reply.tokens.iter().flatten();
+        let tokens = reply.tokens.iter();
         let bound = RestoreMap::kept(
             &reply.markdown,
             tokens.map(|token| (token.start..token.end, token.name.as_deref())),
@@ -350,11 +347,11 @@ mod tests {
             source_app: None,
             markdown: "PERSON_1 wrote.".into(),
             created: 0,
-            tokens: Some(vec![mdoc_vault::NameToken {
+            tokens: vec![mdoc_vault::NameToken {
                 start: 0,
                 end: 8,
                 name: Some("b".into()),
-            }]),
+            }],
         };
         let (_, revision) = reply.unsaved().unwrap();
         reply.mark_saved(&stored, revision);
@@ -386,11 +383,11 @@ mod tests {
             source_app: None,
             markdown: "PERSON_1 wrote.".into(),
             created: 0,
-            tokens: Some(vec![mdoc_vault::NameToken {
+            tokens: vec![mdoc_vault::NameToken {
                 start: 0,
                 end: 8,
                 name: Some("a".into()),
-            }]),
+            }],
         };
         let (_, revision) = reply.unsaved().unwrap();
         reply.mark_saved(&stored, revision);

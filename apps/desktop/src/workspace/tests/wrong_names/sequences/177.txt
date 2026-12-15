@@ -1,0 +1,3 @@
+# A merge made in the member that joined, and undone there: the first
+# member still gave ORG_1 to the merged name. Fixed by Decision 19.
+(177, &[op(Scan, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Merge, 1, 0, true), op(CopyOut, 1, 0, true), op(Undo, 1, 0, true), ])

@@ -1,0 +1,4 @@
+# #1824: a box wrote Boris's PERSON_2, renamed since; deleting the Project
+# moved its documents out without that earlier alias, and a mark then gave
+# it to Clara. A move now records each earlier alias it drops.
+(1001321, &[op(Mark, 0, 0, true), op(Mark, 0, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Mark, 2, 4, true), op(Move, 2, 1, true), op(Apply, 2, 0, true), op(FillBox, 2, 0, true), op(Rename, 1, 2, true), op(DeleteProject, 0, 0, true), op(Mark, 2, 0, true), ])

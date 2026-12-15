@@ -1,0 +1,6 @@
+# The same, after the merging member moved back before its merge.
+# #1552.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+# Before it in the list this came from: 1518.txt.
+(726, &[op(Mark, 0, 2, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 4, true), op(Merge, 2, 4, true), op(Forget, 1, 9, true), ])

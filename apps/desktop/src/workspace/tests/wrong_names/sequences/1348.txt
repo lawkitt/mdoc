@@ -1,0 +1,6 @@
+# From OPEN: one alias for two ids (#1532), most by two members'
+# renames; their door gives an alias to one name for good (#1621).
+# Class D after the fold: the Project already gives COUNSEL to another
+# member's name, and a rename in this one still takes it.
+# #1532.
+(1348, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Mark, 2, 0, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 1, 2, true), op(PasteReply, 1, 0, true), op(Undo, 0, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Rename, 2, 2, true), ])

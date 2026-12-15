@@ -1,0 +1,2 @@
+# Found by the long search on a25c3c86; #1811's oracle correction fixed it.
+(1000713, &[op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Restart, 0, 0, true), op(Apply, 2, 0, true), op(CopyOut, 2, 0, true), op(Move, 2, 0, true), op(FillBox, 2, 0, true), ])

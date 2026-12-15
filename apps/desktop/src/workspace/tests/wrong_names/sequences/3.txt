@@ -1,0 +1,4 @@
+# #1527 Decision 15: a name renamed to WITNESS was merged into another
+# and the merge undone: its earlier alias named the other in the
+# Project. Fixed by Decision 19: a merge the Project took stays.
+(3, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Mark, 0, 0, true), op(Mark, 0, 1, true), op(Apply, 0, 0, true), op(Save, 0, 0, true), op(Rename, 0, 6, true), op(Save, 0, 0, true), op(Merge, 0, 1, true), op(Save, 0, 0, true), op(Undo, 0, 0, true), op(Save, 0, 0, true), ])

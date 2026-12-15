@@ -1,0 +1,4 @@
+# #1826: a box saved a reply while Unfiled; the document moved where its
+# ORG aliases are other names', and a fresh reply pasted over it named
+# Northwind where Elm Row stood: the kept binding, the move gave away.
+(1001521, &[op(Mark, 1, 2, true), op(Mark, 1, 3, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(Mark, 2, 5, true), op(MoveNew, 2, 0, true), op(FillBox, 1, 0, true), op(Move, 1, 3, true), op(Rename, 1, 9, true), ])

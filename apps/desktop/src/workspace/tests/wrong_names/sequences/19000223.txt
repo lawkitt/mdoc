@@ -1,0 +1,3 @@
+# #1513: a move while the proposals wait to be found again, after a Redo,
+# loses them.
+(19000223, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(Undo, 2, 0, false), op(MoveNew, 2, 0, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), ])

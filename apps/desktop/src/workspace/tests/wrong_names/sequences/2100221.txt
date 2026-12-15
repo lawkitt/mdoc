@@ -1,0 +1,4 @@
+# #1506: a name's mark is undone and its document moved: the box's reply
+# still said PERSON_1, and the next name marked took it. Fixed by
+# binding the box by id.
+(2100221, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 3, false), ])

@@ -1,0 +1,4 @@
+# From OPEN: one alias for two ids (#1532), most by two members'
+# renames; their door gives an alias to one name for good (#1621).
+# #1532.
+(369, &[op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 0, 0, true), op(Rename, 1, 6, true), ])
