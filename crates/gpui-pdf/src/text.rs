@@ -757,7 +757,88 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             space_before,
         });
     }
-    Some(PageText::new(runs, log.uncertain()))
+    Some(PageText::new(furniture_to_edges(runs), log.uncertain()))
+}
+
+/// The most lines moved to each edge by [`furniture_to_edges`].
+const MOST_FURNITURE: usize = 8;
+
+/// `runs` with lines drawn out of place moved to the page's edge: a line
+/// drawn before others but lying wholly below every line that stays (a
+/// footer drawn first) goes to the end, and one drawn after others but
+/// lying wholly above them all (a header drawn last) to the start. So a
+/// selection, which runs in this order, never reaches past its end's line
+/// to take the page's furniture, and a copy reads header, body, footer.
+/// Columns stay as drawn, and a page whose lines don't read downward is
+/// left as drawn.
+fn furniture_to_edges(runs: Vec<Run>) -> Vec<Run> {
+    // Lines: runs drawn in a row on one line.
+    let mut lines: Vec<(Range<usize>, Rect)> = Vec::new();
+    for (i, run) in runs.iter().enumerate() {
+        match lines.last_mut() {
+            Some((range, bbox)) if !new_line(runs[range.end - 1].upright, run.upright) => {
+                range.end = i + 1;
+                *bbox = bbox.union(run.upright);
+            }
+            _ => lines.push((i..i + 1, run.upright)),
+        }
+    }
+    let mut stays = vec![true; lines.len()];
+    let mut end = Vec::new();
+    let mut start = Vec::new();
+    // The line lying wholly below (or above) every other line that stays,
+    // when a line that stays is drawn after (or before) it.
+    let edge = |stays: &[bool], below: bool| -> Option<usize> {
+        let kept: Vec<usize> = (0..lines.len()).filter(|&k| stays[k]).collect();
+        kept.iter().copied().find(|&k| {
+            let b = lines[k].1;
+            let beyond = |o: Rect| if below { b.y0 >= o.y1 } else { b.y1 <= o.y0 };
+            let out_of_place = if below {
+                kept.iter().any(|&o| o > k)
+            } else {
+                kept.iter().any(|&o| o < k)
+            };
+            out_of_place && kept.iter().all(|&o| o == k || beyond(lines[o].1))
+        })
+    };
+    while end.len() < MOST_FURNITURE
+        && let Some(k) = edge(&stays, true)
+    {
+        stays[k] = false;
+        end.push(k);
+    }
+    while start.len() < MOST_FURNITURE
+        && let Some(k) = edge(&stays, false)
+    {
+        stays[k] = false;
+        start.push(k);
+    }
+    if end.is_empty() && start.is_empty() {
+        return runs;
+    }
+    // Only where the lines that stay read downward.
+    let kept: Vec<Rect> = (0..lines.len())
+        .filter(|&k| stays[k])
+        .map(|k| lines[k].1)
+        .collect();
+    let down = kept.windows(2).filter(|w| w[1].y0 >= w[0].y0).count();
+    if down * 2 < kept.len().saturating_sub(1) {
+        return runs;
+    }
+    start.sort_unstable();
+    end.sort_unstable();
+    let order: Vec<usize> = start
+        .iter()
+        .copied()
+        .chain((0..lines.len()).filter(|&k| stays[k]))
+        .chain(end.iter().copied())
+        .collect();
+    let mut runs: Vec<Option<Run>> = runs.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .flat_map(|k| lines[k].0.clone())
+        .map(|i| runs[i].take().expect("each run once"))
+        .collect()
 }
 
 /// `r` turned by `-angle`, so a baseline at `angle` runs left to right.
@@ -778,7 +859,16 @@ fn upright(r: Rect, angle: f64) -> Rect {
 /// off `a`'s line, or it goes back before `a`.
 fn new_line(a: Rect, b: Rect) -> bool {
     let line_h = a.height().max(b.height()).max(0.001);
-    (a.center().y - b.center().y).abs() > line_h * 0.6 || b.x1 < a.x0
+    // A small glyph high or low on the line (an apostrophe, a comma) sits
+    // within the taller one's reach.
+    let (tall, small) = if a.height() >= b.height() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let within = small.center().y >= tall.y0 - tall.height() / 2.
+        && small.center().y <= tall.y1 + tall.height() / 2.;
+    ((a.center().y - b.center().y).abs() > line_h * 0.6 && !within) || b.x1 < a.x0
 }
 
 /// Whether a space lies between `a` and `b` on one line (upright boxes).

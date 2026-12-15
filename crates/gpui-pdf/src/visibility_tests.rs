@@ -74,16 +74,18 @@ fn glyphless(doc: &mut Lopdf) -> Object {
 }
 
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// `/F2`, Times as `/F3`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
 /// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
     let glyphless = glyphless(&mut doc);
+    let times = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
+    "BaseFont" => "Times-Roman", "Encoding" => "WinAnsiEncoding" });
     let image = doc.add_object(scan());
     let resources = doc.add_object(dictionary! {
-        "Font" => dictionary! { "F1" => font, "F2" => glyphless },
+        "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times },
         "XObject" => dictionary! { "Im1" => image },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
             "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
@@ -1102,4 +1104,41 @@ fn the_text_layer_holds_the_converters_words() {
     }
     wrong.dedup();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A drag from a body line onto a footer drawn before the body selects down
+/// to the footer, not back up to the page's first line; the page's text
+/// reads header, body, footer.
+#[test]
+fn a_footer_drawn_first_reads_and_selects_at_the_page_foot() {
+    let content = format!(
+        "{}{}{}{}{}",
+        word(50, 380, "", "Header"),
+        word(50, 20, "", "Footer"),
+        word(50, 300, "", "Alpha"),
+        word(50, 280, "", "Bravo"),
+        word(50, 260, "", "Charlie"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "Header\nAlpha\nBravo\nCharlie\nFooter");
+    // Pressed just before "Bravo", released past the end of "Footer".
+    let from = page.offset_at(crate::NormPoint { x: 0.12, y: 0.29 });
+    let to = page.offset_at(crate::NormPoint { x: 0.3, y: 0.94 });
+    assert_eq!(
+        page.text_in(from.min(to)..from.max(to)),
+        "Bravo\nCharlie\nFooter"
+    );
+}
+
+/// An apostrophe drawn high on its line stays in its word.
+#[test]
+fn an_apostrophe_high_on_the_line_stays_in_its_word() {
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F3 12 Tf 50 300 Td (the party\\222s own) Tj ET\n".into(),
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "the party\u{2019}s own");
 }
