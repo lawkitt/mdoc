@@ -14,12 +14,16 @@ use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
-    InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
+    InterpreterCache, InterpreterSettings, Paint, RenderContent, SoftMask, TransformExt,
+    interpret_page,
 };
+use hayro::hayro_syntax::object::Dict;
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
 use crate::Document;
-use crate::visibility::{Look, PaintKind, PaintLog, as_rect, fill_shapes, shows_ink};
+use crate::visibility::{
+    AnnotKind, Look, PaintKind, PaintLog, as_rect, drawn_annotations, fill_shapes, shows_ink,
+};
 
 /// A rectangle in normalized page coordinates: each component is a fraction (0..1) of
 /// the page's width/height, origin at the top-left. Resolution- and zoom-independent,
@@ -83,7 +87,14 @@ struct Candidate {
     up: kurbo::Vec2,
     /// How far the pen moves after it, in ems.
     advance: f64,
+    /// The annotation whose appearance drew it; `None` on the page itself.
+    annot: Option<AnnotKind>,
+    /// The `/ActualText` span it lies in: the converter's one word.
+    span: Option<usize>,
 }
+
+/// A glyph as a run draws it: its transform and its text.
+type DrawnGlyph = (Affine, Option<String>);
 
 /// A clip in force: the box holding it, and whether it is exactly that box.
 #[derive(Clone, Copy)]
@@ -103,14 +114,24 @@ struct Collector {
     /// Open transparency groups: whether each draws opaque (full opacity,
     /// no soft mask, normal blending) and whether it draws nothing at all.
     groups: Vec<(bool, bool)>,
-    /// The last filled glyph run: where its candidates start, how many
-    /// glyphs it had and its first glyph's transform, so the stroke hayro
-    /// draws next for the same run joins it instead of repeating its text.
-    last_fill: Option<(usize, usize, Affine)>,
+    /// The glyph run just filled: where its candidates start, and each
+    /// glyph's transform and text, so the stroke hayro draws next for the
+    /// same run joins it instead of repeating its text. Any other drawing
+    /// in between clears it.
+    last_fill: Option<(usize, Vec<DrawnGlyph>)>,
     /// Device space back to the page's user space.
     to_user: Affine,
     /// The show operator being recorded.
     run: usize,
+    /// The page's drawn annotations ([`drawn_annotations`]) while their
+    /// appearances are interpreted, the next one to match, and the one
+    /// being drawn.
+    annots: Option<Vec<(Rect, AnnotKind)>>,
+    next_annot: usize,
+    drawing: Option<AnnotKind>,
+    /// Open marked content: the `/ActualText` span each lies in.
+    marked: Vec<Option<usize>>,
+    spans: usize,
 }
 
 impl Collector {
@@ -124,6 +145,28 @@ impl Collector {
 
     fn draws_nothing(&self) -> bool {
         self.groups.iter().any(|&(_, nothing)| nothing)
+    }
+
+    /// The annotation whose appearance is clipped to exactly `bbox`
+    /// (device space), the next in drawing order: hayro clips each
+    /// appearance to its `/Rect`.
+    fn annotation_at(&mut self, bbox: Rect) -> AnnotKind {
+        let Some(annots) = &self.annots else {
+            return AnnotKind::Other;
+        };
+        let same = |a: Rect| {
+            (a.x0 - bbox.x0).abs() < 0.5
+                && (a.y0 - bbox.y0).abs() < 0.5
+                && (a.x1 - bbox.x1).abs() < 0.5
+                && (a.y1 - bbox.y1).abs() < 0.5
+        };
+        match (self.next_annot..annots.len()).find(|&i| same(annots[i].0)) {
+            Some(i) => {
+                self.next_annot = i + 1;
+                annots[i].1
+            }
+            None => AnnotKind::Other,
+        }
     }
 
     fn next_seq(&mut self) -> usize {
@@ -156,10 +199,23 @@ fn opaque_props(props: &DrawProps<'_>) -> bool {
 
 impl<'a> Device<'a> for Collector {
     fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, draw_mode: &DrawMode) {
-        // Strokes are lines: neither a background nor a cover (as the
-        // converter judges them).
-        if matches!(draw_mode, DrawMode::Stroke(_) | DrawMode::Invisible) || self.draws_nothing() {
+        self.last_fill = None;
+        if matches!(draw_mode, DrawMode::Invisible) || self.draws_nothing() {
             return;
+        }
+        // Strokes are lines: neither a background nor a cover (as the
+        // converter judges them), but ink no image under them holds.
+        if let DrawMode::Stroke(stroke) | DrawMode::FillAndStroke(_, stroke) = draw_mode {
+            let width = f64::from(stroke.line_width) * props.transform.determinant().abs().sqrt();
+            let area = (props.transform * path.clone())
+                .bounding_box()
+                .inflate(width / 2. + 0.5, width / 2. + 0.5)
+                .intersect(self.clip().bbox);
+            let seq = self.next_seq();
+            self.log.push_line(area, seq);
+            if matches!(draw_mode, DrawMode::Stroke(_)) {
+                return;
+            }
         }
         let (kind, opaque) = match &props.paint {
             Paint::Color(c) => {
@@ -179,6 +235,10 @@ impl<'a> Device<'a> for Collector {
     }
 
     fn push_clip_path(&mut self, clip_path: &ClipPath) {
+        // An appearance stream's own clip, at the top of the annotations.
+        if self.annots.is_some() && self.clips.len() == 1 {
+            self.drawing = Some(self.annotation_at(clip_path.path.bounding_box()));
+        }
         let parent = self.clip();
         let own = as_rect(&clip_path.path, Affine::IDENTITY);
         let bbox = own
@@ -194,6 +254,28 @@ impl<'a> Device<'a> for Collector {
         if self.clips.len() > 1 {
             self.clips.pop();
         }
+        if self.clips.len() == 1 {
+            self.drawing = None;
+        }
+    }
+
+    fn begin_marked_content(&mut self, _tag: &[u8], properties: Option<&Dict<'_>>) {
+        // A span the producer gave its text: the converter's one word. An
+        // outer span holds the inner ones.
+        let outer = self.marked.last().copied().flatten();
+        let span = outer.or_else(|| {
+            properties
+                .is_some_and(|p| p.contains_key(b"ActualText"))
+                .then(|| {
+                    self.spans += 1;
+                    self.spans
+                })
+        });
+        self.marked.push(span);
+    }
+
+    fn end_marked_content(&mut self) {
+        self.marked.pop();
     }
 
     fn push_transparency_group(
@@ -211,6 +293,7 @@ impl<'a> Device<'a> for Collector {
     }
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        self.last_fill = None;
         if self.draws_nothing() {
             return;
         }
@@ -239,6 +322,7 @@ impl<'a> Device<'a> for Collector {
     ) {
         // A glyph in a group drawn at zero opacity is never seen.
         if self.draws_nothing() {
+            self.last_fill = None;
             return;
         }
         let look = match (draw_mode, &props.paint) {
@@ -257,17 +341,20 @@ impl<'a> Device<'a> for Collector {
             (_, Paint::Pattern(_)) => Look::Other,
         };
         let glyphs = glyph_run.glyphs();
-        let first = glyphs.first().map(|g| props.transform * g.transform());
-        // The stroke of a run just filled: the same glyphs, drawn again.
+        let drawn: Vec<DrawnGlyph> = glyphs
+            .iter()
+            .map(|g| (props.transform * g.transform(), unicode(g)))
+            .collect();
+        // The stroke of a run just filled: the same glyphs at the same
+        // places, drawn again.
+        let fill = self.last_fill.take();
         if matches!(draw_mode, DrawMode::Stroke(_))
-            && let (Some((start, len, at)), Some(first)) = (self.last_fill, first)
-            && len == glyphs.len()
-            && at == first
+            && let Some((start, filled)) = fill
+            && filled == drawn
         {
             for c in &mut self.candidates[start..] {
                 c.also = Some(look);
             }
-            self.last_fill = None;
             return;
         }
         self.run += 1;
@@ -289,12 +376,10 @@ impl<'a> Device<'a> for Collector {
                 .unwrap_or(EM / 2.);
             self.record_glyph(glyph, m, look, advance);
         }
-        self.last_fill = match (draw_mode, first) {
-            (DrawMode::Fill(_), Some(first)) if self.candidates.len() - start == glyphs.len() => {
-                Some((start, glyphs.len(), first))
-            }
-            _ => None,
-        };
+        self.last_fill = (matches!(draw_mode, DrawMode::Fill(_))
+            && !glyphs.is_empty()
+            && self.candidates.len() - start == glyphs.len())
+        .then_some((start, drawn));
     }
 }
 
@@ -302,10 +387,9 @@ impl Collector {
     /// Record one glyph whose glyph space maps to device space through `m`,
     /// `advance` glyph units wide.
     fn record_glyph(&mut self, glyph: &Glyph<'_>, m: Affine, look: Look, advance: f64) {
-        let text = match glyph.as_unicode() {
-            Some(BfString::Char(c)) => c.to_string(),
-            Some(BfString::String(s)) => s,
-            None => return, // no unicode → can't match against a quote; skip
+        // No unicode: can't match against a quote; skip.
+        let Some(text) = unicode(glyph) else {
+            return;
         };
         // A zero-width space, word joiner or BOM draws nothing and means
         // nothing (mdoc's DOCX comment marks carry a zero-width space): find and
@@ -394,7 +478,17 @@ impl Collector {
             along,
             up,
             advance: pen,
+            annot: self.drawing,
+            span: self.marked.last().copied().flatten(),
         });
+    }
+}
+
+/// A glyph's unicode text, if it maps to any.
+fn unicode(glyph: &Glyph<'_>) -> Option<String> {
+    match glyph.as_unicode()? {
+        BfString::Char(c) => Some(c.to_string()),
+        BfString::String(s) => Some(s),
     }
 }
 
@@ -426,13 +520,21 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     let initial = page.initial_transform(true).to_kurbo();
     let page_rect = Rect::new(0.0, 0.0, page_w as f64, page_h as f64);
     let cache = InterpreterCache::new();
-    let mut ctx = Context::new(
-        initial,
-        page_rect,
-        &cache,
-        page.xref(),
-        InterpreterSettings::default(),
-    );
+    // The page, then its annotations: their appearances are told apart by
+    // their clips, so a widget's value and a mark's own text are judged as
+    // the converter judges them.
+    let pass = |content| {
+        Context::new(
+            initial,
+            page_rect,
+            &cache,
+            page.xref(),
+            InterpreterSettings {
+                render_content: content,
+                ..InterpreterSettings::default()
+            },
+        )
+    };
     let mut collector = Collector {
         candidates: Vec::new(),
         log: PaintLog::new(page, initial),
@@ -445,8 +547,18 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         last_fill: None,
         to_user: initial.inverse(),
         run: 0,
+        annots: None,
+        next_annot: 0,
+        drawing: None,
+        marked: Vec::new(),
+        spans: 0,
     };
-    interpret_page(page, &mut ctx, &mut collector);
+    interpret_page(page, &mut pass(RenderContent::PAGE), &mut collector);
+    collector.clips.truncate(1);
+    collector.marked.clear();
+    collector.last_fill = None;
+    collector.annots = Some(drawn_annotations(page, initial));
+    interpret_page(page, &mut pass(RenderContent::ANNOTATIONS), &mut collector);
     if page_w <= 0.0 || page_h <= 0.0 {
         return Some(PageText::new(Vec::new(), false));
     }
@@ -463,6 +575,15 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     // Marks hide whole words, judged as the converter judges them.
     for (k, covered) in keep.iter_mut().zip(covered_by_marks(&candidates, &log)) {
         *k &= !covered;
+    }
+    // A mark's own text is never the page's; a field's value goes whole
+    // when a mark covers its widget.
+    for (c, k) in candidates.iter().zip(keep.iter_mut()) {
+        match c.annot {
+            Some(AnnotKind::Cover) => *k = false,
+            Some(AnnotKind::Widget(widget)) if log.covers_field(widget) => *k = false,
+            _ => {}
+        }
     }
     // Invisible text must stand for an image shown on top with no visible
     // glyph over it; it and glyphs without outlines then need ink there.
@@ -549,14 +670,15 @@ const UPRIGHT: f64 = 0.008_727;
 /// (pdf-inspector's annotation covers, from PdfCraft's audit):
 ///
 /// - a word is the non-space characters of one show operator between
-///   spaces;
+///   spaces, and an `/ActualText` span is one word;
 /// - its box takes equal shares of the run's advance per character, laid
 ///   from the run's origin the way it reads, from a quarter of the run's
 ///   height below the baseline to its full height above;
 /// - it is covered when one box of one mark holds half of it or more;
-/// - a run narrower than 0.2 em per non-space character can't place its
-///   words: it is judged whole over 0.6 em per character to each side of its
-///   origin, and covered when any hiding mark touches that;
+/// - a run narrower than 0.2 of its height per non-space character can't
+///   place its words: it is judged whole, over its span reaching 0.6 of its
+///   height per character to each side, and covered when any hiding mark
+///   touches that;
 /// - a run that isn't upright on the page is judged by its glyphs' ink
 ///   instead, word by word (the converter keeps it; the viewer hides what it
 ///   sees covered).
@@ -568,20 +690,25 @@ fn covered_by_marks(candidates: &[Candidate], log: &PaintLog) -> Vec<bool> {
         out.fill(true);
         return out;
     }
+    let unit = |c: &Candidate| match c.span {
+        Some(span) => (true, span),
+        None => (false, c.run),
+    };
     let mut start = 0;
     while start < candidates.len() {
-        let run = candidates[start].run;
+        let key = unit(&candidates[start]);
         let end = (start..candidates.len())
-            .find(|&i| candidates[i].run != run)
+            .find(|&i| unit(&candidates[i]) != key)
             .unwrap_or(candidates.len());
-        judge_run(&candidates[start..end], log, &mut out[start..end]);
+        judge_run(&candidates[start..end], key.0, log, &mut out[start..end]);
         start = end;
     }
     out
 }
 
-/// [`covered_by_marks`] for one show operator's glyphs.
-fn judge_run(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
+/// [`covered_by_marks`] for one show operator's glyphs, or one
+/// `/ActualText` span's (`one_word`).
+fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]) {
     let Some(first) = run.iter().find(|c| c.text != " ") else {
         return;
     };
@@ -594,6 +721,13 @@ fn judge_run(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
         && (head.up.x / height).abs() <= UPRIGHT
         && head.up.y > 0.;
     if !upright {
+        if one_word {
+            let boxes: Vec<Rect> = run.iter().map(|c| c.bbox).collect();
+            if log.marks_word(&boxes, look, also) {
+                out.fill(true);
+            }
+            return;
+        }
         for word in words(run) {
             let boxes: Vec<Rect> = run[word.clone()].iter().map(|c| c.bbox).collect();
             if log.marks_word(&boxes, look, also) {
@@ -608,9 +742,15 @@ fn judge_run(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
     let letters: usize = run.iter().filter(|c| c.text != " ").map(chars).sum();
     let width = (last.origin.x - head.origin.x) * dir + last.advance * em;
     let (bottom, top) = (head.origin.y - 0.25 * height, head.origin.y + height);
-    if width < 0.2 * em * letters as f64 {
-        let reach = 0.6 * em * total as f64;
-        let area = Rect::new(head.origin.x - reach, bottom, head.origin.x + reach, top);
+    if width < 0.2 * height * letters as f64 {
+        let reach = 0.6 * height * total as f64;
+        let end = head.origin.x + dir * width.max(0.);
+        let area = Rect::new(
+            head.origin.x.min(end) - reach,
+            bottom,
+            head.origin.x.max(end) + reach,
+            top,
+        );
         if log.touches(area, look, also) {
             out.fill(true);
         }
@@ -629,6 +769,10 @@ fn judge_run(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
             out[range].fill(true);
         }
     };
+    if one_word {
+        judge(0, total, 0..run.len(), out);
+        return;
+    }
     for (i, c) in run.iter().enumerate() {
         let n = chars(c);
         if c.text == " " {
