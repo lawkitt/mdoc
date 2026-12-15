@@ -611,3 +611,162 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
         );
     }
 }
+
+/// Quads of `n` small boxes in the page's far corner, away from any word.
+fn far_quads(n: usize) -> Object {
+    let quad = [380., 390., 390., 390., 380., 380., 390., 380.];
+    numbers(&quad.repeat(n))
+}
+
+/// Past the bounds on what is read, marks fail closed as the converter's
+/// do: a mark with more quads than are read covers its `/Rect`, and a page
+/// with more covering boxes, or a covering mark past the entries read, is
+/// covered whole.
+#[test]
+fn marks_past_the_bounds_cover() {
+    let quads = |n| {
+        annot(
+            "Redact",
+            OVER_ALICE,
+            dictionary! { "QuadPoints" => far_quads(n) },
+        )
+    };
+    let page = &layers(covered_and_visible("", vec![quads(1000)]))[0];
+    assert_eq!(hits(page, "alice").len(), 2, "1,000 quads are read");
+    let page = &layers(covered_and_visible("", vec![quads(1001)]))[0];
+    assert!(only_visible_alice(page), "past them, the /Rect");
+
+    let far = [380., 380., 390., 390.];
+    let many: Vec<Object> = (0..5)
+        .map(|_| {
+            annot(
+                "Redact",
+                far,
+                dictionary! { "QuadPoints" => far_quads(1000) },
+            )
+        })
+        .collect();
+    let page = &layers(covered_and_visible("", many))[0];
+    assert!(hits(page, "alice").is_empty(), "past 4,096 boxes, the page");
+
+    let mut annots: Vec<Object> = (0..10_000)
+        .map(|_| annot("Link", far, Dictionary::new()))
+        .collect();
+    annots.push(annot("Redact", far, Dictionary::new()));
+    let page = &layers(covered_and_visible("", annots))[0];
+    assert!(
+        hits(page, "alice").is_empty(),
+        "a cover past 10,000 entries"
+    );
+}
+
+/// How often `word` stands on `page` as itself: its Find hits less those
+/// inside the longer `listed` words holding it.
+fn standing(page: &PageText, word: &str, listed: &[&str]) -> usize {
+    let inside: usize = listed
+        .iter()
+        .filter(|v| **v != word && v.contains(word))
+        .map(|v| page.find_matches(v).len() * v.matches(word).count())
+        .sum();
+    page.find_matches(word).len().saturating_sub(inside)
+}
+
+/// The converter's own fixtures and oracle (`tests/fixtures/visibility`,
+/// from pdf-inspector): on every page the text layer holds each word the
+/// Markdown holds, as often, and none it leaves out.
+#[test]
+fn the_text_layer_holds_the_converters_words() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/visibility");
+    let oracle: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("expected.json")).unwrap()).unwrap();
+    let fixtures = oracle["fixtures"].as_array().unwrap();
+    let mut listed: Vec<&str> = fixtures
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".pdf"))
+        .collect();
+    listed.sort_unstable();
+    on_disk.sort_unstable();
+    assert_eq!(listed, on_disk, "every fixture is in the oracle");
+    let strings = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap().to_owned())
+            .collect()
+    };
+    let mut wrong = Vec::new();
+    let mut leftovers: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    for fixture in fixtures {
+        let file = fixture["file"].as_str().unwrap();
+        let pages = layers(std::fs::read(dir.join(file)).unwrap());
+        for want in fixture["pages"].as_array().unwrap() {
+            let n = want["page"].as_u64().unwrap() as usize;
+            let (mut words_in, mut words_out) = (strings(&want["in"]), strings(&want["out"]));
+            // Case 7: the converter reads this scan with OCR, which reads
+            // every layer word (pdf-inspector#29); the viewer keeps them
+            // over the scan's ink.
+            if file == "invisible_ocr_layer.pdf" {
+                words_in.append(&mut words_out);
+            }
+            let all: Vec<&str> = words_in
+                .iter()
+                .chain(&words_out)
+                .map(String::as_str)
+                .collect();
+            let page = &pages[n - 1];
+            for word in &words_in {
+                let (has, wants) = (
+                    standing(page, word, &all),
+                    words_in.iter().filter(|w| *w == word).count(),
+                );
+                if has != wants {
+                    wrong.push(format!("{file} p{n}: {word} {has}×, wants {wants}×"));
+                }
+            }
+            for word in &words_out {
+                if standing(page, word, &all) > 0 {
+                    wrong.push(format!("{file} p{n}: {word} must be out"));
+                }
+            }
+            // Nor any piece of one: what is left once the words kept are
+            // taken out holds no part of a word left out, the fixtures'
+            // shared paragraph aside (below).
+            let mut rest = page.text();
+            let mut kept: Vec<&String> = words_in.iter().collect();
+            kept.sort_by_key(|w| std::cmp::Reverse(w.len()));
+            for word in kept {
+                rest = rest.replace(word.as_str(), " ");
+            }
+            let pieces: Vec<String> = rest
+                .split_whitespace()
+                .filter(|p| p.len() >= 4)
+                .map(str::to_owned)
+                .collect();
+            if !pieces.is_empty() {
+                leftovers.push((format!("{file} p{n}"), pieces, words_out.clone()));
+            }
+        }
+    }
+    // Every page with text carries the same plain paragraph: its words
+    // stand on all of them, and a piece of a hidden word on one.
+    let shared: Vec<&String> = leftovers[0]
+        .1
+        .iter()
+        .filter(|w| leftovers.iter().all(|(_, pieces, _)| pieces.contains(w)))
+        .collect();
+    for (page, pieces, words_out) in &leftovers {
+        for piece in pieces.iter().filter(|p| !shared.contains(p)) {
+            if words_out.iter().any(|w| w.contains(piece.as_str())) {
+                wrong.push(format!("{page}: {piece:?} is part of a word left out"));
+            }
+        }
+    }
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

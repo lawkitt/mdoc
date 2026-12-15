@@ -30,6 +30,8 @@ lopdf = { version = "0.47", default-features = false }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+# Reads the converter's oracle, tests/fixtures/visibility/expected.json.
+serde_json = "1"
 tempfile = "3"
 
 [lints]

@@ -2,13 +2,16 @@
 //! text out of the text layer (`text`), so Find, selection and Copy never
 //! reach a word the page hides and the Markdown leaves out.
 //!
-//! A glyph is judged at its own position on the page, so a covered word can
+//! Text is judged at its own position on the page, so a covered word can
 //! stay out while the same word elsewhere stays in. It is left out when:
 //!
-//! - half its box or more lies under an unapplied `/Redact` mark whatever the
-//!   mark's flags (hiding the mark does not apply it), an opaque drawn
-//!   `/Square` with an interior colour, or a drawn opaque `/Highlight` too
-//!   dark against the glyph to read it (pdfcraft's audit rules);
+//! - it is a word a mark covers, judged exactly as the converter judges it
+//!   (`text::covered_by_marks`, with its word box and its bounds): under an
+//!   unapplied `/Redact` whatever the mark's flags (hiding the mark does not
+//!   apply it), an opaque drawn `/Square` with an interior colour, or a drawn
+//!   opaque `/Highlight` too dark against the text to read it (PdfCraft's
+//!   audit rules). The converter's own fixtures pin this
+//!   (`tests/fixtures/visibility`);
 //! - its colour is that of what lies under it (paper, or the topmost earlier
 //!   opaque solid fill), or a later opaque solid fill or opaque image holds
 //!   its box (pdf-inspector's `hidden_paint.rs`);
@@ -28,7 +31,7 @@
 //! the converter decides the same way. Optional content the document turns
 //! off never reaches the collector, because hayro skips it.
 
-use hayro::hayro_syntax::object::{Array, Dict, Name};
+use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object};
 use hayro::hayro_syntax::page::Page;
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 
@@ -98,11 +101,19 @@ enum Mark {
 #[derive(Clone, Debug)]
 struct MarkArea {
     mark: Mark,
-    /// Device-space boxes the mark paints: a highlight's quads, else `/Rect`.
+    /// Device-space boxes the mark paints: its quads, else `/Rect`.
     areas: Vec<Rect>,
+    /// The same boxes in the page's user space, where words are judged.
+    user: Vec<Rect>,
 }
 
 impl MarkArea {
+    /// Whether the mark hides what is drawn as `look`, and as `also` when
+    /// the same text is drawn a second way (render modes 2 and 6).
+    fn hides_both(&self, look: Look, also: Option<Look>) -> bool {
+        self.hides(look) && also.is_none_or(|l| self.hides(l))
+    }
+
     /// Whether the mark hides what is drawn as `look` under it.
     fn hides(&self, look: Look) -> bool {
         match self.mark {
@@ -128,18 +139,26 @@ pub(crate) struct PaintLog {
     /// `/Annots` is not an array of dictionaries: the marks read may be
     /// short of the page's.
     malformed: bool,
+    /// Past a bound on the marks read: the whole page counts as covered,
+    /// as the converter decides.
+    covered: bool,
 }
 
 impl PaintLog {
     /// The log of `page`, its marks read from `/Annots` and mapped to device
     /// space through `initial` (the transform the page is interpreted with).
     pub(crate) fn new(page: &Page<'_>, initial: Affine) -> Self {
-        let (marks, malformed) = marks(page, initial);
+        let Marks {
+            marks,
+            malformed,
+            covered,
+        } = marks(page, initial);
         Self {
             paints: Vec::new(),
             marks,
             overflow: false,
             malformed,
+            covered,
         }
     }
 
@@ -159,9 +178,6 @@ impl PaintLog {
     /// is hidden by a mark or a paint. Invisible glyphs are judged by covers
     /// here; whether they are OCR is [`Self::image_on_top`] plus the ink check.
     pub(crate) fn hides(&self, bbox: Rect, seq: usize, look: Look) -> bool {
-        if self.marked(bbox, look) {
-            return true;
-        }
         if self.overflow {
             return false;
         }
@@ -203,19 +219,45 @@ impl PaintLog {
         same_colour(PAPER, colour)
     }
 
-    fn marked(&self, bbox: Rect, look: Look) -> bool {
+    /// Whether a mark hides the word whose glyphs have `boxes` (device
+    /// space) and were drawn as `look`: half its ink area or more lies under
+    /// the mark. For text the converter does not judge (not upright on the
+    /// page), so it is kept out by its ink.
+    pub(crate) fn marks_word(&self, boxes: &[Rect], look: Look, also: Option<Look>) -> bool {
         self.marks
             .iter()
-            .any(|m| m.hides(look) && under(&m.areas, &[bbox]) >= COVER_FRACTION)
+            .any(|m| m.hides_both(look, also) && under(&m.areas, boxes) >= COVER_FRACTION)
     }
 
-    /// Whether a mark hides the word whose glyphs have `boxes` and were
-    /// drawn as `look`: half its ink area or more lies under the mark (the
-    /// converter's unit, so a covered word leaves both texts whole).
-    pub(crate) fn marks_word(&self, boxes: &[Rect], look: Look) -> bool {
+    /// Whether a mark hides the word whose box (user space, see
+    /// `text::run_words`) is `word`: one box of one mark holds half of it or
+    /// more, as the converter decides.
+    pub(crate) fn covers_word(&self, word: Rect, look: Look, also: Option<Look>) -> bool {
+        let size = word.area();
+        size > 0.
+            && self.marks.iter().any(|m| {
+                m.hides_both(look, also)
+                    && m.user.iter().any(|a| {
+                        let over = a.intersect(word);
+                        over.width() > 0.
+                            && over.height() > 0.
+                            && over.area() >= COVER_FRACTION * size
+                    })
+            })
+    }
+
+    /// Whether a mark that hides text drawn as `look` touches `area` (user
+    /// space) at all: how a run that can't be measured is judged.
+    pub(crate) fn touches(&self, area: Rect, look: Look, also: Option<Look>) -> bool {
         self.marks
             .iter()
-            .any(|m| m.hides(look) && under(&m.areas, boxes) >= COVER_FRACTION)
+            .any(|m| m.hides_both(look, also) && m.user.iter().any(|&a| overlaps(a, area)))
+    }
+
+    /// The page holds more marks than are read: all its text counts as
+    /// covered.
+    pub(crate) fn page_covered(&self) -> bool {
+        self.covered
     }
 
     /// The page's marks or paints could not all be read: its text is kept
@@ -381,24 +423,72 @@ const NOT_DRAWN: u32 = (1 << 1) | (1 << 5);
 /// annotation from the page, so the marks read the file's flags.
 pub(crate) const ORIGINAL_FLAGS: &[u8] = b"MdocOriginalF";
 
-/// The marks on `page` (see [`Mark`]), in device space, and whether its
-/// `/Annots` was malformed (not an array, or an entry that is no dictionary).
-fn marks(page: &Page<'_>, initial: Affine) -> (Vec<MarkArea>, bool) {
+/// The most `/Annots` entries read; a covering one past them covers the
+/// whole page (pdf-inspector's bound).
+const MAX_ANNOTS: usize = 10_000;
+
+/// The most covering boxes read on a page; past them the whole page is
+/// covered.
+const MAX_COVER_BOXES: usize = 4_096;
+
+/// The most quads read from one mark; a mark with more covers its `/Rect`.
+const MAX_QUADS: usize = 1_000;
+
+/// A page's marks as read from its `/Annots`.
+struct Marks {
+    marks: Vec<MarkArea>,
+    /// An entry could not be read: the page's text is kept, uncertain.
+    malformed: bool,
+    /// Past a bound: the whole page is covered.
+    covered: bool,
+}
+
+/// The marks on `page` (see [`Mark`]), in device space through `initial`
+/// and in user space. Each entry is read on its own, so one that can't be
+/// read leaves the others applied; bounds fail closed.
+fn marks(page: &Page<'_>, initial: Affine) -> Marks {
     let raw = page.raw();
-    let Some(annots) = raw.get::<Array<'_>>(b"Annots") else {
-        return (Vec::new(), raw.contains_key(b"Annots"));
+    let mut out = Marks {
+        marks: Vec::new(),
+        malformed: false,
+        covered: false,
     };
-    let mut malformed = annots.iter::<Dict<'_>>().count() != annots.raw_iter().count();
-    let mut out = Vec::new();
-    for annot in annots.iter::<Dict<'_>>() {
+    let Some(annots) = raw.get::<Array<'_>>(b"Annots") else {
+        out.malformed = raw.contains_key(b"Annots");
+        return out;
+    };
+    let xref = page.xref();
+    let off = optional_content_off(page);
+    let mut boxes = 0;
+    for (i, entry) in annots.raw_iter().enumerate() {
+        let annot = match entry {
+            MaybeRef::Ref(r) => xref.get::<Dict<'_>>(r.into()),
+            MaybeRef::NotRef(Object::Dict(d)) => Some(d),
+            MaybeRef::NotRef(_) => None,
+        };
+        let Some(annot) = annot else {
+            out.malformed = true;
+            continue;
+        };
         let Some(subtype) = annot.get::<Name<'_>>(b"Subtype") else {
             continue;
         };
+        let covering = matches!(&*subtype, b"Redact" | b"Square" | b"Highlight");
+        if i >= MAX_ANNOTS {
+            if covering {
+                out.covered = true;
+                break;
+            }
+            continue;
+        }
         let flags = annot
             .get::<u32>(ORIGINAL_FLAGS)
             .or_else(|| annot.get::<u32>(b"F"))
             .unwrap_or(0);
-        let drawn = flags & NOT_DRAWN == 0;
+        let drawn = flags & NOT_DRAWN == 0
+            && annot
+                .get_ref(b"OC")
+                .is_none_or(|oc| !off.contains(&(oc.obj_number, oc.gen_number)));
         let opaque = annot.get::<f64>(b"CA").is_none_or(|a| a >= 1.0);
         let mark = match &*subtype {
             b"Redact" => Mark::Redact,
@@ -414,34 +504,117 @@ fn marks(page: &Page<'_>, initial: Affine) -> (Vec<MarkArea>, bool) {
             .map(|v| Rect::new(v[0], v[1], v[2], v[3]).abs())
         else {
             // A cover whose place can't be read: the page is not known clean.
-            malformed = true;
+            out.malformed = true;
             continue;
         };
-        let quads = matches!(mark, Mark::Highlight(_))
-            .then(|| numbers(&annot, b"QuadPoints"))
-            .flatten()
-            .filter(|q| !q.is_empty() && q.len() % 8 == 0);
-        let areas = match quads {
-            Some(q) => q
-                .chunks(8)
-                .map(|c| {
-                    let pts = [0, 2, 4, 6].map(|i| Point::new(c[i], c[i + 1]));
-                    device_box(initial, pts)
-                })
-                .collect(),
-            None => vec![device_box(
-                initial,
-                [
-                    Point::new(rect.x0, rect.y0),
-                    Point::new(rect.x1, rect.y0),
-                    Point::new(rect.x1, rect.y1),
-                    Point::new(rect.x0, rect.y1),
-                ],
-            )],
+        let user: Vec<Rect> = match mark {
+            // A square paints its `/Rect` less its `/RD` margins.
+            Mark::Square => vec![inset(rect, numbers(&annot, b"RD"))],
+            // A redaction or highlight marks its quads, when it has any.
+            Mark::Redact | Mark::Highlight(_) => match numbers(&annot, b"QuadPoints")
+                .filter(|q| !q.is_empty() && q.len() % 8 == 0 && q.len() / 8 <= MAX_QUADS)
+            {
+                Some(q) => q
+                    .chunks(8)
+                    .map(|c| {
+                        [2, 4, 6]
+                            .iter()
+                            .fold(Rect::from_points((c[0], c[1]), (c[0], c[1])), |r, &i| {
+                                r.union_pt(Point::new(c[i], c[i + 1]))
+                            })
+                    })
+                    .collect(),
+                None => vec![rect],
+            },
         };
-        out.push(MarkArea { mark, areas });
+        boxes += user.len();
+        if boxes > MAX_COVER_BOXES {
+            out.covered = true;
+            break;
+        }
+        let areas = user
+            .iter()
+            .map(|r| {
+                device_box(
+                    initial,
+                    [
+                        Point::new(r.x0, r.y0),
+                        Point::new(r.x1, r.y0),
+                        Point::new(r.x1, r.y1),
+                        Point::new(r.x0, r.y1),
+                    ],
+                )
+            })
+            .collect();
+        out.marks.push(MarkArea { mark, areas, user });
     }
-    (out, malformed)
+    out
+}
+
+/// `rect` less the `/RD` margins `rd` (left, top, right, bottom), when they
+/// leave a box.
+fn inset(rect: Rect, rd: Option<Vec<f64>>) -> Rect {
+    match rd.as_deref() {
+        Some(&[l, t, r, b]) if [l, t, r, b].iter().all(|v| *v >= 0.) => {
+            let inner = Rect::new(rect.x0 + l, rect.y0 + b, rect.x1 - r, rect.y1 - t);
+            if inner.width() > 0. && inner.height() > 0. {
+                inner
+            } else {
+                rect
+            }
+        }
+        _ => rect,
+    }
+}
+
+/// The optional content groups `page`'s document turns off by default
+/// (`/OCProperties /D`), as object numbers.
+fn optional_content_off(page: &Page<'_>) -> Vec<(u32, i32)> {
+    let xref = page.xref();
+    let Some(config) = xref
+        .get::<Dict<'_>>(xref.root_id())
+        .and_then(|root| root.get::<Dict<'_>>(b"OCProperties"))
+        .and_then(|oc| oc.get::<Dict<'_>>(b"D"))
+    else {
+        return Vec::new();
+    };
+    let refs = |key: &[u8]| -> Vec<(u32, i32)> {
+        config
+            .get::<Array<'_>>(key)
+            .map(|a| {
+                a.raw_iter()
+                    .filter_map(|e| match e {
+                        MaybeRef::Ref(r) => Some((r.obj_number, r.gen_number)),
+                        MaybeRef::NotRef(_) => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let base_off = config
+        .get::<Name<'_>>(b"BaseState")
+        .is_some_and(|b| &*b == b"OFF");
+    if base_off {
+        // Every group is off but those turned on; the groups themselves are
+        // listed in `/OCGs`, which the off set needs.
+        let on = refs(b"ON");
+        let all = xref
+            .get::<Dict<'_>>(xref.root_id())
+            .and_then(|root| root.get::<Dict<'_>>(b"OCProperties"))
+            .and_then(|oc| oc.get::<Array<'_>>(b"OCGs"))
+            .map(|a| {
+                a.raw_iter()
+                    .filter_map(|e| match e {
+                        MaybeRef::Ref(r) => Some((r.obj_number, r.gen_number)),
+                        MaybeRef::NotRef(_) => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        all.into_iter().filter(|g| !on.contains(g)).collect()
+    } else {
+        refs(b"OFF")
+    }
 }
 
 /// The device-space box holding the user-space points `pts`.

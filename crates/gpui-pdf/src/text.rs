@@ -62,6 +62,9 @@ struct Run {
     /// Glyphs left out (see `visibility`) were drawn just before this one, so
     /// a match never joins the words on either side of them.
     gap_before: bool,
+    /// It starts a show operator drawn a space or more past the pen of the
+    /// one before: a word break even with no space glyph between.
+    space_before: bool,
 }
 
 /// A glyph as drawn, before `visibility` judges it: device-space box, its
@@ -80,6 +83,16 @@ struct Candidate {
     /// The angle of its baseline in device space, so words are told apart
     /// along it on a turned page or in turned text.
     angle: f64,
+    /// The show operator (`Tj`, `TJ`, …) that drew it: the converter's text
+    /// run, whose words marks are judged by.
+    run: usize,
+    /// Its pen origin and em axes (along and up the baseline, an em long) in
+    /// the page's user space, where marks and words are compared.
+    origin: Point,
+    along: kurbo::Vec2,
+    up: kurbo::Vec2,
+    /// How far the pen moves after it, in ems.
+    advance: f64,
 }
 
 /// A clip in force: the box holding it, and whether it is exactly that box.
@@ -104,6 +117,10 @@ struct Collector {
     /// glyphs it had and its first glyph's transform, so the stroke hayro
     /// draws next for the same run joins it instead of repeating its text.
     last_fill: Option<(usize, usize, Affine)>,
+    /// Device space back to the page's user space.
+    to_user: Affine,
+    /// The show operator being recorded.
+    run: usize,
 }
 
 impl Collector {
@@ -263,6 +280,7 @@ impl<'a> Device<'a> for Collector {
             self.last_fill = None;
             return;
         }
+        self.run += 1;
         let start = self.candidates.len();
         for (i, glyph) in glyphs.iter().enumerate() {
             let m = props.transform * glyph.transform();
@@ -310,6 +328,20 @@ impl Collector {
         }
         let x_axis = m * Point::new(EM, 0.) - m * Point::ORIGIN;
         let angle = x_axis.y.atan2(x_axis.x);
+        let user = self.to_user * m;
+        let origin = user * Point::ORIGIN;
+        let (along, up) = (
+            user * Point::new(EM, 0.) - origin,
+            user * Point::new(0., EM) - origin,
+        );
+        // The font's own advance, else the pen's move to the next glyph.
+        let pen = match glyph {
+            Glyph::Outline(o) => o.advance_width().map(f64::from),
+            Glyph::Type3(_) => None,
+        }
+        .filter(|a| a.is_finite() && *a >= 0.)
+        .unwrap_or(advance)
+            / EM;
         // On-page bbox: the glyph outline transformed by `m` (the run's transform
         // times the glyph's own, mirroring hayro's renderer). Device space here is
         // page points with a top-left origin (we run at scale 1 with
@@ -367,6 +399,11 @@ impl Collector {
             also: None,
             outlined,
             angle,
+            run: self.run,
+            origin,
+            along,
+            up,
+            advance: pen,
         });
     }
 }
@@ -416,6 +453,8 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         }],
         groups: Vec::new(),
         last_fill: None,
+        to_user: initial.inverse(),
+        run: 0,
     };
     interpret_page(page, &mut ctx, &mut collector);
     if page_w <= 0.0 || page_h <= 0.0 {
@@ -431,13 +470,9 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         .iter()
         .map(|c| shows(c, c.look) || c.also.is_some_and(|l| shows(c, l)))
         .collect();
-    // A mark hides a whole word when it holds half its ink, as the converter
-    // decides; the glyph rule above may drop more of it.
-    for word in words(&candidates) {
-        let boxes: Vec<Rect> = candidates[word.clone()].iter().map(|c| c.bbox).collect();
-        if log.marks_word(&boxes, candidates[word.start].look) {
-            keep[word].fill(false);
-        }
+    // Marks hide whole words, judged as the converter judges them.
+    for (k, covered) in keep.iter_mut().zip(covered_by_marks(&candidates, &log)) {
+        *k &= !covered;
     }
     // Invisible text must stand for an image shown on top with no visible
     // glyph over it; it and glyphs without outlines then need ink there.
@@ -478,11 +513,25 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
 
     let mut runs = Vec::new();
     let mut gap = false;
+    let mut prev: Option<(usize, Point, kurbo::Vec2, f64)> = None;
     for (c, k) in candidates.into_iter().zip(keep) {
         if !k {
             gap = true;
             continue;
         }
+        // A new show operator a space or more past the last one's pen on
+        // its baseline: a word break the PDF drew as a move, not a glyph.
+        let space_before = prev.is_some_and(|(run, origin, along, advance)| {
+            let em = along.hypot();
+            let dir = along / em.max(f64::EPSILON);
+            let pen = origin + along * advance;
+            let step = c.origin - pen;
+            run != c.run
+                && em > 0.
+                && step.dot(dir) >= SPACE_EMS * em
+                && step.cross(dir).abs() < 0.5 * em
+        });
+        prev = Some((c.run, c.origin, c.along, c.advance));
         let b = c.bbox;
         let rect = NormRect {
             x: (b.x0 as f32 / page_w).clamp(0.0, 1.0),
@@ -495,6 +544,7 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             text: c.text,
             rect,
             gap_before: std::mem::take(&mut gap),
+            space_before,
         });
     }
     Some(PageText::new(runs, log.uncertain()))
@@ -525,6 +575,112 @@ fn new_line(a: Rect, b: Rect) -> bool {
 fn gap(a: Rect, b: Rect) -> bool {
     let line_h = a.height().max(b.height()).max(0.001);
     b.x0 - a.x1 > line_h * 0.6
+}
+
+/// The pen move, in ems, past which a new show operator starts a word.
+const SPACE_EMS: f64 = 0.15;
+
+/// A run is upright when its axes are within this of the page's (0.5°).
+const UPRIGHT: f64 = 0.008_727;
+
+/// Which of `candidates` marks hide, as the converter judges them
+/// (pdf-inspector's annotation covers, from PdfCraft's audit):
+///
+/// - a word is the non-space characters of one show operator between
+///   spaces;
+/// - its box takes equal shares of the run's advance per character, laid
+///   from the run's origin the way it reads, from a quarter of the run's
+///   height below the baseline to its full height above;
+/// - it is covered when one box of one mark holds half of it or more;
+/// - a run narrower than 0.2 em per non-space character can't place its
+///   words: it is judged whole over 0.6 em per character to each side of its
+///   origin, and covered when any hiding mark touches that;
+/// - a run that isn't upright on the page is judged by its glyphs' ink
+///   instead, word by word (the converter keeps it; the viewer hides what it
+///   sees covered).
+///
+/// Past the bounds on marks read, the whole page is covered.
+fn covered_by_marks(candidates: &[Candidate], log: &PaintLog) -> Vec<bool> {
+    let mut out = vec![false; candidates.len()];
+    if log.page_covered() {
+        out.fill(true);
+        return out;
+    }
+    let mut start = 0;
+    while start < candidates.len() {
+        let run = candidates[start].run;
+        let end = (start..candidates.len())
+            .find(|&i| candidates[i].run != run)
+            .unwrap_or(candidates.len());
+        judge_run(&candidates[start..end], log, &mut out[start..end]);
+        start = end;
+    }
+    out
+}
+
+/// [`covered_by_marks`] for one show operator's glyphs.
+fn judge_run(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
+    let Some(first) = run.iter().find(|c| c.text != " ") else {
+        return;
+    };
+    let (look, also) = (first.look, first.also);
+    let (head, last) = (&run[0], &run[run.len() - 1]);
+    let (em, height) = (head.along.hypot(), head.up.hypot());
+    let upright = em > 0.
+        && height > 0.
+        && (head.along.y / em).abs() <= UPRIGHT
+        && (head.up.x / height).abs() <= UPRIGHT
+        && head.up.y > 0.;
+    if !upright {
+        for word in words(run) {
+            let boxes: Vec<Rect> = run[word.clone()].iter().map(|c| c.bbox).collect();
+            if log.marks_word(&boxes, look, also) {
+                out[word].fill(true);
+            }
+        }
+        return;
+    }
+    let dir = head.along.x.signum();
+    let chars = |c: &Candidate| c.text.chars().count();
+    let total: usize = run.iter().map(chars).sum();
+    let letters: usize = run.iter().filter(|c| c.text != " ").map(chars).sum();
+    let width = (last.origin.x - head.origin.x) * dir + last.advance * em;
+    let (bottom, top) = (head.origin.y - 0.25 * height, head.origin.y + height);
+    if width < 0.2 * em * letters as f64 {
+        let reach = 0.6 * em * total as f64;
+        let area = Rect::new(head.origin.x - reach, bottom, head.origin.x + reach, top);
+        if log.touches(area, look, also) {
+            out.fill(true);
+        }
+        return;
+    }
+    let share = width / total as f64;
+    let mut at = 0;
+    let mut word: Option<(usize, usize)> = None;
+    let judge = |from: usize, to: usize, range: std::ops::Range<usize>, out: &mut [bool]| {
+        let (a, b) = (
+            head.origin.x + dir * share * from as f64,
+            head.origin.x + dir * share * to as f64,
+        );
+        let area = Rect::new(a.min(b), bottom, a.max(b), top);
+        if log.covers_word(area, look, also) {
+            out[range].fill(true);
+        }
+    };
+    for (i, c) in run.iter().enumerate() {
+        let n = chars(c);
+        if c.text == " " {
+            if let Some((s, from)) = word.take() {
+                judge(from, at, s..i, out);
+            }
+        } else if word.is_none() {
+            word = Some((i, at));
+        }
+        at += n;
+    }
+    if let Some((s, from)) = word {
+        judge(from, at, s..run.len(), out);
+    }
 }
 
 /// The words of `candidates`, as index ranges: glyphs in draw order between
@@ -643,7 +799,7 @@ impl PageText {
                 && p.text != " "
             {
                 let new_line = new_line(p.upright, run.upright);
-                let gap = gap(p.upright, run.upright) || run.gap_before;
+                let gap = gap(p.upright, run.upright) || run.gap_before || run.space_before;
                 if newlines {
                     if new_line {
                         out.push('\n');
@@ -756,6 +912,7 @@ impl PageText {
             a.text == " "
                 || b.text == " "
                 || b.gap_before
+                || b.space_before
                 || new_line(a.upright, b.upright)
                 || gap(a.upright, b.upright)
         })
