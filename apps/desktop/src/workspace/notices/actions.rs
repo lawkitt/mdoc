@@ -52,7 +52,7 @@ impl Workspace {
         report: String,
         cx: &mut Context<Self>,
     ) {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(report));
+        crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(report));
         self.finish_crash_report(cx);
     }
 

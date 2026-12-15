@@ -50,8 +50,10 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   uncertain and every place its words stand in the Markdown checks clean
   as a hand copy, with the review settled and no name the tab knows in it;
   otherwise marked. A Copy still waiting for its pages copies what was
-  selected when asked, and gives up when another command or a press comes
-  first. ⇧⌘C (Copy for AI) never takes it.
+  selected when asked, and drops itself if the clipboard was written since
+  it was asked (any app write, counted in `app/clipboard.rs`, or the
+  system's change count) or another command or a press came first. ⇧⌘C
+  (Copy for AI) never takes it.
 - Replace with alias (#1562, #1831 Q4): the selection's right-click menu
   offers it only where the selected text stands in the current Markdown as
   whole words (spaces read as one) and the editor's Replace accepts the

@@ -188,3 +188,36 @@ fn a_replaced_name_inside_another_word_copies_marked(cx: &mut TestAppContext) {
     );
     assert_eq!(copy_original(&view, cx), ("Ann".into(), true));
 }
+
+/// Done when: a copy from the Original still waiting for its pages never
+/// lands over a clipboard write the app made meanwhile, however it was
+/// started (here Copy for AI as an action, with no keystroke or press).
+#[gpui::test]
+fn a_waiting_copy_never_replaces_a_later_copy_for_ai(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let lease = imported(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.pdf",
+        "The lease ends in the spring.",
+    );
+    find_names(&lease, cx, &[]);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+    let pdf = cx.update(|_, cx| lease.read(cx).preview.pdf().cloned().unwrap());
+    pdf.update(cx, |pdf, cx| {
+        pdf.select_all(cx);
+        pdf.copy(cx);
+    });
+    cx.dispatch_action(crate::review::CopyForAi);
+    cx.run_until_parked();
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    let markdown = cx.update(|_, cx| lease.read(cx).editor.read(cx).text().to_owned());
+    assert_ne!(copied, "before", "Copy for AI copied");
+    assert!(
+        copied.contains(markdown.trim()) && copied != "The lease ends in the spring.",
+        "Copy for AI's text stays: {copied:?}"
+    );
+}

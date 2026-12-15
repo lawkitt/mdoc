@@ -95,7 +95,7 @@ impl ShelfRows {
             cx.notify();
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        crate::app::clipboard::write(cx, ClipboardItem::new_string(text));
         self.refused = None;
         self.copied = Some(index);
         cx.emit(ShelfRowsEvent::Copied(index));

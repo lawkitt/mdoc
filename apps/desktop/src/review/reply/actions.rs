@@ -130,9 +130,10 @@ impl DocumentView {
         if !self.reply.restorable() {
             return;
         }
-        cx.write_to_clipboard(crate::review::restored_clipboard::item(
-            self.reply.restored().text.clone(),
-        ));
+        crate::app::clipboard::write(
+            cx,
+            crate::review::restored_clipboard::item(self.reply.restored().text.clone()),
+        );
         self.copied_for_ai = false;
         self.copied_reply = true;
         self.show_copy_feedback(cx);
