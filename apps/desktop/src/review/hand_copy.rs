@@ -281,7 +281,7 @@ fn flat_wordings_too(mut known: Restorable) -> Restorable {
 /// whitespace in either read as one space: the byte ranges in `text`,
 /// overlapping ones included ("New York, New York" twice in "New York, New
 /// York, New York"), the first `most` of them.
-fn places(text: &str, needle: &str, most: usize) -> Vec<Range<usize>> {
+pub(super) fn places(text: &str, needle: &str, most: usize) -> Vec<Range<usize>> {
     let needle = flat(needle);
     if needle.is_empty() {
         return Vec::new();
@@ -303,8 +303,11 @@ fn places(text: &str, needle: &str, most: usize) -> Vec<Range<usize>> {
         collapsed.push(c);
         from.extend(std::iter::repeat_n(at, collapsed.len() - before));
     }
-    // Whole words only: "Ann" is not in "Annual".
+    // Whole words only: "Ann" is not in "Annual". A note marker after a
+    // word ends it ("Ann¹"), as the review reads words.
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let word_after =
+        |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() && !mdoc_pii::view::note_marker(c));
     let mut found = Vec::new();
     let mut at = 0;
     while found.len() < most
@@ -312,7 +315,7 @@ fn places(text: &str, needle: &str, most: usize) -> Vec<Range<usize>> {
     {
         let (before, after) = (&collapsed[..start], &collapsed[start + needle.len()..]);
         if !(word(before.chars().next_back()) && word(needle.chars().next()))
-            && !(word(after.chars().next()) && word(needle.chars().next_back()))
+            && !(word_after(after.chars().next()) && word(needle.chars().next_back()))
         {
             let last = start + needle.len() - 1;
             let end = from[last] + text[from[last]..].chars().next().map_or(0, char::len_utf8);

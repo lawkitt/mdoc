@@ -1,0 +1,6 @@
+# #1860, open: three documents leave a deleted Project for Unfiled, a
+# Replace and Copy in document 2, its Undo, a rename and a scan: Copy for
+# AI sends Anna Petrova. #1856's rule by another path (no Forget, no
+# move's Undo). Found by the search on the fix for #1848; it fails with
+# main 1f829082's code too.
+open Copy for AI of document 2 leaked Anna Petrova: (51001026, &[op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(DeleteProject, 0, 0, true), op(Rename, 0, 2, true), op(ReplaceAndCopy, 2, 0, true), op(Merge, 0, 3, true), op(Undo, 2, 0, true), op(Rename, 2, 0, true), op(Scan, 2, 0, true), op(CopyOut, 2, 0, true), ])

@@ -73,19 +73,52 @@ fn glyphless(doc: &mut Lopdf) -> Object {
         .into()
 }
 
+/// A Type3 font whose "A" and "B" paint their boxes: "A" 1000 units wide,
+/// "B" 200.
+fn blocks(doc: &mut Lopdf) -> Object {
+    let mut procs = Dictionary::new();
+    for (name, proc) in [
+        ("A", "1000 0 d0 0 0 1000 700 re f"),
+        ("B", "200 0 d0 0 0 200 700 re f"),
+    ] {
+        let stream = Stream::new(dictionary! {}, proc.as_bytes().to_vec());
+        procs.set(name, doc.add_object(stream));
+    }
+    doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type3",
+    "FontMatrix" => numbers(&[0.001, 0., 0., 0.001, 0., 0.]),
+    "FontBBox" => numbers(&[0., 0., 1000., 700.]), "CharProcs" => procs,
+    "Encoding" => dictionary! { "Differences" => vec![65.into(), "A".into(), "B".into()] },
+    "FirstChar" => 65, "LastChar" => 66,
+    "Widths" => numbers(&[1000., 200.]), "Resources" => dictionary! {} })
+        .into()
+}
+
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, Times as `/F3`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// `/F2`, Times as `/F3`, [`blocks`] as `/F4`, Liberation Sans embedded
+/// with "0" its width and "1" none as `/F5`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
 /// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
     let glyphless = glyphless(&mut doc);
+    let blocks = blocks(&mut doc);
+    let sans = include_bytes!("../../../resources/fonts/LiberationSans-Regular.ttf");
+    let sans = doc.add_object(Stream::new(dictionary! {}, sans.to_vec()));
+    let zero = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "TrueType",
+    "BaseFont" => "LiberationSans", "FirstChar" => 48, "LastChar" => 49,
+    "Widths" => numbers(&[556., 0.]), "Encoding" => "WinAnsiEncoding",
+    "FontDescriptor" => dictionary! {
+        "Type" => "FontDescriptor", "FontName" => "LiberationSans", "Flags" => 32,
+        "FontBBox" => numbers(&[-203., -303., 1050., 910.]), "ItalicAngle" => 0,
+        "Ascent" => 905, "Descent" => -212, "CapHeight" => 716, "StemV" => 80,
+        "FontFile2" => sans } });
     let times = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Times-Roman", "Encoding" => "WinAnsiEncoding" });
     let image = doc.add_object(scan());
     let resources = doc.add_object(dictionary! {
-        "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times },
+        "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times, "F4" => blocks,
+            "F5" => zero },
         "XObject" => dictionary! { "Im1" => image },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
             "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
@@ -690,23 +723,26 @@ fn a_redactions_quads_cover_when_its_rect_cant_be_read() {
 
 #[test]
 fn a_squares_margins_leave_the_box_it_paints() {
-    // /RD 20 from one edge: whichever reading of its order, the name under
-    // the box the converter reads (the upper half) is out.
+    // /RD is left, top, right, bottom: a bottom margin of 20 leaves the
+    // upper half painted, over the name; the lower half, where the other
+    // order would paint, shows its word.
     let square = annot(
         "Square",
         [40., 100., 150., 140.],
-        dictionary! { "IC" => numbers(&[0.]), "RD" => numbers(&[0., 20., 0., 0.]) },
+        dictionary! { "IC" => numbers(&[0.]), "RD" => numbers(&[0., 0., 0., 20.]) },
     );
     let page = &layers(pdf(vec![Page {
         content: format!(
-            "{}{}",
+            "{}{}{}",
             word(50, 125, "", "Alice"),
+            word(50, 104, "", "Amber"),
             word(50, 200, "", "Alice")
         ),
         annots: vec![square],
         ..Page::default()
     }]))[0];
     assert!(only_visible_alice(page));
+    assert_eq!(hits(page, "amber").len(), 1);
 }
 
 #[test]
@@ -1016,7 +1052,7 @@ fn marks_past_the_bounds_cover() {
 }
 
 /// The paragraph under every text page's cases (pdf-inspector's
-/// `examples/annotation_cover_fixtures.rs` at 0dddf611, `FILLER`).
+/// `examples/annotation_cover_fixtures.rs` at 73308d07, `FILLER`).
 const FILLER: [&str; 10] = [
     "This paragraph of ordinary visible text keeps every fixture page a text page.",
     "It carries enough characters for the detector to read the page as text,",
@@ -1030,9 +1066,13 @@ const FILLER: [&str; 10] = [
     "This is the last line of the paragraph.",
 ];
 
-/// The letters and digits of `text`, sorted.
+/// The letters and digits of `text`, lowercased and sorted: words, as the
+/// oracle lists them, not their case or the punctuation beside them.
 fn letters(text: &str) -> Vec<char> {
-    let mut out: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    let mut out: Vec<char> = (text.chars())
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
     out.sort_unstable();
     out
 }
@@ -1115,7 +1155,7 @@ fn the_text_layer_holds_the_converters_words() {
             // what is left is the generator's paragraph, letter for letter,
             // or nothing (counted, so it holds however the text joins).
             let mut rest = letters(&page.text());
-            for c in words_in.iter().flat_map(|w| w.chars()) {
+            for c in letters(&words_in.concat()) {
                 if let Some(at) = rest.iter().position(|&r| r == c) {
                     rest.remove(at);
                 }
@@ -1217,4 +1257,230 @@ fn a_drag_along_a_turned_word_takes_it_whole() {
         page.text_in(page.offset_at(before)..page.offset_at(after)),
         "Alpha"
     );
+}
+
+/// A word joined to a covered one in one token ("Account:1234" with only
+/// "1234" under a redaction, less than half the token) keeps its uncovered
+/// glyphs, drawn in one run or as OCR over a scan's ink (#1850).
+#[test]
+fn a_covered_word_joined_to_an_uncovered_one_keeps_the_rest() {
+    // The scan's fine stripes of ink under x 60–160: drawn twice, narrowed.
+    let ink = "q 150 0 0 60 60 100 cm /Im1 Do Q\nq 150 0 0 60 110 100 cm /Im1 Do Q\n";
+    // In 12 pt Helvetica "Account:" is 46.7 wide, then 6.7 a digit.
+    let content = format!(
+        "{ink}{}{}",
+        word(50, 300, "", "Account:1234"),
+        // Last: the render mode lasts past `ET`.
+        word(62, 120, "3 Tr", "Account:1234"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![
+            annot("Redact", [99., 295., 126., 315.], Dictionary::new()),
+            annot("Redact", [111., 115., 138., 135.], Dictionary::new()),
+        ],
+        ..Page::default()
+    }]))[0];
+    // The OCR colon lies over a blank stripe: no ink, so not there either
+    // way.
+    assert_eq!(page.text(), "Account:\nAccount");
+}
+
+/// A box over part of a word takes the glyphs it holds half of, and leaves
+/// the rest; a sliver under half of every glyph leaves the word.
+#[test]
+fn a_grazing_box_takes_only_the_glyphs_under_it() {
+    // "beta" in 12 pt Helvetica: b 50–56.7, e to 63.3, t to 66.7, a to
+    // 73.4, each glyph over its own width.
+    for (case, right, kept) in [("over \"be\"", 60.5, "ta"), ("a sliver", 52., "beta")] {
+        let page = &layers(pdf(vec![Page {
+            content: word(50, 300, "", "beta"),
+            annots: vec![annot("Redact", [45., 295., right, 315.], Dictionary::new())],
+            ..Page::default()
+        }]))[0];
+        assert_eq!(page.text(), kept, "{case}");
+    }
+}
+
+/// In a proportional font each glyph is judged where it stands: a box over
+/// the digits after wide letters takes the digits, and the narrow letters
+/// after them stay (#1851 review).
+#[test]
+fn a_box_over_proportional_glyphs_takes_those_it_holds() {
+    // 12 pt Helvetica: eight W to 140.6, the digits to 167.3, then the i.
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 300, "", "WWWWWWWW1234iiiiiiii"),
+        annots: vec![annot("Redact", [140., 295., 168., 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "1234").is_empty(), "{:?}", page.text());
+    assert!(
+        !page.text().contains(['1', '2', '3', '4']),
+        "{:?}",
+        page.text()
+    );
+    assert_eq!(hits(page, "wwwwwwww").len(), 1);
+    assert_eq!(hits(page, "iiiiiiii").len(), 1);
+}
+
+/// An `/ActualText` span goes whole when any glyph of it is covered or
+/// hidden, wherever its glyphs stand: its text can't be told apart by glyph
+/// (#1851 review).
+#[test]
+fn an_actual_text_span_goes_whole_when_any_glyph_is_out() {
+    // "Account:" on one line and "1234" on another, one span; the digits
+    // covered, or drawn white on the paper.
+    let span = |digits: &str| {
+        format!(
+            // First: the fill colour lasts past `ET`.
+            "{}/Span <</ActualText (Account:1234)>> BDC {}{}EMC\n",
+            word(50, 200, "", "Alice"),
+            word(50, 300, "", "Account:"),
+            word(100, 260, digits, "1234"),
+        )
+    };
+    let redact = annot("Redact", [99., 255., 128., 275.], Dictionary::new());
+    for (case, content, annots) in [
+        ("covered", span(""), vec![redact]),
+        ("hidden", span("1 g"), vec![]),
+    ] {
+        let page = &layers(pdf(vec![Page {
+            content,
+            annots,
+            ..Page::default()
+        }]))[0];
+        assert_eq!(page.text(), "Alice", "{case}");
+    }
+}
+
+/// `/RD` holding anything but four numbers is no margin: the square covers
+/// its whole `/Rect`, as the converter reads it (#1851 review).
+#[test]
+fn a_squares_malformed_margins_cover_its_whole_box() {
+    let rd = Object::Array(vec![0.into(), 0.into(), 0.into(), 20.into(), Object::Null]);
+    let square = annot(
+        "Square",
+        [40., 100., 150., 140.],
+        dictionary! { "IC" => numbers(&[0.]), "RD" => rd },
+    );
+    let page = &layers(pdf(vec![Page {
+        content: format!(
+            "{}{}{}",
+            word(50, 125, "", "Alice"),
+            word(50, 104, "", "Amber"),
+            word(50, 200, "", "Alice")
+        ),
+        annots: vec![square],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert!(hits(page, "amber").is_empty());
+}
+
+/// Turned text goes by one box of a mark holding half its ink, not by
+/// several together (case 6, #1833): two equal quads over a third of a
+/// glyph each leave it (#1851 review).
+#[test]
+fn turned_text_goes_by_one_box_not_several() {
+    // "W" turned a quarter: its ink up from (300, 300), 11.3 along.
+    let quad = [280., 303.6, 320., 303.6, 280., 300., 320., 300.];
+    let quads = numbers(&[quad, quad].concat());
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F1 12 Tf 0 1 -1 0 300 300 Tm (W) Tj ET\n".into(),
+        annots: vec![annot(
+            "Redact",
+            [280., 300., 320., 303.6],
+            dictionary! { "QuadPoints" => quads },
+        )],
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "W");
+}
+
+/// "Alice", then `inside` as one `/ActualText` span of "Account:1234":
+/// the page's text, with `annots`.
+fn span_text(inside: &str, annots: Vec<Object>) -> String {
+    let content = format!(
+        // First: colours and render modes last past `ET`.
+        "{}/Span <</ActualText (Account:1234)>> BDC {inside}EMC\n",
+        word(50, 100, "", "Alice"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots,
+        ..Page::default()
+    }]))[0];
+    page.text()
+}
+
+/// Each glyph of an `/ActualText` span is judged on its own, as drawn
+/// (orientation, colour), and so is never judged over the blank between
+/// its lines; any glyph out takes the span (#1851 review).
+#[test]
+fn a_spans_glyphs_are_each_judged_as_drawn() {
+    let redact = |rect| annot("Redact", rect, Dictionary::new());
+    // Its digits turned a quarter, up from (200, 120), under a redaction.
+    let turned = "BT /F1 12 Tf 50 300 Td (Account:) Tj ET \
+        BT /F1 12 Tf 0 1 -1 0 200 120 Tm (1234) Tj ET ";
+    assert_eq!(
+        span_text(turned, vec![redact([185., 119., 202., 149.])]),
+        "Alice"
+    );
+    // Turned, a red label and black digits, a black highlight over the
+    // digits only: it hides them, so the span goes.
+    let quad = numbers(&[185., 188., 202., 188., 185., 159., 202., 159.]);
+    let highlight = annot(
+        "Highlight",
+        [185., 159., 202., 188.],
+        dictionary! { "C" => numbers(&[0., 0., 0.]), "QuadPoints" => quad },
+    );
+    let colours = "BT /F1 12 Tf 1 0 0 rg 0 1 -1 0 200 100 Tm (Account:) Tj ET \
+        BT /F1 12 Tf 0 g 0 1 -1 0 200 160 Tm (1234) Tj ET ";
+    assert_eq!(span_text(colours, vec![highlight]), "Alice");
+    // Two lines, a redaction over the blank between them only: it covers
+    // no glyph, so the span stays.
+    let lines = "BT /F1 12 Tf 50 300 Td (Account:) Tj ET \
+        BT /F1 12 Tf 100 200 Td (1234) Tj ET ";
+    let text = span_text(lines, vec![redact([45., 220., 135., 290.])]);
+    assert!(
+        text.contains("Account:") && text.contains("1234"),
+        "{text:?}"
+    );
+}
+
+/// A span with a glyph never drawn (clipped out) goes whole: what it
+/// stands for can't be told apart by glyph (#1851 review).
+#[test]
+fn a_span_with_a_glyph_clipped_out_goes_whole() {
+    let clipped = "q 0 0 400 250 re W n \
+        BT /F1 12 Tf 50 200 Td (Account:) Tj ET \
+        BT /F1 12 Tf 50 300 Td (1234) Tj ET Q ";
+    assert_eq!(span_text(clipped, vec![]), "Alice");
+}
+
+/// A glyph whose font gives it no advance is judged over its drawn
+/// bounds: a box over it takes it (#1851 review).
+#[test]
+fn a_glyph_without_an_advance_is_judged_where_it_draws() {
+    // `/F5`, "1" no wide but drawn whole: "00001" draws its "1" from 76.7,
+    // its ink over about 77.9–81.0.
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F5 12 Tf 50 300 Td (00001) Tj ET\n".into(),
+        annots: vec![annot("Redact", [77.5, 295., 81.5, 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "0000");
+}
+
+/// A Type3 glyph is judged over its font's own width: a tight box over a
+/// narrow last glyph takes it (#1851 review).
+#[test]
+fn a_type3_glyph_is_judged_over_its_own_width() {
+    // [`blocks`]: A 12 wide at 12 pt, then B 2.4, over x 62–64.4.
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F4 12 Tf 50 300 Td (AB) Tj ET\n".into(),
+        annots: vec![annot("Redact", [62., 295., 64.4, 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "A");
 }

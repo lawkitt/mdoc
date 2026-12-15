@@ -26,15 +26,20 @@
 //! host conceals it.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, WeakEntity,
-    Window, point, px,
+    App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    SharedString, WeakEntity, Window, point, px,
 };
 
 use crate::{NormPoint, PageText, PdfEvent, PdfView, TextSlot};
+
+/// The longest selection, in glyphs, the host is asked for items on: what
+/// they act on is a wording, never a page.
+const MOST_ITEM_GLYPHS: usize = 1_000;
 
 /// What a click selects from where it lands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +79,20 @@ pub struct SourceCopy {
     pub uncertain: bool,
 }
 
+/// What a host's menu item does when chosen.
+pub type SelectionRun = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// An item the host adds to the selection's right-click menu, under Copy.
+#[derive(Clone)]
+pub struct SelectionItem {
+    pub label: SharedString,
+    pub run: SelectionRun,
+}
+
+/// What the host offers for the selected text
+/// ([`PdfView::set_selection_items`]).
+pub type SelectionItemsFn = Rc<dyn Fn(&str, &App) -> Vec<SelectionItem>>;
+
 /// The selection and what is in progress on it.
 #[derive(Default)]
 pub(crate) struct SelectState {
@@ -97,6 +116,10 @@ pub(crate) struct SelectState {
     moved: bool,
     /// The right-click menu, open at this window point.
     pub(crate) menu: Option<Point<Pixels>>,
+    /// The host's items in the open menu.
+    pub(crate) menu_items: Vec<SelectionItem>,
+    /// What the host offers for a selection.
+    items: Option<SelectionItemsFn>,
 }
 
 /// How far past the edge, at most, counts toward scroll speed, and the
@@ -109,6 +132,32 @@ impl PdfView {
     /// Whether some text is selected.
     pub fn has_selection(&self) -> bool {
         self.select.selection.is_some()
+    }
+
+    /// Let the host add items to the selection's right-click menu: `items`
+    /// gets the selected text once its pages are read.
+    pub fn set_selection_items(&mut self, items: SelectionItemsFn) {
+        self.select.items = Some(items);
+    }
+
+    /// The host's items for the selection as it stands; none while a page
+    /// it covers is still being read, and none past [`MOST_ITEM_GLYPHS`], so
+    /// a long selection (Select All) is never joined on the UI thread.
+    pub fn selection_items(&self, cx: &App) -> Vec<SelectionItem> {
+        let (Some(items), Some(selection)) = (&self.select.items, self.select.selection) else {
+            return Vec::new();
+        };
+        let glyphs: usize = (self.pages_of(selection))
+            .filter_map(|page| self.range_of(selection, page))
+            .map(|range| range.len())
+            .sum();
+        if glyphs > MOST_ITEM_GLYPHS {
+            return Vec::new();
+        }
+        match self.text_of(selection) {
+            Some(text) if !text.is_empty() => items(&text, cx),
+            _ => Vec::new(),
+        }
     }
 
     /// Select the whole document; pages highlight as their text loads.
@@ -210,6 +259,27 @@ impl PdfView {
             })
             .ok();
         }));
+    }
+
+    /// The text `selection` holds, once every page it covers is read.
+    fn text_of(&self, selection: Selection) -> Option<String> {
+        let pages = self.pages_of(selection);
+        if pages
+            .clone()
+            .any(|p| matches!(self.page_text.get(&p), None | Some(TextSlot::Loading)))
+        {
+            return None;
+        }
+        let parts: Vec<String> = pages
+            .filter_map(|page| {
+                let Some(TextSlot::Ready(text)) = self.page_text.get(&page) else {
+                    return None;
+                };
+                let part = text.text_in(self.range_of(selection, page)?);
+                (!part.is_empty()).then_some(part)
+            })
+            .collect();
+        Some(parts.join("\n\n"))
     }
 
     /// The runs of `page` the selection holds, once the page's text is read;
@@ -396,6 +466,11 @@ impl PdfView {
             })
         });
         self.select.menu = on_selection.then_some(pos);
+        self.select.menu_items = if on_selection {
+            self.selection_items(cx)
+        } else {
+            Vec::new()
+        };
         cx.notify();
     }
 

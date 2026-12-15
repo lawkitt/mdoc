@@ -106,19 +106,18 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   their order, or with no slot: under its id when `Unknown`, a fresh id
   when `Forgotten` (Decision 28). Two incoming names never become one,
   and no wording is added to a name of another id.
-- A new name's *match* (Decision 3) is the name M of `to` as it stood
-  before the call when some name there, not forgotten and of its
+- A new name's *match* (Decisions 3, 63) is the name M of `to` as it
+  stood before the call when some name there, not forgotten and of its
   category, holds a wording it brings; every such holder shows as M; and
   no incoming name that shows apart from it at the source brings one of
-  those wordings.
+  those wordings. Its *holder*: M when a holder, else the earliest.
 - For each group of incoming names that show as one name at the source,
   a single name included (Decision 21), by what the `Live` names its
   members are, and the names they match, show as in `to`:
   - none: its new names keep their links to each other;
-  - one: each of its new names is linked to that name, and shows its
-    alias;
-  - several: each new name is linked to its own match, else unlinked.
-- A merged group counts as one holder (Decision 63).
+  - one: each new name is linked to its holder, else to that name, and
+    shows that name's alias;
+  - several: each new name is linked to its holder, else unlinked.
 - No new name is linked into a group of another category (Decision 73):
   it arrives unlinked and keeps its category, and `name_wordings`
   answers a wording it shares with that group with the holder of the

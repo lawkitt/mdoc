@@ -57,7 +57,7 @@ use image::{Frame, RgbaImage};
 use gpui::deferred;
 
 mod selection;
-pub use selection::SourceCopy;
+pub use selection::{SelectionItem, SelectionItemsFn, SelectionRun, SourceCopy};
 mod text;
 mod visibility;
 pub use text::{NormPoint, NormRect, PageText, extract_page_text};
@@ -3158,7 +3158,8 @@ impl Render for PdfView {
         } else {
             root
         };
-        // Right-click on the selection: one Copy item at the pointer.
+        // Right-click on the selection: Copy and the host's items at the
+        // pointer.
         let root = match self.select.menu {
             Some(position) => root.child(deferred(
                 gpui::anchored().position(position).child(
@@ -3192,7 +3193,28 @@ impl Render for PdfView {
                                 .hover(|s| s.bg(style.placeholder_bg))
                                 .child("Copy")
                                 .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
-                        ),
+                        )
+                        .children(self.select.menu_items.iter().enumerate().map(|(i, item)| {
+                            let run = item.run.clone();
+                            div()
+                                .id(("pdf-menu-item", i))
+                                .role(gpui::Role::MenuItem)
+                                .aria_label(item.label.clone())
+                                .px(px(10.))
+                                .py(px(4.))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(style.placeholder_bg))
+                                .child(item.label.clone())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select.menu = None;
+                                    this.select.menu_items.clear();
+                                    cx.notify();
+                                    // Outside this view's update: the host may
+                                    // read it.
+                                    let run = run.clone();
+                                    window.defer(cx, move |window, cx| run(window, cx));
+                                }))
+                        })),
                 ),
             )),
             None => root,

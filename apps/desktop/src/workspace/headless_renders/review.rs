@@ -1,6 +1,7 @@
 //! Pseudonymization review: the Replacements panel, the word popup, model
 //! setup, Side by side, an applied alias selected at the minimum window
-//! size, the merge hint and a running scan.
+//! size, the merge hint, the list of a source selection's places and a
+//! running scan.
 pub(super) mod restore;
 use super::{Driver, HEIGHT, Result, WIDTH};
 use crate::{
@@ -327,6 +328,40 @@ pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
         });
     })?;
     d.capture_with("merge-hint", json!({"merge_hints": 1}))
+}
+
+/// Replace with alias from the Original for a name the Markdown holds three
+/// times (#1562): the list of places under the first, each in its words
+/// around, then All 3, nothing picked yet. Esc closes it.
+pub(super) fn place_list(d: &mut Driver) -> Result<()> {
+    let text = "# Services Agreement\n\n- Dana Fox met Dana Fox's counsel at the office of \
+                **Northbridge Legal Ltd**.\n\n## Signing\n\nLater Dana Fox signed for the company.\n";
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(text, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let at = text.find("Northbridge Legal Ltd").expect("fixture firm");
+            let firm = mdoc_pii::Detection {
+                range: at..at + "Northbridge Legal Ltd".len(),
+                category: mdoc_pii::Category::Organization,
+                score: 1.,
+                recognizer: mdoc_pii::Recognizer::Model,
+            };
+            v.pii
+                .review_mut()
+                .ingest(text, vec![firm])
+                .expect("place list fixture");
+            v.review_changed(cx);
+            v.replace_from_source("Dana Fox", window, cx);
+        });
+    })?;
+    d.capture("source-place-list")?;
+    d.key("escape")
 }
 
 /// Three- and four-digit mention counts beside a two-digit one (#308): every

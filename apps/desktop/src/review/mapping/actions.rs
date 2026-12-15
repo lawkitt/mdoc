@@ -216,6 +216,16 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Tests: give the pending mention at `range` an identity of its own,
+    /// as the popup's assignment to a new identity does.
+    #[cfg(test)]
+    pub(crate) fn split_mention(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
+        let variant = (self.pii.review.candidates().iter())
+            .find(|c| c.range == range)
+            .map(|c| c.variant)
+            .expect("a pending mention there");
+        self.change_mapping(MappingAction::AssignCandidate(variant, range, None), cx);
+    }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);
     }
@@ -626,7 +636,7 @@ impl DocumentView {
             self.change_mapping(action, cx);
         }
     }
-    pub(super) fn navigate_identity_mention(
+    pub(in crate::review) fn navigate_identity_mention(
         &mut self,
         annotation: u64,
         offset: usize,
@@ -636,6 +646,20 @@ impl DocumentView {
         self.original_selected = false;
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
         self.activate_annotation(annotation, window, cx);
+        self.reveal_identity_mention(annotation, offset, window, cx);
+    }
+
+    /// Show the active `annotation` at `offset` with its popup, as
+    /// [`Self::navigate_identity_mention`] does once it is active: a mark
+    /// just made is shown without activating it again, so its popup keeps
+    /// what the mark set (Enter applies).
+    pub(in crate::review) fn reveal_identity_mention(
+        &mut self,
+        annotation: u64,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.remember_active_replacement(cx);
         window.focus(&self.pii.focus, cx);
         let revision = self.editor.read(cx).revision();

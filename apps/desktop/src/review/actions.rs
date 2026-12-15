@@ -425,7 +425,7 @@ impl DocumentView {
     /// Pseudonymize has run in this tab, so manual additions are offered. A
     /// review opened without a finished scan counts too: where scanning is
     /// unavailable or failed, marking names by hand is the way in.
-    fn has_pii_review(&self) -> bool {
+    pub(super) fn has_pii_review(&self) -> bool {
         let review = &self.pii.review;
         self.pii.reviewing
             || !self.pii.scans.is_empty()
@@ -518,8 +518,19 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let _ = self.mark_selection(picked, Spread::Repeats, window, cx);
+    }
+    /// [`Self::add_manual_candidate`], spreading as `spread` says, in one
+    /// undo step. Whether it marked.
+    pub(super) fn mark_selection(
+        &mut self,
+        picked: Option<Category>,
+        spread: Spread,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(Ok(range)) = self.manual_target(cx) else {
-            return;
+            return false;
         };
         self.pii.selection_menu = None;
         let source = self.editor.read(cx).text().to_owned();
@@ -528,11 +539,71 @@ impl DocumentView {
         let picked = picked.filter(|_| pickable);
         let category = picked.unwrap_or(guess);
         let before = self.editor.read(cx).history_id();
-        let Some(marked) = self.checkpoint_review(cx, |review| {
-            review.add_manual(&source, range.clone(), category)
-        }) else {
-            return;
+        let overlaps = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+        // The proposals outside the place, each where it stands and whose
+        // it is.
+        let outside = |review: &mdoc_pii::Review| {
+            let mut found: Vec<_> = (review.candidates().iter())
+                .filter(|c| !overlaps(&c.range, &range))
+                .map(|c| {
+                    let identity = review.occurrence_identity(c.variant, &c.range);
+                    (c.range.start, c.range.end, identity)
+                })
+                .collect();
+            found.sort_unstable();
+            found
         };
+        let was = outside(&self.pii.review);
+        let Some(marked) = self.checkpoint_review(cx, |review| {
+            let id = review.add_manual(&source, range.clone(), category)?;
+            match &spread {
+                Spread::Repeats => {}
+                Spread::Only => {
+                    // What this mark newly proposed elsewhere, its name's
+                    // other forms included, stays as written; proposals
+                    // there before stay as they were.
+                    let others: Vec<_> = (review.candidates().iter())
+                        .filter(|c| {
+                            !overlaps(&c.range, &range)
+                                && !was.iter().any(|&(start, end, _)| c.range == (start..end))
+                        })
+                        .map(|c| (c.variant, c.range.clone()))
+                        .collect();
+                    review.keep_mentions(others);
+                }
+                Spread::All(places) => {
+                    // Each spelling its repeats don't reach yet.
+                    for place in places {
+                        let held = (review.candidates().iter()).any(|c| c.range == *place);
+                        if !held && !overlaps(place, &range) {
+                            review.add_manual(&source, place.clone(), category)?;
+                        }
+                    }
+                }
+            }
+            Ok(id)
+        }) else {
+            return false;
+        };
+        // Marking this place alone changed a proposal elsewhere: a kept
+        // mention holds what is inside it (#1277), so a name this one
+        // supersedes there can't stay proposed as it was. Taken back
+        // whole, so the review is as it was.
+        if matches!(spread, Spread::Only) && marked.is_ok() && outside(&self.pii.review) != was {
+            self.editor
+                .update(cx, |editor, cx| editor.undo_step(window, cx));
+            // Past the Undo, a step of its own, so no Redo brings the mark
+            // back; as a refused mark leaves one.
+            cx.defer_in(window, |this, _, cx| {
+                this.checkpoint_review(cx, |_| ());
+            });
+            self.pii.error = Some(text::SOURCE_ONLY_REFUSED.into());
+            if !self.pii.mapping.open {
+                self.pii.mapping.open_panel(window.focused(cx));
+            }
+            cx.notify();
+            return false;
+        }
         // The selection is valid, so only its names refuse the mark: the
         // review is as it was, and the refusal shows (#1645, item 9).
         let id = match marked {
@@ -546,7 +617,7 @@ impl DocumentView {
                 }
                 self.review_changed(cx);
                 cx.notify();
-                return;
+                return false;
             }
         };
         let original = source[range.clone()].into();
@@ -581,6 +652,7 @@ impl DocumentView {
         }
         self.sync_selection_action(cx);
         cx.notify();
+        true
     }
     pub(crate) fn apply_all_pii(
         &mut self,
@@ -837,4 +909,17 @@ fn table_of(names: &mdoc_pii::local_names::LocalNames) -> mdoc_vault::NamesTable
             .collect(),
         given: names.given(),
     }
+}
+
+/// How far a manual mark reaches (#1562).
+pub(super) enum Spread {
+    /// Its wording everywhere, spacing aside, as Replace marks it.
+    Repeats,
+    /// The selected place alone: what it would newly propose elsewhere is
+    /// kept as written, and a mark that would change a proposal anywhere
+    /// else is refused.
+    Only,
+    /// Its wording everywhere, and these places too, each in its own
+    /// spelling ("Acme  Ltd." beside "Acme Ltd."), in the one step.
+    All(Vec<Range<usize>>),
 }

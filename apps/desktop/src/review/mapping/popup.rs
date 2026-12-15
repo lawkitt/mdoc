@@ -182,7 +182,7 @@ impl DocumentView {
             Selection::Entity(_) => None,
         }
     }
-    pub(super) fn active_annotation(&self) -> Option<u64> {
+    pub(in crate::review) fn active_annotation(&self) -> Option<u64> {
         match self.pii.mapping.selected.as_ref()? {
             Selection::Candidate {
                 variant: group,

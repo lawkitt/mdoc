@@ -9,6 +9,7 @@ document-menu
 more-menu
 review
 merge-hint
+source-place-list
 mention-popup
 selection-pill
 selection-category-menu

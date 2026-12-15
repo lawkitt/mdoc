@@ -9,7 +9,7 @@ const TEXT: &str = "Anna Petrova met Northwind Traders Ltd. Boris Ivanov signed.
 
 /// A one-page PDF drawing `line` in Helvetica, written here so the test
 /// needs no document but its own.
-fn one_line_pdf(line: &str) -> Vec<u8> {
+pub(super) fn one_line_pdf(line: &str) -> Vec<u8> {
     let content = format!("BT /F1 12 Tf 40 700 Td ({line}) Tj ET");
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
@@ -46,7 +46,10 @@ fn one_line_pdf(line: &str) -> Vec<u8> {
 
 /// Select the whole Original and press ⌘C / Ctrl+C: what the clipboard then
 /// holds, and whether it is marked.
-fn copy_original(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> (String, bool) {
+pub(super) fn copy_original(
+    view: &Entity<DocumentView>,
+    cx: &mut VisualTestContext,
+) -> (String, bool) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
     let pdf = cx.update(|_, cx| view.read(cx).preview.pdf().cloned().unwrap());
     let focus = pdf.read_with(cx, |pdf, cx| pdf.focus_handle(cx));
@@ -58,7 +61,7 @@ fn copy_original(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> (St
 }
 
 /// Import a one-line PDF of `line` as `name` and open its Original.
-fn imported(
+pub(super) fn imported(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     dir: &std::path::Path,
@@ -78,8 +81,9 @@ fn imported(
     view
 }
 
-/// Find names in `view`: the detector finds `names` (category, wording).
-fn find_names(
+/// Find names in `view`: the detector finds `names` (category, wording)
+/// wherever they stand.
+pub(super) fn find_names(
     view: &Entity<DocumentView>,
     cx: &mut VisualTestContext,
     names: &[(mdoc_pii::Category, &str)],
@@ -87,14 +91,14 @@ fn find_names(
     view.update(cx, |view, cx| {
         let text = view.editor.read(cx).text().to_owned();
         let found = (names.iter())
-            .map(|(category, name)| {
-                let start = text.find(name).unwrap();
-                mdoc_pii::Detection {
-                    range: start..start + name.len(),
-                    category: *category,
-                    score: 1.,
-                    recognizer: mdoc_pii::Recognizer::Model,
-                }
+            .flat_map(|(category, name)| {
+                text.match_indices(name)
+                    .map(|(start, _)| mdoc_pii::Detection {
+                        range: start..start + name.len(),
+                        category: *category,
+                        score: 1.,
+                        recognizer: mdoc_pii::Recognizer::Model,
+                    })
             })
             .collect();
         view.scan_finding(found, cx);

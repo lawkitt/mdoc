@@ -24,6 +24,7 @@ pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks, unresolved_alias};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
 mod scan;
+mod source_alias;
 pub(crate) mod text;
 pub(crate) use restore::UNRESOLVED_ID;
 use scan::ScanJob;
@@ -87,9 +88,15 @@ actions!(
 
 /// The word popup edits the workspace selection; the chooser disambiguates
 /// several hidden fields that share one visual row.
+#[derive(Clone)]
 pub(crate) enum Popup {
     Selection,
-    Choose { ids: Arc<[u64]>, selected: usize },
+    Choose {
+        ids: Arc<[u64]>,
+        selected: usize,
+    },
+    /// Places of a source selection in the Markdown to pick from (#1562).
+    ChoosePlace(Box<source_alias::PlaceChoice>),
 }
 pub(crate) const APPLIED_ID: u64 = 1 << 63;
 /// Window origin of the popup layer and the scroll offset it was laid out at.

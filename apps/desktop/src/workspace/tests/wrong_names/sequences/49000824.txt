@@ -1,0 +1,5 @@
+# #1857, open: three documents in one Project, a Forget and a merge there,
+# the Project's delete with Move to Unfiled, then a merge and Apply all in
+# document 1: it restores Boris Ivanov's places to Dmitry Orlov. Found by
+# the search on the fix for #1848; it fails with main 1f829082's code too.
+open document 1 names Dmitry Orlov where Boris Ivanov stood: (49000824, &[op(Scan, 0, 0, true), op(Mark, 2, 1, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 2, 6, true), op(Merge, 2, 3, true), op(DeleteProject, 2, 0, true), op(Merge, 1, 4, true), op(Apply, 1, 0, true), ])
