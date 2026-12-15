@@ -36,6 +36,9 @@ pub(crate) struct PlaceChoice {
     revision: u64,
     /// What the source selection said.
     text: Arc<str>,
+    /// The Original was the pane shown, in a narrow window, before the list
+    /// showed the Markdown: Esc shows it again.
+    from_original: bool,
 }
 
 impl DocumentView {
@@ -132,6 +135,7 @@ impl DocumentView {
             labels,
             selected: None,
             text: text.into(),
+            from_original: self.original_selected,
         };
         // The places are in the Markdown: show it, at the first.
         self.original_selected = false;
@@ -145,6 +149,17 @@ impl DocumentView {
             .scroll_to_item(0, gpui::ScrollStrategy::Top);
         window.focus(&self.pii.focus, cx);
         cx.notify();
+    }
+
+    /// Esc or the close control: nothing is marked, and the pane the list
+    /// left shows again, so focus goes back where it was.
+    fn cancel_places(&mut self, _: &PiiClosePopup, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Popup::ChoosePlace(choice)) = &self.pii.popup
+            && choice.from_original
+        {
+            self.original_selected = true;
+        }
+        self.close_pii_popup(&PiiClosePopup, window, cx);
     }
 
     fn step_place(&mut self, backwards: bool, cx: &mut Context<Self>) {
@@ -254,8 +269,12 @@ impl DocumentView {
                         v.debug_selector(|| "pii-place-chooser".into())
                     })
                     .key_context("PiiChooser PseudonymReview UiPanel")
-                    .role(gpui::Role::Dialog)
+                    // Focus stays on the list; the highlighted row is its
+                    // active descendant, so a screen reader reads each row
+                    // as ↑/↓ reach it.
+                    .role(gpui::Role::ListBox)
                     .aria_label(text::source_which(wording.as_deref().unwrap_or_default()))
+                    .aria_description(text::SOURCE_WHICH_DETAIL)
                     .tab_group()
                     .tab_stop(false)
                     .track_focus(&self.pii.focus)
@@ -269,9 +288,14 @@ impl DocumentView {
                         cx.listener(|this, _: &PiiPreviousChoice, _, cx| this.step_place(true, cx)),
                     )
                     .on_action(cx.listener(Self::open_place))
-                    .on_action(cx.listener(Self::close_pii_popup))
+                    .on_action(cx.listener(Self::cancel_places))
                     .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                        this.close_pii_popup(&PiiClosePopup, window, cx)
+                        // A click in the Markdown: the list goes, the
+                        // editor keeps the focus the click gives it.
+                        let _ = this.pii.close_popup();
+                        let editor = this.editor.read(cx).focus_handle(cx);
+                        window.focus(&editor, cx);
+                        cx.notify();
                     }))
                     .child(
                         div()
@@ -329,8 +353,11 @@ impl DocumentView {
                                         .overflow_hidden()
                                         .truncate()
                                         .tooltip(crate::ui::style::tooltip(label, theme))
+                                        .role(gpui::Role::ListBoxOption)
+                                        .aria_selected(Some(row) == selected)
                                         .when(Some(row) == selected, |v| {
                                             v.bg(theme.pdf_style().placeholder_bg)
+                                                .aria_active_descendant()
                                         })
                                         .on_click(
                                             cx.listener(move |this, _, window, cx| {

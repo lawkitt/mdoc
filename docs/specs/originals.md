@@ -61,7 +61,9 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   past 50 places. The Markdown is shown, and one place is marked as Replace
   marks it. Several open a list under the first: each place in its words
   around, then All, scrolling, nothing picked until the user moves to a
-  row, Esc closing it. One place marks it alone: whatever the mark would
+  row, Esc closing it and showing again the Original it was asked from in
+  a narrow window. The highlighted row is the list's active descendant for
+  screen readers. One place marks it alone: whatever the mark would
   newly propose elsewhere, the name's other forms included, stays as
   written in the same undo step, since equal spelling may name different
   people, and what was proposed there before stays as it was. An edit
