@@ -120,6 +120,8 @@ pub(crate) fn hide_comment_annotations(doc: &mut Document) -> bool {
         };
         if let Some(dict) = dict {
             let flags = flags(dict);
+            // The text layer still judges the mark by the file's own flags.
+            dict.set(crate::visibility::ORIGINAL_FLAGS, flags);
             dict.set("F", flags | HIDDEN);
         }
     }

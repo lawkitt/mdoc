@@ -19,7 +19,7 @@ use hayro::hayro_interpret::{
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
 use crate::Document;
-use crate::visibility::{Look, PaintKind, PaintLog, as_rect, shows_ink};
+use crate::visibility::{Look, PaintKind, PaintLog, as_rect, fill_shapes, shows_ink};
 
 /// A rectangle in normalized page coordinates: each component is a fraction (0..1) of
 /// the page's width/height, origin at the top-left. Resolution- and zoom-independent,
@@ -61,6 +61,15 @@ struct Candidate {
     bbox: Rect,
     seq: usize,
     look: Look,
+    /// How the same glyph was drawn a second time (fill, then stroke, in
+    /// render modes 2 and 6): it shows if either drawing does.
+    also: Option<Look>,
+    /// Its box came from its outline; without one (an OCR font, a Type3
+    /// procedure) it is an estimate, and ink must show there.
+    outlined: bool,
+    /// The angle of its baseline in device space, so words are told apart
+    /// along it on a turned page or in turned text.
+    angle: f64,
 }
 
 /// A clip in force: the box holding it, and whether it is exactly that box.
@@ -81,6 +90,10 @@ struct Collector {
     /// Open transparency groups: whether each draws opaque (full opacity,
     /// no soft mask, normal blending) and whether it draws nothing at all.
     groups: Vec<(bool, bool)>,
+    /// The last filled glyph run: where its candidates start, how many
+    /// glyphs it had and its first glyph's transform, so the stroke hayro
+    /// draws next for the same run joins it instead of repeating its text.
+    last_fill: Option<(usize, usize, Affine)>,
 }
 
 impl Collector {
@@ -92,6 +105,10 @@ impl Collector {
         self.groups.iter().all(|&(opaque, _)| opaque)
     }
 
+    fn draws_nothing(&self) -> bool {
+        self.groups.iter().any(|&(_, nothing)| nothing)
+    }
+
     fn next_seq(&mut self) -> usize {
         self.seq += 1;
         self.seq
@@ -99,20 +116,16 @@ impl Collector {
 
     /// What a paint over `shape` (device space; exactly `exact` when it is an
     /// axis-aligned rectangle) leaves, cut to the clip.
-    fn log(&mut self, shape: Rect, exact: Option<Rect>, opaque: bool, kind: PaintKind) {
+    fn log(&mut self, shape: Rect, exact: bool, opaque: bool, kind: PaintKind) {
         let clip = self.clip();
         let area = shape.intersect(clip.bbox);
         if area.width() <= 0. || area.height() <= 0. {
             return;
         }
-        let exact = exact.is_some() && clip.exact;
+        let certain = exact && clip.exact && opaque;
         let kind = match kind {
-            PaintKind::Solid(_) | PaintKind::Image { opaque: true } if !(exact && opaque) => {
-                match kind {
-                    PaintKind::Image { .. } => PaintKind::Image { opaque: false },
-                    _ => PaintKind::Unknown,
-                }
-            }
+            PaintKind::Solid(_) if !certain => PaintKind::Unknown,
+            PaintKind::Image { .. } => PaintKind::Image { opaque: certain },
             kind => kind,
         };
         let seq = self.next_seq();
@@ -128,11 +141,9 @@ impl<'a> Device<'a> for Collector {
     fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, draw_mode: &DrawMode) {
         // Strokes are lines: neither a background nor a cover (as the
         // converter judges them).
-        if matches!(draw_mode, DrawMode::Stroke(_) | DrawMode::Invisible) {
+        if matches!(draw_mode, DrawMode::Stroke(_) | DrawMode::Invisible) || self.draws_nothing() {
             return;
         }
-        let shape = (props.transform * path.clone()).bounding_box();
-        let exact = as_rect(path, props.transform);
         let (kind, opaque) = match &props.paint {
             Paint::Color(c) => {
                 let [r, g, b, a] = c.to_rgba().to_rgba8();
@@ -141,7 +152,13 @@ impl<'a> Device<'a> for Collector {
             Paint::Pattern(_) => (PaintKind::Unknown, false),
         };
         let opaque = opaque && opaque_props(&props) && self.groups_opaque();
-        self.log(shape, exact, opaque, kind);
+        let (rects, rest) = fill_shapes(path, props.transform);
+        for rect in rects {
+            self.log(rect, true, opaque, kind);
+        }
+        if let Some(rest) = rest {
+            self.log(rest, false, opaque, kind);
+        }
     }
 
     fn push_clip_path(&mut self, clip_path: &ClipPath) {
@@ -177,10 +194,13 @@ impl<'a> Device<'a> for Collector {
     }
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        if self.draws_nothing() {
+            return;
+        }
         let (w, h) = (f64::from(image.width()), f64::from(image.height()));
         let unit = Rect::new(0., 0., w, h).to_path(0.1);
         let shape = (props.transform * unit.clone()).bounding_box();
-        let exact = as_rect(&unit, props.transform);
+        let exact = as_rect(&unit, props.transform).is_some();
         let opaque = match &image {
             Image::Raster(raster) => {
                 let dict = raster.stream().dict();
@@ -191,7 +211,7 @@ impl<'a> Device<'a> for Collector {
         } && props.soft_mask.is_none()
             && matches!(props.blend_mode, BlendMode::Normal)
             && self.groups_opaque();
-        self.log(shape, exact, opaque, PaintKind::Image { opaque: true });
+        self.log(shape, exact, opaque, PaintKind::Image { opaque });
     }
 
     fn draw_glyph_run(
@@ -201,25 +221,39 @@ impl<'a> Device<'a> for Collector {
         draw_mode: &DrawMode,
     ) {
         // A glyph in a group drawn at zero opacity is never seen.
-        if self.groups.iter().any(|&(_, nothing)| nothing) {
+        if self.draws_nothing() {
             return;
         }
         let look = match (draw_mode, &props.paint) {
             (DrawMode::Invisible, _) => Look::Invisible,
-            (DrawMode::Fill(_), Paint::Color(c)) => {
+            (_, Paint::Color(c)) => {
                 let [r, g, b, a] = c.to_rgba().to_rgba8();
                 if a == 0 {
                     return;
                 }
                 if a == u8::MAX && opaque_props(&props) && self.groups_opaque() {
-                    Look::Fill([r, g, b])
+                    Look::Colour([r, g, b])
                 } else {
                     Look::Other
                 }
             }
-            _ => Look::Other,
+            (_, Paint::Pattern(_)) => Look::Other,
         };
         let glyphs = glyph_run.glyphs();
+        let first = glyphs.first().map(|g| props.transform * g.transform());
+        // The stroke of a run just filled: the same glyphs, drawn again.
+        if matches!(draw_mode, DrawMode::Stroke(_))
+            && let (Some((start, len, at)), Some(first)) = (self.last_fill, first)
+            && len == glyphs.len()
+            && at == first
+        {
+            for c in &mut self.candidates[start..] {
+                c.also = Some(look);
+            }
+            self.last_fill = None;
+            return;
+        }
+        let start = self.candidates.len();
         for (i, glyph) in glyphs.iter().enumerate() {
             let m = props.transform * glyph.transform();
             // The pen's advance to the next glyph, in glyph space, for a
@@ -237,6 +271,12 @@ impl<'a> Device<'a> for Collector {
                 .unwrap_or(EM / 2.);
             self.record_glyph(glyph, m, look, advance);
         }
+        self.last_fill = match (draw_mode, first) {
+            (DrawMode::Fill(_), Some(first)) if self.candidates.len() - start == glyphs.len() => {
+                Some((start, glyphs.len(), first))
+            }
+            _ => None,
+        };
     }
 }
 
@@ -258,6 +298,8 @@ impl Collector {
         {
             return;
         }
+        let x_axis = m * Point::new(EM, 0.) - m * Point::ORIGIN;
+        let angle = x_axis.y.atan2(x_axis.x);
         // On-page bbox: the glyph outline transformed by `m` (the run's transform
         // times the glyph's own, mirroring hayro's renderer). Device space here is
         // page points with a top-left origin (we run at scale 1 with
@@ -266,19 +308,22 @@ impl Collector {
         // real word boundaries, so words aren't run together and — crucially — a font's
         // intra-word letter-spacing isn't mistaken for a space. They have no outline,
         // so use a thin box at the pen origin.
-        let (text, bbox) = if text.chars().all(char::is_whitespace) {
+        let (text, bbox, outlined) = if text.chars().all(char::is_whitespace) {
             let p = m.translation();
-            (" ".to_string(), Rect::new(p.x, p.y, p.x + 1.0, p.y + 1.0))
+            (
+                " ".to_string(),
+                Rect::new(p.x, p.y, p.x + 1.0, p.y + 1.0),
+                true,
+            )
         } else {
             // A glyph with no outline (an OCR layer's GlyphLessFont, a Type3
             // procedure) stands for the em box its pen advance spans.
-            let em_box = Rect::new(0., -0.2 * EM, advance, 0.8 * EM);
-            let gb = match glyph {
+            let outline = match glyph {
                 Glyph::Outline(o) => Some(o.outline().bounding_box()),
                 Glyph::Type3(_) => None,
             }
-            .filter(|b| b.area() > 0.)
-            .unwrap_or(em_box);
+            .filter(|b| b.area() > 0.);
+            let gb = outline.unwrap_or(Rect::new(0., -0.2 * EM, advance, 0.8 * EM));
             // Transform the glyph-space bbox corners by `m`, take their extent.
             let corners = [
                 m * Point::new(gb.x0, gb.y0),
@@ -291,7 +336,11 @@ impl Collector {
                 .fold(Rect::from_points(corners[0], corners[0]), |r, &p| {
                     r.union_pt(p)
                 });
-            (text, bbox)
+            // Drawn at no size (`0 Tf`, a flattened matrix): nothing shows.
+            if !(bbox.width() > MIN_SIDE && bbox.height() > MIN_SIDE) {
+                return;
+            }
+            (text, bbox, outline.is_some())
         };
         // Wholly outside its clip (the page's included): never drawn.
         let clip = self.clip().bbox;
@@ -305,6 +354,9 @@ impl Collector {
             bbox,
             seq,
             look,
+            also: None,
+            outlined,
+            angle,
         });
     }
 }
@@ -312,15 +364,23 @@ impl Collector {
 /// Glyph-space units per em (hayro's `UNITS_PER_EM`).
 const EM: f64 = 1000.;
 
+/// The smallest glyph side, in points, that draws something a reader sees.
+const MIN_SIDE: f64 = 0.1;
+
 /// The scale the page is drawn at to look for ink under OCR text: a 10 pt
 /// line is 20 pixels tall, enough to tell letters from paper.
-const INK_SCALE: f32 = 2.0;
+const INK_SCALE: f64 = 2.0;
+
+/// The most pixels that drawing may take (64 MiB of RGBA). A larger page is
+/// drawn smaller; one that would come out under half scale is not drawn, and
+/// text that needs ink stays out.
+const INK_PIXELS: f64 = 16_000_000.;
 
 /// Extract the text layer of page `index` (0-based): only the glyphs a reader
 /// can see (see `visibility`), so every reader of it — Find, selection, Copy —
 /// sees the same eligible text. Runs a non-rasterizing interpret pass, plus one
-/// small render when the page carries invisible text over an image, so a host
-/// should cache the result. Returns `None` if the page doesn't exist.
+/// bounded render when the page carries text whose ink must be checked, so a
+/// host should cache the result. Returns `None` if the page doesn't exist.
 pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     let page = doc.pages().get(index)?;
     let (page_w, page_h) = page.render_dimensions();
@@ -345,6 +405,7 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             exact: true,
         }],
         groups: Vec::new(),
+        last_fill: None,
     };
     interpret_page(page, &mut ctx, &mut collector);
     if page_w <= 0.0 || page_h <= 0.0 {
@@ -354,13 +415,11 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     let Collector {
         candidates, log, ..
     } = collector;
-    // Covers and hidden paint first; invisible glyphs then need ink under them.
+    // Covers and hidden paint first: a glyph shows if any drawing of it does.
+    let shows = |c: &Candidate, look: Look| !log.hides(c.bbox, c.seq, look);
     let mut keep: Vec<bool> = candidates
         .iter()
-        .map(|c| {
-            !log.hides(c.bbox, c.seq, c.look)
-                && (c.look != Look::Invisible || c.text == " " || log.on_image(c.bbox))
-        })
+        .map(|c| shows(c, c.look) || c.also.is_some_and(|l| shows(c, l)))
         .collect();
     // A mark hides a whole word when it holds half its ink, as the converter
     // decides; the glyph rule above may drop more of it.
@@ -370,18 +429,39 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             keep[word].fill(false);
         }
     }
-    let needs_ink = |c: &Candidate| c.look == Look::Invisible && c.text != " ";
+    // Invisible text must stand for an image shown on top with no visible
+    // glyph over it; it and glyphs without outlines then need ink there.
+    let invisible = |c: &Candidate| c.look == Look::Invisible && c.also.is_none();
+    let visible: Vec<Rect> = candidates
+        .iter()
+        .zip(&keep)
+        .filter(|(c, k)| **k && !invisible(c) && c.text != " ")
+        .map(|(c, _)| c.bbox)
+        .collect();
+    for (c, k) in candidates.iter().zip(keep.iter_mut()) {
+        if *k && invisible(c) && c.text != " " {
+            *k = log.image_on_top(c.bbox)
+                && !visible
+                    .iter()
+                    .any(|v| v.intersect(c.bbox).area() > 0. && v.width() > 0.);
+        }
+    }
+    let needs_ink = |c: &Candidate| c.text != " " && (invisible(c) || !c.outlined);
     if candidates
         .iter()
         .zip(&keep)
         .any(|(c, &k)| k && needs_ink(c))
     {
-        let drawn = crate::page_luma(doc, index, INK_SCALE).ok();
+        let pixels = f64::from(page_w) * f64::from(page_h);
+        let scale = INK_SCALE.min((INK_PIXELS / pixels.max(1.)).sqrt());
+        let drawn = (scale >= INK_SCALE / 4.)
+            .then(|| crate::page_luma(doc, index, scale as f32).ok())
+            .flatten();
         for (c, k) in candidates.iter().zip(keep.iter_mut()) {
             if *k && needs_ink(c) {
-                *k = drawn.as_ref().is_some_and(|(w, h, luma)| {
-                    shows_ink(luma, *w, *h, f64::from(INK_SCALE), c.bbox)
-                });
+                *k = drawn
+                    .as_ref()
+                    .is_some_and(|(w, h, luma)| shows_ink(luma, *w, *h, scale, c.bbox));
             }
         }
     }
@@ -410,16 +490,32 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
 }
 
 /// The words of `candidates`, as index ranges: glyphs in draw order between
-/// spaces, line changes and horizontal gaps (the breaks `join_runs` reads).
+/// spaces, line changes and gaps along the baseline (the breaks `join_runs`
+/// reads), measured turned upright so a turned page splits as it reads.
 fn words(candidates: &[Candidate]) -> Vec<std::ops::Range<usize>> {
+    let upright = |r: Rect, angle: f64| {
+        let turn = Affine::rotate(-angle);
+        let pts = [
+            turn * Point::new(r.x0, r.y0),
+            turn * Point::new(r.x1, r.y0),
+            turn * Point::new(r.x1, r.y1),
+            turn * Point::new(r.x0, r.y1),
+        ];
+        pts[1..]
+            .iter()
+            .fold(Rect::from_points(pts[0], pts[0]), |b, &p| b.union_pt(p))
+    };
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in candidates.iter().enumerate() {
         let breaks = c.text == " "
             || i.checked_sub(1).is_some_and(|p| {
-                let (a, b) = (candidates[p].bbox, c.bbox);
+                let prev = &candidates[p];
+                let (a, b) = (upright(prev.bbox, prev.angle), upright(c.bbox, prev.angle));
                 let line_h = a.height().max(b.height()).max(0.001);
-                (a.center().y - b.center().y).abs() > line_h * 0.6 || b.x0 - a.x1 > line_h * 0.6
+                (a.center().y - b.center().y).abs() > line_h * 0.6
+                    || b.x0 - a.x1 > line_h * 0.6
+                    || b.x1 < a.x0
             });
         if breaks && let Some(s) = start.take() {
             out.push(s..i);

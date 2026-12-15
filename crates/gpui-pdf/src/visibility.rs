@@ -12,11 +12,13 @@
 //! - its colour is that of what lies under it (paper, or the topmost earlier
 //!   opaque solid fill), or a later opaque solid fill or opaque image holds
 //!   its box (pdf-inspector's `hidden_paint.rs`);
-//! - it is painted fully transparent, or lies wholly outside its clip or the
-//!   page;
-//! - it is invisible (`3 Tr`) and is not verified OCR: a glyph lying on a
-//!   drawn image where the page, as drawn, shows ink. An invisible glyph alone
-//!   proves nothing, and nothing is recognized here.
+//! - it is painted fully transparent, has no size, or lies wholly outside its
+//!   clip or the page;
+//! - it is invisible (`3 Tr`) and is not verified OCR: a glyph whose spot
+//!   shows a drawn image on top, with no visible glyph there, where the page
+//!   as drawn shows ink. An invisible glyph alone proves nothing, and nothing
+//!   is recognized here. A glyph with no outline to measure (an OCR font, a
+//!   Type3 procedure) needs that ink too.
 //!
 //! These rules are at least as strict as the converter's, because a word the
 //! Markdown leaves out must never be copyable from the Original; they may be
@@ -28,7 +30,7 @@
 
 use hayro::hayro_syntax::object::{Array, Dict, Name};
 use hayro::hayro_syntax::page::Page;
-use kurbo::{Affine, BezPath, PathEl, Point, Rect};
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 
 /// Colours within this distance on every 8-bit channel are the same colour
 /// (pdf-inspector's `SAME_COLOUR_TOLERANCE`).
@@ -74,9 +76,9 @@ struct Paint {
 /// How a glyph was drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Look {
-    /// Filled in one known colour.
-    Fill([u8; 3]),
-    /// Drawn some other way (a pattern, a stroke): judged by covers only.
+    /// Filled or stroked in one known opaque colour.
+    Colour([u8; 3]),
+    /// Drawn some other way (a pattern, translucent): judged by covers only.
     Other,
     /// `3 Tr`: draws nothing.
     Invisible,
@@ -108,7 +110,7 @@ impl MarkArea {
             Mark::Highlight(rgb) => {
                 // Invisible OCR text stands for ink: judge it as black.
                 let ink = match look {
-                    Look::Fill(c) => c.map(|v| f64::from(v) / 255.),
+                    Look::Colour(c) => c.map(|v| f64::from(v) / 255.),
                     Look::Other | Look::Invisible => [0.; 3],
                 };
                 contrast(ink, rgb) < COVER_CONTRAST
@@ -155,7 +157,7 @@ impl PaintLog {
 
     /// Whether a glyph drawn at `seq` over `bbox` (device space) as `look`
     /// is hidden by a mark or a paint. Invisible glyphs are judged by covers
-    /// here; whether they are OCR is [`Self::on_image`] plus the ink check.
+    /// here; whether they are OCR is [`Self::image_on_top`] plus the ink check.
     pub(crate) fn hides(&self, bbox: Rect, seq: usize, look: Look) -> bool {
         if self.marked(bbox, look) {
             return true;
@@ -176,7 +178,7 @@ impl PaintLog {
             return true;
         }
         match look {
-            Look::Fill(colour) => self.blends_in(bbox, seq, colour),
+            Look::Colour(colour) => self.blends_in(bbox, seq, colour),
             Look::Other | Look::Invisible => false,
         }
     }
@@ -222,12 +224,17 @@ impl PaintLog {
         self.malformed || self.overflow
     }
 
-    /// Whether `bbox`'s centre lies on an image drawn on the page.
-    pub(crate) fn on_image(&self, bbox: Rect) -> bool {
-        let c = bbox.center();
+    /// Whether what the page shows on top at `bbox` is a drawn image
+    /// holding its centre: the topmost paint touching the box is that image,
+    /// so ink found there is the image's (an image painted over is not).
+    pub(crate) fn image_on_top(&self, bbox: Rect) -> bool {
         self.paints
             .iter()
-            .any(|p| matches!(p.kind, PaintKind::Image { .. }) && p.area.contains(c))
+            .rev()
+            .find(|p| overlaps(p.area, bbox))
+            .is_some_and(|p| {
+                matches!(p.kind, PaintKind::Image { .. }) && p.area.contains(bbox.center())
+            })
     }
 }
 
@@ -272,6 +279,45 @@ fn same_colour(a: [u8; 3], b: [u8; 3]) -> bool {
     a.iter()
         .zip(b)
         .all(|(&x, y)| x.abs_diff(y) <= SAME_COLOUR_TOLERANCE)
+}
+
+/// The most subpaths one fill may have for its rectangles to be read one by
+/// one (pdf-inspector's `MAX_SUBPATHS`); a fill with more is unknown.
+const MAX_SUBPATHS: usize = 64;
+
+/// What filling `path` under `transform` paints, in device space: the
+/// axis-aligned rectangles among its subpaths that no other subpath touches
+/// (so no fill rule cuts a hole in them), and the box of everything else.
+pub(crate) fn fill_shapes(path: &BezPath, transform: Affine) -> (Vec<Rect>, Option<Rect>) {
+    let mut subpaths: Vec<BezPath> = Vec::new();
+    for el in path.elements() {
+        if matches!(el, PathEl::MoveTo(_)) || subpaths.is_empty() {
+            subpaths.push(BezPath::new());
+        }
+        subpaths.last_mut().expect("pushed above").push(*el);
+    }
+    let whole = || (transform * path.clone()).bounding_box();
+    if subpaths.len() > MAX_SUBPATHS {
+        return (Vec::new(), Some(whole()));
+    }
+    let boxes: Vec<Rect> = subpaths
+        .iter()
+        .map(|sp| (transform * sp.clone()).bounding_box())
+        .collect();
+    let mut rects = Vec::new();
+    let mut rest: Option<Rect> = None;
+    for (i, sp) in subpaths.iter().enumerate() {
+        let alone = !boxes
+            .iter()
+            .enumerate()
+            .any(|(j, &b)| j != i && overlaps(b.inflate(-EPSILON, -EPSILON), boxes[i]));
+        match as_rect(sp, transform) {
+            Some(r) if alone => rects.push(r),
+            _ if boxes[i].area() > 0. => rest = Some(rest.map_or(boxes[i], |r| r.union(boxes[i]))),
+            _ => {}
+        }
+    }
+    (rects, rest)
 }
 
 /// `path` under `transform` as the device-space rectangle it fills, when it
@@ -331,6 +377,10 @@ pub(crate) fn hides_ink(rgb: [f64; 3]) -> bool {
 /// Annotation flags 2 and 6 (PDF 32000-1, 12.5.3): not drawn.
 const NOT_DRAWN: u32 = (1 << 1) | (1 << 5);
 
+/// Where the display fix-up keeps an annotation's own `/F` when it hides the
+/// annotation from the page, so the marks read the file's flags.
+pub(crate) const ORIGINAL_FLAGS: &[u8] = b"MdocOriginalF";
+
 /// The marks on `page` (see [`Mark`]), in device space, and whether its
 /// `/Annots` was malformed (not an array, or an entry that is no dictionary).
 fn marks(page: &Page<'_>, initial: Affine) -> (Vec<MarkArea>, bool) {
@@ -338,13 +388,17 @@ fn marks(page: &Page<'_>, initial: Affine) -> (Vec<MarkArea>, bool) {
     let Some(annots) = raw.get::<Array<'_>>(b"Annots") else {
         return (Vec::new(), raw.contains_key(b"Annots"));
     };
-    let malformed = annots.iter::<Dict<'_>>().count() != annots.raw_iter().count();
+    let mut malformed = annots.iter::<Dict<'_>>().count() != annots.raw_iter().count();
     let mut out = Vec::new();
     for annot in annots.iter::<Dict<'_>>() {
         let Some(subtype) = annot.get::<Name<'_>>(b"Subtype") else {
             continue;
         };
-        let drawn = annot.get::<u32>(b"F").unwrap_or(0) & NOT_DRAWN == 0;
+        let flags = annot
+            .get::<u32>(ORIGINAL_FLAGS)
+            .or_else(|| annot.get::<u32>(b"F"))
+            .unwrap_or(0);
+        let drawn = flags & NOT_DRAWN == 0;
         let opaque = annot.get::<f64>(b"CA").is_none_or(|a| a >= 1.0);
         let mark = match &*subtype {
             b"Redact" => Mark::Redact,
@@ -359,6 +413,8 @@ fn marks(page: &Page<'_>, initial: Affine) -> (Vec<MarkArea>, bool) {
             .filter(|v| v.len() == 4)
             .map(|v| Rect::new(v[0], v[1], v[2], v[3]).abs())
         else {
+            // A cover whose place can't be read: the page is not known clean.
+            malformed = true;
             continue;
         };
         let quads = matches!(mark, Mark::Highlight(_))

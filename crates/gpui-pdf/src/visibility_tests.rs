@@ -73,7 +73,8 @@ fn glyphless(doc: &mut Lopdf) -> Object {
 }
 
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, [`scan`] as `/Im1` and a zero fill alpha as `/Clear`.
+/// `/F2`, [`scan`] as `/Im1`, and zero fill and stroke alphas as `/Clear`
+/// and `/ClearStroke`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
@@ -83,7 +84,8 @@ fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let resources = doc.add_object(dictionary! {
         "Font" => dictionary! { "F1" => font, "F2" => glyphless },
         "XObject" => dictionary! { "Im1" => image },
-        "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 } },
+        "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
+            "ClearStroke" => dictionary! { "CA" => 0 } },
     });
     let overlay = doc.add_object(Stream::new(
         dictionary! { "Type" => "XObject", "Subtype" => "Form",
@@ -271,6 +273,27 @@ fn a_dark_comment_highlight_stays_a_cover_when_the_rail_shows_comments() {
     };
     let page = &layers_with(covered_and_visible("", vec![highlight]), options)[0];
     assert!(only_visible_alice(page));
+
+    // Red on red: the rail still shows the comment, and the word stays out.
+    let red = annot(
+        "Highlight",
+        [245., 95., 295., 115.],
+        dictionary! { "C" => numbers(&[1., 0., 0.]), "Contents" => Object::string_literal("why") },
+    );
+    let content = format!(
+        "{}{}",
+        word(50, 200, "", "Alice"),
+        word(250, 100, "1 0 0 rg", "Alice")
+    );
+    let page = &layers_with(
+        pdf(vec![Page {
+            content,
+            annots: vec![red],
+            ..Page::default()
+        }]),
+        options,
+    )[0];
+    assert!(only_visible_alice(page));
 }
 
 #[test]
@@ -279,6 +302,10 @@ fn paint_over_text_or_in_its_colour_hides_it() {
         ("black box drawn later", "0 g 45 295 50 20 re f\n"),
         ("white box drawn later", "1 g 45 295 50 20 re f\n"),
         ("image drawn later", "q 50 0 0 20 45 295 cm /Im1 Do Q\n"),
+        (
+            "one fill of two boxes",
+            "0 g 45 295 50 20 re 200 20 10 10 re f\n",
+        ),
     ] {
         let page = &layers(covered_and_visible(after, vec![]))[0];
         assert!(only_visible_alice(page), "{case}");
@@ -305,16 +332,55 @@ fn paint_over_text_or_in_its_colour_hides_it() {
 #[test]
 fn a_partly_covered_word_goes_and_the_rest_of_its_line_stays() {
     // "Partial" spans about x 50–88; the mark holds its first 60 %.
-    let content = word(50, 300, "", "Partial Kept");
-    let redact = annot("Redact", [45., 295., 73., 315.], dictionary! {});
+    for (case, extra) in [
+        ("upright", dictionary! {}),
+        ("turned page", dictionary! { "Rotate" => 90 }),
+    ] {
+        let page = &layers(pdf(vec![Page {
+            content: word(50, 300, "", "Partial Kept"),
+            annots: vec![annot("Redact", [45., 295., 73., 315.], dictionary! {})],
+            extra,
+            ..Page::default()
+        }]))[0];
+        let letters: String = page.text().split_whitespace().collect();
+        assert_eq!(letters, "Kept", "{case}");
+    }
+}
+
+#[test]
+fn stroked_text_is_judged_like_filled_text() {
+    for (case, before) in [
+        ("transparent stroke", "/ClearStroke gs 1 Tr"),
+        ("white stroke on white", "1 G 1 Tr"),
+    ] {
+        let page = &layers(covered_and_visible(
+            &word(250, 100, before, "Alice"),
+            vec![],
+        ))[0];
+        assert_eq!(hits(page, "alice").len(), 2, "{case}");
+    }
     let page = &layers(pdf(vec![Page {
-        content,
-        annots: vec![redact],
+        content: word(50, 300, "2 Tr", "Alice"),
         ..Page::default()
     }]))[0];
-    assert!(hits(page, "partial").is_empty());
-    assert!(hits(page, "rtial").is_empty());
-    assert_eq!(hits(page, "kept").len(), 1);
+    assert_eq!(
+        hits(page, "alice").len(),
+        1,
+        "filled and stroked, found once"
+    );
+}
+
+#[test]
+fn text_drawn_at_no_size_or_without_ink_is_out() {
+    let content = format!(
+        "{}BT /F1 0 Tf 250 300 Td (Alice) Tj ET\nBT /F2 12 Tf 250 100 Td (alice) Tj ET\n",
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
 }
 
 #[test]
@@ -343,6 +409,20 @@ fn invisible_text_counts_only_over_ink_it_can_stand_for() {
         ..Page::default()
     }]))[0];
     assert_eq!(hits(page, "ocr").len(), 1, "OCR in a font without outlines");
+
+    // The scan painted over in white, a rule drawn across where it was.
+    let painted_over = format!(
+        "{SCAN}1 g 50 100 300 60 re f\n0 g 50 125 300 2 re f\n{}",
+        invisible(60, "Inked")
+    );
+    let page = &layers(pdf(vec![Page {
+        content: painted_over,
+        ..Page::default()
+    }]))[0];
+    assert!(
+        hits(page, "inked").is_empty(),
+        "OCR over a scan painted over"
+    );
 
     let redact = annot("Redact", [55., 110., 130., 140.], dictionary! {});
     let page = &layers(pdf(vec![Page {
@@ -415,6 +495,18 @@ fn malformed_annotations_keep_the_text_and_mark_the_page_uncertain() {
     }]))[0];
     assert_eq!(hits(page, "alice").len(), 1);
     assert!(page.is_uncertain());
+
+    let unplaced = annot("Redact", OVER_ALICE, dictionary! {});
+    let Object::Dictionary(mut unplaced) = unplaced else {
+        unreachable!()
+    };
+    unplaced.set("Rect", Object::Reference((999, 0)));
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 300, "", "Alice"),
+        annots: vec![Object::Dictionary(unplaced)],
+        ..Page::default()
+    }]))[0];
+    assert!(page.is_uncertain(), "a cover whose place can't be read");
 }
 
 #[test]
