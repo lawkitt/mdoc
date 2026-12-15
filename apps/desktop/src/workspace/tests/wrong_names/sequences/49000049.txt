@@ -1,0 +1,6 @@
+# #1856, open: a hand mark of Clara Moss in document 0, its move to a new
+# Project, the name's Forget there, the same mark again, the move's Undo,
+# Apply all and Undo: Copy for AI sends Clara Moss. Found by the search on
+# the fix for #1848; it fails with main 1f829082's code too. Seed 49000663
+# breaks the same rule.
+open Copy for AI of document 0 leaked Clara Moss: (49000049, &[op(Mark, 0, 4, true), op(MoveNew, 0, 0, true), op(Forget, 0, 0, true), op(Mark, 0, 4, true), op(UndoMove, 0, 0, true), op(Apply, 0, 0, true), op(Undo, 0, 0, true), op(CopyOut, 0, 0, true), ])
