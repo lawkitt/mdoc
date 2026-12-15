@@ -478,7 +478,10 @@ fn fates(
     Ok(fates)
 }
 
-/// Decision 3: the name of `before` a new incoming name matches.
+/// Decisions 3 and 63: the name of `before` a new incoming name matches,
+/// the holder of the wordings it brings. Linked to its holder and not to
+/// the name that holder shows as, it leaves a group with the holder: an
+/// Unmerge of the holder must not leave their one wording in both groups.
 fn matched<'a>(
     incoming: &Incoming,
     before: &'a NamesTable,
@@ -486,22 +489,22 @@ fn matched<'a>(
     groups: &[&str],
 ) -> Option<&'a str> {
     let name = &incoming.names[at];
-    let mut shown: BTreeSet<&str> = BTreeSet::new();
+    let mut holders: Vec<&str> = Vec::new();
     let mut held: Vec<&str> = Vec::new();
     for (_, wording) in &name.wordings {
-        let holders = (before.names.iter()).filter(|there| {
+        let there = (before.names.iter()).filter(|there| {
             there.category == name.category
                 && !there.forgotten()
                 && there.number_of(wording).is_some()
         });
-        for holder in holders {
-            shown.insert(before.shown_id(&holder.id).unwrap_or(&holder.id));
+        for holder in there {
+            if !holders.contains(&holder.id.as_str()) {
+                holders.push(&holder.id);
+            }
             held.push(wording);
         }
     }
-    let [one] = *shown.iter().copied().collect::<Vec<_>>().as_slice() else {
-        return None;
-    };
+    let holder = joined(before, &holders)?;
     // No incoming name that shows apart from it at the source brings one
     // of those wordings.
     let apart = (incoming.names.iter().enumerate()).any(|(other, there)| {
@@ -509,7 +512,28 @@ fn matched<'a>(
             && !there.forgotten
             && (there.wordings.iter()).any(|(_, wording)| held.contains(&wording.as_str()))
     });
-    (!apart).then_some(one)
+    (!apart).then_some(holder)
+}
+
+/// The nearest name the links of every one of `names` reach, itself
+/// included: of one name, that name. `None` for none, and for names that
+/// show apart.
+fn joined<'a>(table: &'a NamesTable, names: &[&'a str]) -> Option<&'a str> {
+    let links = |id: &'a str| {
+        let mut on = vec![id];
+        let mut at = table.name(id);
+        for _ in 0..table.names.len() {
+            at = at.and_then(|name| table.name(name.merged_into.as_deref()?));
+            match at {
+                Some(next) => on.push(&next.id),
+                None => break,
+            }
+        }
+        on
+    };
+    let (first, rest) = names.split_first()?;
+    let rest: Vec<Vec<&str>> = rest.iter().map(|id| links(id)).collect();
+    (links(first).into_iter()).find(|id| rest.iter().all(|on| on.contains(id)))
 }
 
 /// The id each incoming name shows as at the source, among those that
@@ -534,13 +558,14 @@ fn groups(incoming: &Incoming) -> Vec<&str> {
 
 /// The link of each new name (Decisions 3, 21, 63, 73); `None` for the
 /// others.
-fn links(
+fn links<'a>(
     incoming: &Incoming,
-    before: &NamesTable,
-    fates: &[Fate],
+    before: &'a NamesTable,
+    fates: &'a [Fate],
     translation: &Translation,
 ) -> Vec<Option<NameId>> {
     let groups = groups(incoming);
+    let shows = |id: &'a str| before.shown_id(id).unwrap_or(id);
     let mut links = vec![None; incoming.names.len()];
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for &group in &groups {
@@ -554,10 +579,10 @@ fn links(
             .filter(|&&at| matches!(fates[at], Fate::New(_)))
             .filter_map(|&at| Some((at, matched(incoming, before, at, &groups)?)))
             .collect();
-        let mut shown: BTreeSet<&str> = matches.values().copied().collect();
+        let mut shown: BTreeSet<&str> = matches.values().map(|holder| shows(holder)).collect();
         for &at in &members {
             if let Fate::Held(id) = &fates[at] {
-                shown.insert(before.shown_id(id).unwrap_or(id));
+                shown.insert(shows(id));
             }
         }
         let same_category = |at: usize, there: &str| {
@@ -574,13 +599,15 @@ fn links(
                 0 => (incoming.names[at].merged_into.as_ref())
                     .and_then(|into| translation.names.get(into))
                     .cloned(),
+                // One: its own holder, else the name they all show as.
                 1 => {
                     let one = *shown.first().expect("one name");
-                    same_category(at, one).then(|| one.to_string())
+                    let to = matches.get(&at).copied().unwrap_or(one);
+                    same_category(at, one).then(|| to.to_string())
                 }
                 _ => (matches.get(&at))
-                    .filter(|there| same_category(at, there))
-                    .map(|there| there.to_string()),
+                    .filter(|holder| same_category(at, shows(holder)))
+                    .map(|holder| holder.to_string()),
             };
         }
     }

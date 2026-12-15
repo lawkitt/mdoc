@@ -115,9 +115,9 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   a single name included (Decision 21), by what the `Live` names its
   members are, and the names they match, show as in `to`:
   - none: its new names keep their links to each other;
-  - one: each of its new names is linked to that name, and shows its
-    alias;
-  - several: each new name is linked to its own match, else unlinked.
+  - one: each new name is linked to its holder, else to that name, and
+    shows that name's alias;
+  - several: each new name is linked to its holder, else unlinked.
 - A merged group counts as one holder (Decision 63).
 - No new name is linked into a group of another category (Decision 73):
   it arrives unlinked and keeps its category, and `name_wordings`
