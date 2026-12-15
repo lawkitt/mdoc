@@ -12,6 +12,8 @@
 //!   opaque `/Highlight` too dark against the text to read it (PdfCraft's
 //!   audit rules). The converter's own fixtures pin this
 //!   (`tests/fixtures/visibility`);
+//! - it is a mark's own appearance text, or a form field's value whose
+//!   widget a mark covers (as the converter judges the field);
 //! - its colour is that of what lies under it (paper, or the topmost earlier
 //!   opaque solid fill), or a later opaque solid fill or opaque image holds
 //!   its box (pdf-inspector's `hidden_paint.rs`);
@@ -133,6 +135,9 @@ impl MarkArea {
 /// The paints and marks of one page, in paint order.
 pub(crate) struct PaintLog {
     paints: Vec<Paint>,
+    /// Strokes: neither a cover nor a background, but ink an image under
+    /// them does not hold (see [`Self::image_on_top`]).
+    lines: Vec<Paint>,
     marks: Vec<MarkArea>,
     /// More than [`MAX_PAINTS`] paints: only the marks judge.
     overflow: bool,
@@ -155,6 +160,7 @@ impl PaintLog {
         } = marks(page, initial);
         Self {
             paints: Vec::new(),
+            lines: Vec::new(),
             marks,
             overflow: false,
             malformed,
@@ -172,6 +178,24 @@ impl PaintLog {
             return;
         }
         self.paints.push(Paint { area, seq, kind });
+    }
+
+    /// Log a stroke over `area` drawn at `seq`.
+    pub(crate) fn push_line(&mut self, area: Rect, seq: usize) {
+        if self.overflow {
+            return;
+        }
+        if self.lines.len() >= MAX_PAINTS {
+            self.overflow = true;
+            self.paints.clear();
+            self.lines.clear();
+            return;
+        }
+        self.lines.push(Paint {
+            area,
+            seq,
+            kind: PaintKind::Unknown,
+        });
     }
 
     /// Whether a glyph drawn at `seq` over `bbox` (device space) as `look`
@@ -269,14 +293,29 @@ impl PaintLog {
     /// Whether what the page shows on top at `bbox` is a drawn image
     /// holding its centre: the topmost paint touching the box is that image,
     /// so ink found there is the image's (an image painted over is not).
+    /// No stroke drawn after it crosses the box either: a line over blank
+    /// paper is ink the image does not hold.
     pub(crate) fn image_on_top(&self, bbox: Rect) -> bool {
         self.paints
             .iter()
             .rev()
             .find(|p| overlaps(p.area, bbox))
             .is_some_and(|p| {
-                matches!(p.kind, PaintKind::Image { .. }) && p.area.contains(bbox.center())
+                matches!(p.kind, PaintKind::Image { .. })
+                    && p.area.contains(bbox.center())
+                    && !self
+                        .lines
+                        .iter()
+                        .any(|l| l.seq > p.seq && overlaps(l.area, bbox))
             })
+    }
+
+    /// Whether a mark covers the form field whose widget's `/Rect` (user
+    /// space) is `widget`: one box of a mark that hides black text (fields
+    /// carry no colour) holds half of it or more, as the converter judges a
+    /// field's value. The value's glyphs then all go.
+    pub(crate) fn covers_field(&self, widget: Rect) -> bool {
+        self.page_covered() || self.covers_word(widget, Look::Colour([0; 3]), None)
     }
 }
 
@@ -420,8 +459,19 @@ pub(crate) fn hides_ink(rgb: [f64; 3]) -> bool {
 const NOT_DRAWN: u32 = (1 << 1) | (1 << 5);
 
 /// Where the display fix-up keeps an annotation's own `/F` when it hides the
-/// annotation from the page, so the marks read the file's flags.
-pub(crate) const ORIGINAL_FLAGS: &[u8] = b"MdocOriginalF";
+/// annotation from the page, so the marks read the file's flags. The name
+/// is drawn at random once a run, so a file can't carry the key itself and
+/// turn a cover off with it.
+pub(crate) fn original_flags_key() -> &'static [u8] {
+    use std::hash::{BuildHasher, Hasher};
+    static KEY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let secret = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        format!("MdocOriginalF{secret:016x}").into_bytes()
+    })
+}
 
 /// The most `/Annots` entries read; a covering one past them covers the
 /// whole page (pdf-inspector's bound).
@@ -482,7 +532,7 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
             continue;
         }
         let flags = annot
-            .get::<u32>(ORIGINAL_FLAGS)
+            .get::<u32>(original_flags_key())
             .or_else(|| annot.get::<u32>(b"F"))
             .unwrap_or(0);
         let drawn = flags & NOT_DRAWN == 0
@@ -499,35 +549,54 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
             },
             _ => continue,
         };
-        let Some(rect) = numbers(&annot, b"Rect")
+        let rect = numbers(&annot, b"Rect")
             .filter(|v| v.len() == 4)
-            .map(|v| Rect::new(v[0], v[1], v[2], v[3]).abs())
-        else {
-            // A cover whose place can't be read: the page is not known clean.
-            out.malformed = true;
-            continue;
-        };
-        let user: Vec<Rect> = match mark {
-            // A square paints its `/Rect` less its `/RD` margins.
-            Mark::Square => vec![inset(rect, numbers(&annot, b"RD"))],
-            // A redaction or highlight marks its quads, when it has any.
-            Mark::Redact | Mark::Highlight(_) => match numbers(&annot, b"QuadPoints")
-                .filter(|q| !q.is_empty() && q.len() % 8 == 0 && q.len() / 8 <= MAX_QUADS)
-            {
-                Some(q) => q
-                    .chunks(8)
-                    .map(|c| {
-                        [2, 4, 6]
-                            .iter()
-                            .fold(Rect::from_points((c[0], c[1]), (c[0], c[1])), |r, &i| {
-                                r.union_pt(Point::new(c[i], c[i + 1]))
-                            })
-                    })
-                    .collect(),
-                None => vec![rect],
+            .map(|v| Rect::new(v[0], v[1], v[2], v[3]).abs());
+        let (user, counted) = match mark {
+            // A square paints its `/Rect` less its `/RD` margins, read both
+            // ways (see `insets`).
+            Mark::Square => match rect {
+                Some(rect) => (insets(rect, numbers(&annot, b"RD")), 1),
+                None => (Vec::new(), 0),
             },
+            // A redaction or highlight marks its quads, when it has any;
+            // past the bound, its `/Rect`.
+            Mark::Redact | Mark::Highlight(_) => {
+                let listed = annot
+                    .get::<Array<'_>>(b"QuadPoints")
+                    .map_or(0, |q| q.raw_iter().count() / 8);
+                let quads = numbers(&annot, b"QuadPoints")
+                    .filter(|q| !q.is_empty() && q.len() % 8 == 0)
+                    .map(|q| {
+                        q.chunks(8)
+                            .map(|c| {
+                                [2, 4, 6]
+                                    .iter()
+                                    .fold(Rect::from_points((c[0], c[1]), (c[0], c[1])), |r, &i| {
+                                        r.union_pt(Point::new(c[i], c[i + 1]))
+                                    })
+                            })
+                            .filter(|r| r.width() > 0. && r.height() > 0.)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                if quads.is_empty() || listed > MAX_QUADS {
+                    (rect.into_iter().collect(), usize::from(rect.is_some()))
+                } else {
+                    let n = quads.len();
+                    (quads, n)
+                }
+            }
         };
-        boxes += user.len();
+        if rect.is_none() {
+            // A cover whose place can't all be read: the page is not known
+            // clean, and what can be read still applies.
+            out.malformed = true;
+        }
+        if user.is_empty() {
+            continue;
+        }
+        boxes += counted;
         if boxes > MAX_COVER_BOXES {
             out.covered = true;
             break;
@@ -551,19 +620,78 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
     out
 }
 
-/// `rect` less the `/RD` margins `rd` (left, top, right, bottom), when they
-/// leave a box.
-fn inset(rect: Rect, rd: Option<Vec<f64>>) -> Rect {
-    match rd.as_deref() {
-        Some(&[l, t, r, b]) if [l, t, r, b].iter().all(|v| *v >= 0.) => {
-            let inner = Rect::new(rect.x0 + l, rect.y0 + b, rect.x1 - r, rect.y1 - t);
-            if inner.width() > 0. && inner.height() > 0. {
-                inner
-            } else {
-                rect
-            }
+/// What drew an annotation appearance's glyphs (see [`drawn_annotations`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AnnotKind {
+    /// A `/Redact`, `/Square` or `/Highlight`: none of its own text is the
+    /// page's, covering or not (as the converter decides).
+    Cover,
+    /// A form field's widget, with its `/Rect` in user space: its value is
+    /// out whole when a mark covers the field ([`PaintLog::covers_field`]).
+    Widget(Rect),
+    /// Any other annotation.
+    Other,
+}
+
+/// The annotations hayro draws on `page`, in the order it draws them (its
+/// `/Annots` read as hayro reads them, those with a flag that hides them or
+/// no appearance left out), each with its `/Rect` in device space through
+/// `initial`: an appearance is clipped to exactly that box, so its glyphs
+/// are told by it.
+pub(crate) fn drawn_annotations(page: &Page<'_>, initial: Affine) -> Vec<(Rect, AnnotKind)> {
+    let Some(annots) = page.raw().get::<Array<'_>>(b"Annots") else {
+        return Vec::new();
+    };
+    annots
+        .iter::<Dict<'_>>()
+        .filter(|a| a.get::<u32>(b"F").unwrap_or(0) & NOT_DRAWN == 0)
+        .filter(|a| a.contains_key(b"AP"))
+        .filter_map(|a| {
+            let v = numbers(&a, b"Rect").filter(|v| v.len() == 4)?;
+            let user = Rect::new(v[0], v[1], v[2], v[3]).abs();
+            let kind = match a.get::<Name<'_>>(b"Subtype").as_deref() {
+                Some(b"Redact" | b"Square" | b"Highlight") => AnnotKind::Cover,
+                Some(b"Widget") => AnnotKind::Widget(user),
+                _ => AnnotKind::Other,
+            };
+            let device = device_box(
+                initial,
+                [
+                    Point::new(user.x0, user.y0),
+                    Point::new(user.x1, user.y0),
+                    Point::new(user.x1, user.y1),
+                    Point::new(user.x0, user.y1),
+                ],
+            );
+            Some((device, kind))
+        })
+        .collect()
+}
+
+/// `rect` less the `/RD` margins `rd`, when they are four non-negative
+/// numbers that leave a box; `rect` otherwise. The specification orders
+/// them left, top, right, bottom; the converter reads left, bottom, right,
+/// top. Both boxes cover, so a word either one hides stays out.
+fn insets(rect: Rect, rd: Option<Vec<f64>>) -> Vec<Rect> {
+    let Some(&[l, a, r, b]) = rd.as_deref() else {
+        return vec![rect];
+    };
+    if [l, a, r, b].iter().any(|v| *v < 0.) {
+        return vec![rect];
+    }
+    let inner = |bottom: f64, top: f64| {
+        let inner = Rect::new(rect.x0 + l, rect.y0 + bottom, rect.x1 - r, rect.y1 - top);
+        if inner.width() > 0. && inner.height() > 0. {
+            inner
+        } else {
+            rect
         }
-        _ => rect,
+    };
+    let (spec, converter) = (inner(b, a), inner(a, b));
+    if spec == converter {
+        vec![spec]
+    } else {
+        vec![spec, converter]
     }
 }
 
@@ -630,19 +758,27 @@ fn numbers(dict: &Dict<'_>, key: &[u8]) -> Option<Vec<f64>> {
     values.iter().all(|v| v.is_finite()).then_some(values)
 }
 
-/// An annotation colour (`/C`, `/IC`) as sRGB, CMYK converted roughly.
+/// An annotation colour (`/C`, `/IC`) as sRGB.
 fn colour(dict: &Dict<'_>, key: &[u8]) -> Option<[f64; 3]> {
-    let rgb = match numbers(dict, key)?.as_slice() {
-        [g] => [*g, *g, *g],
-        [r, g, b] => [*r, *g, *b],
+    annotation_rgb(&numbers(dict, key)?)
+}
+
+/// An annotation colour's components as sRGB, converted as the converter
+/// converts them: each clamped to 0..1, CMYK by the specification's
+/// subtraction, and rounded to 8 bits. `None` for any other count.
+pub(crate) fn annotation_rgb(values: &[f64]) -> Option<[f64; 3]> {
+    let v: Vec<f64> = values.iter().map(|v| v.clamp(0., 1.)).collect();
+    let rgb = match v[..] {
+        [g] => [g, g, g],
+        [r, g, b] => [r, g, b],
         [c, m, y, k] => [
-            (1. - c) * (1. - k),
-            (1. - m) * (1. - k),
-            (1. - y) * (1. - k),
+            1. - (c + k).min(1.),
+            1. - (m + k).min(1.),
+            1. - (y + k).min(1.),
         ],
         _ => return None,
     };
-    Some(rgb.map(|v| v.clamp(0., 1.)))
+    Some(rgb.map(|v| (v * 255.).round() / 255.))
 }
 
 /// Whether the page as drawn shows ink in `bbox` (device space, page
