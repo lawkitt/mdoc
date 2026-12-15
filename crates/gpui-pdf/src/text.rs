@@ -727,26 +727,25 @@ impl PageText {
         self.runs.is_empty()
     }
 
-    /// The offset between runs nearest `p`: before the run under or nearest
-    /// it, or after it when `p` lies past its middle.
-    pub fn offset_at(&self, p: NormPoint) -> usize {
+    /// The run under `p`, or nearest it (0 on a page with no text).
+    pub fn run_at(&self, p: NormPoint) -> usize {
         let score = |r: &NormRect| {
             let dy = (r.y - p.y).max(p.y - r.bottom()).max(0.);
             let dx = (r.x - p.x).max(p.x - r.right()).max(0.);
             dy * 8. + dx
         };
-        let Some((i, run)) = self
-            .runs
-            .iter()
-            .enumerate()
+        (self.runs.iter().enumerate())
             .min_by(|(_, a), (_, b)| score(&a.rect).total_cmp(&score(&b.rect)))
-        else {
-            return 0;
-        };
-        if p.x > run.rect.x + run.rect.w / 2. {
-            i + 1
-        } else {
-            i
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// The offset between runs nearest `p`: before the run under or nearest
+    /// it, or after it when `p` lies past its middle.
+    pub fn offset_at(&self, p: NormPoint) -> usize {
+        let i = self.run_at(p);
+        match self.runs.get(i) {
+            Some(run) if p.x > run.rect.x + run.rect.w / 2. => i + 1,
+            _ => i,
         }
     }
 

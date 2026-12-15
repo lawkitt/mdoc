@@ -587,14 +587,12 @@ impl CommentRail {
                 })
             })
             .on_click(cx.listener(move |rail, _, _, cx| rail.toggle(i, cx)))
-            .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
-                let keys = &event.keystroke;
-                if keys.key == "c" && keys.modifiers.secondary(cx) {
-                    // The original's comment text is never scanned: a hand
-                    // copy not known to be clean, so marked (#1209).
-                    cx.write_to_clipboard(crate::review::restored_clipboard::item(copy.clone()));
-                    cx.stop_propagation();
-                }
+            // ⌘C / Ctrl+C is the viewer's Copy here; the card takes it before
+            // the page selection does.
+            .on_action(cx.listener(move |_, _: &gpui_pdf::Copy, _, cx| {
+                // The original's comment text is never scanned: a hand
+                // copy not known to be clean, so marked (#1209).
+                cx.write_to_clipboard(crate::review::restored_clipboard::item(copy.clone()));
             }))
             .into_any_element()
     }

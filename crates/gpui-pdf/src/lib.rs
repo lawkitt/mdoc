@@ -2724,8 +2724,11 @@ impl Render for PdfView {
                                 v.border_b_2().border_color(line)
                             })
                             .cursor_pointer()
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(PdfEvent::MarkClicked(key));
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                // A drag that started here selected text.
+                                if !this.select.moved() {
+                                    cx.emit(PdfEvent::MarkClicked(key));
+                                }
                             })),
                     );
                 }
@@ -2748,6 +2751,7 @@ impl Render for PdfView {
                             .cursor_pointer()
                             .hover(move |h| h.bg(overlays.link_hover))
                             .on_click(cx.listener(move |this, _, _window, cx| match &target {
+                                _ if this.select.moved() => {}
                                 LinkTarget::Page(p) => this.go_to_page(*p, cx),
                                 LinkTarget::Uri(u) if allowed_uri(u) => cx.open_url(u),
                                 LinkTarget::Uri(_) => {}
@@ -2781,8 +2785,9 @@ impl Render for PdfView {
                             .cursor_pointer()
                             .hover(move |h| h.bg(overlays.field_hover))
                             .on_click(cx.listener(move |this, _, _window, cx| {
-                                if let Some(bounds) =
-                                    this.field_screen_bounds(f.page, (nx, ny, nw, nh))
+                                if !this.select.moved()
+                                    && let Some(bounds) =
+                                        this.field_screen_bounds(f.page, (nx, ny, nw, nh))
                                 {
                                     cx.emit(PdfEvent::FieldClicked {
                                         field: f.clone(),
@@ -3408,11 +3413,15 @@ impl Render for PdfView {
                                 .child({
                                     let view = cx.entity().downgrade();
                                     let dragging = self.select.dragging();
+                                    let waiting = self.select.waiting();
                                     gpui::canvas(
                                         |_, _, _| {},
                                         move |_, _, window, _| {
                                             if dragging {
-                                                selection::follow_drag(view, window);
+                                                selection::follow_drag(view.clone(), window);
+                                            }
+                                            if waiting {
+                                                selection::cancel_on_press(view, window);
                                             }
                                         },
                                     )

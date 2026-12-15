@@ -153,3 +153,35 @@ fn a_copy_from_the_original_is_marked_unless_the_markdown_holds_it_clean(cx: &mu
         "the names it holds are replaced in the Markdown"
     );
 }
+
+/// Done when: a replaced name copied from the Original is marked even where
+/// the Markdown still holds its letters inside another word.
+#[gpui::test]
+fn a_replaced_name_inside_another_word_copies_marked(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = imported(&tabs, cx, dir.path(), "note.pdf", "Ann");
+    find_names(&view, cx, &[(Person, "Ann")]);
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    cx.run_until_parked();
+    // The user writes a word that holds the name's letters.
+    let editor = cx.update(|_, cx| view.read(cx).editor.clone());
+    let end = editor.read_with(cx, |e, _| e.text().trim_end().len());
+    let focus = editor.read_with(cx, |e, cx| e.focus_handle(cx));
+    cx.update(|window, cx| window.focus(&focus, cx));
+    editor.update(cx, |e, cx| e.set_selection(end..end, cx));
+    cx.simulate_input(" Annual report.");
+    // Its edit scan finds nothing new.
+    *crate::review::TEST_SCAN.lock().unwrap() = Some(|_| Vec::new());
+    wait(cx, 1600);
+    wait(cx, 1600);
+    let markdown = editor.read_with(cx, |e, _| e.text().to_owned());
+    assert!(
+        markdown.contains("Annual") && !markdown.contains("Ann "),
+        "{markdown:?}"
+    );
+    assert_eq!(copy_original(&view, cx), ("Ann".into(), true));
+}

@@ -526,8 +526,9 @@ fn transparent_or_clipped_out_text_is_out() {
     assert!(only_visible_alice(page));
 }
 
-/// Select All and Copy hand the host the visible text only, page by page,
-/// and a page that could not be judged makes the copy uncertain.
+/// Select All and Copy hand the host the visible text only, page by page;
+/// a page that could not be judged gives none and makes the copy uncertain;
+/// another command first supersedes a Copy still waiting for its pages.
 #[gpui::test]
 fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
     use std::{cell::RefCell, rc::Rc};
@@ -584,15 +585,29 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
             .detach()
         });
         cx.run_until_parked();
+        // A command run while a Copy waits for its pages supersedes it.
+        cx.update(|window, cx| {
+            window.focus(&view.read(cx).focus_handle(cx), cx);
+            crate::bind_keys(cx);
+        });
+        view.update(cx, |view, cx| {
+            view.select_all(cx);
+            view.copy(cx);
+        });
+        cx.simulate_keystrokes("pagedown");
+        cx.run_until_parked();
+        assert!(copies.borrow().is_empty(), "superseded");
         view.update(cx, |view, cx| {
             view.select_all(cx);
             view.copy(cx);
         });
         cx.run_until_parked();
+        // A page that could not be judged gives nothing.
+        let text = if uncertain { "Alice" } else { "Alice\n\nBob" };
         assert_eq!(
             *copies.borrow(),
             [SourceCopy {
-                text: "Alice\n\nBob".into(),
+                text: text.into(),
                 uncertain
             }]
         );

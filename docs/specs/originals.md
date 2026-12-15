@@ -36,8 +36,10 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Existing invisible OCR text counts only over a drawn image that shows ink
   under it: an invisible glyph alone proves nothing. mdoc never recognizes
   text for this layer, so an image-only page has none.
-- A page whose annotations can't all be read keeps its text, as the
-  Markdown does, and is uncertain: a copy that touches it is never clean.
+- A page whose annotations can't all be read, or with more paint than is
+  judged, keeps its text for Find, as the Markdown does, and is uncertain:
+  selection and Copy leave its text out, since a cover there may be unread,
+  and a copy that touches it is never clean.
 - mdoc never writes the source file; the display fix-up rewrites a copy in
   memory, and leaves a dark highlight drawn, because it is a cover.
 - Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
@@ -46,7 +48,10 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   draw order with pages joined by one blank line, and whether a page it
   touches is uncertain. The host puts it there plainly only when nothing is
   uncertain and every place its words stand in the Markdown checks clean
-  as a hand copy; otherwise marked. ⇧⌘C (Copy for AI) never takes it.
+  as a hand copy, with the review settled and no name the tab knows in it;
+  otherwise marked. A Copy still waiting for its pages copies what was
+  selected when asked, and gives up when another command or a press comes
+  first. ⇧⌘C (Copy for AI) never takes it.
 
 ## DOCX rendering
 

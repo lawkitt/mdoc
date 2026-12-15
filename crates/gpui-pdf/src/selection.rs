@@ -12,7 +12,13 @@
 //! Copy never writes the clipboard: it hands the host the text
 //! ([`PdfEvent::Copy`]), which decides how it goes on the clipboard. The text
 //! is in draw order, with pages joined by one blank line; Copy waits in the
-//! background for every page it covers.
+//! background for every page it covers, copies what was selected when it was
+//! asked, and gives up if another command or a press comes first, so a late
+//! copy never replaces what the user copied since.
+//!
+//! A page that could not be judged ([`crate::PageText::is_uncertain`]) is
+//! neither highlighted nor copied: a cover there may be unread, and a covered
+//! name must never reach the clipboard, marked or not.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -69,8 +75,14 @@ pub(crate) struct SelectState {
     pointer: Option<Point<Pixels>>,
     /// The loop scrolling while a drag is past the top or bottom edge.
     autoscroll: Option<gpui::Task<()>>,
-    /// A Copy waits for the text of the pages it covers.
-    pending_copy: bool,
+    /// A Copy waits for the text of the pages it covers: what was selected
+    /// when it was asked.
+    pending_copy: Option<Selection>,
+    /// Ends the wait when another command runs first.
+    copy_watch: Option<gpui::Subscription>,
+    /// The press has dragged the selection's head off its anchor, so it is a
+    /// selection and not a click on a link, field or mark.
+    moved: bool,
     /// The right-click menu, open at this window point.
     pub(crate) menu: Option<Point<Pixels>>,
 }
@@ -99,8 +111,8 @@ impl PdfView {
 
     /// Clear the selection.
     pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
-        if self.select.selection.take().is_some() || self.select.pending_copy {
-            self.select.pending_copy = false;
+        self.cancel_copy();
+        if self.select.selection.take().is_some() {
             cx.notify();
         }
     }
@@ -109,50 +121,67 @@ impl PdfView {
     /// host gets it as [`PdfEvent::Copy`]. Nothing selected: nothing happens.
     pub fn copy(&mut self, cx: &mut Context<Self>) {
         self.select.menu = None;
-        let Some(pages) = self.selected_pages() else {
+        let Some(selection) = self.select.selection else {
             return;
         };
-        for page in pages {
-            self.ensure_page_text(page, cx);
-        }
-        self.select.pending_copy = true;
+        self.ensure_pages(selection, cx);
+        self.select.pending_copy = Some(selection);
+        // Any other command first (Copy for AI, say) supersedes this copy.
+        self.select.copy_watch = Some(cx.observe_keystrokes(|this, event, _, _| {
+            let ours = (event.action.as_ref()).is_some_and(|a| {
+                a.as_any().is::<crate::Copy>() || a.as_any().is::<crate::SelectAll>()
+            });
+            if event.action.is_some() && !ours {
+                this.cancel_copy();
+            }
+        }));
         self.finish_copy(cx);
     }
 
-    /// The pages the selection covers.
-    fn selected_pages(&self) -> Option<Range<usize>> {
-        match self.select.selection? {
-            Selection::All => Some(0..self.dims.len()),
+    /// Give up a Copy still waiting for its pages.
+    pub(crate) fn cancel_copy(&mut self) {
+        self.select.pending_copy = None;
+    }
+
+    /// The pages `selection` covers.
+    fn pages_of(&self, selection: Selection) -> Range<usize> {
+        match selection {
+            Selection::All => 0..self.dims.len(),
             Selection::Range { anchor, head, .. } => {
-                Some(anchor.page.min(head.page)..anchor.page.max(head.page) + 1)
+                anchor.page.min(head.page)..anchor.page.max(head.page) + 1
             }
+        }
+    }
+
+    /// Read the text of every page `selection` covers, in the background.
+    fn ensure_pages(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        for page in self.pages_of(selection) {
+            self.ensure_page_text(page, cx);
         }
     }
 
     /// Hand the host a pending copy once every page it covers is read (called
     /// again as each page's text arrives).
     pub(crate) fn finish_copy(&mut self, cx: &mut Context<Self>) {
-        if !self.select.pending_copy {
-            return;
-        }
-        let Some(pages) = self.selected_pages() else {
-            self.select.pending_copy = false;
+        let Some(selection) = self.select.pending_copy else {
             return;
         };
+        let pages = self.pages_of(selection);
         if pages
             .clone()
             .any(|p| matches!(self.page_text.get(&p), None | Some(TextSlot::Loading)))
         {
             return;
         }
-        self.select.pending_copy = false;
+        self.select.pending_copy = None;
+        self.select.copy_watch = None;
         let mut parts = Vec::new();
         let mut uncertain = false;
         for page in pages {
             match self.page_text.get(&page) {
                 Some(TextSlot::Ready(text)) => {
                     uncertain |= text.is_uncertain();
-                    if let Some(range) = self.page_range(page) {
+                    if let Some(range) = self.range_of(selection, page) {
                         let part = text.text_in(range);
                         if !part.is_empty() {
                             parts.push(part);
@@ -173,10 +202,19 @@ impl PdfView {
     /// The runs of `page` the selection holds, once the page's text is read;
     /// `None` when it holds none there.
     pub(crate) fn page_range(&self, page: usize) -> Option<Range<usize>> {
+        self.range_of(self.select.selection?, page)
+    }
+
+    /// The runs of `page` that `selection` holds; none on a page that could
+    /// not be judged.
+    fn range_of(&self, selection: Selection, page: usize) -> Option<Range<usize>> {
         let Some(TextSlot::Ready(text)) = self.page_text.get(&page) else {
             return None;
         };
-        let range = match self.select.selection? {
+        if text.is_uncertain() {
+            return None;
+        }
+        let range = match selection {
             Selection::All => 0..text.len(),
             Selection::Range { anchor, head, unit } => {
                 let (lo, hi) = if (anchor.page, anchor.at.y, anchor.at.x)
@@ -189,13 +227,15 @@ impl PdfView {
                 if page < lo.page || page > hi.page {
                     return None;
                 }
-                let span = |end: End| {
-                    let at = text.offset_at(end.at);
-                    match unit {
-                        Unit::Glyph => at..at,
-                        Unit::Word => text.word_at(at),
-                        Unit::Line => text.line_at(at),
+                // A word or line is the one holding the glyph hit; a drag's
+                // end falls between glyphs.
+                let span = |end: End| match unit {
+                    Unit::Glyph => {
+                        let at = text.offset_at(end.at);
+                        at..at
                     }
+                    Unit::Word => text.word_at(text.run_at(end.at)),
+                    Unit::Line => text.line_at(text.run_at(end.at)),
                 };
                 match (page == lo.page, page == hi.page) {
                     (true, true) => {
@@ -252,6 +292,7 @@ impl PdfView {
     /// gaps, a host's cards) leaves it.
     pub(crate) fn press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         self.select.menu = None;
+        self.select.moved = false;
         let Some((page, at, true)) = self.locate(event.position) else {
             return;
         };
@@ -273,6 +314,9 @@ impl PdfView {
         });
         self.select.dragging = true;
         self.select.pointer = Some(event.position);
+        if let Some(selection) = self.select.selection {
+            self.ensure_pages(selection, cx);
+        }
         cx.notify();
     }
 
@@ -354,11 +398,14 @@ impl PdfView {
         };
         self.ensure_page_text(page, cx);
         if let Some(Selection::Range { anchor, unit, .. }) = self.select.selection {
-            self.select.selection = Some(Selection::Range {
+            let selection = Selection::Range {
                 anchor,
                 head: End { page, at },
                 unit,
-            });
+            };
+            self.select.moved |= anchor != (End { page, at });
+            self.select.selection = Some(selection);
+            self.ensure_pages(selection, cx);
             cx.notify();
         }
     }
@@ -391,6 +438,26 @@ impl SelectState {
     pub(crate) fn dragging(&self) -> bool {
         self.dragging
     }
+
+    /// A Copy waits for its pages.
+    pub(crate) fn waiting(&self) -> bool {
+        self.pending_copy.is_some()
+    }
+
+    /// The last press dragged out a selection: no click on what it began on.
+    pub(crate) fn moved(&self) -> bool {
+        self.moved
+    }
+}
+
+/// While a Copy waits, a press anywhere in the window gives it up: the user
+/// moved on (called while painting).
+pub(crate) fn cancel_on_press(view: WeakEntity<PdfView>, window: &mut Window) {
+    window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+        if phase == gpui::DispatchPhase::Capture {
+            view.update(cx, |this, _| this.cancel_copy()).ok();
+        }
+    });
 }
 
 /// While a drag runs, follow the pointer anywhere in the window, so a drag

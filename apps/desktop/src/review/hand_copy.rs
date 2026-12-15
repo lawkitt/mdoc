@@ -115,19 +115,29 @@ impl DocumentView {
     }
 
     /// The clipboard item for a copy from the source pane: plain only when
-    /// nothing in it is uncertain and every place its text, spaces collapsed,
-    /// stands in the current Markdown is clean; else marked.
+    /// nothing in it is uncertain, the review is settled (no scan, discovery
+    /// or edit scan to come), it holds no name the tab knows, and every place
+    /// its text stands in the current Markdown, as whole words with spaces
+    /// collapsed, is clean; else marked. Too many places to check read as
+    /// not clean.
     pub(crate) fn source_copy_item(&self, copy: &gpui_pdf::SourceCopy, cx: &App) -> ClipboardItem {
+        const MAX_PLACES: usize = 64;
         let text = self.editor.read(cx).text();
-        let places = places(text, &copy.text);
         let clean = !copy.uncertain
-            && !places.is_empty()
-            && places.into_iter().all(|range| {
-                matches!(
-                    self.selection_check(text, range),
-                    Some(SelectionCheck::Clean)
-                )
-            });
+            && self.review_settled()
+            && !self.pii.review.edits_unscanned()
+            && RestoreMap::from_restorable(self.known_identities()).known_names(&copy.text) == 0
+            && {
+                let places = places(text, &copy.text);
+                !places.is_empty()
+                    && places.len() <= MAX_PLACES
+                    && places.into_iter().all(|range| {
+                        matches!(
+                            self.selection_check(text, range),
+                            Some(SelectionCheck::Clean)
+                        )
+                    })
+            };
         if clean {
             ClipboardItem::new_string(copy.text.clone())
         } else {
@@ -228,8 +238,8 @@ impl DocumentView {
     }
 }
 
-/// Where `needle` stands in `text` with every run of whitespace in either
-/// read as one space: the byte ranges in `text`.
+/// Where `needle` stands in `text` as whole words, with every run of
+/// whitespace in either read as one space: the byte ranges in `text`.
 fn places(text: &str, needle: &str) -> Vec<Range<usize>> {
     let needle = needle.split_whitespace().collect::<Vec<_>>().join(" ");
     if needle.is_empty() {
@@ -252,7 +262,14 @@ fn places(text: &str, needle: &str) -> Vec<Range<usize>> {
         flat.push(c);
         from.extend(std::iter::repeat_n(at, flat.len() - before));
     }
+    // Whole words only: "Ann" is not in "Annual".
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     flat.match_indices(&needle)
+        .filter(|(start, found)| {
+            let (before, after) = (&flat[..*start], &flat[start + found.len()..]);
+            !(word(before.chars().next_back()) && word(needle.chars().next()))
+                && !(word(after.chars().next()) && word(needle.chars().next_back()))
+        })
         .map(|(start, found)| {
             let last = start + found.len() - 1;
             let end = from[last] + text[from[last]..].chars().next().map_or(0, char::len_utf8);
