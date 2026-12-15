@@ -12,10 +12,12 @@
 //! to disk.
 //!
 //! RC4 and RC4 CryptoAPI are craft-offcrypto's (`craft_offcrypto::rc4`): the
-//! header, the password check and each block's key. The XOR obfuscation and
-//! the FIB rewrite are mdoc's, as craft-doc-binary keeps its own private to
-//! its reader, which returns a document model rather than the decrypted file
-//! (#1007 item 5).
+//! header, the password check and each block's key. The XOR obfuscation is
+//! ported from storytold/craft-libs, `crates/doc-binary/src/crypt.rs` at
+//! revision 712b35379b17e442921c03855d4a5c2a2699968e (MIT OR Apache-2.0),
+//! written there from the public specifications; craft-doc-binary keeps it
+//! private to its reader, which returns a document model rather than the
+//! decrypted file (#1007 item 5).
 
 use crate::import::ImportError;
 use craft_offcrypto::rc4::Key;
