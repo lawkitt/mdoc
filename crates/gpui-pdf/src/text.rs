@@ -104,6 +104,10 @@ struct Candidate {
     up: kurbo::Vec2,
     /// How far the pen moves after it, in ems.
     advance: f64,
+    /// Where along its baseline it stands, from and to, in ems from its pen
+    /// origin: over its advance, or its drawn bounds where the advance
+    /// can't place it (zero, unknown). Never empty.
+    extent: (f64, f64),
     /// The annotation whose appearance drew it; `None` on the page itself.
     annot: Option<AnnotKind>,
     /// The `/ActualText` span it lies in: the converter's one word.
@@ -160,6 +164,9 @@ struct Collector {
     /// Open marked content: the `/ActualText` span each lies in.
     marked: Vec<Option<usize>>,
     spans: usize,
+    /// The `/ActualText` spans a glyph of which was never drawn (clipped
+    /// out, drawn at no size): they go whole.
+    lost: std::collections::HashSet<usize>,
 }
 
 impl Collector {
@@ -454,6 +461,14 @@ impl<'a> Device<'a> for Collector {
 }
 
 impl Collector {
+    /// A glyph of the open `/ActualText` span was never drawn: the span
+    /// goes whole.
+    fn lose_span(&mut self) {
+        if let Some(span) = self.marked.last().copied().flatten() {
+            self.lost.insert(span);
+        }
+    }
+
     /// Record one glyph whose glyph space maps to device space through `m`,
     /// `advance` glyph units wide.
     fn record_glyph(&mut self, glyph: &Glyph<'_>, m: Affine, look: Look, advance: f64) {
@@ -479,13 +494,26 @@ impl Collector {
             user * Point::new(0., EM) - origin,
         );
         // The font's own advance, else the pen's move to the next glyph.
-        let pen = match glyph {
-            Glyph::Outline(o) => o.advance_width().map(f64::from),
+        let width = match glyph {
+            Glyph::Outline(o) => o.advance_width(),
+            Glyph::Type3(t) => t.advance_width(),
+        }
+        .map(f64::from)
+        .filter(|a| a.is_finite() && *a >= 0.);
+        let pen = width.unwrap_or(advance) / EM;
+        let outline = match glyph {
+            Glyph::Outline(o) => Some(o.outline().bounding_box()),
             Glyph::Type3(_) => None,
         }
-        .filter(|a| a.is_finite() && *a >= 0.)
-        .unwrap_or(advance)
-            / EM;
+        .filter(|b| b.area() > 0.);
+        // A glyph with no outline (an OCR layer's GlyphLessFont, a Type3
+        // procedure) stands for the em box its advance spans.
+        let spans = width.filter(|w| *w > 0.).unwrap_or(advance);
+        let extent = match (width.filter(|w| *w > 0.), outline) {
+            (Some(w), _) => (0., w / EM),
+            (None, Some(b)) => (b.x0 / EM, b.x1 / EM),
+            (None, None) => (0., spans / EM),
+        };
         // On-page bbox: the glyph outline transformed by `m` (the run's transform
         // times the glyph's own, mirroring hayro's renderer). Device space here is
         // page points with a top-left origin (we run at scale 1 with
@@ -502,14 +530,7 @@ impl Collector {
                 true,
             )
         } else {
-            // A glyph with no outline (an OCR layer's GlyphLessFont, a Type3
-            // procedure) stands for the em box its pen advance spans.
-            let outline = match glyph {
-                Glyph::Outline(o) => Some(o.outline().bounding_box()),
-                Glyph::Type3(_) => None,
-            }
-            .filter(|b| b.area() > 0.);
-            let gb = outline.unwrap_or(Rect::new(0., -0.2 * EM, advance, 0.8 * EM));
+            let gb = outline.unwrap_or(Rect::new(0., -0.2 * EM, spans, 0.8 * EM));
             // Transform the glyph-space bbox corners by `m`, take their extent.
             let corners = [
                 m * Point::new(gb.x0, gb.y0),
@@ -524,6 +545,7 @@ impl Collector {
                 });
             // Drawn at no size (`0 Tf`, a flattened matrix): nothing shows.
             if !(bbox.width() > MIN_SIDE && bbox.height() > MIN_SIDE) {
+                self.lose_span();
                 return;
             }
             (text, bbox, outline.is_some())
@@ -533,6 +555,7 @@ impl Collector {
         let inside = clip.intersect(bbox);
         let clipped = inside.width() <= 0. || inside.height() <= 0.;
         if clipped && !clip.contains(bbox.center()) {
+            self.lose_span();
             return;
         }
         let seq = self.next_seq();
@@ -550,6 +573,7 @@ impl Collector {
             along,
             up,
             advance: pen,
+            extent,
             annot: self.drawing,
             span: self.marked.last().copied().flatten(),
         });
@@ -654,6 +678,7 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         drawing: None,
         marked: Vec::new(),
         spans: 0,
+        lost: Default::default(),
     };
     interpret_page(page, &mut pass(RenderContent::PAGE), &mut collector);
     collector.clips.truncate(1);
@@ -666,7 +691,10 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     }
 
     let Collector {
-        candidates, log, ..
+        candidates,
+        log,
+        lost,
+        ..
     } = collector;
     // Covers and hidden paint first: a glyph shows if any drawing of it does.
     let shows = |c: &Candidate, look: Look| !log.hides(c.shown, c.seq, look);
@@ -724,12 +752,14 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         }
     }
 
-    // An `/ActualText` span any glyph of which is hidden or covered goes
-    // whole: its text can't be told apart by glyph.
-    let gone: std::collections::HashSet<usize> = (candidates.iter().zip(&keep))
-        .filter(|(c, k)| !**k && c.text != " ")
-        .filter_map(|(c, _)| c.span)
-        .collect();
+    // An `/ActualText` span any glyph of which is hidden, covered or never
+    // drawn goes whole: its text can't be told apart by glyph.
+    let mut gone = lost;
+    gone.extend(
+        (candidates.iter().zip(&keep))
+            .filter(|(c, k)| !**k && c.text != " ")
+            .filter_map(|(c, _)| c.span),
+    );
     for (c, k) in candidates.iter().zip(keep.iter_mut()) {
         if c.span.is_some_and(|span| gone.contains(&span)) {
             *k = false;
@@ -938,7 +968,8 @@ const UPRIGHT: f64 = 0.008_727;
 /// (pdf-inspector's annotation covers, from PdfCraft's audit):
 ///
 /// - a word is the non-space characters of one show operator between
-///   spaces, and an `/ActualText` span is one word;
+///   spaces; each glyph of an `/ActualText` span is judged alone, and the
+///   span goes whole when any of them is out;
 /// - its box is its glyphs' measured boxes, each over its own advance from
 ///   its own pen origin, from a quarter of its height below its baseline to
 ///   its full height above; a glyph holding several characters (a
@@ -959,17 +990,20 @@ fn covered_by_marks(candidates: &[Candidate], log: &PaintLog) -> Vec<bool> {
         out.fill(true);
         return out;
     }
-    let unit = |c: &Candidate| match c.span {
-        Some(span) => (true, span),
-        None => (false, c.run),
-    };
+    // A glyph of an `/ActualText` span alone, as a run of one: its own
+    // orientation, look and box. Its span then goes whole when any glyph of
+    // it is out (see `page_text`).
     let mut start = 0;
     while start < candidates.len() {
-        let key = unit(&candidates[start]);
-        let end = (start..candidates.len())
-            .find(|&i| unit(&candidates[i]) != key)
-            .unwrap_or(candidates.len());
-        judge_unit(&candidates[start..end], key.0, log, &mut out[start..end]);
+        let end = match candidates[start].span {
+            Some(_) => start + 1,
+            None => (start..candidates.len())
+                .find(|&i| {
+                    candidates[i].span.is_some() || candidates[i].run != candidates[start].run
+                })
+                .unwrap_or(candidates.len()),
+        };
+        judge_unit(&candidates[start..end], log, &mut out[start..end]);
         start = end;
     }
     out
@@ -985,11 +1019,8 @@ const PIECE_GAP_EMS: f64 = 0.08;
 /// of [`PIECE_GAP_EMS`] or more: a `TJ` offset the converter may break the
 /// run at. A word either judgment covers is out, so the viewer is at least
 /// as strict however the converter's thresholds fall.
-fn judge_unit(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]) {
-    judge_run(run, one_word, log, out);
-    if one_word {
-        return;
-    }
+fn judge_unit(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
+    judge_run(run, log, out);
     let breaks: Vec<usize> = (1..run.len())
         .filter(|&i| {
             let (a, b) = (&run[i - 1], &run[i]);
@@ -1008,24 +1039,35 @@ fn judge_unit(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool
         .chain(breaks.iter().copied())
         .zip(breaks.iter().copied().chain(std::iter::once(run.len())))
     {
-        judge_run(&run[from..to], false, log, &mut piece[from..to]);
+        judge_run(&run[from..to], log, &mut piece[from..to]);
     }
     for (o, p) in out.iter_mut().zip(piece) {
         *o |= p;
     }
 }
 
-/// [`covered_by_marks`] for one show operator's glyphs, or one
-/// `/ActualText` span's (`one_word`). A word is out when a mark covers it;
-/// otherwise each glyph half under one box of a mark is out and the rest
-/// stays, as the converter judges (#1850): "Account:1234" with only "1234"
-/// under a mark keeps "Account:". A span's text can't be told apart by
-/// glyph, so it goes whole when any glyph of it is out.
-fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]) {
-    let Some(first) = run.iter().find(|c| c.text != " ") else {
+/// Whether a mark that hides any of `glyphs` as drawn covers `test`'s
+/// area: a mark counts against the word when it hides one of its glyphs.
+fn hides_any(glyphs: &[Candidate], test: impl Fn(Look, Option<Look>) -> bool) -> bool {
+    let mut looks: Vec<(Look, Option<Look>)> = Vec::new();
+    for c in glyphs.iter().filter(|c| c.text != " ") {
+        if !looks.contains(&(c.look, c.also)) {
+            looks.push((c.look, c.also));
+        }
+    }
+    looks.into_iter().any(|(look, also)| test(look, also))
+}
+
+/// [`covered_by_marks`] for one show operator's glyphs, or one glyph of an
+/// `/ActualText` span. A word is out when a mark covers it; otherwise each
+/// glyph half under one box of a mark is out and the rest stays, as the
+/// converter judges (#1850): "Account:1234" with only "1234" under a mark
+/// keeps "Account:". Each glyph is judged as drawn (its colour and
+/// stroke), and a word by every way its glyphs were drawn.
+fn judge_run(run: &[Candidate], log: &PaintLog, out: &mut [bool]) {
+    if run.iter().all(|c| c.text == " ") {
         return;
-    };
-    let (look, also) = (first.look, first.also);
+    }
     let (head, last) = (&run[0], &run[run.len() - 1]);
     let (em, height) = (head.along.hypot(), head.up.hypot());
     let upright = em > 0.
@@ -1037,23 +1079,19 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         // The word whole, else glyph by glyph.
         let judge = |word: std::ops::Range<usize>, out: &mut [bool]| {
             let boxes: Vec<Rect> = run[word.clone()].iter().map(|c| c.bbox).collect();
-            if log.marks_word(&boxes, look, also) {
+            if hides_any(&run[word.clone()], |look, also| {
+                log.marks_word(&boxes, look, also)
+            }) {
                 out[word].fill(true);
                 return;
             }
             for i in word {
-                if run[i].text != " " && log.marks_word(&[run[i].bbox], look, also) {
+                let c = &run[i];
+                if c.text != " " && log.marks_word(&[c.bbox], c.look, c.also) {
                     out[i] = true;
                 }
             }
         };
-        if one_word {
-            judge(0..run.len(), out);
-            if out.iter().any(|&o| o) {
-                out.fill(true);
-            }
-            return;
-        }
         for word in words(run) {
             judge(word, out);
         }
@@ -1066,15 +1104,19 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         .sum();
     let width = (last.origin.x - head.origin.x) * dir + last.advance * em;
     let (bottom, top) = (head.origin.y - 0.25 * height, head.origin.y + height);
-    // Each glyph's box: over its measured advance from its own pen origin,
-    // from a quarter of its height below its own baseline to its full
-    // height above.
+    // Each glyph's box: over its measured extent along its baseline from
+    // its own pen origin, from a quarter of its height below that baseline
+    // to its full height above.
     let glyph = |c: &Candidate| {
-        let (end, height) = (c.origin.x + c.along.x * c.advance, c.up.hypot());
+        let (a, b) = (
+            c.origin.x + c.along.x * c.extent.0,
+            c.origin.x + c.along.x * c.extent.1,
+        );
+        let height = c.up.hypot();
         Rect::new(
-            c.origin.x.min(end),
+            a.min(b),
             c.origin.y - 0.25 * height,
-            c.origin.x.max(end),
+            a.max(b),
             c.origin.y + height,
         )
     };
@@ -1084,11 +1126,11 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         let reach = 0.6 * height * total as f64;
         let end = head.origin.x + dir * width.max(0.);
         let mut area = Rect::new(head.origin.x.min(end), bottom, head.origin.x.max(end), top);
-        // Wherever its glyphs stand, a span's lines too.
         if let Some(glyphs) = union(&mut run.iter().map(glyph)) {
             area = area.union(glyphs);
         }
-        if log.touches(area.inflate(reach, 0.), look, also) {
+        let area = area.inflate(reach, 0.);
+        if hides_any(run, |look, also| log.touches(area, look, also)) {
             out.fill(true);
         }
         return;
@@ -1104,11 +1146,14 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
             log.covers_word(part, c.look, c.also)
         })
     };
-    // The word whole, over its glyphs' boxes, else glyph by glyph; a span
-    // whole when any glyph of it is out (its text can't be told apart).
+    // The word whole, over its glyphs' boxes, else glyph by glyph.
     let judge = |range: std::ops::Range<usize>, out: &mut [bool]| {
-        let whole = union(&mut (run[range.clone()].iter()).map(glyph))
-            .is_some_and(|word| log.covers_word(word, look, also));
+        let word = union(&mut (run[range.clone()].iter()).map(glyph));
+        let whole = word.is_some_and(|word| {
+            hides_any(&run[range.clone()], |look, also| {
+                log.covers_word(word, look, also)
+            })
+        });
         if whole {
             out[range].fill(true);
             return;
@@ -1119,13 +1164,6 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
             }
         }
     };
-    if one_word {
-        judge(0..run.len(), out);
-        if out.iter().any(|&o| o) {
-            out.fill(true);
-        }
-        return;
-    }
     let mut word: Option<usize> = None;
     for (i, c) in run.iter().enumerate() {
         if c.text == " " {

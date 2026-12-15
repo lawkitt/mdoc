@@ -73,19 +73,52 @@ fn glyphless(doc: &mut Lopdf) -> Object {
         .into()
 }
 
+/// A Type3 font whose "A" and "B" paint their boxes: "A" 1000 units wide,
+/// "B" 200.
+fn blocks(doc: &mut Lopdf) -> Object {
+    let mut procs = Dictionary::new();
+    for (name, proc) in [
+        ("A", "1000 0 d0 0 0 1000 700 re f"),
+        ("B", "200 0 d0 0 0 200 700 re f"),
+    ] {
+        let stream = Stream::new(dictionary! {}, proc.as_bytes().to_vec());
+        procs.set(name, doc.add_object(stream));
+    }
+    doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type3",
+    "FontMatrix" => numbers(&[0.001, 0., 0., 0.001, 0., 0.]),
+    "FontBBox" => numbers(&[0., 0., 1000., 700.]), "CharProcs" => procs,
+    "Encoding" => dictionary! { "Differences" => vec![65.into(), "A".into(), "B".into()] },
+    "FirstChar" => 65, "LastChar" => 66,
+    "Widths" => numbers(&[1000., 200.]), "Resources" => dictionary! {} })
+        .into()
+}
+
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, Times as `/F3`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// `/F2`, Times as `/F3`, [`blocks`] as `/F4`, Liberation Sans embedded
+/// with "0" its width and "1" none as `/F5`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
 /// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
     let glyphless = glyphless(&mut doc);
+    let blocks = blocks(&mut doc);
+    let sans = include_bytes!("../../../resources/fonts/LiberationSans-Regular.ttf");
+    let sans = doc.add_object(Stream::new(dictionary! {}, sans.to_vec()));
+    let zero = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "TrueType",
+    "BaseFont" => "LiberationSans", "FirstChar" => 48, "LastChar" => 49,
+    "Widths" => numbers(&[556., 0.]), "Encoding" => "WinAnsiEncoding",
+    "FontDescriptor" => dictionary! {
+        "Type" => "FontDescriptor", "FontName" => "LiberationSans", "Flags" => 32,
+        "FontBBox" => numbers(&[-203., -303., 1050., 910.]), "ItalicAngle" => 0,
+        "Ascent" => 905, "Descent" => -212, "CapHeight" => 716, "StemV" => 80,
+        "FontFile2" => sans } });
     let times = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Times-Roman", "Encoding" => "WinAnsiEncoding" });
     let image = doc.add_object(scan());
     let resources = doc.add_object(dictionary! {
-        "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times },
+        "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times, "F4" => blocks,
+            "F5" => zero },
         "XObject" => dictionary! { "Im1" => image },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
             "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
@@ -1362,4 +1395,92 @@ fn turned_text_goes_by_one_box_not_several() {
         ..Page::default()
     }]))[0];
     assert_eq!(page.text(), "W");
+}
+
+/// "Alice", then `inside` as one `/ActualText` span of "Account:1234":
+/// the page's text, with `annots`.
+fn span_text(inside: &str, annots: Vec<Object>) -> String {
+    let content = format!(
+        // First: colours and render modes last past `ET`.
+        "{}/Span <</ActualText (Account:1234)>> BDC {inside}EMC\n",
+        word(50, 100, "", "Alice"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots,
+        ..Page::default()
+    }]))[0];
+    page.text()
+}
+
+/// Each glyph of an `/ActualText` span is judged on its own, as drawn
+/// (orientation, colour), and so is never judged over the blank between
+/// its lines; any glyph out takes the span (#1851 review).
+#[test]
+fn a_spans_glyphs_are_each_judged_as_drawn() {
+    let redact = |rect| annot("Redact", rect, Dictionary::new());
+    // Its digits turned a quarter, up from (200, 120), under a redaction.
+    let turned = "BT /F1 12 Tf 50 300 Td (Account:) Tj ET \
+        BT /F1 12 Tf 0 1 -1 0 200 120 Tm (1234) Tj ET ";
+    assert_eq!(
+        span_text(turned, vec![redact([185., 119., 202., 149.])]),
+        "Alice"
+    );
+    // Turned, a red label and black digits, a black highlight over the
+    // digits only: it hides them, so the span goes.
+    let quad = numbers(&[185., 188., 202., 188., 185., 159., 202., 159.]);
+    let highlight = annot(
+        "Highlight",
+        [185., 159., 202., 188.],
+        dictionary! { "C" => numbers(&[0., 0., 0.]), "QuadPoints" => quad },
+    );
+    let colours = "BT /F1 12 Tf 1 0 0 rg 0 1 -1 0 200 100 Tm (Account:) Tj ET \
+        BT /F1 12 Tf 0 g 0 1 -1 0 200 160 Tm (1234) Tj ET ";
+    assert_eq!(span_text(colours, vec![highlight]), "Alice");
+    // Two lines, a redaction over the blank between them only: it covers
+    // no glyph, so the span stays.
+    let lines = "BT /F1 12 Tf 50 300 Td (Account:) Tj ET \
+        BT /F1 12 Tf 100 200 Td (1234) Tj ET ";
+    let text = span_text(lines, vec![redact([45., 220., 135., 290.])]);
+    assert!(
+        text.contains("Account:") && text.contains("1234"),
+        "{text:?}"
+    );
+}
+
+/// A span with a glyph never drawn (clipped out) goes whole: what it
+/// stands for can't be told apart by glyph (#1851 review).
+#[test]
+fn a_span_with_a_glyph_clipped_out_goes_whole() {
+    let clipped = "q 0 0 400 250 re W n \
+        BT /F1 12 Tf 50 200 Td (Account:) Tj ET \
+        BT /F1 12 Tf 50 300 Td (1234) Tj ET Q ";
+    assert_eq!(span_text(clipped, vec![]), "Alice");
+}
+
+/// A glyph whose font gives it no advance is judged over its drawn
+/// bounds: a box over it takes it (#1851 review).
+#[test]
+fn a_glyph_without_an_advance_is_judged_where_it_draws() {
+    // `/F5`, "1" no wide but drawn whole: "00001" draws its "1" from 76.7,
+    // its ink over about 77.9–81.0.
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F5 12 Tf 50 300 Td (00001) Tj ET\n".into(),
+        annots: vec![annot("Redact", [77.5, 295., 81.5, 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "0000");
+}
+
+/// A Type3 glyph is judged over its font's own width: a tight box over a
+/// narrow last glyph takes it (#1851 review).
+#[test]
+fn a_type3_glyph_is_judged_over_its_own_width() {
+    // [`blocks`]: A 12 wide at 12 pt, then B 2.4, over x 62–64.4.
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F4 12 Tf 50 300 Td (AB) Tj ET\n".into(),
+        annots: vec![annot("Redact", [62., 295., 64.4, 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "A");
 }
