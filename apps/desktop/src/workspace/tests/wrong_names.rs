@@ -1776,16 +1776,20 @@ impl Run<'_> {
     }
 
     /// The reply just written fills `document`'s box. While a reply an
-    /// earlier fill wrote is still saved, the box saves over it, which
-    /// keeps the Project it is of; otherwise it saves a new reply where
-    /// the document is.
+    /// earlier fill wrote is still saved, the box saves over it: one of
+    /// the document's own stays its, and one of a Project stays that
+    /// Project's while the document is there. Otherwise the fill is a new
+    /// reply where the document is, and a Project's earlier one stays.
     fn refill(&mut self, document: usize) {
         let tag = self.world.replies.len() - 1;
         let stored = self.stored_replies();
-        let fresh = (vec![tag], self.world.replies[tag].project.clone());
+        let here = self.world.replies[tag].project.clone();
+        let over = |(tags, project): &(Vec<usize>, Option<String>)| {
+            tags.iter().any(|t| stored.contains(t)) && (project.is_none() || *project == here)
+        };
         let (mut tags, project) = match self.world.boxes.remove(&document) {
-            Some((tags, project)) if tags.iter().any(|t| stored.contains(t)) => (tags, project),
-            _ => fresh,
+            Some(saved) if over(&saved) => saved,
+            _ => (vec![tag], here),
         };
         if !tags.contains(&tag) {
             tags.push(tag);
