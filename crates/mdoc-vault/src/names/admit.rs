@@ -482,6 +482,8 @@ fn fates(
 /// the holder of the wordings it brings. Linked to its holder and not to
 /// the name that holder shows as, it leaves a group with the holder: an
 /// Unmerge of the holder must not leave their one wording in both groups.
+/// Of several holders in one group, the one `name_wordings` answers with:
+/// the name they show as when it is one of them, else the earliest.
 fn matched<'a>(
     incoming: &Incoming,
     before: &'a NamesTable,
@@ -489,51 +491,31 @@ fn matched<'a>(
     groups: &[&str],
 ) -> Option<&'a str> {
     let name = &incoming.names[at];
-    let mut holders: Vec<&str> = Vec::new();
-    let mut held: Vec<&str> = Vec::new();
-    for (_, wording) in &name.wordings {
-        let there = (before.names.iter()).filter(|there| {
-            there.category == name.category
-                && !there.forgotten()
-                && there.number_of(wording).is_some()
-        });
-        for holder in there {
-            if !holders.contains(&holder.id.as_str()) {
-                holders.push(&holder.id);
-            }
-            held.push(wording);
-        }
+    let holds = |there: &Name, wording: &str| {
+        there.category == name.category && !there.forgotten() && there.number_of(wording).is_some()
+    };
+    let holders: Vec<&Name> = (before.names.iter())
+        .filter(|there| {
+            name.wordings
+                .iter()
+                .any(|(_, wording)| holds(there, wording))
+        })
+        .collect();
+    let shows = |holder: &'a Name| before.shown_id(&holder.id).unwrap_or(&holder.id);
+    let shown = shows(holders.first()?);
+    if holders.iter().any(|holder| shows(holder) != shown) {
+        return None;
     }
-    let holder = joined(before, &holders)?;
     // No incoming name that shows apart from it at the source brings one
     // of those wordings.
+    let held = |wording: &str| holders.iter().any(|holder| holds(holder, wording));
     let apart = (incoming.names.iter().enumerate()).any(|(other, there)| {
         groups[other] != groups[at]
             && !there.forgotten
-            && (there.wordings.iter()).any(|(_, wording)| held.contains(&wording.as_str()))
+            && (there.wordings.iter()).any(|(_, wording)| held(wording))
     });
-    (!apart).then_some(holder)
-}
-
-/// The nearest name the links of every one of `names` reach, itself
-/// included: of one name, that name. `None` for none, and for names that
-/// show apart.
-fn joined<'a>(table: &'a NamesTable, names: &[&'a str]) -> Option<&'a str> {
-    let links = |id: &'a str| {
-        let mut on = vec![id];
-        let mut at = table.name(id);
-        for _ in 0..table.names.len() {
-            at = at.and_then(|name| table.name(name.merged_into.as_deref()?));
-            match at {
-                Some(next) => on.push(&next.id),
-                None => break,
-            }
-        }
-        on
-    };
-    let (first, rest) = names.split_first()?;
-    let rest: Vec<Vec<&str>> = rest.iter().map(|id| links(id)).collect();
-    (links(first).into_iter()).find(|id| rest.iter().all(|on| on.contains(id)))
+    let holder = (holders.iter().find(|holder| holder.id == shown)).unwrap_or(&holders[0]);
+    (!apart).then_some(&holder.id)
 }
 
 /// The id each incoming name shows as at the source, among those that

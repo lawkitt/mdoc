@@ -1,7 +1,7 @@
 //! Admitting a document's names (docs/specs/names-moves.md), the tables
 //! alone.
 use super::*;
-use mdoc_pii::Category::Person;
+use mdoc_pii::Category::{Organization, Person};
 
 /// A name of `category` holding `wordings`; `""` is an erased slot.
 fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
@@ -141,4 +141,34 @@ fn back_claims_the_ids_it_gives_first() {
     assert_ne!(x, "x");
     assert_eq!(wordings_of(&table, x), some(&["Peter"]));
     assert_eq!(wordings_of(&table, "x"), some(&["Anna"]));
+}
+
+/// A name that arrives by a wording two names of one group hold is linked
+/// to one of them, not to the name they show as (review of #1859): once
+/// both are unmerged, in either order, that group holds the wording no
+/// more.
+#[test]
+fn an_arriving_name_leaves_a_group_with_its_wordings_holders() {
+    let merged = |id: &str, alias: &str| Name {
+        merged_into: Some("north".into()),
+        ..name(id, alias, Organization, &["Elm Row LLP"])
+    };
+    let to = table(vec![
+        name("north", "ORG_1", Organization, &["Northwind Ltd"]),
+        merged("elm", "ORG_2"),
+        merged("row", "ORG_3"),
+    ]);
+    let from = table(vec![name("came", "ORG_1", Organization, &["Elm Row LLP"])]);
+    let uses = Uses {
+        refs: &refs(&[("came", 0)]),
+        ..Uses::default()
+    };
+    for order in [["elm", "row"], ["row", "elm"]] {
+        let (mut table, _) = moved(&from, &uses, &to, None);
+        assert_eq!(table.shown_id("came"), Some("north"));
+        for holder in order {
+            table.unmerge(holder).unwrap();
+        }
+        assert_ne!(table.shown_id("came"), Some("north"));
+    }
 }
