@@ -25,19 +25,26 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 ## Source text
 
 - Find, selection and Copy in the Original read one text layer that holds
-  only what a reader can see, judged glyph by glyph at its place on the page
+  only what a reader can see, judged at its place on the page
   (`crates/gpui-pdf/src/visibility.rs`), because the Markdown leaves covered
   text out and a copy must not bring it back. The same word stays in where
   it shows.
-- The layer is at least as strict as the converter's hidden-text and
-  redaction rules (pdf-inspector, #1563), and is checked against the
-  converter's output on the same synthetic cases; it may leave out more
-  where paint hides a glyph for certain.
+- Annotation covers are judged exactly as the converter judges them
+  (pdf-inspector, #1563): by its words (one show operator's characters
+  between spaces) and its word box, half a word under one box of one mark,
+  and its bounds, which fail closed. The layer holds the same words as the
+  Markdown on the converter's own fixtures (`tests/fixtures/visibility`,
+  checked against its `expected.json`). Paint is judged glyph by glyph, and
+  may leave out more where it hides a glyph for certain; text that isn't
+  upright on the page is judged by its ink, which the converter keeps.
+- Words drawn by separate show operators a space or more apart copy with a
+  space between them.
 - Existing invisible OCR text counts only over a drawn image that shows ink
   under it: an invisible glyph alone proves nothing. mdoc never recognizes
   text for this layer, so an image-only page has none.
 - A page whose annotations can't all be read keeps its text, as the
-  Markdown does, and is uncertain: a copy that touches it is never clean.
+  Markdown does, the marks that can be read still applied, and is
+  uncertain: a copy that touches it is never clean.
 - mdoc never writes the source file; the display fix-up rewrites a copy in
   memory, and leaves a dark highlight drawn, because it is a cover.
 
