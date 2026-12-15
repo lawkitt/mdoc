@@ -16,16 +16,16 @@ pub struct Reply {
     pub source_app: Option<String>,
     pub markdown: String,          // as received
     pub created: u64,
-    pub tokens: Vec<ReplyToken>,   // in order
+    pub tokens: Vec<NameToken>,    // in order
 }
-pub struct ReplyToken {
+pub struct NameToken {
     pub start: usize,
     pub end: usize,
-    pub name: Option<NameId>,      // None: an unresolved token
+    pub name: Option<NameId>,      // None: it names no one
 }
 ```
 
-- `bindings` and the optional token list go: every reply has its tokens.
+- Every reply has its tokens: the list is never optional.
 - `ReplySummary.names`, the ids its tokens name, is kept in the manifest
   as a document's are ([names-actions.md](names-actions.md)).
 

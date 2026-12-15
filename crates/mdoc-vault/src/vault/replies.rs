@@ -1,6 +1,6 @@
-//! AI Replies (#1091 Decisions 4, 16, 18 and 20): saved as received, with
-//! each alias bound to the identity it meant, and restored from those
-//! identities' originals as they are now.
+//! AI Replies: saved as received, each alias token with the name it
+//! reads, and restored from their owner's names table as it is now
+//! (docs/specs/names-replies.md).
 use super::{FaultHook, ManifestCheck, Vault, WriteLock, commit::Entry as CommitEntry};
 use crate::{
     ObjectKind, VaultError,
@@ -232,7 +232,7 @@ impl Vault {
             (self.owner_table(&stored.owner)?).name_tokens_keeping(&markdown, &stored, &origin);
         let reply = Reply {
             id: stored.id,
-            tokens: Some(tokens),
+            tokens,
             owner: stored.owner,
             title,
             source_app: stored.source_app,
@@ -251,7 +251,7 @@ impl Vault {
     ) -> Result<Reply, VaultError> {
         let reply = Reply {
             id: new_id()?,
-            tokens: Some(tokens),
+            tokens,
             owner: new.owner,
             title: new.title,
             source_app: new.source_app,
@@ -303,7 +303,7 @@ impl Vault {
         let names = table.views();
         let key = alias_key(&names, alias);
         let mut assigned = false;
-        for token in reply.tokens.iter_mut().flatten() {
+        for token in &mut reply.tokens {
             let Some(written) = reply.markdown.get(token.start..token.end) else {
                 continue;
             };
@@ -391,7 +391,7 @@ impl Vault {
             self.write_record(lock, &document)?;
             return Ok(document);
         }
-        let named: Vec<_> = (reply.tokens.iter().flatten())
+        let named: Vec<_> = (reply.tokens.iter())
             .filter_map(|token| token.name.clone())
             .collect();
         let uses = Uses {

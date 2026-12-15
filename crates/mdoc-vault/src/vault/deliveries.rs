@@ -105,9 +105,7 @@ impl Vault {
             owner: ReplyOwner::Project(project.to_string()),
             title: title.chars().take(TITLE_CHARS).collect(),
             source_app: (!app.is_empty()).then(|| app.clone()),
-            tokens: Some(
-                table.name_tokens(&delivery.markdown, &mdoc_pii::restore::Origin::default()),
-            ),
+            tokens: table.name_tokens(&delivery.markdown, &mdoc_pii::restore::Origin::default()),
             markdown: delivery.markdown,
             created: now(),
         };

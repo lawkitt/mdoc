@@ -79,7 +79,7 @@ fn a_reply_keeps_its_text_and_the_identity_each_alias_meant() {
     assert_eq!(reply.markdown, text, "as received");
     assert_eq!(reply.source_app.as_deref(), Some("Claude"));
     // Each token names the name holding its alias (#1595).
-    let names: Vec<_> = (reply.tokens.iter().flatten())
+    let names: Vec<_> = (reply.tokens.iter())
         .map(|t| (&text[t.start..t.end], t.name.as_deref()))
         .collect();
     assert_eq!(

@@ -76,7 +76,7 @@ fn reply(id: &str, markdown: &str, tokens: Vec<NameToken>) -> Reply {
         source_app: None,
         markdown: markdown.into(),
         created: 5,
-        tokens: Some(tokens),
+        tokens,
     }
 }
 
@@ -140,7 +140,7 @@ fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
     );
     assert_eq!(back.text, format!("{} signed.", anna.alias));
     assert_eq!(back.review.applied[0].name, at("fresh1", 0));
-    let token = &back.replies[0].tokens.as_ref().unwrap()[0];
+    let token = &back.replies[0].tokens[0];
     assert_eq!(token.name.as_deref(), Some("fresh1"));
 }
 

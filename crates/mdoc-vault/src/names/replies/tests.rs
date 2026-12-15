@@ -36,7 +36,7 @@ fn reply(markdown: &str, tokens: Vec<NameToken>) -> Reply {
         source_app: None,
         markdown: markdown.into(),
         created: 5,
-        tokens: Some(tokens),
+        tokens,
     }
 }
 

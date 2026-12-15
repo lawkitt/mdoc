@@ -77,8 +77,7 @@ pub fn carry(
 ) -> Result<Carry, Refused> {
     let mut named: Vec<NameId> = Vec::new();
     for reply in carried.replies {
-        let tokens = reply.tokens.iter().flatten();
-        for name in tokens.filter_map(|token| token.name.as_ref()) {
+        for name in (reply.tokens.iter()).filter_map(|token| token.name.as_ref()) {
             if !named.contains(name) {
                 named.push(name.clone());
             }
@@ -284,7 +283,7 @@ pub fn carry(
     // included) that the destination holds for another name (#1826).
     let views = to.views();
     for reply in carried.replies {
-        for token in reply.tokens.iter().flatten() {
+        for token in &reply.tokens {
             let (Some(name), Some(written)) = (
                 token.name.as_ref(),
                 reply.markdown.get(token.start..token.end),
@@ -321,16 +320,15 @@ pub fn carry(
     // no one there: it keeps no id the table it joins may give another.
     let replies = (carried.replies.iter())
         .filter_map(|reply| {
-            let tokens = reply.tokens.as_ref()?;
-            let moved: Vec<_> = (tokens.iter())
+            let moved: Vec<_> = (reply.tokens.iter())
                 .map(|token| {
                     let mut token = token.clone();
                     token.name = (token.name.as_ref()).and_then(|id| by.names.get(id).cloned());
                     token
                 })
                 .collect();
-            (moved != *tokens).then(|| Reply {
-                tokens: Some(moved),
+            (moved != reply.tokens).then(|| Reply {
+                tokens: moved,
                 ..reply.clone()
             })
         })
