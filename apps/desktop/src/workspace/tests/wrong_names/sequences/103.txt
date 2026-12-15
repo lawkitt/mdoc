@@ -1,0 +1,3 @@
+# A merge in a member that moved, then a move: one review gave ORG_1 to
+# two ids. Fixed by keeping a merge as a link (#1527 Decision 15).
+(103, &[op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Merge, 2, 0, true), op(Apply, 0, 0, true), op(Move, 0, 1, true), ])

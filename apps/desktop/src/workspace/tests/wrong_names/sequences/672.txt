@@ -1,0 +1,6 @@
+# The move rule broken: a document carrying a merge moved into a
+# Project, and a name held there took the merged name's wording too.
+# Under the same seed as the class F 672 above (a later generator).
+# Fixed: a merge coming apart takes its own wordings.
+# That class F sequence is 672-2.txt.
+(672, &[op(Mark, 0, 0, true), op(Mark, 1, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(MoveNew, 0, 0, false), op(Move, 1, 11, true), op(Move, 1, 0, true), op(Merge, 1, 6, true), op(Move, 1, 2, true), ])

@@ -1,0 +1,4 @@
+# A name of the same id takes the wordings brought that it lacks, appended,
+# and keeps its link (names-moves.md, Admitting, Decision 61): here a name
+# with no wording, come on a merge link, takes Anna Petrova.
+(1001839, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Mark, 1, 1, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(MoveNew, 1, 0, true), op(Move, 2, 5, true), ])

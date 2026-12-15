@@ -1,0 +1,3 @@
+# #1549: the same in the reply box. Fixed likewise.
+# Before it in the list this came from: 191.txt.
+(1032, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(Merge, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Merge, 2, 5, true), ])

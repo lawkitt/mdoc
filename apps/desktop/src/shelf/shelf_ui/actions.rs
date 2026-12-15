@@ -207,16 +207,17 @@ impl ShelfView {
                 ClipboardRow::Restore => {
                     let restored = shelf::restore_clipboard(&text, names);
                     if restored.text != text {
-                        cx.write_to_clipboard(crate::review::restored_clipboard::item(
-                            restored.text.clone(),
-                        ));
+                        crate::app::clipboard::write(
+                            cx,
+                            crate::review::restored_clipboard::item(restored.text.clone()),
+                        );
                     }
                     restored.summary()
                 }
                 ClipboardRow::Pseudonymize => {
                     let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
                     if count > 0 {
-                        cx.write_to_clipboard(ClipboardItem::new_string(replaced));
+                        crate::app::clipboard::write(cx, ClipboardItem::new_string(replaced));
                     }
                     text::names_replaced(count)
                 }

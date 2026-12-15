@@ -1,0 +1,4 @@
+# #1818: a document copied while Unfiled, then moved into a Project where
+# its alias is another's; the other member's box named the copy's name.
+# A copy made outside the Project now speaks only for its own document.
+(1000894, &[op(Mark, 1, 3, true), op(Apply, 1, 0, true), op(Mark, 2, 5, true), op(Apply, 2, 0, true), op(MoveNew, 2, 0, true), op(CopyOut, 1, 0, true), op(Move, 1, 1, true), op(FillBox, 2, 0, true), ])

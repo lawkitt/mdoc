@@ -1,0 +1,6 @@
+# No move after the merge: a Forget in another member right after a
+# merge leaves a name merged and apart in one Project.
+# #1552.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(622, &[op(Mark, 0, 4, true), op(Mark, 1, 0, true), op(Mark, 1, 3, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 11, true), op(Forget, 1, 5, true), ])

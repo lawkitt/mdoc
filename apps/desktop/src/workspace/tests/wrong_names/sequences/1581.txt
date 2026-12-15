@@ -1,0 +1,7 @@
+# Class C, no move: merges in two members, one right after the other,
+# and one alias names two ids among them. Since #1621 the door refuses
+# the second member's stale merge, and what is left is #1568's class.
+# #1553, #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1581, &[op(Mark, 0, 0, true), op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(Merge, 0, 0, true), ])

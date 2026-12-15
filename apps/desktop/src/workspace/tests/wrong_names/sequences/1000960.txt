@@ -1,0 +1,4 @@
+# #1817: a hand mark pending in another member hides nothing, so the name
+# an Undo took back here leaves as written (Decision 55); the oracle counts
+# only what another member replaces or pins as hiding it.
+(1000960, &[op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(Mark, 2, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, false), op(Move, 2, 1, true), op(Apply, 1, 0, true), op(Undo, 1, 0, true), op(CopyOut, 1, 0, true), ])

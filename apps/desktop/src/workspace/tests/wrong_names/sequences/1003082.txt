@@ -1,0 +1,4 @@
+# Found by Lane B's search, on main too (#1824's shape): a box wrote
+# Anna's PERSON_1, a rename took it off her, and deleting the Project
+# moved the documents out without it; the box named Boris.
+(1003082, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 1, 1, true), op(Apply, 1, 0, true), op(Mark, 2, 5, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(FillBox, 1, 0, true), op(Rename, 0, 1, true), op(DeleteProject, 0, 0, true), ])

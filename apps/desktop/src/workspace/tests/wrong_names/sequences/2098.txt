@@ -1,0 +1,3 @@
+# These six were open (#1547, #1551, #1553 Class C, #1568); they pass
+# since the desktop reads the Project's names table (#1589).
+(2098, &[op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Mark, 0, 1, true), op(MoveNew, 0, 0, true), op(Merge, 0, 9, true), op(Forget, 2, 5, true), op(Move, 1, 2, true), op(Move, 1, 1, true), ])

@@ -4,6 +4,7 @@
 pub(super) mod edited_text;
 pub(super) mod hand_copies;
 pub(super) mod restore_in_place;
+pub(super) mod source_copies;
 use super::*;
 
 /// #1209: a document never scanned is refused with its step, not a dead

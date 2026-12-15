@@ -163,7 +163,7 @@ impl CompanionView {
         let Some(text) = text else {
             return;
         };
-        cx.write_to_clipboard(crate::review::restored_clipboard::item(text));
+        crate::app::clipboard::write(cx, crate::review::restored_clipboard::item(text));
         self.copied = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             let _ = this.update(cx, |this, cx| {

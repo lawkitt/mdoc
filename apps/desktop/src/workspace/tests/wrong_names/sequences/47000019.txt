@@ -1,0 +1,6 @@
+# #1848, open: a hand mark in document 1, its move to a new Project, a
+# merge there of two organizations, document 0 moved in with its scan's
+# finds pending, then the merge's Undo: the Project holds Elm Row LLP in
+# ORG_2's group and apart as ORG_1. Found by the long search on #1843's
+# branch; it fails on main 7d7715d2 too.
+open is merged as ORG_2 and apart as ORG_1 in one Project: (47000019, &[op(Mark, 1, 0, true), op(MoveNew, 1, 0, true), op(CopyOut, 1, 0, true), op(Scan, 0, 0, true), op(Merge, 1, 0, true), op(Move, 0, 5, true), op(Undo, 1, 0, true), ])

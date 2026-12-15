@@ -112,9 +112,10 @@ impl Panel {
                             self.scrolled_quiet("ai-copy-path", text::COPY_PATH, theme, true, cx)
                                 .when(cfg!(test), |v| v.debug_selector(|| "ai-copy-path".into()))
                                 .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                        path.clone(),
-                                    ))
+                                    crate::app::clipboard::write(
+                                        cx,
+                                        gpui::ClipboardItem::new_string(path.clone()),
+                                    )
                                 }),
                         )
                     }),

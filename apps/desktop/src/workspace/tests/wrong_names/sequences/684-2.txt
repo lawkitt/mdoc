@@ -1,0 +1,7 @@
+# Seed 684 again, shrunk anew after the innermost-first fix: merges
+# made in a member that left for a new Project, with a Forget between,
+# moved back, left a name merged and apart there. Fixed with #1550 and
+# #1569 (review of #1576, finding 2): a merged group whose root the
+# Project forgot links its names into the id it arrives under, never
+# into the forgotten one. Pinned for #1551 until then.
+(684, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(MoveNew, 1, 0, false), op(Forget, 1, 8, true), op(Merge, 1, 5, true), op(Move, 1, 1, true), ])

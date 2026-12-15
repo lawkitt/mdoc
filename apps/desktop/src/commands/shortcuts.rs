@@ -695,6 +695,8 @@ pub static SHORTCUTS: &[Shortcut] = &[
                 markdown_search::SelectAll
             )
             .also(&["cmd-a", "ctrl-a"]),
+            // The source pane's text.
+            on!(Pdf, Some("PdfView"), &["mod-a"], gpui_pdf::SelectAll),
         ],
     ),
     row(
@@ -711,6 +713,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
                 markdown_search::Copy
             )
             .also(&["cmd-c", "ctrl-c"]),
+            // The source pane's selection, as a hand copy (⇧⌘C stays Copy
+            // for AI there).
+            on!(Pdf, Some("PdfView"), &["mod-c"], gpui_pdf::Copy),
         ],
     ),
     row(

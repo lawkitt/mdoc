@@ -74,16 +74,18 @@ fn glyphless(doc: &mut Lopdf) -> Object {
 }
 
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// `/F2`, Times as `/F3`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
 /// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
     let glyphless = glyphless(&mut doc);
+    let times = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
+    "BaseFont" => "Times-Roman", "Encoding" => "WinAnsiEncoding" });
     let image = doc.add_object(scan());
     let resources = doc.add_object(dictionary! {
-        "Font" => dictionary! { "F1" => font, "F2" => glyphless },
+        "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times },
         "XObject" => dictionary! { "Im1" => image },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
             "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
@@ -554,6 +556,124 @@ fn transparent_or_clipped_out_text_is_out() {
     assert!(only_visible_alice(page));
 }
 
+/// Select All and Copy hand the host the visible text only, page by page:
+/// no covered word, an embedded OCR word only over its scan's ink; a page
+/// that could not be judged (a cover it can't place, more paints than it
+/// judges) makes the copy uncertain; another command first supersedes a
+/// Copy still waiting for its pages.
+#[gpui::test]
+fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+
+    use crate::{PdfEvent, PdfStyle, PdfView, SourceCopy};
+
+    let redact = annot("Redact", OVER_ALICE, Dictionary::new());
+    let bytes = |second: Vec<Object>| {
+        pdf(vec![
+            Page {
+                content: format!(
+                    "{}{}",
+                    word(50, 300, "", "Alice"),
+                    word(50, 200, "", "Alice")
+                ),
+                annots: vec![redact.clone()],
+                ..Page::default()
+            },
+            Page {
+                content: word(50, 300, "", "Bob"),
+                annots: second,
+                ..Page::default()
+            },
+        ])
+    };
+    // A cover whose box can't be read: the page is not judged clean.
+    let unreadable = annot(
+        "Redact",
+        [0.; 4],
+        dictionary! { "Rect" => Object::Reference((999, 0)) },
+    );
+    // OCR over the scan's ink is verified; over its blank paper, rejected.
+    let ocr = pdf(vec![Page {
+        content: format!(
+            "{SCAN}{}{}",
+            word(60, 120, "3 Tr", "Inked"),
+            word(170, 120, "3 Tr", "Blank")
+        ),
+        ..Page::default()
+    }]);
+    // Past the paints judged, a word painted over keeps its text.
+    let overflow = pdf(vec![Page {
+        content: format!(
+            "{}{}1 g 45 295 50 20 re f\n",
+            "0 g 0 0 1 1 re f\n".repeat(10_001),
+            word(50, 300, "", "Alice")
+        ),
+        ..Page::default()
+    }]);
+    for (case, source, text, uncertain) in [
+        ("covered", bytes(vec![]), "Alice\n\nBob", false),
+        (
+            "unplaced cover",
+            bytes(vec![unreadable]),
+            "Alice\n\nBob",
+            true,
+        ),
+        ("OCR", ocr, "Inked", false),
+        ("paint overflow", overflow, "Alice", true),
+    ] {
+        let source = Arc::new(source);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            PdfView::with_options(
+                crate::PdfSource::Bytes {
+                    bytes: source.clone().into(),
+                    password: None,
+                },
+                Rc::new(PdfStyle::default),
+                Rc::new(|| 1.0),
+                ViewOptions::default(),
+                cx,
+            )
+        });
+        let copies = Rc::new(RefCell::new(Vec::new()));
+        let seen = copies.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, event: &PdfEvent, _| {
+                if let PdfEvent::Copy(copy) = event {
+                    seen.borrow_mut().push(copy.clone());
+                }
+            })
+            .detach()
+        });
+        cx.run_until_parked();
+        // A command run while a Copy waits for its pages supersedes it.
+        cx.update(|window, cx| {
+            window.focus(&view.read(cx).focus_handle(cx), cx);
+            crate::bind_keys(cx);
+        });
+        view.update(cx, |view, cx| {
+            view.select_all(cx);
+            view.copy(cx);
+        });
+        cx.simulate_keystrokes("pagedown");
+        cx.run_until_parked();
+        assert!(copies.borrow().is_empty(), "{case}: superseded");
+        view.update(cx, |view, cx| {
+            view.select_all(cx);
+            view.copy(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            *copies.borrow(),
+            [SourceCopy {
+                text: text.into(),
+                document: text.into(),
+                uncertain
+            }],
+            "{case}"
+        );
+    }
+}
+
 #[test]
 fn a_redactions_quads_cover_when_its_rect_cant_be_read() {
     let quad = numbers(&[45., 315., 95., 315., 45., 295., 95., 295.]);
@@ -1016,4 +1136,85 @@ fn the_text_layer_holds_the_converters_words() {
     }
     wrong.dedup();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A drag from a body line onto a footer drawn before the body selects down
+/// to the footer, not back up to the page's first line; the page's text
+/// reads header, body, footer.
+#[test]
+fn a_footer_drawn_first_reads_and_selects_at_the_page_foot() {
+    let content = format!(
+        "{}{}{}{}{}",
+        word(50, 380, "", "Header"),
+        word(50, 20, "", "Footer"),
+        word(50, 300, "", "Alpha"),
+        word(50, 280, "", "Bravo"),
+        word(50, 260, "", "Charlie"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "Header\nAlpha\nBravo\nCharlie\nFooter");
+    // Pressed just before "Bravo", released past the end of "Footer".
+    let from = page.offset_at(crate::NormPoint { x: 0.12, y: 0.29 });
+    let to = page.offset_at(crate::NormPoint { x: 0.3, y: 0.94 });
+    assert_eq!(
+        page.text_in(from.min(to)..from.max(to)),
+        "Bravo\nCharlie\nFooter"
+    );
+}
+
+/// An apostrophe drawn high on its line stays in its word.
+#[test]
+fn an_apostrophe_high_on_the_line_stays_in_its_word() {
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F3 12 Tf 50 300 Td (the party\\222s own) Tj ET\n".into(),
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "the party\u{2019}s own");
+}
+
+/// Two columns side by side read as drawn: a column's last line is no
+/// footer, so a drag down the left column never takes the right one.
+#[test]
+fn a_columns_last_line_keeps_its_place() {
+    let content = format!(
+        "{}{}{}{}{}",
+        word(50, 300, "", "Left1"),
+        word(50, 280, "", "Left2"),
+        word(50, 260, "", "Left3"),
+        word(220, 300, "", "Right1"),
+        word(220, 280, "", "Right2"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "Left1\nLeft2\nLeft3\nRight1\nRight2");
+}
+
+/// On a turned page a drag along a word takes it whole: the side of a glyph
+/// a point lies on is read along its baseline.
+#[test]
+fn a_drag_along_a_turned_word_takes_it_whole() {
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 300, "", "Alpha"),
+        extra: dictionary! { "Rotate" => 90 },
+        ..Page::default()
+    }]))[0];
+    // The word runs down the page; its glyphs' middles lie near x 0.76.
+    let word = page.find_matches("Alpha")[0][0];
+    let before = crate::NormPoint {
+        x: 0.765,
+        y: word.y - 0.01,
+    };
+    let after = crate::NormPoint {
+        x: 0.752,
+        y: word.y + word.h + 0.01,
+    };
+    assert_eq!(
+        page.text_in(page.offset_at(before)..page.offset_at(after)),
+        "Alpha"
+    );
 }

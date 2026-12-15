@@ -1,0 +1,7 @@
+# From the sweep of 2825-3624 (#1550's lane), for #1568: two members
+# save one wording as two identities, and a merge leaves it merged and
+# apart, as seed 1833. It fails on main too.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(2875, &[op(Mark, 0, 1, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 2, true), ])

@@ -16,19 +16,30 @@
 //! reply are read slot by slot against the names the document was written
 //! with, never against the app's own mapping.
 //!
+//! A copy is read the same way when it leaves: which alias stood for whom
+//! is the search's own record ([`Written::handed`]), never the Vault's
+//! handoffs, and which names a copy may hold written out is its own count
+//! ([`Run::left_off`]), never the review's `left_off`.
+//!
 //! - **On a pull request** the same 20 seeds run each time, so the whole file
 //!   stays under 30 seconds. **The nightly** runs the ignored test (`just
 //!   wrong-names`) for `MDOC_WRONG_NAMES_SECONDS` from
-//!   `MDOC_WRONG_NAMES_SEED`, and opens an issue with the first that fails
-//!   (`MDOC_WRONG_NAMES_FOUND` names its file).
+//!   `MDOC_WRONG_NAMES_SEED`. It goes on after a sequence that fails, and
+//!   opens an issue with each rule broken, once, under the first sequence
+//!   that broke it (`MDOC_WRONG_NAMES_FOUND` names its file).
 //! - **A failure** prints its seed and its shortest failing sequence, one
-//!   line ready to paste into `wrong_names/sequences.txt`, where every
-//!   sequence found stays and runs ([`every_sequence_found_stays_fixed`]).
-//! - **A rule an open issue breaks** has its line there, marked `open`,
-//!   while the issue is open.
+//!   line ready to save as a file of its own in `wrong_names/sequences/`,
+//!   where every sequence found stays and runs
+//!   ([`every_sequence_found_stays_fixed`]).
+//! - **A rule an open issue breaks** has its file there, its line marked
+//!   `open`, while the issue is open.
 //! - A reply is always written from the aliases its document shows when it
 //!   is pasted. One answering a copy older than a renumbering names what its
 //!   aliases name by then, which the app cannot know.
+//! - **A reply's token may restore no one** and pass. How often one does
+//!   whose person is known and undisputed is counted ([`Reached::no_one`])
+//!   and printed: a number to compare, since a change that restores less
+//!   breaks no rule.
 use super::*;
 use crate::review::{CopyForAi, TEST_SCAN, refusal::Step};
 use mdoc_pii::{
@@ -40,6 +51,7 @@ use mdoc_store::document_id::VaultId;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     panic::{AssertUnwindSafe, catch_unwind},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -366,10 +378,15 @@ struct Pasted {
     document: usize,
     /// The names its tokens stand for: the slots that held an alias.
     tokens: BTreeSet<usize>,
-    /// Whom its document's copies for AI had sent each alias for when it
-    /// was written: only those can it answer.
-    handed: HashMap<String, BTreeSet<usize>>,
+    /// [`Written::handed`] of its document when it was written: only those
+    /// copies can it answer.
+    handed: Handed,
 }
+
+/// Whom copies sent each alias for: for each copy that carried the alias,
+/// the people whose alias it showed, those in whose slots it stood less the
+/// ones merged into another of them (Decision 56).
+type Handed = HashMap<String, Vec<BTreeSet<usize>>>;
 
 /// What one sequence knows from outside the app.
 struct World {
@@ -442,7 +459,8 @@ struct Written {
     /// A hand mark an Undo takes back counts too, as `Review::took_back`
     /// counts it: an Undo of a mark is what a Cancel of it runs.
     taken_back: BTreeSet<usize>,
-    /// The names merged by hand, two by two, as its editor is now.
+    /// The names merged by hand, two by two, as its editor is now: the one
+    /// merged away, then the one it joined.
     merged: BTreeSet<(usize, usize)>,
     /// `merged` at each state of the editor's history.
     merged_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<(usize, usize)>>,
@@ -452,6 +470,9 @@ struct Written {
     /// Names forgotten while it was a member: its text may keep their old
     /// aliases, which nothing restores, though they are marked again.
     forgotten: BTreeSet<usize>,
+    /// Whom its copies for AI sent each alias for, read from each copied
+    /// text slot by slot as it left.
+    handed: Handed,
 }
 
 impl Written {
@@ -485,6 +506,12 @@ struct Reached {
     joined_on_undo: usize,
     /// two or more groups there held them, so it came apart.
     came_apart: usize,
+    /// The tokens of the replies there were when each sequence ended whose
+    /// person is known and undisputed: no Forget took them, and the copies
+    /// the reply answers sent its alias for no one else;
+    reply_tokens: usize,
+    /// and how many of those restore no one. No rule: a number to compare.
+    no_one: usize,
 }
 
 impl Reached {
@@ -508,6 +535,8 @@ impl Reached {
             arrived_joined: _,
             joined_on_undo: _,
             came_apart: _,
+            reply_tokens,
+            no_one: _,
         } = *self;
         let reached = [
             copies,
@@ -521,8 +550,22 @@ impl Reached {
             merges,
             renames,
             forgets,
+            reply_tokens,
         ];
         assert!(reached.iter().all(|times| *times > 0), "{self:?}");
+    }
+    /// How often a reply's token whose person is known and undisputed
+    /// restores no one, as a report prints it.
+    fn no_one_rate(&self) -> String {
+        let Self {
+            reply_tokens,
+            no_one,
+            ..
+        } = *self;
+        let percent = 100. * no_one as f64 / reply_tokens.max(1) as f64;
+        format!(
+            "no one: {no_one} of {reply_tokens} reply tokens whose person is known and undisputed ({percent:.1}%)"
+        )
     }
     fn add(&mut self, other: Self) {
         self.copies += other.copies;
@@ -540,6 +583,8 @@ impl Reached {
         self.arrived_joined += other.arrived_joined;
         self.joined_on_undo += other.joined_on_undo;
         self.came_apart += other.came_apart;
+        self.reply_tokens += other.reply_tokens;
+        self.no_one += other.no_one;
     }
 }
 
@@ -878,9 +923,9 @@ impl Run<'_> {
         let into = others[pick / 2 % others.len()];
         let pairs: Vec<_> = (names_of(from).into_iter())
             .flat_map(|a| {
-                names_of(into)
-                    .into_iter()
-                    .map(move |b| (a.min(b), a.max(b)))
+                // Merged away first, then the one it joined: a copy shows
+                // the alias of the second (Decision 56).
+                names_of(into).into_iter().map(move |b| (a, b))
             })
             .collect();
         let before = self.at(&view);
@@ -1790,7 +1835,7 @@ impl Run<'_> {
             .filter(|(slot, _)| name_in(slot) == Ok(None))
             .map(|(_, name)| *name)
             .collect();
-        let handed = self.handed(document);
+        let handed = self.world.documents[document].handed.clone();
         (self.world.replies).push(Pasted {
             names,
             then,
@@ -1832,6 +1877,7 @@ impl Run<'_> {
             return Ok(());
         }
         self.world.reached.copies += 1;
+        self.handed_out(document, &copied)?;
         // A Replace and Copy showed aliases again before it copied.
         let text = self.text(&view);
         self.shown_again(document, &text);
@@ -1839,6 +1885,33 @@ impl Run<'_> {
             view.read_with(self.cx, |view, _| view.pii.review().names().names()),
         );
         self.check_copy(document, "Copy for AI", &copied, &map)
+    }
+
+    /// `copied` left `document` for an AI: whom each alias in it stood for
+    /// is kept, read from its slots, for the replies that answer it. Where
+    /// a merge gave several people one alias, it is the alias of the one
+    /// the others were merged into, whom a reply restores once the merge
+    /// is undone (Decision 56).
+    fn handed_out(&mut self, document: usize, copied: &str) -> Result<(), String> {
+        let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
+        let merges = self.pairs_at(document, &places);
+        let written = &mut self.world.documents[document];
+        let mut carried: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for ((_, slot), person) in slots_of(copied)?.into_iter().zip(written.names) {
+            if name_in(slot)?.is_none() {
+                carried.entry(slot).or_default().insert(person);
+            }
+        }
+        for (alias, people) in carried {
+            let away = |person: &usize| {
+                (merges.iter()).any(|(from, into)| from == person && people.contains(into))
+            };
+            let shown: BTreeSet<usize> = people.iter().copied().filter(|p| !away(p)).collect();
+            // Merged each into the other, by two members: either's alias.
+            let shown = if shown.is_empty() { people } else { shown };
+            (written.handed.entry(alias.to_string()).or_default()).push(shown);
+        }
+        Ok(())
     }
 
     /// Shown as an alias again in `text`, a name taken back is not left
@@ -1949,6 +2022,8 @@ impl Run<'_> {
         self.follow_places();
         // First, so a merge the Project took counts for the names below.
         self.check_merges()?;
+        // Each reply's tokens by its tag, a box's until its saved reply's.
+        let mut tokens_of: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
         for document in 0..DOCUMENTS.len() {
             let Some(view) = self.view(document) else {
                 continue;
@@ -1984,8 +2059,10 @@ impl Run<'_> {
             // name (#1781).
             if let Some((reply, restored)) = self.boxed(document) {
                 self.world.reached.boxed += 1;
-                self.check_reply(BOX, &reply, &restored)
+                let tokens = self
+                    .check_reply(BOX, &reply, &restored, None)
                     .map_err(|why| format!("document {document}'s {why}"))?;
+                tokens_of.insert(tag_of(&reply)?, tokens);
             }
         }
         // What the Vault restores waits for the open documents' writes: a
@@ -2000,13 +2077,21 @@ impl Run<'_> {
                 continue;
             }
             let stored = vault.restore_reply(&summary.id).expect("the Vault reads");
-            self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
+            let owner = Some(&reply.owner);
+            let tokens = self.check_reply("a saved reply", &reply.markdown, &stored.text, owner)?;
+            tokens_of.insert(tag_of(&reply.markdown)?, tokens);
             let shown = self.cx.update(|_, cx| {
                 let restored = self.tabs.read(cx).restored_reply(&reply);
                 restored.map(|(_, restored)| restored.text)
             });
             let shown = shown.expect("the Vault reads");
-            self.check_reply("a reply's page", &reply.markdown, &shown)?;
+            self.check_reply("a reply's page", &reply.markdown, &shown, owner)?;
+        }
+        // How the replies end: what the last of these leaves is counted.
+        if self.ended {
+            let reached = &mut self.world.reached;
+            reached.reply_tokens = tokens_of.values().map(|(known, _)| known).sum();
+            reached.no_one = tokens_of.values().map(|(_, no_one)| no_one).sum();
         }
         self.check_ids()?;
         if self.settled {
@@ -2085,75 +2170,104 @@ impl Run<'_> {
     /// one merged with them then or now, or no one. Slot by slot: a reply
     /// written during a merge gave the merged names one alias, which names
     /// one of them once the merge is undone (right by then), while a merge
-    /// made since moves its other slots (right by now).
-    fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
+    /// made since moves its other slots (right by now). `owner` is a saved
+    /// reply's; a reply box follows its document. Returns its tokens whose
+    /// person is known and undisputed, and how many of them restore no one.
+    fn check_reply(
+        &mut self,
+        what: &str,
+        text: &str,
+        restored: &str,
+        owner: Option<&mdoc_vault::ReplyOwner>,
+    ) -> Result<(usize, usize), String> {
         let Pasted {
             names,
             then,
+            document,
             handed,
             ..
         } = self.world.replies[tag_of(text)?].clone();
         // A saved reply lives where it was saved, not where its document is
         // now: merges anywhere count.
         let now = self.same_anywhere();
-        // A reply's token may name no one: a Forget since, or an alias the
-        // review gave up (#1548), leaves it unrecognized, never wrong.
-        let none = BTreeSet::new();
-        let slots = slots_of(text)?;
-        for (at, truth) in names.iter().enumerate() {
+        // The Project whose names restore it now, if one does.
+        let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
+        let place_of = |id: &str| places.get(id).cloned().flatten();
+        let place = match owner {
+            Some(mdoc_vault::ReplyOwner::Project(project)) => Some(project.clone()),
+            Some(mdoc_vault::ReplyOwner::Document(id)) => place_of(id),
+            None => place_of(self.world.documents[document].id.as_str()),
+        };
+        // For the count alone. The names forgotten where it restores, or
+        // while its document was a member: no one knows them there.
+        let forgotten: BTreeSet<usize> = (self.world.documents[document].forgotten.iter())
+            .chain(
+                (place.as_ref())
+                    .and_then(|place| self.world.forgotten_in.get(place))
+                    .into_iter()
+                    .flatten(),
+            )
+            .copied()
+            .collect();
+        // And whom the other members' copies sent each alias for: one of
+        // them may dispute it (#1818).
+        let members: Vec<&Written> = (self.world.documents.iter().enumerate())
+            .filter(|(other, written)| {
+                *other != document && place.is_some() && place_of(written.id.as_str()) == place
+            })
+            .map(|(_, written)| written)
+            .collect();
+        let (mut known, mut no_one) = (0, 0);
+        let ends = slots_of(restored)?;
+        for (((_, slot), (_, end)), truth) in slots_of(text)?.into_iter().zip(ends).zip(names) {
             // An alias its document handed out before the reply was
-            // written answers those copies (#1781): it means whom they
-            // sent it for, whoever holds it now, or no one where they
-            // disagree.
-            let sent: Vec<usize> = (slots.get(at).and_then(|(_, slot)| handed.get(*slot)))
-                .map_or(Vec::new(), |sent| sent.iter().copied().collect());
-            let one = |same: &[usize; 6]| sent.iter().all(|p| same[*p] == same[sent[0]]);
-            if !one(&now) && !one(&then) {
-                if let Some((_, slot)) = slots_of(restored)?.get(at)
-                    && name_in(slot)?.is_some()
-                {
+            // written answers those copies (#1781): it means whom they all
+            // sent it for, as merges join people now, or no one where they
+            // disagree. One never handed out means its slot's person, or
+            // one merged with them when the reply was written.
+            let sent = handed.get(slot).map_or(&[][..], Vec::as_slice);
+            let people: BTreeSet<usize> = match sent {
+                [] => BTreeSet::from([truth]),
+                _ => sent.iter().flatten().copied().collect(),
+            };
+            let class =
+                |copy: &BTreeSet<usize>| copy.iter().map(|p| now[*p]).collect::<BTreeSet<_>>();
+            let mut copies = sent.iter().map(class);
+            let by_now = match copies.next() {
+                Some(first) => copies.fold(first, |all, copy| &all & &copy),
+                None => BTreeSet::from([now[truth]]),
+            };
+            let by_then = sent.is_empty().then_some(then[truth]);
+            let name = name_in(end)?;
+            if by_now.is_empty() {
+                if name.is_some() {
                     return Err(format!(
-                        "{what} names {slot} where its copies disagreed: {text:?} restored to {restored:?}"
+                        "{what} names {end} where its copies disagreed: {text:?} restored to {restored:?}"
                     ));
                 }
                 continue;
             }
-            let truth = sent.first().unwrap_or(truth);
-            let slot =
-                |same: &[usize; 6]| check_slot(what, text, restored, at, *truth, same, &none);
-            slot(&now).or_else(|_| slot(&then))?;
+            let disputed = (members.iter())
+                .flat_map(|member| member.handed.get(slot).into_iter().flatten())
+                .any(|copy| class(copy).is_disjoint(&by_now));
+            let token = name_in(slot)?.is_none() && people.is_disjoint(&forgotten) && !disputed;
+            known += usize::from(token);
+            // A reply's token may name no one: a Forget since, or an alias
+            // the review gave up (#1548), leaves it unrecognized, never
+            // wrong.
+            let Some(name) = name else {
+                no_one += usize::from(token);
+                continue;
+            };
+            if !by_now.contains(&now[name]) && by_then != Some(then[name]) {
+                let stood: Vec<&str> = people.iter().map(|person| NAMES[*person].0).collect();
+                return Err(format!(
+                    "{what} names {end} where {} stood: {text:?} restored to {restored:?}",
+                    stood.join(" or ")
+                ));
+            }
         }
-        Ok(())
-    }
-
-    /// Whom `document`'s copies for AI so far sent each alias for, as
-    /// [`NAMES`] by the primary wording in its table now.
-    fn handed(&mut self, document: usize) -> HashMap<String, BTreeSet<usize>> {
-        let vault = vault(&self.tabs, self.cx);
-        let id = self.world.documents[document].id.to_string();
-        let Ok(handoffs) = vault.handoffs(&id) else {
-            return HashMap::new();
-        };
-        let owner = match vault.document(&id).ok().and_then(|d| d.project) {
-            Some(project) => mdoc_vault::Owner::Project(project),
-            None => mdoc_vault::Owner::Document(id.clone()),
-        };
-        let Ok(table) = vault.names(&owner).map(|door| door.table()) else {
-            return HashMap::new();
-        };
-        let mut handed: HashMap<String, BTreeSet<usize>> = HashMap::new();
-        let sent = handoffs.iter().filter(|handoff| !handoff.moved);
-        for alias in sent.flat_map(|handoff| &handoff.aliases) {
-            let person = (alias.name.as_deref())
-                .and_then(|name| table.primary(name))
-                .and_then(|at| table.name(&at.name)?.wordings[at.wording as usize].clone())
-                .and_then(|wording| NAMES.iter().position(|(name, _)| *name == wording));
-            handed
-                .entry(alias.alias.clone())
-                .or_default()
-                .extend(person);
-        }
-        handed
+        Ok((known, no_one))
     }
 }
 
@@ -2187,7 +2301,7 @@ fn names_of(identity: &crate::names::Held) -> Vec<usize> {
 /// `restored`, made from `text`, names each slot's own person or one merged
 /// with them (`same`). A slot left an alias names no one, which passes only
 /// for a name not in `resolves`: one the place does not know (forgotten,
-/// never marked or found), or any name of a reply.
+/// never marked or found).
 fn check_restored(
     what: &str,
     text: &str,
@@ -2196,43 +2310,35 @@ fn check_restored(
     same: &[usize; 6],
     resolves: &BTreeSet<usize>,
 ) -> Result<(), String> {
-    for (at, truth) in names.iter().enumerate() {
-        check_slot(what, text, restored, at, *truth, same, resolves)?;
+    for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
+        let name = name_in(slot)?;
+        if name.is_none() && resolves.contains(truth) {
+            return Err(format!(
+                "{what} leaves {slot} unrestored where {} stood: {text:?} restored to {restored:?}",
+                NAMES[*truth].0
+            ));
+        }
+        if name.is_some_and(|name| same[name] != same[*truth]) {
+            return Err(format!(
+                "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
+                NAMES[*truth].0
+            ));
+        }
     }
     Ok(())
 }
 
-/// [`check_restored`] of slot `at` alone, where `truth` stood.
-fn check_slot(
-    what: &str,
-    text: &str,
-    restored: &str,
-    at: usize,
-    truth: usize,
-    same: &[usize; 6],
-    resolves: &BTreeSet<usize>,
-) -> Result<(), String> {
-    let Some((_, slot)) = slots_of(restored)?.into_iter().nth(at) else {
-        return Ok(());
-    };
-    let name = name_in(slot)?;
-    if name.is_none() && resolves.contains(&truth) {
-        return Err(format!(
-            "{what} leaves {slot} unrestored where {} stood: {text:?} restored to {restored:?}",
-            NAMES[truth].0
-        ));
-    }
-    if name.is_some_and(|name| same[name] != same[truth]) {
-        return Err(format!(
-            "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
-            NAMES[truth].0
-        ));
-    }
-    Ok(())
-}
+/// Something a test breaks in the app once a sequence's steps are done, and
+/// what it does there next.
+type Fault = fn(&mut Run) -> Result<(), String>;
 
 /// Run `ops` from three documents just opened.
 fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
+    run_then(seed, ops, None)
+}
+
+/// [`run`], then `fault` before the sequence ends.
+fn run_then(seed: u64, ops: &[Op], fault: Option<Fault>) -> Result<Reached, Failure> {
     /// The finder is the process's: one sequence at a time where tests
     /// share one.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -2244,7 +2350,7 @@ fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
             seed,
             Box::new(move |dispatcher: gpui::TestDispatcher| {
                 let mut cx = TestAppContext::build(dispatcher.clone(), None);
-                let result = run_in(&mut cx, finder(seed), &ops);
+                let result = run_in(&mut cx, finder(seed), &ops, fault);
                 cx.run_until_parked();
                 cx.update(|cx| {
                     cx.background_executor().forbid_parking();
@@ -2272,6 +2378,7 @@ fn run_in(
     app: &mut TestAppContext,
     finder: fn(&str) -> Vec<Detection>,
     ops: &[Op],
+    fault: Option<Fault>,
 ) -> Result<Reached, String> {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
@@ -2314,6 +2421,7 @@ fn run_in(
                     merged_at: HashMap::new(),
                     carried: BTreeSet::new(),
                     forgotten: BTreeSet::new(),
+                    handed: Handed::new(),
                 });
             }
         }
@@ -2332,6 +2440,9 @@ fn run_in(
             let result = this.step(*op);
             result.map_err(|why| format!("after {}: {why}", print(&[*op])))?;
         }
+        if let Some(fault) = fault.filter(|_| launches.peek().is_none()) {
+            fault(&mut this)?;
+        }
         this.end()?;
         if launches.peek().is_some() {
             session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
@@ -2342,16 +2453,17 @@ fn run_in(
     Ok(world.reached)
 }
 
-/// `ops` with every step left out that the failure does not need, and the
-/// rest made plain where they can be.
-fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
+/// `ops` with every step left out that breaking `rule` does not need, and
+/// the rest made plain where they can be. A shorter sequence that breaks
+/// another rule is not this find's.
+fn shrink(seed: u64, ops: Vec<Op>, rule: &str, until: Instant) -> Vec<Op> {
     let fails = |ops: &[Op]| {
         if Instant::now() >= until {
             return false;
         }
         match run(seed, ops) {
             Ok(_) => false,
-            Err(Failure::Rule(_)) => true,
+            Err(Failure::Rule(why)) => rule_of(&why) == rule,
             Err(why) => panic!(
                 "seed {seed}, shrinking: {why}\n\n({seed}, &[{}])",
                 print(ops)
@@ -2397,17 +2509,97 @@ fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
     ops
 }
 
-/// Run `most` sequences from `seed` on, or those that start before `until`;
-/// fail on the first that breaks a rule, with its shortest form.
+/// A rule a search found broken, under the first sequence that broke it.
+struct Find {
+    seed: u64,
+    /// What its shortest sequence's failure says.
+    why: String,
+    ops: Vec<Op>,
+    /// The rule it broke, as [`rule_of`] reads it.
+    rule: String,
+    /// The later seeds that broke the same rule: counted, never shrunk.
+    more: Vec<u64>,
+}
+
+/// The rule a failure names, without the step, people, aliases, numbers and
+/// texts of its sequence: what tells one find from another.
+fn rule_of(why: &str) -> String {
+    let why = (why.strip_prefix("after op("))
+        .and_then(|rest| rest.split_once("), : "))
+        .map_or(why, |(_, why)| why);
+    let mut rule = why.split(": ").next().unwrap_or(why).to_string();
+    for (name, _) in NAMES {
+        rule = rule.replace(name, "a name");
+    }
+    let alias = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        name_in(word) == Ok(None)
+    };
+    let all = |word: &str, digit: fn(&char) -> bool| {
+        let word = word.trim_end_matches(['\'', 's', ',']);
+        !word.is_empty() && word.chars().all(|c| digit(&c))
+    };
+    let words = rule.split(' ').map(|word| match word {
+        word if alias(word) => "an alias",
+        word if all(word, char::is_ascii_digit) => "N",
+        word if word.len() >= 32 && all(word, char::is_ascii_hexdigit) => "an id",
+        word => word,
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// The finds as the nightly's issue shows them: each with its seed, its
+/// failure and its shortest sequence, ready to save as a file.
+fn print_finds(finds: &[Find]) -> String {
+    let mut printed = String::new();
+    for find in finds {
+        let Find { seed, why, ops, .. } = find;
+        printed += &format!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(ops));
+        if !find.more.is_empty() {
+            let shown: Vec<String> = (find.more.iter().take(20))
+                .map(|seed| seed.to_string())
+                .collect();
+            printed += &format!(
+                "\nThe same rule broke under {} more seeds, not shrunk: {}{}\n",
+                find.more.len(),
+                shown.join(", "),
+                if find.more.len() > shown.len() {
+                    ", …"
+                } else {
+                    ""
+                }
+            );
+        }
+        printed += "\n";
+    }
+    printed
+}
+
+/// What a search did.
+struct Searched {
+    /// The sequences it ran, failed ones too.
+    ran: usize,
+    reached: Reached,
+    finds: Vec<Find>,
+}
+
+/// Run `most` sequences from `seed` on, or those that start before `until`.
+/// Without `report`, fail on the first that breaks a rule, with its
+/// shortest form. With it, the nightly's, go on: each rule broken is
+/// shrunk once, under the first sequence that broke it, and the finds so
+/// far are written to that file each time one is added to.
 fn search(
     seed: u64,
     most: usize,
     until: Option<Instant>,
     shrinking: Duration,
-    report: Option<std::ffi::OsString>,
-) -> (usize, Reached) {
-    let mut reached = Reached::default();
-    let mut ran = 0;
+    report: Option<&Path>,
+) -> Searched {
+    let mut searched = Searched {
+        ran: 0,
+        reached: Reached::default(),
+        finds: Vec::new(),
+    };
     let open: Vec<u64> = (recorded().iter().filter(|r| r.open.is_some()))
         .map(|r| r.seed)
         .collect();
@@ -2420,44 +2612,56 @@ fn search(
             continue;
         }
         let ops = sequence(seed);
-        match run(seed, &ops) {
-            Ok(more) => reached.add(more),
+        searched.ran += 1;
+        let why = match run(seed, &ops) {
+            Ok(more) => {
+                searched.reached.add(more);
+                continue;
+            }
+            // A panic ends the run, the nightly's too.
             Err(Failure::Panic(why)) => {
                 panic!(
                     "seed {seed} panicked: {why}\n\n({seed}, &[{}])",
                     print(&ops)
                 )
             }
-            Err(Failure::Rule(_)) => {
-                let ops = shrink(seed, ops, Instant::now() + shrinking);
-                let why = match run(seed, &ops) {
-                    Err(why @ Failure::Rule(_)) => why,
-                    other => panic!("seed {seed}, shrunk, ends as {other:?}"),
-                };
-                let found = format!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
-                // The nightly goes on and opens an issue with it; a panic
-                // ended the run above.
-                match report {
-                    Some(file) => {
-                        eprintln!("{found}");
-                        std::fs::write(file, found).unwrap();
-                        return (ran, reached);
-                    }
-                    None => panic!("{found}"),
-                }
-            }
+            Err(Failure::Rule(why)) => why,
+        };
+        let rule = rule_of(&why);
+        if let Some(find) = (searched.finds.iter_mut()).find(|find| find.rule == rule) {
+            eprintln!("seed {seed} breaks the rule seed {} broke", find.seed);
+            find.more.push(seed);
+        } else {
+            let ops = shrink(seed, ops, &rule, Instant::now() + shrinking);
+            let why = match run(seed, &ops) {
+                Err(Failure::Rule(why)) if rule_of(&why) == rule => why,
+                other => panic!("seed {seed}, shrunk, ends as {other:?}"),
+            };
+            let find = Find {
+                seed,
+                why,
+                ops,
+                rule,
+                more: Vec::new(),
+            };
+            eprintln!("{}", print_finds(std::slice::from_ref(&find)));
+            searched.finds.push(find);
         }
-        ran += 1;
+        let found = print_finds(&searched.finds);
+        match report {
+            Some(file) => std::fs::write(file, found).unwrap(),
+            None => panic!("{found}"),
+        }
     }
-    (ran, reached)
+    searched
 }
 
 /// On every pull request that touches the app: the same seeds each time.
 #[test]
 fn no_sequence_leaks_or_swaps_a_name() {
     // A count, not a time: a slow machine must not decide what is tested.
-    let (_, reached) = search(1, 20, None, Duration::from_secs(60), None);
-    eprintln!("{reached:?}");
+    let Searched { reached, .. } = search(1, 20, None, Duration::from_secs(60), None);
+    eprintln!("{reached:?}\n{}", reached.no_one_rate());
     reached.check();
 }
 
@@ -2470,44 +2674,74 @@ fn no_sequence_leaks_or_swaps_a_name_long() {
     };
     let seconds = number("MDOC_WRONG_NAMES_SECONDS", 600);
     let seed = number("MDOC_WRONG_NAMES_SEED", 1_000_000);
-    let until = Instant::now() + Duration::from_secs(seconds);
+    let started = Instant::now();
+    let until = started + Duration::from_secs(seconds);
     let shrinking = Duration::from_secs(300);
-    // The nightly's: a wrong name goes into this file, not into a failure.
+    // The nightly's: a wrong name goes into this file, not into a failure,
+    // and the search goes on.
     let report = std::env::var_os("MDOC_WRONG_NAMES_FOUND");
-    let (ran, reached) = search(seed, usize::MAX >> 32, Some(until), shrinking, report);
-    eprintln!("{ran} sequences from seed {seed}: {reached:?}");
-    if ran >= 100 {
+    let report = report.as_deref().map(Path::new);
+    let Searched {
+        ran,
+        reached,
+        finds,
+    } = search(seed, usize::MAX >> 32, Some(until), shrinking, report);
+    eprintln!(
+        "{ran} sequences from seed {seed} in {} s: {} found, in {} of them\n{reached:?}\n{}",
+        started.elapsed().as_secs(),
+        finds.len(),
+        finds.iter().map(|find| 1 + find.more.len()).sum::<usize>(),
+        reached.no_one_rate()
+    );
+    // A find ends its sequence early, and one in every sequence leaves
+    // nothing reached: the finds are the night's news then, not this.
+    if ran >= 100 && finds.is_empty() {
         reached.check();
     }
 }
 
-/// A sequence of `wrong_names/sequences.txt`, one per line as a failure
-/// prints it, `(seed, &[op(…), …])`: found to break a rule and fixed since,
-/// or, after `open <what its failure says>: `, still breaking one while its
-/// issue is open.
+/// A sequence of `wrong_names/sequences/`, one file each, so two branches
+/// that each add one never meet: after its notes (lines starting with `#`),
+/// one line as a failure prints it, `(seed, &[op(…), …])`: found to break a
+/// rule and fixed since, or, after `open <what its failure says>: `, still
+/// breaking one while its issue is open. A file is named after its seed
+/// (`672.txt`; `672-2.txt` for another sequence of that seed).
 struct Recorded {
-    line: usize,
+    file: String,
     seed: u64,
-    open: Option<&'static str>,
+    open: Option<String>,
     ops: Vec<Op>,
 }
 
 fn recorded() -> Vec<Recorded> {
-    let lines = include_str!("wrong_names/sequences.txt").lines().zip(1..);
-    (lines.filter(|(text, _)| !text.trim().is_empty() && !text.starts_with('#')))
-        .map(|(text, line)| {
-            let (open, printed) = match text.strip_prefix("open ") {
+    let folder =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workspace/tests/wrong_names/sequences");
+    let mut files: Vec<_> = (std::fs::read_dir(&folder).expect("the sequences' folder"))
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "txt"))
+        .collect();
+    files.sort();
+    (files.iter())
+        .map(|path| {
+            let file = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(path).unwrap();
+            let mut lines =
+                (text.lines()).filter(|line| !line.trim().is_empty() && !line.starts_with('#'));
+            let (Some(line), None) = (lines.next(), lines.next()) else {
+                panic!("{file} holds not one sequence");
+            };
+            let (open, printed) = match line.strip_prefix("open ") {
                 Some(rest) => {
                     let (reason, printed) = rest.split_once(": ").unwrap_or_default();
-                    (Some(reason), printed)
+                    (Some(reason.to_string()), printed)
                 }
-                None => (None, text),
+                None => (None, line),
             };
             let (seed, ops) = parse(printed)
                 .filter(|(seed, ops)| format!("({seed}, &[{}])", print(ops)) == printed)
-                .unwrap_or_else(|| panic!("sequences.txt line {line} is not (seed, &[op(…), …])"));
+                .unwrap_or_else(|| panic!("{file} is not (seed, &[op(…), …])"));
             Recorded {
-                line,
+                file,
                 seed,
                 open,
                 ops,
@@ -2548,10 +2782,7 @@ fn every_sequence_found_stays_fixed() {
     let failed: Vec<String> = (fixed.iter())
         .filter_map(|r| {
             let why = run(r.seed, &r.ops).err()?;
-            Some(format!(
-                "sequences.txt line {} (seed {}): {why}",
-                r.line, r.seed
-            ))
+            Some(format!("{}: {why}", r.file))
         })
         .collect();
     assert!(
@@ -2567,33 +2798,80 @@ fn every_sequence_found_stays_fixed() {
 #[test]
 fn every_open_sequence_still_fails() {
     for r in recorded() {
-        let (Some(reason), seed) = (r.open, r.seed) else {
+        let Some(reason) = r.open else {
             continue;
         };
-        match run(seed, &r.ops) {
-            Ok(_) => panic!("sequences.txt line {} (seed {seed}) passes", r.line),
-            Err(Failure::Rule(why)) if why.contains(reason) => {}
-            Err(why) => panic!(
-                "sequences.txt line {} fails for another reason: {why}",
-                r.line
-            ),
+        match run(r.seed, &r.ops) {
+            Ok(_) => panic!("{} passes", r.file),
+            Err(Failure::Rule(why)) if why.contains(&reason) => {}
+            Err(why) => panic!("{} fails for another reason: {why}", r.file),
         }
     }
 }
 
-/// The search finds a leak: with Copy for AI's check taken out, it fails.
+/// The search finds a leak and goes on: with Copy for AI's check taken
+/// out, every seed still runs, and the leak is reported once, under the
+/// first seed, with the later ones counted.
 #[test]
-fn a_search_without_the_outbound_check_finds_a_leak() {
+fn a_search_without_the_outbound_check_reports_a_leak_and_goes_on() {
     let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
-    let leaked = (1..60).any(|seed| {
-        let ops = sequence(seed);
-        match run(seed, &ops) {
-            Ok(_) => false,
-            Err(Failure::Rule(why)) => why.contains("Copy for AI") && why.contains("leaked"),
-            Err(why) => panic!("seed {seed}: {why}\n{}", print(&ops)),
-        }
+    let dir = tempfile::tempdir().unwrap();
+    let report = dir.path().join("found.txt");
+    // Seeds 1 and 4 leak; two more run after them. No time to shrink: the
+    // sequences stay as drawn.
+    let searched = search(1, 6, None, Duration::ZERO, Some(&report));
+    assert_eq!(searched.ran, 6);
+    let leaks: Vec<&Find> = (searched.finds.iter())
+        .filter(|find| find.why.contains("Copy for AI") && find.why.contains("leaked"))
+        .collect();
+    let [leak] = leaks[..] else {
+        panic!("{} leaks", leaks.len());
+    };
+    assert!(!leak.more.is_empty(), "one seed alone leaked");
+    let found = std::fs::read_to_string(&report).unwrap();
+    assert_eq!(found, print_finds(&searched.finds));
+    assert!(found.contains(&format!("({}, &[op(", leak.seed)), "{found}");
+}
+
+/// A fault in the app's own count of what a copy may hold written out:
+/// document 0's alias for Boris Ivanov is typed over with his name, which
+/// is no Undo, and its review is told an Undo took that mark back. Its
+/// `left_off` then excuses him, and Copy for AI sends him.
+fn leave_off_a_name_no_undo_took_back(run: &mut Run) -> Result<(), String> {
+    const BORIS: usize = 1;
+    let (_, view) = run.show(0).ok_or("document 0 does not open")?;
+    let text = run.text(&view);
+    let (range, _) = slots_of(&text)?[BORIS].clone();
+    let marks = view.update(run.cx, |view, cx| {
+        let marks = view.pii.review().marks();
+        (view.editor).update(cx, |editor, cx| {
+            editor.replace_range(range, NAMES[BORIS].0, cx)
+        });
+        marks
     });
-    assert!(leaked);
+    run.park();
+    view.update(run.cx, |view, cx| {
+        view.pii.review_mut().took_back(marks);
+        view.review_changed(cx);
+    });
+    run.settle();
+    run.copy(0, false)
+}
+
+/// The search counts for itself what a copy may hold written out: a name
+/// the app's own `left_off` excuses with no Undo is a leak.
+#[test]
+fn a_name_the_apps_left_off_excuses_with_no_undo_is_a_leak() {
+    // Seed 0's finder finds every name: a scanned document is Ready.
+    let ops = [op(Scan, 0, 0, true), op(Apply, 0, 0, true)];
+    assert!(run(0, &[ops[0], ops[1], op(CopyOut, 0, 0, true)]).is_ok());
+    match run_then(0, &ops, Some(leave_off_a_name_no_undo_took_back)) {
+        Err(Failure::Rule(why)) => assert!(
+            why.starts_with("Copy for AI of document 0 leaked Boris Ivanov"),
+            "{why}"
+        ),
+        other => panic!("{other:?}"),
+    }
 }
 
 mod held_alias;

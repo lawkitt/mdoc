@@ -1,0 +1,4 @@
+# #1824 too: a box wrote Boris's WITNESS in another Project; the Undo of
+# that move took him back to his own alias there, a rename gave WITNESS to
+# Anna, and deleting that Project took the box's reply.
+(1001372, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(ReplaceAndCopy, 0, 0, true), op(MoveNew, 2, 0, true), op(Rename, 2, 0, true), op(Move, 0, 5, true), op(Mark, 0, 0, true), op(FillBox, 0, 0, true), op(UndoMove, 0, 0, true), op(Rename, 0, 3, true), op(DeleteProject, 0, 5, true), ])

@@ -149,6 +149,19 @@ pub(crate) fn initials(comment: &Comment) -> String {
     letters.to_uppercase()
 }
 
+/// ⌘C / Ctrl+C on a focused card or chip, which is the viewer's Copy there:
+/// the card takes it before the page selection does. The original's
+/// comment text is never scanned: a hand copy not known to be clean, so
+/// marked (#1209).
+fn copy_card(
+    copy: String,
+    cx: &mut Context<CommentRail>,
+) -> impl Fn(&gpui_pdf::Copy, &mut Window, &mut App) + 'static {
+    cx.listener(move |_, _: &gpui_pdf::Copy, _, cx| {
+        crate::app::clipboard::write(cx, crate::review::restored_clipboard::item(copy.clone()));
+    })
+}
+
 /// What ⌘C on a focused card copies: the comment and its replies.
 fn card_text(thread: &Thread) -> String {
     let mut out = format!("{}: {}", author(&thread.comment), thread.comment.text);
@@ -587,15 +600,9 @@ impl CommentRail {
                 })
             })
             .on_click(cx.listener(move |rail, _, _, cx| rail.toggle(i, cx)))
-            .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
-                let keys = &event.keystroke;
-                if keys.key == "c" && keys.modifiers.secondary(cx) {
-                    // The original's comment text is never scanned: a hand
-                    // copy not known to be clean, so marked (#1209).
-                    cx.write_to_clipboard(crate::review::restored_clipboard::item(copy.clone()));
-                    cx.stop_propagation();
-                }
-            }))
+            // ⌘C / Ctrl+C is the viewer's Copy here; the card takes it before
+            // the page selection does.
+            .on_action(copy_card(copy, cx))
             .into_any_element()
     }
 
@@ -623,6 +630,8 @@ impl CommentRail {
             .cursor_pointer()
             .child(text::RESOLVED)
             .on_click(cx.listener(move |rail, _, _, cx| rail.toggle(i, cx)))
+            // Its thread is what ⌘C copies there, as on the open card.
+            .on_action(copy_card(card_text(&self.threads[i]), cx))
             .into_any_element()
     }
 

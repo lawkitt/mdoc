@@ -1,0 +1,4 @@
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(924, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Scan, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(UndoMove, 0, 0, true), op(Merge, 0, 4, true), ])

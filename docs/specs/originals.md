@@ -50,9 +50,10 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   under it, with no stroke drawn over that image there: an invisible glyph
   alone proves nothing. mdoc never recognizes
   text for this layer, so an image-only page has none.
-- A page whose annotations can't all be read keeps its text, as the
-  Markdown does, the marks that can be read still applied, and is
-  uncertain: a copy that touches it is never clean.
+- A page whose annotations can't all be read, or with more paint than is
+  judged, keeps its text, as the Markdown does, the marks that can be read
+  still applied, and is uncertain: its text stays selectable and copyable,
+  and a copy that touches it is always marked (#1831 Q2, Q5).
 - mdoc never writes the source file; the display fix-up rewrites a copy in
   memory, and leaves a dark highlight drawn, because it is a cover. The
   file's own flags it keeps for the marks sit under a name drawn at random
@@ -60,6 +61,19 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Paint is judged over the part of a glyph its clip lets show. Text
   blended normally is judged by its colour at any opacity. A Type3 glyph
   whose procedure paints nothing counts as invisible text.
+- Selection and Copy (#1561): drag, Shift-click, double- and triple-click,
+  Select All. The viewer never writes the clipboard: off the UI thread,
+  uncapped, it hands the host the text in draw order (pages joined by a
+  blank line), the whole text layer, and whether a touched page is
+  uncertain. A header or footer drawn out of place, in the page's outer
+  15% and 1.5 lines clear of the body, reads at its page edge. The host
+  copies plainly only when nothing is uncertain, the review is settled,
+  no known name is in it (raw or whitespace collapsed), every place it
+  stands in the Markdown (overlaps too) checks clean, and the Markdown
+  holds it as often as the text layer; else marked. A waiting Copy copies
+  what was selected when asked, and drops itself if the clipboard was
+  written since (`app/clipboard.rs`, or the system's change count) or
+  another command or a press came first. ⇧⌘C (Copy for AI) never takes it.
 
 ## DOCX rendering
 

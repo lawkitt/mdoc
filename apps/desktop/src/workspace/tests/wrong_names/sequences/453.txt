@@ -1,0 +1,4 @@
+# Class F the other way: names apart moved into a Project holding them
+# merged, and one took a new alias beside the group. Fixed likewise.
+# Before it in the list this came from: 819.txt.
+(453, &[op(Scan, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(ReplaceAndCopy, 0, 0, true), op(Merge, 1, 0, true), op(MoveNew, 1, 0, true), op(MoveNew, 1, 0, true), op(DeleteProject, 0, 0, true), op(Move, 0, 3, true), ])

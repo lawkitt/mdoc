@@ -14,11 +14,14 @@ name: Nightly
 # error reading GitHub is.
 on:
   schedule:
-    # 12:17 UTC, so it starts during the maintainer's night (GMT+7): GitHub
-    # starts this repo's scheduled runs about 7 hours late (02:17 UTC began
-    # at 08:45-09:50 UTC through November 2026), so about 19:00-20:00 UTC,
-    # 02:00-03:00 GMT+7. If that delay goes away, move it to 19:17 UTC.
-    - cron: "17 12 * * *"
+    # 03:17 UTC, so it starts during the maintainer's night (UTC+7), when
+    # the queue is idle: GitHub starts this repo's scheduled runs about 16
+    # hours late (12:17 UTC began at 03:14-05:57 UTC the next day, 10:00-13:00
+    # UTC+7, from 2026-12-10 to 12-14), so about 18:30-21:00 UTC, 01:30-04:00
+    # UTC+7. The delay was 8 hours until 2026-12-06: when a week of starts
+    # (`gh run list --workflow nightly.yml --event schedule`) is outside
+    # 17:00-22:00 UTC, move this by the difference.
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       drill:
@@ -82,14 +85,14 @@ jobs:
 
   # The property test for wrong names (#1493): new seeds each night, on
   # Windows, whose runners are not scarce. A sequence that breaks a rule does
-  # not fail the night, as new seeds find old bugs; the report job opens an
-  # issue with it (scripts/ci/found-issue.sh). A crash or a failed build
-  # does.
+  # not fail the night or end the search, as new seeds find old bugs; the
+  # report job opens an issue with each rule broken, once
+  # (scripts/ci/found-issue.sh). A crash or a failed build does.
   wrong-names:
     name: wrong names
     if: ${{ !inputs.drill }}
     runs-on: windows-latest
-    # A cold build and 20 minutes of sequences.
+    # A cold build, 20 minutes of sequences and the last find's shrinking.
     timeout-minutes: 75
     outputs:
       found: ${{ steps.found.outputs.found }}
@@ -108,7 +111,9 @@ jobs:
           MDOC_WRONG_NAMES_SECONDS: "1200"
           MDOC_WRONG_NAMES_SEED: ${{ github.run_number }}000000
           MDOC_WRONG_NAMES_FOUND: ${{ runner.temp }}/wrong-names.txt
+      # After a crash too: what the search found before it is still news.
       - id: found
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           file="$RUNNER_TEMP/wrong-names.txt"

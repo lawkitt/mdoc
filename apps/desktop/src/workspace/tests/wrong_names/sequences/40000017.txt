@@ -1,0 +1,4 @@
+# #1581: a stale expectation, not a leak. An Undo of Apply leaves its
+# wordings off (Decision 55), and Copy for AI may send them as written;
+# the search counted every name a scan found as known for good.
+(40000017, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Undo, 1, 0, true), op(CopyOut, 1, 0, true), ])

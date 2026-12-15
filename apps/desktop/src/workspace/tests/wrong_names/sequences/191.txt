@@ -1,0 +1,6 @@
+# #1549, class A, no move: a reply pasted during a merge, the merge
+# undone, another merge made. Its slots were judged against the merges
+# then or now as one; each slot is judged on its own now: the merged
+# alias names one of the two once the merge is undone (right by then),
+# and the later merge moves the other slots (right by now).
+(191, &[op(Mark, 2, 0, true), op(Mark, 2, 1, true), op(Mark, 2, 5, true), op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(Merge, 2, 5, true), op(PasteReply, 2, 0, true), op(Undo, 2, 0, true), op(Merge, 2, 3, true), ])

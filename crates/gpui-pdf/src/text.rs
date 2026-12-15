@@ -17,6 +17,8 @@ use hayro::hayro_interpret::{
     InterpreterCache, InterpreterSettings, Paint, RenderContent, SoftMask, TransformExt,
     interpret_page,
 };
+use std::ops::Range;
+
 use hayro::hayro_syntax::object::Dict;
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
@@ -25,6 +27,14 @@ use crate::visibility::{
     AnnotKind, DrawnAnnot, Look, PaintKind, PaintLog, as_rect, drawn_annotations, fill_shapes,
     shows_ink,
 };
+
+/// A point in normalized page coordinates (0..1, origin at the top-left), as
+/// [`NormRect`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NormPoint {
+    pub x: f32,
+    pub y: f32,
+}
 
 /// A rectangle in normalized page coordinates: each component is a fraction (0..1) of
 /// the page's width/height, origin at the top-left. Resolution- and zoom-independent,
@@ -44,9 +54,6 @@ impl NormRect {
     fn bottom(&self) -> f32 {
         self.y + self.h
     }
-    fn center_y(&self) -> f32 {
-        self.y + self.h / 2.0
-    }
 }
 
 /// One extracted glyph cluster: its text (usually one char; a ligature may be
@@ -54,6 +61,12 @@ impl NormRect {
 struct Run {
     text: String,
     rect: NormRect,
+    /// Its box in points, turned so its baseline runs left to right: lines
+    /// and gaps are measured here, so a turned page reads as lines.
+    upright: Rect,
+    /// The way its baseline runs, in `rect`'s units scaled back to points:
+    /// which side of it a point lies on.
+    along: (f32, f32),
     /// Glyphs left out (see `visibility`) were drawn just before this one, so
     /// a match never joins the words on either side of them.
     gap_before: bool,
@@ -740,13 +753,167 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             h: ((b.y1 - b.y0) as f32 / page_h).clamp(0.0, 1.0),
         };
         runs.push(Run {
+            upright: upright(c.bbox, c.angle),
+            along: (c.angle.cos() as f32 * page_w, c.angle.sin() as f32 * page_h),
             text: c.text,
             rect,
             gap_before: std::mem::take(&mut gap),
             space_before,
         });
     }
-    Some(PageText::new(runs, log.uncertain()))
+    let page = (f64::from(page_w), f64::from(page_h));
+    Some(PageText::new(
+        furniture_to_edges(runs, page),
+        log.uncertain(),
+    ))
+}
+
+/// The most lines moved to each edge by [`furniture_to_edges`].
+const MOST_FURNITURE: usize = 8;
+
+/// How far into the page from its top or bottom edge, as a share of its
+/// height, a header or footer lies.
+const FURNITURE_BAND: f64 = 0.15;
+
+/// The clear space, in its line's heights, between a header or footer and
+/// the nearest line of the body.
+const FURNITURE_GAP: f64 = 1.5;
+
+/// `runs` with a header or footer drawn out of place moved to the page's
+/// edge: a line drawn before others but lying below every line that stays,
+/// in the page's bottom band ([`FURNITURE_BAND`]) and clear of them
+/// ([`FURNITURE_GAP`]) (a footer drawn first), goes to the end, and one
+/// drawn after others but lying above them all in the top band, clear of
+/// them (a header drawn last), to the start. So a selection, which runs in
+/// this order, never reaches past its end's line to take the page's
+/// furniture, and a copy reads header, body, footer. Any other line keeps
+/// its place, so columns read as drawn; a page whose lines don't read
+/// downward is left as drawn. `page` is the page's size in points.
+fn furniture_to_edges(runs: Vec<Run>, page: (f64, f64)) -> Vec<Run> {
+    // Lines: runs drawn in a row on one line.
+    let mut lines: Vec<(Range<usize>, Rect)> = Vec::new();
+    for (i, run) in runs.iter().enumerate() {
+        match lines.last_mut() {
+            Some((range, bbox)) if !new_line(runs[range.end - 1].upright, run.upright) => {
+                range.end = i + 1;
+                *bbox = bbox.union(run.upright);
+            }
+            _ => lines.push((i..i + 1, run.upright)),
+        }
+    }
+    let mut stays = vec![true; lines.len()];
+    let mut end = Vec::new();
+    let mut start = Vec::new();
+    // The page as each line reads it: turned as its first run is.
+    let page_of = |k: usize| {
+        let (along_x, along_y) = runs[lines[k].0.start].along;
+        let angle = (f64::from(along_y) / page.1).atan2(f64::from(along_x) / page.0);
+        upright(Rect::new(0., 0., page.0, page.1), angle)
+    };
+    // The line in the bottom (or top) band, clear below (or above) every
+    // other line that stays, when a line that stays is drawn after (or
+    // before) it.
+    let edge = |stays: &[bool], below: bool| -> Option<usize> {
+        let kept: Vec<usize> = (0..lines.len()).filter(|&k| stays[k]).collect();
+        kept.iter().copied().find(|&k| {
+            let b = lines[k].1;
+            let edge = page_of(k);
+            let band = FURNITURE_BAND * edge.height();
+            let in_band = if below {
+                b.y0 >= edge.y1 - band
+            } else {
+                b.y1 <= edge.y0 + band
+            };
+            let clear = |o: Rect| {
+                let space = FURNITURE_GAP * b.height().max(o.height());
+                if below {
+                    b.y0 - o.y1 >= space
+                } else {
+                    o.y0 - b.y1 >= space
+                }
+            };
+            let out_of_place = if below {
+                kept.iter().any(|&o| o > k)
+            } else {
+                kept.iter().any(|&o| o < k)
+            };
+            in_band && out_of_place && kept.iter().all(|&o| o == k || clear(lines[o].1))
+        })
+    };
+    while end.len() < MOST_FURNITURE
+        && let Some(k) = edge(&stays, true)
+    {
+        stays[k] = false;
+        end.push(k);
+    }
+    while start.len() < MOST_FURNITURE
+        && let Some(k) = edge(&stays, false)
+    {
+        stays[k] = false;
+        start.push(k);
+    }
+    if end.is_empty() && start.is_empty() {
+        return runs;
+    }
+    // Only where the lines that stay read downward.
+    let kept: Vec<Rect> = (0..lines.len())
+        .filter(|&k| stays[k])
+        .map(|k| lines[k].1)
+        .collect();
+    let down = kept.windows(2).filter(|w| w[1].y0 >= w[0].y0).count();
+    if down * 2 < kept.len().saturating_sub(1) {
+        return runs;
+    }
+    start.sort_unstable();
+    end.sort_unstable();
+    let order: Vec<usize> = start
+        .iter()
+        .copied()
+        .chain((0..lines.len()).filter(|&k| stays[k]))
+        .chain(end.iter().copied())
+        .collect();
+    let mut runs: Vec<Option<Run>> = runs.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .flat_map(|k| lines[k].0.clone())
+        .map(|i| runs[i].take().expect("each run once"))
+        .collect()
+}
+
+/// `r` turned by `-angle`, so a baseline at `angle` runs left to right.
+fn upright(r: Rect, angle: f64) -> Rect {
+    let turn = Affine::rotate(-angle);
+    let pts = [
+        turn * Point::new(r.x0, r.y0),
+        turn * Point::new(r.x1, r.y0),
+        turn * Point::new(r.x1, r.y1),
+        turn * Point::new(r.x0, r.y1),
+    ];
+    pts[1..]
+        .iter()
+        .fold(Rect::from_points(pts[0], pts[0]), |b, &p| b.union_pt(p))
+}
+
+/// Whether `b` starts a new line after `a` (upright boxes): its middle is
+/// off `a`'s line, or it goes back before `a`.
+fn new_line(a: Rect, b: Rect) -> bool {
+    let line_h = a.height().max(b.height()).max(0.001);
+    // A small glyph high or low on the line (an apostrophe, a comma) sits
+    // within the taller one's reach.
+    let (tall, small) = if a.height() >= b.height() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let within = small.center().y >= tall.y0 - tall.height() / 2.
+        && small.center().y <= tall.y1 + tall.height() / 2.;
+    ((a.center().y - b.center().y).abs() > line_h * 0.6 && !within) || b.x1 < a.x0
+}
+
+/// Whether a space lies between `a` and `b` on one line (upright boxes).
+fn gap(a: Rect, b: Rect) -> bool {
+    let line_h = a.height().max(b.height()).max(0.001);
+    b.x0 - a.x1 > line_h * 0.6
 }
 
 /// The pen move, in ems, past which a new show operator starts a word.
@@ -922,18 +1089,6 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
 /// spaces, line changes and gaps along the baseline (the breaks `join_runs`
 /// reads), measured turned upright so a turned page splits as it reads.
 fn words(candidates: &[Candidate]) -> Vec<std::ops::Range<usize>> {
-    let upright = |r: Rect, angle: f64| {
-        let turn = Affine::rotate(-angle);
-        let pts = [
-            turn * Point::new(r.x0, r.y0),
-            turn * Point::new(r.x1, r.y0),
-            turn * Point::new(r.x1, r.y1),
-            turn * Point::new(r.x0, r.y1),
-        ];
-        pts[1..]
-            .iter()
-            .fold(Rect::from_points(pts[0], pts[0]), |b, &p| b.union_pt(p))
-    };
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in candidates.iter().enumerate() {
@@ -941,10 +1096,7 @@ fn words(candidates: &[Candidate]) -> Vec<std::ops::Range<usize>> {
             || i.checked_sub(1).is_some_and(|p| {
                 let prev = &candidates[p];
                 let (a, b) = (upright(prev.bbox, prev.angle), upright(c.bbox, prev.angle));
-                let line_h = a.height().max(b.height()).max(0.001);
-                (a.center().y - b.center().y).abs() > line_h * 0.6
-                    || b.x0 - a.x1 > line_h * 0.6
-                    || b.x1 < a.x0
+                new_line(a, b) || gap(a, b)
             });
         if breaks && let Some(s) = start.take() {
             out.push(s..i);
@@ -1048,9 +1200,8 @@ impl PageText {
                 && run.text != " "
                 && p.text != " "
             {
-                let line_h = run.rect.h.max(p.rect.h).max(0.001);
-                let new_line = (run.rect.center_y() - p.rect.center_y()).abs() > line_h * 0.6;
-                let gap = run.rect.x - p.rect.right() > line_h * 0.6 || run.space_before;
+                let new_line = new_line(p.upright, run.upright);
+                let gap = gap(p.upright, run.upright) || run.gap_before || run.space_before;
                 if newlines {
                     if new_line {
                         out.push('\n');
@@ -1091,19 +1242,20 @@ impl PageText {
     /// Merge a set of run indices into one rect per text line (runs sharing a
     /// baseline), so a multi-line match yields one box per line.
     fn group_lines(&self, run_ids: &[usize]) -> Vec<NormRect> {
-        let mut rects: Vec<NormRect> = run_ids.iter().map(|&i| self.runs[i].rect).collect();
-        // Reading order: top-to-bottom, then left-to-right.
-        rects.sort_by(|a, b| {
-            a.y.partial_cmp(&b.y)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
+        let mut ids = run_ids.to_vec();
+        // Reading order along the baseline: lines, then along each line.
+        ids.sort_by(|&a, &b| {
+            let (a, b) = (self.runs[a].upright, self.runs[b].upright);
+            a.y0.total_cmp(&b.y0).then(a.x0.total_cmp(&b.x0))
         });
-        let mut lines: Vec<NormRect> = Vec::new();
-        for r in rects {
-            if let Some(last) = lines.last_mut() {
-                let line_h = last.h.max(r.h).max(0.001);
-                if (r.center_y() - last.center_y()).abs() <= line_h * 0.6 {
+        let mut lines: Vec<(Rect, NormRect)> = Vec::new();
+        for i in ids {
+            let (u, r) = (self.runs[i].upright, self.runs[i].rect);
+            if let Some((line, last)) = lines.last_mut() {
+                let line_h = line.height().max(u.height()).max(0.001);
+                if (u.center().y - line.center().y).abs() <= line_h * 0.6 {
                     // Same line — extend the union.
+                    *line = line.union(u);
                     let x = last.x.min(r.x);
                     let y = last.y.min(r.y);
                     let right = last.right().max(r.right());
@@ -1117,8 +1269,108 @@ impl PageText {
                     continue;
                 }
             }
-            lines.push(r);
+            lines.push((u, r));
         }
-        lines
+        lines.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// How many glyph runs the page holds; a selection's ends are offsets
+    /// `0..=len()` between them.
+    pub fn len(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// Whether the page holds no text.
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    /// The run under `p`, or nearest it (0 on a page with no text).
+    pub fn run_at(&self, p: NormPoint) -> usize {
+        let score = |r: &NormRect| {
+            let dy = (r.y - p.y).max(p.y - r.bottom()).max(0.);
+            let dx = (r.x - p.x).max(p.x - r.right()).max(0.);
+            dy * 8. + dx
+        };
+        (self.runs.iter().enumerate())
+            .min_by(|(_, a), (_, b)| score(&a.rect).total_cmp(&score(&b.rect)))
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// The offset between runs nearest `p`: before the run under or nearest
+    /// it, or after it when `p` lies past its middle along its baseline.
+    pub fn offset_at(&self, p: NormPoint) -> usize {
+        let i = self.run_at(p);
+        match self.runs.get(i) {
+            Some(run) => {
+                let (x, y) = (
+                    p.x - (run.rect.x + run.rect.w / 2.),
+                    p.y - (run.rect.y + run.rect.h / 2.),
+                );
+                if x * run.along.0 + y * run.along.1 > 0. {
+                    i + 1
+                } else {
+                    i
+                }
+            }
+            None => i,
+        }
+    }
+
+    /// The runs of the word holding the run at `offset`: between spaces, left
+    /// out glyphs, line changes and gaps.
+    pub fn word_at(&self, offset: usize) -> Range<usize> {
+        self.expand(offset, |a, b| {
+            a.text == " "
+                || b.text == " "
+                || b.gap_before
+                || b.space_before
+                || new_line(a.upright, b.upright)
+                || gap(a.upright, b.upright)
+        })
+    }
+
+    /// The runs of the line holding the run at `offset`.
+    pub fn line_at(&self, offset: usize) -> Range<usize> {
+        self.expand(offset, |a, b| new_line(a.upright, b.upright))
+    }
+
+    /// The runs around `offset` up to a break `splits` finds between two
+    /// neighbours; empty when the page has no text.
+    fn expand(&self, offset: usize, splits: impl Fn(&Run, &Run) -> bool) -> Range<usize> {
+        if self.runs.is_empty() {
+            return 0..0;
+        }
+        let at = offset.min(self.runs.len() - 1);
+        let mut start = at;
+        while start > 0 && !splits(&self.runs[start - 1], &self.runs[start]) {
+            start -= 1;
+        }
+        let mut end = at + 1;
+        while end < self.runs.len() && !splits(&self.runs[end - 1], &self.runs[end]) {
+            end += 1;
+        }
+        start..end
+    }
+
+    /// One box per line over the runs in `range` (offsets), for painting a
+    /// selection.
+    pub fn rects(&self, range: Range<usize>) -> Vec<NormRect> {
+        let range = range.start.min(self.runs.len())..range.end.min(self.runs.len());
+        let ids: Vec<usize> = range.filter(|&i| self.runs[i].text != " ").collect();
+        self.group_lines(&ids)
+    }
+
+    /// The text of the runs in `range` (offsets), for the clipboard: in draw
+    /// order, line breaks kept, each line's spaces collapsed to one.
+    pub fn text_in(&self, range: Range<usize>) -> String {
+        let range = range.start.min(self.runs.len())..range.end.min(self.runs.len());
+        Self::join_runs(&self.runs[range], true)
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_owned()
     }
 }

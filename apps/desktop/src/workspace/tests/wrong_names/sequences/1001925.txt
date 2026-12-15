@@ -1,0 +1,4 @@
+# A merge in another owner's table joins nothing here: an Undo of the
+# Apply leaves every wording as written (Decision 55, names-saved.md), and
+# the oracle reads a name's group by the merges in force where it is.
+(1001925, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Scan, 2, 0, true), op(Merge, 2, 0, true), op(Undo, 0, 0, true), op(CopyOut, 0, 0, true), ])
