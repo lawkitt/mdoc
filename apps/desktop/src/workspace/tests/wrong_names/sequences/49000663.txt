@@ -1,0 +1,6 @@
+# #1856's second seed: document 2's finds applied in a Project, a reply
+# naming them pasted there, then Undo: Copy for AI sent Anna Petrova. A
+# reply pasted in a member is the Project's, and only replies of the
+# document itself kept a wording an Undo left off from going out written.
+# Every reply of the owner counts now.
+(49000663, &[op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Apply, 2, 0, true), op(PasteReply, 2, 0, true), op(Undo, 2, 0, true), op(CopyOut, 2, 0, true), op(CopyOut, 2, 0, true), ])

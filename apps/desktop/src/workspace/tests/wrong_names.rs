@@ -376,6 +376,9 @@ struct Pasted {
     then: [usize; 6],
     /// The document it answers.
     document: usize,
+    /// The Project that document was in when it was written: the reply is
+    /// that Project's, or, with none, the document's, which it follows.
+    project: Option<String>,
     /// The names its tokens stand for: the slots that held an alias.
     tokens: BTreeSet<usize>,
     /// [`Written::handed`] of its document when it was written: only those
@@ -1732,18 +1735,18 @@ impl Run<'_> {
 
     /// The names an Undo in `document` took back that a copy of it may
     /// send as written: only while no other document of its owner hides a
-    /// name of its group and no reply of it names one (names-saved.md,
-    /// Decision 55). Its group is read by the merges in force where it
-    /// is: a merge in another owner's table joins nothing here. A reply
-    /// names what its tokens stand for, by the merges then too, since a
-    /// token may name either name of a merge since undone.
+    /// name of its group and no reply of its owner names one
+    /// (names-saved.md, Decision 55). Its group is read by the merges in
+    /// force where it is: a merge in another owner's table joins nothing
+    /// here. A reply names what its tokens stand for, by the merges then
+    /// too, since a token may name either name of a merge since undone.
     fn left_off(&mut self, document: usize) -> BTreeSet<usize> {
         let Some(hidden) = self.hidden_elsewhere(document) else {
             return BTreeSet::new();
         };
         let same = self.same(document);
-        let named: Vec<(usize, [usize; 6])> = (self.world.replies.iter())
-            .filter(|reply| reply.document == document)
+        let named: Vec<(usize, [usize; 6])> = (self.owners_replies(document).into_iter())
+            .map(|tag| &self.world.replies[tag])
             .flat_map(|reply| reply.tokens.iter().map(|token| (*token, reply.then)))
             .collect();
         let kept = |name: usize| {
@@ -1756,6 +1759,42 @@ impl Run<'_> {
         (written.taken_back.iter().copied())
             .filter(|name| !written.marked.contains(name))
             .filter(|name| !kept(*name))
+            .collect()
+    }
+
+    /// The Project `document` is in now.
+    fn place(&mut self, document: usize) -> Option<String> {
+        let id = self.world.documents[document].id.to_string();
+        (vault(&self.tabs, self.cx).documents().into_iter())
+            .find(|summary| summary.id == id)
+            .and_then(|summary| summary.project)
+    }
+
+    /// The tags of the replies of `document`'s owner, whichever document
+    /// they were written in: those written in a member of its Project
+    /// while there, and those written in a document Unfiled then that is
+    /// with it now (itself, while Unfiled). Whose each is comes from this
+    /// search's record; whether it is still there comes from the Vault,
+    /// since a box keeps one reply, a save may be refused and a Project's
+    /// delete takes its replies.
+    fn owners_replies(&mut self, document: usize) -> BTreeSet<usize> {
+        let vault = vault(&self.tabs, self.cx);
+        let stored: BTreeSet<usize> = (vault.replies().into_iter())
+            .filter_map(|summary| tag_of(&vault.reply(&summary.id).ok()?.markdown).ok())
+            .collect();
+        let here = self.place(document);
+        let places: Vec<Option<String>> = (0..self.world.documents.len())
+            .map(|other| self.place(other))
+            .collect();
+        (self.world.replies.iter().enumerate())
+            .filter(|(tag, _)| stored.contains(tag))
+            .filter(|(_, reply)| match &reply.project {
+                Some(project) => here.as_ref() == Some(project),
+                None => {
+                    reply.document == document || (here.is_some() && places[reply.document] == here)
+                }
+            })
+            .map(|(tag, _)| tag)
             .collect()
     }
 
@@ -1836,10 +1875,12 @@ impl Run<'_> {
             .map(|(_, name)| *name)
             .collect();
         let handed = self.world.documents[document].handed.clone();
+        let project = self.place(document);
         (self.world.replies).push(Pasted {
             names,
             then,
             document,
+            project,
             tokens,
             handed,
         });

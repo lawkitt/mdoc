@@ -145,10 +145,10 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   so the wording counts.
 - A Keep or `left_off` wording is not counted only while no other
   document of the owner hides a name of its group (replaces it, or
-  assigns it) and no reply of this document names one. That is read at
-  `readiness` and every outbound read, under the lock, from the manifest
-  rescanned against the stored records, `DocumentSummary.hidden`
-  and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
+  assigns it) and no reply of the owner, from any member, names one.
+  That is read at `readiness` and every outbound read, under the lock,
+  from the manifest rescanned against the stored records,
+  `DocumentSummary.hidden` and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
   a handle's copy; it is never stored. A document or reply of the owner
   that does not open for now excuses nothing.
 - Saves write the manifest debounced; the read rescans under
