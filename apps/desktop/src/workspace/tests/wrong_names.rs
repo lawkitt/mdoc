@@ -921,11 +921,14 @@ impl Run<'_> {
             return;
         }
         let into = others[pick / 2 % others.len()];
-        let pairs: Vec<_> = (names_of(from).into_iter())
+        // Each with the names merged into it: a name that holds no
+        // wording of its own still shows the names linked to it.
+        let (people, joined) = (group_of(&identities, from), group_of(&identities, into));
+        let pairs: Vec<_> = (people.into_iter())
             .flat_map(|a| {
                 // Merged away first, then the one it joined: a copy shows
                 // the alias of the second (Decision 56).
-                names_of(into).into_iter().map(move |b| (a, b))
+                joined.iter().map(move |b| (a, *b))
             })
             .collect();
         let before = self.at(&view);
@@ -990,7 +993,11 @@ impl Run<'_> {
         if target.alias == custom {
             return;
         }
-        let earlier = self.reply_to(document, &view);
+        // Written only when it fills the box: a reply written counts as one
+        // of the document's, which may keep it from sending a name.
+        let earlier = (pick >= 6)
+            .then(|| self.reply_to(document, &view))
+            .flatten();
         let alias = target.alias.clone();
         let renamed = view.update(self.cx, |view, cx| {
             let id = crate::names::called(view.pii.review(), &alias)?;
@@ -1000,9 +1007,7 @@ impl Run<'_> {
             return;
         }
         self.world.reached.renames += 1;
-        if pick >= 6
-            && let Some(reply) = earlier
-        {
+        if let Some(reply) = earlier {
             view.update_in(self.cx, |view, window, cx| {
                 view.fill_reply(&reply, window, cx)
             });
@@ -2289,6 +2294,21 @@ struct Claim {
     source: String,
     alias: String,
     id: String,
+}
+
+/// Which of [`NAMES`] `identity` and the names merged into it, through
+/// links, hold among `identities`.
+fn group_of(identities: &[crate::names::Held], identity: &crate::names::Held) -> Vec<usize> {
+    let mut group = vec![identity];
+    let mut at = 0;
+    while let Some(next) = group.get(at) {
+        let absorbed = (identities.iter())
+            .filter(|e| next.absorbed.contains(&e.id) && !group.iter().any(|g| g.id == e.id));
+        let absorbed: Vec<_> = absorbed.collect();
+        group.extend(absorbed);
+        at += 1;
+    }
+    group.into_iter().flat_map(names_of).collect()
 }
 
 /// Which of [`NAMES`] `identity` holds.
