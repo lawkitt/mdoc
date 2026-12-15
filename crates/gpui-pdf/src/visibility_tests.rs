@@ -1019,7 +1019,7 @@ fn marks_past_the_bounds_cover() {
 }
 
 /// The paragraph under every text page's cases (pdf-inspector's
-/// `examples/annotation_cover_fixtures.rs` at 4a3626f7, `FILLER`).
+/// `examples/annotation_cover_fixtures.rs` at 73308d07, `FILLER`).
 const FILLER: [&str; 10] = [
     "This paragraph of ordinary visible text keeps every fixture page a text page.",
     "It carries enough characters for the detector to read the page as text,",
@@ -1033,9 +1033,13 @@ const FILLER: [&str; 10] = [
     "This is the last line of the paragraph.",
 ];
 
-/// The letters and digits of `text`, sorted.
+/// The letters and digits of `text`, lowercased and sorted: words, as the
+/// oracle lists them, not their case or the punctuation beside them.
 fn letters(text: &str) -> Vec<char> {
-    let mut out: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    let mut out: Vec<char> = (text.chars())
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
     out.sort_unstable();
     out
 }
@@ -1094,17 +1098,6 @@ fn the_text_layer_holds_the_converters_words() {
             if file == "invisible_ocr_layer.pdf" {
                 words_in.append(&mut words_out);
             }
-            // Case 6's grazed word: a box over less than half a word takes
-            // the glyphs it holds half of (#1833, as lawkitt/pdf-inspector#31
-            // amends it). Until this oracle moves to #31, its entry keeps
-            // the word whole.
-            if file == "cover_partial_line.pdf" {
-                for word in &mut words_in {
-                    if word == "partwordgrazed" {
-                        *word = "wordgrazed".into();
-                    }
-                }
-            }
             let all: Vec<&str> = words_in
                 .iter()
                 .chain(&words_out)
@@ -1129,7 +1122,7 @@ fn the_text_layer_holds_the_converters_words() {
             // what is left is the generator's paragraph, letter for letter,
             // or nothing (counted, so it holds however the text joins).
             let mut rest = letters(&page.text());
-            for c in words_in.iter().flat_map(|w| w.chars()) {
+            for c in letters(&words_in.concat()) {
                 if let Some(at) = rest.iter().position(|&r| r == c) {
                     rest.remove(at);
                 }
