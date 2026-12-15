@@ -215,6 +215,8 @@ fn an_opaque_filled_square_hides_and_a_see_through_one_does_not() {
     for (case, more) in [
         ("black", dictionary! { "IC" => numbers(&[0.]) }),
         ("white", dictionary! { "IC" => numbers(&[1., 1., 1.]) }),
+        // Any colour hides: an opaque box is a cover (#1833).
+        ("red", dictionary! { "IC" => numbers(&[1., 0., 0.]) }),
         (
             "print flag",
             dictionary! { "IC" => numbers(&[0.]), "F" => 4 },
