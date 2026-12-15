@@ -1221,3 +1221,29 @@ fn a_drag_along_a_turned_word_takes_it_whole() {
         "Alpha"
     );
 }
+
+/// A word joined to a covered one in one token ("Account:1234" with only
+/// "1234" under a redaction, less than half the token) is out whole, drawn
+/// or as OCR over a scan's ink (#1850).
+#[test]
+fn a_covered_word_joined_to_an_uncovered_one_is_out() {
+    // In 12 pt Helvetica "Account:" is 46.7 wide and "1234" 26.7.
+    let content = format!(
+        "{SCAN}{}{}{}",
+        word(50, 300, "", "Account:1234"),
+        word(50, 200, "", "Alice"),
+        // Last: the render mode lasts past `ET`.
+        word(60, 120, "3 Tr", "Account:1234"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![
+            annot("Redact", [95., 295., 126., 315.], Dictionary::new()),
+            annot("Redact", [105., 115., 136., 135.], Dictionary::new()),
+        ],
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "1234").is_empty(), "{}", page.text());
+    assert!(hits(page, "account").is_empty(), "{}", page.text());
+    assert_eq!(hits(page, "alice").len(), 1);
+}

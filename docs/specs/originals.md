@@ -27,19 +27,20 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Find, selection and Copy in the Original read one text layer that holds
   only what a reader can see, judged at its place on the page
   (`crates/gpui-pdf/src/visibility.rs`), because the Markdown leaves covered
-  text out and a copy must not bring it back. The same word stays in where
+  text out and a copy must not bring it back; the same word stays where
   it shows.
 - Annotation covers are judged exactly as the converter judges them
   (pdf-inspector, #1563): by its words (one show operator's characters
   between spaces, an `/ActualText` span as one) and its word box, half a
   word under one box of one mark, a run too narrow to place its words
-  judged whole, and its bounds, which fail closed. A run is also judged in
-  pieces between `TJ` pen gaps. Quads cover even without a readable
-  `/Rect`; `/RD` is read both ways. A field's value goes whole when a mark
-  covers its widget; a mark's own appearance text never counts. The layer holds the same words as the Markdown on the
-  converter's own fixtures (`tests/fixtures/visibility`, checked against
-  its `expected.json` letter for letter). Paint is judged glyph by glyph, and
-  may leave out more where it hides a glyph for certain; text that isn't
+  judged whole, and its bounds, which fail closed. A word goes when a
+  stretch of its letters and digits would (#1850); runs also go by `TJ`
+  pen gaps. Quads cover without a readable `/Rect`; `/RD` is left, top,
+  right, bottom. A field's value goes whole when a mark covers its widget;
+  a mark's own appearance text never counts. The layer holds the
+  Markdown's words on the converter's fixtures (`tests/fixtures/visibility`,
+  letter for letter against `expected.json`). Paint is judged glyph by
+  glyph, and may leave out more where it hides a glyph for certain; text that isn't
   upright on the page is judged by its ink, which the converter keeps.
 - Words drawn by separate show operators a space or more apart copy with a
   space between them.
