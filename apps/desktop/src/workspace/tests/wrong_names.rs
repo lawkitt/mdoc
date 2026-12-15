@@ -1004,6 +1004,10 @@ impl Run<'_> {
             view.rename_identity(id, custom, cx).ok()
         });
         if renamed.is_none() {
+            // Refused, it fills nothing: that reply was never written.
+            if earlier.is_some() {
+                self.world.replies.pop();
+            }
             return;
         }
         self.world.reached.renames += 1;
