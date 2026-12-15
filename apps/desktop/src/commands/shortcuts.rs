@@ -301,6 +301,7 @@ pub fn display(key: &str, mac: bool) -> String {
         ("backspace", false) => text::KEY_BACKSPACE.to_string(),
         ("delete", true) => "⌦".to_string(),
         ("delete", false) => text::KEY_DELETE.to_string(),
+        ("insert", _) => text::KEY_INSERT.to_string(),
         ("escape", _) => text::KEY_ESC.to_string(),
         ("menu", _) => text::KEY_MENU.to_string(),
         ("tab", _) => text::KEY_TAB.to_string(),
