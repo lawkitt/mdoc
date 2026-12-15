@@ -121,7 +121,7 @@ pub(crate) fn hide_comment_annotations(doc: &mut Document) -> bool {
         if let Some(dict) = dict {
             let flags = flags(dict);
             // The text layer still judges the mark by the file's own flags.
-            dict.set(crate::visibility::ORIGINAL_FLAGS, flags);
+            dict.set(crate::visibility::original_flags_key(), flags);
             dict.set("F", flags | HIDDEN);
         }
     }
@@ -193,15 +193,11 @@ fn covers(doc: &Document, dict: &Dictionary) -> bool {
         .and_then(|c| deref(doc, c))
         .and_then(|c| c.as_array().ok())
         .and_then(|c| c.iter().map(number).collect());
-    let rgb = match colour.as_deref() {
-        Some(&[g]) => [g; 3],
-        Some(&[r, g, b]) => [r, g, b],
-        Some(&[c, m, y, k]) => [
-            (1. - c) * (1. - k),
-            (1. - m) * (1. - k),
-            (1. - y) * (1. - k),
-        ],
-        _ => return false,
+    let Some(rgb) = colour
+        .as_deref()
+        .and_then(crate::visibility::annotation_rgb)
+    else {
+        return false;
     };
     opaque && crate::visibility::hides_ink(rgb)
 }

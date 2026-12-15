@@ -14,8 +14,9 @@ struct Page {
     content: String,
     annots: Vec<Object>,
     extra: Dictionary,
-    /// Give each annotation an appearance: a black box with "Overlay" on it.
-    overlay: bool,
+    /// Appearances: the annotation at each index drawn by a form of that
+    /// box and content (Helvetica as `/F1`).
+    appearances: Vec<(usize, [f64; 4], String)>,
 }
 
 /// A word in 12 pt Helvetica with its baseline at (`x`, `y`), drawn after
@@ -73,8 +74,8 @@ fn glyphless(doc: &mut Lopdf) -> Object {
 }
 
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, [`scan`] as `/Im1`, and zero fill and stroke alphas as `/Clear`
-/// and `/ClearStroke`.
+/// `/F2`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
@@ -85,21 +86,19 @@ fn pdf(pages: Vec<Page>) -> Vec<u8> {
         "Font" => dictionary! { "F1" => font, "F2" => glyphless },
         "XObject" => dictionary! { "Im1" => image },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
-            "ClearStroke" => dictionary! { "CA" => 0 } },
+            "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
     });
-    let overlay = doc.add_object(Stream::new(
-        dictionary! { "Type" => "XObject", "Subtype" => "Form",
-        "BBox" => numbers(&[0., 0., 50., 20.]), "Resources" => resources },
-        b"0 g 0 0 50 20 re f 1 g BT /F1 8 Tf 2 6 Td (Overlay) Tj ET".to_vec(),
-    ));
     let parent = doc.new_object_id();
     let mut kids = Vec::new();
     for mut page in pages {
-        if page.overlay {
-            for annot in &mut page.annots {
-                if let Object::Dictionary(dict) = annot {
-                    dict.set("AP", dictionary! { "N" => overlay });
-                }
+        for (i, bbox, content) in std::mem::take(&mut page.appearances) {
+            let form = doc.add_object(Stream::new(
+                dictionary! { "Type" => "XObject", "Subtype" => "Form",
+                "BBox" => numbers(&bbox), "Resources" => resources },
+                content.into_bytes(),
+            ));
+            if let Object::Dictionary(dict) = &mut page.annots[i] {
+                dict.set("AP", dictionary! { "N" => form });
             }
         }
         let content = doc.add_object(Stream::new(dictionary! {}, page.content.into_bytes()));
@@ -189,11 +188,14 @@ fn an_unapplied_redaction_hides_whatever_its_flags() {
 }
 
 #[test]
-fn a_redactions_overlay_text_is_out_with_what_it_covers() {
+fn a_marks_own_text_is_never_the_pages() {
+    // A redaction whose /Rect spans both lines, one quad over the first;
+    // its appearance draws "Overlay" inside the /Rect but outside the quad.
+    let quad = numbers(&[45., 315., 95., 315., 45., 295., 95., 295.]);
     let redact = annot(
         "Redact",
-        OVER_ALICE,
-        dictionary! { "OverlayText" => Object::string_literal("Overlay") },
+        [45., 195., 300., 315.],
+        dictionary! { "QuadPoints" => quad, "OverlayText" => Object::string_literal("Overlay") },
     );
     let page = &layers(pdf(vec![Page {
         content: format!(
@@ -202,11 +204,37 @@ fn a_redactions_overlay_text_is_out_with_what_it_covers() {
             word(50, 200, "", "Alice")
         ),
         annots: vec![redact],
-        overlay: true,
+        appearances: vec![(
+            0,
+            [0., 0., 255., 120.],
+            "0 g 0 100 50 20 re f BT /F1 8 Tf 150 60 Td (Overlay) Tj ET".into(),
+        )],
         ..Page::default()
     }]))[0];
     assert!(only_visible_alice(page));
     assert!(hits(page, "overlay").is_empty());
+}
+
+#[test]
+fn a_covered_fields_whole_value_is_out() {
+    // The mark holds 60 % of the widget, not the value drawn at its left.
+    let widget = annot(
+        "Widget",
+        [50., 290., 250., 310.],
+        dictionary! { "FT" => "Tx", "V" => Object::string_literal("Alice") },
+    );
+    let redact = annot("Redact", [130., 290., 250., 310.], dictionary! {});
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 200, "", "Alice"),
+        annots: vec![widget, redact],
+        appearances: vec![(
+            0,
+            [0., 0., 200., 20.],
+            "BT /F1 12 Tf 2 5 Td (Alice) Tj ET".into(),
+        )],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
 }
 
 #[test]
@@ -610,4 +638,468 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
             }]
         );
     }
+}
+
+#[test]
+fn a_redactions_quads_cover_when_its_rect_cant_be_read() {
+    let quad = numbers(&[45., 315., 95., 315., 45., 295., 95., 295.]);
+    let Object::Dictionary(mut redact) =
+        annot("Redact", OVER_ALICE, dictionary! { "QuadPoints" => quad })
+    else {
+        unreachable!()
+    };
+    redact.set("Rect", Object::Reference((999, 0)));
+    let page = &layers(covered_and_visible("", vec![Object::Dictionary(redact)]))[0];
+    assert!(only_visible_alice(page));
+    assert!(page.is_uncertain());
+}
+
+#[test]
+fn a_squares_margins_leave_the_box_it_paints() {
+    // /RD 20 from one edge: whichever reading of its order, the name under
+    // the box the converter reads (the upper half) is out.
+    let square = annot(
+        "Square",
+        [40., 100., 150., 140.],
+        dictionary! { "IC" => numbers(&[0.]), "RD" => numbers(&[0., 20., 0., 0.]) },
+    );
+    let page = &layers(pdf(vec![Page {
+        content: format!(
+            "{}{}",
+            word(50, 125, "", "Alice"),
+            word(50, 200, "", "Alice")
+        ),
+        annots: vec![square],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+}
+
+#[test]
+fn a_file_cant_turn_a_cover_off_with_mdocs_own_key() {
+    let square = || {
+        annot(
+            "Square",
+            OVER_ALICE,
+            dictionary! { "IC" => numbers(&[0.]), "F" => 0, "MdocOriginalF" => 2 },
+        )
+    };
+    for hide_comment_annotations in [false, true] {
+        let options = ViewOptions {
+            hide_comment_annotations,
+        };
+        let page = &layers_with(covered_and_visible("", vec![square()]), options)[0];
+        assert!(
+            only_visible_alice(page),
+            "comments hidden: {hide_comment_annotations}"
+        );
+    }
+}
+
+#[test]
+fn a_cmyk_highlight_is_judged_in_the_converters_colour() {
+    // Grey-brown in CMYK: contrast with black about 2.5 by the converter's
+    // conversion, so it hides black text.
+    let highlight = annot(
+        "Highlight",
+        OVER_ALICE,
+        dictionary! { "C" => numbers(&[0.25, 0.25, 0.25, 0.45]) },
+    );
+    let page = &layers(covered_and_visible("", vec![highlight]))[0];
+    assert!(only_visible_alice(page));
+}
+
+#[test]
+fn a_squeezed_run_touching_a_redaction_is_out() {
+    // At 20 % horizontal scale the run is too narrow to place its words:
+    // a redaction over its first quarter takes it whole.
+    let redact = annot("Redact", [49., 297., 51.5, 312.], dictionary! {});
+    let content = format!(
+        "BT /F1 12 Tf 20 Tz 50 300 Td (Alice) Tj ET\n{}",
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![redact],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+}
+
+#[test]
+fn a_line_over_a_blank_scan_is_no_ink_for_its_ocr() {
+    let content = format!(
+        "{SCAN}0 G 2 w 160 124 m 240 124 l S\n{}",
+        word(170, 120, "3 Tr", "BLANK")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "blank").is_empty());
+}
+
+#[test]
+fn a_separate_stroke_does_not_bring_back_hidden_text() {
+    // White on white, then a different word stroked in black at the same
+    // place: the first stays hidden, the second shows.
+    let content = format!(
+        "{}{}{}",
+        word(50, 300, "1 g", "Alice"),
+        word(50, 300, "1 Tr 0 G", "Amber"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert_eq!(hits(page, "amber").len(), 1);
+}
+
+#[test]
+fn an_actual_text_span_is_covered_whole() {
+    // The redaction holds 60 % of the span: all of "Smith" too.
+    let redact = annot("Redact", [48., 295., 86., 315.], dictionary! {});
+    let content = format!(
+        "/Span <</ActualText (Alice Smith)>> BDC {}EMC\n{}",
+        word(50, 300, "", "Alice Smith"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![redact],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert!(hits(page, "smith").is_empty());
+}
+
+#[test]
+fn a_tj_gap_splits_what_a_redaction_judges() {
+    // One `TJ`, its second word ten ems on: the redaction over the first
+    // takes it, and the second stays.
+    let redact = annot("Redact", OVER_ALICE, dictionary! {});
+    let content = format!(
+        "BT /F1 12 Tf 50 300 Td [(Alice) -10000 (Kept)] TJ ET\n{}",
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![redact],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert_eq!(hits(page, "kept").len(), 1);
+}
+
+#[test]
+fn a_redactions_good_quads_cover_beside_broken_ones() {
+    let quad = [45., 315., 95., 315., 45., 295., 95., 295.];
+    let trailing: Vec<Object> = quad
+        .iter()
+        .chain(&[1.])
+        .map(|&n| Object::Real(n as f32))
+        .collect();
+    let mut leading: Vec<Object> = vec![Object::Name(b"x".to_vec())];
+    leading.extend(quad[1..].iter().map(|&n| Object::Real(n as f32)));
+    leading.extend(quad.iter().map(|&n| Object::Real(n as f32)));
+    for (case, quads) in [
+        ("a trailing number", trailing),
+        ("a broken quad first", leading),
+    ] {
+        let Object::Dictionary(mut redact) =
+            annot("Redact", OVER_ALICE, dictionary! { "QuadPoints" => quads })
+        else {
+            unreachable!()
+        };
+        redact.set("Rect", Object::Reference((999, 0)));
+        let page = &layers(covered_and_visible("", vec![Object::Dictionary(redact)]))[0];
+        assert!(only_visible_alice(page), "{case}");
+        assert!(page.is_uncertain(), "{case}");
+    }
+}
+
+#[test]
+fn translucent_text_is_judged_by_its_colour() {
+    // White at half opacity on white paper.
+    let content = format!(
+        "q /Half gs {}Q\n{}",
+        word(50, 300, "1 g", "Alice"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page), "white on white");
+
+    // Red at half opacity under an opaque red highlight.
+    let highlight = annot(
+        "Highlight",
+        OVER_ALICE,
+        dictionary! { "C" => numbers(&[1., 0., 0.]) },
+    );
+    let content = format!(
+        "q /Half gs {}Q\n{}",
+        word(50, 300, "1 0 0 rg", "Alice"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![highlight],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page), "red under red");
+}
+
+#[test]
+fn a_clipped_word_painted_over_where_it_shows_is_out() {
+    // Clipped to a strip, then the whole strip painted over.
+    let content = format!(
+        "q 0 300 400 4 re W n {}Q\n0 g 0 300 400 4 re f\n{}",
+        word(50, 300, "", "Alice"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+}
+
+#[test]
+fn glyphs_that_paint_nothing_need_a_scan_under_them() {
+    // Visible glyphs that draw nothing, across a black rule on paper.
+    let content = "0 g 50 203 300 2 re f\nBT /F2 12 Tf 60 200 Td (alice) Tj ET\n";
+    let page = &layers(pdf(vec![Page {
+        content: content.into(),
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "alice").is_empty());
+}
+
+#[test]
+fn a_skipped_appearance_does_not_take_a_redactions_place() {
+    // A link whose appearance can't be drawn, then a redaction with the
+    // same /Rect, whose own text lies outside its quad.
+    let rect = [45., 195., 300., 315.];
+    let link = annot(
+        "Link",
+        rect,
+        dictionary! { "AP" => dictionary! { "N" => Object::Reference((999, 0)) } },
+    );
+    let quad = numbers(&[45., 315., 95., 315., 45., 295., 95., 295.]);
+    let redact = annot("Redact", rect, dictionary! { "QuadPoints" => quad });
+    let page = &layers(pdf(vec![Page {
+        content: format!(
+            "{}{}",
+            word(50, 300, "", "Alice"),
+            word(50, 200, "", "Alice")
+        ),
+        annots: vec![link, redact],
+        appearances: vec![(
+            1,
+            [0., 0., 255., 120.],
+            "BT /F1 8 Tf 150 60 Td (Overlay) Tj ET".into(),
+        )],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert!(hits(page, "overlay").is_empty());
+}
+
+#[test]
+fn a_frame_around_a_scan_leaves_its_ocr() {
+    let content = format!(
+        "{SCAN}0 G 1 w 45 95 310 70 re S\n{}",
+        word(60, 120, "3 Tr", "Inked")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert_eq!(hits(page, "inked").len(), 1);
+}
+
+#[test]
+fn filled_and_stroked_text_partly_clipped_is_found_once() {
+    let content = "q 0 0 80 400 re W n BT /F1 12 Tf 2 Tr 50 300 Td (Alice Bob) Tj ET Q\n";
+    let page = &layers(pdf(vec![Page {
+        content: content.into(),
+        ..Page::default()
+    }]))[0];
+    assert_eq!(hits(page, "alice").len(), 1);
+    assert!(hits(page, "bob").is_empty());
+}
+
+/// Quads of `n` small boxes in the page's far corner, away from any word.
+fn far_quads(n: usize) -> Object {
+    let quad = [380., 390., 390., 390., 380., 380., 390., 380.];
+    numbers(&quad.repeat(n))
+}
+
+/// Past the bounds on what is read, marks fail closed as the converter's
+/// do: a mark with more quads than are read covers its `/Rect`, and a page
+/// with more covering boxes, or a covering mark past the entries read, is
+/// covered whole.
+#[test]
+fn marks_past_the_bounds_cover() {
+    let quads = |n| {
+        annot(
+            "Redact",
+            OVER_ALICE,
+            dictionary! { "QuadPoints" => far_quads(n) },
+        )
+    };
+    let page = &layers(covered_and_visible("", vec![quads(1000)]))[0];
+    assert_eq!(hits(page, "alice").len(), 2, "1,000 quads are read");
+    let page = &layers(covered_and_visible("", vec![quads(1001)]))[0];
+    assert!(only_visible_alice(page), "past them, the /Rect");
+
+    let far = [380., 380., 390., 390.];
+    let many: Vec<Object> = (0..5)
+        .map(|_| {
+            annot(
+                "Redact",
+                far,
+                dictionary! { "QuadPoints" => far_quads(1000) },
+            )
+        })
+        .collect();
+    let page = &layers(covered_and_visible("", many))[0];
+    assert!(hits(page, "alice").is_empty(), "past 4,096 boxes, the page");
+
+    let mut annots: Vec<Object> = (0..10_000)
+        .map(|_| annot("Link", far, Dictionary::new()))
+        .collect();
+    annots.push(annot("Redact", far, Dictionary::new()));
+    let page = &layers(covered_and_visible("", annots))[0];
+    assert!(
+        hits(page, "alice").is_empty(),
+        "a cover past 10,000 entries"
+    );
+}
+
+/// The paragraph under every text page's cases (pdf-inspector's
+/// `examples/annotation_cover_fixtures.rs` at 0dddf611, `FILLER`).
+const FILLER: [&str; 10] = [
+    "This paragraph of ordinary visible text keeps every fixture page a text page.",
+    "It carries enough characters for the detector to read the page as text,",
+    "even when the page also draws a picture somewhere above it.",
+    "None of these lines is ever hidden, covered or drawn in a pale colour.",
+    "They sit well below the band where each fixture draws its own cases.",
+    "A page that draws an image needs ten text operators to count as text,",
+    "so the paragraph runs on for a few more lines than it otherwise would.",
+    "Each line is a separate show operator in plain black Helvetica.",
+    "The words themselves carry no meaning beyond filling the page.",
+    "This is the last line of the paragraph.",
+];
+
+/// The letters and digits of `text`, sorted.
+fn letters(text: &str) -> Vec<char> {
+    let mut out: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    out.sort_unstable();
+    out
+}
+
+/// How often `word` stands on `page` as itself: its Find hits less those
+/// inside the longer `listed` words holding it.
+fn standing(page: &PageText, word: &str, listed: &[&str]) -> usize {
+    let inside: usize = listed
+        .iter()
+        .filter(|v| **v != word && v.contains(word))
+        .map(|v| page.find_matches(v).len() * v.matches(word).count())
+        .sum();
+    page.find_matches(word).len().saturating_sub(inside)
+}
+
+/// The converter's own fixtures and oracle (`tests/fixtures/visibility`,
+/// from pdf-inspector): on every page the text layer holds each word the
+/// Markdown holds, as often, and none it leaves out.
+#[test]
+fn the_text_layer_holds_the_converters_words() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/visibility");
+    let oracle: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("expected.json")).unwrap()).unwrap();
+    let fixtures = oracle["fixtures"].as_array().unwrap();
+    let mut listed: Vec<&str> = fixtures
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".pdf"))
+        .collect();
+    listed.sort_unstable();
+    on_disk.sort_unstable();
+    assert_eq!(listed, on_disk, "every fixture is in the oracle");
+    let strings = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap().to_owned())
+            .collect()
+    };
+    let filler = letters(&FILLER.concat());
+    let mut wrong = Vec::new();
+    for fixture in fixtures {
+        let file = fixture["file"].as_str().unwrap();
+        let pages = layers(std::fs::read(dir.join(file)).unwrap());
+        for want in fixture["pages"].as_array().unwrap() {
+            let n = want["page"].as_u64().unwrap() as usize;
+            let (mut words_in, mut words_out) = (strings(&want["in"]), strings(&want["out"]));
+            // Case 7: the converter reads this scan with OCR, which reads
+            // every layer word (pdf-inspector#29); the viewer keeps them
+            // over the scan's ink.
+            if file == "invisible_ocr_layer.pdf" {
+                words_in.append(&mut words_out);
+            }
+            let all: Vec<&str> = words_in
+                .iter()
+                .chain(&words_out)
+                .map(String::as_str)
+                .collect();
+            let page = &pages[n - 1];
+            for word in &words_in {
+                let (has, wants) = (
+                    standing(page, word, &all),
+                    words_in.iter().filter(|w| *w == word).count(),
+                );
+                if has != wants {
+                    wrong.push(format!("{file} p{n}: {word} {has}×, wants {wants}×"));
+                }
+            }
+            for word in &words_out {
+                if standing(page, word, &all) > 0 {
+                    wrong.push(format!("{file} p{n}: {word} must be out"));
+                }
+            }
+            // Nor any piece of one: once the words kept are taken out,
+            // what is left is the generator's paragraph, letter for letter,
+            // or nothing (counted, so it holds however the text joins).
+            let mut rest = letters(&page.text());
+            for c in words_in.iter().flat_map(|w| w.chars()) {
+                if let Some(at) = rest.iter().position(|&r| r == c) {
+                    rest.remove(at);
+                }
+            }
+            if !rest.is_empty() && rest != filler {
+                let extra: String = {
+                    let mut extra = rest.clone();
+                    for c in &filler {
+                        if let Some(at) = extra.iter().position(|r| r == c) {
+                            extra.remove(at);
+                        }
+                    }
+                    extra.into_iter().collect()
+                };
+                wrong.push(format!("{file} p{n}: left over {extra:?}"));
+            }
+        }
+    }
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

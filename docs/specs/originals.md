@@ -25,23 +25,42 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 ## Source text
 
 - Find, selection and Copy in the Original read one text layer that holds
-  only what a reader can see, judged glyph by glyph at its place on the page
+  only what a reader can see, judged at its place on the page
   (`crates/gpui-pdf/src/visibility.rs`), because the Markdown leaves covered
   text out and a copy must not bring it back. The same word stays in where
   it shows.
-- The layer is at least as strict as the converter's hidden-text and
-  redaction rules (pdf-inspector, #1563), and is checked against the
-  converter's output on the same synthetic cases; it may leave out more
-  where paint hides a glyph for certain.
+- Annotation covers are judged exactly as the converter judges them
+  (pdf-inspector, #1563): by its words (one show operator's characters
+  between spaces, an `/ActualText` span as one) and its word box, half a
+  word under one box of one mark, a run too narrow to place its words
+  judged whole, and its bounds, which fail closed. A run is judged whole
+  and again in pieces between the pen gaps a `TJ` offset may split it at,
+  and a word either covers is out. A mark's quads cover
+  even when its `/Rect` can't be read. A square's `/RD` margins are read
+  both ways, the specification's and the converter's. A form field's value
+  goes whole when a mark covers its widget. A mark's own appearance text is
+  never the page's. The layer holds the same words as the Markdown on the
+  converter's own fixtures (`tests/fixtures/visibility`, checked against
+  its `expected.json` letter for letter). Paint is judged glyph by glyph, and
+  may leave out more where it hides a glyph for certain; text that isn't
+  upright on the page is judged by its ink, which the converter keeps.
+- Words drawn by separate show operators a space or more apart copy with a
+  space between them.
 - Existing invisible OCR text counts only over a drawn image that shows ink
-  under it: an invisible glyph alone proves nothing. mdoc never recognizes
+  under it, with no stroke drawn over that image there: an invisible glyph
+  alone proves nothing. mdoc never recognizes
   text for this layer, so an image-only page has none.
 - A page whose annotations can't all be read, or with more paint than is
-  judged, keeps its text, as the Markdown does, and is uncertain: its text
-  stays selectable and copyable, and a copy that touches it is always
-  marked (#1831 Q2, Q5).
+  judged, keeps its text, as the Markdown does, the marks that can be read
+  still applied, and is uncertain: its text stays selectable and copyable,
+  and a copy that touches it is always marked (#1831 Q2, Q5).
 - mdoc never writes the source file; the display fix-up rewrites a copy in
-  memory, and leaves a dark highlight drawn, because it is a cover.
+  memory, and leaves a dark highlight drawn, because it is a cover. The
+  file's own flags it keeps for the marks sit under a name drawn at random
+  each run, so no file can supply them.
+- Paint is judged over the part of a glyph its clip lets show. Text
+  blended normally is judged by its colour at any opacity. A Type3 glyph
+  whose procedure paints nothing counts as invisible text.
 - Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
   across pages, a double-click word, a triple-click line, and Select All.
   The viewer never writes the clipboard: it hands the host the text, in
