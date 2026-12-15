@@ -240,7 +240,7 @@ impl DocumentView {
 
 /// Where `needle` stands in `text` as whole words, with every run of
 /// whitespace in either read as one space: the byte ranges in `text`.
-fn places(text: &str, needle: &str) -> Vec<Range<usize>> {
+pub(super) fn places(text: &str, needle: &str) -> Vec<Range<usize>> {
     let needle = needle.split_whitespace().collect::<Vec<_>>().join(" ");
     if needle.is_empty() {
         return Vec::new();

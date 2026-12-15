@@ -24,6 +24,7 @@ pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks, unresolved_alias};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
 mod scan;
+mod source_alias;
 pub(crate) mod text;
 pub(crate) use restore::UNRESOLVED_ID;
 use scan::ScanJob;

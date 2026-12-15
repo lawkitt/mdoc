@@ -216,6 +216,16 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Tests: give the pending mention at `range` an identity of its own,
+    /// as the popup's assignment to a new identity does.
+    #[cfg(test)]
+    pub(crate) fn split_mention(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
+        let variant = (self.pii.review.candidates().iter())
+            .find(|c| c.range == range)
+            .map(|c| c.variant)
+            .expect("a pending mention there");
+        self.change_mapping(MappingAction::AssignCandidate(variant, range, None), cx);
+    }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);
     }

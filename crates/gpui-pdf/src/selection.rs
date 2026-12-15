@@ -21,11 +21,12 @@
 //! host conceals it.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, WeakEntity,
-    Window, point, px,
+    App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    SharedString, WeakEntity, Window, point, px,
 };
 
 use crate::{NormPoint, PdfEvent, PdfView, TextSlot};
@@ -65,6 +66,20 @@ pub struct SourceCopy {
     pub uncertain: bool,
 }
 
+/// What a host's menu item does when chosen.
+pub type SelectionRun = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// An item the host adds to the selection's right-click menu, under Copy.
+#[derive(Clone)]
+pub struct SelectionItem {
+    pub label: SharedString,
+    pub run: SelectionRun,
+}
+
+/// What the host offers for the selected text
+/// ([`PdfView::set_selection_items`]).
+pub type SelectionItemsFn = Rc<dyn Fn(&str, &App) -> Vec<SelectionItem>>;
+
 /// The selection and what is in progress on it.
 #[derive(Default)]
 pub(crate) struct SelectState {
@@ -85,6 +100,10 @@ pub(crate) struct SelectState {
     moved: bool,
     /// The right-click menu, open at this window point.
     pub(crate) menu: Option<Point<Pixels>>,
+    /// The host's items in the open menu.
+    pub(crate) menu_items: Vec<SelectionItem>,
+    /// What the host offers for a selection.
+    items: Option<SelectionItemsFn>,
 }
 
 /// How far past the edge, at most, counts toward scroll speed, and the
@@ -97,6 +116,24 @@ impl PdfView {
     /// Whether some text is selected.
     pub fn has_selection(&self) -> bool {
         self.select.selection.is_some()
+    }
+
+    /// Let the host add items to the selection's right-click menu: `items`
+    /// gets the selected text once its pages are read.
+    pub fn set_selection_items(&mut self, items: SelectionItemsFn) {
+        self.select.items = Some(items);
+    }
+
+    /// The host's items for the selection as it stands; none while a page
+    /// it covers is still being read.
+    pub fn selection_items(&self, cx: &App) -> Vec<SelectionItem> {
+        let (Some(items), Some(selection)) = (&self.select.items, self.select.selection) else {
+            return Vec::new();
+        };
+        match self.text_of(selection) {
+            Some(copy) if !copy.text.is_empty() => items(&copy.text, cx),
+            _ => Vec::new(),
+        }
     }
 
     /// Select the whole document; pages highlight as their text loads.
@@ -175,6 +212,22 @@ impl PdfView {
         }
         self.select.pending_copy = None;
         self.select.copy_watch = None;
+        if let Some(copy) = self.text_of(selection)
+            && !copy.text.is_empty()
+        {
+            cx.emit(PdfEvent::Copy(copy));
+        }
+    }
+
+    /// The text `selection` holds, once every page it covers is read.
+    fn text_of(&self, selection: Selection) -> Option<SourceCopy> {
+        let pages = self.pages_of(selection);
+        if pages
+            .clone()
+            .any(|p| matches!(self.page_text.get(&p), None | Some(TextSlot::Loading)))
+        {
+            return None;
+        }
         let mut parts = Vec::new();
         let mut uncertain = false;
         for page in pages {
@@ -191,12 +244,10 @@ impl PdfView {
                 _ => uncertain = true,
             }
         }
-        if !parts.is_empty() {
-            cx.emit(PdfEvent::Copy(SourceCopy {
-                text: parts.join("\n\n"),
-                uncertain,
-            }));
-        }
+        Some(SourceCopy {
+            text: parts.join("\n\n"),
+            uncertain,
+        })
     }
 
     /// The runs of `page` the selection holds, once the page's text is read;
@@ -382,6 +433,11 @@ impl PdfView {
             })
         });
         self.select.menu = on_selection.then_some(pos);
+        self.select.menu_items = if on_selection {
+            self.selection_items(cx)
+        } else {
+            Vec::new()
+        };
         cx.notify();
     }
 

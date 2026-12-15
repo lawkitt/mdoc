@@ -425,7 +425,7 @@ impl DocumentView {
     /// Pseudonymize has run in this tab, so manual additions are offered. A
     /// review opened without a finished scan counts too: where scanning is
     /// unavailable or failed, marking names by hand is the way in.
-    fn has_pii_review(&self) -> bool {
+    pub(super) fn has_pii_review(&self) -> bool {
         let review = &self.pii.review;
         self.pii.reviewing
             || !self.pii.scans.is_empty()
@@ -518,6 +518,19 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.mark_selection(picked, false, window, cx);
+    }
+    /// [`Self::add_manual_candidate`]; with `only`, the repeats the mark
+    /// proposes elsewhere are kept as written in the same undo step, so the
+    /// selected occurrence alone is marked (#1562): repeats proposed or
+    /// replaced before stay as they were.
+    pub(super) fn mark_selection(
+        &mut self,
+        picked: Option<Category>,
+        only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(Ok(range)) = self.manual_target(cx) else {
             return;
         };
@@ -528,8 +541,21 @@ impl DocumentView {
         let picked = picked.filter(|_| pickable);
         let category = picked.unwrap_or(guess);
         let before = self.editor.read(cx).history_id();
+        let proposed: std::collections::HashSet<_> = (self.pii.review.candidates().iter())
+            .map(|c| (c.range.start, c.range.end))
+            .collect();
         let Some(marked) = self.checkpoint_review(cx, |review| {
-            review.add_manual(&source, range.clone(), category)
+            let id = review.add_manual(&source, range.clone(), category)?;
+            if only {
+                let others: Vec<_> = (review.variant(id).map(|v| v.mentions.clone()))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|r| *r != range && !proposed.contains(&(r.start, r.end)))
+                    .map(|r| (id, r))
+                    .collect();
+                review.keep_mentions(others);
+            }
+            Ok(id)
         }) else {
             return;
         };

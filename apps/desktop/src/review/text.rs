@@ -40,6 +40,31 @@ pub(super) const ANOTHER_MODEL_JOB: &str = "Another model job is running. Retry 
 pub(super) const REPLACE: &str = "Replace";
 pub(super) const REPLACE_WITH_ALIAS: &str = "Replace with alias";
 
+// ---- Replace with alias from the source pane (#1562) -------------------------------
+
+/// The dialog's question for several places of `wording`.
+pub(super) fn source_which(wording: &str) -> String {
+    format!("Replace which \u{201c}{wording}\u{201d}?")
+}
+/// The dialog's detail: the same words may name different people.
+pub(super) fn source_which_detail(listed: bool) -> String {
+    if listed {
+        "The same words can name different people. Pick one to mark only that one; the others stay as written.".into()
+    } else {
+        "The same words can name different people. To mark only one, select it in the Markdown."
+            .into()
+    }
+}
+/// One place, numbered, in its words around.
+pub(super) fn source_place(number: usize, around: &str) -> String {
+    format!("{number}. {around}")
+}
+/// Mark every place.
+pub(super) fn source_all(count: usize) -> String {
+    format!("All {count}")
+}
+pub(super) const SOURCE_TEXT_CHANGED: &str = "The text changed. Select it again.";
+
 // ---- The crash report's description of the tab ----------------------------------
 
 pub(super) const SOURCE_ONLY: &str = "source only";

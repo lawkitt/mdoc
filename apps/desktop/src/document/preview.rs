@@ -646,6 +646,15 @@ impl PreviewState {
             });
         }
         self.subscription = Some(cx.observe(&pending.pdf, |_, _, cx| cx.notify()));
+        // The source selection's right-click items (#1562).
+        let weak = cx.entity().downgrade();
+        pending.pdf.update(cx, |pdf, _| {
+            pdf.set_selection_items(Rc::new(move |text, cx| {
+                weak.upgrade().map_or_else(Vec::new, |view| {
+                    DocumentView::source_selection_items(&view, text, cx)
+                })
+            }))
+        });
         self.copies = Some(cx.subscribe(&pending.pdf, |this, _, event, cx| {
             if let gpui_pdf::PdfEvent::Copy(copy) = event {
                 cx.write_to_clipboard(this.source_copy_item(copy, cx));
