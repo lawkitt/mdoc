@@ -17,9 +17,9 @@ first weeks.
   deleted. Test code stays under half the product code.
 - Cross-provider review covers privacy and data paths; a finding that
   matters only with users is "moot".
-- A rule added here removes one. A milestone ends with a removal item, done
-  when net lines fell, and reports the median Queue time, the test-to-code
-  ratio and this file's length.
+- A rule added here removes one. A milestone ends with a removal item and
+  reports the median Queue time, the test-to-code ratio and this file's
+  length.
 
 ## Build from source
 
@@ -141,8 +141,9 @@ may hold real names).
 **Native checks.** Appearance, shortcuts, IME, accessibility, GPU
 presentation and installers need a native run by agents in the PR, on both
 platforms. A manual row covers only what no test, render or CI can, and is
-run, tested or dropped each release. A slow check is dropped or cheapened
-unless it guards leaked or wrongly restored names
+run, tested or dropped each release; one only a person can run goes to the
+release's acceptance issue and blocks no PR. A slow check is dropped or
+cheapened unless it guards leaked or wrongly restored names
 ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
 
 **Tests and OS services.** A test never asks the OS's security or identity
@@ -175,7 +176,7 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
   a debug build uses the real profile.
 - A change to a shared type, record format or core API has one owner on
   one branch and lands as a few large PRs, reviewed by area; other lanes
-  take only independent work. A hub runs at most 3 lanes.
+  take only independent work.
 - The [quarantine](specs/ci.md#quarantine) list is capped at 16: adding a
   test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
@@ -201,7 +202,6 @@ rules = [
   "Write no test unless the change touches a name leak, document or Vault loss, detection quality on a fixture, or a bug a user could hit (failing-first). Go through a public surface (an exported FFI object, `Vault`, `recognition::proposals`, a fixture, the real tab shell); never assert private items, intermediate state, call order, counters, copy, sizes or old formats. A review finding gets a test only on those grounds. Why: tests of internals broke on every refactor and caught no bug.",
   "No new UI test or snapshot. What users see goes in a headless scene (desktop) or the agent's GUI or simulator check; keyboard, IME, appearance and accessibility too. The iOS smoke set holds at most 8 UI tests: adding one removes one. Why: UI tests and snapshots froze layouts and took most of the CI time.",
   "Never run the app against the real profile (`~/Library/Application Support/mdoc`, `%LOCALAPPDATA%\\mdoc`) or touch the real Keychain key; tests use injected stores, and a GUI row runs a debug build with `MDOC_DEV_PROFILE=<new scratch folder>`. Why: that profile holds the maintainer's real documents and names.",
-  "Stop and report to the hub before adding a dependency, vendoring code, patching `vendor/` or a GPUI platform crate, or editing outside the item's area.",
   "Android code is frozen while its CI is paused (#1610): stop and report to the hub before editing `apps/android/**` or `scripts/android/**`.",
 ]
 
@@ -224,15 +224,11 @@ fragment = "only for a change users can see: add `changes/{slug}.md`, or `change
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }
 shadow = "they pass a shadow run on `ci-shadow/main/<name>` before the hub enqueues them (`docs/specs/ci.md`, Changing CI). A change that adds or alters a red path also needs a deliberately broken twin that must fail. Delete both branches afterwards."
-targets = "Since the rollout (#1611 merged, 2026-12-06T08:06:48Z): `scripts/ci/ci-stats.sh --since 2026-12-06T08:06:48Z` gives a core change's queue median of 30 minutes or less, and no failed `merge-gate` status on a queue commit in that window names `no macOS runner` (read every one, not only the script's drop summary, which leaves out drops the PR also caused); the maintainer reviews both at the 2026-12-20 check."
 runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get-Content E:\ci\out\queue-windows\status.txt"`: its `heartbeat:` line is from the last 5 minutes and it has no `offline:` line' }
-notes = [
-  "`docs/specs/ci.md` has a 500-word ceiling (docs-lint; count with `LC_ALL=en_US.UTF-8`): make room by tightening lines that restate the code, never by raising it.",
-  "On the Mac, reproduce a hosted iOS failure with Xcode 27.2 (ADR 0124): a queue or branch failure on the iOS 26.2 Simulator runtime (the default), a nightly one with `MDOC_XCODE=builds` (iOS 27.2).",
-]
 
 [machines.macbook-air]
 setup = "Never set `CARGO_TARGET_DIR`: this worktree builds into its own `target/` (a shared one gives stale builds). First build is cold."
+notes = "Reproduce a hosted iOS failure with Xcode 27.2 (ADR 0124): a queue or branch failure on the iOS 26.2 Simulator runtime (the default), a nightly one with `MDOC_XCODE=builds` (iOS 27.2)."
 builds = ["rust", "macos", "ios"]
 
 [machines.windows]
