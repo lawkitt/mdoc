@@ -61,22 +61,19 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Paint is judged over the part of a glyph its clip lets show. Text
   blended normally is judged by its colour at any opacity. A Type3 glyph
   whose procedure paints nothing counts as invisible text.
-- Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
-  across pages, a double-click word, a triple-click line, and Select All.
-  The viewer never writes the clipboard: it hands the host the text, in
-  draw order with pages joined by one blank line, the whole text layer
-  joined the same way, and whether a page it touches is uncertain. A
-  header or footer drawn out of place, in the page's outer 15% and 1.5
-  lines clear of the body, reads at its page edge; other lines keep draw
-  order. Copy joins its text off the UI thread, uncapped. The host puts it
-  there plainly only when nothing is uncertain, every place its words
-  stand in the Markdown (overlapping ones too) checks clean as a hand
-  copy, the Markdown holds them as often as the text layer does, the
-  review is settled, and no name the tab knows is in it, raw or with
-  whitespace collapsed; otherwise marked. A Copy still waiting for its pages copies what was
-  selected when asked, and drops itself if the clipboard was written since
-  it was asked (any app write, counted in `app/clipboard.rs`, or the
-  system's change count) or another command or a press came first. ⇧⌘C (Copy for AI) never takes it.
+- Selection and Copy (#1561): drag, Shift-click, double- and triple-click,
+  Select All. The viewer never writes the clipboard: off the UI thread,
+  uncapped, it hands the host the text in draw order (pages joined by a
+  blank line), the whole text layer, and whether a touched page is
+  uncertain. A header or footer drawn out of place, in the page's outer
+  15% and 1.5 lines clear of the body, reads at its page edge. The host
+  copies plainly only when nothing is uncertain, the review is settled,
+  no known name is in it (raw or whitespace collapsed), every place it
+  stands in the Markdown (overlaps too) checks clean, and the Markdown
+  holds it as often as the text layer; else marked. A waiting Copy copies
+  what was selected when asked, and drops itself if the clipboard was
+  written since (`app/clipboard.rs`, or the system's change count) or
+  another command or a press came first. ⇧⌘C (Copy for AI) never takes it.
 
 ## DOCX rendering
 
