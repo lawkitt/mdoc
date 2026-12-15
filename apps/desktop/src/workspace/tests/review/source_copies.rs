@@ -81,7 +81,8 @@ pub(super) fn imported(
     view
 }
 
-/// Find names in `view`: the detector finds `names` (category, wording).
+/// Find names in `view`: the detector finds `names` (category, wording)
+/// wherever they stand.
 pub(super) fn find_names(
     view: &Entity<DocumentView>,
     cx: &mut VisualTestContext,
@@ -90,14 +91,14 @@ pub(super) fn find_names(
     view.update(cx, |view, cx| {
         let text = view.editor.read(cx).text().to_owned();
         let found = (names.iter())
-            .map(|(category, name)| {
-                let start = text.find(name).unwrap();
-                mdoc_pii::Detection {
-                    range: start..start + name.len(),
-                    category: *category,
-                    score: 1.,
-                    recognizer: mdoc_pii::Recognizer::Model,
-                }
+            .flat_map(|(category, name)| {
+                text.match_indices(name)
+                    .map(|(start, _)| mdoc_pii::Detection {
+                        range: start..start + name.len(),
+                        category: *category,
+                        score: 1.,
+                        recognizer: mdoc_pii::Recognizer::Model,
+                    })
             })
             .collect();
         view.scan_finding(found, cx);

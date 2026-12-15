@@ -518,16 +518,14 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.mark_selection(picked, false, window, cx);
+        self.mark_selection(picked, Spread::Repeats, window, cx);
     }
-    /// [`Self::add_manual_candidate`]; with `only`, the repeats the mark
-    /// proposes elsewhere are kept as written in the same undo step, so the
-    /// selected occurrence alone is marked (#1562): repeats proposed or
-    /// replaced before stay as they were.
+    /// [`Self::add_manual_candidate`], spreading as `spread` says, in one
+    /// undo step.
     pub(super) fn mark_selection(
         &mut self,
         picked: Option<Category>,
-        only: bool,
+        spread: Spread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -541,19 +539,27 @@ impl DocumentView {
         let picked = picked.filter(|_| pickable);
         let category = picked.unwrap_or(guess);
         let before = self.editor.read(cx).history_id();
-        let proposed: std::collections::HashSet<_> = (self.pii.review.candidates().iter())
-            .map(|c| (c.range.start, c.range.end))
+        let proposed: Vec<Range<usize>> = (self.pii.review.candidates().iter())
+            .map(|c| c.range.clone())
             .collect();
+        let overlaps = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
         let Some(marked) = self.checkpoint_review(cx, |review| {
             let id = review.add_manual(&source, range.clone(), category)?;
-            if only {
-                let others: Vec<_> = (review.variant(id).map(|v| v.mentions.clone()))
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|r| *r != range && !proposed.contains(&(r.start, r.end)))
-                    .map(|r| (id, r))
-                    .collect();
-                review.keep_mentions(others);
+            match &spread {
+                Spread::Repeats => {}
+                Spread::Only => {
+                    // What this mark newly proposed elsewhere, its name's
+                    // other forms included, stays as written; proposals
+                    // there before stay as they were.
+                    let others: Vec<_> = (review.candidates().iter())
+                        .filter(|c| {
+                            !overlaps(&c.range, &range)
+                                && !proposed.iter().any(|p| overlaps(p, &c.range))
+                        })
+                        .map(|c| (c.variant, c.range.clone()))
+                        .collect();
+                    review.keep_mentions(others);
+                }
             }
             Ok(id)
         }) else {
@@ -863,4 +869,13 @@ fn table_of(names: &mdoc_pii::local_names::LocalNames) -> mdoc_vault::NamesTable
             .collect(),
         given: names.given(),
     }
+}
+
+/// How far a manual mark reaches (#1562).
+pub(super) enum Spread {
+    /// Its wording everywhere, spacing aside, as Replace marks it.
+    Repeats,
+    /// The selected place alone: what it would newly propose elsewhere is
+    /// kept as written.
+    Only,
 }

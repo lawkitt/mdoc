@@ -42,19 +42,12 @@ pub(super) const REPLACE_WITH_ALIAS: &str = "Replace with alias";
 
 // ---- Replace with alias from the source pane (#1562) -------------------------------
 
-/// The dialog's question for several places of `wording`.
+/// The list's question for several places of `wording`.
 pub(super) fn source_which(wording: &str) -> String {
     format!("Replace which \u{201c}{wording}\u{201d}?")
 }
-/// The dialog's detail: the same words may name different people.
-pub(super) fn source_which_detail(listed: bool) -> String {
-    if listed {
-        "The same words can name different people. Pick one to mark only that one; the others stay as written.".into()
-    } else {
-        "The same words can name different people. To mark only one, select it in the Markdown."
-            .into()
-    }
-}
+/// The list's detail: the same words may name different people.
+pub(super) const SOURCE_WHICH_DETAIL: &str = "The same words can name different people. Pick one to mark only that one; the others stay as written.";
 /// One place, numbered, in its words around.
 pub(super) fn source_place(number: usize, around: &str) -> String {
     format!("{number}. {around}")

@@ -114,10 +114,17 @@ impl DocumentView {
         )
     }
     pub(crate) fn pii_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if let Popup::Choose { ids, selected } = self.pii.popup.as_ref()? {
-            return Some(self.annotation_chooser(ids.clone(), *selected, cx));
+        match self.pii.popup.as_ref()? {
+            Popup::Choose { ids, selected } => {
+                Some(self.annotation_chooser(ids.clone(), *selected, cx))
+            }
+            Popup::ChoosePlace(choice) => {
+                // Read before rendering takes `self`.
+                let choice = super::source_alias::PlaceChoice::clone(choice);
+                Some(self.place_chooser(&choice, cx))
+            }
+            Popup::Selection => None,
         }
-        None
     }
     /// The mention bar, laid out beside the editor inside the scrolled
     /// content; `layer` records where that content sits.

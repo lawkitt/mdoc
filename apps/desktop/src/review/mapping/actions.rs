@@ -636,7 +636,7 @@ impl DocumentView {
             self.change_mapping(action, cx);
         }
     }
-    pub(super) fn navigate_identity_mention(
+    pub(in crate::review) fn navigate_identity_mention(
         &mut self,
         annotation: u64,
         offset: usize,

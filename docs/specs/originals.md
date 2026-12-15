@@ -55,13 +55,17 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   system's change count) or another command or a press came first. ⇧⌘C
   (Copy for AI) never takes it.
 - Replace with alias (#1562, #1831 Q4): the selection's right-click menu
-  offers it only where the selected text stands in the current Markdown as
-  whole words (spaces read as one) and the editor's Replace accepts the
-  span. One place is marked as Replace marks it. Several open a dialog
-  showing each in its words around, with All and Cancel (the default):
-  picking one marks it alone, and repeats the mark would newly propose stay
-  as written in the same undo step, since equal spelling may name different
-  people; a pick made after the text changed under the dialog marks
+  offers it only where the wording a mark would take (trimmed as Replace
+  trims it) stands in the current Markdown as whole words, spaces read as
+  one, and Replace accepts exactly that span; not under before/after, nor
+  past 50 places. The Markdown is shown, and one place is marked as Replace
+  marks it. Several open a list under the first: each place in its words
+  around, then All, scrolling, nothing picked until the user moves to a
+  row, Esc closing it. One place marks it alone: whatever the mark would
+  newly propose elsewhere, the name's other forms included, stays as
+  written in the same undo step, since equal spelling may name different
+  people, and what was proposed there before stays as it was. An edit
+  closes the list, and a pick made after the text moved its places marks
   nothing. The source file is never written.
 
 ## DOCX rendering

@@ -1,34 +1,79 @@
 //! Replace with alias from a selection in the source pane (#1562): offered
 //! only when the selected text stands exactly in the current Markdown, where
 //! a mark can go. One place is marked as the editor's Replace marks it; for
-//! several, the user picks one, or all, in a dialog that shows each in its
+//! several, the user picks one, or all, from a list showing each in its
 //! words around, since the same spelling may name different people.
-use super::text;
-use crate::document::DocumentView;
-use gpui::{App, Context, Entity, Focusable, PromptButton, PromptLevel, Window};
-use std::{ops::Range, rc::Rc};
+use super::actions::Spread;
+use super::{Popup, text};
+use crate::{
+    document::DocumentView,
+    review::{PiiClosePopup, PiiNextChoice, PiiOpenChoice, PiiPreviousChoice},
+    ui,
+};
+use gpui::{
+    AnyElement, App, Context, Entity, Focusable, Window, anchored, deferred, div, prelude::*, px,
+    uniform_list,
+};
+use std::{ops::Range, rc::Rc, sync::Arc};
 
-/// The most places the dialog lists one by one; past that it offers All,
-/// and one is marked by selecting it in the Markdown.
-const LISTED: usize = 6;
 /// Words shown on each side of a place.
 const AROUND: usize = 4;
+/// Past this many places the text is too common to mark from here: checking
+/// each would hold up the menu.
+const MOST: usize = 50;
+
+/// The open list of places to pick from.
+#[derive(Clone)]
+pub(crate) struct PlaceChoice {
+    /// The places, in the text as it was when the list opened.
+    places: Arc<[Range<usize>]>,
+    /// Each place in its words around.
+    labels: Arc<[String]>,
+    /// The highlighted row: a place, or All after them; none until the user
+    /// moves to one.
+    selected: Option<usize>,
+    /// The editor's revision when the list opened.
+    revision: u64,
+    /// What the source selection said.
+    text: Arc<str>,
+}
 
 impl DocumentView {
-    /// The places in the Markdown a mark could take `text` (the source
-    /// selection) at: where it stands as whole words, spaces read as one,
-    /// and the editor's Replace accepts the span.
-    fn source_places(&self, text: &str, cx: &App) -> Vec<Range<usize>> {
-        if !self.has_pii_review() || self.pii.scanning() || !self.can_copy_markdown() {
+    /// The places in the Markdown a mark could take the source selection's
+    /// `text` at: where the wording a mark would take stands as whole words,
+    /// spaces read as one, and the editor's Replace accepts exactly that
+    /// span. At most `limit` are checked. Empty while the review can't
+    /// mark, under the before/after view (the list anchors to the editor),
+    /// or when the text stands in too many places.
+    fn source_places(&self, text: &str, limit: usize, cx: &App) -> Vec<Range<usize>> {
+        if !self.has_pii_review()
+            || self.pii.scanning()
+            || !self.can_copy_markdown()
+            || self.compare.is_some()
+        {
             return Vec::new();
         }
         let source = self.editor.read(cx).text();
-        let mut found: Vec<Range<usize>> = super::hand_copy::places(source, text)
-            .into_iter()
-            .filter_map(|place| self.pii.review.manual_target(source, place).ok())
-            .collect();
-        found.dedup();
+        let review = &self.pii.review;
+        let exact = |place: &Range<usize>| review.manual_target(source, place.clone()).ok();
+        // The wording a mark takes, trimmed as Replace trims it ("Ann." is
+        // "Ann"): its places are what the user picks among.
+        let found = super::hand_copy::places(source, text);
+        if found.len() > MOST {
+            return Vec::new();
+        }
+        let Some(wording) = found.iter().find_map(exact).map(|r| source[r].to_owned()) else {
+            return Vec::new();
+        };
+        let found = super::hand_copy::places(source, &wording);
+        if found.len() > MOST {
+            return Vec::new();
+        }
         found
+            .into_iter()
+            .filter(|place| exact(place).as_ref() == Some(place))
+            .take(limit)
+            .collect()
     }
 
     /// The source pane's items for its selected `text`: Replace with alias
@@ -38,7 +83,7 @@ impl DocumentView {
         text: &str,
         cx: &App,
     ) -> Vec<gpui_pdf::SelectionItem> {
-        if view.read(cx).source_places(text, cx).is_empty() {
+        if view.read(cx).source_places(text, 1, cx).is_empty() {
             return Vec::new();
         }
         let (view, text) = (view.downgrade(), text.to_owned());
@@ -52,24 +97,23 @@ impl DocumentView {
     }
 
     /// Replace with alias for the source selection's `text`: mark its one
-    /// place, or ask which.
+    /// place, or list them to pick from.
     pub(crate) fn replace_from_source(
         &mut self,
         text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let places = self.source_places(text, cx);
+        let places = self.source_places(text, MOST, cx);
         match places.as_slice() {
             [] => self.source_changed(window, cx),
-            [one] => self.mark_place(one.clone(), false, window, cx),
+            [one] => self.mark_place(one.clone(), Spread::Repeats, window, cx),
             _ => self.ask_which(text, places, window, cx),
         }
     }
 
-    /// The dialog: Cancel (the default), each place in its words around
-    /// while they are few, and All. A pick made after the text changed under
-    /// it marks nothing.
+    /// The list: each place in its words around, then All. Esc closes it,
+    /// marking nothing; no row is picked until the user moves to one.
     fn ask_which(
         &mut self,
         text: &str,
@@ -77,66 +121,105 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let source = self.editor.read(cx).text().to_owned();
-        let listed = if places.len() <= LISTED {
-            places.len()
-        } else {
-            0
-        };
-        let labels: Vec<String> = (places.iter().take(listed).enumerate())
-            .map(|(i, place)| text::source_place(i + 1, &around(&source, place.clone())))
+        let editor = self.editor.read(cx);
+        let source = editor.text();
+        let labels = (places.iter().enumerate())
+            .map(|(i, place)| text::source_place(i + 1, &around(source, place.clone())))
             .collect();
-        let mut buttons = vec![PromptButton::cancel(crate::ui::text::CANCEL)];
-        buttons.extend(labels.iter().map(|label| PromptButton::new(label.clone())));
-        buttons.push(PromptButton::new(text::source_all(places.len())));
-        let detail = text::source_which_detail(listed > 0);
-        let answer = window.prompt(
-            PromptLevel::Info,
-            &text::source_which(&source[places[0].clone()]),
-            Some(&detail),
-            &buttons,
-            cx,
-        );
-        let (revision, text) = (self.editor.read(cx).revision(), text.to_owned());
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(answer) = answer.await else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                if answer == 0 {
-                    return;
-                }
-                // The text changed while the dialog was open: the places
-                // must be the same ones still.
-                if this.editor.read(cx).revision() != revision
-                    && this.source_places(&text, cx) != places
-                {
-                    return this.source_changed(window, cx);
-                }
-                match places.get(answer - 1) {
-                    Some(place) if answer <= listed => {
-                        this.mark_place(place.clone(), true, window, cx)
-                    }
-                    _ => this.mark_place(places[0].clone(), false, window, cx),
-                }
-            });
-        })
-        .detach();
+        let choice = PlaceChoice {
+            revision: editor.revision(),
+            places: places.into(),
+            labels,
+            selected: None,
+            text: text.into(),
+        };
+        // The places are in the Markdown: show it, at the first.
+        self.original_selected = false;
+        let first = choice.places[0].start;
+        self.editor
+            .update(cx, |editor, cx| editor.reveal_offset(first, cx));
+        self.pii
+            .show_popup(Popup::ChoosePlace(Box::new(choice)), window.focused(cx));
+        self.pii
+            .chooser_scroll
+            .scroll_to_item(0, gpui::ScrollStrategy::Top);
+        window.focus(&self.pii.focus, cx);
+        cx.notify();
     }
 
-    /// Mark `place` as the editor's Replace does; with `only`, that one.
+    fn step_place(&mut self, backwards: bool, cx: &mut Context<Self>) {
+        let Some(Popup::ChoosePlace(choice)) = &mut self.pii.popup else {
+            return;
+        };
+        let rows = choice.places.len() + 1;
+        let next = match (choice.selected, backwards) {
+            (None, false) => 0,
+            (None, true) => rows - 1,
+            (Some(i), false) => (i + 1) % rows,
+            (Some(i), true) => i.checked_sub(1).unwrap_or(rows - 1),
+        };
+        choice.selected = Some(next);
+        self.pii
+            .chooser_scroll
+            .scroll_to_item(next, gpui::ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn open_place(&mut self, _: &PiiOpenChoice, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Popup::ChoosePlace(choice)) = &self.pii.popup
+            && let Some(row) = choice.selected
+        {
+            self.pick_place(row, window, cx);
+        }
+    }
+
+    /// Mark row `row` of the open list: its place alone, or every place for
+    /// All. A pick made after the text changed under the list, moving its
+    /// places, marks nothing (an edit also closes the list).
+    fn pick_place(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Popup::ChoosePlace(choice)) = self.pii.popup.clone() else {
+            return;
+        };
+        // Focus goes to the mark in the editor, not back where it was.
+        let _ = self.pii.close_popup();
+        let places = choice.places.to_vec();
+        if self.editor.read(cx).revision() != choice.revision
+            && self.source_places(&choice.text, MOST, cx) != places
+        {
+            return self.source_changed(window, cx);
+        }
+        // All: the review's repeats reach every place, spacing aside.
+        let spread = if row < places.len() {
+            Spread::Only
+        } else {
+            Spread::Repeats
+        };
+        self.mark_place(
+            places[row.min(places.len() - 1)].clone(),
+            spread,
+            window,
+            cx,
+        );
+    }
+
+    /// Mark `place` as the editor's Replace does, spreading as `spread`
+    /// says, and show it in the Markdown with its popup.
     fn mark_place(
         &mut self,
         place: Range<usize>,
-        only: bool,
+        spread: Spread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.original_selected = false;
         let focus = self.editor.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         self.editor
-            .update(cx, |editor, cx| editor.set_selection(place, cx));
-        self.mark_selection(None, only, window, cx);
+            .update(cx, |editor, cx| editor.set_selection(place.clone(), cx));
+        self.mark_selection(None, spread, window, cx);
+        if let Some(annotation) = self.active_annotation() {
+            self.navigate_identity_mention(annotation, place.start, window, cx);
+        }
     }
 
     /// Nothing is marked: the text no longer holds the selection where it
@@ -148,19 +231,127 @@ impl DocumentView {
         }
         cx.notify();
     }
+
+    /// The open list of places, under the first.
+    pub(super) fn place_chooser(&self, choice: &PlaceChoice, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme.get();
+        let palette = theme.pdf_style();
+        let position = (self.editor.read(cx).caret_bounds())
+            .map(|b| gpui::point(b.left(), b.bottom() + px(4.)))
+            .unwrap_or_else(|| self.scroll.bounds().origin + gpui::point(px(24.), px(24.)));
+        let (labels, selected) = (choice.labels.clone(), choice.selected);
+        let rows = labels.len() + 1;
+        let wording = self
+            .editor
+            .read(cx)
+            .text()
+            .get(choice.places[0].clone())
+            .map(str::to_owned);
+        deferred(
+            anchored().position(position).snap_to_window().child(
+                ui::panel("pii-place-chooser", theme)
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "pii-place-chooser".into())
+                    })
+                    .key_context("PiiChooser PseudonymReview UiPanel")
+                    .role(gpui::Role::Dialog)
+                    .aria_label(text::source_which(wording.as_deref().unwrap_or_default()))
+                    .tab_group()
+                    .tab_stop(false)
+                    .track_focus(&self.pii.focus)
+                    .w(px(380.))
+                    .max_w_full()
+                    .p_2()
+                    .on_action(
+                        cx.listener(|this, _: &PiiNextChoice, _, cx| this.step_place(false, cx)),
+                    )
+                    .on_action(
+                        cx.listener(|this, _: &PiiPreviousChoice, _, cx| this.step_place(true, cx)),
+                    )
+                    .on_action(cx.listener(Self::open_place))
+                    .on_action(cx.listener(Self::close_pii_popup))
+                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                        this.close_pii_popup(&PiiClosePopup, window, cx)
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .pb_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .text_size(px(12.))
+                                    .child(div().text_color(palette.header_fg).child(
+                                        text::source_which(wording.as_deref().unwrap_or_default()),
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_color(palette.header_muted)
+                                            .child(text::SOURCE_WHICH_DETAIL),
+                                    ),
+                            )
+                            .child(
+                                ui::close_control("place-chooser-close", theme)
+                                    .aria_label(crate::ui::text::CANCEL)
+                                    .on_click(|_, window, cx| {
+                                        window.dispatch_action(Box::new(PiiClosePopup), cx)
+                                    }),
+                            ),
+                    )
+                    .child(
+                        uniform_list(
+                            "source-places",
+                            rows,
+                            cx.processor(move |this, range: Range<usize>, _, cx| {
+                                range
+                                    .map(|row| {
+                                        let label = labels
+                                            .get(row)
+                                            .cloned()
+                                            .unwrap_or_else(|| text::source_all(rows - 1));
+                                        let theme = this.theme.get();
+                                        ui::control(
+                                            gpui::SharedString::from(format!("place-{row}")),
+                                            label.clone(),
+                                            theme,
+                                            true,
+                                        )
+                                        .h(px(30.))
+                                        .w_full()
+                                        .overflow_hidden()
+                                        .truncate()
+                                        .tooltip(crate::ui::style::tooltip(label, theme))
+                                        .when(Some(row) == selected, |v| {
+                                            v.bg(theme.pdf_style().placeholder_bg)
+                                        })
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.pick_place(row, window, cx)
+                                            }),
+                                        )
+                                    })
+                                    .collect()
+                            }),
+                        )
+                        .h(px((30 * rows.min(8)) as f32))
+                        .track_scroll(&self.pii.chooser_scroll),
+                    ),
+            ),
+        )
+        .with_priority(2)
+        .into_any_element()
+    }
 }
 
 /// `place` in `source`, quoted, with up to [`AROUND`] words on each side, on
 /// one line.
 fn around(source: &str, place: Range<usize>) -> String {
     let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let spaced = |s: &str, at_end: bool| {
-        if at_end {
-            s.ends_with(char::is_whitespace)
-        } else {
-            s.starts_with(char::is_whitespace)
-        }
-    };
     let (before, after) = (&source[..place.start], &source[place.end..]);
     // Where the words begin before the place, and end after it.
     let starts: Vec<usize> = (before.char_indices())
@@ -191,14 +382,14 @@ fn around(source: &str, place: Range<usize>) -> String {
         out.push('…');
     }
     out.push_str(&flat(before));
-    if spaced(before, true) && !flat(before).is_empty() {
+    if before.ends_with(char::is_whitespace) && !flat(before).is_empty() {
         out.push(' ');
     }
     // Quoted: the words around may repeat it.
     out.push('\u{201c}');
     out.push_str(&flat(&source[place]));
     out.push('\u{201d}');
-    if spaced(after, false) && !flat(after).is_empty() {
+    if after.starts_with(char::is_whitespace) && !flat(after).is_empty() {
         out.push(' ');
     }
     out.push_str(&flat(after));
