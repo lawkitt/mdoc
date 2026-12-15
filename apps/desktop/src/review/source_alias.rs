@@ -27,6 +27,9 @@ const MOST: usize = 50;
 pub(crate) struct PlaceChoice {
     /// The places, in the text as it was when the list opened.
     places: Arc<[Range<usize>]>,
+    /// None of them overlap, so All can mark them together: the list ends
+    /// with it.
+    all: bool,
     /// Each place in its words around.
     labels: Arc<[String]>,
     /// The highlighted row: a place, or All after them; none until the user
@@ -43,11 +46,13 @@ pub(crate) struct PlaceChoice {
 
 impl DocumentView {
     /// The places in the Markdown a mark could take the source selection's
-    /// `text` at: where the wording a mark would take stands as whole words,
-    /// spaces read as one, and the editor's Replace accepts exactly that
-    /// span. At most `limit` are checked. Empty while the review can't
-    /// mark, under the before/after view (the list anchors to the editor),
-    /// or when the text stands in too many places.
+    /// `text` at: where the wording a mark would take stands as whole words
+    /// (a note marker after one ends it, as for the review), spaces read as
+    /// one, the editor's Replace accepts exactly that span, and no longer
+    /// mention kept as written holds it. Overlapping places all count. At most
+    /// `limit` are checked. Empty while the review can't mark, under the
+    /// before/after view (the list anchors to the editor), or when the text
+    /// stands in too many places.
     fn source_places(&self, text: &str, limit: usize, cx: &App) -> Vec<Range<usize>> {
         if !self.has_pii_review()
             || self.pii.scanning()
@@ -72,19 +77,21 @@ impl DocumentView {
         if found.len() > MOST {
             return Vec::new();
         }
-        // Marks never overlap: of overlapping places, the first.
-        let mut picked: Vec<Range<usize>> = Vec::new();
-        for place in found {
-            if picked.len() == limit {
-                break;
-            }
-            if exact(&place).as_ref() == Some(&place)
-                && picked.last().is_none_or(|last| last.end <= place.start)
-            {
-                picked.push(place);
-            }
-        }
-        picked
+        // A kept mention holds what is inside it: no mark goes there (one
+        // on the kept mention itself takes it back).
+        let kept: Vec<Range<usize>> = (review.kept_mentions().into_iter())
+            .map(|(range, ..)| range)
+            .collect();
+        found
+            .into_iter()
+            .filter(|place| {
+                exact(place).as_ref() == Some(place)
+                    && !kept
+                        .iter()
+                        .any(|k| k.start <= place.start && place.end <= k.end && k != place)
+            })
+            .take(limit)
+            .collect()
     }
 
     /// The source pane's items for its selected `text`: Replace with alias
@@ -137,8 +144,10 @@ impl DocumentView {
         let labels = (places.iter().enumerate())
             .map(|(i, place)| text::source_place(i + 1, &read_around(source, place.clone())))
             .collect();
+        let all = places.windows(2).all(|w| w[0].end <= w[1].start);
         let choice = PlaceChoice {
             revision: editor.revision(),
+            all,
             places: places.into(),
             labels,
             selected: None,
@@ -174,7 +183,7 @@ impl DocumentView {
         let Some(Popup::ChoosePlace(choice)) = &mut self.pii.popup else {
             return;
         };
-        let rows = choice.places.len() + 1;
+        let rows = choice.places.len() + usize::from(choice.all);
         let next = match (choice.selected, backwards) {
             (None, false) => 0,
             (None, true) => rows - 1,
@@ -211,23 +220,18 @@ impl DocumentView {
         {
             return self.source_changed(window, cx);
         }
-        // All: the review's repeats reach every place, spacing aside.
-        let spread = if row < places.len() {
-            Spread::Only
-        } else {
-            Spread::Repeats
+        // One place, or the first of all of them, each in its own
+        // spelling: reading starts at the top.
+        let (place, spread) = match places.get(row) {
+            Some(place) => (place.clone(), Spread::Only),
+            None if choice.all => (places[0].clone(), Spread::All(places)),
+            None => return,
         };
-        // One place, or the first of all of them: reading starts at the top.
-        self.mark_place(
-            places.get(row).unwrap_or(&places[0]).clone(),
-            spread,
-            window,
-            cx,
-        );
+        self.mark_place(place, spread, window, cx);
     }
 
     /// Mark `place` as the editor's Replace does, spreading as `spread`
-    /// says, and show it in the Markdown with its popup.
+    /// says, and show it in the Markdown with its popup once marked.
     fn mark_place(
         &mut self,
         place: Range<usize>,
@@ -240,9 +244,10 @@ impl DocumentView {
         window.focus(&focus, cx);
         self.editor
             .update(cx, |editor, cx| editor.set_selection(place.clone(), cx));
-        self.mark_selection(None, spread, window, cx);
-        if let Some(annotation) = self.active_annotation() {
-            self.navigate_identity_mention(annotation, place.start, window, cx);
+        if self.mark_selection(None, spread, window, cx)
+            && let Some(annotation) = self.active_annotation()
+        {
+            self.reveal_identity_mention(annotation, place.start, window, cx);
         }
     }
 
@@ -264,7 +269,7 @@ impl DocumentView {
             .map(|b| gpui::point(b.left(), b.bottom() + px(4.)))
             .unwrap_or_else(|| self.scroll.bounds().origin + gpui::point(px(24.), px(24.)));
         let (labels, selected) = (choice.labels.clone(), choice.selected);
-        let rows = labels.len() + 1;
+        let rows = labels.len() + usize::from(choice.all);
         let wording = self
             .editor
             .read(cx)
