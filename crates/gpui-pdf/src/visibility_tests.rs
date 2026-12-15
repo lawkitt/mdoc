@@ -1077,15 +1077,26 @@ fn letters(text: &str) -> Vec<char> {
     out
 }
 
-/// How often `word` stands on `page` as itself: its Find hits less those
-/// inside the longer `listed` words holding it.
-fn standing(page: &PageText, word: &str, listed: &[&str]) -> usize {
+/// How often `word` stands on `page` as a word of its own: its text split
+/// where a character is neither a letter nor a digit, case aside, as the
+/// oracle splits the Markdown. (Find reads letters across spaces, so a run
+/// of one letter over two words would count twice.)
+fn standing(page: &PageText, word: &str) -> usize {
+    (page.text())
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.to_lowercase() == word)
+        .count()
+}
+
+/// Whether Find reaches `word` on `page` outside the longer `listed` words
+/// holding it.
+fn found(page: &PageText, word: &str, listed: &[&str]) -> bool {
     let inside: usize = listed
         .iter()
         .filter(|v| **v != word && v.contains(word))
         .map(|v| page.find_matches(v).len() * v.matches(word).count())
         .sum();
-    page.find_matches(word).len().saturating_sub(inside)
+    page.find_matches(word).len() > inside
 }
 
 /// The converter's own fixtures and oracle (`tests/fixtures/visibility`,
@@ -1139,7 +1150,7 @@ fn the_text_layer_holds_the_converters_words() {
             let page = &pages[n - 1];
             for word in &words_in {
                 let (has, wants) = (
-                    standing(page, word, &all),
+                    standing(page, word),
                     words_in.iter().filter(|w| *w == word).count(),
                 );
                 if has != wants {
@@ -1147,7 +1158,7 @@ fn the_text_layer_holds_the_converters_words() {
                 }
             }
             for word in &words_out {
-                if standing(page, word, &all) > 0 {
+                if found(page, word, &all) {
                     wrong.push(format!("{file} p{n}: {word} must be out"));
                 }
             }
