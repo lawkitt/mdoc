@@ -165,12 +165,43 @@ fn to_hide(doc: &Document, dict: &Dictionary) -> bool {
     let comment = match subtype {
         b"Popup" => true,
         b"Text" => carries_text(doc, dict) || dict.has(b"State"),
-        b"FreeText" | b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" => {
-            carries_text(doc, dict)
-        }
+        // A highlight dark enough to hide the text under it is a cover:
+        // left out, it would show text the original hides.
+        b"Highlight" => carries_text(doc, dict) && !covers(doc, dict),
+        b"FreeText" | b"Underline" | b"StrikeOut" | b"Squiggly" => carries_text(doc, dict),
         _ => false,
     };
     comment && flags(dict) & HIDDEN == 0
+}
+
+/// `dict` is an opaque highlight whose colour hides black text.
+fn covers(doc: &Document, dict: &Dictionary) -> bool {
+    let number = |o: &Object| match deref(doc, o) {
+        Some(Object::Integer(i)) => Some(*i as f64),
+        Some(Object::Real(r)) => Some(f64::from(*r)),
+        _ => None,
+    };
+    let opaque = dict
+        .get(b"CA")
+        .ok()
+        .is_none_or(|a| number(a).is_some_and(|a| a >= 1.0));
+    let colour: Option<Vec<f64>> = dict
+        .get(b"C")
+        .ok()
+        .and_then(|c| deref(doc, c))
+        .and_then(|c| c.as_array().ok())
+        .and_then(|c| c.iter().map(number).collect());
+    let rgb = match colour.as_deref() {
+        Some(&[g]) => [g; 3],
+        Some(&[r, g, b]) => [r, g, b],
+        Some(&[c, m, y, k]) => [
+            (1. - c) * (1. - k),
+            (1. - m) * (1. - k),
+            (1. - y) * (1. - k),
+        ],
+        _ => return false,
+    };
+    opaque && crate::visibility::hides_ink(rgb)
 }
 
 /// `/Contents` or `/RC` holds text, as pdf-inspector reads it: a string

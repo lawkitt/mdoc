@@ -22,6 +22,25 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - The active passage is underlined as well as tinted, so colour is never the
   only cue.
 
+## Source text
+
+- Find, selection and Copy in the Original read one text layer that holds
+  only what a reader can see, judged glyph by glyph at its place on the page
+  (`crates/gpui-pdf/src/visibility.rs`), because the Markdown leaves covered
+  text out and a copy must not bring it back. The same word stays in where
+  it shows.
+- The layer is at least as strict as the converter's hidden-text and
+  redaction rules (pdf-inspector, #1563), and is checked against the
+  converter's output on the same synthetic cases; it may leave out more
+  where paint hides a glyph for certain.
+- Existing invisible OCR text counts only over a drawn image that shows ink
+  under it: an invisible glyph alone proves nothing. mdoc never recognizes
+  text for this layer, so an image-only page has none.
+- A page whose annotations can't all be read keeps its text, as the
+  Markdown does, and is uncertain: a copy that touches it is never clean.
+- mdoc never writes the source file; the display fix-up rewrites a copy in
+  memory, and leaves a dark highlight drawn, because it is a cover.
+
 ## DOCX rendering
 
 - On desktop and iOS, DOCX previews render in memory. The desktop worker

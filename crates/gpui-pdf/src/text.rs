@@ -2,6 +2,9 @@
 //! by running a custom [`hayro`] [`Device`] over it — no rasterization, no
 //! heavyweight PDF library (only `kurbo` geometry, already in hayro's tree).
 //!
+//! Only the glyphs a reader can see enter it (`visibility`): Find, selection
+//! and Copy read nothing else, so covered or hidden text never reaches them.
+//!
 //! Find-in-PDF matches against it and draws boxes over the returned rectangles,
 //! all in **normalized** (0..1) page coordinates, so they are independent of
 //! zoom and display DPI. Matching ignores whitespace, so a query survives the
@@ -11,11 +14,12 @@ use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
-    InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
+    InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
 };
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
 use crate::Document;
+use crate::visibility::{Look, PaintKind, PaintLog, as_rect, shows_ink};
 
 /// A rectangle in normalized page coordinates: each component is a fraction (0..1) of
 /// the page's width/height, origin at the top-left. Resolution- and zoom-independent,
@@ -45,41 +49,201 @@ impl NormRect {
 struct Run {
     text: String,
     rect: NormRect,
+    /// Glyphs left out (see `visibility`) were drawn just before this one, so
+    /// a match never joins the words on either side of them.
+    gap_before: bool,
 }
 
-/// A device that ignores everything except glyphs, recording each one's unicode text
-/// and normalized bounding rect — the entire text layer in one interpret pass.
+/// A glyph as drawn, before `visibility` judges it: device-space box, its
+/// place in paint order, and how it was drawn.
+struct Candidate {
+    text: String,
+    bbox: Rect,
+    seq: usize,
+    look: Look,
+}
+
+/// A clip in force: the box holding it, and whether it is exactly that box.
+#[derive(Clone, Copy)]
+struct Clip {
+    bbox: Rect,
+    exact: bool,
+}
+
+/// A device that records each glyph's unicode text and box, and logs what the
+/// page paints so `visibility` can leave out the glyphs a reader can't see.
 struct Collector {
-    runs: Vec<Run>,
-    page_w: f32,
-    page_h: f32,
+    candidates: Vec<Candidate>,
+    log: PaintLog,
+    /// Paint order of the next glyph or paint.
+    seq: usize,
+    clips: Vec<Clip>,
+    /// Open transparency groups: whether each draws opaque (full opacity,
+    /// no soft mask, normal blending) and whether it draws nothing at all.
+    groups: Vec<(bool, bool)>,
+}
+
+impl Collector {
+    fn clip(&self) -> Clip {
+        *self.clips.last().expect("the page clip is never popped")
+    }
+
+    fn groups_opaque(&self) -> bool {
+        self.groups.iter().all(|&(opaque, _)| opaque)
+    }
+
+    fn next_seq(&mut self) -> usize {
+        self.seq += 1;
+        self.seq
+    }
+
+    /// What a paint over `shape` (device space; exactly `exact` when it is an
+    /// axis-aligned rectangle) leaves, cut to the clip.
+    fn log(&mut self, shape: Rect, exact: Option<Rect>, opaque: bool, kind: PaintKind) {
+        let clip = self.clip();
+        let area = shape.intersect(clip.bbox);
+        if area.width() <= 0. || area.height() <= 0. {
+            return;
+        }
+        let exact = exact.is_some() && clip.exact;
+        let kind = match kind {
+            PaintKind::Solid(_) | PaintKind::Image { opaque: true } if !(exact && opaque) => {
+                match kind {
+                    PaintKind::Image { .. } => PaintKind::Image { opaque: false },
+                    _ => PaintKind::Unknown,
+                }
+            }
+            kind => kind,
+        };
+        let seq = self.next_seq();
+        self.log.push(area, seq, kind);
+    }
+}
+
+fn opaque_props(props: &DrawProps<'_>) -> bool {
+    props.soft_mask.is_none() && matches!(props.blend_mode, BlendMode::Normal)
 }
 
 impl<'a> Device<'a> for Collector {
-    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
-    fn push_clip_path(&mut self, _: &ClipPath) {}
-    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
-    fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
-    fn pop_clip(&mut self) {}
-    fn pop_transparency_group(&mut self) {}
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, draw_mode: &DrawMode) {
+        // Strokes are lines: neither a background nor a cover (as the
+        // converter judges them).
+        if matches!(draw_mode, DrawMode::Stroke(_) | DrawMode::Invisible) {
+            return;
+        }
+        let shape = (props.transform * path.clone()).bounding_box();
+        let exact = as_rect(path, props.transform);
+        let (kind, opaque) = match &props.paint {
+            Paint::Color(c) => {
+                let [r, g, b, a] = c.to_rgba().to_rgba8();
+                (PaintKind::Solid([r, g, b]), a == u8::MAX)
+            }
+            Paint::Pattern(_) => (PaintKind::Unknown, false),
+        };
+        let opaque = opaque && opaque_props(&props) && self.groups_opaque();
+        self.log(shape, exact, opaque, kind);
+    }
+
+    fn push_clip_path(&mut self, clip_path: &ClipPath) {
+        let parent = self.clip();
+        let own = as_rect(&clip_path.path, Affine::IDENTITY);
+        let bbox = own
+            .unwrap_or_else(|| clip_path.path.bounding_box())
+            .intersect(parent.bbox);
+        self.clips.push(Clip {
+            bbox,
+            exact: parent.exact && own.is_some(),
+        });
+    }
+
+    fn pop_clip(&mut self) {
+        if self.clips.len() > 1 {
+            self.clips.pop();
+        }
+    }
+
+    fn push_transparency_group(
+        &mut self,
+        opacity: f32,
+        mask: Option<SoftMask<'a>>,
+        blend: BlendMode,
+    ) {
+        let opaque = opacity >= 1.0 && mask.is_none() && matches!(blend, BlendMode::Normal);
+        self.groups.push((opaque, opacity <= 0.0));
+    }
+
+    fn pop_transparency_group(&mut self) {
+        self.groups.pop();
+    }
+
+    fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        let (w, h) = (f64::from(image.width()), f64::from(image.height()));
+        let unit = Rect::new(0., 0., w, h).to_path(0.1);
+        let shape = (props.transform * unit.clone()).bounding_box();
+        let exact = as_rect(&unit, props.transform);
+        let opaque = match &image {
+            Image::Raster(raster) => {
+                let dict = raster.stream().dict();
+                !dict.contains_key(b"SMask") && !dict.contains_key(b"Mask")
+            }
+            // A stencil paints only where its mask is set.
+            Image::Stencil(_) => false,
+        } && props.soft_mask.is_none()
+            && matches!(props.blend_mode, BlendMode::Normal)
+            && self.groups_opaque();
+        self.log(shape, exact, opaque, PaintKind::Image { opaque: true });
+    }
 
     fn draw_glyph_run(
         &mut self,
         glyph_run: &GlyphRun<'_, 'a>,
         props: DrawProps<'a>,
-        // Note: we record *all* glyphs, including `Invisible` ones — that's the
-        // searchable text layer over scanned/OCR'd page images.
-        _draw_mode: &DrawMode,
+        draw_mode: &DrawMode,
     ) {
-        for glyph in glyph_run.glyphs() {
-            self.record_glyph(glyph, props.transform * glyph.transform());
+        // A glyph in a group drawn at zero opacity is never seen.
+        if self.groups.iter().any(|&(_, nothing)| nothing) {
+            return;
+        }
+        let look = match (draw_mode, &props.paint) {
+            (DrawMode::Invisible, _) => Look::Invisible,
+            (DrawMode::Fill(_), Paint::Color(c)) => {
+                let [r, g, b, a] = c.to_rgba().to_rgba8();
+                if a == 0 {
+                    return;
+                }
+                if a == u8::MAX && opaque_props(&props) && self.groups_opaque() {
+                    Look::Fill([r, g, b])
+                } else {
+                    Look::Other
+                }
+            }
+            _ => Look::Other,
+        };
+        let glyphs = glyph_run.glyphs();
+        for (i, glyph) in glyphs.iter().enumerate() {
+            let m = props.transform * glyph.transform();
+            // The pen's advance to the next glyph, in glyph space, for a
+            // glyph with no outline to take a box from.
+            let advance = glyphs
+                .get(i + 1)
+                .map(|next| {
+                    (m.inverse()
+                        * (props.transform * next.transform())
+                            .translation()
+                            .to_point())
+                    .x
+                })
+                .filter(|a| *a > 0. && *a < 4. * EM)
+                .unwrap_or(EM / 2.);
+            self.record_glyph(glyph, m, look, advance);
         }
     }
 }
 
 impl Collector {
-    /// Record one glyph whose glyph space maps to device space through `m`.
-    fn record_glyph(&mut self, glyph: &Glyph<'_>, m: Affine) {
+    /// Record one glyph whose glyph space maps to device space through `m`,
+    /// `advance` glyph units wide.
+    fn record_glyph(&mut self, glyph: &Glyph<'_>, m: Affine, look: Look, advance: f64) {
         let text = match glyph.as_unicode() {
             Some(BfString::Char(c)) => c.to_string(),
             Some(BfString::String(s)) => s,
@@ -106,49 +270,56 @@ impl Collector {
             let p = m.translation();
             (" ".to_string(), Rect::new(p.x, p.y, p.x + 1.0, p.y + 1.0))
         } else {
-            let bbox = match glyph {
-                Glyph::Outline(o) => {
-                    // Transform the glyph-space bbox corners by `m`, take their extent.
-                    let gb = o.outline().bounding_box();
-                    let corners = [
-                        m * Point::new(gb.x0, gb.y0),
-                        m * Point::new(gb.x1, gb.y0),
-                        m * Point::new(gb.x1, gb.y1),
-                        m * Point::new(gb.x0, gb.y1),
-                    ];
-                    let mut min = corners[0];
-                    let mut max = corners[0];
-                    for c in &corners[1..] {
-                        min.x = min.x.min(c.x);
-                        min.y = min.y.min(c.y);
-                        max.x = max.x.max(c.x);
-                        max.y = max.y.max(c.y);
-                    }
-                    Rect::new(min.x, min.y, max.x, max.y)
-                }
-                // Type3 glyphs (rare: procedural/bitmap) — point box at the pen origin.
-                Glyph::Type3(_) => {
-                    let p = m.translation();
-                    Rect::new(p.x, p.y - 1.0, p.x + 1.0, p.y)
-                }
-            };
+            // A glyph with no outline (an OCR layer's GlyphLessFont, a Type3
+            // procedure) stands for the em box its pen advance spans.
+            let em_box = Rect::new(0., -0.2 * EM, advance, 0.8 * EM);
+            let gb = match glyph {
+                Glyph::Outline(o) => Some(o.outline().bounding_box()),
+                Glyph::Type3(_) => None,
+            }
+            .filter(|b| b.area() > 0.)
+            .unwrap_or(em_box);
+            // Transform the glyph-space bbox corners by `m`, take their extent.
+            let corners = [
+                m * Point::new(gb.x0, gb.y0),
+                m * Point::new(gb.x1, gb.y0),
+                m * Point::new(gb.x1, gb.y1),
+                m * Point::new(gb.x0, gb.y1),
+            ];
+            let bbox = corners[1..]
+                .iter()
+                .fold(Rect::from_points(corners[0], corners[0]), |r, &p| {
+                    r.union_pt(p)
+                });
             (text, bbox)
         };
-        if self.page_w <= 0.0 || self.page_h <= 0.0 {
+        // Wholly outside its clip (the page's included): never drawn.
+        let clip = self.clip().bbox;
+        let inside = clip.intersect(bbox);
+        if (inside.width() <= 0. || inside.height() <= 0.) && !clip.contains(bbox.center()) {
             return;
         }
-        let rect = NormRect {
-            x: (bbox.x0 as f32 / self.page_w).clamp(0.0, 1.0),
-            y: (bbox.y0 as f32 / self.page_h).clamp(0.0, 1.0),
-            w: ((bbox.x1 - bbox.x0) as f32 / self.page_w).clamp(0.0, 1.0),
-            h: ((bbox.y1 - bbox.y0) as f32 / self.page_h).clamp(0.0, 1.0),
-        };
-        self.runs.push(Run { text, rect });
+        let seq = self.next_seq();
+        self.candidates.push(Candidate {
+            text,
+            bbox,
+            seq,
+            look,
+        });
     }
 }
 
-/// Extract the text layer of page `index` (0-based). Runs a non-rasterizing
-/// interpret pass — cheaper than rendering, but still parses the page, so a host
+/// Glyph-space units per em (hayro's `UNITS_PER_EM`).
+const EM: f64 = 1000.;
+
+/// The scale the page is drawn at to look for ink under OCR text: a 10 pt
+/// line is 20 pixels tall, enough to tell letters from paper.
+const INK_SCALE: f32 = 2.0;
+
+/// Extract the text layer of page `index` (0-based): only the glyphs a reader
+/// can see (see `visibility`), so every reader of it — Find, selection, Copy —
+/// sees the same eligible text. Runs a non-rasterizing interpret pass, plus one
+/// small render when the page carries invisible text over an image, so a host
 /// should cache the result. Returns `None` if the page doesn't exist.
 pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     let page = doc.pages().get(index)?;
@@ -156,22 +327,115 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     // Scale 1 + `initial_transform(true)` → device space is page points, top-left
     // origin, which we normalize by the page size.
     let initial = page.initial_transform(true).to_kurbo();
+    let page_rect = Rect::new(0.0, 0.0, page_w as f64, page_h as f64);
     let cache = InterpreterCache::new();
     let mut ctx = Context::new(
         initial,
-        Rect::new(0.0, 0.0, page_w as f64, page_h as f64),
+        page_rect,
         &cache,
         page.xref(),
         InterpreterSettings::default(),
     );
     let mut collector = Collector {
-        runs: Vec::new(),
-        page_w,
-        page_h,
+        candidates: Vec::new(),
+        log: PaintLog::new(page, initial),
+        seq: 0,
+        clips: vec![Clip {
+            bbox: page_rect,
+            exact: true,
+        }],
+        groups: Vec::new(),
     };
     interpret_page(page, &mut ctx, &mut collector);
-    Some(PageText::new(collector.runs))
+    if page_w <= 0.0 || page_h <= 0.0 {
+        return Some(PageText::new(Vec::new(), false));
+    }
+
+    let Collector {
+        candidates, log, ..
+    } = collector;
+    // Covers and hidden paint first; invisible glyphs then need ink under them.
+    let mut keep: Vec<bool> = candidates
+        .iter()
+        .map(|c| {
+            !log.hides(c.bbox, c.seq, c.look)
+                && (c.look != Look::Invisible || c.text == " " || log.on_image(c.bbox))
+        })
+        .collect();
+    // A mark hides a whole word when it holds half its ink, as the converter
+    // decides; the glyph rule above may drop more of it.
+    for word in words(&candidates) {
+        let boxes: Vec<Rect> = candidates[word.clone()].iter().map(|c| c.bbox).collect();
+        if log.marks_word(&boxes, candidates[word.start].look) {
+            keep[word].fill(false);
+        }
+    }
+    let needs_ink = |c: &Candidate| c.look == Look::Invisible && c.text != " ";
+    if candidates
+        .iter()
+        .zip(&keep)
+        .any(|(c, &k)| k && needs_ink(c))
+    {
+        let drawn = crate::page_luma(doc, index, INK_SCALE).ok();
+        for (c, k) in candidates.iter().zip(keep.iter_mut()) {
+            if *k && needs_ink(c) {
+                *k = drawn.as_ref().is_some_and(|(w, h, luma)| {
+                    shows_ink(luma, *w, *h, f64::from(INK_SCALE), c.bbox)
+                });
+            }
+        }
+    }
+
+    let mut runs = Vec::new();
+    let mut gap = false;
+    for (c, k) in candidates.into_iter().zip(keep) {
+        if !k {
+            gap = true;
+            continue;
+        }
+        let b = c.bbox;
+        let rect = NormRect {
+            x: (b.x0 as f32 / page_w).clamp(0.0, 1.0),
+            y: (b.y0 as f32 / page_h).clamp(0.0, 1.0),
+            w: ((b.x1 - b.x0) as f32 / page_w).clamp(0.0, 1.0),
+            h: ((b.y1 - b.y0) as f32 / page_h).clamp(0.0, 1.0),
+        };
+        runs.push(Run {
+            text: c.text,
+            rect,
+            gap_before: std::mem::take(&mut gap),
+        });
+    }
+    Some(PageText::new(runs, log.uncertain()))
 }
+
+/// The words of `candidates`, as index ranges: glyphs in draw order between
+/// spaces, line changes and horizontal gaps (the breaks `join_runs` reads).
+fn words(candidates: &[Candidate]) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in candidates.iter().enumerate() {
+        let breaks = c.text == " "
+            || i.checked_sub(1).is_some_and(|p| {
+                let (a, b) = (candidates[p].bbox, c.bbox);
+                let line_h = a.height().max(b.height()).max(0.001);
+                (a.center().y - b.center().y).abs() > line_h * 0.6 || b.x0 - a.x1 > line_h * 0.6
+            });
+        if breaks && let Some(s) = start.take() {
+            out.push(s..i);
+        }
+        if c.text != " " && start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(s) = start {
+        out.push(s..candidates.len());
+    }
+    out
+}
+
+/// Stands in `letters` for glyphs left out between two runs.
+const GAP: char = '\u{0}';
 
 /// A page's extracted text: the runs in draw order, plus a whitespace-stripped,
 /// lowercased index for robust quote matching.
@@ -184,13 +448,21 @@ pub struct PageText {
     /// so byte offsets from `find` / slicing map straight to runs, even across
     /// multi-byte chars).
     owner: Vec<usize>,
+    /// Some of the page's marks or paints could not be read (see
+    /// [`PageText::is_uncertain`]).
+    uncertain: bool,
 }
 
 impl PageText {
-    fn new(runs: Vec<Run>) -> Self {
+    fn new(runs: Vec<Run>, uncertain: bool) -> Self {
         let mut letters = String::new();
         let mut owner = Vec::new();
         for (ri, run) in runs.iter().enumerate() {
+            // A separator no query holds, so a match can't bridge left-out glyphs.
+            if run.gap_before && !letters.is_empty() {
+                letters.push(GAP);
+                owner.push(ri);
+            }
             for ch in run.text.chars() {
                 if ch.is_whitespace() {
                     continue;
@@ -211,14 +483,22 @@ impl PageText {
             runs,
             letters,
             owner,
+            uncertain,
         }
+    }
+
+    /// Whether the page's covers could not all be read (a malformed
+    /// `/Annots`, or more paints than are judged). Its text is kept, as the
+    /// Markdown keeps it, but a copy that touches it is not known clean.
+    pub fn is_uncertain(&self) -> bool {
+        self.uncertain
     }
 
     /// The whitespace-stripped, lowercased search key for `s` — the same normalization
     /// `letters` is built with, so a key produced here matches against it.
     fn search_key(s: &str) -> String {
         s.chars()
-            .filter(|c| !c.is_whitespace())
+            .filter(|c| !c.is_whitespace() && *c != GAP)
             .flat_map(|c| c.to_lowercase())
             .collect()
     }

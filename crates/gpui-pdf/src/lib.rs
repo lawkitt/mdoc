@@ -57,6 +57,7 @@ use image::{Frame, RgbaImage};
 use gpui::deferred;
 
 mod text;
+mod visibility;
 pub use text::{NormRect, PageText, extract_page_text};
 
 /// PDF outline / table-of-contents + link extraction (always available — no deps).
@@ -3403,3 +3404,5 @@ mod perf_tests;
 
 #[cfg(test)]
 mod encrypted_tests;
+#[cfg(test)]
+mod visibility_tests;
