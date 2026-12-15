@@ -87,6 +87,13 @@ fn formatting_a_selection_with_a_dangling_hidden_marker_nests(cx: &mut gpui::Tes
             "a <u>**word**</u> b",
         ),
         ("a <u>word</u> b", "<u>word", "cmd-i", "a <u>*word*</u> b"),
+        ("a **bold** b", "bold** ", "cmd-u", "a **<u>bold</u>** b"),
+        (
+            "<https://example.com>",
+            "<https://example.com>",
+            "cmd-b",
+            "**<https://example.com>**",
+        ),
     ] {
         let start = source.find(selected).unwrap();
         editor.update(cx, |e, cx| {

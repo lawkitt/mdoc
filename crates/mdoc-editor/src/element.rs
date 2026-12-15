@@ -1841,13 +1841,14 @@ impl Element for EditorElement {
         }
 
         // IME composition: underline the marked text on every wrap row it
-        // spans, as native text fields do. Without it an unfinished composition
+        // spans (each row's own text, like an annotation), as native text
+        // fields do. Without it an unfinished composition
         // looks committed (zorite-editor 77998f7).
         let marked: Vec<PaintQuad> = editor
             .marked_range
             .as_ref()
             .map(|m| {
-                range_quads(m.start, m.end, text_color, window)
+                annotation_quads(m.start, m.end, text_color, window)
                     .into_iter()
                     .map(|q| {
                         let b = q.bounds;
@@ -2123,6 +2124,8 @@ impl Element for EditorElement {
                 .and_then(|r| r.shifts.first().copied())
                 .unwrap_or(px(0.));
             let content_w = bounds.size.width;
+            // A guide spans every wrap row of its line.
+            let rows_h = *lh * prepaint.wrap_rows.get(i).copied().unwrap_or(1) as f32;
             // Nesting guides for a list/task row: a thin vertical line at each
             // ancestor bullet's x, spanning this row (contiguous rows stack into a
             // continuous guide).
@@ -2148,7 +2151,7 @@ impl Element for EditorElement {
                             g
                         };
                         window.paint_quad(fill(
-                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), *lh)),
+                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), rows_h)),
                             guide,
                         ));
                     }
@@ -2175,7 +2178,7 @@ impl Element for EditorElement {
                             g
                         };
                         window.paint_quad(fill(
-                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), *lh)),
+                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), rows_h)),
                             guide,
                         ));
                     }
@@ -3579,7 +3582,24 @@ fn shape_document(
     // Per list/task line: (source prefix length, bullet x, painted text
     // inset), so a continuation line below can sit under its item's text.
     let mut item_insets: Vec<Option<(usize, Pixels, Pixels)>> = vec![None; lines.len()];
+    // The list items a continuation line can belong to, nearest last, with
+    // strictly growing prefixes: a later item with a prefix no longer than an
+    // earlier one's always wins, so the earlier one drops. Kept walking
+    // forward, so a long indented passage costs one pass.
+    let mut open_items: Vec<(usize, Pixels, Pixels)> = Vec::new();
     for (idx, &line) in lines.iter().enumerate() {
+        if let Some(prev) = idx.checked_sub(1).map(|k| lines[k]) {
+            if prev.trim().is_empty() {
+                open_items.clear();
+            } else if let Some(item) = item_insets[idx - 1] {
+                while open_items.last().is_some_and(|&(p, ..)| p >= item.0) {
+                    open_items.pop();
+                }
+                open_items.push(item);
+            } else if !prev.starts_with([' ', '\t']) {
+                open_items.clear();
+            }
+        }
         let line_end = line_start + line.len();
         // Running top of this line — mirrors the prepaint `line_tops` walk
         // (including `line_pads`) so the band test is exact.
@@ -3931,24 +3951,10 @@ fn shape_document(
                 // leading spaces and start the text where its item's text
                 // starts, not at the raw spaces' width (zorite-editor 617c032).
                 let ws = line.len() - line.trim_start_matches([' ', '\t']).len();
-                let mut owner = None;
-                if ws > 0 && !line.trim().is_empty() {
-                    for k in (0..idx).rev() {
-                        if lines[k].trim().is_empty() {
-                            break;
-                        }
-                        match item_insets[k] {
-                            Some((p, bullet_x, text_inset)) if p <= ws => {
-                                owner = Some((bullet_x, text_inset));
-                                break;
-                            }
-                            Some(_) => {}
-                            None if lines[k].starts_with([' ', '\t']) => {}
-                            None => break,
-                        }
-                    }
-                }
-                owner.map(|(bullet_x, text_inset)| {
+                let owner = (ws > 0 && !line.trim().is_empty())
+                    .then(|| open_items.iter().rev().find(|&&(p, ..)| p <= ws))
+                    .flatten();
+                owner.map(|&(_, bullet_x, text_inset)| {
                     (
                         ws,
                         LineMark::Hang {
