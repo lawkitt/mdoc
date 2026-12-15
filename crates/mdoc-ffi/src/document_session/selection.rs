@@ -112,7 +112,7 @@ impl DocumentSession {
             off.extend(
                 (review.left_off().iter())
                     .filter(|_| !draft_in_project)
-                    .filter(|left| !marks.contains(left))
+                    .filter(|left| !review.marks_hold(&marks, left))
                     .filter_map(|left| {
                         let wordings = door.name(&left.name)?.wordings;
                         let (_, wording) =

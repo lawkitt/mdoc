@@ -108,7 +108,7 @@ impl DocumentView {
         // off no more.
         let marks = review.marks();
         let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
-            .filter(|left| !marks.contains(left))
+            .filter(|left| !review.marks_hold(&marks, left))
             .filter_map(|left| {
                 let wordings = door.name(&left.name)?.wordings;
                 let (_, wording) = wordings.into_iter().find(|(n, _)| *n == left.wording)?;

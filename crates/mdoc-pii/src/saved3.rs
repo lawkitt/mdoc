@@ -459,7 +459,7 @@ impl Review {
         let mut saved = by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())?;
         let marks = self.marks();
         saved.left_off = (self.left_off.iter())
-            .filter(|name| !marks.contains(name))
+            .filter(|name| !self.marks_hold(&marks, name))
             .cloned()
             .collect();
         Ok(saved)
@@ -507,10 +507,28 @@ impl Review {
     pub fn took_back(&mut self, before: Vec<NameRef>) {
         let marks = self.marks();
         for name in before {
-            if !marks.contains(&name) && !self.left_off.contains(&name) {
+            if !self.marks_hold(&marks, &name) && !self.left_off.contains(&name) {
                 self.left_off.push(name);
             }
         }
+    }
+
+    /// Whether `marks`, as [`Self::marks`] reads them, mark `name`'s
+    /// wording: the same spelling in the same group under any reference,
+    /// as readiness excuses one. A left-off wording marked again this way
+    /// is left off no more: an Apply names the group's holder of a wording
+    /// that a hand mark of another name in that group marked, and an Undo
+    /// of the Apply leaves that hand mark in place.
+    pub fn marks_hold(&self, marks: &[NameRef], name: &NameRef) -> bool {
+        let door = self.names.names.as_ref();
+        let key = |name: &NameRef| {
+            let wordings = door.name(&name.name)?.wordings;
+            let (_, wording) = wordings.into_iter().find(|(n, _)| *n == name.wording)?;
+            Some((door.shown(&name.name)?.id, wording))
+        };
+        marks.contains(name)
+            || key(name)
+                .is_some_and(|held| marks.iter().any(|mark| key(mark).as_ref() == Some(&held)))
     }
 
     /// The name each replaced occurrence's step took it from, and none

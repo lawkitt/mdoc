@@ -461,7 +461,10 @@ impl Review {
         // A wording marked here again is no longer left off, whatever
         // this transaction does to the mark: only an Undo leaves it off.
         let marks = self.marks();
-        self.left_off.retain(|name| !marks.contains(name));
+        let left_off = std::mem::take(&mut self.left_off);
+        self.left_off = (left_off.into_iter())
+            .filter(|name| !self.marks_hold(&marks, name))
+            .collect();
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
