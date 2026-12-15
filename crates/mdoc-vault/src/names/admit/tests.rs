@@ -196,3 +196,22 @@ fn names_apart_with_other_wordings_of_one_holder_both_match() {
     assert_eq!(table.shown_id("long"), Some("elm"));
     assert_eq!(table.shown_id("short"), Some("elm"));
 }
+
+/// Two names apart at the source that bring one wording match no name
+/// that holds it (Decision 3): linked to it, they would be one name where
+/// they go, and one's alias would restore the other.
+#[test]
+fn names_apart_with_one_wording_match_no_holder() {
+    let to = table(vec![name("elm", "ORG_1", Organization, &["Elm Row LLP"])]);
+    let from = table(vec![
+        name("one", "ORG_1", Organization, &["Elm Row LLP"]),
+        name("other", "ORG_2", Organization, &["Elm Row LLP"]),
+    ]);
+    let uses = Uses {
+        refs: &refs(&[("one", 0), ("other", 0)]),
+        ..Uses::default()
+    };
+    let (table, _) = moved(&from, &uses, &to, None);
+    assert_eq!(table.shown_id("one"), Some("one"));
+    assert_eq!(table.shown_id("other"), Some("other"));
+}

@@ -478,13 +478,15 @@ fn fates(
     Ok(fates)
 }
 
-/// Decisions 3 and 63: the name of `before` a new incoming name is linked
-/// to, a holder of a wording it brings and not the name that holder shows
-/// as, so an Unmerge of the holder takes it along and their wording is not
-/// left in both groups. Of several holders in one group it is one: the
-/// name they show as when that holds one of its wordings, else the
-/// earliest, as `name_wordings` answers one wording. When the others
-/// part from that one, a wording they share with it is in both groups.
+/// Decisions 3 and 63: the name of `before` a new incoming name matches,
+/// which `links` links it to unless its group is of another category
+/// (Decision 73). It is a holder of a wording the name brings, not the
+/// name that holder shows as, so an Unmerge of the holder takes it along
+/// and their wording is not left in both groups. Of several holders in
+/// one group it is one: the name they show as when that holds one of its
+/// wordings, else the earliest, as `name_wordings` answers one wording.
+/// When the others part from that one, a wording they share with it is
+/// in both groups.
 fn matched<'a>(
     incoming: &Incoming,
     before: &'a NamesTable,
