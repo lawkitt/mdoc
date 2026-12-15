@@ -64,7 +64,8 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
   across pages, a double-click word, a triple-click line, and Select All.
   The viewer never writes the clipboard: it hands the host the text, in
-  draw order with pages joined by one blank line, and whether a page it
+  draw order (a header or footer drawn out of place at its page edge) with
+  pages joined by one blank line, and whether a page it
   touches is uncertain. The host puts it there plainly only when nothing is
   uncertain and every place its words stand in the Markdown checks clean
   as a hand copy, with the review settled and no name the tab knows in it;

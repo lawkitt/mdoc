@@ -125,7 +125,8 @@ Not Collected", and this section is its privacy policy.
 - On desktop, a copy from the Original is the file's own text, names
   included: mdoc marks it as it marks a restored reply unless the Markdown
   holds the same words clean. Its text comes in the order the file draws
-  it, which can differ from the order you read the page (columns, headers,
+  it, a header or footer drawn out of place moved to its edge of the page,
+  which can still differ from the order you read the page (columns,
   stamps).
 - Images inside Word files are not recognized; only PDFs are.
 - Embedded images are not carried into the Markdown, and complex tables may
