@@ -1964,6 +1964,82 @@ EMC\n";
         assert!(!note.contains("Ivan Petrov"), "{note}");
     }
 
+    /// The shared visibility fixtures through the import: no word the
+    /// converter's oracle lists as covered reaches the Markdown, every word
+    /// it lists as shown does, and the note counts the covered and
+    /// invisible stretches (#1565). Fixtures that need OCR are the OCR
+    /// tests' to judge, as no model is set up here.
+    #[test]
+    fn covered_pdf_text_is_left_out_of_the_import_and_counted() {
+        fn words(markdown: &str) -> Vec<String> {
+            markdown
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .map(str::to_lowercase)
+                .collect()
+        }
+        fn strings(value: &serde_json::Value) -> Vec<String> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|word| word.as_str().unwrap().to_lowercase())
+                .collect()
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/visibility");
+        let oracle: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("expected.json")).unwrap()).unwrap();
+        let mut judged = 0;
+        for fixture in oracle["fixtures"].as_array().unwrap() {
+            let file = fixture["file"].as_str().unwrap();
+            let pages = fixture["pages"].as_array().unwrap();
+            if pages
+                .iter()
+                .any(|page| page["needs_ocr"].as_bool().unwrap())
+            {
+                continue;
+            }
+            let imported = convert(&dir.join(file)).unwrap();
+            let found = words(&imported.markdown);
+            let shown: Vec<String> = pages.iter().flat_map(|page| strings(&page["in"])).collect();
+            for word in &shown {
+                assert!(
+                    found.contains(word),
+                    "{file}: {word} missing\n{}",
+                    imported.markdown
+                );
+            }
+            for page in pages {
+                for word in strings(&page["out"]) {
+                    assert!(
+                        shown.contains(&word) || !found.contains(&word),
+                        "{file}: covered {word} imported\n{}",
+                        imported.markdown
+                    );
+                }
+            }
+            let stretches: u64 = pages
+                .iter()
+                .map(|page| {
+                    page["hidden_stretches"].as_u64().unwrap()
+                        + page["invisible_stretches"].as_u64().unwrap()
+                })
+                .sum();
+            assert_eq!(imported.left_out.hidden_text, stretches, "{file}");
+            if stretches > 0 {
+                let note = imported.note().unwrap_or_default();
+                let phrase = if stretches == 1 {
+                    "1 hidden passage not imported.".to_string()
+                } else {
+                    format!("{stretches} hidden passages not imported.")
+                };
+                assert!(note.contains(&phrase), "{file}: {note}");
+            }
+            judged += 1;
+        }
+        assert!(judged >= 15, "only {judged} fixtures judged");
+    }
+
     /// Invisible PDF text and form field names never reach the Markdown;
     /// the note counts them after the pictures (#925 decision 9). The
     /// fields' values stay.

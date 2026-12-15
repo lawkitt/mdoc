@@ -289,7 +289,7 @@ dependencies = [
 [[package]]
 name = "anydoc"
 version = "0.2.4"
-source = "git+https://github.com/lawkitt/anydoc.git?rev=acac5c622cdafa820bb130666dc9ef2f39e8ddeb#acac5c622cdafa820bb130666dc9ef2f39e8ddeb"
+source = "git+https://github.com/lawkitt/anydoc.git?rev=b5714794ebd2f817610fb5cbbe7576ddccf28731#b5714794ebd2f817610fb5cbbe7576ddccf28731"
 dependencies = [
  "cfb",
  "chardetng",
@@ -5710,8 +5710,8 @@ dependencies = [
 
 [[package]]
 name = "pdf-inspector"
-version = "1.26.1"
-source = "git+https://github.com/lawkitt/pdf-inspector.git?rev=7e35e4daaafee464727a5bab952e9d3859f3cc7f#7e35e4daaafee464727a5bab952e9d3859f3cc7f"
+version = "1.27.2"
+source = "git+https://github.com/lawkitt/pdf-inspector.git?rev=04c54f4c60e1ef3419a76817d52eb07355a30a8a#04c54f4c60e1ef3419a76817d52eb07355a30a8a"
 dependencies = [
  "dirs 6.0.0",
  "env_logger",

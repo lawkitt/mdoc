@@ -90,6 +90,29 @@
       "title": "Square annotations, opaque and not"
     },
     {
+      "cases": "2 (/RD)",
+      "file": "cover_square_rd.pdf",
+      "pages": [
+        {
+          "hidden_stretches": 1,
+          "in": [
+            "rdleada",
+            "rdtaila",
+            "rdleadb",
+            "rdwordtop",
+            "rdtailb"
+          ],
+          "invisible_stretches": 0,
+          "needs_ocr": false,
+          "out": [
+            "rdwordbottom"
+          ],
+          "page": 1
+        }
+      ],
+      "title": "Square annotations with top and bottom /RD margins"
+    },
+    {
       "cases": "3",
       "file": "cover_highlight.pdf",
       "pages": [
@@ -229,6 +252,52 @@
         }
       ],
       "title": "Marks over part of a line"
+    },
+    {
+      "cases": "6",
+      "file": "cover_joined_token.pdf",
+      "pages": [
+        {
+          "hidden_stretches": 2,
+          "in": [
+            "account",
+            "joinedtaila",
+            "routing",
+            "joinedtailb"
+          ],
+          "invisible_stretches": 0,
+          "needs_ocr": false,
+          "out": [
+            "1234",
+            "5678"
+          ],
+          "page": 1
+        }
+      ],
+      "title": "Marks over the end of a joined token"
+    },
+    {
+      "cases": "6",
+      "file": "cover_single_run_token.pdf",
+      "pages": [
+        {
+          "hidden_stretches": 2,
+          "in": [
+            "account",
+            "singletaila",
+            "routing",
+            "singletailb"
+          ],
+          "invisible_stretches": 0,
+          "needs_ocr": false,
+          "out": [
+            "1234",
+            "5678"
+          ],
+          "page": 1
+        }
+      ],
+      "title": "Marks over the end of a token in one run"
     },
     {
       "cases": "7",
