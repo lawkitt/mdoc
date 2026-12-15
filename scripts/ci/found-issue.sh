@@ -19,9 +19,17 @@ case "${1:-}" in
   *) die "usage: scripts/ci/found-issue.sh wrong-names" ;;
 esac
 [ -n "${FOUND:-}" ] || die "found-issue.sh: FOUND is empty"
-# An issue's body holds 65,536 characters.
-[ "${#FOUND}" -le 60000 ] || FOUND="${FOUND:0:60000}
-(cut here: the run's log has the rest)"
+# An issue's body holds 65,536 characters: a longer report ends before the
+# first find that does not fit, and names the seeds of those left out.
+if [ "${#FOUND}" -gt 60000 ]; then
+  kept="${FOUND:0:60000}"
+  line=$'\n'
+  kept="${kept%"${line}${line}seed "*}"
+  left=$(grep -o '^seed [0-9]*:' <<<"${FOUND:${#kept}}" | tr -d ':' | paste -sd, - | sed 's/,/, /g' || true)
+  FOUND="${kept}
+
+(cut here: the run's log has the rest${left:+, ${left}})"
+fi
 
 body="\`\`\`
 ${FOUND}

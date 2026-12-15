@@ -111,7 +111,9 @@ jobs:
           MDOC_WRONG_NAMES_SECONDS: "1200"
           MDOC_WRONG_NAMES_SEED: ${{ github.run_number }}000000
           MDOC_WRONG_NAMES_FOUND: ${{ runner.temp }}/wrong-names.txt
+      # After a crash too: what the search found before it is still news.
       - id: found
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           file="$RUNNER_TEMP/wrong-names.txt"
