@@ -186,6 +186,8 @@ pub(crate) struct PreviewState {
     cancel: Option<Arc<AtomicBool>>,
     generation: u64,
     subscription: Option<Subscription>,
+    /// Copies from the shown pages, put on the clipboard as hand copies.
+    copies: Option<Subscription>,
 }
 
 impl PreviewState {
@@ -644,6 +646,11 @@ impl PreviewState {
             });
         }
         self.subscription = Some(cx.observe(&pending.pdf, |_, _, cx| cx.notify()));
+        self.copies = Some(cx.subscribe(&pending.pdf, |this, _, event, cx| {
+            if let gpui_pdf::PdfEvent::Copy(copy) = event {
+                cx.write_to_clipboard(this.source_copy_item(copy, cx));
+            }
+        }));
         if let Some((page, zoom, fit)) = self.restore_position.take() {
             pending.pdf.update(cx, |pdf, cx| {
                 pdf.set_zoom(zoom, cx);
@@ -662,6 +669,7 @@ impl PreviewState {
 
     fn release_loaded(&mut self, window: &mut Window, cx: &mut App) {
         self.subscription = None;
+        self.copies = None;
         if let Some(pdf) = self.pdf.take() {
             pdf.update(cx, |pdf, cx| pdf.release(window, cx));
         }

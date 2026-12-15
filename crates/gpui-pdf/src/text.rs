@@ -16,10 +16,20 @@ use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
 };
+use std::ops::Range;
+
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
 use crate::Document;
 use crate::visibility::{Look, PaintKind, PaintLog, as_rect, fill_shapes, shows_ink};
+
+/// A point in normalized page coordinates (0..1, origin at the top-left), as
+/// [`NormRect`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NormPoint {
+    pub x: f32,
+    pub y: f32,
+}
 
 /// A rectangle in normalized page coordinates: each component is a fraction (0..1) of
 /// the page's width/height, origin at the top-left. Resolution- and zoom-independent,
@@ -39,9 +49,6 @@ impl NormRect {
     fn bottom(&self) -> f32 {
         self.y + self.h
     }
-    fn center_y(&self) -> f32 {
-        self.y + self.h / 2.0
-    }
 }
 
 /// One extracted glyph cluster: its text (usually one char; a ligature may be
@@ -49,6 +56,9 @@ impl NormRect {
 struct Run {
     text: String,
     rect: NormRect,
+    /// Its box in points, turned so its baseline runs left to right: lines
+    /// and gaps are measured here, so a turned page reads as lines.
+    upright: Rect,
     /// Glyphs left out (see `visibility`) were drawn just before this one, so
     /// a match never joins the words on either side of them.
     gap_before: bool,
@@ -481,6 +491,7 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             h: ((b.y1 - b.y0) as f32 / page_h).clamp(0.0, 1.0),
         };
         runs.push(Run {
+            upright: upright(c.bbox, c.angle),
             text: c.text,
             rect,
             gap_before: std::mem::take(&mut gap),
@@ -489,22 +500,37 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
     Some(PageText::new(runs, log.uncertain()))
 }
 
+/// `r` turned by `-angle`, so a baseline at `angle` runs left to right.
+fn upright(r: Rect, angle: f64) -> Rect {
+    let turn = Affine::rotate(-angle);
+    let pts = [
+        turn * Point::new(r.x0, r.y0),
+        turn * Point::new(r.x1, r.y0),
+        turn * Point::new(r.x1, r.y1),
+        turn * Point::new(r.x0, r.y1),
+    ];
+    pts[1..]
+        .iter()
+        .fold(Rect::from_points(pts[0], pts[0]), |b, &p| b.union_pt(p))
+}
+
+/// Whether `b` starts a new line after `a` (upright boxes): its middle is
+/// off `a`'s line, or it goes back before `a`.
+fn new_line(a: Rect, b: Rect) -> bool {
+    let line_h = a.height().max(b.height()).max(0.001);
+    (a.center().y - b.center().y).abs() > line_h * 0.6 || b.x1 < a.x0
+}
+
+/// Whether a space lies between `a` and `b` on one line (upright boxes).
+fn gap(a: Rect, b: Rect) -> bool {
+    let line_h = a.height().max(b.height()).max(0.001);
+    b.x0 - a.x1 > line_h * 0.6
+}
+
 /// The words of `candidates`, as index ranges: glyphs in draw order between
 /// spaces, line changes and gaps along the baseline (the breaks `join_runs`
 /// reads), measured turned upright so a turned page splits as it reads.
 fn words(candidates: &[Candidate]) -> Vec<std::ops::Range<usize>> {
-    let upright = |r: Rect, angle: f64| {
-        let turn = Affine::rotate(-angle);
-        let pts = [
-            turn * Point::new(r.x0, r.y0),
-            turn * Point::new(r.x1, r.y0),
-            turn * Point::new(r.x1, r.y1),
-            turn * Point::new(r.x0, r.y1),
-        ];
-        pts[1..]
-            .iter()
-            .fold(Rect::from_points(pts[0], pts[0]), |b, &p| b.union_pt(p))
-    };
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in candidates.iter().enumerate() {
@@ -512,10 +538,7 @@ fn words(candidates: &[Candidate]) -> Vec<std::ops::Range<usize>> {
             || i.checked_sub(1).is_some_and(|p| {
                 let prev = &candidates[p];
                 let (a, b) = (upright(prev.bbox, prev.angle), upright(c.bbox, prev.angle));
-                let line_h = a.height().max(b.height()).max(0.001);
-                (a.center().y - b.center().y).abs() > line_h * 0.6
-                    || b.x0 - a.x1 > line_h * 0.6
-                    || b.x1 < a.x0
+                new_line(a, b) || gap(a, b)
             });
         if breaks && let Some(s) = start.take() {
             out.push(s..i);
@@ -619,9 +642,8 @@ impl PageText {
                 && run.text != " "
                 && p.text != " "
             {
-                let line_h = run.rect.h.max(p.rect.h).max(0.001);
-                let new_line = (run.rect.center_y() - p.rect.center_y()).abs() > line_h * 0.6;
-                let gap = run.rect.x - p.rect.right() > line_h * 0.6;
+                let new_line = new_line(p.upright, run.upright);
+                let gap = gap(p.upright, run.upright) || run.gap_before;
                 if newlines {
                     if new_line {
                         out.push('\n');
@@ -662,19 +684,20 @@ impl PageText {
     /// Merge a set of run indices into one rect per text line (runs sharing a
     /// baseline), so a multi-line match yields one box per line.
     fn group_lines(&self, run_ids: &[usize]) -> Vec<NormRect> {
-        let mut rects: Vec<NormRect> = run_ids.iter().map(|&i| self.runs[i].rect).collect();
-        // Reading order: top-to-bottom, then left-to-right.
-        rects.sort_by(|a, b| {
-            a.y.partial_cmp(&b.y)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
+        let mut ids = run_ids.to_vec();
+        // Reading order along the baseline: lines, then along each line.
+        ids.sort_by(|&a, &b| {
+            let (a, b) = (self.runs[a].upright, self.runs[b].upright);
+            a.y0.total_cmp(&b.y0).then(a.x0.total_cmp(&b.x0))
         });
-        let mut lines: Vec<NormRect> = Vec::new();
-        for r in rects {
-            if let Some(last) = lines.last_mut() {
-                let line_h = last.h.max(r.h).max(0.001);
-                if (r.center_y() - last.center_y()).abs() <= line_h * 0.6 {
+        let mut lines: Vec<(Rect, NormRect)> = Vec::new();
+        for i in ids {
+            let (u, r) = (self.runs[i].upright, self.runs[i].rect);
+            if let Some((line, last)) = lines.last_mut() {
+                let line_h = line.height().max(u.height()).max(0.001);
+                if (u.center().y - line.center().y).abs() <= line_h * 0.6 {
                     // Same line — extend the union.
+                    *line = line.union(u);
                     let x = last.x.min(r.x);
                     let y = last.y.min(r.y);
                     let right = last.right().max(r.right());
@@ -688,8 +711,98 @@ impl PageText {
                     continue;
                 }
             }
-            lines.push(r);
+            lines.push((u, r));
         }
-        lines
+        lines.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// How many glyph runs the page holds; a selection's ends are offsets
+    /// `0..=len()` between them.
+    pub fn len(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// Whether the page holds no text.
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    /// The offset between runs nearest `p`: before the run under or nearest
+    /// it, or after it when `p` lies past its middle.
+    pub fn offset_at(&self, p: NormPoint) -> usize {
+        let score = |r: &NormRect| {
+            let dy = (r.y - p.y).max(p.y - r.bottom()).max(0.);
+            let dx = (r.x - p.x).max(p.x - r.right()).max(0.);
+            dy * 8. + dx
+        };
+        let Some((i, run)) = self
+            .runs
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| score(&a.rect).total_cmp(&score(&b.rect)))
+        else {
+            return 0;
+        };
+        if p.x > run.rect.x + run.rect.w / 2. {
+            i + 1
+        } else {
+            i
+        }
+    }
+
+    /// The runs of the word holding the run at `offset`: between spaces, left
+    /// out glyphs, line changes and gaps.
+    pub fn word_at(&self, offset: usize) -> Range<usize> {
+        self.expand(offset, |a, b| {
+            a.text == " "
+                || b.text == " "
+                || b.gap_before
+                || new_line(a.upright, b.upright)
+                || gap(a.upright, b.upright)
+        })
+    }
+
+    /// The runs of the line holding the run at `offset`.
+    pub fn line_at(&self, offset: usize) -> Range<usize> {
+        self.expand(offset, |a, b| new_line(a.upright, b.upright))
+    }
+
+    /// The runs around `offset` up to a break `splits` finds between two
+    /// neighbours; empty when the page has no text.
+    fn expand(&self, offset: usize, splits: impl Fn(&Run, &Run) -> bool) -> Range<usize> {
+        if self.runs.is_empty() {
+            return 0..0;
+        }
+        let at = offset.min(self.runs.len() - 1);
+        let mut start = at;
+        while start > 0 && !splits(&self.runs[start - 1], &self.runs[start]) {
+            start -= 1;
+        }
+        let mut end = at + 1;
+        while end < self.runs.len() && !splits(&self.runs[end - 1], &self.runs[end]) {
+            end += 1;
+        }
+        start..end
+    }
+
+    /// One box per line over the runs in `range` (offsets), for painting a
+    /// selection.
+    pub fn rects(&self, range: Range<usize>) -> Vec<NormRect> {
+        let range = range.start.min(self.runs.len())..range.end.min(self.runs.len());
+        let ids: Vec<usize> = range.filter(|&i| self.runs[i].text != " ").collect();
+        self.group_lines(&ids)
+    }
+
+    /// The text of the runs in `range` (offsets), for the clipboard: in draw
+    /// order, line breaks kept, each line's spaces collapsed to one.
+    pub fn text_in(&self, range: Range<usize>) -> String {
+        let range = range.start.min(self.runs.len())..range.end.min(self.runs.len());
+        Self::join_runs(&self.runs[range], true)
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_owned()
     }
 }

@@ -523,3 +523,76 @@ fn transparent_or_clipped_out_text_is_out() {
     }]))[0];
     assert!(only_visible_alice(page));
 }
+
+/// Select All and Copy hand the host the visible text only, page by page,
+/// and a page that could not be judged makes the copy uncertain.
+#[gpui::test]
+fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+
+    use crate::{PdfEvent, PdfStyle, PdfView, SourceCopy};
+
+    let redact = annot("Redact", OVER_ALICE, Dictionary::new());
+    let bytes = |second: Vec<Object>| {
+        pdf(vec![
+            Page {
+                content: format!(
+                    "{}{}",
+                    word(50, 300, "", "Alice"),
+                    word(50, 200, "", "Alice")
+                ),
+                annots: vec![redact.clone()],
+                ..Page::default()
+            },
+            Page {
+                content: word(50, 300, "", "Bob"),
+                annots: second,
+                ..Page::default()
+            },
+        ])
+    };
+    // A cover whose box can't be read: the page is not judged clean.
+    let unreadable = annot(
+        "Redact",
+        [0.; 4],
+        dictionary! { "Rect" => Object::Reference((999, 0)) },
+    );
+    for (second, uncertain) in [(vec![], false), (vec![unreadable], true)] {
+        let source = Arc::new(bytes(second));
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            PdfView::with_options(
+                crate::PdfSource::Bytes {
+                    bytes: source.clone().into(),
+                    password: None,
+                },
+                Rc::new(PdfStyle::default),
+                Rc::new(|| 1.0),
+                ViewOptions::default(),
+                cx,
+            )
+        });
+        let copies = Rc::new(RefCell::new(Vec::new()));
+        let seen = copies.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, event: &PdfEvent, _| {
+                if let PdfEvent::Copy(copy) = event {
+                    seen.borrow_mut().push(copy.clone());
+                }
+            })
+            .detach()
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            view.select_all(cx);
+            view.copy(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            *copies.borrow(),
+            [SourceCopy {
+                text: "Alice\n\nBob".into(),
+                uncertain
+            }]
+        );
+    }
+}

@@ -56,9 +56,11 @@ use image::{Frame, RgbaImage};
 
 use gpui::deferred;
 
+mod selection;
+pub use selection::SourceCopy;
 mod text;
 mod visibility;
-pub use text::{NormRect, PageText, extract_page_text};
+pub use text::{NormPoint, NormRect, PageText, extract_page_text};
 
 /// PDF outline / table-of-contents + link extraction (always available — no deps).
 mod outline;
@@ -596,7 +598,11 @@ gpui::actions!(
         /// Last page (End).
         LastPage,
         /// Type a page number to jump to (⌘⌥G, Ctrl+Alt+G).
-        GoToPage
+        GoToPage,
+        /// Copy the selected text (⌘C, Ctrl+C).
+        Copy,
+        /// Select the whole document's text (⌘A, Ctrl+A).
+        SelectAll
     ]
 );
 
@@ -624,6 +630,12 @@ pub fn key_bindings(mac: bool) -> Vec<gpui::KeyBinding> {
         gpui::KeyBinding::new(
             if mac { "cmd-alt-g" } else { "ctrl-alt-g" },
             GoToPage,
+            Some("PdfView"),
+        ),
+        gpui::KeyBinding::new(if mac { "cmd-c" } else { "ctrl-c" }, Copy, Some("PdfView")),
+        gpui::KeyBinding::new(
+            if mac { "cmd-a" } else { "ctrl-a" },
+            SelectAll,
             Some("PdfView"),
         ),
     ]
@@ -947,6 +959,9 @@ pub enum PdfEvent {
     },
     /// A [`PageMark`] was clicked: its key.
     MarkClicked(usize),
+    /// Copy on a selection: its text, for the host to put on the clipboard
+    /// as it judges it. The viewer never writes the clipboard itself.
+    Copy(SourceCopy),
 }
 
 /// The find bar's host-owned text input ([`PdfView::set_search_field`]).
@@ -1067,6 +1082,8 @@ pub struct PdfView {
     rail_width: f32,
     /// How the document is drawn ([`PdfView::with_options`]).
     options: ViewOptions,
+    /// The text selection (`selection`).
+    select: selection::SelectState,
 }
 
 impl PdfView {
@@ -1215,6 +1232,7 @@ impl PdfView {
             overlay: None,
             rail_width: 0.0,
             options,
+            select: Default::default(),
         }
     }
 
@@ -1336,6 +1354,7 @@ impl PdfView {
         }
         // Stale text layers would match search against the old bytes.
         self.page_text.clear();
+        self.select = Default::default();
         self.locked = false;
         cx.emit(PdfEvent::LockChanged);
         cx.notify();
@@ -1660,6 +1679,7 @@ impl PdfView {
                 // If a search is running and this was the last page to extract, fold in
                 // its matches (keeping the focused one). Doing it once at the end keeps
                 // the whole-document sweep from re-searching on every page.
+                this.finish_copy(cx);
                 if this.search_open
                     && !this.search_query.trim().is_empty()
                     && !this
@@ -2652,6 +2672,22 @@ impl Render for PdfView {
                         slot = slot.child(b);
                     }
                 }
+                // The selection, painted as Find paints its matches.
+                if let Some(range) = self.page_range(i)
+                    && let Some(TextSlot::Ready(text)) = self.page_text.get(&i)
+                {
+                    for r in text.rects(range) {
+                        slot = slot.child(
+                            div()
+                                .absolute()
+                                .left(px(r.x * page_width))
+                                .top(px(r.y * disp_h))
+                                .w(px(r.w * page_width))
+                                .h(px(r.h * disp_h))
+                                .bg(overlays.search),
+                        );
+                    }
+                }
                 slot
             };
             // The host's marks, under the links so a link keeps its click.
@@ -2859,6 +2895,8 @@ impl Render for PdfView {
                 this.page_input.get_or_insert_with(String::new);
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
             .size_full()
             .min_w_0()
             .flex()
@@ -3090,6 +3128,45 @@ impl Render for PdfView {
         } else {
             root
         };
+        // Right-click on the selection: one Copy item at the pointer.
+        let root = match self.select.menu {
+            Some(position) => root.child(deferred(
+                gpui::anchored().position(position).child(
+                    div()
+                        .id("pdf-copy-menu")
+                        .when(cfg!(test), |v| v.debug_selector(|| "pdf-copy-menu".into()))
+                        .role(gpui::Role::Menu)
+                        .aria_label("Selection")
+                        .occlude()
+                        .min_w(px(120.))
+                        .py(px(4.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(style.border)
+                        .bg(style.bg)
+                        .shadow_md()
+                        .text_size(px(12.))
+                        .text_color(style.header_fg)
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.select.menu = None;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .id("pdf-copy")
+                                .role(gpui::Role::MenuItem)
+                                .aria_label("Copy")
+                                .px(px(10.))
+                                .py(px(4.))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(style.placeholder_bg))
+                                .child("Copy")
+                                .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
+                        ),
+                ),
+            )),
+            None => root,
+        };
 
         // The host's overlay: over the page column and its rail, from the
         // first page's top to the last page's bottom, scrolling with them.
@@ -3311,9 +3388,37 @@ impl Render for PdfView {
                                 // Scrolling doesn't re-run render on its own; notify so
                                 // the next frame re-runs `ensure_window` + page counter.
                                 .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                                // A press on the pages selects text; a
+                                // right-click on the selection offers Copy.
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                        this.press(event, cx)
+                                    }),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                        this.context_menu(event.position, cx)
+                                    }),
+                                )
                                 .children(slots)
                                 // After the pages, so page `i` stays scroll item `i`.
-                                .children(overlay),
+                                .children(overlay)
+                                .child({
+                                    let view = cx.entity().downgrade();
+                                    let dragging = self.select.dragging();
+                                    gpui::canvas(
+                                        |_, _, _| {},
+                                        move |_, _, window, _| {
+                                            if dragging {
+                                                selection::follow_drag(view, window);
+                                            }
+                                        },
+                                    )
+                                    .absolute()
+                                    .size_0()
+                                }),
                         )
                         .child(scrollbar)
                         .child(horizontal_scrollbar)

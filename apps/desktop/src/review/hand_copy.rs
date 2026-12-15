@@ -7,6 +7,11 @@
 //! nothing is pending in it, and no name the tab knows is written out in
 //! it. ⌘C stays silent. When proposals are pending in it, the right-click
 //! menu offers "Replace N and Copy" in Edit and the Pseudonymized column.
+//!
+//! A copy from the source pane is the original file's text: plain only when
+//! nothing in it is uncertain and its words, read as the Markdown holds them,
+//! are clean wherever they stand there; a name the Markdown replaced can't be
+//! found there, so it is marked. No "Replace N and Copy" there.
 use super::text;
 use crate::document::DocumentView;
 use gpui::{App, ClipboardItem, Context, WeakEntity};
@@ -109,6 +114,27 @@ impl DocumentView {
         review.check_selection(text, range, reviewed, &known).ok()
     }
 
+    /// The clipboard item for a copy from the source pane: plain only when
+    /// nothing in it is uncertain and every place its text, spaces collapsed,
+    /// stands in the current Markdown is clean; else marked.
+    pub(crate) fn source_copy_item(&self, copy: &gpui_pdf::SourceCopy, cx: &App) -> ClipboardItem {
+        let text = self.editor.read(cx).text();
+        let places = places(text, &copy.text);
+        let clean = !copy.uncertain
+            && !places.is_empty()
+            && places.into_iter().all(|range| {
+                matches!(
+                    self.selection_check(text, range),
+                    Some(SelectionCheck::Clean)
+                )
+            });
+        if clean {
+            ClipboardItem::new_string(copy.text.clone())
+        } else {
+            crate::review::restored_clipboard::item(copy.text.clone())
+        }
+    }
+
     /// Replacing is allowed now, as for Replace all.
     fn can_replace(&self) -> bool {
         !self.pii.scanning() && self.can_copy_markdown()
@@ -200,4 +226,37 @@ impl DocumentView {
         cx.write_to_clipboard(self.hand_copy_item(range, cx));
         cx.notify();
     }
+}
+
+/// Where `needle` stands in `text` with every run of whitespace in either
+/// read as one space: the byte ranges in `text`.
+fn places(text: &str, needle: &str) -> Vec<Range<usize>> {
+    let needle = needle.split_whitespace().collect::<Vec<_>>().join(" ");
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    // `text` with its whitespace collapsed, and where each byte came from.
+    let mut flat = String::with_capacity(text.len());
+    let mut from = Vec::with_capacity(text.len());
+    let mut space = false;
+    for (at, c) in text.char_indices() {
+        if c.is_whitespace() {
+            space = !flat.is_empty();
+            continue;
+        }
+        if std::mem::take(&mut space) {
+            flat.push(' ');
+            from.push(at);
+        }
+        let before = flat.len();
+        flat.push(c);
+        from.extend(std::iter::repeat_n(at, flat.len() - before));
+    }
+    flat.match_indices(&needle)
+        .map(|(start, found)| {
+            let last = start + found.len() - 1;
+            let end = from[last] + text[from[last]..].chars().next().map_or(0, char::len_utf8);
+            from[start]..end
+        })
+        .collect()
 }
