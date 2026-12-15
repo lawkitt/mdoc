@@ -15,7 +15,7 @@
 use crate::image_pdf::ImageFormat;
 use crate::import::{
     ImportError, Imported, LeftOut, OcrFailure, Password, Source, build_images_pdf, check_cancel,
-    image_warning, import_source, is_pdf, pdf_bytes, pdf_error, pdf_warning,
+    hidden_text, image_warning, import_source, is_pdf, pdf_bytes, pdf_error, pdf_warning,
     prepare_images_cancellable, repeated_lines, with_password,
 };
 use pdf_inspector::{MarkdownOptions, vision::OcrRepeatEvidence};
@@ -27,7 +27,7 @@ use std::{
 };
 
 /// Bumped when a kept page's meaning changes, so older pages are not reused.
-const FORMAT: u32 = 5;
+const FORMAT: u32 = 6;
 
 /// The folder that keeps finished pages, one subfolder per file and OCR
 /// configuration.
@@ -51,6 +51,9 @@ struct Page {
     /// run finds no repeats. The pass across pages replaces it on the pages
     /// with repeat evidence.
     repeated_lines: u32,
+    /// Stretches of text the page's run left out as hidden: invisible
+    /// runs, and words under covering marks, the native pass's or OCR's.
+    hidden_text: u32,
     /// What pdf-inspector's repeated header and footer pass needs from the
     /// page's OCR (one entry, or none for a page whose content isn't
     /// full-page OCR), kept as the run gave it. The page's `markdown` and
@@ -372,6 +375,7 @@ fn recognize_resumable(
         Ok(Page {
             page,
             repeated_lines: u32::try_from(repeated_lines(&result)).unwrap_or(u32::MAX),
+            hidden_text: u32::try_from(hidden_text(&result)).unwrap_or(u32::MAX),
             markdown: result.markdown,
             review,
             repeat_evidence: result.repeat_evidence,
@@ -394,6 +398,8 @@ fn recognize_resumable(
         .iter()
         .map(|page| u64::from(page.repeated_lines))
         .sum();
+    // OCR leaves out what lies under a covering mark too, and counts it.
+    left_out.hidden_text = pages.iter().map(|page| u64::from(page.hidden_text)).sum();
     Ok((
         Imported {
             ocr_configuration: Some(installed.config.clone()),
@@ -526,6 +532,7 @@ mod tests {
             markdown: format!("Page {page} text.\n"),
             review: page == 2,
             repeated_lines: 0,
+            hidden_text: 0,
             repeat_evidence: Vec::new(),
         }
     }
@@ -574,6 +581,7 @@ mod tests {
             markdown: "Kept text of the scanned page.\n".into(),
             review: false,
             repeated_lines: 0,
+            hidden_text: 0,
             repeat_evidence: Vec::new(),
         });
         let recognized = std::cell::Cell::new(0);
@@ -692,6 +700,7 @@ mod tests {
             markdown: format!("{header}\n\nItem {page}.1.\n"),
             review: false,
             repeated_lines: 0,
+            hidden_text: 0,
             repeat_evidence: vec![evidence(page, pages, header)],
         }
     }
@@ -1200,5 +1209,80 @@ mod tests {
             assert!(!dir.path().join("imports").read_dir().unwrap().any(|_| true));
             assert_eq!(std::fs::read(&pdf).unwrap(), original, "{name}");
         }
+    }
+
+    /// A scan with a `/Redact` mark over its last line, through the
+    /// desktop's import and the resumable one: OCR reads nothing under the
+    /// mark, and both notes count the stretch it left out, though the
+    /// native pass found no text there to count (#1565 review).
+    #[test]
+    #[ignore = "downloads OCR runtimes/models; requires Apple Silicon macOS or Windows x64"]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    fn a_covered_scan_counts_what_ocr_leaves_out() {
+        use lopdf::{Object, dictionary};
+        let models = tempfile::tempdir().unwrap();
+        let installed = crate::ocr::install_in(models.path()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        // The English qualification scan: 200 dpi, lines from 180 px down
+        // the page, 110 px apart; the fifth, "Reference number:
+        // 1234567890.", runs 620 to about 665 px down.
+        let mut doc =
+            lopdf::Document::load(fixtures.join("ocr-qualification/english.pdf")).unwrap();
+        let page = doc.get_pages()[&1];
+        let height = match doc.get_dictionary(page).unwrap().get(b"MediaBox").unwrap() {
+            Object::Array(sides) => sides[3].as_float().unwrap(),
+            other => panic!("{other:?}"),
+        };
+        let down = |px: f32| height - px * 72.0 / 200.0;
+        let mark = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Redact",
+            "Rect" => vec![30.0.into(), down(685.0).into(), 565.0.into(), down(605.0).into()],
+        });
+        doc.get_dictionary_mut(page)
+            .unwrap()
+            .set("Annots", vec![Object::Reference(mark)]);
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("covered-scan.pdf");
+        doc.save(&pdf).unwrap();
+
+        let desktop = crate::import::prepare(&pdf, Some(&installed), false).unwrap();
+        assert!(desktop.markdown.contains("Payment"), "{}", desktop.markdown);
+        assert!(
+            !desktop.markdown.contains("1234567890"),
+            "{}",
+            desktop.markdown
+        );
+        assert!(desktop.left_out.hidden_text >= 1, "{:?}", desktop.left_out);
+        let kept = KeptPages::new(dir.path().join("imports"));
+        let never = AtomicBool::new(false);
+        let (resumed, completed) = prepare_resumable(
+            &pdf,
+            None,
+            Some(&installed),
+            false,
+            &never,
+            &kept,
+            &|_, _| {},
+        )
+        .unwrap();
+        assert_eq!(resumed.markdown, desktop.markdown);
+        assert_eq!(resumed.left_out, desktop.left_out);
+        // Read back from the kept page, the count stays.
+        let (again, _) = prepare_resumable(
+            &pdf,
+            None,
+            Some(&installed),
+            false,
+            &never,
+            &kept,
+            &|page, _| panic!("page {page} recognized again"),
+        )
+        .unwrap();
+        assert_eq!(again.left_out, desktop.left_out);
+        completed.unwrap().remove();
     }
 }
