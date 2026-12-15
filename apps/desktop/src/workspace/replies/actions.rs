@@ -279,7 +279,9 @@ impl Workspace {
     }
 
     /// Every open box reads its document's origin again: a copy for AI or
-    /// a move changed what a Project's documents handed out (#1781).
+    /// a move changed what a Project's documents handed out (#1781). An
+    /// empty box too: a reply pasted into it reads by that origin until
+    /// its save settles.
     pub(crate) fn refresh_box_origins(&mut self, cx: &mut Context<Self>) {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
@@ -288,9 +290,7 @@ impl Workspace {
             .filter_map(|tab| tab.view().cloned())
             .collect();
         for view in views {
-            if view.read(cx).reply.exists() {
-                self.read_box_origin(&view, &vault, cx);
-            }
+            self.read_box_origin(&view, &vault, cx);
         }
     }
 
