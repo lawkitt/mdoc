@@ -37,9 +37,9 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   under it: an invisible glyph alone proves nothing. mdoc never recognizes
   text for this layer, so an image-only page has none.
 - A page whose annotations can't all be read, or with more paint than is
-  judged, keeps its text for Find, as the Markdown does, and is uncertain:
-  selection and Copy leave its text out, since a cover there may be unread,
-  and a copy that touches it is never clean.
+  judged, keeps its text, as the Markdown does, and is uncertain: its text
+  stays selectable and copyable, and a copy that touches it is always
+  marked (#1831 Q2, Q5).
 - mdoc never writes the source file; the display fix-up rewrites a copy in
   memory, and leaves a dark highlight drawn, because it is a cover.
 - Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click

@@ -16,9 +16,9 @@
 //! asked, and gives up if another command or a press comes first, so a late
 //! copy never replaces what the user copied since.
 //!
-//! A page that could not be judged ([`crate::PageText::is_uncertain`]) is
-//! neither highlighted nor copied: a cover there may be unread, and a covered
-//! name must never reach the clipboard, marked or not.
+//! A page that could not be judged ([`crate::PageText::is_uncertain`]) keeps
+//! its text, as the Markdown does; a copy that touches it says so, and the
+//! host conceals it.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -205,15 +205,11 @@ impl PdfView {
         self.range_of(self.select.selection?, page)
     }
 
-    /// The runs of `page` that `selection` holds; none on a page that could
-    /// not be judged.
+    /// The runs of `page` that `selection` holds.
     fn range_of(&self, selection: Selection, page: usize) -> Option<Range<usize>> {
         let Some(TextSlot::Ready(text)) = self.page_text.get(&page) else {
             return None;
         };
-        if text.is_uncertain() {
-            return None;
-        }
         let range = match selection {
             Selection::All => 0..text.len(),
             Selection::Range { anchor, head, unit } => {

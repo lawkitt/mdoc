@@ -527,7 +527,7 @@ fn transparent_or_clipped_out_text_is_out() {
 }
 
 /// Select All and Copy hand the host the visible text only, page by page;
-/// a page that could not be judged gives none and makes the copy uncertain;
+/// a page that could not be judged makes the copy uncertain;
 /// another command first supersedes a Copy still waiting for its pages.
 #[gpui::test]
 fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
@@ -602,12 +602,10 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
             view.copy(cx);
         });
         cx.run_until_parked();
-        // A page that could not be judged gives nothing.
-        let text = if uncertain { "Alice" } else { "Alice\n\nBob" };
         assert_eq!(
             *copies.borrow(),
             [SourceCopy {
-                text: text.into(),
+                text: "Alice\n\nBob".into(),
                 uncertain
             }]
         );
