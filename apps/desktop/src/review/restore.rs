@@ -160,7 +160,7 @@ impl DocumentView {
     }
     /// The outbound check passed: `text` is what leaves.
     pub(crate) fn copy_checked_for_ai(&mut self, text: String, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(text));
         self.copy_refusal = None;
         self.copied_for_ai = true;
         self.copied_reply = false;
@@ -308,7 +308,7 @@ impl DocumentView {
         };
         let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
         if count > 0 {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(replaced));
+            crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
         }
         let source = self.project.link().map_or_else(
             || text::THIS_DOCUMENT.to_string(),
@@ -339,9 +339,10 @@ impl DocumentView {
         };
         let restored = crate::shelf::restore_clipboard(&text, names);
         if restored.text != text {
-            cx.write_to_clipboard(crate::review::restored_clipboard::item(
-                restored.text.clone(),
-            ));
+            crate::app::clipboard::write(
+                cx,
+                crate::review::restored_clipboard::item(restored.text.clone()),
+            );
         }
         let source = self.project.link().map_or_else(
             || text::THIS_DOCUMENT.to_string(),

@@ -49,9 +49,14 @@ pub(crate) fn check_hand_copies(
     view: WeakEntity<DocumentView>,
     from: CopyFrom,
 ) {
-    editor.on_copy_check(move |text, range, cx| match view.upgrade() {
-        Some(view) => view.read(cx).hand_copy_check(from, text, range, cx),
-        None => marked(),
+    editor.on_copy_check(move |text, range, cx| {
+        // A copy is about to be written (or the menu offering one opens):
+        // counted, so a late copy from the source pane drops itself.
+        crate::app::clipboard::note_write();
+        match view.upgrade() {
+            Some(view) => view.read(cx).hand_copy_check(from, text, range, cx),
+            None => marked(),
+        }
     });
 }
 
@@ -233,7 +238,8 @@ impl DocumentView {
         self.editor
             .update(cx, |editor, cx| editor.set_selection(planned.after, cx));
         let range = self.editor.read(cx).copy_selection_range();
-        cx.write_to_clipboard(self.hand_copy_item(range, cx));
+        let item = self.hand_copy_item(range, cx);
+        crate::app::clipboard::write(cx, item);
         cx.notify();
     }
 }

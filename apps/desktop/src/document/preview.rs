@@ -188,6 +188,9 @@ pub(crate) struct PreviewState {
     subscription: Option<Subscription>,
     /// Copies from the shown pages, put on the clipboard as hand copies.
     copies: Option<Subscription>,
+    /// The clipboard when the last copy from the pages was asked for: a copy
+    /// that finishes after another write drops itself.
+    copy_stamp: Option<crate::app::clipboard::Stamp>,
 }
 
 impl PreviewState {
@@ -647,8 +650,20 @@ impl PreviewState {
         }
         self.subscription = Some(cx.observe(&pending.pdf, |_, _, cx| cx.notify()));
         self.copies = Some(cx.subscribe(&pending.pdf, |this, _, event, cx| {
-            if let gpui_pdf::PdfEvent::Copy(copy) = event {
-                cx.write_to_clipboard(this.source_copy_item(copy, cx));
+            use crate::app::clipboard;
+            match event {
+                gpui_pdf::PdfEvent::CopyRequested => {
+                    this.preview.copy_stamp = Some(clipboard::stamp())
+                }
+                // Dropped when the clipboard was written since Copy was
+                // asked for; the stamp goes either way.
+                gpui_pdf::PdfEvent::Copy(copy)
+                    if this.preview.copy_stamp.take() == Some(clipboard::stamp()) =>
+                {
+                    let item = this.source_copy_item(copy, cx);
+                    clipboard::write(cx, item);
+                }
+                _ => {}
             }
         }));
         if let Some((page, zoom, fit)) = self.restore_position.take() {

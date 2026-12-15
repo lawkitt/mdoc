@@ -592,7 +592,10 @@ impl CommentRail {
             .on_action(cx.listener(move |_, _: &gpui_pdf::Copy, _, cx| {
                 // The original's comment text is never scanned: a hand
                 // copy not known to be clean, so marked (#1209).
-                cx.write_to_clipboard(crate::review::restored_clipboard::item(copy.clone()));
+                crate::app::clipboard::write(
+                    cx,
+                    crate::review::restored_clipboard::item(copy.clone()),
+                );
             }))
             .into_any_element()
     }

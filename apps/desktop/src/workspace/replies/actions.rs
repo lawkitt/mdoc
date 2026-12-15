@@ -487,9 +487,10 @@ impl Workspace {
         if page.loaded.is_err() {
             return;
         }
-        cx.write_to_clipboard(crate::review::restored_clipboard::item(
-            page.restored.text.clone(),
-        ));
+        crate::app::clipboard::write(
+            cx,
+            crate::review::restored_clipboard::item(page.restored.text.clone()),
+        );
         // A new copy restarts it, as the document's Copied does.
         page.copied = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()

@@ -24,7 +24,8 @@ impl DocumentView {
         }
         // The whole text, copied by hand: marked unless all of it is clean.
         let all = 0..self.editor.read(cx).text().len();
-        cx.write_to_clipboard(self.hand_copy_item(all, cx));
+        let item = self.hand_copy_item(all, cx);
+        crate::app::clipboard::write(cx, item);
         self.copied_for_ai = false;
         self.copied_reply = false;
         self.show_copy_feedback(cx);

@@ -13,7 +13,9 @@
 //! ([`PdfEvent::Copy`]), which decides how it goes on the clipboard. The text
 //! is in draw order, with pages joined by one blank line; Copy waits in the
 //! background for every page it covers, copies what was selected when it was
-//! asked, and gives up if another command or a press comes first, so a late
+//! asked, and gives up if another command or a press comes first. It also
+//! tells the host when Copy was asked for ([`PdfEvent::CopyRequested`]), so
+//! the host drops a copy that finishes after any clipboard write: a late
 //! copy never replaces what the user copied since.
 //!
 //! A page that could not be judged ([`crate::PageText::is_uncertain`]) keeps
@@ -126,6 +128,7 @@ impl PdfView {
         };
         self.ensure_pages(selection, cx);
         self.select.pending_copy = Some(selection);
+        cx.emit(PdfEvent::CopyRequested);
         // Any other command first (Copy for AI, say) supersedes this copy.
         self.select.copy_watch = Some(cx.observe_keystrokes(|this, event, _, _| {
             let ours = (event.action.as_ref()).is_some_and(|a| {

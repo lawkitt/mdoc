@@ -959,6 +959,10 @@ pub enum PdfEvent {
     },
     /// A [`PageMark`] was clicked: its key.
     MarkClicked(usize),
+    /// Copy was asked for on a selection. Its text follows as
+    /// [`PdfEvent::Copy`] once every page it covers is read: a host that
+    /// wrote the clipboard since should drop that.
+    CopyRequested,
     /// Copy on a selection: its text, for the host to put on the clipboard
     /// as it judges it. The viewer never writes the clipboard itself.
     Copy(SourceCopy),
