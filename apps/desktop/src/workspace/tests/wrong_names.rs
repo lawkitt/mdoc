@@ -371,8 +371,9 @@ fn sequence(seed: u64) -> Vec<Op> {
 struct Pasted {
     /// Its slots.
     names: Vec<usize>,
-    /// Which names were one by a merge when it was written: one alias
-    /// then, either may be meant after the merge's Undo.
+    /// Which names were one by a merge in force where its document was
+    /// when it was written: one alias then, either may be meant after the
+    /// merge's Undo. A merge in another owner's table joined nothing here.
     then: [usize; 6],
     /// The document it answers.
     document: usize,
@@ -414,6 +415,9 @@ struct World {
     /// The names each Project forgot: a document arriving there later
     /// brings them forgotten, under a fresh id (names-moves.md, Undo).
     forgotten_in: BTreeMap<String, BTreeSet<usize>>,
+    /// Each document's box: the replies its fills wrote, while they are
+    /// one saved reply, and the Project that reply is of.
+    boxes: HashMap<usize, (Vec<usize>, Option<String>)>,
 }
 
 /// Each document's place, the merges in force there and the notice.
@@ -822,6 +826,7 @@ impl Run<'_> {
                 if let Some((_, view)) = self.show(document)
                     && let Some(reply) = self.reply_to(document, &view)
                 {
+                    self.refill(document);
                     view.update_in(self.cx, |view, window, cx| {
                         view.fill_reply(&reply, window, cx)
                     });
@@ -1770,6 +1775,33 @@ impl Run<'_> {
             .and_then(|summary| summary.project)
     }
 
+    /// The reply just written fills `document`'s box. While a reply an
+    /// earlier fill wrote is still saved, the box saves over it, which
+    /// keeps the Project it is of; otherwise it saves a new reply where
+    /// the document is.
+    fn refill(&mut self, document: usize) {
+        let tag = self.world.replies.len() - 1;
+        let stored = self.stored_replies();
+        let fresh = (vec![tag], self.world.replies[tag].project.clone());
+        let (mut tags, project) = match self.world.boxes.remove(&document) {
+            Some((tags, project)) if tags.iter().any(|t| stored.contains(t)) => (tags, project),
+            _ => fresh,
+        };
+        if !tags.contains(&tag) {
+            tags.push(tag);
+        }
+        self.world.replies[tag].project = project.clone();
+        self.world.boxes.insert(document, (tags, project));
+    }
+
+    /// The tags of the replies the Vault holds.
+    fn stored_replies(&mut self) -> BTreeSet<usize> {
+        let vault = vault(&self.tabs, self.cx);
+        (vault.replies().into_iter())
+            .filter_map(|summary| tag_of(&vault.reply(&summary.id).ok()?.markdown).ok())
+            .collect()
+    }
+
     /// The tags of the replies of `document`'s owner, whichever document
     /// they were written in: those written in a member of its Project
     /// while there, and those written in a document Unfiled then that is
@@ -1778,10 +1810,7 @@ impl Run<'_> {
     /// since a box keeps one reply, a save may be refused and a Project's
     /// delete takes its replies.
     fn owners_replies(&mut self, document: usize) -> BTreeSet<usize> {
-        let vault = vault(&self.tabs, self.cx);
-        let stored: BTreeSet<usize> = (vault.replies().into_iter())
-            .filter_map(|summary| tag_of(&vault.reply(&summary.id).ok()?.markdown).ok())
-            .collect();
+        let stored = self.stored_replies();
         let here = self.place(document);
         let places: Vec<Option<String>> = (0..self.world.documents.len())
             .map(|other| self.place(other))
@@ -1868,7 +1897,7 @@ impl Run<'_> {
             return None;
         }
         let tag = self.world.replies.len();
-        let then = self.same_anywhere();
+        let then = self.same(document);
         let names = self.world.documents[document].names.to_vec();
         let tokens = (slots.iter().zip(&names))
             .filter(|(slot, _)| name_in(slot) == Ok(None))
@@ -2434,6 +2463,7 @@ fn run_in(
         left_unfiled: BTreeMap::new(),
         seen: None,
         forgotten_in: BTreeMap::new(),
+        boxes: HashMap::new(),
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
