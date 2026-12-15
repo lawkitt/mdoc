@@ -74,8 +74,8 @@ fn glyphless(doc: &mut Lopdf) -> Object {
 }
 
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
-/// `/F2`, [`scan`] as `/Im1`, and zero fill and stroke alphas as `/Clear`
-/// and `/ClearStroke`.
+/// `/F2`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
@@ -86,7 +86,7 @@ fn pdf(pages: Vec<Page>) -> Vec<u8> {
         "Font" => dictionary! { "F1" => font, "F2" => glyphless },
         "XObject" => dictionary! { "Im1" => image },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
-            "ClearStroke" => dictionary! { "CA" => 0 } },
+            "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
     });
     let parent = doc.new_object_id();
     let mut kids = Vec::new();
@@ -773,6 +773,164 @@ fn an_actual_text_span_is_covered_whole() {
     }]))[0];
     assert!(only_visible_alice(page));
     assert!(hits(page, "smith").is_empty());
+}
+
+#[test]
+fn a_tj_gap_splits_what_a_redaction_judges() {
+    // One `TJ`, its second word ten ems on: the redaction over the first
+    // takes it, and the second stays.
+    let redact = annot("Redact", OVER_ALICE, dictionary! {});
+    let content = format!(
+        "BT /F1 12 Tf 50 300 Td [(Alice) -10000 (Kept)] TJ ET\n{}",
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![redact],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert_eq!(hits(page, "kept").len(), 1);
+}
+
+#[test]
+fn a_redactions_good_quads_cover_beside_broken_ones() {
+    let quad = [45., 315., 95., 315., 45., 295., 95., 295.];
+    let trailing: Vec<Object> = quad
+        .iter()
+        .chain(&[1.])
+        .map(|&n| Object::Real(n as f32))
+        .collect();
+    let mut leading: Vec<Object> = vec![Object::Name(b"x".to_vec())];
+    leading.extend(quad[1..].iter().map(|&n| Object::Real(n as f32)));
+    leading.extend(quad.iter().map(|&n| Object::Real(n as f32)));
+    for (case, quads) in [
+        ("a trailing number", trailing),
+        ("a broken quad first", leading),
+    ] {
+        let Object::Dictionary(mut redact) =
+            annot("Redact", OVER_ALICE, dictionary! { "QuadPoints" => quads })
+        else {
+            unreachable!()
+        };
+        redact.set("Rect", Object::Reference((999, 0)));
+        let page = &layers(covered_and_visible("", vec![Object::Dictionary(redact)]))[0];
+        assert!(only_visible_alice(page), "{case}");
+        assert!(page.is_uncertain(), "{case}");
+    }
+}
+
+#[test]
+fn translucent_text_is_judged_by_its_colour() {
+    // White at half opacity on white paper.
+    let content = format!(
+        "q /Half gs {}Q\n{}",
+        word(50, 300, "1 g", "Alice"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page), "white on white");
+
+    // Red at half opacity under an opaque red highlight.
+    let highlight = annot(
+        "Highlight",
+        OVER_ALICE,
+        dictionary! { "C" => numbers(&[1., 0., 0.]) },
+    );
+    let content = format!(
+        "q /Half gs {}Q\n{}",
+        word(50, 300, "1 0 0 rg", "Alice"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        annots: vec![highlight],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page), "red under red");
+}
+
+#[test]
+fn a_clipped_word_painted_over_where_it_shows_is_out() {
+    // Clipped to a strip, then the whole strip painted over.
+    let content = format!(
+        "q 0 300 400 4 re W n {}Q\n0 g 0 300 400 4 re f\n{}",
+        word(50, 300, "", "Alice"),
+        word(50, 200, "", "Alice")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+}
+
+#[test]
+fn glyphs_that_paint_nothing_need_a_scan_under_them() {
+    // Visible glyphs that draw nothing, across a black rule on paper.
+    let content = "0 g 50 203 300 2 re f\nBT /F2 12 Tf 60 200 Td (alice) Tj ET\n";
+    let page = &layers(pdf(vec![Page {
+        content: content.into(),
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "alice").is_empty());
+}
+
+#[test]
+fn a_skipped_appearance_does_not_take_a_redactions_place() {
+    // A link whose appearance can't be drawn, then a redaction with the
+    // same /Rect, whose own text lies outside its quad.
+    let rect = [45., 195., 300., 315.];
+    let link = annot(
+        "Link",
+        rect,
+        dictionary! { "AP" => dictionary! { "N" => Object::Reference((999, 0)) } },
+    );
+    let quad = numbers(&[45., 315., 95., 315., 45., 295., 95., 295.]);
+    let redact = annot("Redact", rect, dictionary! { "QuadPoints" => quad });
+    let page = &layers(pdf(vec![Page {
+        content: format!(
+            "{}{}",
+            word(50, 300, "", "Alice"),
+            word(50, 200, "", "Alice")
+        ),
+        annots: vec![link, redact],
+        appearances: vec![(
+            1,
+            [0., 0., 255., 120.],
+            "BT /F1 8 Tf 150 60 Td (Overlay) Tj ET".into(),
+        )],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert!(hits(page, "overlay").is_empty());
+}
+
+#[test]
+fn a_frame_around_a_scan_leaves_its_ocr() {
+    let content = format!(
+        "{SCAN}0 G 1 w 45 95 310 70 re S\n{}",
+        word(60, 120, "3 Tr", "Inked")
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert_eq!(hits(page, "inked").len(), 1);
+}
+
+#[test]
+fn filled_and_stroked_text_partly_clipped_is_found_once() {
+    let content = "q 0 0 80 400 re W n BT /F1 12 Tf 2 Tr 50 300 Td (Alice Bob) Tj ET Q\n";
+    let page = &layers(pdf(vec![Page {
+        content: content.into(),
+        ..Page::default()
+    }]))[0];
+    assert_eq!(hits(page, "alice").len(), 1);
+    assert!(hits(page, "bob").is_empty());
 }
 
 /// Quads of `n` small boxes in the page's far corner, away from any word.

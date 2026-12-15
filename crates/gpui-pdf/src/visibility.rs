@@ -33,7 +33,7 @@
 //! the converter decides the same way. Optional content the document turns
 //! off never reaches the collector, because hayro skips it.
 
-use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object};
+use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object, Stream};
 use hayro::hayro_syntax::page::Page;
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 
@@ -286,6 +286,10 @@ impl PaintLog {
 
     /// The page's marks or paints could not all be read: its text is kept
     /// as the converter keeps it, but a copy touching it is not clean.
+    pub(crate) fn set_uncertain(&mut self) {
+        self.malformed = true;
+    }
+
     pub(crate) fn uncertain(&self) -> bool {
         self.malformed || self.overflow
     }
@@ -562,29 +566,20 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
             // A redaction or highlight marks its quads, when it has any;
             // past the bound, its `/Rect`.
             Mark::Redact | Mark::Highlight(_) => {
-                let listed = annot
-                    .get::<Array<'_>>(b"QuadPoints")
-                    .map_or(0, |q| q.raw_iter().count() / 8);
-                let quads = numbers(&annot, b"QuadPoints")
-                    .filter(|q| !q.is_empty() && q.len() % 8 == 0)
-                    .map(|q| {
-                        q.chunks(8)
-                            .map(|c| {
-                                [2, 4, 6]
-                                    .iter()
-                                    .fold(Rect::from_points((c[0], c[1]), (c[0], c[1])), |r, &i| {
-                                        r.union_pt(Point::new(c[i], c[i + 1]))
-                                    })
-                            })
-                            .filter(|r| r.width() > 0. && r.height() > 0.)
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                if quads.is_empty() || listed > MAX_QUADS {
+                let quads = annot.get::<Array<'_>>(b"QuadPoints");
+                let listed = quads.as_ref().map_or(0, |q| q.raw_iter().count());
+                if listed / 8 > MAX_QUADS {
                     (rect.into_iter().collect(), usize::from(rect.is_some()))
                 } else {
-                    let n = quads.len();
-                    (quads, n)
+                    let (quads, broken) =
+                        quads.map_or((Vec::new(), false), |q| read_quads(&q, xref));
+                    out.malformed |= broken;
+                    if quads.is_empty() {
+                        (rect.into_iter().collect(), usize::from(rect.is_some()))
+                    } else {
+                        let n = quads.len();
+                        (quads, n)
+                    }
                 }
             }
         };
@@ -620,6 +615,39 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
     out
 }
 
+/// The boxes around each quad of `/QuadPoints` (`quads`, at most
+/// [`MAX_QUADS`] of them): each group of eight entries read on its own, as
+/// the converter reads them, so one that is not eight finite numbers is
+/// left out and the rest still apply. True as well when one was left out.
+fn read_quads(quads: &Array<'_>, xref: &hayro::hayro_syntax::xref::XRef) -> (Vec<Rect>, bool) {
+    let values: Vec<Option<f64>> = quads
+        .raw_iter()
+        .map(|entry| match entry {
+            MaybeRef::Ref(r) => xref.get::<f64>(r.into()),
+            MaybeRef::NotRef(Object::Number(n)) => Some(n.as_f64()),
+            MaybeRef::NotRef(_) => None,
+        })
+        .map(|v| v.filter(|v| v.is_finite()))
+        .collect();
+    let mut broken = !values.len().is_multiple_of(8);
+    let mut out = Vec::new();
+    for group in values.as_chunks::<8>().0 {
+        let Some(c) = group.iter().copied().collect::<Option<Vec<f64>>>() else {
+            broken = true;
+            continue;
+        };
+        let quad = [2, 4, 6]
+            .iter()
+            .fold(Rect::from_points((c[0], c[1]), (c[0], c[1])), |r, &i| {
+                r.union_pt(Point::new(c[i], c[i + 1]))
+            });
+        if quad.width() > 0. && quad.height() > 0. {
+            out.push(quad);
+        }
+    }
+    (out, broken)
+}
+
 /// What drew an annotation appearance's glyphs (see [`drawn_annotations`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum AnnotKind {
@@ -633,20 +661,44 @@ pub(crate) enum AnnotKind {
     Other,
 }
 
+/// An annotation hayro draws: its `/Rect` in device space, what it is, and
+/// whether its appearance may still be skipped (it is in optional content).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DrawnAnnot {
+    pub(crate) device: Rect,
+    pub(crate) kind: AnnotKind,
+    pub(crate) may_skip: bool,
+}
+
+/// The appearance hayro draws for `annot`, resolved as hayro resolves it
+/// (`/AP /N`, or its `/AS` state, or `Off`), when hayro can draw it.
+fn appearance<'a>(annot: &Dict<'a>) -> Option<Stream<'a>> {
+    let stream = match annot.get::<Dict<'_>>(b"AP")?.get::<Object<'_>>(b"N")? {
+        Object::Stream(stream) => Some(stream),
+        Object::Dict(states) => annot
+            .get::<Name<'_>>(b"AS")
+            .and_then(|state| states.get::<Stream<'_>>(&*state))
+            .or_else(|| states.get::<Stream<'_>>(b"Off")),
+        _ => None,
+    }?;
+    (stream.decoded_data().is_ok() && stream.dict().get::<[f32; 4]>(b"BBox").is_some())
+        .then_some(stream)
+}
+
 /// The annotations hayro draws on `page`, in the order it draws them (its
 /// `/Annots` read as hayro reads them, those with a flag that hides them or
-/// no appearance left out), each with its `/Rect` in device space through
-/// `initial`: an appearance is clipped to exactly that box, so its glyphs
-/// are told by it.
-pub(crate) fn drawn_annotations(page: &Page<'_>, initial: Affine) -> Vec<(Rect, AnnotKind)> {
+/// no appearance it can draw left out), each with its `/Rect` in device
+/// space through `initial`: an appearance is clipped to exactly that box,
+/// so its glyphs are told by it.
+pub(crate) fn drawn_annotations(page: &Page<'_>, initial: Affine) -> Vec<DrawnAnnot> {
     let Some(annots) = page.raw().get::<Array<'_>>(b"Annots") else {
         return Vec::new();
     };
     annots
         .iter::<Dict<'_>>()
         .filter(|a| a.get::<u32>(b"F").unwrap_or(0) & NOT_DRAWN == 0)
-        .filter(|a| a.contains_key(b"AP"))
         .filter_map(|a| {
+            let may_skip = appearance(&a)?.dict().contains_key(b"OC");
             let v = numbers(&a, b"Rect").filter(|v| v.len() == 4)?;
             let user = Rect::new(v[0], v[1], v[2], v[3]).abs();
             let kind = match a.get::<Name<'_>>(b"Subtype").as_deref() {
@@ -663,7 +715,11 @@ pub(crate) fn drawn_annotations(page: &Page<'_>, initial: Affine) -> Vec<(Rect, 
                     Point::new(user.x0, user.y1),
                 ],
             );
-            Some((device, kind))
+            Some(DrawnAnnot {
+                device,
+                kind,
+                may_skip,
+            })
         })
         .collect()
 }

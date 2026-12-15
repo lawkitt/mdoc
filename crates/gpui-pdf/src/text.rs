@@ -24,7 +24,8 @@ use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
 use crate::Document;
 use crate::visibility::{
-    AnnotKind, Look, PaintKind, PaintLog, as_rect, drawn_annotations, fill_shapes, shows_ink,
+    AnnotKind, DrawnAnnot, Look, PaintKind, PaintLog, as_rect, drawn_annotations, fill_shapes,
+    shows_ink,
 };
 
 /// A point in normalized page coordinates (0..1, origin at the top-left), as
@@ -76,6 +77,9 @@ struct Run {
 struct Candidate {
     text: String,
     bbox: Rect,
+    /// The part of `bbox` its clip lets show: what paint and ink are judged
+    /// over (marks judge the glyph as drawn).
+    shown: Rect,
     seq: usize,
     look: Look,
     /// How the same glyph was drawn a second time (fill, then stroke, in
@@ -103,6 +107,17 @@ struct Candidate {
     span: Option<usize>,
 }
 
+/// An open transparency group: whether it draws opaque (full opacity, no
+/// soft mask, normal blending), whether it draws nothing at all, and
+/// whether what it draws keeps its own colour (no soft mask, normal
+/// blending, at any opacity).
+#[derive(Clone, Copy)]
+struct Group {
+    opaque: bool,
+    nothing: bool,
+    keeps_colour: bool,
+}
+
 /// A glyph as a run draws it: its transform and its text.
 type DrawnGlyph = (Affine, Option<String>);
 
@@ -123,12 +138,12 @@ struct Collector {
     clips: Vec<Clip>,
     /// Open transparency groups: whether each draws opaque (full opacity,
     /// no soft mask, normal blending) and whether it draws nothing at all.
-    groups: Vec<(bool, bool)>,
-    /// The glyph run just filled: where its candidates start, and each
-    /// glyph's transform and text, so the stroke hayro draws next for the
-    /// same run joins it instead of repeating its text. Any other drawing
-    /// in between clears it.
-    last_fill: Option<(usize, Vec<DrawnGlyph>)>,
+    groups: Vec<Group>,
+    /// The glyph run just filled: each glyph's transform and text, and the
+    /// candidate it became (if it was recorded), so the stroke hayro draws
+    /// next for the same run joins it instead of repeating its text. Any
+    /// other drawing in between clears it.
+    last_fill: Option<(Vec<DrawnGlyph>, Vec<Option<usize>>)>,
     /// Device space back to the page's user space.
     to_user: Affine,
     /// The show operator being recorded.
@@ -136,7 +151,7 @@ struct Collector {
     /// The page's drawn annotations ([`drawn_annotations`]) while their
     /// appearances are interpreted, the next one to match, and the one
     /// being drawn.
-    annots: Option<Vec<(Rect, AnnotKind)>>,
+    annots: Option<Vec<DrawnAnnot>>,
     next_annot: usize,
     drawing: Option<AnnotKind>,
     /// Open marked content: the `/ActualText` span each lies in.
@@ -150,11 +165,11 @@ impl Collector {
     }
 
     fn groups_opaque(&self) -> bool {
-        self.groups.iter().all(|&(opaque, _)| opaque)
+        self.groups.iter().all(|g| g.opaque)
     }
 
     fn draws_nothing(&self) -> bool {
-        self.groups.iter().any(|&(_, nothing)| nothing)
+        self.groups.iter().any(|g| g.nothing)
     }
 
     /// The annotation whose appearance is clipped to exactly `bbox`
@@ -170,13 +185,34 @@ impl Collector {
                 && (a.x1 - bbox.x1).abs() < 0.5
                 && (a.y1 - bbox.y1).abs() < 0.5
         };
-        match (self.next_annot..annots.len()).find(|&i| same(annots[i].0)) {
-            Some(i) => {
-                self.next_annot = i + 1;
-                annots[i].1
-            }
-            None => AnnotKind::Other,
+        let Some(i) = (self.next_annot..annots.len()).find(|&i| same(annots[i].device)) else {
+            return AnnotKind::Other;
+        };
+        self.next_annot = i + 1;
+        if !annots[i].may_skip {
+            return annots[i].kind;
         }
+        // It may have been skipped, and this be a later one with the same
+        // box: the strictest of them, and the page is not known clean.
+        let kinds: Vec<AnnotKind> = annots[i..]
+            .iter()
+            .filter(|a| same(a.device))
+            .map(|a| a.kind)
+            .collect();
+        if kinds.iter().any(|k| *k != kinds[0]) {
+            self.log.set_uncertain();
+        }
+        kinds
+            .iter()
+            .copied()
+            .find(|k| *k == AnnotKind::Cover)
+            .or_else(|| {
+                kinds
+                    .iter()
+                    .copied()
+                    .find(|k| matches!(k, AnnotKind::Widget(_)))
+            })
+            .unwrap_or(AnnotKind::Other)
     }
 
     fn next_seq(&mut self) -> usize {
@@ -216,13 +252,18 @@ impl<'a> Device<'a> for Collector {
         // Strokes are lines: neither a background nor a cover (as the
         // converter judges them), but ink no image under them holds.
         if let DrawMode::Stroke(stroke) | DrawMode::FillAndStroke(_, stroke) = draw_mode {
+            // Each segment on its own, so a frame around a scan is not
+            // ink over all of it.
             let width = f64::from(stroke.line_width) * props.transform.determinant().abs().sqrt();
-            let area = (props.transform * path.clone())
-                .bounding_box()
-                .inflate(width / 2. + 0.5, width / 2. + 0.5)
-                .intersect(self.clip().bbox);
+            let clip = self.clip().bbox;
             let seq = self.next_seq();
-            self.log.push_line(area, seq);
+            for segment in (props.transform * path.clone()).segments() {
+                let area = segment
+                    .bounding_box()
+                    .inflate(width / 2. + 0.5, width / 2. + 0.5)
+                    .intersect(clip);
+                self.log.push_line(area, seq);
+            }
             if matches!(draw_mode, DrawMode::Stroke(_)) {
                 return;
             }
@@ -294,8 +335,12 @@ impl<'a> Device<'a> for Collector {
         mask: Option<SoftMask<'a>>,
         blend: BlendMode,
     ) {
-        let opaque = opacity >= 1.0 && mask.is_none() && matches!(blend, BlendMode::Normal);
-        self.groups.push((opaque, opacity <= 0.0));
+        let keeps_colour = mask.is_none() && matches!(blend, BlendMode::Normal);
+        self.groups.push(Group {
+            opaque: keeps_colour && opacity >= 1.0,
+            nothing: opacity <= 0.0,
+            keeps_colour,
+        });
     }
 
     fn pop_transparency_group(&mut self) {
@@ -330,11 +375,13 @@ impl<'a> Device<'a> for Collector {
         props: DrawProps<'a>,
         draw_mode: &DrawMode,
     ) {
+        let fill = self.last_fill.take();
         // A glyph in a group drawn at zero opacity is never seen.
         if self.draws_nothing() {
-            self.last_fill = None;
             return;
         }
+        // A colour blended normally shows itself where it lands, at any
+        // opacity: it is judged by it (as the converter judges it).
         let look = match (draw_mode, &props.paint) {
             (DrawMode::Invisible, _) => Look::Invisible,
             (_, Paint::Color(c)) => {
@@ -342,7 +389,7 @@ impl<'a> Device<'a> for Collector {
                 if a == 0 {
                     return;
                 }
-                if a == u8::MAX && opaque_props(&props) && self.groups_opaque() {
+                if opaque_props(&props) && self.groups.iter().all(|g| g.keeps_colour) {
                     Look::Colour([r, g, b])
                 } else {
                     Look::Other
@@ -357,18 +404,17 @@ impl<'a> Device<'a> for Collector {
             .collect();
         // The stroke of a run just filled: the same glyphs at the same
         // places, drawn again.
-        let fill = self.last_fill.take();
         if matches!(draw_mode, DrawMode::Stroke(_))
-            && let Some((start, filled)) = fill
+            && let Some((filled, recorded)) = fill
             && filled == drawn
         {
-            for c in &mut self.candidates[start..] {
-                c.also = Some(look);
+            for i in recorded.into_iter().flatten() {
+                self.candidates[i].also = Some(look);
             }
             return;
         }
         self.run += 1;
-        let start = self.candidates.len();
+        let mut recorded = Vec::with_capacity(glyphs.len());
         for (i, glyph) in glyphs.iter().enumerate() {
             let m = props.transform * glyph.transform();
             // The pen's advance to the next glyph, in glyph space, for a
@@ -384,12 +430,23 @@ impl<'a> Device<'a> for Collector {
                 })
                 .filter(|a| *a > 0. && *a < 4. * EM)
                 .unwrap_or(EM / 2.);
+            // A Type3 procedure that paints nothing draws an invisible
+            // glyph: it is judged as invisible text is.
+            let look = match &**glyph {
+                Glyph::Type3(t)
+                    if look != Look::Invisible
+                        && !paints(t, props.transform, glyph.transform(), &props.paint) =>
+                {
+                    Look::Invisible
+                }
+                _ => look,
+            };
+            let before = self.candidates.len();
             self.record_glyph(glyph, m, look, advance);
+            recorded.push((self.candidates.len() > before).then_some(before));
         }
-        self.last_fill = (matches!(draw_mode, DrawMode::Fill(_))
-            && !glyphs.is_empty()
-            && self.candidates.len() - start == glyphs.len())
-        .then_some((start, drawn));
+        self.last_fill = (matches!(draw_mode, DrawMode::Fill(_)) && !glyphs.is_empty())
+            .then_some((drawn, recorded));
     }
 }
 
@@ -471,13 +528,15 @@ impl Collector {
         // Wholly outside its clip (the page's included): never drawn.
         let clip = self.clip().bbox;
         let inside = clip.intersect(bbox);
-        if (inside.width() <= 0. || inside.height() <= 0.) && !clip.contains(bbox.center()) {
+        let clipped = inside.width() <= 0. || inside.height() <= 0.;
+        if clipped && !clip.contains(bbox.center()) {
             return;
         }
         let seq = self.next_seq();
         self.candidates.push(Candidate {
             text,
             bbox,
+            shown: if clipped { bbox } else { inside },
             seq,
             look,
             also: None,
@@ -492,6 +551,36 @@ impl Collector {
             span: self.marked.last().copied().flatten(),
         });
     }
+}
+
+/// Whether the Type3 glyph `t`, drawn by a run under `transform` at
+/// `glyph_transform` in `paint`, paints anything at all.
+fn paints<'a>(
+    t: &hayro::hayro_interpret::font::Type3Glyph<'a>,
+    transform: Affine,
+    glyph_transform: Affine,
+    paint: &Paint<'a>,
+) -> bool {
+    /// Notes whether anything is drawn.
+    struct Probe(bool);
+    impl<'a> Device<'a> for Probe {
+        fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, mode: &DrawMode) {
+            self.0 |= !matches!(mode, DrawMode::Invisible);
+        }
+        fn push_clip_path(&mut self, _: &ClipPath) {}
+        fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
+        fn draw_glyph_run(&mut self, _: &GlyphRun<'_, 'a>, _: DrawProps<'a>, mode: &DrawMode) {
+            self.0 |= !matches!(mode, DrawMode::Invisible);
+        }
+        fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {
+            self.0 = true;
+        }
+        fn pop_clip(&mut self) {}
+        fn pop_transparency_group(&mut self) {}
+    }
+    let mut probe = Probe(false);
+    t.interpret(&mut probe, transform, glyph_transform, paint);
+    probe.0
 }
 
 /// A glyph's unicode text, if it maps to any.
@@ -577,7 +666,7 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         candidates, log, ..
     } = collector;
     // Covers and hidden paint first: a glyph shows if any drawing of it does.
-    let shows = |c: &Candidate, look: Look| !log.hides(c.bbox, c.seq, look);
+    let shows = |c: &Candidate, look: Look| !log.hides(c.shown, c.seq, look);
     let mut keep: Vec<bool> = candidates
         .iter()
         .map(|c| shows(c, c.look) || c.also.is_some_and(|l| shows(c, l)))
@@ -602,14 +691,14 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         .iter()
         .zip(&keep)
         .filter(|(c, k)| **k && !invisible(c) && c.text != " ")
-        .map(|(c, _)| c.bbox)
+        .map(|(c, _)| c.shown)
         .collect();
     for (c, k) in candidates.iter().zip(keep.iter_mut()) {
         if *k && invisible(c) && c.text != " " {
-            *k = log.image_on_top(c.bbox)
+            *k = log.image_on_top(c.shown)
                 && !visible
                     .iter()
-                    .any(|v| v.intersect(c.bbox).area() > 0. && v.width() > 0.);
+                    .any(|v| v.intersect(c.shown).area() > 0. && v.width() > 0.);
         }
     }
     let needs_ink = |c: &Candidate| c.text != " " && (invisible(c) || !c.outlined);
@@ -627,7 +716,7 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             if *k && needs_ink(c) {
                 *k = drawn
                     .as_ref()
-                    .is_some_and(|(w, h, luma)| shows_ink(luma, *w, *h, scale, c.bbox));
+                    .is_some_and(|(w, h, luma)| shows_ink(luma, *w, *h, scale, c.shown));
             }
         }
     }
@@ -738,10 +827,50 @@ fn covered_by_marks(candidates: &[Candidate], log: &PaintLog) -> Vec<bool> {
         let end = (start..candidates.len())
             .find(|&i| unit(&candidates[i]) != key)
             .unwrap_or(candidates.len());
-        judge_run(&candidates[start..end], key.0, log, &mut out[start..end]);
+        judge_unit(&candidates[start..end], key.0, log, &mut out[start..end]);
         start = end;
     }
     out
+}
+
+/// The pen gap, in ems, from which the converter may split a run at a
+/// `TJ` offset: its smallest word gap (pdf-inspector's
+/// `word_gap_threshold`, 80 thousandths of an em). Larger gaps split it
+/// into columns.
+const PIECE_GAP_EMS: f64 = 0.08;
+
+/// [`judge_run`] for one unit, and for each piece of it between pen gaps
+/// of [`PIECE_GAP_EMS`] or more: a `TJ` offset the converter may break the
+/// run at. A word either judgment covers is out, so the viewer is at least
+/// as strict however the converter's thresholds fall.
+fn judge_unit(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]) {
+    judge_run(run, one_word, log, out);
+    if one_word {
+        return;
+    }
+    let breaks: Vec<usize> = (1..run.len())
+        .filter(|&i| {
+            let (a, b) = (&run[i - 1], &run[i]);
+            let em = a.along.hypot();
+            em > 0. && {
+                let pen = a.origin + a.along * a.advance;
+                ((b.origin - pen).dot(a.along) / (em * em)).abs() >= PIECE_GAP_EMS
+            }
+        })
+        .collect();
+    if breaks.is_empty() {
+        return;
+    }
+    let mut piece = vec![false; run.len()];
+    for (from, to) in std::iter::once(0)
+        .chain(breaks.iter().copied())
+        .zip(breaks.iter().copied().chain(std::iter::once(run.len())))
+    {
+        judge_run(&run[from..to], false, log, &mut piece[from..to]);
+    }
+    for (o, p) in out.iter_mut().zip(piece) {
+        *o |= p;
+    }
 }
 
 /// [`covered_by_marks`] for one show operator's glyphs, or one

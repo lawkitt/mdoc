@@ -33,7 +33,9 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   (pdf-inspector, #1563): by its words (one show operator's characters
   between spaces, an `/ActualText` span as one) and its word box, half a
   word under one box of one mark, a run too narrow to place its words
-  judged whole, and its bounds, which fail closed. A mark's quads cover
+  judged whole, and its bounds, which fail closed. A run is judged whole
+  and again in pieces between the pen gaps a `TJ` offset may split it at,
+  and a word either covers is out. A mark's quads cover
   even when its `/Rect` can't be read. A square's `/RD` margins are read
   both ways, the specification's and the converter's. A form field's value
   goes whole when a mark covers its widget. A mark's own appearance text is
@@ -56,6 +58,9 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   memory, and leaves a dark highlight drawn, because it is a cover. The
   file's own flags it keeps for the marks sit under a name drawn at random
   each run, so no file can supply them.
+- Paint is judged over the part of a glyph its clip lets show. Text
+  blended normally is judged by its colour at any opacity. A Type3 glyph
+  whose procedure paints nothing counts as invisible text.
 - Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
   across pages, a double-click word, a triple-click line, and Select All.
   The viewer never writes the clipboard: it hands the host the text, in
