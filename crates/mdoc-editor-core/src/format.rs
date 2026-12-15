@@ -16,7 +16,8 @@ pub type WrapEdit = (Range<usize>, String, Range<usize>);
 /// selected so presses toggle. Whitespace at either end stays outside new
 /// markers: CommonMark does not render `**delta **` as bold (#77). Existing
 /// markers unwrap as selected (`<u> delta </u>`) or once the whitespace is
-/// trimmed (`**delta** `).
+/// trimmed (`**delta** `). Hidden markers at either end whose partner lies
+/// outside the selection are left out first (see [`trim_dangling_markers`]).
 pub fn toggle_wrap_pair(
     source: &str,
     sel: Range<usize>,
@@ -24,6 +25,10 @@ pub fn toggle_wrap_pair(
     close: &str,
 ) -> Option<WrapEdit> {
     if sel.start >= sel.end {
+        return None;
+    }
+    let sel = trim_dangling_markers(source, sel);
+    if sel.is_empty() {
         return None;
     }
     let text = &source[sel.clone()];
@@ -43,6 +48,57 @@ pub fn toggle_wrap_pair(
                 trimmed.start + ol..trimmed.end + ol,
             ))
         }
+    }
+}
+
+/// `sel` shrunk off markers whose partner lies outside it: an HTML tag
+/// (`</mark>`, `<u>`) or a symmetric `==`, `**`, `~~` at either end. The
+/// rendered view hides them, so a drag to the end of a formatted word takes
+/// its closing marker along; wrapping that would cross the pairs
+/// (`<u>**word</u>**`), which then show raw. From zorite-editor e473b3c and
+/// 69cc960.
+fn trim_dangling_markers(source: &str, mut sel: Range<usize>) -> Range<usize> {
+    loop {
+        let text = &source[sel.clone()];
+        // A closing tag at the end with no opener inside the selection.
+        if let Some(lt) = text.rfind("</")
+            && text.ends_with('>')
+            && let name = &text[lt + 2..text.len() - 1]
+            && !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric())
+            && !text[..lt].contains(&format!("<{name}"))
+        {
+            sel.end = sel.start + lt;
+            continue;
+        }
+        // A symmetric marker at either end with no partner inside.
+        if let Some(m) = ["==", "**", "~~"].into_iter().find(|m| {
+            text.len() > m.len()
+                && (text.ends_with(m) || text.starts_with(m))
+                && text.matches(m).count() == 1
+        }) {
+            if text.ends_with(m) {
+                sel.end -= m.len();
+            } else {
+                sel.start += m.len();
+            }
+            continue;
+        }
+        // An opening tag at the start whose closer is outside the selection.
+        if text.starts_with('<')
+            && !text.starts_with("</")
+            && let Some(gt) = text.find('>')
+            && let name = text[1..gt]
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .next()
+                .unwrap_or("")
+            && !name.is_empty()
+            && !text[gt..].contains(&format!("</{name}>"))
+        {
+            sel.start += gt + 1;
+            continue;
+        }
+        return sel;
     }
 }
 

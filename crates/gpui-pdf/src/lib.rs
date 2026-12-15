@@ -534,8 +534,8 @@ pub(crate) fn keep_window(
     (start, end)
 }
 
-/// The index of the topmost page intersecting the viewport top — the "current" page
-/// for a page counter. Pure; mirrors the slot layout.
+/// The index of the topmost page intersecting the line `scroll_y` px down the
+/// column. Pure; mirrors the slot layout.
 fn current_page(dims: &[(f32, f32)], page_width: f32, scroll_y: f32) -> usize {
     let top = scroll_y.max(0.0);
     let mut y = PAGE_PAD_Y;
@@ -1872,6 +1872,15 @@ impl PdfView {
         current_page(&self.dims, self.page_width(), scroll_y)
     }
 
+    /// The page the counter shows: the one across the middle of the view, so
+    /// the last page counts once it fills the view even though it can't
+    /// scroll to the top (gpui-pdf ad6d2ba). Page keys, zoom and the saved
+    /// reading position keep the topmost page.
+    fn counter_page_index(&self) -> usize {
+        let mid = -self.scroll.offset().y + self.scroll.bounds().size.height / 2.0;
+        current_page(&self.dims, self.page_width(), f32::from(mid))
+    }
+
     /// Keep only the pages near the viewport rasterized: render missing / stale
     /// visible pages (at a DPI-, zoom-, and quality-aware scale) and evict the rest.
     /// Called every frame from `render` — cheap (a window calc + slot scan); it only
@@ -2197,7 +2206,11 @@ impl PdfView {
                 .control("pdf-zoom-in", "+")
                 .aria_label("Zoom in")
                 .on_click(cx.listener(action))
-                .tooltip(self.tip("Zoom in (⌘+)"))
+                .tooltip(self.tip(if cfg!(target_os = "macos") {
+                    "Zoom in (⌘+)"
+                } else {
+                    "Zoom in (Ctrl+=)"
+                }))
                 .into_any_element(),
             Tool::FitWidth => on(self.control("pdf-fit-width", "↔"))
                 .aria_label("Fit width")
@@ -2502,7 +2515,7 @@ impl PdfView {
         text: impl Into<SharedString>,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
         let style_fn = self.style.clone();
-        let text = text.into();
+        let text: SharedString = platform_keys(&text.into()).into();
         move |_window, cx| {
             let s = style_fn();
             let text = text.clone();
@@ -2563,7 +2576,7 @@ impl Render for PdfView {
         let narrow = pane_width > 0. && pane_width < 600.;
         let total = self.dims.len();
         let page_width = self.page_width();
-        let current = current_page(&self.dims, page_width, f32::from(-self.scroll.offset().y));
+        let current = self.counter_page_index();
         let themed = self.themed_pages(&style);
         // Unrendered themed slots paint in the paper color, never a light box.
         let slot_bg = themed.map_or(style.placeholder_bg, |t| t.paper);
@@ -3396,6 +3409,38 @@ impl Render for Tip {
                 .child(self.text.clone()),
         )
     }
+}
+
+/// Mac shortcut glyphs (`⇧⌘X`) as this platform writes them (`Ctrl+Shift+X`);
+/// unchanged on macOS. Rewrites every shortcut inside `s`, so whole tooltips
+/// like "Zoom out (⌘−)" pass through. From gpui-pdf a1c2162.
+fn platform_keys(s: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let (mut ctrl, mut alt, mut shift) = (false, false, false);
+    for c in s.chars() {
+        match c {
+            '⌘' | '⌃' => ctrl = true,
+            '⌥' => alt = true,
+            '⇧' => shift = true,
+            _ => {
+                for (on, name) in [(ctrl, "Ctrl+"), (alt, "Alt+"), (shift, "Shift+")] {
+                    if on {
+                        out.push_str(name);
+                    }
+                }
+                (ctrl, alt, shift) = (false, false, false);
+                if c == '⏎' {
+                    out.push_str("Enter");
+                } else {
+                    out.push(c);
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
