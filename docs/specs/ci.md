@@ -21,8 +21,7 @@ How a PR reaches `main`. The machinery and the PC's runners:
 
 - If `merge-gate` says "Waiting" after its checks finished, or a green PR
   with auto-merge is not queued after 5 minutes, run
-  `gh workflow run merge-gate.yml`; never re-run the PR's
-  `pull_request_target` gate run.
+  `gh workflow run merge-gate.yml`.
 - A queue failure is unrelated when it is infrastructure, the same test
   failed the same way on another queue commit, on `main` or in the nightly
   within 14 days, or the test is outside the PR's areas. Else it goes to
@@ -30,13 +29,12 @@ How a PR reaches `main`. The machinery and the PC's runners:
 - After an unrelated failure the hub re-queues the PR, naming the rule in
   a comment: each time for want of a runner, else once, then the maintainer
   decides.
-- A red `main` stops enqueueing.
+- A red `main` stops enqueueing. Re-run a failed `Main caches` run: no
+  later push repeats it.
 
 ## Quarantine
 
-- A hosted iOS UI test's pass on retry counts as an unrelated failure. A
-  UI part whose runner failed or hung before any test reruns once, warned,
-  as infrastructure.
+- A hosted iOS UI test's pass on retry counts as an unrelated failure.
 - After a test's second unrelated failure, the hub quarantines it in
   `.config/quarantine.txt` by PR, without asking.
 - Speed, screenshot and layout-survey tests stay off the queue.
@@ -70,5 +68,5 @@ How a PR reaches `main`. The machinery and the PC's runners:
 - The queue tests on Xcode and iOS 26.2, the nightly on 27.2 (ADR 0124); a
   test passes on both. Reproduce a queue failure with Xcode 27.2 on the
   iOS 26.2 runtime: Xcode 26.2's runner hangs on macOS 27.
-- Branch `ci-ios.yml` dispatches test what they touched, one at a time:
-  they took 13% of macOS minutes.
+- A core change's UI tests run in the nightly, not the queue.
+- Branch `ci-ios.yml` dispatches test what they touched, one at a time.

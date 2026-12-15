@@ -36,10 +36,14 @@ no job runs for it, and the gate names it paused.
 
 - Only `main` saves caches: a branch restores only its own and `main`'s.
   rust-cache keys by job id, so a job that builds something new needs a
-  `main` job of the same id (`ci.yml` or `main-caches.yml`), or every queue
-  commit builds it cold.
+  `main` job of the same id (`main-caches.yml` or
+  `main-caches-desktop.yml`), or every queue commit builds it cold.
 - A cache that matches its key exactly is never saved again; new builds
   reach it only under a new key (a job id, `Cargo.lock` or the toolchain).
+  Those workflows run only for a push that changes a key's input (their
+  `paths`): add a new input there, or its cache goes stale.
+- Re-run a warmer that failed: no later push repeats it. The nightly saves
+  the desktop keys too.
 
 ## Rules
 
@@ -65,7 +69,8 @@ no job runs for it, and the gate names it paused.
 - Shadow branches (`ci-shadow/main/*`) run as queue commits without
   merging. End their commit subjects "(#N)" so the group is not taken for
   third-party code. A docs-only top commit runs nothing, so a full-suite
-  trial puts code and docs in one commit.
+  trial puts code and docs in one commit. The iOS UI part runs only for a
+  change on the table's `ios` lines.
 - `gh workflow run nightly.yml --repo lawkitt/mdoc` runs the nightly;
   `-f drill=true` runs only the CI targets job, forced red.
 

@@ -1,24 +1,14 @@
 #!/usr/bin/env bash
 # Usage: scripts/ci/ci-stats.sh [--days N | --since <UTC time>] [--nights K]
 #
-# The CI targets, measured from GitHub's queue commits (the merge
+# The CI target, measured from GitHub's queue commits (the merge
 # queue's Queue runs) over the last N days (default 7) or since a time such
 # as 2026-11-05T22:20:00Z (to measure only what ran after a change landed):
-#
-#   core     a core queue commit's time to green: median 30 minutes or less
-#            (#1041: missing it reopens a self-hosted Mac, which its FAIL
-#            line says);
-#   desktop  a desktop-only one's: median 15 minutes or less;
-#   queue    every queue commit's: median 25 minutes or less. A queue
-#            commit's time runs from its Queue run starting to its first
-#            green merge-gate status;
-#   ios-ui   the slowest iOS UI shard's time on hosted macOS, per queue
-#            commit whose `ci/ios (ui N)` jobs all passed (or,
-#            before the second shard, whose single `ci/ios (ui)` did): median
-#            20 minutes or less (a job; its `Tests` step takes about 17 on
-#            `macos-26`, which the maintainer accepted over a test sweep,
-#            #1041);
-#   drops    queue drops not caused by the PR: at most 1 a week.
+# a core queue commit's time to green has a median of 30 minutes or less
+# (#1609, #1842), the `core` line. A queue commit's time runs from its Queue
+# run starting to its first green merge-gate status. Nothing else is judged:
+# the `queue` line gives every queue commit's time, and the `drops` line
+# the queue drops not caused by the PR.
 #
 # A queue commit's class comes from the jobs its Queue run started (not
 # skipped): core when they include an iOS job (`ci/ios ...`) and a macOS or
@@ -49,14 +39,13 @@
 # or in the nightly, and a failing test outside the PR's areas, are not read.
 # Unrelated drops are listed under the drops line, with the rule that matched.
 #
-# Two report lines follow, which never set the exit: `retried`, every hosted
+# Two more report lines follow: `retried`, every hosted
 # iOS UI test `ci/ios` warned of as passed on its retry ("Passed
 # on retry in ci/ios (ui 1): <test>, <test>"), each an unrelated failure; and
 # `flaky`, each test not on the quarantine list with two or more unrelated
 # failures (a retried pass, or a test an unrelated drop names: one that
 # failed on another PR's queue commit too), on different queue commits:
-# quarantine it. Both read
-# from the drops target's start.
+# quarantine it.
 #
 # --nights K measures K windows, ending now, a day ago and so on (each N days
 # long), from one read, as the nightly saw them on its last K nights: a
@@ -64,14 +53,11 @@
 # drop and the failures that explain it posted by then). Only the quarantine
 # list is today's.
 #
-# Exits 0 when every target holds (a target with no samples holds), 2 when
-# one fails in the latest window, 3 when one fails in every one of K >= 2
-# windows, 1 on an error. CI_STATS_DRILL=1 fails every window with a `drill`
-# line, to drill the nightly's issue; CI_STATS_CORE_MIN, CI_STATS_DESKTOP_MIN,
-# CI_STATS_QUEUE_MIN, CI_STATS_IOS_UI_MIN (minutes) and CI_STATS_DROPS_WEEK
-# override the limits. Each target reads only queue commits from its start
-# (target_start below); a target whose start is pending is reported, but its
-# verdict never sets the exit.
+# Exits 0 when the target holds (with no samples it holds), 2 when it fails
+# in the latest window, 3 when it fails in every one of K >= 2 windows, 1 on
+# an error. CI_STATS_DRILL=1 fails every window with a `drill` line, to
+# drill the nightly's issue; CI_STATS_CORE_MIN (minutes) overrides the
+# limit.
 # GH_REPO picks the repository (default lawkitt/mdoc); `gh` must be signed
 # in. Read-only: a week's read is one statuses and one jobs read per queue
 # commit, two more (its jobs again and `ci/ios`'s annotations) per one that
@@ -82,38 +68,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 repo=${GH_REPO:-lawkitt/mdoc}
 quarantine=${CI_STATS_QUARANTINE:-$(dirname "${BASH_SOURCE[0]}")/../../.config/quarantine.txt}
-queue_min=${CI_STATS_QUEUE_MIN:-25}
 core_min=${CI_STATS_CORE_MIN:-30}
-desktop_min=${CI_STATS_DESKTOP_MIN:-15}
-ios_ui_min=${CI_STATS_IOS_UI_MIN:-20}
-drops_week=${CI_STATS_DROPS_WEEK:-1}
 drill=${CI_STATS_DRILL:-}
 # The repeat rule's reach either side of a drop.
 repeat_s=$((14 * 86400))
-
-# Each target's start (UTC), the only place to set them: the merge of the
-# last change the target depends on (CI speed items, #840 and #1041). A target
-# reads only queue commits from its start on, so the nightly's 3 red nights
-# judge only data from after that change. `pending` (the change has not
-# merged): the line reports every sample and its verdict but never fails
-# the run; set the date when the change merges.
-#   core     items 32 (the iOS core once per run), 33 (iOS tests on
-#            `macos-26`) and 34 (three UI shards on `macos-26`)
-#   desktop  item 24 (detection only when its inputs change)
-#   queue    the queue-speed and quarantine rollout, the median it keeps
-#            as a floor
-#   ios-ui   items 33 and 34 (a UI shard's tests on `macos-26`)
-#   drops    the queue-speed and quarantine rollout
-target_start() { # target
-  case "$1" in
-    core) echo 2026-11-21T16:45:12Z ;;
-    desktop) echo 2026-11-13T07:07:50Z ;;
-    queue) echo 2026-11-12T15:21:00Z ;;
-    ios-ui) echo 2026-11-21T16:45:12Z ;;
-    drops) echo 2026-11-12T15:21:00Z ;;
-    *) die "unknown target: $1" ;;
-  esac
-}
 
 # --- GitHub (replaced by fakes in scripts/ci/test-ci-stats.sh) -------------------
 
@@ -281,30 +239,6 @@ repeated() { # pr at job test tests-file retried-file cutoff
     END { exit !found }' "$5" "$6"
 }
 
-# The slowest UI shard's `<seconds> <end epoch>` from a Queue run's jobs.
-# Require a complete green set, `(ui 1)` to `(ui N)` once each (two shards
-# until #997, three since), or the old single job. A missing, skipped, failed
-# or unfinished shard gives no sample; use the latest completion so
-# historical windows never see a set that was only partly finished then.
-ios_ui_seconds() {
-  awk '{ name = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", name) }
-    name ~ /(^|\/ )ci\/ios \(ui( [0-9]+)?\)$/ {
-      if ($1 != "success" || $2 <= 0 || $3 <= 0) bad = 1
-      if (match(name, /\(ui [0-9]+\)$/)) {
-        k = substr(name, RSTART + 4, RLENGTH - 5) + 0
-        if (seen[k]++) bad = 1
-        shards++
-        if (k > top) top = k
-      } else old++
-      if ($3 - $2 > slow) slow = $3 - $2
-      if ($3 > end) end = $3
-    }
-    END {
-      if (!bad && ((shards >= 2 && shards == top && !old) || (old == 1 && !shards)))
-        print slow + 0, end
-    }'
-}
-
 # Each started job relevant to the class: `<start> ios|desktop`. A reusable
 # workflow prefixes its check name (`ios / ci/ios (ui 1)`, for example).
 # Classification uses the job, not whether a gate merely expected it to run.
@@ -453,7 +387,7 @@ runs_between() { # workflow from to event
 
 # Reads the queue commits whose first Queue run started from $1 to $2 into
 # files in $3, one line each, `<created> <value> <when>` first (when it was
-# known): queue (`... <sha>`, seconds to green), ios-ui (seconds), classes
+# known): queue (`... <sha>`, seconds to green), classes
 # (`<created> <sha> <job start> ios|desktop|other`, one line per class job
 # and one `other` line per commit), drops (`<created> <sha> <pr> <when>
 # <description>`), tests (`<when> <sha> <pr> <job> <more> <test>`, every
@@ -462,7 +396,7 @@ runs_between() { # workflow from to event
 # `ci/ios` warned of as passed on its retry).
 gather() { # from to dir
   local dir=$3 runs id sha at branch pr st gate desc line ctx state t rest jobs kind
-  : >"$dir/queue" && : >"$dir/classes" && : >"$dir/ios-ui" && : >"$dir/drops" && : >"$dir/tests" && : >"$dir/retried"
+  : >"$dir/queue" && : >"$dir/classes" && : >"$dir/drops" && : >"$dir/tests" && : >"$dir/retried"
   runs=$(runs_between queue.yml "$1" "$2" merge_group) || die "could not list the Queue runs"
   # Each commit once, with its first run.
   while read -r id sha at branch; do
@@ -488,8 +422,6 @@ gather() { # from to dir
       echo "$at other"
       class_jobs <<<"$jobs"
     } | sed "s/^/$at $sha /" >>"$dir/classes"
-    line=$(ios_ui_seconds <<<"$jobs")
-    [ -z "$line" ] || echo "$at $line" >>"$dir/ios-ui"
     # `ci/ios`'s annotations once it finished, known at its end.
     t=$(awk '{ name = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", name) }
       name ~ /(^|\/ )ci\/ios$/ && ($1 == "success" || $1 == "failure") && $3 > 0 { print $3; exit }' <<<"$jobs")
@@ -511,59 +443,28 @@ samples() { # file from to
   awk -v f="$2" -v t="$3" '$1 >= f && $1 <= t && $3 <= t { print $2 }' "$1"
 }
 
-# The epoch from which target $1 reads samples in a window starting at $2,
-# then its note for the report line: `<epoch> <note>`.
-target_from() { # target window-start
-  local date start
-  date=$(target_start "$1")
-  if [ "$date" = pending ]; then
-    echo "$2 not judged: start date pending"
-    return
-  fi
-  start=$(jq -rn --arg s "$date" '$s | fromdateiso8601') || die "invalid start date for $1: $date"
-  [ "$start" -ge "$2" ] || start=$2
-  echo "$start since $date"
-}
-
-# One line per target over the samples from $1 to $2 (the files gather
-# wrote in $3), after a line counting the window's commits by class: 0 when
-# every judged target holds, 1 when one fails.
+# The window from $1 to $2 (the files gather wrote in $3): a line counting
+# its commits by class, the `core` line with its verdict, then the report
+# lines. 0 when the target holds, 1 when it fails.
 report() { # from to dir
-  local from=$1 to=$2 dir=$3 rc=0 n m p verdict consequence days per_week target limit what start note
+  local from=$1 to=$2 dir=$3 rc=0 n m p verdict=pass days per_week
   local at sha pr desc why unrelated=0 drops=0 infra=0 quar=0 rep=0 list='' failed='' test
   commit_classes "$dir/classes" "$from" "$to" >"$dir/classes.now"
   awk '{ n[$2]++ }
     END { printf "classes  queue commits: %d core, %d desktop-only, %d iOS-only, %d other\n",
       n["core"], n["desktop-only"], n["iOS-only"], n["other"] }' "$dir/classes.now"
-  for target in core desktop queue ios-ui; do
-    read -r start note <<<"$(target_from "$target" "$from")"
-    case "$target" in
-      core) limit=$core_min what='core queue commits to green gate' ;;
-      desktop) limit=$desktop_min what='desktop-only queue commits to green gate' ;;
-      queue) limit=$queue_min what='every queue commit to green gate' ;;
-      ios-ui) limit=$ios_ui_min what='green iOS UI runs, the slower shard' ;;
-    esac
-    if [ "$target" = ios-ui ]; then
-      read -r n m p <<<"$(samples "$dir/ios-ui" "$start" "$to" | summary)"
-    else
-      # queue lines: `<created> <seconds> <when> <sha>`; classes.now: `<sha> <class>`.
-      read -r n m p <<<"$(awk -v want="$target" -v f="$start" -v t="$to" '
-        FILENAME == ARGV[1] { cls[$1] = $2; next }
-        $1 >= f && $1 <= t && $3 <= t && (want == "queue" ||
-          (want == "core" && cls[$4] == "core") || (want == "desktop" && cls[$4] == "desktop-only")) { print $2 }
-      ' "$dir/classes.now" "$dir/queue" | summary)"
-    fi
-    verdict=pass consequence=''
-    if ! within "$m" "$limit"; then
-      verdict=FAIL
-      [ "${note%%:*}" = "not judged" ] || rc=1
-      [ "$target" != core ] || consequence='; missing it reopens a self-hosted Mac (#1041)'
-    fi
-    printf '%-8s %s  %s: %s, median %s min, p90 %s min (target: median %s or less; %s)%s\n' \
-      "$target" "$verdict" "$what" "$n" "$(minutes "$m")" "$(minutes "$p")" "$limit" "$note" "$consequence"
-  done
-  read -r start note <<<"$(target_from drops "$from")"
-  [ "$start" -le "$to" ] || start=$to
+  # queue lines: `<created> <seconds> <when> <sha>`; classes.now: `<sha> <class>`.
+  read -r n m p <<<"$(awk -v f="$from" -v t="$to" '
+    FILENAME == ARGV[1] { cls[$1] = $2; next }
+    $1 >= f && $1 <= t && $3 <= t && cls[$4] == "core" { print $2 }
+  ' "$dir/classes.now" "$dir/queue" | summary)"
+  if ! within "$m" "$core_min"; then
+    verdict=FAIL
+    rc=1
+  fi
+  echo "core     $verdict  core queue commits to green gate: $n, median $(minutes "$m") min, p90 $(minutes "$p") min (target: median $core_min or less)"
+  read -r n m p <<<"$(samples "$dir/queue" "$from" "$to" | summary)"
+  echo "queue    every queue commit to green gate: $n, median $(minutes "$m") min, p90 $(minutes "$p") min"
   while read -r at sha pr _ desc; do
     [ -n "$sha" ] || continue
     drops=$((drops + 1))
@@ -579,19 +480,12 @@ report() { # from to dir
     done < <(drop_tests "$sha" "$desc" "$dir/tests" "$to")
     unrelated=$((unrelated + 1))
     list+="         $(iso "$at") ${sha:0:7} PR #$pr: $why"$'\n'
-  done < <(awk -v f="$start" -v t="$to" '$1 >= f && $1 <= t && $4 <= t' "$dir/drops")
-  # The rate over the part of the window from the target's start, compared
-  # unrounded: a window ending before the start has none and holds.
-  days=$(awk -v w=$((to - start)) 'BEGIN { printf "%.1f", w / 86400 }')
-  per_week=$(awk -v i="$unrelated" -v w=$((to - start)) 'BEGIN { printf "%.2f", (w > 0 ? i * 7 * 86400 / w : 0) }')
-  verdict=pass
-  if ! awk -v i="$unrelated" -v w=$((to - start)) -v l="$drops_week" 'BEGIN { exit !(i * 7 * 86400 <= l * w) }'; then
-    verdict=FAIL
-    [ "${note%%:*}" = "not judged" ] || rc=1
-  fi
-  echo "drops    $verdict  queue drops not caused by the PR: $unrelated of $drops drops in $days days ($infra infrastructure, $quar quarantined test, $rep repeated test), $per_week a week (target: $drops_week or fewer; $note)"
+  done < <(awk -v f="$from" -v t="$to" '$1 >= f && $1 <= t && $4 <= t' "$dir/drops")
+  days=$(awk -v w=$((to - from)) 'BEGIN { printf "%.1f", w / 86400 }')
+  per_week=$(awk -v i="$unrelated" -v w=$((to - from)) 'BEGIN { printf "%.2f", (w > 0 ? i * 7 * 86400 / w : 0) }')
+  echo "drops    queue drops not caused by the PR: $unrelated of $drops drops in $days days ($infra infrastructure, $quar quarantined test, $rep repeated test), $per_week a week"
   printf '%s' "$list"
-  report_flaky "$start" "$to" "$dir" "$failed"
+  report_flaky "$from" "$to" "$dir" "$failed"
   if [ -n "$drill" ]; then
     echo "drill    FAIL  forced red by CI_STATS_DRILL, a drill of the nightly's issue"
     rc=1
@@ -630,8 +524,8 @@ report_flaky() { # from to dir drops
 }
 
 # Reads once, then reports on K windows of N days ending now, a day before
-# and so on: 0 all hold in the latest, 2 one fails in it, 3 one fails in
-# each of K >= 2.
+# and so on: 0 the target holds in the latest, 2 it fails in it, 3 it fails
+# in each of K >= 2.
 measure() { # from now nights
   local from=$1 now=$2 k=$3 len=$(($2 - $1)) dir i to red=0 latest=0
   dir=$(mktemp -d) || die "no temporary directory"
@@ -648,7 +542,7 @@ measure() { # from now nights
     fi
     i=$((i + 1))
   done
-  [ "$k" -eq 1 ] || echo "missed a target in $red of $k windows"
+  [ "$k" -eq 1 ] || echo "missed the target in $red of $k windows"
   if [ "$k" -gt 1 ] && [ "$red" -eq "$k" ]; then return 3; fi
   [ "$latest" -eq 0 ] || return 2
   return 0

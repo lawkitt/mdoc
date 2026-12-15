@@ -126,6 +126,7 @@ ci                    scripts/ci/test-ci-areas.sh
 ci                    .github/workflows/ci.yml
 ci                    .github/workflows/ci-scripts.yml
 ci                    .github/workflows/main-caches.yml
+ci                    .github/workflows/main-caches-desktop.yml
 ci                    .github/workflows/merge-gate.yml
 ci                    .github/workflows/merge-gate-recheck.yml
 ci                    .github/workflows/nightly.yml
