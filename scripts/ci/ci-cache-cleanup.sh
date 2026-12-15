@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/ci/ci-cache-cleanup.sh
-# Run by ci.yml on main after the jobs that save cargo caches:
+# Run by ci.yml and main-caches-desktop.yml on main after the jobs that
+# save cargo caches:
 # keeps the newest cache of each job and deletes its older generations.
 # Swatinem/rust-cache keys are `v0-rust-<job>-<os>-<arch>-<env hash>-<lock
 # hash>`; a generation differs in its lock hash (Cargo files) or env hash
@@ -35,7 +36,13 @@ deleted=0
 while read -r id key newer; do
   [ -n "$id" ] || continue
   echo "deleting $key (newer: $newer)"
-  gh cache delete "$id"
+  if ! gh cache delete "$id"; then
+    # ci.yml and main-caches-desktop.yml both clean up after one push: the
+    # other run deleted it first, unless it is still listed.
+    left=$(list "$key")
+    ! grep -q "^$id " <<<"$left" || die "could not delete $key"
+    continue
+  fi
   deleted=$((deleted + 1))
 done <<<"$older"
 echo "deleted $deleted older cache generation(s)"

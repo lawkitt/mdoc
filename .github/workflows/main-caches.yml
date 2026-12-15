@@ -21,8 +21,10 @@ on:
       # what each entry is.
       - "Cargo.lock"
       - "**/Cargo.toml"
-      - "rust-toolchain.toml"
+      - "**/rust-toolchain"
+      - "**/rust-toolchain.toml"
       - ".cargo/**"
+      - "**/.cargo/config.toml"
       - ".github/actions/setup/**"
       - "scripts/tools.env"
       # The built core's key: the rest of ios-core-cache.sh's inputs
@@ -40,6 +42,9 @@ on:
       - ".github/workflows/main-caches.yml"
       - ".github/workflows/ci-ios.yml"
       - ".github/workflows/ci-detection.yml"
+      # Last, so it wins: Markdown is in no key (ios-core-cache.sh leaves
+      # it out of the core's), and a docs-only push starts no macOS job.
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:

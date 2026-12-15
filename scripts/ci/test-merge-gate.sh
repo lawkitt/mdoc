@@ -235,11 +235,12 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
   g update-ref refs/remotes/origin/main HEAD
   mkdir -p src/many && for i in $(seq 1 300); do echo x >"src/many/$i.rs"; done
   g add -A && g commit -qm "Many (#6)"
-  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n '2p;$p' | tr '\n' ' ')" "jobs=macos windows ios detection ios-parts=all "
+  # No iOS file among them: the UI part is still left to the nightly.
+  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n '2p;$p' | tr '\n' ' ')" "jobs=macos windows ios detection ios-parts=unit "
   echo z >docs/a.md
   g add -A && g commit -qm "Docs after many (#7)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas= jobs= macos=false ios=false detection=false scripts=false ios-parts=all "
+    "areas= jobs= macos=false ios=false detection=false scripts=false ios-parts=unit "
   # No main to diff against: every job, docs on top or not.
   g update-ref -d refs/remotes/origin/main
   eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n '2p;$p' | tr '\n' ' ')" "jobs=macos windows ios detection ios-parts=all "

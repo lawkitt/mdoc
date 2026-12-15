@@ -58,9 +58,16 @@ warmed=$(tr -d '\r' <.github/workflows/main-caches.yml)
 # shellcheck disable=SC2317,SC2329 # called through check
 warms() { grep -qxF -e "      - \"$1\"" -e "      - \"$1/**\"" <<<"$warmed"; }
 for input in $core_inputs; do
-  case "$input" in Cargo.toml) input="**/Cargo.toml" ;; esac
+  case "$input" in Cargo.toml | rust-toolchain.toml) input="**/$input" ;; esac
   check "main-caches.yml runs for a change to $input" warms "$input"
 done
+# A docs-only push starts neither warmer: Markdown is in no cache key, and
+# the last pattern of a filter wins.
+for warmer in main-caches main-caches-desktop; do
+  check "$warmer.yml skips Markdown" \
+    [ "$(tr -d '\r' <".github/workflows/$warmer.yml" | awk '/^  workflow_dispatch:/ { exit } /^      - / { last = $0 } END { print last }')" = '      - "!**/*.md"' ]
+done
+check "the built iOS core's key hashes no Markdown" grep -q 'git ls-tree -r HEAD .* | grep -vE "[$]docs"' scripts/ios/ios-core-cache.sh
 # The lines above the first none line are exceptions to it: the fixture
 # folders, whose Markdown tests read. GitHub's paths-ignore takes no `!`, so
 # ci.yml's push filter skips them.

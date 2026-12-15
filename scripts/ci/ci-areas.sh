@@ -51,17 +51,15 @@ github() {
 }
 
 queue() {
-  local base areas=$every jobs job parts=all
+  local base areas=$every jobs job parts=all files
   # merge-gate counts every area from 300 files (GitHub's compare lists
   # at most 300), so the queue does too. The commit's own change is read
-  # whatever that count, as merge-gate and the PC read it.
+  # whatever that count, as merge-gate and the PC read it. So are the iOS
+  # parts, which the gate does not read: a diff that fails keeps both.
   if base=$(git merge-base origin/main HEAD 2>/dev/null); then
-    if [ "$(git diff --no-renames --name-only "$base" HEAD | wc -l)" -lt 300 ]; then
-      if areas=$(diff_areas "$base" HEAD); then
-        git diff --no-renames --name-only -z "$base" HEAD | own_area ios "$(cat scripts/ci/ci-areas.txt)" || parts=unit
-      else
-        areas=$every
-      fi
+    if files=$(git diff --no-renames --name-only "$base" HEAD); then
+      [ "$(grep -c . <<<"$files")" -ge 300 ] || areas=$(diff_areas "$base" HEAD) || areas=$every
+      git diff --no-renames --name-only -z "$base" HEAD | own_area ios "$(cat scripts/ci/ci-areas.txt)" || parts=unit
     fi
     if [ -n "$areas" ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 2 ] &&
       git diff --no-renames --name-only -z HEAD^1 HEAD | docs_only "$(cat scripts/ci/ci-areas.txt)"; then

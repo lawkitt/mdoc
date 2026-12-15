@@ -11,8 +11,10 @@ name: Main caches (desktop)
 # (src/config.ts at the commit .github/actions/setup pins) keys a cache by
 # its job id, the runner's OS and architecture, the installed Rust versions,
 # the CARGO*, CC*, CFLAGS*, CXX*, CMAKE* and RUST* variables, and the files
-# `paths` lists: `.cargo/config.toml`, `rust-toolchain.toml`, every
-# workspace member's `Cargo.toml` and `Cargo.lock`. The setup action and
+# `paths` lists: `.cargo/config.toml`, `rust-toolchain` and
+# `rust-toolchain.toml` in any folder, every workspace member's `Cargo.toml`
+# (any `Cargo.toml` here: one glob, and the others seldom change) and
+# `Cargo.lock`. The setup action and
 # this file decide the rest of the key. scripts/tools.env is loaded after
 # the cache step and is here for main-caches.yml's list, which repeats this
 # one. A new list entry goes in both.
@@ -27,11 +29,16 @@ on:
     paths:
       - "Cargo.lock"
       - "**/Cargo.toml"
-      - "rust-toolchain.toml"
+      - "**/rust-toolchain"
+      - "**/rust-toolchain.toml"
       - ".cargo/**"
+      - "**/.cargo/config.toml"
       - ".github/actions/setup/**"
       - "scripts/tools.env"
       - ".github/workflows/main-caches-desktop.yml"
+      # Last, so it wins: Markdown is in no key, and a docs-only push
+      # starts no macOS job.
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:

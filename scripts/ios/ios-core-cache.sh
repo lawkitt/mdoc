@@ -16,7 +16,8 @@
 #   check  After `just ios-core`: fails when the build read a file the key
 #          does not hash. Cargo's dep-info for the core (both targets) and
 #          for uniffi-bindgen lists every workspace file rustc and the build
-#          scripts read; each must be a committed file under an input.
+#          scripts read; each must be a committed file under an input, and
+#          not Markdown, which the key leaves out.
 #          Registry and git crates are pinned by Cargo.lock; target/ holds
 #          only what the build itself wrote.
 #
@@ -30,6 +31,10 @@ source "$(dirname "$0")/../lib.sh"
 
 inputs=(crates resources Cargo.toml Cargo.lock rust-toolchain.toml .cargo justfile
   scripts/ios/build-ios-core.sh scripts/lib.sh scripts/ios/ios-core-cache.sh)
+# Markdown under the inputs is in no key: the build reads none (`check`
+# fails when it does), so a README builds no new core and main-caches.yml
+# skips a docs-only push. git quotes a path it escapes.
+docs='\.md"?$'
 # What the app's build reads from target/ios, and the licences beside it.
 outputs=(target/ios/MdocCore.xcframework target/ios/pdfium.xcframework target/ios/swift target/ios/licenses)
 # Bump to drop every saved core, for a change the inputs cannot show, or when
@@ -49,7 +54,7 @@ key() {
   version=${xcode#Xcode }
   version=${version%% *}
   hash=$({
-    git ls-tree -r HEAD -- "${inputs[@]}"
+    git ls-tree -r HEAD -- "${inputs[@]}" | grep -vE "$docs"
     echo "$xcode"
   } | shasum -a 256 | cut -c1-64)
   echo "key=ios-core-xcode$version-$cache_version-$hash"
@@ -65,7 +70,7 @@ check() {
   for f in "${depinfo[@]}"; do
     [ -f "$f" ] || die "no $f: run just ios-core first"
   done
-  tracked=$(git ls-files -- "${inputs[@]}")
+  tracked=$(git ls-files -- "${inputs[@]}" | grep -vE "$docs")
   python3 - "$PWD" "${CARGO_HOME:-$HOME/.cargo}" <(printf '%s\n' "$tracked") "${depinfo[@]}" <<'PY' ||
 import os, re, sys
 root, cargo_home = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
