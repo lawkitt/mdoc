@@ -478,12 +478,13 @@ fn fates(
     Ok(fates)
 }
 
-/// Decisions 3 and 63: the name of `before` a new incoming name matches,
-/// the holder of the wordings it brings. Linked to its holder and not to
-/// the name that holder shows as, it leaves a group with the holder: an
-/// Unmerge of the holder must not leave their one wording in both groups.
-/// Of several holders in one group, the one `name_wordings` answers with:
-/// the name they show as when it is one of them, else the earliest.
+/// Decisions 3 and 63: the name of `before` a new incoming name is linked
+/// to, a holder of a wording it brings and not the name that holder shows
+/// as, so an Unmerge of the holder takes it along and their wording is not
+/// left in both groups. Of several holders in one group it is one: the
+/// name they show as when that holds one of its wordings, else the
+/// earliest, as `name_wordings` answers one wording. When the others
+/// part from that one, a wording they share with it is in both groups.
 fn matched<'a>(
     incoming: &Incoming,
     before: &'a NamesTable,
@@ -507,12 +508,15 @@ fn matched<'a>(
         return None;
     }
     // No incoming name that shows apart from it at the source brings one
-    // of those wordings.
-    let held = |wording: &str| holders.iter().any(|holder| holds(holder, wording));
+    // of those wordings: its own that a holder holds, not a holder's others.
+    let held: Vec<&str> = (name.wordings.iter())
+        .map(|(_, wording)| wording.as_str())
+        .filter(|wording| holders.iter().any(|holder| holds(holder, wording)))
+        .collect();
     let apart = (incoming.names.iter().enumerate()).any(|(other, there)| {
         groups[other] != groups[at]
             && !there.forgotten
-            && (there.wordings.iter()).any(|(_, wording)| held(wording))
+            && (there.wordings.iter()).any(|(_, wording)| held.contains(&wording.as_str()))
     });
     let holder = (holders.iter().find(|holder| holder.id == shown)).unwrap_or(&holders[0]);
     (!apart).then_some(&holder.id)

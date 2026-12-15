@@ -172,3 +172,27 @@ fn an_arriving_name_leaves_a_group_with_its_wordings_holders() {
         assert_ne!(table.shown_id("came"), Some("north"));
     }
 }
+
+/// Two names apart at the source, each bringing another wording of one
+/// name held where they go, both match it (fresh read of #1859): only a
+/// name apart that brings the same wording stands in a match's way.
+#[test]
+fn names_apart_with_other_wordings_of_one_holder_both_match() {
+    let to = table(vec![name(
+        "elm",
+        "ORG_1",
+        Organization,
+        &["Elm Row LLP", "Elm Row"],
+    )]);
+    let from = table(vec![
+        name("long", "ORG_1", Organization, &["Elm Row LLP"]),
+        name("short", "ORG_2", Organization, &["Elm Row"]),
+    ]);
+    let uses = Uses {
+        refs: &refs(&[("long", 0), ("short", 0)]),
+        ..Uses::default()
+    };
+    let (table, _) = moved(&from, &uses, &to, None);
+    assert_eq!(table.shown_id("long"), Some("elm"));
+    assert_eq!(table.shown_id("short"), Some("elm"));
+}
