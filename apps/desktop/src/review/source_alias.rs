@@ -282,6 +282,9 @@ impl DocumentView {
                             .child(
                                 div()
                                     .flex_1()
+                                    // Shrinks, so the detail wraps and the
+                                    // close control stays in the panel.
+                                    .min_w_0()
                                     .flex()
                                     .flex_col()
                                     .gap_1()

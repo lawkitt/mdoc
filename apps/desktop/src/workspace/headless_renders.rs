@@ -464,6 +464,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(document::docx_source::scenes(d))?;
     scene!(document::rtl::scenes(d))?;
     scene!(review::merge_hint(d))?;
+    scene!(review::place_list(d))?;
     scene!(review::long_counts(d))?;
     scene!(review::restore::share_leftover(d))?;
     scene!(refusals::scenes(d))?;
