@@ -334,8 +334,8 @@ pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
 /// times (#1562): the list of places under the first, each in its words
 /// around, then All 3, nothing picked yet. Esc closes it.
 pub(super) fn place_list(d: &mut Driver) -> Result<()> {
-    let text = "# Services Agreement\n\nDana Fox met Dana Fox's counsel at the office of \
-                Northbridge Legal Ltd. Later Dana Fox signed for the company.\n";
+    let text = "# Services Agreement\n\n- Dana Fox met Dana Fox's counsel at the office of \
+                **Northbridge Legal Ltd**.\n\n## Signing\n\nLater Dana Fox signed for the company.\n";
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {

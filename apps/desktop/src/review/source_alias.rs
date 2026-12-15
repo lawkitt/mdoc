@@ -127,7 +127,7 @@ impl DocumentView {
         let editor = self.editor.read(cx);
         let source = editor.text();
         let labels = (places.iter().enumerate())
-            .map(|(i, place)| text::source_place(i + 1, &around(source, place.clone())))
+            .map(|(i, place)| text::source_place(i + 1, &read_around(source, place.clone())))
             .collect();
         let choice = PlaceChoice {
             revision: editor.revision(),
@@ -209,8 +209,9 @@ impl DocumentView {
         } else {
             Spread::Repeats
         };
+        // One place, or the first of all of them: reading starts at the top.
         self.mark_place(
-            places[row.min(places.len() - 1)].clone(),
+            places.get(row).unwrap_or(&places[0]).clone(),
             spread,
             window,
             cx,
@@ -376,6 +377,94 @@ impl DocumentView {
         .with_priority(2)
         .into_any_element()
     }
+}
+
+/// How far, in bytes, the lines read around a place reach past it: well
+/// past [`AROUND`] words.
+const READ_REACH: usize = 400;
+
+/// `place` in `source` with its words around (see [`around`]) as the
+/// document reads: the lines of its paragraph holding them, with their
+/// Markdown syntax hidden
+/// (heading, list, task and quote markers; inline markers), so a row reads
+/// as the page does.
+fn read_around(source: &str, place: Range<usize>) -> String {
+    let mut from = place.start.saturating_sub(READ_REACH);
+    while !source.is_char_boundary(from) {
+        from -= 1;
+    }
+    let from = source[..from].rfind('\n').map_or(0, |i| i + 1);
+    // Within the place's own paragraph.
+    let from = source[from..place.start]
+        .rfind("\n\n")
+        .map_or(from, |i| from + i + 2);
+    let mut to = (place.end + READ_REACH).min(source.len());
+    while !source.is_char_boundary(to) {
+        to += 1;
+    }
+    let to = source[to..].find('\n').map_or(source.len(), |i| to + i);
+    let to = source[place.end..to]
+        .find("\n\n")
+        .map_or(to, |i| place.end + i);
+    let (plain, at) = plain(&source[from..to]);
+    around(&plain, at[place.start - from]..at[place.end - from])
+}
+
+/// `lines` as they read, with their Markdown syntax hidden, and where each
+/// of their bytes (and their end) lands in it.
+fn plain(lines: &str) -> (String, Vec<usize>) {
+    use mdoc_markdown::{lines as blocks, spans, syntax};
+    let mut hidden = vec![false; lines.len()];
+    let mut shown: Vec<Option<String>> = vec![None; lines.len()];
+    // Each line's block prefixes, however they nest.
+    let mut start = 0;
+    for line in lines.split('\n') {
+        let mut rest = line;
+        loop {
+            let prefix = if let Some(p) = blocks::blockquote_prefix(rest) {
+                let alert = syntax::alert_prefix(rest[p..].trim_start()).map_or(0, |(_, a, _)| a);
+                p + (rest[p..].len() - rest[p..].trim_start().len()) + alert
+            } else if let Some((p, ..)) = blocks::task_prefix(rest) {
+                p
+            } else if let Some((p, ..)) = blocks::list_prefix(rest) {
+                p
+            } else if let Some(level) = blocks::heading_level(rest.trim_start()) {
+                let lead = rest.len() - rest.trim_start().len();
+                (lead + usize::from(level) + 1).min(rest.len())
+            } else {
+                break;
+            };
+            if prefix == 0 {
+                break;
+            }
+            rest = &rest[prefix..];
+        }
+        let cut = line.len() - rest.len();
+        hidden[start..start + cut].fill(true);
+        start += line.len() + 1;
+    }
+    // Inline markers, an entity shown as what it stands for.
+    for span in spans::scan(lines) {
+        if span.style.hide {
+            hidden[span.range.clone()].fill(true);
+            if let Some(text) = span.style.replace {
+                shown[span.range.start] = Some(text);
+            }
+        }
+    }
+    let mut out = String::with_capacity(lines.len());
+    let mut at = vec![0; lines.len() + 1];
+    for (i, c) in lines.char_indices() {
+        at[i..i + c.len_utf8()].fill(out.len());
+        if let Some(text) = &shown[i] {
+            out.push_str(text);
+        }
+        if !hidden[i] {
+            out.push(c);
+        }
+    }
+    at[lines.len()] = out.len();
+    (out, at)
 }
 
 /// `place` in `source`, quoted, with up to [`AROUND`] words on each side, on
