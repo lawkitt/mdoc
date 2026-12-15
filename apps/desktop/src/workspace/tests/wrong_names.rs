@@ -846,7 +846,7 @@ impl Run<'_> {
             }
             Restart => unreachable!("run by the sequence"),
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
-            Merge => self.merge(document, op.b as usize),
+            Merge => self.merge(document, op.b as usize)?,
             Rename => self.rename(document, op.b as usize),
             Forget => self.forget(document, op.b as usize),
         }
@@ -905,24 +905,42 @@ impl Run<'_> {
 
     /// Same as: merge one of `document`'s names into another of its
     /// category, as the mapping panel does.
-    fn merge(&mut self, document: usize, pick: usize) {
+    fn merge(&mut self, document: usize, pick: usize) -> Result<(), String> {
         let Some((_, view)) = self.show(document) else {
-            return;
+            return Ok(());
         };
         let identities = self.identities(&view);
         if identities.is_empty() {
-            return;
+            return Ok(());
         }
         let from = &identities[pick % identities.len()];
         let others: Vec<_> = (identities.iter())
             .filter(|e| e.category == from.category && e.id != from.id)
             .collect();
         if others.is_empty() {
-            return;
+            return Ok(());
         }
         let into = others[pick / 2 % others.len()];
         // Each with the names merged into it: a name that holds no
-        // wording of its own still shows the names linked to it.
+        // wording of its own still shows the names linked to it. The app's
+        // links are taken only where the search's own merges join them:
+        // to the name's own people, or, with none, to someone.
+        let same = self.same(document);
+        for side in [from, into] {
+            let own = names_of(side);
+            for person in group_of(&identities, side) {
+                let joined = match own.is_empty() {
+                    true => (0..same.len()).any(|p| p != person && same[p] == same[person]),
+                    false => own.iter().any(|o| same[*o] == same[person]),
+                };
+                if !joined {
+                    return Err(format!(
+                        "document {document} shows {} under {}, joined by no merge",
+                        NAMES[person].0, side.alias
+                    ));
+                }
+            }
+        }
         let (people, joined) = (group_of(&identities, from), group_of(&identities, into));
         let pairs: Vec<_> = (people.into_iter())
             .flat_map(|a| {
@@ -947,7 +965,7 @@ impl Run<'_> {
         });
         let after = self.at(&view);
         if before == after {
-            return;
+            return Ok(());
         }
         self.world.reached.merges += 1;
         let written = &mut self.world.documents[document];
@@ -976,6 +994,7 @@ impl Run<'_> {
             folded: false,
             pairs,
         });
+        Ok(())
     }
 
     /// Rename one of `document`'s names to a custom alias as one undo step;
