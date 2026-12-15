@@ -33,10 +33,10 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   (pdf-inspector, #1563): by its words (one show operator's characters
   between spaces, an `/ActualText` span as one) and its word box, half a
   word under one box of one mark, a run too narrow to place its words
-  judged whole, and its bounds, which fail closed. Short of half a word,
-  a glyph half under one box goes alone (#1850); runs also go by `TJ`
-  pen gaps. Quads cover without a readable `/Rect`; `/RD` is left, top,
-  right, bottom. A field's value goes whole when a mark covers its widget;
+  judged whole, and its bounds, which fail closed. Short of that, a glyph
+  half under one box goes alone (#1850); `TJ` pen gaps split runs too.
+  Quads cover without a readable `/Rect`; `/RD` is left, top, right,
+  bottom. A field's value goes whole when a mark covers its widget;
   a mark's own appearance text never counts. The layer holds the
   Markdown's words on the converter's fixtures (`tests/fixtures/visibility`,
   letter for letter against `expected.json`). Paint is judged glyph by
