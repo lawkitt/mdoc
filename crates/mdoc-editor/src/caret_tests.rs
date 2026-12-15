@@ -1,4 +1,4 @@
-//! macOS ⌘⌫ in a table cell, run on any OS through the macOS keymap.
+//! Caret and editing keys, run on any OS through the macOS keymap.
 use super::*;
 use gpui::Entity;
 
@@ -70,4 +70,56 @@ fn cmd_backspace_at_a_cell_start_keeps_the_cells(cx: &mut gpui::TestAppContext) 
     });
     press("cmd-backspace", cx);
     assert_eq!(text(&editor, cx), source);
+}
+
+/// A drag to the end of a formatted word takes its hidden closing marker
+/// along; formatting it then must nest, not cross the pairs (zorite-editor
+/// e473b3c, 69cc960).
+#[gpui::test]
+fn formatting_a_selection_with_a_dangling_hidden_marker_nests(cx: &mut gpui::TestAppContext) {
+    let (editor, cx) = mac_editor(cx, "", 0);
+    for (source, selected, key, after) in [
+        ("a **bold** b", "bold**", "cmd-u", "a **<u>bold</u>** b"),
+        (
+            "a <u>word</u> b",
+            "word</u>",
+            "cmd-b",
+            "a <u>**word**</u> b",
+        ),
+        ("a <u>word</u> b", "<u>word", "cmd-i", "a <u>*word*</u> b"),
+        ("a **bold** b", "bold** ", "cmd-u", "a **<u>bold</u>** b"),
+        (
+            "<https://example.com>",
+            "<https://example.com>",
+            "cmd-b",
+            "**<https://example.com>**",
+        ),
+    ] {
+        let start = source.find(selected).unwrap();
+        editor.update(cx, |e, cx| {
+            e.set_text(source, cx);
+            e.set_selection(start..start + selected.len(), cx);
+        });
+        press(key, cx);
+        assert_eq!(text(&editor, cx), after);
+    }
+}
+
+/// Up from below a code block aims into the box's bottom pad, past the code
+/// line's row; it must keep the column, not jump to the line's start
+/// (zorite-editor f38fd45).
+#[gpui::test]
+fn up_from_below_a_code_block_keeps_the_column(cx: &mut gpui::TestAppContext) {
+    let source = "```\nabcdefgh\n```\nwxyz";
+    let (editor, cx) = mac_editor(cx, source, source.len() - 1);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    press("up", cx);
+    let code = source.find("abcdefgh").unwrap();
+    let at = selection(&editor, cx).start;
+    assert!(
+        (code + 1..code + 8).contains(&at),
+        "Up landed at {at}, not inside the code line"
+    );
 }

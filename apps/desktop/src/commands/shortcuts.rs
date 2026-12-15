@@ -301,6 +301,7 @@ pub fn display(key: &str, mac: bool) -> String {
         ("backspace", false) => text::KEY_BACKSPACE.to_string(),
         ("delete", true) => "⌦".to_string(),
         ("delete", false) => text::KEY_DELETE.to_string(),
+        ("insert", _) => text::KEY_INSERT.to_string(),
         ("escape", _) => text::KEY_ESC.to_string(),
         ("menu", _) => text::KEY_MENU.to_string(),
         ("tab", _) => text::KEY_TAB.to_string(),
@@ -702,7 +703,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
         Editor,
         table::COPY.sheet,
         &[
-            cmd!(Editor, EDITOR, &["mod-c"], COPY).also(&["cmd-c", "ctrl-c"]),
+            cmd!(Editor, EDITOR, &["mod-c"], COPY)
+                .other(&["ctrl-c", "ctrl-insert"])
+                .also(&["cmd-c", "ctrl-c"]),
             on!(
                 TextField,
                 Some(markdown_search::TEXT_FIELDS),
@@ -719,7 +722,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
         Editor,
         table::CUT.sheet,
         &[
-            cmd!(Editor, EDITOR, &["mod-x"], CUT).also(&["cmd-x", "ctrl-x"]),
+            cmd!(Editor, EDITOR, &["mod-x"], CUT)
+                .other(&["ctrl-x", "shift-delete"])
+                .also(&["cmd-x", "ctrl-x"]),
             on!(
                 TextField,
                 Some(markdown_search::TEXT_FIELDS),
@@ -733,7 +738,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
         Editor,
         table::PASTE.sheet,
         &[
-            cmd!(Editor, EDITOR, &["mod-v"], PASTE).also(&["cmd-v", "ctrl-v"]),
+            cmd!(Editor, EDITOR, &["mod-v"], PASTE)
+                .other(&["ctrl-v", "shift-insert"])
+                .also(&["cmd-v", "ctrl-v"]),
             on!(
                 TextField,
                 Some(markdown_search::TEXT_FIELDS),

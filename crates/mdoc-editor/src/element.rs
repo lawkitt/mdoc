@@ -109,6 +109,8 @@ pub(crate) struct PrepaintState {
     selections: Vec<PaintQuad>,
     /// Find-match highlight quads, painted beneath the selection.
     search: Vec<PaintQuad>,
+    /// The underline under IME marked text (a composition still in progress).
+    marked: Vec<PaintQuad>,
     search_bounds: Vec<Option<Bounds<Pixels>>>,
     annotations: Vec<PaintQuad>,
     /// Host outlines (review scope), painted over annotation fills.
@@ -513,7 +515,10 @@ impl Element for EditorElement {
             if let Some(LineMark::Check { bullet_x, .. }) = marks.get(i).copied().flatten() {
                 let sz = font_size * CHECKBOX_SCALE;
                 let pad = px(4.);
-                let is_rtl = rtl.get(i).and_then(Option::as_ref).is_some();
+                let is_rtl = rtl
+                    .get(i)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|r| r.base_rtl);
                 let bx = bounds.origin.x + checkbox_x(bullet_x, sz, bounds.size.width, is_rtl);
                 let by = bounds.origin.y + line_tops[i] + (*lh - sz) / 2.;
                 let hit = Bounds::new(
@@ -1835,6 +1840,30 @@ impl Element for EditorElement {
             }
         }
 
+        // IME composition: underline the marked text on every wrap row it
+        // spans (each row's own text, like an annotation), as native text
+        // fields do. Without it an unfinished composition
+        // looks committed (zorite-editor 77998f7).
+        let marked: Vec<PaintQuad> = editor
+            .marked_range
+            .as_ref()
+            .map(|m| {
+                annotation_quads(m.start, m.end, text_color, window)
+                    .into_iter()
+                    .map(|q| {
+                        let b = q.bounds;
+                        fill(
+                            Bounds::new(
+                                point(b.left(), b.bottom() - px(3.)),
+                                size(b.size.width, px(1.5)),
+                            ),
+                            text_color,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let (cursor, selections) = if editor.content.is_empty() {
             let c = fill(
                 Bounds::new(
@@ -1963,6 +1992,7 @@ impl Element for EditorElement {
             cursor,
             selections,
             search,
+            marked,
             search_bounds,
             annotations,
             outlines,
@@ -2013,6 +2043,9 @@ impl Element for EditorElement {
         }
         for sel in prepaint.selections.drain(..) {
             window.paint_quad(sel);
+        }
+        for underline in prepaint.marked.drain(..) {
+            window.paint_quad(underline);
         }
 
         let style = window.text_style();
@@ -2080,12 +2113,19 @@ impl Element for EditorElement {
             // every gutter decoration mirrors to the other side so the markers
             // sit where the text now starts — matching the reader.
             let rtl = prepaint.rtl.get(i).and_then(Option::as_ref);
+            // Only a line that READS right-to-left mirrors its gutter: an
+            // English line with an Arabic tail has an `RtlRow` (its text still
+            // paints through the bidi rows) but keeps its bullet, checkbox,
+            // guides and rules on the left (zorite-editor 8006ebb).
+            let mirror = rtl.is_some_and(|r| r.base_rtl);
             // Row 0's shift: the gutter decorations mirror against the line as
             // a whole, and the per-row shifts only move the text.
             let shift = rtl
                 .and_then(|r| r.shifts.first().copied())
                 .unwrap_or(px(0.));
             let content_w = bounds.size.width;
+            // A guide spans every wrap row of its line.
+            let rows_h = *lh * prepaint.wrap_rows.get(i).copied().unwrap_or(1) as f32;
             // Nesting guides for a list/task row: a thin vertical line at each
             // ancestor bullet's x, spanning this row (contiguous rows stack into a
             // continuous guide).
@@ -2105,17 +2145,43 @@ impl Element for EditorElement {
                     };
                     for &gx in &outline {
                         let g = gx + px(3.);
-                        let g = if rtl.is_some() {
+                        let g = if mirror {
                             rtl_marker_x(content_w, g, px(1.))
                         } else {
                             g
                         };
                         window.paint_quad(fill(
-                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), *lh)),
+                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), rows_h)),
                             guide,
                         ));
                     }
                     outline.push(bullet_x);
+                }
+                // A continuation line keeps its ancestors' guides running and
+                // ends any deeper item's, but stays inside its own item: its
+                // bullet stays on the outline for the item's later children.
+                Some(LineMark::Hang {
+                    bullet_x, color, ..
+                }) => {
+                    while outline.last().is_some_and(|&x| x > bullet_x) {
+                        outline.pop();
+                    }
+                    let guide = Hsla {
+                        a: color.a * 0.5,
+                        ..color
+                    };
+                    for &gx in outline.iter().filter(|&&x| x < bullet_x) {
+                        let g = gx + px(3.);
+                        let g = if mirror {
+                            rtl_marker_x(content_w, g, px(1.))
+                        } else {
+                            g
+                        };
+                        window.paint_quad(fill(
+                            Bounds::new(point(origin.x + g, origin.y), size(px(1.), rows_h)),
+                            guide,
+                        ));
+                    }
                 }
                 _ => outline.clear(),
             }
@@ -2143,7 +2209,7 @@ impl Element for EditorElement {
                     bottom_right: if cb.bottom { r } else { z },
                 };
                 let box_origin = point(origin.x, origin.y - top_pad);
-                let box_size = size(cb.width, *lh + top_pad + bot_pad);
+                let box_size = size(cb.width, advance + top_pad + bot_pad);
                 window.paint_quad(
                     fill(Bounds::new(box_origin, box_size), cb.color).corner_radii(corners),
                 );
@@ -2153,7 +2219,7 @@ impl Element for EditorElement {
             if let Some(LineMark::Quote { bar, .. }) = prepaint.marks.get(i).copied().flatten() {
                 // RTL: the rule belongs on the right, where the text starts —
                 // mirroring the left-side bar.
-                let bx = origin.x + rtl.map_or(px(0.), |_| content_w - px(2.));
+                let bx = origin.x + if mirror { content_w - px(2.) } else { px(0.) };
                 window.paint_quad(fill(
                     Bounds::new(point(bx, origin.y), size(px(2.), *lh)),
                     bar,
@@ -2215,7 +2281,7 @@ impl Element for EditorElement {
                 // Each box is reflected on its own, which reverses their order
                 // exactly as intended.
                 let amirror = |x: Pixels, w: Pixels| {
-                    if rtl.is_some() {
+                    if mirror {
                         origin.x + content_w - (x - origin.x) - w
                     } else {
                         x
@@ -2324,7 +2390,7 @@ impl Element for EditorElement {
                 let shaped = window
                     .text_system()
                     .shape_line(glyph, font_size, &[run], None);
-                let bx = if rtl.is_some() {
+                let bx = if mirror {
                     rtl_marker_x(content_w, bullet_x, shaped.width())
                 } else {
                     bullet_x
@@ -2349,7 +2415,7 @@ impl Element for EditorElement {
             }) = prepaint.marks.get(i).copied().flatten()
             {
                 let sz = font_size * CHECKBOX_SCALE;
-                let bx = origin.x + checkbox_x(bullet_x, sz, content_w, rtl.is_some());
+                let bx = origin.x + checkbox_x(bullet_x, sz, content_w, mirror);
                 let by = origin.y + (*lh - sz) / 2.; // vertically centered on the line
                 let box_bounds = Bounds::new(point(bx, by), size(sz, sz));
                 checkbox_rects.push((i, box_bounds));
@@ -3513,7 +3579,27 @@ fn shape_document(
         *widest = (*widest).max(w);
     }
     let mut y_acc = px(0.);
+    // Per list/task line: (source prefix length, bullet x, painted text
+    // inset), so a continuation line below can sit under its item's text.
+    let mut item_insets: Vec<Option<(usize, Pixels, Pixels)>> = vec![None; lines.len()];
+    // The list items a continuation line can belong to, nearest last, with
+    // strictly growing prefixes: a later item with a prefix no longer than an
+    // earlier one's always wins, so the earlier one drops. Kept walking
+    // forward, so a long indented passage costs one pass.
+    let mut open_items: Vec<(usize, Pixels, Pixels)> = Vec::new();
     for (idx, &line) in lines.iter().enumerate() {
+        if let Some(prev) = idx.checked_sub(1).map(|k| lines[k]) {
+            if prev.trim().is_empty() {
+                open_items.clear();
+            } else if let Some(item) = item_insets[idx - 1] {
+                while open_items.last().is_some_and(|&(p, ..)| p >= item.0) {
+                    open_items.pop();
+                }
+                open_items.push(item);
+            } else if !prev.starts_with([' ', '\t']) {
+                open_items.clear();
+            }
+        }
         let line_end = line_start + line.len();
         // Running top of this line — mirrors the prepaint `line_tops` walk
         // (including `line_pads`) so the band test is exact.
@@ -3798,6 +3884,8 @@ fn shape_document(
                     box_w + px(LIST_TEXT_GAP) + px(LIST_LEVEL_PER_SPACE) * TAB_INDENT as f32;
                 let bullet_x = level * depth;
                 let text_inset = bullet_x + box_w + px(LIST_TEXT_GAP);
+                item_insets[idx] =
+                    markdown_syntax::list_prefix(line).map(|(p, ..)| (p, bullet_x, text_inset));
                 Some((
                     plen,
                     LineMark::Check {
@@ -3846,6 +3934,7 @@ fn shape_document(
                     .and_then(|list| list_marker_w.get(&list).copied())
                     .unwrap_or(glyph_w);
                 let text_inset = bullet_x + shared.max(glyph_w).max(marker_w) + px(LIST_TEXT_GAP);
+                item_insets[idx] = Some((plen, bullet_x, text_inset));
                 Some((
                     plen,
                     LineMark::List {
@@ -3858,7 +3947,23 @@ fn shape_document(
                     },
                 ))
             } else {
-                None
+                // A list item's continuation line (Shift+Enter): hide its
+                // leading spaces and start the text where its item's text
+                // starts, not at the raw spaces' width (zorite-editor 617c032).
+                let ws = line.len() - line.trim_start_matches([' ', '\t']).len();
+                let owner = (ws > 0 && !line.trim().is_empty())
+                    .then(|| open_items.iter().rev().find(|&&(p, ..)| p <= ws))
+                    .flatten();
+                owner.map(|&(_, bullet_x, text_inset)| {
+                    (
+                        ws,
+                        LineMark::Hang {
+                            bullet_x,
+                            text_inset,
+                            color: st.quote,
+                        },
+                    )
+                })
             }
         } else {
             None
