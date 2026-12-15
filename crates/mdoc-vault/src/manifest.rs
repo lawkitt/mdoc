@@ -242,7 +242,8 @@ impl Record for Reply {
     fn id(&self) -> &str {
         &self.id
     }
-    /// A reply is written once.
+    /// A reply keeps no revision: each write of one reads the stored
+    /// reply under the write lock, so no stale copy is saved over it.
     fn revision(&self) -> u64 {
         1
     }
