@@ -72,21 +72,21 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   what was selected when asked, and drops itself if the clipboard was
   written since (`app/clipboard.rs`, or the system's change count) or
   another command or a press came first. ⇧⌘C (Copy for AI) never takes it.
-- Replace with alias (#1562, #1831 Q4): the selection's right-click menu
-  offers it only where the wording a mark would take (trimmed as Replace
-  trims it) stands in the current Markdown as whole words, spaces read as
-  one, and Replace accepts exactly that span; not under before/after, nor
-  past 50 places. The Markdown is shown, and one place is marked as Replace
+- Replace with alias (#1562, #1831 Q4): offered only where the wording a
+  mark would take (trimmed as Replace trims it) stands in the Markdown as
+  whole words (a note marker ends one), spaces read as one, Replace takes
+  that span, and no longer kept mention holds it; not under before/after,
+  nor past 50 places. The Markdown shows; one place is marked as Replace
   marks it. Several open a list under the first: each place in its words
-  around, then All, scrolling, nothing picked until the user moves to a
-  row, Esc closing it and showing again the Original it was asked from in
-  a narrow window. The highlighted row is the list's active descendant for
-  screen readers. One place marks it alone: whatever the mark would
-  newly propose elsewhere, the name's other forms included, stays as
-  written in the same undo step, since equal spelling may name different
-  people, and what was proposed there before stays as it was. An edit
-  closes the list, and a pick made after the text moved its places marks
-  nothing. The source file is never written.
+  around, overlapping ones too, then All when none overlap; nothing picked
+  until a row is moved to; Esc closes it, showing the Original again in a
+  narrow window. All marks every place, each in its own spelling, as one name
+  in one step. One place is marked alone: what the mark newly proposes
+  elsewhere stays as written in the same step, and a mark that would
+  change a proposal elsewhere is refused whole (a kept mention holds what
+  is inside it, #1277). Enter applies a fresh mark. An edit
+  closes the list; a pick after the text moved marks nothing. The source
+  file is never written.
 
 ## DOCX rendering
 

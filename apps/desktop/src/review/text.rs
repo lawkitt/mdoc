@@ -57,6 +57,7 @@ pub(super) fn source_all(count: usize) -> String {
     format!("All {count}")
 }
 pub(super) const SOURCE_TEXT_CHANGED: &str = "The text changed. Select it again.";
+pub(super) const SOURCE_ONLY_REFUSED: &str = "This place can't be marked alone without changing another. Choose All, or mark it in the Markdown.";
 
 // ---- The crash report's description of the tab ----------------------------------
 

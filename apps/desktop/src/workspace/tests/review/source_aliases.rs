@@ -189,8 +189,9 @@ fn repeats_are_marked_once_or_all_only_by_choice(cx: &mut TestAppContext) {
     assert_eq!(found, ["Bo Park", "Bo  Park"]);
 }
 
-/// Done when: picking one place keeps proposals made there before, and the
-/// wording a mark takes is what the places are counted by.
+/// Done when: picking one place never changes another, so where marking
+/// it alone would supersede a proposal made elsewhere before, nothing is
+/// marked; and the wording a mark takes is what the places are counted by.
 #[gpui::test]
 fn one_place_keeps_earlier_proposals_and_counts_what_is_marked(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -205,16 +206,16 @@ fn one_place_keeps_earlier_proposals_and_counts_what_is_marked(cx: &mut TestAppC
         " met Ann Lee.",
     );
     find_names(&view, cx, &[(Person, "Lee")]);
-    let text = markdown(&view, cx);
-    let first_lee = text.find("Lee").unwrap();
+    let before = proposed(&view, cx);
+    assert_eq!(before.len(), 2, "{before:?}");
     replace(&view, cx);
     choose(cx, Some(1));
+    assert_eq!(proposed(&view, cx), before, "the review is as it was");
+    apply(&view, cx);
+    let after = markdown(&view, cx);
     assert!(
-        proposed(&view, cx)
-            .iter()
-            .any(|(t, at)| *at <= first_lee && first_lee < at + t.len()),
-        "the first place's earlier proposal stays: {:?}",
-        proposed(&view, cx)
+        after.trim_end().ends_with("Ann PERSON_1 met Ann PERSON_1."),
+        "{after:?}"
     );
 
     // "Ann." marks "Ann", which stands twice: the user picks.
@@ -249,4 +250,98 @@ fn a_pick_after_the_text_changed_marks_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     choose(cx, Some(0));
     assert!(proposed(&view, cx).is_empty(), "nothing marked");
+}
+
+/// Done when: All marks every place whatever its spelling, one name
+/// throughout, each place keeping its own spelling.
+#[gpui::test]
+fn all_marks_every_spelling_as_one_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = document(
+        &tabs,
+        cx,
+        dir.path(),
+        "acme.pdf",
+        "Acme Ltd",
+        " met Acme  Ltd.",
+    );
+    replace(&view, cx);
+    choose(cx, Some(2));
+    let found: Vec<_> = proposed(&view, cx).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(found, ["Acme Ltd", "Acme  Ltd"]);
+    apply(&view, cx);
+    let after = markdown(&view, cx);
+    assert!(after.trim_end().ends_with("ORG_1 met ORG_1."), "{after:?}");
+}
+
+/// Done when: a note marker ends a word for the places as for the review,
+/// so "Ann¹" is a place too and the user picks.
+#[gpui::test]
+fn a_place_before_a_note_marker_counts(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = document(&tabs, cx, dir.path(), "ann.pdf", "Ann", " met Ann\u{b9}.");
+    let first = markdown(&view, cx).find("Ann").unwrap();
+    replace(&view, cx);
+    assert!(proposed(&view, cx).is_empty(), "nothing until a pick");
+    choose(cx, Some(0));
+    assert_eq!(proposed(&view, cx), [("Ann".into(), first)]);
+}
+
+/// Done when: overlapping places are each a row, and there is no All when
+/// they can't all be marked.
+#[gpui::test]
+fn overlapping_places_are_rows_without_all(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = document(&tabs, cx, dir.path(), "lee.pdf", "Lee Lee", " Lee.");
+    let first = markdown(&view, cx).find("Lee Lee").unwrap();
+    replace(&view, cx);
+    assert!(proposed(&view, cx).is_empty(), "nothing until a pick");
+    // Two rows: a third step comes back to the first.
+    choose(cx, Some(2));
+    assert_eq!(proposed(&view, cx), [("Lee Lee".into(), first)]);
+}
+
+/// Done when: text standing only inside a mention kept as written offers
+/// no Replace with alias.
+#[gpui::test]
+fn text_inside_a_kept_mention_offers_nothing(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = document(&tabs, cx, dir.path(), "lee.pdf", "Lee", "");
+    let at = markdown(&view, cx).find("Lee").unwrap();
+    let editor = cx.update(|_, cx| view.read(cx).editor.clone());
+    editor.update(cx, |e, cx| e.replace_range(at..at, "Ann ", cx));
+    cx.run_until_parked();
+    find_names(&view, cx, &[(Person, "Ann Lee")]);
+    view.update(cx, |view, cx| {
+        let candidate = view.pii.review().candidates()[0].clone();
+        (view.pii.review_mut()).keep_mentions([(candidate.variant, candidate.range)]);
+        view.review_changed(cx);
+    });
+    cx.run_until_parked();
+    assert!(proposed(&view, cx).is_empty(), "kept as written");
+    assert!(items(&view, cx).is_empty(), "no mark can go there");
+}
+
+/// Done when: a mark made from the Original keeps the manual popup's Enter,
+/// which applies it.
+#[gpui::test]
+fn enter_applies_a_mark_made_from_the_original(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = document(&tabs, cx, dir.path(), "note.pdf", "Ann Lee", "");
+    replace(&view, cx);
+    assert_eq!(proposed(&view, cx).len(), 1);
+    cx.dispatch_action(crate::review::PiiConfirm);
+    cx.run_until_parked();
+    let after = markdown(&view, cx);
+    assert!(after.trim_end().ends_with("PERSON_1"), "{after:?}");
 }
