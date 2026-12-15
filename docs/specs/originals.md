@@ -64,12 +64,16 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Selection and Copy (#1561): a drag (scrolling past the edges), Shift-click
   across pages, a double-click word, a triple-click line, and Select All.
   The viewer never writes the clipboard: it hands the host the text, in
-  draw order (a header or footer drawn out of place at its page edge) with
-  pages joined by one blank line, and whether a page it
-  touches is uncertain. The host puts it there plainly only when nothing is
-  uncertain and every place its words stand in the Markdown checks clean
-  as a hand copy, with the review settled and no name the tab knows in it;
-  otherwise marked. A Copy still waiting for its pages copies what was
+  draw order with pages joined by one blank line, the whole text layer
+  joined the same way, and whether a page it touches is uncertain. A
+  header or footer drawn out of place, in the page's outer 15% and 1.5
+  lines clear of the body, reads at its page edge; other lines keep draw
+  order. Copy joins its text off the UI thread, uncapped. The host puts it
+  there plainly only when nothing is uncertain, every place its words
+  stand in the Markdown (overlapping ones too) checks clean as a hand
+  copy, the Markdown holds them as often as the text layer does, the
+  review is settled, and no name the tab knows is in it, raw or with
+  whitespace collapsed; otherwise marked. A Copy still waiting for its pages copies what was
   selected when asked, and drops itself if the clipboard was written since
   it was asked (any app write, counted in `app/clipboard.rs`, or the
   system's change count) or another command or a press came first. ⇧⌘C (Copy for AI) never takes it.

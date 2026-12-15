@@ -10,15 +10,16 @@
 //!
 //! A copy from the source pane is the original file's text: plain only when
 //! nothing in it is uncertain and its words, read as the Markdown holds them,
-//! are clean wherever they stand there; a name the Markdown replaced can't be
-//! found there, so it is marked. No "Replace N and Copy" there.
+//! are clean wherever they stand there, and the Markdown holds them as often
+//! as the source does; a name the Markdown replaced can't be found there, so
+//! it is marked. No "Replace N and Copy" there.
 use super::text;
 use crate::document::DocumentView;
 use gpui::{App, ClipboardItem, Context, WeakEntity};
 use mdoc_editor::CopyCheck;
 use mdoc_pii::{
     decisions::{Decision, Mentions},
-    restore::RestoreMap,
+    restore::{Restorable, RestoreMap},
     selection::SelectionCheck,
 };
 use std::ops::Range;
@@ -121,22 +122,28 @@ impl DocumentView {
 
     /// The clipboard item for a copy from the source pane: plain only when
     /// nothing in it is uncertain, the review is settled (no scan, discovery
-    /// or edit scan to come), it holds no name the tab knows, and every place
-    /// its text stands in the current Markdown, as whole words with spaces
-    /// collapsed, is clean; else marked. Too many places to check read as
+    /// or edit scan to come), it holds no name the tab knows (as written, or
+    /// with spaces and line breaks read as one space), and every place its
+    /// text stands in the current Markdown, as whole words with spaces
+    /// collapsed, is clean, with as many places there as in the source's
+    /// text (fewer: the copied one may have changed, and which one stands
+    /// for it can't be told); else marked. Too many places to check read as
     /// not clean.
     pub(crate) fn source_copy_item(&self, copy: &gpui_pdf::SourceCopy, cx: &App) -> ClipboardItem {
         const MAX_PLACES: usize = 64;
         let text = self.editor.read(cx).text();
+        let known = RestoreMap::from_restorable(flat_wordings_too(self.known_identities()));
         let clean = !copy.uncertain
             && self.review_settled()
             && !self.pii.review.edits_unscanned()
-            && RestoreMap::from_restorable(self.known_identities()).known_names(&copy.text) == 0
+            && known.known_names(&copy.text) == 0
+            && known.known_names(&flat(&copy.text)) == 0
             && {
-                let places = places(text, &copy.text);
-                !places.is_empty()
-                    && places.len() <= MAX_PLACES
-                    && places.into_iter().all(|range| {
+                let found = places(text, &copy.text, MAX_PLACES + 1);
+                !found.is_empty()
+                    && found.len() <= MAX_PLACES
+                    && found.len() >= places(&copy.document, &copy.text, found.len() + 1).len()
+                    && found.into_iter().all(|range| {
                         matches!(
                             self.selection_check(text, range),
                             Some(SelectionCheck::Clean)
@@ -244,42 +251,75 @@ impl DocumentView {
     }
 }
 
+/// `text` with every run of whitespace read as one space, none at its ends.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `known` with each wording also read as [`flat`] reads it: a name split
+/// over lines is still that name.
+fn flat_wordings_too(mut known: Restorable) -> Restorable {
+    for name in &mut known.names {
+        let flats: Vec<_> = (name.wordings.iter())
+            .filter(|(_, wording)| flat(wording) != **wording)
+            .map(|(no, wording)| (*no, flat(wording).into()))
+            .collect();
+        name.wordings.extend(flats);
+    }
+    let flats: Vec<_> = (known.pending.iter())
+        .filter(|pending| flat(&pending.wording) != *pending.wording)
+        .map(|pending| mdoc_pii::restore::Pending {
+            wording: flat(&pending.wording).into(),
+            ..pending.clone()
+        })
+        .collect();
+    known.pending.extend(flats);
+    known
+}
+
 /// Where `needle` stands in `text` as whole words, with every run of
-/// whitespace in either read as one space: the byte ranges in `text`.
-fn places(text: &str, needle: &str) -> Vec<Range<usize>> {
-    let needle = needle.split_whitespace().collect::<Vec<_>>().join(" ");
+/// whitespace in either read as one space: the byte ranges in `text`,
+/// overlapping ones included ("New York, New York" twice in "New York, New
+/// York, New York"), the first `most` of them.
+fn places(text: &str, needle: &str, most: usize) -> Vec<Range<usize>> {
+    let needle = flat(needle);
     if needle.is_empty() {
         return Vec::new();
     }
     // `text` with its whitespace collapsed, and where each byte came from.
-    let mut flat = String::with_capacity(text.len());
+    let mut collapsed = String::with_capacity(text.len());
     let mut from = Vec::with_capacity(text.len());
     let mut space = false;
     for (at, c) in text.char_indices() {
         if c.is_whitespace() {
-            space = !flat.is_empty();
+            space = !collapsed.is_empty();
             continue;
         }
         if std::mem::take(&mut space) {
-            flat.push(' ');
+            collapsed.push(' ');
             from.push(at);
         }
-        let before = flat.len();
-        flat.push(c);
-        from.extend(std::iter::repeat_n(at, flat.len() - before));
+        let before = collapsed.len();
+        collapsed.push(c);
+        from.extend(std::iter::repeat_n(at, collapsed.len() - before));
     }
     // Whole words only: "Ann" is not in "Annual".
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    flat.match_indices(&needle)
-        .filter(|(start, found)| {
-            let (before, after) = (&flat[..*start], &flat[start + found.len()..]);
-            !(word(before.chars().next_back()) && word(needle.chars().next()))
-                && !(word(after.chars().next()) && word(needle.chars().next_back()))
-        })
-        .map(|(start, found)| {
-            let last = start + found.len() - 1;
+    let mut found = Vec::new();
+    let mut at = 0;
+    while found.len() < most
+        && let Some(start) = collapsed[at..].find(&needle).map(|i| at + i)
+    {
+        let (before, after) = (&collapsed[..start], &collapsed[start + needle.len()..]);
+        if !(word(before.chars().next_back()) && word(needle.chars().next()))
+            && !(word(after.chars().next()) && word(needle.chars().next_back()))
+        {
+            let last = start + needle.len() - 1;
             let end = from[last] + text[from[last]..].chars().next().map_or(0, char::len_utf8);
-            from[start]..end
-        })
-        .collect()
+            found.push(from[start]..end);
+        }
+        // The next may overlap this one.
+        at = start + collapsed[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    found
 }

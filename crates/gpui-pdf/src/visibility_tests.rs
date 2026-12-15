@@ -556,9 +556,11 @@ fn transparent_or_clipped_out_text_is_out() {
     assert!(only_visible_alice(page));
 }
 
-/// Select All and Copy hand the host the visible text only, page by page;
-/// a page that could not be judged makes the copy uncertain;
-/// another command first supersedes a Copy still waiting for its pages.
+/// Select All and Copy hand the host the visible text only, page by page:
+/// no covered word, an embedded OCR word only over its scan's ink; a page
+/// that could not be judged (a cover it can't place, more paints than it
+/// judges) makes the copy uncertain; another command first supersedes a
+/// Copy still waiting for its pages.
 #[gpui::test]
 fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
     use std::{cell::RefCell, rc::Rc};
@@ -590,8 +592,36 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
         [0.; 4],
         dictionary! { "Rect" => Object::Reference((999, 0)) },
     );
-    for (second, uncertain) in [(vec![], false), (vec![unreadable], true)] {
-        let source = Arc::new(bytes(second));
+    // OCR over the scan's ink is verified; over its blank paper, rejected.
+    let ocr = pdf(vec![Page {
+        content: format!(
+            "{SCAN}{}{}",
+            word(60, 120, "3 Tr", "Inked"),
+            word(170, 120, "3 Tr", "Blank")
+        ),
+        ..Page::default()
+    }]);
+    // Past the paints judged, a word painted over keeps its text.
+    let overflow = pdf(vec![Page {
+        content: format!(
+            "{}{}1 g 45 295 50 20 re f\n",
+            "0 g 0 0 1 1 re f\n".repeat(10_001),
+            word(50, 300, "", "Alice")
+        ),
+        ..Page::default()
+    }]);
+    for (case, source, text, uncertain) in [
+        ("covered", bytes(vec![]), "Alice\n\nBob", false),
+        (
+            "unplaced cover",
+            bytes(vec![unreadable]),
+            "Alice\n\nBob",
+            true,
+        ),
+        ("OCR", ocr, "Inked", false),
+        ("paint overflow", overflow, "Alice", true),
+    ] {
+        let source = Arc::new(source);
         let (view, cx) = cx.add_window_view(|_, cx| {
             PdfView::with_options(
                 crate::PdfSource::Bytes {
@@ -626,7 +656,7 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
         });
         cx.simulate_keystrokes("pagedown");
         cx.run_until_parked();
-        assert!(copies.borrow().is_empty(), "superseded");
+        assert!(copies.borrow().is_empty(), "{case}: superseded");
         view.update(cx, |view, cx| {
             view.select_all(cx);
             view.copy(cx);
@@ -635,9 +665,11 @@ fn select_all_copies_only_what_shows(cx: &mut gpui::TestAppContext) {
         assert_eq!(
             *copies.borrow(),
             [SourceCopy {
-                text: "Alice\n\nBob".into(),
+                text: text.into(),
+                document: text.into(),
                 uncertain
-            }]
+            }],
+            "{case}"
         );
     }
 }
@@ -1141,4 +1173,48 @@ fn an_apostrophe_high_on_the_line_stays_in_its_word() {
         ..Page::default()
     }]))[0];
     assert_eq!(page.text(), "the party\u{2019}s own");
+}
+
+/// Two columns side by side read as drawn: a column's last line is no
+/// footer, so a drag down the left column never takes the right one.
+#[test]
+fn a_columns_last_line_keeps_its_place() {
+    let content = format!(
+        "{}{}{}{}{}",
+        word(50, 300, "", "Left1"),
+        word(50, 280, "", "Left2"),
+        word(50, 260, "", "Left3"),
+        word(220, 300, "", "Right1"),
+        word(220, 280, "", "Right2"),
+    );
+    let page = &layers(pdf(vec![Page {
+        content,
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "Left1\nLeft2\nLeft3\nRight1\nRight2");
+}
+
+/// On a turned page a drag along a word takes it whole: the side of a glyph
+/// a point lies on is read along its baseline.
+#[test]
+fn a_drag_along_a_turned_word_takes_it_whole() {
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 300, "", "Alpha"),
+        extra: dictionary! { "Rotate" => 90 },
+        ..Page::default()
+    }]))[0];
+    // The word runs down the page; its glyphs' middles lie near x 0.76.
+    let word = page.find_matches("Alpha")[0][0];
+    let before = crate::NormPoint {
+        x: 0.765,
+        y: word.y - 0.01,
+    };
+    let after = crate::NormPoint {
+        x: 0.752,
+        y: word.y + word.h + 0.01,
+    };
+    assert_eq!(
+        page.text_in(page.offset_at(before)..page.offset_at(after)),
+        "Alpha"
+    );
 }

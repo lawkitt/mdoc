@@ -912,7 +912,7 @@ pub type CloseFn = Rc<dyn Fn(&mut Window, &mut gpui::App)>;
 /// Cache state for a page's extracted text layer.
 enum TextSlot {
     Loading,
-    Ready(PageText),
+    Ready(Arc<PageText>),
     Failed,
 }
 
@@ -1675,7 +1675,7 @@ impl PdfView {
                 this.page_text.insert(
                     page,
                     match extracted {
-                        Some(pt) => TextSlot::Ready(pt),
+                        Some(pt) => TextSlot::Ready(Arc::new(pt)),
                         None => TextSlot::Failed,
                     },
                 );
@@ -2617,6 +2617,12 @@ impl Render for PdfView {
         // which `point_to_page` maps the cursor against, instead of re-summing
         // `display_height`. That sum drifts from gpui's pixel-snapped layout (~0.18px per
         // Letter page → ~2 text rows off by page 150 of a long PDF).
+        let keep = keep_window(
+            &self.dims,
+            page_width,
+            f32::from(-self.scroll.offset().y),
+            f32::from(self.scroll.bounds().size.height),
+        );
         let mut slots: Vec<gpui::AnyElement> = Vec::with_capacity(self.dims.len());
         for (i, dim) in self.dims.iter().enumerate() {
             let disp_h = display_height(*dim, page_width);
@@ -2689,8 +2695,10 @@ impl Render for PdfView {
                         slot = slot.child(b);
                     }
                 }
-                // The selection, painted as Find paints its matches.
-                if let Some(range) = self.page_range(i)
+                // The selection, painted as Find paints its matches: on the
+                // pages kept on screen only.
+                if (keep.0..=keep.1).contains(&i)
+                    && let Some(range) = self.page_range(i)
                     && let Some(TextSlot::Ready(text)) = self.page_text.get(&i)
                 {
                     for r in text.rects(range) {
