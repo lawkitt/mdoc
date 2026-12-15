@@ -5,6 +5,8 @@ use std::ops::Range;
 
 use mdoc_markdown::lines::{blockquote_prefix, list_prefix};
 
+use crate::markdown::fmt_marker_pairs;
+
 /// A wrap toggle's edit: the replaced range, its text and the selection
 /// after it.
 pub type WrapEdit = (Range<usize>, String, Range<usize>);
@@ -16,7 +18,8 @@ pub type WrapEdit = (Range<usize>, String, Range<usize>);
 /// selected so presses toggle. Whitespace at either end stays outside new
 /// markers: CommonMark does not render `**delta **` as bold (#77). Existing
 /// markers unwrap as selected (`<u> delta </u>`) or once the whitespace is
-/// trimmed (`**delta** `).
+/// trimmed (`**delta** `). Hidden markers at either end whose partner lies
+/// outside the selection are left out first (see [`trim_dangling_markers`]).
 pub fn toggle_wrap_pair(
     source: &str,
     sel: Range<usize>,
@@ -24,6 +27,10 @@ pub fn toggle_wrap_pair(
     close: &str,
 ) -> Option<WrapEdit> {
     if sel.start >= sel.end {
+        return None;
+    }
+    let sel = trim_dangling_markers(source, sel);
+    if sel.is_empty() {
         return None;
     }
     let text = &source[sel.clone()];
@@ -42,6 +49,51 @@ pub fn toggle_wrap_pair(
                 format!("{open}{}{close}", &source[trimmed.clone()]),
                 trimmed.start + ol..trimmed.end + ol,
             ))
+        }
+    }
+}
+
+/// `sel` shrunk off hidden formatting markers whose partner lies outside
+/// it: a `**`, `==`, `~~` or `</u>` at either end, whitespace aside. The
+/// rendered view hides them, so a drag to the end of a formatted word takes
+/// its closing marker along; wrapping that would cross the pairs
+/// (`**<u>word**</u>`), which then show raw. After zorite-editor e473b3c and
+/// 69cc960, with the scanner's own pairs instead of a tag guess.
+fn trim_dangling_markers(source: &str, mut sel: Range<usize>) -> Range<usize> {
+    let first = source[..sel.start].rfind('\n').map_or(0, |i| i + 1);
+    let last = source[sel.end..]
+        .find('\n')
+        .map_or(source.len(), |i| sel.end + i);
+    let mut pairs = Vec::new();
+    let mut at = first;
+    for line in source[first..last].split('\n') {
+        let shift = |r: Range<usize>| r.start + at..r.end + at;
+        pairs.extend(
+            fmt_marker_pairs(line)
+                .into_iter()
+                .map(|(open, close)| (shift(open), shift(close))),
+        );
+        at += line.len() + 1;
+    }
+    loop {
+        let text = &source[sel.clone()];
+        let start = sel.start + (text.len() - text.trim_start().len());
+        let end = sel.start + text.trim_end().len();
+        if start >= end {
+            return sel;
+        }
+        if let Some((_, close)) = pairs
+            .iter()
+            .find(|(open, close)| close.end == end && close.start >= start && open.start < start)
+        {
+            sel.end = close.start;
+        } else if let Some((open, _)) = pairs
+            .iter()
+            .find(|(open, close)| open.start == start && open.end <= end && close.end > end)
+        {
+            sel.start = open.end;
+        } else {
+            return sel;
         }
     }
 }

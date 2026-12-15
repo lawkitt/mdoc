@@ -11,22 +11,20 @@
 //! and every decrypted buffer are wiped when dropped, and nothing is written
 //! to disk.
 //!
-//! The cipher is ported from storytold/craft-libs, `crates/doc-binary/src/
-//! crypt.rs` at revision 712b35379b17e442921c03855d4a5c2a2699968e (MIT OR
-//! Apache-2.0), written there from the public specifications; craft-doc-binary
-//! keeps it private to its reader, which returns a document model rather than
-//! the decrypted file (#1007 item 5).
+//! RC4 and RC4 CryptoAPI are craft-offcrypto's (`craft_offcrypto::rc4`): the
+//! header, the password check and each block's key. The XOR obfuscation is
+//! ported from storytold/craft-libs, `crates/doc-binary/src/crypt.rs` at
+//! revision 712b35379b17e442921c03855d4a5c2a2699968e (MIT OR Apache-2.0),
+//! written there from the public specifications; craft-doc-binary keeps it
+//! private to its reader, which returns a document model rather than the
+//! decrypted file (#1007 item 5).
 
 use crate::import::ImportError;
-use sha1::{Digest, Sha1};
-use zeroize::{Zeroize, Zeroizing};
+use craft_offcrypto::rc4::Key;
+use zeroize::Zeroizing;
 
 /// Bytes at the start of the WordDocument stream that are stored untransformed.
 const FIB_PLAIN: usize = 68;
-/// RC4 re-keys every this many bytes of a stream.
-const BLOCK: usize = 512;
-/// Longest password considered (the specifications' limit for the RC4 schemes).
-const MAX_PASSWORD_CHARS: usize = 255;
 /// XOR obfuscation uses at most this many single-byte password characters.
 const MAX_XOR_PASSWORD: usize = 15;
 /// `FibBase`: `wIdent`, the offset of `flags`, of `lKey`.
@@ -37,10 +35,6 @@ const OFF_LKEY: usize = 0x0E;
 const F_ENCRYPTED: u16 = 0x0100;
 const F_WHICH_TBL_STM: u16 = 0x0200;
 const F_OBFUSCATED: u16 = 0x8000;
-/// `EncryptionHeaderFlags`: `fCryptoAPI`, `fExternal`, `fAES`.
-const H_CRYPTO_API: u32 = 0x04;
-const H_EXTERNAL: u32 = 0x10;
-const H_AES: u32 = 0x20;
 /// Largest stream read, as craft-doc-binary caps it.
 const MAX_STREAM: u64 = 1 << 30;
 
@@ -278,126 +272,6 @@ impl Layout {
 // -------------------------------------------------------------------------
 // Primitives
 
-/// MD5 ([RFC 1321]); the RC4 scheme is defined on it.
-fn md5(data: &[u8]) -> [u8; 16] {
-    const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-    // K[i] = floor(2^32 * abs(sin(i + 1))), as the RFC defines it.
-    let k: Vec<u32> = (0..64u32)
-        .map(|i| (f64::from(i + 1).sin().abs() * 4_294_967_296.0) as u32)
-        .collect();
-    let (mut a0, mut b0, mut c0, mut d0) = (
-        0x6745_2301u32,
-        0xefcd_ab89u32,
-        0x98ba_dcfeu32,
-        0x1032_5476u32,
-    );
-    // It holds the password's hash input: wiped when dropped.
-    let mut msg = Zeroizing::new(Vec::with_capacity(data.len() + 72));
-    msg.extend_from_slice(data);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&(data.len() as u64).wrapping_mul(8).to_le_bytes());
-    for chunk in msg.as_chunks::<64>().0 {
-        let mut m = [0u32; 16];
-        for (w, b) in m.iter_mut().zip(chunk.as_chunks::<4>().0) {
-            *w = u32::from_le_bytes(*b);
-        }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        for i in 0..64usize {
-            let (f, g) = match i / 16 {
-                0 => ((b & c) | (!b & d), i),
-                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
-                2 => (b ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (b | !d), (7 * i) % 16),
-            };
-            let f = f.wrapping_add(a).wrapping_add(k[i]).wrapping_add(m[g]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(f.rotate_left(S[i]));
-        }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-    }
-    let mut out = [0u8; 16];
-    for (o, v) in out.as_chunks_mut::<4>().0.iter_mut().zip([a0, b0, c0, d0]) {
-        *o = v.to_le_bytes();
-    }
-    out
-}
-
-/// SHA-1, as [MS-OFFCRYPTO] §2.3.5 specifies for the RC4 CryptoAPI key
-/// derivation: part of the file format, not a choice made here.
-fn sha1(parts: &[&[u8]]) -> Vec<u8> {
-    let mut hash = Sha1::new();
-    for part in parts {
-        hash.update(part);
-    }
-    hash.finalize().to_vec()
-}
-
-/// The RC4 stream cipher.
-struct Rc4 {
-    s: [u8; 256],
-    i: u8,
-    j: u8,
-}
-
-impl Rc4 {
-    fn new(key: &[u8]) -> Rc4 {
-        let mut s = [0u8; 256];
-        for (n, v) in s.iter_mut().enumerate() {
-            *v = n as u8;
-        }
-        let kl = key.len().max(1);
-        let mut j = 0u8;
-        for i in 0..256usize {
-            let k = key.get(i % kl).copied().unwrap_or(0);
-            j = j.wrapping_add(s[i]).wrapping_add(k);
-            s.swap(i, usize::from(j));
-        }
-        Rc4 { s, i: 0, j: 0 }
-    }
-
-    fn next(&mut self) -> u8 {
-        self.i = self.i.wrapping_add(1);
-        self.j = self.j.wrapping_add(self.s[usize::from(self.i)]);
-        self.s.swap(usize::from(self.i), usize::from(self.j));
-        self.s[usize::from(self.s[usize::from(self.i)].wrapping_add(self.s[usize::from(self.j)]))]
-    }
-
-    fn apply(&mut self, data: &mut [u8]) {
-        for b in data {
-            *b ^= self.next();
-        }
-    }
-}
-
-/// The key schedule is derived from the password: wiped when dropped.
-impl Drop for Rc4 {
-    fn drop(&mut self) {
-        self.s.zeroize();
-    }
-}
-
-fn utf16le(password: &str) -> Zeroizing<Vec<u8>> {
-    Zeroizing::new(
-        password
-            .encode_utf16()
-            .take(MAX_PASSWORD_CHARS)
-            .flat_map(u16::to_le_bytes)
-            .collect(),
-    )
-}
-
 fn u16_at(d: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
         d.get(at..at.checked_add(2)?)?.try_into().ok()?,
@@ -531,9 +405,9 @@ enum Cipher {
         array: [u8; 16],
     },
     Rc4 {
-        base: Zeroizing<Vec<u8>>,
-        crypto_api: bool,
-        key_len: usize,
+        key: Key,
+        /// Where the Table stream's transformed bytes start: past the
+        /// encryption header.
         table_skip: usize,
     },
 }
@@ -552,124 +426,15 @@ impl Cipher {
             }
             return Err(ImportError::WrongPassword);
         }
-        let major = u16_at(table, 0).ok_or(ImportError::Damaged)?;
-        let minor = u16_at(table, 2).ok_or(ImportError::Damaged)?;
-        match (major, minor) {
-            (1, 1) => Self::open_rc4(table, password),
-            (2..=4, 2) => Self::open_crypto_api(table, password),
-            _ => Err(ImportError::Encrypted),
-        }
-    }
-
-    fn open_rc4(table: &[u8], password: &str) -> Result<Cipher, ImportError> {
-        let salt = table.get(4..20).ok_or(ImportError::Damaged)?;
-        let enc_verifier = table.get(20..36).ok_or(ImportError::Damaged)?;
-        let enc_hash = table.get(36..52).ok_or(ImportError::Damaged)?;
-        let h0 = md5(&utf16le(password));
-        let mut buf = Zeroizing::new(Vec::with_capacity(336));
-        for _ in 0..16 {
-            buf.extend_from_slice(&h0[..5]);
-            buf.extend_from_slice(salt);
-        }
-        let base = Zeroizing::new(md5(&buf)[..5].to_vec());
-        let cipher = Cipher::Rc4 {
-            base,
-            crypto_api: false,
-            key_len: 16,
-            table_skip: 52,
-        };
-        let mut rc4 = Rc4::new(&cipher.block_key(0));
-        let mut verifier = enc_verifier.to_vec();
-        let mut hash = enc_hash.to_vec();
-        rc4.apply(&mut verifier);
-        rc4.apply(&mut hash);
-        if md5(&verifier)[..] != hash[..] {
-            return Err(ImportError::WrongPassword);
-        }
-        Ok(cipher)
-    }
-
-    fn open_crypto_api(table: &[u8], password: &str) -> Result<Cipher, ImportError> {
-        let hflags = u32_at(table, 4).ok_or(ImportError::Damaged)?;
-        // An external provider, or AES, which [MS-OFFCRYPTO] defines only for
-        // the newer encrypted packages: no public scheme to follow.
-        if hflags & (H_EXTERNAL | H_AES) != 0 || hflags & H_CRYPTO_API == 0 {
-            return Err(ImportError::Encrypted);
-        }
-        let hsize =
-            usize::try_from(u32_at(table, 8).ok_or(ImportError::Damaged)?).unwrap_or(usize::MAX);
-        // EncryptionHeader: flags, sizeExtra, algId, algIdHash, keySize,
-        // providerType, 2 reserved words and the CSP name, from byte 12.
-        if hsize < 32 || hsize > table.len() {
-            return Err(ImportError::Damaged);
-        }
-        let alg_id = u32_at(table, 20).ok_or(ImportError::Damaged)?;
-        let alg_hash = u32_at(table, 24).ok_or(ImportError::Damaged)?;
-        if !matches!(alg_id, 0 | 0x6801) || !matches!(alg_hash, 0 | 0x8004) {
-            return Err(ImportError::Encrypted);
-        }
-        let mut bits = u32_at(table, 28).ok_or(ImportError::Damaged)?;
-        if bits == 0 {
-            bits = 40;
-        }
-        if !(40..=128).contains(&bits) || bits % 8 != 0 {
-            return Err(ImportError::Encrypted);
-        }
-        let key_len = (bits / 8) as usize;
-        // EncryptionVerifier: saltSize, salt[16], encryptedVerifier[16],
-        // verifierHashSize, encryptedVerifierHash[20].
-        let v = 12 + hsize;
-        if u32_at(table, v) != Some(16) {
-            return Err(ImportError::Damaged);
-        }
-        let salt = table.get(v + 4..v + 20).ok_or(ImportError::Damaged)?;
-        let enc_verifier = table.get(v + 20..v + 36).ok_or(ImportError::Damaged)?;
-        if u32_at(table, v + 36) != Some(20) {
-            return Err(ImportError::Encrypted);
-        }
-        let enc_hash = table.get(v + 40..v + 60).ok_or(ImportError::Damaged)?;
-        let base = Zeroizing::new(sha1(&[salt, &utf16le(password)]));
-        let cipher = Cipher::Rc4 {
-            base,
-            crypto_api: true,
-            key_len,
-            table_skip: v + 60,
-        };
-        let mut rc4 = Rc4::new(&cipher.block_key(0));
-        let mut verifier = enc_verifier.to_vec();
-        let mut hash = enc_hash.to_vec();
-        rc4.apply(&mut verifier);
-        rc4.apply(&mut hash);
-        if sha1(&[&verifier]) != hash {
-            return Err(ImportError::WrongPassword);
-        }
-        Ok(cipher)
-    }
-
-    /// The RC4 key of stream block `block`.
-    fn block_key(&self, block: u32) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(match self {
-            Cipher::Xor { .. } => Vec::new(),
-            Cipher::Rc4 {
-                base,
-                crypto_api: false,
-                ..
-            } => md5(&[base.as_slice(), &block.to_le_bytes()].concat()).to_vec(),
-            Cipher::Rc4 {
-                base,
-                crypto_api: true,
-                key_len,
-                ..
-            } => {
-                let mut k = sha1(&[base, &block.to_le_bytes()]);
-                k.truncate(*key_len);
-                // A 40-bit key is zero-padded to 128 bits.
-                if *key_len == 5 {
-                    k.resize(16, 0);
-                }
-                k
-            }
-        })
+        let (key, table_skip) = Key::open(table, password).map_err(|error| match error {
+            craft_offcrypto::Error::WrongPassword => ImportError::WrongPassword,
+            // AES, an external provider, or a version, cipher, hash or key
+            // size the RC4 schemes don't define: no password opens it here.
+            craft_offcrypto::Error::Unsupported(_) => ImportError::Encrypted,
+            // Malformed, and whatever a later revision adds.
+            _ => ImportError::Damaged,
+        })?;
+        Ok(Cipher::Rc4 { key, table_skip })
     }
 
     /// Where the Table stream's transformed bytes start.
@@ -693,20 +458,7 @@ impl Cipher {
                     }
                 }
             }
-            Cipher::Rc4 { .. } => {
-                for (n, chunk) in data.chunks_mut(BLOCK).enumerate() {
-                    let Ok(block) = u32::try_from(n) else {
-                        return;
-                    };
-                    let mut rc4 = Rc4::new(&self.block_key(block));
-                    let start = n * BLOCK;
-                    // The keystream runs over the untransformed bytes too.
-                    let plain = skip.saturating_sub(start).min(chunk.len());
-                    let head = chunk[..plain].to_vec();
-                    rc4.apply(chunk);
-                    chunk[..plain].copy_from_slice(&head);
-                }
-            }
+            Cipher::Rc4 { key, .. } => key.decrypt_blocks(data, skip),
         }
     }
 }

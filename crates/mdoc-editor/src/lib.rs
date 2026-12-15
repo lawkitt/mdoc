@@ -203,6 +203,10 @@ pub fn key_bindings(mac: bool) -> Vec<KeyBinding> {
             KeyBinding::new("ctrl-end", DocumentEnd, ctx),
             KeyBinding::new("ctrl-shift-home", SelectToDocumentStart, ctx),
             KeyBinding::new("ctrl-shift-end", SelectToDocumentEnd, ctx),
+            // The older Windows clipboard keys (zorite-editor 2e0c473).
+            KeyBinding::new("ctrl-insert", Copy, ctx),
+            KeyBinding::new("shift-insert", Paste, ctx),
+            KeyBinding::new("shift-delete", Cut, ctx),
         ]);
     }
     bindings
@@ -3445,11 +3449,16 @@ impl EditorState {
                 }
             }
         }
+        // Going up, `target_y` can sit in a gap below the line (a code box's
+        // bottom pad), past its last row, where gpui answers index 0: clamp to
+        // the middle of the last row (zorite-editor f38fd45).
+        let lh = self.line_h(trow);
         let rel = point(
             (goal - self.rtl_shift(trow)).max(px(0.)),
-            (target_y - self.line_tops[trow]).max(px(0.)),
+            (target_y - self.line_tops[trow])
+                .max(px(0.))
+                .min(lh * (self.row_span(trow).max(1) as f32 - 0.5)),
         );
-        let lh = self.line_h(trow);
         let col = line_index_at(&self.wrapped[trow], self.bidi_map(trow), rel, lh);
         let ends_row =
             self.bidi_map(trow).is_none() && ends_wrapped_row(&self.wrapped[trow], col, rel.y, lh);
@@ -4932,6 +4941,13 @@ enum LineMark {
         /// Fill for a done box (the host's link/accent color; white check on top).
         accent: Hsla,
     },
+    /// A list item's continuation line (Shift+Enter): nothing painted; its
+    /// leading spaces hide and the text sits at its item's `text_inset`.
+    Hang {
+        bullet_x: Pixels,
+        text_inset: Pixels,
+        color: Hsla,
+    },
     /// Thematic break (`---`): a full-width muted divider painted in place of the
     /// source; the line has no body text (reveal-on-caret shows the raw `---`).
     Rule(Hsla),
@@ -4943,7 +4959,9 @@ impl LineMark {
         match self {
             LineMark::Quote { .. } => px(QUOTE_INSET),
             LineMark::Alert { text_inset, .. } => text_inset,
-            LineMark::List { text_inset, .. } | LineMark::Check { text_inset, .. } => text_inset,
+            LineMark::List { text_inset, .. }
+            | LineMark::Check { text_inset, .. }
+            | LineMark::Hang { text_inset, .. } => text_inset,
             LineMark::Rule(_) => px(0.),
         }
     }

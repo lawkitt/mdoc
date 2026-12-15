@@ -244,6 +244,7 @@ pub(crate) const COPY_SHELF_DOCUMENT_1_8_FOR_AI: &str = "Copy shelf document 1â€
 pub(crate) const KEY_ENTER: &str = "Enter";
 pub(crate) const KEY_BACKSPACE: &str = "Backspace";
 pub(crate) const KEY_DELETE: &str = "Delete";
+pub(crate) const KEY_INSERT: &str = "Insert";
 pub(crate) const KEY_ESC: &str = "Esc";
 pub(crate) const KEY_MENU: &str = "Menu";
 pub(crate) const KEY_TAB: &str = "Tab";

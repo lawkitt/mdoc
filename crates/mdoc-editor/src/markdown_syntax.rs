@@ -255,7 +255,16 @@ pub(crate) fn hidden_runs(
     // within it — which lets a diagnostic (source coords) map straight onto
     // the display.
     let mut segs: Vec<(Range<usize>, Option<&SpanStyle>, Option<&str>)> = Vec::new();
-    let mut pos = 0;
+    // A hidden prefix with no marker span of its own (a list continuation
+    // line's leading spaces) hides as plain source.
+    let mut pos = if hide_prefix > 0
+        && line.get(..hide_prefix).is_some_and(|p| p.trim().is_empty())
+        && spans.first().is_none_or(|s| s.range.start >= hide_prefix)
+    {
+        hide_prefix
+    } else {
+        0
+    };
     let mut k = 0;
     while k < spans.len() {
         let span = &spans[k];
