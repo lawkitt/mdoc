@@ -557,10 +557,9 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
             .filter(|v| v.len() == 4)
             .map(|v| Rect::new(v[0], v[1], v[2], v[3]).abs());
         let (user, counted) = match mark {
-            // A square paints its `/Rect` less its `/RD` margins, read both
-            // ways (see `insets`).
+            // A square paints its `/Rect` less its `/RD` margins.
             Mark::Square => match rect {
-                Some(rect) => (insets(rect, numbers(&annot, b"RD")), 1),
+                Some(rect) => (vec![inset(rect, numbers(&annot, b"RD"))], 1),
                 None => (Vec::new(), 0),
             },
             // A redaction or highlight marks its quads, when it has any;
@@ -725,29 +724,21 @@ pub(crate) fn drawn_annotations(page: &Page<'_>, initial: Affine) -> Vec<DrawnAn
 }
 
 /// `rect` less the `/RD` margins `rd`, when they are four non-negative
-/// numbers that leave a box; `rect` otherwise. The specification orders
-/// them left, top, right, bottom; the converter reads left, bottom, right,
-/// top. Both boxes cover, so a word either one hides stays out.
-fn insets(rect: Rect, rd: Option<Vec<f64>>) -> Vec<Rect> {
-    let Some(&[l, a, r, b]) = rd.as_deref() else {
-        return vec![rect];
+/// numbers that leave a box; `rect` otherwise. They are the left, top,
+/// right and bottom differences, in that order (ISO 32000-1, Table 180), as
+/// the converter reads them.
+fn inset(rect: Rect, rd: Option<Vec<f64>>) -> Rect {
+    let Some(&[l, t, r, b]) = rd.as_deref() else {
+        return rect;
     };
-    if [l, a, r, b].iter().any(|v| *v < 0.) {
-        return vec![rect];
+    if [l, t, r, b].iter().any(|v| *v < 0.) {
+        return rect;
     }
-    let inner = |bottom: f64, top: f64| {
-        let inner = Rect::new(rect.x0 + l, rect.y0 + bottom, rect.x1 - r, rect.y1 - top);
-        if inner.width() > 0. && inner.height() > 0. {
-            inner
-        } else {
-            rect
-        }
-    };
-    let (spec, converter) = (inner(b, a), inner(a, b));
-    if spec == converter {
-        vec![spec]
+    let inner = Rect::new(rect.x0 + l, rect.y0 + b, rect.x1 - r, rect.y1 - t);
+    if inner.width() > 0. && inner.height() > 0. {
+        inner
     } else {
-        vec![spec, converter]
+        rect
     }
 }
 

@@ -690,23 +690,26 @@ fn a_redactions_quads_cover_when_its_rect_cant_be_read() {
 
 #[test]
 fn a_squares_margins_leave_the_box_it_paints() {
-    // /RD 20 from one edge: whichever reading of its order, the name under
-    // the box the converter reads (the upper half) is out.
+    // /RD is left, top, right, bottom: a bottom margin of 20 leaves the
+    // upper half painted, over the name; the lower half, where the other
+    // order would paint, shows its word.
     let square = annot(
         "Square",
         [40., 100., 150., 140.],
-        dictionary! { "IC" => numbers(&[0.]), "RD" => numbers(&[0., 20., 0., 0.]) },
+        dictionary! { "IC" => numbers(&[0.]), "RD" => numbers(&[0., 0., 0., 20.]) },
     );
     let page = &layers(pdf(vec![Page {
         content: format!(
-            "{}{}",
+            "{}{}{}",
             word(50, 125, "", "Alice"),
+            word(50, 104, "", "Amber"),
             word(50, 200, "", "Alice")
         ),
         annots: vec![square],
         ..Page::default()
     }]))[0];
     assert!(only_visible_alice(page));
+    assert_eq!(hits(page, "amber").len(), 1);
 }
 
 #[test]
@@ -1016,7 +1019,7 @@ fn marks_past_the_bounds_cover() {
 }
 
 /// The paragraph under every text page's cases (pdf-inspector's
-/// `examples/annotation_cover_fixtures.rs` at 0dddf611, `FILLER`).
+/// `examples/annotation_cover_fixtures.rs` at 4a3626f7, `FILLER`).
 const FILLER: [&str; 10] = [
     "This paragraph of ordinary visible text keeps every fixture page a text page.",
     "It carries enough characters for the detector to read the page as text,",
