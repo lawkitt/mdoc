@@ -1233,8 +1233,7 @@ fn a_drag_along_a_turned_word_takes_it_whole() {
 fn a_covered_word_joined_to_an_uncovered_one_keeps_the_rest() {
     // The scan's fine stripes of ink under x 60–160: drawn twice, narrowed.
     let ink = "q 150 0 0 60 60 100 cm /Im1 Do Q\nq 150 0 0 60 110 100 cm /Im1 Do Q\n";
-    // In 12 pt Helvetica "Account:1234" is 73.4 wide, a twelfth a glyph:
-    // "1234" from 48.9 in.
+    // In 12 pt Helvetica "Account:" is 46.7 wide, then 6.7 a digit.
     let content = format!(
         "{ink}{}{}",
         word(50, 300, "", "Account:1234"),
@@ -1258,8 +1257,9 @@ fn a_covered_word_joined_to_an_uncovered_one_keeps_the_rest() {
 /// the rest; a sliver under half of every glyph leaves the word.
 #[test]
 fn a_grazing_box_takes_only_the_glyphs_under_it() {
-    // "beta" in 12 pt Helvetica spans x 50–73.4, a quarter a glyph.
-    for (case, right, kept) in [("over \"be\"", 59.4, "ta"), ("a sliver", 52., "beta")] {
+    // "beta" in 12 pt Helvetica: b 50–56.7, e to 63.3, t to 66.7, a to
+    // 73.4, each glyph over its own width.
+    for (case, right, kept) in [("over \"be\"", 60.5, "ta"), ("a sliver", 52., "beta")] {
         let page = &layers(pdf(vec![Page {
             content: word(50, 300, "", "beta"),
             annots: vec![annot("Redact", [45., 295., right, 315.], Dictionary::new())],
@@ -1267,4 +1267,99 @@ fn a_grazing_box_takes_only_the_glyphs_under_it() {
         }]))[0];
         assert_eq!(page.text(), kept, "{case}");
     }
+}
+
+/// In a proportional font each glyph is judged where it stands: a box over
+/// the digits after wide letters takes the digits, and the narrow letters
+/// after them stay (#1851 review).
+#[test]
+fn a_box_over_proportional_glyphs_takes_those_it_holds() {
+    // 12 pt Helvetica: eight W to 140.6, the digits to 167.3, then the i.
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 300, "", "WWWWWWWW1234iiiiiiii"),
+        annots: vec![annot("Redact", [140., 295., 168., 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "1234").is_empty(), "{:?}", page.text());
+    assert!(
+        !page.text().contains(['1', '2', '3', '4']),
+        "{:?}",
+        page.text()
+    );
+    assert_eq!(hits(page, "wwwwwwww").len(), 1);
+    assert_eq!(hits(page, "iiiiiiii").len(), 1);
+}
+
+/// An `/ActualText` span goes whole when any glyph of it is covered or
+/// hidden, wherever its glyphs stand: its text can't be told apart by glyph
+/// (#1851 review).
+#[test]
+fn an_actual_text_span_goes_whole_when_any_glyph_is_out() {
+    // "Account:" on one line and "1234" on another, one span; the digits
+    // covered, or drawn white on the paper.
+    let span = |digits: &str| {
+        format!(
+            // First: the fill colour lasts past `ET`.
+            "{}/Span <</ActualText (Account:1234)>> BDC {}{}EMC\n",
+            word(50, 200, "", "Alice"),
+            word(50, 300, "", "Account:"),
+            word(100, 260, digits, "1234"),
+        )
+    };
+    let redact = annot("Redact", [99., 255., 128., 275.], Dictionary::new());
+    for (case, content, annots) in [
+        ("covered", span(""), vec![redact]),
+        ("hidden", span("1 g"), vec![]),
+    ] {
+        let page = &layers(pdf(vec![Page {
+            content,
+            annots,
+            ..Page::default()
+        }]))[0];
+        assert_eq!(page.text(), "Alice", "{case}");
+    }
+}
+
+/// `/RD` holding anything but four numbers is no margin: the square covers
+/// its whole `/Rect`, as the converter reads it (#1851 review).
+#[test]
+fn a_squares_malformed_margins_cover_its_whole_box() {
+    let rd = Object::Array(vec![0.into(), 0.into(), 0.into(), 20.into(), Object::Null]);
+    let square = annot(
+        "Square",
+        [40., 100., 150., 140.],
+        dictionary! { "IC" => numbers(&[0.]), "RD" => rd },
+    );
+    let page = &layers(pdf(vec![Page {
+        content: format!(
+            "{}{}{}",
+            word(50, 125, "", "Alice"),
+            word(50, 104, "", "Amber"),
+            word(50, 200, "", "Alice")
+        ),
+        annots: vec![square],
+        ..Page::default()
+    }]))[0];
+    assert!(only_visible_alice(page));
+    assert!(hits(page, "amber").is_empty());
+}
+
+/// Turned text goes by one box of a mark holding half its ink, not by
+/// several together (case 6, #1833): two equal quads over a third of a
+/// glyph each leave it (#1851 review).
+#[test]
+fn turned_text_goes_by_one_box_not_several() {
+    // "W" turned a quarter: its ink up from (300, 300), 11.3 along.
+    let quad = [280., 303.6, 320., 303.6, 280., 300., 320., 300.];
+    let quads = numbers(&[quad, quad].concat());
+    let page = &layers(pdf(vec![Page {
+        content: "BT /F1 12 Tf 0 1 -1 0 300 300 Tm (W) Tj ET\n".into(),
+        annots: vec![annot(
+            "Redact",
+            [280., 300., 320., 303.6],
+            dictionary! { "QuadPoints" => quads },
+        )],
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "W");
 }

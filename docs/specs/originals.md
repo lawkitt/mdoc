@@ -29,15 +29,15 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   (`crates/gpui-pdf/src/visibility.rs`), because the Markdown leaves covered
   text out and a copy must not bring it back; the same word stays where
   it shows.
-- Annotation covers are judged exactly as the converter judges them
+- Annotation covers are judged as the converter judges them
   (pdf-inspector, #1563): by its words (one show operator's characters
-  between spaces, an `/ActualText` span as one) and its word box, half a
-  word under one box of one mark, a run too narrow to place its words
-  judged whole, and its bounds, which fail closed. Short of that, a glyph
-  half under one box goes alone (#1850); `TJ` pen gaps split runs too.
-  Quads cover without a readable `/Rect`; `/RD` is left, top, right,
-  bottom. A field's value goes whole when a mark covers its widget;
-  a mark's own appearance text never counts. The layer holds the
+  between spaces) over their glyphs' measured boxes, half a word under one
+  box of one mark, a run too narrow to place its words judged whole, and
+  its bounds, which fail closed; else a glyph half under one box goes
+  (#1850), and a span with its `/ActualText` whole. `TJ` gaps split runs.
+  Quads cover without a readable `/Rect`; `/RD` is four numbers: left,
+  top, right, bottom. A field's value goes whole when a mark covers its
+  widget; a mark's own appearance text never counts. The layer holds the
   Markdown's words on the converter's fixtures (`tests/fixtures/visibility`,
   letter for letter against `expected.json`). Paint is judged glyph by
   glyph, and may leave out more where it hides a glyph for certain; text that isn't

@@ -724,6 +724,18 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         }
     }
 
+    // An `/ActualText` span any glyph of which is hidden or covered goes
+    // whole: its text can't be told apart by glyph.
+    let gone: std::collections::HashSet<usize> = (candidates.iter().zip(&keep))
+        .filter(|(c, k)| !**k && c.text != " ")
+        .filter_map(|(c, _)| c.span)
+        .collect();
+    for (c, k) in candidates.iter().zip(keep.iter_mut()) {
+        if c.span.is_some_and(|span| gone.contains(&span)) {
+            *k = false;
+        }
+    }
+
     let mut runs = Vec::new();
     let mut gap = false;
     let mut prev: Option<(usize, Point, kurbo::Vec2, f64)> = None;
@@ -927,9 +939,10 @@ const UPRIGHT: f64 = 0.008_727;
 ///
 /// - a word is the non-space characters of one show operator between
 ///   spaces, and an `/ActualText` span is one word;
-/// - its box takes equal shares of the run's advance per character, laid
-///   from the run's origin the way it reads, from a quarter of the run's
-///   height below the baseline to its full height above;
+/// - its box is its glyphs' measured boxes, each over its own advance from
+///   its own pen origin, from a quarter of its height below its baseline to
+///   its full height above; a glyph holding several characters (a
+///   ligature) shares its box equally among them;
 /// - it is covered when one box of one mark holds half of it or more;
 /// - a run narrower than 0.2 of its height per non-space character can't
 ///   place its words: it is judged whole, over its span reaching 0.6 of its
@@ -1006,7 +1019,8 @@ fn judge_unit(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool
 /// `/ActualText` span's (`one_word`). A word is out when a mark covers it;
 /// otherwise each glyph half under one box of a mark is out and the rest
 /// stays, as the converter judges (#1850): "Account:1234" with only "1234"
-/// under a mark keeps "Account:".
+/// under a mark keeps "Account:". A span's text can't be told apart by
+/// glyph, so it goes whole when any glyph of it is out.
 fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]) {
     let Some(first) = run.iter().find(|c| c.text != " ") else {
         return;
@@ -1035,6 +1049,9 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         };
         if one_word {
             judge(0..run.len(), out);
+            if out.iter().any(|&o| o) {
+                out.fill(true);
+            }
             return;
         }
         for word in words(run) {
@@ -1043,68 +1060,84 @@ fn judge_run(run: &[Candidate], one_word: bool, log: &PaintLog, out: &mut [bool]
         return;
     }
     let dir = head.along.x.signum();
-    let chars = |c: &Candidate| c.text.chars().count();
-    let total: usize = run.iter().map(chars).sum();
-    let letters: usize = run.iter().filter(|c| c.text != " ").map(chars).sum();
+    let letters: usize = (run.iter())
+        .filter(|c| c.text != " ")
+        .map(|c| c.text.chars().count())
+        .sum();
     let width = (last.origin.x - head.origin.x) * dir + last.advance * em;
     let (bottom, top) = (head.origin.y - 0.25 * height, head.origin.y + height);
+    // Each glyph's box: over its measured advance from its own pen origin,
+    // from a quarter of its height below its own baseline to its full
+    // height above.
+    let glyph = |c: &Candidate| {
+        let (end, height) = (c.origin.x + c.along.x * c.advance, c.up.hypot());
+        Rect::new(
+            c.origin.x.min(end),
+            c.origin.y - 0.25 * height,
+            c.origin.x.max(end),
+            c.origin.y + height,
+        )
+    };
+    let union = |boxes: &mut dyn Iterator<Item = Rect>| boxes.reduce(|a, b| a.union(b));
     if width < 0.2 * height * letters as f64 {
+        let total: usize = run.iter().map(|c| c.text.chars().count()).sum();
         let reach = 0.6 * height * total as f64;
         let end = head.origin.x + dir * width.max(0.);
-        let area = Rect::new(
-            head.origin.x.min(end) - reach,
-            bottom,
-            head.origin.x.max(end) + reach,
-            top,
-        );
-        if log.touches(area, look, also) {
+        let mut area = Rect::new(head.origin.x.min(end), bottom, head.origin.x.max(end), top);
+        // Wherever its glyphs stand, a span's lines too.
+        if let Some(glyphs) = union(&mut run.iter().map(glyph)) {
+            area = area.union(glyphs);
+        }
+        if log.touches(area.inflate(reach, 0.), look, also) {
             out.fill(true);
         }
         return;
     }
-    let share = width / total as f64;
-    let mut at = 0;
-    let mut word: Option<(usize, usize)> = None;
-    let covered = |from: usize, to: usize| {
-        let (a, b) = (
-            head.origin.x + dir * share * from as f64,
-            head.origin.x + dir * share * to as f64,
-        );
-        log.covers_word(Rect::new(a.min(b), bottom, a.max(b), top), look, also)
+    // A glyph is out when one of its characters, sharing its box equally
+    // (a ligature's), lies half under one box of a mark.
+    let covered = |c: &Candidate| {
+        let (b, n) = (glyph(c), c.text.chars().count().max(1));
+        let share = b.width() / n as f64;
+        (0..n).any(|k| {
+            let x = b.x0 + share * k as f64;
+            let part = Rect::new(x, b.y0, x + share, b.y1);
+            log.covers_word(part, c.look, c.also)
+        })
     };
-    // The word whole, else glyph by glyph: each glyph's share of the
-    // word's characters.
-    let judge = |from: usize, to: usize, range: std::ops::Range<usize>, out: &mut [bool]| {
-        if covered(from, to) {
+    // The word whole, over its glyphs' boxes, else glyph by glyph; a span
+    // whole when any glyph of it is out (its text can't be told apart).
+    let judge = |range: std::ops::Range<usize>, out: &mut [bool]| {
+        let whole = union(&mut (run[range.clone()].iter()).map(glyph))
+            .is_some_and(|word| log.covers_word(word, look, also));
+        if whole {
             out[range].fill(true);
             return;
         }
-        let mut at = from;
         for i in range {
-            let n = chars(&run[i]);
-            if run[i].text != " " && covered(at, at + n) {
+            if run[i].text != " " && covered(&run[i]) {
                 out[i] = true;
             }
-            at += n;
         }
     };
     if one_word {
-        judge(0, total, 0..run.len(), out);
+        judge(0..run.len(), out);
+        if out.iter().any(|&o| o) {
+            out.fill(true);
+        }
         return;
     }
+    let mut word: Option<usize> = None;
     for (i, c) in run.iter().enumerate() {
-        let n = chars(c);
         if c.text == " " {
-            if let Some((s, from)) = word.take() {
-                judge(from, at, s..i, out);
+            if let Some(from) = word.take() {
+                judge(from..i, out);
             }
         } else if word.is_none() {
-            word = Some((i, at));
+            word = Some(i);
         }
-        at += n;
     }
-    if let Some((s, from)) = word {
-        judge(from, at, s..run.len(), out);
+    if let Some(from) = word {
+        judge(from..run.len(), out);
     }
 }
 

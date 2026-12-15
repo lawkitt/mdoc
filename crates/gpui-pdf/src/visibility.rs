@@ -323,9 +323,10 @@ impl PaintLog {
     }
 }
 
-/// The share of the ink area of `boxes` (glyph boxes) that `areas` hold,
-/// each box's overlaps summed and capped at the box. Boxes with no area (a
-/// space) count by their centres when nothing else has area.
+/// The share of the ink area of `boxes` (glyph boxes) that one of `areas`
+/// holds, the most any one does: half under one box, as the converter
+/// judges, not under several together. Boxes with no area (a space) count
+/// by their centres when nothing else has area.
 fn under(areas: &[Rect], boxes: &[Rect]) -> f64 {
     let size: f64 = boxes.iter().map(|b| b.area()).sum();
     if size <= f64::EPSILON {
@@ -334,19 +335,15 @@ fn under(areas: &[Rect], boxes: &[Rect]) -> f64 {
             .any(|b| areas.iter().any(|a| a.contains(b.center())));
         return if hit { 1. } else { 0. };
     }
-    let covered: f64 = boxes
-        .iter()
-        .map(|&b| {
-            let over: f64 = areas
-                .iter()
-                .map(|a| a.intersect(b))
-                .filter(|r| r.width() > 0. && r.height() > 0.)
-                .map(|r| r.area())
-                .sum();
-            over.min(b.area())
-        })
-        .sum();
-    (covered / size).min(1.)
+    let held = |a: &Rect| -> f64 {
+        (boxes.iter())
+            .map(|&b| a.intersect(b))
+            .filter(|r| r.width() > 0. && r.height() > 0.)
+            .map(|r| r.area())
+            .sum()
+    };
+    let most = areas.iter().map(held).fold(0., f64::max);
+    (most / size).min(1.)
 }
 
 fn overlaps(a: Rect, b: Rect) -> bool {
@@ -559,7 +556,7 @@ fn marks(page: &Page<'_>, initial: Affine) -> Marks {
         let (user, counted) = match mark {
             // A square paints its `/Rect` less its `/RD` margins.
             Mark::Square => match rect {
-                Some(rect) => (vec![inset(rect, numbers(&annot, b"RD"))], 1),
+                Some(rect) => (vec![inset(rect, only_numbers(&annot, b"RD"))], 1),
                 None => (Vec::new(), 0),
             },
             // A redaction or highlight marks its quads, when it has any;
@@ -798,6 +795,13 @@ fn device_box(initial: Affine, pts: [Point; 4]) -> Rect {
     pts[1..]
         .iter()
         .fold(Rect::from_points(pts[0], pts[0]), |r, &p| r.union_pt(p))
+}
+
+/// [`numbers`] when every entry is one: `None` for an array holding
+/// anything else (`[0 0 0 20 null]`), as the converter reads `/RD`.
+fn only_numbers(dict: &Dict<'_>, key: &[u8]) -> Option<Vec<f64>> {
+    let entries = dict.get::<Array<'_>>(key)?.raw_iter().count();
+    numbers(dict, key).filter(|values| values.len() == entries)
 }
 
 fn numbers(dict: &Dict<'_>, key: &[u8]) -> Option<Vec<f64>> {
