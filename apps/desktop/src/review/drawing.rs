@@ -103,6 +103,7 @@ impl DocumentView {
         self.pii.for_ai = for_ai;
         self.editor
             .update(cx, |editor, cx| editor.set_read_only(for_ai, cx));
+        self.schedule_spellcheck(false, cx);
         self.sync_annotations(cx);
         self.names_redrawn(window, cx);
         // Every line around the caret re-wraps; once it has, move the view

@@ -808,7 +808,9 @@ impl Element for EditorElement {
             grip_hb = Some(window.insert_hitbox(all, HitboxBehavior::Normal));
         }
         let gl = grip_left(bounds.origin.x);
+        // Read-only text is read, not rearranged: no grip.
         if editor.markdown_style.is_some()
+            && !editor.read_only
             && editor.line_drag.is_none()
             && mouse.x >= gl - px(4.)
             && mouse.x <= bounds.origin.x + bounds.size.width
@@ -1040,6 +1042,15 @@ impl Element for EditorElement {
         if dragging_col.is_some() || col_resize_grips.iter().any(|gr| gr.band.contains(&mouse)) {
             row_aff = None;
             col_aff = None;
+        }
+        // Read-only text offers no table editing: no pills, cell outline,
+        // resize bands or drag thumbs.
+        if editor.read_only {
+            row_aff = None;
+            col_aff = None;
+            caret_cell = None;
+            col_resize_grips.clear();
+            table_thumbs.clear();
         }
 
         // Map a (line-relative) point to a screen point. Captures `bounds` (Copy)

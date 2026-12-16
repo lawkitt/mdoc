@@ -311,6 +311,14 @@ impl DocumentView {
         // asks whose it is before anything else (#1880); until then, no
         // change for the person reaches it.
         let doubt = self.active_doubt();
+        // A doubt's card is titled with the whole name it asks about.
+        let title = match &doubt {
+            Some(doubt) => (self.editor.read(cx).text())
+                .get(doubt.name.clone())
+                .unwrap_or_default()
+                .to_string(),
+            None => original.to_string(),
+        };
         // A kept mention shows its name read-only; ticking Replace brings
         // the alias and category controls back.
         let identity = review.identity(id).filter(|_| !kept && doubt.is_none());
@@ -558,74 +566,79 @@ impl DocumentView {
                             .text_size(px(15.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(palette.header_fg)
-                            .child(original.to_string())
-                            .tooltip(crate::ui::style::tooltip(original.to_string(), theme)),
+                            .child(title.clone())
+                            .tooltip(crate::ui::style::tooltip(title, theme)),
                     )
-                    .child(
-                        self.with_dropdown(
-                            self.popup_control(
-                                "direct-category",
-                                "",
-                                enabled && (identity.is_some() || kept),
-                                cx,
-                            )
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .px(px(6.))
-                            .text_color(palette.header_muted)
-                            .child(
-                                div()
-                                    .size(px(7.))
-                                    .rounded_full()
-                                    .bg(theme.category(category)),
-                            )
-                            // A kept mention's menu holds only Not a name.
-                            .child(match (&owner, identity.is_some() || kept) {
-                                (Some(owner), _) => format!("{} · {owner} ▾", category.label()),
-                                (None, true) => format!("{} ▾", category.label()),
-                                (None, false) => category.label().to_string(),
-                            })
-                            .aria_label(text::CORRECT_CATEGORY)
-                            .when(identity.is_some() || kept, |v| {
-                                v.on_click(cx.listener(|this, _, window, cx| {
-                                    this.pii.mapping.toggle_category_picker();
-                                    // The menu takes focus.
-                                    if this.pii.mapping.pickers.category {
-                                        this.focus_category_menu(window, cx);
-                                    }
-                                    cx.notify();
-                                }))
-                            })
-                            .map(|v| match mapping.cue {
-                                Some((generation, true)) => {
-                                    let accent = theme.applied();
-                                    v.with_animation(
-                                        SharedString::from(format!("category-cue-{generation}")),
-                                        Animation::new(Duration::from_millis(850))
-                                            .with_easing(gpui::ease_in_out),
-                                        move |v, delta| v.bg(cue_glow(delta, 150., accent)),
-                                    )
-                                    .into_any_element()
-                                }
-                                _ => v.into_any_element(),
-                            }),
-                            (mapping.pickers.category && (identity.is_some() || kept))
-                                .then(|| {
-                                    self.category_menu(
-                                        identity,
-                                        ownable.then(|| owner.clone()),
-                                        enabled,
-                                        cx,
-                                    )
+                    // A doubt is a question about who this is: no category.
+                    .when(doubt.is_none(), |v| {
+                        v.child(
+                            self.with_dropdown(
+                                self.popup_control(
+                                    "direct-category",
+                                    "",
+                                    enabled && (identity.is_some() || kept),
+                                    cx,
+                                )
+                                .flex()
+                                .items_center()
+                                .gap(px(5.))
+                                .px(px(6.))
+                                .text_color(palette.header_muted)
+                                .child(
+                                    div()
+                                        .size(px(7.))
+                                        .rounded_full()
+                                        .bg(theme.category(category)),
+                                )
+                                // A kept mention's menu holds only Not a name.
+                                .child(match (&owner, identity.is_some() || kept) {
+                                    (Some(owner), _) => format!("{} · {owner} ▾", category.label()),
+                                    (None, true) => format!("{} ▾", category.label()),
+                                    (None, false) => category.label().to_string(),
                                 })
-                                .or_else(|| {
-                                    identity
-                                        .filter(|_| mapping.pickers.owner)
-                                        .map(|identity| self.owner_menu(identity, id, enabled, cx))
+                                .aria_label(text::CORRECT_CATEGORY)
+                                .when(identity.is_some() || kept, |v| {
+                                    v.on_click(cx.listener(|this, _, window, cx| {
+                                        this.pii.mapping.toggle_category_picker();
+                                        // The menu takes focus.
+                                        if this.pii.mapping.pickers.category {
+                                            this.focus_category_menu(window, cx);
+                                        }
+                                        cx.notify();
+                                    }))
+                                })
+                                .map(|v| match mapping.cue {
+                                    Some((generation, true)) => {
+                                        let accent = theme.applied();
+                                        v.with_animation(
+                                            SharedString::from(format!(
+                                                "category-cue-{generation}"
+                                            )),
+                                            Animation::new(Duration::from_millis(850))
+                                                .with_easing(gpui::ease_in_out),
+                                            move |v, delta| v.bg(cue_glow(delta, 150., accent)),
+                                        )
+                                        .into_any_element()
+                                    }
+                                    _ => v.into_any_element(),
                                 }),
-                        ),
-                    )
+                                (mapping.pickers.category && (identity.is_some() || kept))
+                                    .then(|| {
+                                        self.category_menu(
+                                            identity,
+                                            ownable.then(|| owner.clone()),
+                                            enabled,
+                                            cx,
+                                        )
+                                    })
+                                    .or_else(|| {
+                                        identity.filter(|_| mapping.pickers.owner).map(|identity| {
+                                            self.owner_menu(identity, id, enabled, cx)
+                                        })
+                                    }),
+                            ),
+                        )
+                    })
                     .when(mentions.len() > 1 && doubt.is_none(), |v| {
                         v.child(
                             div()

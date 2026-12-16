@@ -350,9 +350,20 @@ impl DocumentView {
                         .flex_col()
                         .items_start()
                         .gap_1()
-                        .child(muted(self.reply.summary()).when(cfg!(test), |v| {
-                            v.debug_selector(|| "share-reply-summary".into())
-                        }))
+                        // An alias left unrecognized needs the user: the
+                        // count reads as a caution, not a footnote.
+                        .child(
+                            muted(self.reply.summary())
+                                .when(unresolved > 0, |v| {
+                                    v.text_color(
+                                        crate::ui::style::markdown_style(self.theme.get())
+                                            .alert_caution,
+                                    )
+                                })
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "share-reply-summary".into())
+                                }),
+                        )
                         .when(!restorable, |v| {
                             v.child(
                                 muted(text::NOTHING_CAN_BE_RESTORED.into()).when(cfg!(test), |v| {

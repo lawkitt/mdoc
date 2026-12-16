@@ -78,7 +78,9 @@ pub(crate) fn install_editor_hooks(editor: &mut EditorState, preferences: settin
 impl DocumentView {
     /// What this document checks now, or `None` when it checks nothing.
     fn spelling_options(&self) -> Option<Options> {
+        // For AI is read, not edited: nothing to correct there.
         if self.spelling.off_here
+            || self.reading_view() == crate::document::ReadingView::ForAi
             || self.lifecycle.source_only()
             || self.lifecycle.loading()
             || self.lifecycle.unavailable()
