@@ -32,6 +32,26 @@ fn outlined(v: Control, theme: Theme) -> Control {
         .font_weight(gpui::FontWeight::MEDIUM)
 }
 
+/// A compact outlined button inside a row, a row button's height: the
+/// shelf's Copy for AI and its next step. Its text is small; callers set
+/// its colour.
+pub fn small_button(control: Control, theme: Theme) -> Control {
+    let p = theme.palette();
+    control
+        .flex_shrink_0()
+        .h(px(super::tokens::ROW_BUTTON))
+        .px_2()
+        .flex()
+        .items_center()
+        .gap_1()
+        .rounded(px(super::tokens::RADIUS_ROW))
+        .border_1()
+        .border_color(p.hairline)
+        .text_size(px(super::tokens::TEXT_SMALL))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.hover))
+}
+
 /// A card button without the shared hover/focus styles, which callers set.
 fn card_button(
     id: impl Into<gpui::ElementId>,

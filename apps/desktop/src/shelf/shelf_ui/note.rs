@@ -114,7 +114,7 @@ impl Render for NoteView {
                             theme,
                             true,
                         )
-                        .h(px(28.))
+                        .h(px(crate::ui::tokens::TOOL_HEIGHT))
                         .flex()
                         .items_center()
                         .text_size(px(crate::ui::tokens::TEXT_SMALL))

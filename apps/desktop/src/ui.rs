@@ -29,7 +29,7 @@ use std::time::Duration;
 pub use buttons::{
     FLOATING_BUTTON_HEIGHT, action_control, close_control, control, destructive_button,
     filled_button, floating_button, header_icon, header_icon_untipped, header_menu_icon, key_hint,
-    link_button, primary_button, split_button,
+    link_button, primary_button, small_button, split_button,
 };
 pub use cards::{
     card_actions, card_error, card_hint, card_note, card_surface, card_text, card_title,

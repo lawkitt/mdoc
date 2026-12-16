@@ -35,7 +35,7 @@ impl ShelfView {
             .flex()
             .items_center()
             .px(px(4.))
-            .child(div().w_full().h(px(1.)).bg(p.border))
+            .child(div().w_full().h(px(crate::ui::tokens::RULE)).bg(p.border))
             .into_any_element()
     }
 

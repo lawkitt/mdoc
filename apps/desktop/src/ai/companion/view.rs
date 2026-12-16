@@ -64,7 +64,7 @@ impl CompanionView {
             .flex()
             .items_center()
             .px(px(4.))
-            .child(div().w_full().h(px(1.)).bg(p.border))
+            .child(div().w_full().h(px(crate::ui::tokens::RULE)).bg(p.border))
             .into_any_element()
     }
 
@@ -90,7 +90,7 @@ impl CompanionView {
             .child(
                 ui::header_icon("companion-hide", text::HIDE, ui::Icon::Close, theme, false)
                     .track_focus(&self.hide_focus)
-                    .size(px(22.))
+                    .size(px(crate::ui::tokens::ROW_BUTTON))
                     .on_click(cx.listener(|this, _, window, cx| this.hide(window, cx))),
             );
         let line = div()
@@ -110,7 +110,7 @@ impl CompanionView {
                 .child(
                     div()
                         .flex_shrink_0()
-                        .size(px(8.))
+                        .size(px(crate::ui::tokens::DOT))
                         .rounded_full()
                         .bg(style::project_color(project.hue, theme)),
                 )
@@ -219,9 +219,8 @@ impl CompanionView {
                 .flex_col()
                 .gap_1()
                 .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.bg)
+                .shadow(crate::ui::tokens::frame_shadow(theme))
+                .bg(theme.palette().page)
                 .child(
                     div()
                         .truncate()
@@ -422,9 +421,8 @@ impl CompanionView {
             .h(px(REPLY_TEXT))
             .p_2()
             .rounded(px(crate::ui::tokens::RADIUS_ROW))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.bg)
+            .shadow(crate::ui::tokens::frame_shadow(theme))
+            .bg(theme.palette().page)
             .overflow_y_scroll()
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.set_reply_shown(*hovered, cx)))
             .child(match shown {

@@ -37,7 +37,7 @@ const TITLE_SIZE: f32 = 13.;
 /// wide, and the Copy for AI button; a long Project label gives way first.
 const PROJECT_LABEL_MIN: f32 = 64.;
 const COPY_BUTTON: f32 = 92.;
-const BUTTON_SIZE: f32 = 12.;
+const BUTTON_SIZE: f32 = crate::ui::tokens::TEXT_SMALL;
 const HEADER_GAP: f32 = 6.;
 const ROW_INNER_GAP: f32 = 3.;
 
@@ -269,8 +269,8 @@ pub(crate) fn fit_preview(preview: &Preview, width: f32, window: &Window) -> Pre
 fn label(text: impl Into<SharedString>, color: Hsla) -> gpui::Div {
     div()
         .flex_shrink_0()
-        .h(px(18.))
-        .line_height(px(18.))
+        .h(px(crate::ui::tokens::BADGE_HEIGHT - 2.))
+        .line_height(px(crate::ui::tokens::BADGE_HEIGHT - 2.))
         .px(px(6.))
         .rounded(px(crate::ui::tokens::RADIUS_SMALL))
         .bg(color.opacity(0.14))
@@ -329,27 +329,18 @@ impl ShelfRows {
             .when(ready, |header| {
                 header.child(
                     ui::copied_look(
-                        ui::focus_ring(("shelf-copy", index), theme)
-                            .role(gpui::Role::Button)
-                            .aria_label(text::COPY_FOR_AI)
-                            .key_context("UiControl")
-                            .tab_stop(true)
-                            .flex_shrink_0()
-                            .h(px(22.))
-                            .px(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                            .border_1()
-                            .border_color(p.border)
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL)),
+                        ui::small_button(
+                            ui::focus_ring(("shelf-copy", index), theme)
+                                .role(gpui::Role::Button)
+                                .aria_label(text::COPY_FOR_AI)
+                                .key_context("UiControl")
+                                .tab_stop(true),
+                            theme,
+                        ),
                         copied,
                         p.header_fg,
                         theme,
                     )
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.placeholder_bg))
                     .child(ui::copy_label(copied, text::COPY_FOR_AI))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -360,28 +351,20 @@ impl ShelfRows {
             .when_some(step, |header, step| {
                 let label = step.label();
                 header.child(
-                    ui::focus_ring(("shelf-step", index), theme)
-                        .track_focus(&self.steps[index])
-                        .role(gpui::Role::Button)
-                        .aria_label(label.clone())
-                        .key_context("UiControl")
-                        .flex_shrink_0()
-                        .h(px(22.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                        .border_1()
-                        .border_color(p.border)
-                        .text_size(px(BUTTON_SIZE))
-                        .text_color(p.header_fg)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.placeholder_bg))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.step(index, cx);
-                        })),
+                    ui::small_button(
+                        ui::focus_ring(("shelf-step", index), theme)
+                            .track_focus(&self.steps[index])
+                            .role(gpui::Role::Button)
+                            .aria_label(label.clone())
+                            .key_context("UiControl"),
+                        theme,
+                    )
+                    .text_color(p.header_fg)
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.step(index, cx);
+                    })),
                 )
             });
         let fitted = self.fitted.get(index).and_then(Option::as_ref);
@@ -476,7 +459,7 @@ impl ShelfRows {
             .flex_col()
             .gap(px(ROW_INNER_GAP))
             .cursor_pointer()
-            .hover(move |s| s.bg(p.placeholder_bg.opacity(0.7)))
+            .hover(move |s| s.bg(theme.palette().hover))
             .child(header)
             .children(preview)
             .child(meta)
