@@ -53,6 +53,23 @@ fn scan() -> Stream {
 /// Draws [`scan`] over x 50–350, y 100–160 of the page.
 const SCAN: &str = "q 300 0 0 60 50 100 cm /Im1 Do Q\n";
 
+/// A 100 × 60 grey scan of blank paper with a black bar burned into its
+/// columns 10–45 and rows 31–39.
+fn barred() -> Stream {
+    let pixels = (0..60u32)
+        .flat_map(|y| (0..100u32).map(move |x| (x, y)))
+        .map(|(x, y)| match (x, y) {
+            (10..46, 31..40) => 0,
+            _ => 255,
+        })
+        .collect();
+    Stream::new(
+        dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 100,
+        "Height" => 60, "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8 },
+        pixels,
+    )
+}
+
 /// A font whose lowercase letters draw nothing, as an OCR layer's
 /// GlyphLessFont: its glyphs have no outline to take a box from.
 fn glyphless(doc: &mut Lopdf) -> Object {
@@ -95,7 +112,8 @@ fn blocks(doc: &mut Lopdf) -> Object {
 
 /// A PDF of 400 × 400 `pages`, with Helvetica as `/F1`, [`glyphless`] as
 /// `/F2`, Times as `/F3`, [`blocks`] as `/F4`, Liberation Sans embedded
-/// with "0" its width and "1" none as `/F5`, [`scan`] as `/Im1`, zero fill and stroke alphas as `/Clear`
+/// with "0" its width and "1" none as `/F5`, [`scan`] as `/Im1`, [`barred`]
+/// as `/Im2`, zero fill and stroke alphas as `/Clear`
 /// and `/ClearStroke`, and half fill alpha as `/Half`.
 fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
@@ -116,10 +134,11 @@ fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let times = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Times-Roman", "Encoding" => "WinAnsiEncoding" });
     let image = doc.add_object(scan());
+    let bar = doc.add_object(barred());
     let resources = doc.add_object(dictionary! {
         "Font" => dictionary! { "F1" => font, "F2" => glyphless, "F3" => times, "F4" => blocks,
             "F5" => zero },
-        "XObject" => dictionary! { "Im1" => image },
+        "XObject" => dictionary! { "Im1" => image, "Im2" => bar },
         "ExtGState" => dictionary! { "Clear" => dictionary! { "ca" => 0 },
             "ClearStroke" => dictionary! { "CA" => 0 }, "Half" => dictionary! { "ca" => 0.5 } },
     });
@@ -432,6 +451,24 @@ fn invisible_text_counts_only_over_ink_it_can_stand_for() {
         ..Page::default()
     }]))[0];
     assert!(hits(page, "inked").is_empty(), "OCR under a redaction");
+}
+
+/// An OCR word whose scan has a black bar burned in tight to its ink, short
+/// of the em box its font stands for, is not shown: the paper the box
+/// reaches past the bar is no ink of its own (#1875).
+#[test]
+fn ocr_over_a_bar_burned_into_its_scan_is_out() {
+    // [`barred`] at a point a pixel: its bar over x 60.25–96.25, y 120–129,
+    // off the drawn pixel grid, so the glyphs' boxes take in part of a pixel
+    // past it. "ivanov" in 12 pt [`glyphless`] spans the same x, its em box
+    // y 117.6–129.6.
+    let content = "q 100 0 0 60 50.25 100 cm /Im2 Do Q\n\
+        BT 3 Tr /F2 12 Tf 60.25 120 Td (ivanov) Tj ET\n";
+    let page = &layers(pdf(vec![Page {
+        content: content.into(),
+        ..Page::default()
+    }]))[0];
+    assert_eq!(page.text(), "");
 }
 
 #[test]

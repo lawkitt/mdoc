@@ -745,9 +745,11 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
             .flatten();
         for (c, k) in candidates.iter().zip(keep.iter_mut()) {
             if *k && needs_ink(c) {
+                // An invisible glyph with no outline has only its em box.
+                let stand_in = invisible(c) && !c.outlined;
                 *k = drawn
                     .as_ref()
-                    .is_some_and(|(w, h, luma)| shows_ink(luma, *w, *h, scale, c.shown));
+                    .is_some_and(|(w, h, luma)| shows_ink(luma, *w, *h, scale, c.shown, stand_in));
             }
         }
     }

@@ -835,20 +835,43 @@ pub(crate) fn annotation_rgb(values: &[f64]) -> Option<[f64; 3]> {
 /// Whether the page as drawn shows ink in `bbox` (device space, page
 /// points): the luma `pixels` (`w` × `h`, drawn at `scale`) under it hold
 /// both dark and light, not blank paper and not one solid block.
-pub(crate) fn shows_ink(pixels: &[u8], w: u32, h: u32, scale: f64, bbox: Rect) -> bool {
+///
+/// `stand_in` is a box that only stands for an invisible glyph with no
+/// outline (an OCR font's em box): it needs letters, and a row across it must
+/// hold dark and light, with the light inside its outermost columns. A fill
+/// across the glyph with paper only above, below or just past it is no ink
+/// there: a bar burned into a scan, tighter than the em box (#1875).
+pub(crate) fn shows_ink(
+    pixels: &[u8],
+    w: u32,
+    h: u32,
+    scale: f64,
+    bbox: Rect,
+    stand_in: bool,
+) -> bool {
     /// The luma spread that separates ink from paper (scan noise stays well
     /// under it).
     const INK_SPREAD: u8 = 64;
-    let to_px = |v: f64, max: u32| ((v * scale).max(0.) as u32).min(max);
-    let (x0, x1) = (to_px(bbox.x0, w), to_px(bbox.x1.ceil(), w));
-    let (y0, y1) = (to_px(bbox.y0, h), to_px(bbox.y1.ceil(), h));
-    let (mut lo, mut hi) = (u8::MAX, u8::MIN);
-    for y in y0..y1 {
-        let row = &pixels[(y * w) as usize..((y + 1) * w) as usize];
-        for &v in &row[x0 as usize..x1 as usize] {
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
+    // The pixels the box touches.
+    let to_px = |v: f64, max: u32| (v.max(0.) as u32).min(max) as usize;
+    let (x0, x1) = (
+        to_px(bbox.x0 * scale, w),
+        to_px((bbox.x1 * scale).ceil(), w),
+    );
+    let (y0, y1) = (
+        to_px(bbox.y0 * scale, h),
+        to_px((bbox.y1 * scale).ceil(), h),
+    );
+    let w = w as usize;
+    let spread = |dark: Option<&u8>, light: Option<&u8>| matches!((dark, light), (Some(d), Some(l)) if l.saturating_sub(*d) >= INK_SPREAD);
+    let mut rows = (y0..y1).map(|y| &pixels[y * w + x0..y * w + x1]);
+    if !stand_in {
+        let all = || rows.clone().flatten();
+        return spread(all().min(), all().max());
     }
-    hi.saturating_sub(lo) >= INK_SPREAD
+    // Its outermost columns may hold a fill's soft edge, or paper the box
+    // takes in with part of a pixel, unless it is too narrow to have an
+    // inside.
+    let edge = usize::from(x1.saturating_sub(x0) > 2);
+    rows.any(|row| spread(row.iter().min(), row[edge..row.len() - edge].iter().max()))
 }
