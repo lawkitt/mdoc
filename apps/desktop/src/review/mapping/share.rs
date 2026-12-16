@@ -34,7 +34,7 @@ impl DocumentView {
             .mb_2()
             .child(tab(
                 "inspector-review",
-                review_tab_label(self.pending_name_count(cx)),
+                review_tab_label(self.pending_decision_count(cx)),
                 Inspector::Review,
             ))
             .child(tab("inspector-share", text::SHARE.into(), Inspector::Share))
@@ -279,7 +279,7 @@ impl DocumentView {
             0
         };
         let names = if pending > 0 {
-            self.pending_name_count(cx)
+            self.pending_decision_count(cx)
         } else {
             self.applied_name_count(cx)
         };

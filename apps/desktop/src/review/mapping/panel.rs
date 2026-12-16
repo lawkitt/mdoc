@@ -57,6 +57,8 @@ pub(super) struct PanelProjection {
     members: HashMap<u64, Vec<PanelItem>>,
     active_aliases: HashSet<String>,
     kept: usize,
+    /// Places that may be someone else, decided on their own card.
+    pub(super) doubts: usize,
     /// Merge hints by the identity that shows them.
     hints: HashMap<u64, Vec<Arc<MergeHint>>>,
 }
@@ -85,6 +87,9 @@ pub(super) enum PanelItem {
     Mention(u64, Range<usize>),
     /// A mention whose original is kept: listed, unticked.
     Kept(Range<usize>),
+    /// A place that may be someone else (#1880), with the full name it
+    /// stands in: no checkbox, as its card decides it; a click opens it.
+    Doubt(Range<usize>, Arc<str>),
     /// "Looks like … · Merge ×" under the header. Not a keyboard
     /// row: its Merge and × are Tab stops.
     Hint(Arc<MergeHint>),
@@ -133,11 +138,22 @@ impl DocumentView {
                 None => row.kept += 1,
             }
         };
+        let text = self.editor.read(cx).text();
+        let uncertain: HashMap<Range<usize>, Arc<str>> = (review.uncertain_mentions().into_iter())
+            .map(|m| (m.range, text.get(m.name).unwrap_or_default().into()))
+            .collect();
         for c in review.candidates() {
             if let (Some(id), Some(group)) = (
                 review.occurrence_identity(c.variant, &c.range),
                 review.variant(c.variant),
             ) {
+                if let Some(name) = uncertain.get(&c.range) {
+                    members
+                        .entry(id)
+                        .or_default()
+                        .push(PanelItem::Doubt(c.range.clone(), name.clone()));
+                    continue;
+                }
                 add(id, group.original.clone(), Some(false));
                 members
                     .entry(id)
@@ -184,7 +200,9 @@ impl DocumentView {
         }
         for items in members.values_mut() {
             items.sort_by_key(|item| match item {
-                PanelItem::Mention(_, range) | PanelItem::Kept(range) => range.start,
+                PanelItem::Mention(_, range)
+                | PanelItem::Kept(range)
+                | PanelItem::Doubt(range, _) => range.start,
                 _ => 0,
             });
         }
@@ -215,6 +233,7 @@ impl DocumentView {
             members,
             active_aliases,
             kept: kept_count,
+            doubts: uncertain.len(),
             hints,
         });
         *mapping.projection.borrow_mut() = Some(projection.clone());
@@ -245,6 +264,11 @@ impl DocumentView {
         (self.replacement_projection(cx).rows.iter())
             .filter(|row| row.mentions > row.applied)
             .count()
+    }
+    /// What is still to decide, in names: the names to replace and each
+    /// place that may be someone else (#1880), which its card decides.
+    pub(crate) fn pending_decision_count(&self, cx: &App) -> usize {
+        self.pending_name_count(cx) + self.replacement_projection(cx).doubts
     }
     /// Names with an applied replacement, in the same unit.
     pub(crate) fn applied_name_count(&self, cx: &App) -> usize {
@@ -307,6 +331,9 @@ impl DocumentView {
                         }
                         PanelItem::Kept(_) => {
                             !matches!(mapping.filter, PanelFilter::Proposed | PanelFilter::Applied)
+                        }
+                        PanelItem::Doubt(..) => {
+                            matches!(mapping.filter, PanelFilter::All | PanelFilter::Proposed)
                         }
                         _ => false,
                     };

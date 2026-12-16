@@ -765,8 +765,12 @@ impl DocumentView {
                 self.inspector = crate::document::Inspector::Share;
             }
         }
-        // Nothing is left to review, so the popup closes.
-        if self.pii.reviewing && self.pii.popup.is_some() && self.pii.review.remaining() == 0 {
+        // Nothing is left to review, so the popup closes; nor is a card
+        // decided in For AI, which is read-only: its note leads to Text.
+        if self.pii.reviewing
+            && self.pii.popup.is_some()
+            && (self.pii.review.remaining() == 0 || self.pii.for_ai)
+        {
             self.close_pii_popup(&PiiClosePopup, window, cx);
         }
     }

@@ -171,6 +171,7 @@ impl DocumentView {
             }
             PanelItem::Header => self.header_row(base, &row, cx),
             PanelItem::Kept(range) => self.kept_row(base, &row, range, cx),
+            PanelItem::Doubt(range, name) => self.doubt_row(base, range, &name, cx),
             PanelItem::Hint(hint) => self.hint_row(index, hint, cx),
         }
     }
@@ -543,6 +544,50 @@ impl DocumentView {
                     .child(format!("{before}{word}{after}")),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.open_kept_row(start, window, cx)))
+            .into_any_element()
+    }
+
+    /// A place that may be someone else (#1880): its snippet and where it
+    /// is decided, without a checkbox; a click opens its card.
+    fn doubt_row(
+        &self,
+        base: gpui::Stateful<gpui::Div>,
+        range: Range<usize>,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme.get();
+        let palette = theme.pdf_style();
+        let colors = RowColors::new(theme);
+        let start = range.start;
+        base.aria_label(text::possible_match_of(name))
+            .when(cfg!(test), |v| {
+                v.debug_selector(move || format!("doubt-{start}"))
+            })
+            .pl(px(MENTION_INSET))
+            .pr_3()
+            .text_size(px(12.))
+            .child(guide(colors.guide_for(false, false)))
+            // Where a checkbox would be: this place is not ticked or kept.
+            .child(div().flex_shrink_0().size(px(15.)))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .text_ellipsis()
+                    .text_color(palette.header_fg)
+                    .child(name.to_string()),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(palette.header_muted)
+                    .child(text::POSSIBLE_MATCH_ROW),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.pii.dismiss_popup();
+                this.open_card_at(start, window, cx)
+            }))
             .into_any_element()
     }
 

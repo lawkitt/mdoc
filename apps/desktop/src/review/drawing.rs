@@ -157,7 +157,7 @@ impl DocumentView {
             .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
             .map(|a| a.step.after.as_ref());
         let note = mdoc_pii::handoff::note_for(aliases);
-        let pending = self.pending_name_count(cx);
+        let pending = self.pending_decision_count(cx);
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
         let note = note
             .trim_end()

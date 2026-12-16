@@ -200,6 +200,7 @@ pub(super) fn replacement_summary(
     pending: usize,
     applied: usize,
     kept: usize,
+    doubts: usize,
 ) -> String {
     if scanning {
         return "Scanning…".into();
@@ -207,6 +208,11 @@ pub(super) fn replacement_summary(
     let mut parts = Vec::new();
     if pending > 0 {
         parts.push(format!("{} to replace", names_in_places(names, pending)));
+    }
+    match doubts {
+        0 => {}
+        1 => parts.push("1 possible match".into()),
+        n => parts.push(format!("{n} possible matches")),
     }
     if applied > 0 {
         let unit = if applied == 1 { "place" } else { "places" };
@@ -702,6 +708,12 @@ pub(super) fn gets_own_alias(name: &str) -> String {
     format!("“{name}” gets an alias of its own")
 }
 /// A name's card, when some of its places may be someone else.
+/// A doubt's row in the panel, and what a screen reader says for it.
+pub(super) const POSSIBLE_MATCH_ROW: &str = "Possible match · Review →";
+pub(super) fn possible_match_of(word: &str) -> String {
+    format!("{word}: possible match, review on its card")
+}
+
 pub(super) fn possible_matches(n: usize) -> String {
     match n {
         1 => "1 possible match · Review →".into(),

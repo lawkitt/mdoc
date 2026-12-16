@@ -214,8 +214,10 @@ impl DocumentView {
             Primary::Apply(n) => {
                 // Keep the element's generated focus handle when Apply becomes
                 // Share (and back on Undo), so chrome shortcuts still dispatch.
+                // Only doubts left: the places still to decide, which a name's
+                // row no longer counts (#1880).
                 let label = if self.only_uncertain_left() {
-                    text::review_names_label(n)
+                    text::review_names_label(self.pii.review().uncertain_mentions().len())
                 } else {
                     text::replace_names_label(n)
                 };
