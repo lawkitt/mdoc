@@ -73,6 +73,18 @@ impl Workspace {
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
         );
         let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
+        // Spike #1420 (not for main): Home as the 200-card grid.
+        if let Some(grid) = cx.try_global::<crate::workspace::spike_grid::SpikeGrid>() {
+            let body = div().flex_1().min_h_0().child(grid.0.clone());
+            return div()
+                .id("home")
+                .size_full()
+                .flex()
+                .flex_col_reverse()
+                .child(body)
+                .child(header)
+                .into_any_element();
+        }
         let banner = self.whats_new(cx);
         let body = div()
             .flex_1()

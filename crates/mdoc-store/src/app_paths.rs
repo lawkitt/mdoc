@@ -36,11 +36,10 @@ pub struct AlreadyIsolated;
 pub const DEV_PROFILE_VAR: &str = "MDOC_DEV_PROFILE";
 
 /// Whether this build honours [`DEV_PROFILE_VAR`]: debug builds on macOS and
-/// Windows, never a release build.
-pub const DEV_PROFILE_HONOURED: bool = cfg!(all(
-    debug_assertions,
-    any(target_os = "macos", target_os = "windows")
-));
+/// Windows. Spike #1420 only (never for main): release builds too, so the
+/// native grid measurement runs a release build on a scratch profile; the
+/// app refuses to start a release build without one.
+pub const DEV_PROFILE_HONOURED: bool = cfg!(any(target_os = "macos", target_os = "windows"));
 
 /// The dev profile folder `value` names, for a build that honours it; an
 /// empty value names none. A relative folder is taken from `cwd`.

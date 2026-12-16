@@ -50,6 +50,21 @@ fn main() {
         println!("{:#x}", app::crash::error_mode());
         return;
     }
+    // Spike #1420 (not for main): the 200-card grid, headless.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    if args.get(1).is_some_and(|arg| arg == "--spike-thumbnails") {
+        match workspace::headless_renders::spike_grid::run(&args[2..]) {
+            Ok(()) => std::process::exit(0),
+            Err(error) => {
+                eprintln!("spike: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
     if args.get(1).is_some_and(|arg| arg == "--headless-renders") {
         #[cfg(all(
             debug_assertions,
@@ -75,6 +90,13 @@ fn main() {
     // After the headless renders, which keep their own sandbox; workers
     // inherit the variable, so they read the same profile as the app.
     let dev_profile = mdoc_store::app_paths::use_dev_profile();
+    // Spike #1420: a release build of this branch never touches the real
+    // profile or the Keychain.
+    #[cfg(not(debug_assertions))]
+    if dev_profile.is_none() {
+        eprintln!("spike build: set MDOC_DEV_PROFILE=<scratch folder>");
+        std::process::exit(2);
+    }
     if args.get(1).is_some_and(|arg| arg == "--mdoc-docx-worker") {
         // The document comes on stdin; the PDF goes back on stdout.
         let options = docx_preview::RenderOptions {

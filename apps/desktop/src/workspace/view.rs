@@ -46,6 +46,7 @@ impl Render for Workspace {
             .filter(|_| !home)
             .map(|view| view.read(cx).window_title())
             .unwrap_or_else(|| "mdoc".into());
+        super::spike_grid::native(self, window, cx);
         let title = window_title(title, mdoc_store::app_paths::dev_profile().is_some());
         if title != self.window.window_title {
             window.set_window_title(&title);

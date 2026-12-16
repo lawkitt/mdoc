@@ -72,6 +72,7 @@ mod review;
 mod settings;
 mod shelf;
 mod sidebar;
+pub(crate) mod spike_grid;
 mod ui;
 mod vault;
 

@@ -55,6 +55,7 @@ use palette::PaletteDown;
 use palette::PaletteUp;
 pub(crate) use saving::quit_flow::CloseWatch;
 mod shelf_source;
+mod spike_grid;
 pub(crate) use self::bind_keys as bind_shell_keys;
 pub(crate) use home::ShowHome;
 pub(crate) use notices::CloseNotices;
