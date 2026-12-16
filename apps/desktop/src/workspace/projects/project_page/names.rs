@@ -6,10 +6,10 @@
 //! holds or held (Decision 27), and Forget, which asks first (Decision 39).
 
 use super::view::empty_line;
-use crate::document::{DocumentView, markdown_search::SearchInput};
 use crate::names::{NameError, NameId, Names, list};
 use crate::workspace::Workspace;
 use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
+use crate::{document::DocumentView, ui::text_field::SearchInput};
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::Category;

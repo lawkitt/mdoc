@@ -17,12 +17,12 @@
 use crate::{
     commands::{table, text},
     document::comparison_ui,
-    document::markdown_search,
     document::search_session as find,
     document::spelling,
     review as pii,
     shelf::shelf_ui,
     ui::confirm_dialog,
+    ui::text_field,
     workspace::{self, palette::shortcuts_ui},
 };
 use gpui::{Action, KeyBinding, KeyBindingContextPredicate};
@@ -56,7 +56,7 @@ impl Group {
 pub enum Owner {
     /// `mdoc_editor`'s keys, through [`bind_crate`].
     Editor,
-    /// Text fields (`document::markdown_search::bind_keys`).
+    /// Text fields (`ui::text_field::bind_keys`).
     TextField,
     Pii,
     Projects,
@@ -690,9 +690,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
             cmd!(Editor, EDITOR, &["mod-a"], SELECT_ALL).also(&["cmd-a", "ctrl-a"]),
             on!(
                 TextField,
-                Some(markdown_search::TEXT_FIELDS),
+                Some(text_field::TEXT_FIELDS),
                 &["mod-a"],
-                markdown_search::SelectAll
+                text_field::SelectAll
             )
             .also(&["cmd-a", "ctrl-a"]),
             // The source pane's text.
@@ -708,9 +708,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
                 .also(&["cmd-c", "ctrl-c"]),
             on!(
                 TextField,
-                Some(markdown_search::TEXT_FIELDS),
+                Some(text_field::TEXT_FIELDS),
                 &["mod-c"],
-                markdown_search::Copy
+                text_field::Copy
             )
             .also(&["cmd-c", "ctrl-c"]),
             // The source pane's selection, as a hand copy (⇧⌘C stays Copy
@@ -727,9 +727,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
                 .also(&["cmd-x", "ctrl-x"]),
             on!(
                 TextField,
-                Some(markdown_search::TEXT_FIELDS),
+                Some(text_field::TEXT_FIELDS),
                 &["mod-x"],
-                markdown_search::Cut
+                text_field::Cut
             )
             .also(&["cmd-x", "ctrl-x"]),
         ],
@@ -743,9 +743,9 @@ pub static SHORTCUTS: &[Shortcut] = &[
                 .also(&["cmd-v", "ctrl-v"]),
             on!(
                 TextField,
-                Some(markdown_search::TEXT_FIELDS),
+                Some(text_field::TEXT_FIELDS),
                 &["mod-v"],
-                markdown_search::Paste
+                text_field::Paste
             )
             .also(&["cmd-v", "ctrl-v"]),
         ],

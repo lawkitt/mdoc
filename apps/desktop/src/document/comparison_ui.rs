@@ -3,8 +3,8 @@
 use crate::document::text;
 use crate::{
     document::comparison::{Config, Input, ResultRecord},
-    document::markdown_search,
     ui::style::Theme,
+    ui::text_field,
     workspace,
 };
 use gpui::{App, Context, Entity, FocusHandle, Focusable, actions, prelude::*};
@@ -34,14 +34,14 @@ pub struct View {
     input_hash: String,
     pub input: Input,
     pub configs: Vec<Config>,
-    pub values: Vec<Entity<markdown_search::SearchInput>>,
+    pub values: Vec<Entity<text_field::SearchInput>>,
     display: gpui::SharedString,
     pub records: Vec<ResultRecord>,
     pub selected: usize,
     pub raw: bool,
     pub running: bool,
     pub error: Option<String>,
-    pub pages: Entity<markdown_search::SearchInput>,
+    pub pages: Entity<text_field::SearchInput>,
     frozen_pages: Option<Option<std::collections::BTreeSet<u32>>>,
     cancel: Arc<AtomicBool>,
     generation: u64,
@@ -93,7 +93,7 @@ impl View {
                     Config::Pii(c) => c.threshold,
                 };
                 cx.new(|cx| {
-                    let mut i = markdown_search::SearchInput::new(cx)
+                    let mut i = text_field::SearchInput::new(cx)
                         .with_theme(theme.clone())
                         .with_key_context("SettingsInput")
                         .with_placeholder(text::UNIT_INTERVAL);
@@ -114,7 +114,7 @@ impl View {
             running: false,
             error: None,
             pages: cx.new(|cx| {
-                markdown_search::SearchInput::new(cx)
+                text_field::SearchInput::new(cx)
                     .with_theme(theme.clone())
                     .with_key_context("SettingsInput")
                     .with_placeholder(text::ALL_PAGES)

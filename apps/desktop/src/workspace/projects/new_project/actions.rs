@@ -3,7 +3,7 @@
 
 use super::state::unused_name;
 use super::{NewProjectJob, NewProjectSheet};
-use crate::document::markdown_search::{SearchInput, SearchInputEvent};
+use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace, projects::project_page::Place, saving::autosave::Write,

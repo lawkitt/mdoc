@@ -1,7 +1,10 @@
 //! A locked document's password cards: on the conversion card, and in the
 //! Original pane when the tab holds no unlock for it.
-use crate::document::{DocumentView, import_flow, markdown_search, text};
 use crate::ui;
+use crate::{
+    document::{DocumentView, import_flow, text},
+    ui::text_field,
+};
 use gpui::{Context, Entity, Focusable, Window, div, prelude::*, px};
 
 impl DocumentView {
@@ -100,7 +103,7 @@ impl DocumentView {
         card: gpui::Stateful<gpui::Div>,
         body: &'static str,
         wrong: bool,
-        field: Entity<markdown_search::SearchInput>,
+        field: Entity<text_field::SearchInput>,
         ids: (&'static str, &'static str),
         enabled: bool,
         unlock: fn(&mut Self, &mut Window, &mut Context<Self>),

@@ -4,8 +4,8 @@
 
 use super::state::{Place, Segment};
 use super::{ProjectPage, header_control};
-use crate::document::markdown_search::{SearchInput, SearchInputEvent};
 use crate::names::{NameError, NameId, Names};
+use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
 use crate::workspace::projects::{ProjectChange, text};

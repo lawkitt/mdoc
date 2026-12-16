@@ -15,7 +15,7 @@ use super::state::KeyStore;
 use super::state::VaultEffect;
 use super::text;
 use super::{Opening, RECOVERY_FIELD, WAITS_FOR_RECOVERY_KEY};
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use crate::workspace::{Workspace, saving::autosave::Write, saving::document_writer::Target};
 use gpui::{AppContext, Context, Entity, Focusable, SharedString, Window};
 use mdoc_store::lists::Lists;

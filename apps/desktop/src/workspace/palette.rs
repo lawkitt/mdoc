@@ -3,7 +3,7 @@
 //! and its struct live here; its view, actions and words each have their file.
 use crate::commands::shortcuts;
 use crate::commands::table;
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use gpui::Entity;
 use gpui::Subscription;
 use gpui::actions;

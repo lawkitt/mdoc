@@ -5,9 +5,9 @@
 use super::text;
 use super::{Command, PALETTE, PageAction, Palette, Row};
 use crate::commands::table;
-use crate::document::markdown_search::SearchInput;
-use crate::document::markdown_search::SearchInputEvent;
 use crate::ui::style;
+use crate::ui::text_field::SearchInput;
+use crate::ui::text_field::SearchInputEvent;
 use crate::workspace::Workspace;
 use crate::workspace::home;
 use gpui::App;

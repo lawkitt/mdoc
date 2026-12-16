@@ -7,7 +7,7 @@ mod state;
 mod text;
 mod view;
 
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use gpui::{Entity, actions};
 #[cfg(any(
     test,

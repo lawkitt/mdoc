@@ -2,7 +2,7 @@
 //! mutation uses editor history.
 use super::Popup;
 use crate::review::text;
-use crate::{document::DocumentView, document::markdown_search};
+use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, px};
 use mdoc_pii::{Category, names::NameId, tracking::ReplacementPlan};
 use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
@@ -167,9 +167,9 @@ pub(super) struct MappingUi {
     /// The first detected-mention popup in this tab already played the cue.
     cued_detected: bool,
     selected: Option<Selection>,
-    search: Entity<markdown_search::SearchInput>,
-    pub(super) alias: Entity<markdown_search::SearchInput>,
-    target: Entity<markdown_search::SearchInput>,
+    search: Entity<text_field::SearchInput>,
+    pub(super) alias: Entity<text_field::SearchInput>,
+    target: Entity<text_field::SearchInput>,
     /// Mentions applied by the last Apply replacements and the state it created.
     applied: Option<(usize, u64)>,
     /// Groups expanded in the panel, independent of selection.
@@ -185,7 +185,7 @@ pub(super) struct MappingUi {
     pub(super) panel_menu: Option<PanelMenu>,
     /// The group whose alias is being renamed in place, and its draft.
     pub(super) header_edit: Option<u64>,
-    pub(super) header_alias: Entity<markdown_search::SearchInput>,
+    pub(super) header_alias: Entity<text_field::SearchInput>,
     /// Hides the footer's after-action notice once it times out.
     notice: Option<gpui::Task<()>>,
     previous_focus: Option<FocusHandle>,
@@ -404,7 +404,7 @@ impl MappingUi {
     ) -> Self {
         let mut input = |placeholder| {
             let input = cx.new(|cx| {
-                markdown_search::SearchInput::new(cx)
+                text_field::SearchInput::new(cx)
                     .with_theme(theme.clone())
                     .with_key_context(match placeholder {
                         text::ALIAS => "PseudonymReplacement",
@@ -415,16 +415,13 @@ impl MappingUi {
             });
             cx.observe(&input, |_, _, cx| cx.notify()).detach();
             if placeholder == text::ALIAS {
-                cx.subscribe(
-                    &input,
-                    |this, _, _: &markdown_search::SearchInputEvent, cx| {
-                        this.pii.mapping.draft_changed();
-                        this.pii
-                            .popup_scroll
-                            .set_offset(gpui::point(px(0.), px(0.)));
-                        cx.notify();
-                    },
-                )
+                cx.subscribe(&input, |this, _, _: &text_field::SearchInputEvent, cx| {
+                    this.pii.mapping.draft_changed();
+                    this.pii
+                        .popup_scroll
+                        .set_offset(gpui::point(px(0.), px(0.)));
+                    cx.notify();
+                })
                 .detach();
             }
             input

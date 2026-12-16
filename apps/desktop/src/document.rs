@@ -6,6 +6,7 @@ use crate::{
     review,
     review::PiiAddCandidate,
     ui::style::{self, Theme},
+    ui::text_field,
     workspace,
 };
 use gpui::{
@@ -30,7 +31,6 @@ mod decision_history;
 mod document_lifecycle;
 pub(crate) mod images;
 mod import_flow;
-pub(crate) mod markdown_search;
 pub(crate) mod notes;
 pub(crate) mod pdf_comments;
 pub(crate) mod preview;
@@ -46,7 +46,7 @@ mod copy_markdown;
 pub(crate) use copy_markdown::COPIED_FOR;
 mod files;
 mod status;
-mod text;
+pub(crate) mod text;
 pub(crate) use search_session::bind_markdown_search_keys;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -212,10 +212,10 @@ pub(crate) struct DocumentView {
     /// The waiting autosave of the document.
     autosave: Option<gpui::Task<()>>,
     pub(crate) project_names_open: bool,
-    pub(crate) project_term: Option<Entity<markdown_search::SearchInput>>,
+    pub(crate) project_term: Option<Entity<text_field::SearchInput>>,
     /// The Project page's name field, shown in the header's breadcrumb
     /// right after Move to New Project (#1313); the workspace owns it.
-    pub(crate) project_name_field: Option<Entity<markdown_search::SearchInput>>,
+    pub(crate) project_name_field: Option<Entity<text_field::SearchInput>>,
     /// How many Projects the window holds: Share offers Move to Project…
     /// once one besides this document's own exists (#1312).
     pub(crate) projects: Rc<Cell<usize>>,
@@ -235,18 +235,18 @@ pub(crate) struct DocumentView {
     pub(crate) ocr_state: OcrState,
     /// Converting the source to Markdown, OCR consent and setup.
     pub(crate) import: import_flow::ImportFlow,
-    pub(crate) markdown_search: Entity<markdown_search::SearchInput>,
+    pub(crate) markdown_search: Entity<text_field::SearchInput>,
     /// The conversion card's field for a locked document's password: what
     /// it holds goes to one conversion on Unlock and is wiped.
-    pub(crate) password_field: Entity<markdown_search::SearchInput>,
+    pub(crate) password_field: Entity<text_field::SearchInput>,
     /// The Original's field for a reopened locked DOCX's password: what it
     /// holds unlocks the tab's source on Unlock and is wiped.
-    pub(crate) original_password_field: Entity<markdown_search::SearchInput>,
+    pub(crate) original_password_field: Entity<text_field::SearchInput>,
     /// The Original's password field takes focus once, after a wrong
     /// password.
     pub(crate) focus_original_card: bool,
     /// The Replace row's field; its text stays with the tab.
-    pub(crate) markdown_replace: Entity<markdown_search::SearchInput>,
+    pub(crate) markdown_replace: Entity<text_field::SearchInput>,
     pub(crate) search: search_session::SearchSession,
     pub(crate) ocr_setup_subscription: Option<Subscription>,
     pub(crate) _subscription: Subscription,
@@ -280,23 +280,23 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let markdown_search = cx
-            .new(|cx| markdown_search::SearchInput::new(cx).with_theme(dependencies.theme.clone()));
+        let markdown_search =
+            cx.new(|cx| text_field::SearchInput::new(cx).with_theme(dependencies.theme.clone()));
         let markdown_replace = cx.new(|cx| {
-            markdown_search::SearchInput::new(cx)
+            text_field::SearchInput::new(cx)
                 .with_theme(dependencies.theme.clone())
                 .with_key_context("MarkdownReplace")
                 .with_placeholder(text::REPLACE_WITH)
         });
         let password_field = cx.new(|cx| {
-            markdown_search::SearchInput::new(cx)
+            text_field::SearchInput::new(cx)
                 .with_theme(dependencies.theme.clone())
                 .with_key_context("DocumentPassword")
                 .with_placeholder(text::PASSWORD)
                 .secure()
         });
         let original_password_field = cx.new(|cx| {
-            markdown_search::SearchInput::new(cx)
+            text_field::SearchInput::new(cx)
                 .with_theme(dependencies.theme.clone())
                 .with_key_context("DocumentPassword")
                 .with_placeholder(text::PASSWORD)
@@ -376,7 +376,7 @@ impl DocumentView {
             &markdown_search,
             window,
             |this, _, event, window, cx| match event {
-                markdown_search::SearchInputEvent::Changed if this.search.open() => {
+                text_field::SearchInputEvent::Changed if this.search.open() => {
                     this.refresh_markdown_search(SearchRefresh::Query, true, window, cx);
                 }
                 _ => {}

@@ -1,11 +1,12 @@
 use crate::{
     bind_app_keys,
-    document::markdown_search,
     document::search_session::ReplaceNextMarkdown,
     document::{CopyMarkdown, DocumentView, ExportMarkdown, Next, Save, bind_markdown_search_keys},
     review,
     review::PiiApplyAll,
-    ui, workspace,
+    ui,
+    ui::text_field,
+    workspace,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
 use mdoc_import::import;
@@ -21,7 +22,7 @@ pub(crate) fn boot(cx: &mut TestAppContext) -> (Entity<DocumentView>, &mut Visua
     cx.update(ui::bind_keys);
     cx.update(gpui_pdf::bind_keys);
     cx.update(workspace::bind_app_actions);
-    cx.update(markdown_search::bind_keys);
+    cx.update(text_field::bind_keys);
     cx.update(review::bind_keys);
     cx.update(crate::settings::bind_keys);
     // After the global ⌘↩ (Apply all), as in main, so find fields win.

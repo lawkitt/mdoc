@@ -1,8 +1,8 @@
 //! Adding and removing the dictionary's words, with a short Undo, and
 //! saving them.
 use super::{DictionaryView, Typed, UNDO_WINDOW};
-use crate::document::markdown_search::{self, SearchInput};
 use crate::settings::{Event, Panel, text};
+use crate::ui::text_field::{self, SearchInput};
 use gpui::{App, Context, Focusable, UniformListScrollHandle, Window, prelude::*};
 use mdoc_store::settings::{Shared, Store};
 
@@ -36,15 +36,12 @@ impl Panel {
                 .with_key_context("SettingsInput")
                 .with_placeholder(text::SEARCH_OR_ADD_WORD)
         });
-        let subscription = cx.subscribe(
-            &query,
-            |this, _, _: &markdown_search::SearchInputEvent, cx| {
-                if let Some(view) = &this.dictionary {
-                    view.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
-                }
-                cx.notify();
-            },
-        );
+        let subscription = cx.subscribe(&query, |this, _, _: &text_field::SearchInputEvent, cx| {
+            if let Some(view) = &this.dictionary {
+                view.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+            }
+            cx.notify();
+        });
         window.focus(&query.read(cx).focus_handle(cx), cx);
         self.dictionary = Some(DictionaryView {
             query,

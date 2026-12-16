@@ -1,6 +1,6 @@
 //! Settings: the dialog with its pages (General, Detection, Recognition,
 //! Spelling, Vault, AI connector and About), and saving each change.
-use crate::{app::models, document::markdown_search::SearchInput, ui::style::Theme};
+use crate::{app::models, ui::style::Theme, ui::text_field::SearchInput};
 #[cfg(all(
     debug_assertions,
     feature = "headless-renders",

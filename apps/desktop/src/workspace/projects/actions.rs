@@ -7,7 +7,7 @@ use super::text;
 use crate::workspace::{
     Workspace, projects::ProjectLink, saving::autosave::Write, saving::document_writer::Target,
 };
-use crate::{document::DocumentView, document::markdown_search};
+use crate::{document::DocumentView, ui::text_field};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
 use mdoc_pii::names::{NameView, Names};
 use mdoc_store::{document_id::VaultId, lists::Lists};
@@ -532,7 +532,7 @@ impl Workspace {
             return;
         };
         let input = cx.new(|cx| {
-            let mut input = markdown_search::SearchInput::new(cx)
+            let mut input = text_field::SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_key_context("ProjectName")
                 .with_placeholder(text::PROJECT_NAME);
@@ -582,7 +582,7 @@ impl Workspace {
         &mut self,
         save: bool,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<markdown_search::SearchInput>> {
+    ) -> Option<Entity<text_field::SearchInput>> {
         let (project_id, input) = self.project_ui.renaming.take()?;
         self.project_ui.rename_blur = None;
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {

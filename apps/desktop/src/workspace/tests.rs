@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
     bind_app_keys,
-    document::markdown_search,
     document::preview::RetryPreview,
     document::{DocumentView, OcrState, Save, bind_markdown_search_keys},
     review::PiiApplyAll,
     ui,
+    ui::text_field,
     workspace::{
         Close, Import, New, Open, PasteAiResponse, PseudonymizeClipboard, Quit, ToggleSidebar,
     },
@@ -87,7 +87,7 @@ fn boot_home_with(
     cx.update(bind_app_actions);
     // Sidebar animations settle at once; timers still need the clock.
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update(markdown_search::bind_keys);
+    cx.update(text_field::bind_keys);
     cx.update(bind_markdown_search_keys);
     let (tabs, cx) = cx.add_window_view(|window, cx| {
         let mut tabs = Workspace::empty(window, cx);

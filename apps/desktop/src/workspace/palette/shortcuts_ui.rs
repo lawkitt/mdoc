@@ -12,7 +12,7 @@ mod view;
 
 pub(crate) use state::visible;
 
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use gpui::{Entity, FocusHandle, ScrollHandle, Subscription, actions};
 
 actions!(mdoc_shortcuts, [ShowShortcuts, CloseShortcuts]);

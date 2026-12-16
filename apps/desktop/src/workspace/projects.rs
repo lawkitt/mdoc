@@ -17,7 +17,7 @@ mod state;
 mod text;
 mod view;
 
-use crate::document::markdown_search;
+use crate::ui::text_field;
 use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::MoveUndo;
@@ -54,7 +54,7 @@ pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) header_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
     /// The Project page's Ask menu (Milestone 2 item 10).
     pub(in crate::workspace) ask_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
-    pub(in crate::workspace) renaming: Option<(String, Entity<markdown_search::SearchInput>)>,
+    pub(in crate::workspace) renaming: Option<(String, Entity<text_field::SearchInput>)>,
     /// Saves the rename when focus leaves its field.
     rename_blur: Option<gpui::Subscription>,
     /// Each document Move to New Project moved, and the Project it made:

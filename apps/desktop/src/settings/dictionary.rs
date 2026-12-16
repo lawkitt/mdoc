@@ -2,7 +2,7 @@
 //! add the typed word, remove words with a short Undo. The list is
 //! virtualized, so only visible rows are drawn and focusable.
 use super::Panel;
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use gpui::{App, Entity, UniformListScrollHandle, actions};
 use mdoc_store::settings::valid_word;
 use std::time::Duration;

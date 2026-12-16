@@ -2,7 +2,7 @@
 //! back where it was, and scrolling its list with the keys.
 
 use super::{FILTER, LINE, ShortcutsSheet};
-use crate::document::markdown_search::{SearchInput, SearchInputEvent};
+use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::Workspace;
 use gpui::{Context, Focusable, KeyDownEvent, ScrollHandle, Window, point, prelude::*, px};
 

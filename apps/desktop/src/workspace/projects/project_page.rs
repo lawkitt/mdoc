@@ -7,7 +7,7 @@ mod names;
 mod state;
 mod view;
 
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use gpui::{Entity, FocusHandle, Subscription};
 pub(crate) use state::Segment;
 pub(in crate::workspace) use state::{Place, created_date};

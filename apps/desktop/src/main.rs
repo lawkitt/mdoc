@@ -358,7 +358,7 @@ pub(crate) fn bind_all_keys(cx: &mut App) {
         commands::shortcuts::Owner::Editor,
         mdoc_editor::key_bindings(cfg!(target_os = "macos")),
     );
-    document::markdown_search::bind_keys(cx);
+    ui::text_field::bind_keys(cx);
     review::bind_keys(cx);
     workspace::bind_project_keys(cx);
     shelf::shelf_ui::bind_keys(cx);

@@ -9,7 +9,7 @@ mod actions;
 mod state;
 mod view;
 
-use crate::document::markdown_search::SearchInput;
+use crate::ui::text_field::SearchInput;
 use gpui::{Entity, FocusHandle};
 
 /// The name question while it shows: view state only.

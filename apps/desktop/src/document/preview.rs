@@ -7,9 +7,9 @@ use crate::document::text;
 pub(crate) use crate::document::text::{DOCX_NOTE, NO_PREVIEW, UNREADABLE_SOURCE, docx_message};
 use crate::{
     document::comment_rail::CommentRail,
-    document::markdown_search,
     document::{Background, DocumentView},
     ui::style::Theme,
+    ui::text_field,
     workspace,
 };
 use gpui::{App, Context, Entity, Focusable, Subscription, Window, actions, prelude::*};
@@ -60,10 +60,10 @@ pub(crate) fn read_comment_marks(
 pub(crate) fn attach_search_field(
     pdf: &mut PdfView,
     cx: &mut Context<PdfView>,
-) -> Entity<markdown_search::SearchInput> {
+) -> Entity<text_field::SearchInput> {
     let accent = pdf.focus_accent();
     let field = cx.new(|cx| {
-        markdown_search::SearchInput::new(cx)
+        text_field::SearchInput::new(cx)
             .with_focus_accent(accent)
             .with_key_context("PreviewSearch")
             .with_placeholder(text::FIND)

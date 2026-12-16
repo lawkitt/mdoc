@@ -5,7 +5,7 @@
 //! name's occurrence it took back is replaced again (#1698).
 mod view;
 use super::text;
-use crate::{document::DocumentView, document::markdown_search};
+use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Focusable, Window};
 use mdoc_pii::{
     names::NameRef,
@@ -148,7 +148,7 @@ impl DocumentView {
         self.project_names_open = !self.project_names_open;
         if self.project_names_open && self.project_term.is_none() {
             self.project_term = Some(cx.new(|cx| {
-                markdown_search::SearchInput::new(cx)
+                text_field::SearchInput::new(cx)
                     .with_theme(self.theme.clone())
                     .with_key_context("ProjectName")
                     .with_placeholder(text::ADD_A_NAME_TO_THE_PROJECT)

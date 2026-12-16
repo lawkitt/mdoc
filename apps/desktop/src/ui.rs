@@ -1,6 +1,6 @@
 //! The controls several screens share, one file per kind: buttons, menus,
-//! the popover menu, cards, the Copied feedback, the modal sheet and the
-//! title bar, beside the style and the confirm dialog. Here stay what every
+//! the popover menu, cards, the Copied feedback, the modal sheet, the text
+//! field and the title bar, beside the style and the confirm dialog. Here stay what every
 //! kind builds on: focus and keyboard reach, status and spoken text, icons,
 //! the popover surface and page ranges. GPUI activates focused click
 //! controls with Enter/Space.
@@ -13,6 +13,7 @@ mod popover;
 mod sheet;
 pub(crate) mod style;
 pub(crate) mod text;
+pub(crate) mod text_field;
 mod title_bar;
 
 use crate::ui::style::Theme;
