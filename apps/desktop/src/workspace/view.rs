@@ -286,6 +286,7 @@ impl Render for Workspace {
                                     cx.notify();
                                 })
                                 .children(self.document_menu_items(&id, cx)),
+                            cx,
                         ),
                     )
                 },

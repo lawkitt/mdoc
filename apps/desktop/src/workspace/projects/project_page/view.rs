@@ -115,6 +115,7 @@ impl Workspace {
                 },
                 2,
                 menu,
+                cx,
             )
             .into_any_element(),
         )

@@ -15,8 +15,13 @@ pub struct Placement {
 }
 
 /// The menu floating over the window on layer `layer`: header menus are 1,
-/// page menus 2, and menus over the mention bar's card 3.
-pub fn popover(placement: Placement, layer: usize, menu: impl IntoElement) -> Deferred {
+/// page menus 2, and menus over the mention bar's card 3. It fades in.
+pub fn popover(
+    placement: Placement,
+    layer: usize,
+    menu: impl IntoElement,
+    cx: &gpui::App,
+) -> Deferred {
     let mut anchored = gpui::anchored();
     if let Some(corner) = placement.corner {
         anchored = anchored.anchor(corner);
@@ -28,7 +33,7 @@ pub fn popover(placement: Placement, layer: usize, menu: impl IntoElement) -> De
         Some(margin) => anchored.snap_to_window_with_margin(margin),
         None => anchored.snap_to_window(),
     };
-    gpui::deferred(anchored.child(menu)).with_priority(layer)
+    gpui::deferred(anchored.child(super::fade_in("menu-fade", menu, cx))).with_priority(layer)
 }
 
 /// The focus the window's anchored menus share: the open menu's focus

@@ -460,7 +460,7 @@ impl DocumentView {
                 .when(kept_only, |v| v.text_color(palette.header_muted))
                 .child(row.original.to_string()),
         )
-        .child(self.with_dropdown(category, menu))
+        .child(self.with_dropdown(category, menu, cx))
         .child(alias)
         .child(chevron)
         .on_mouse_down(

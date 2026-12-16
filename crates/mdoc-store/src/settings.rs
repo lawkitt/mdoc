@@ -324,6 +324,9 @@ pub struct GeneralConfig {
     /// Off by default: the window is frosted.
     #[serde(default)]
     pub opaque_window: bool,
+    /// "Serif text": documents read in a serif face. Off by default.
+    #[serde(default)]
+    pub serif_text: bool,
 }
 fn on() -> bool {
     true
@@ -339,6 +342,7 @@ impl Default for GeneralConfig {
             show_hidden_text: false,
             recovery_key_nudge_dismissed: false,
             opaque_window: false,
+            serif_text: false,
         }
     }
 }

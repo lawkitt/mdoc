@@ -10,6 +10,7 @@ pub(crate) mod confirm_dialog;
 mod controls;
 mod copied;
 mod menus;
+mod motion;
 mod popover;
 mod segmented;
 mod sheet;
@@ -42,6 +43,7 @@ pub use controls::{
 pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{menu_divider, menu_row, menu_row_because};
+pub use motion::fade_in;
 pub use popover::{MenuFocus, MenuPanel, Placement, popover};
 pub use segmented::{segment, segmented, text_tab, text_tabs};
 pub use sheet::{sheet_panel, sheet_scrim};

@@ -254,7 +254,7 @@ impl DocumentView {
             .into_any_element()
         });
         // Anchored at the button's left; the menu snaps inside the window.
-        self.with_dropdown(button, menu)
+        self.with_dropdown(button, menu, cx)
     }
     pub(crate) fn replacements_panel_width(&self, window: &Window) -> gpui::Pixels {
         if self.pii.mapping.open && self.can_copy_markdown() {

@@ -146,7 +146,7 @@ impl Workspace {
             let id = toast.id;
             // The newest keeps the names tests and renders reach it by.
             let newest = Some(id) == newest;
-            ui::toast(("toast", id), theme)
+            let toast = ui::toast(("toast", id), theme)
                 .when(cfg!(test) && newest, |v| {
                     v.debug_selector(|| "move-toast".into())
                 })
@@ -168,7 +168,8 @@ impl Workspace {
                         .aria_label(crate::ui::text::DISMISS)
                         .text_color(muted)
                         .on_click(cx.listener(move |this, _, _, cx| this.close_toast(id, cx))),
-                )
+                );
+            ui::fade_in(("toast-fade", id), toast, cx)
         });
         Some(
             gpui::deferred(

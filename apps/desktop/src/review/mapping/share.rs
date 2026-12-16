@@ -548,7 +548,8 @@ impl DocumentView {
                     .position(gpui::point(bounds.left(), bounds.top() - px(6.)))
                     .anchor(gpui::Anchor::BottomLeft)
                     .snap_to_window_with_margin(px(8.))
-                    .child(
+                    .child(crate::ui::fade_in(
+                        "menu-fade",
                         div()
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "replacement-tip".into())
@@ -587,7 +588,8 @@ impl DocumentView {
                             } else {
                                 text::CLICK_TO_EDIT
                             })),
-                    ),
+                        cx,
+                    )),
             )
             .with_priority(1)
             .into_any_element(),

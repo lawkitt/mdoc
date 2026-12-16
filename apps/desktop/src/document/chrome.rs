@@ -813,6 +813,7 @@ impl DocumentView {
                     )
                     .on_click(cx.listener(guard(true, table::CLOSE.make))),
                 ),
+            cx,
         )
         .into_any_element()
     }

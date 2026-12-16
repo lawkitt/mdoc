@@ -256,6 +256,14 @@ impl Theme {
     }
 }
 
+/// Settings › General › Serif text: the document's face. Both ship with
+/// their system.
+pub const SERIF_FAMILY: &str = if cfg!(target_os = "windows") {
+    "Georgia"
+} else {
+    "Charter"
+};
+
 static FROSTED: AtomicBool = AtomicBool::new(false);
 
 /// Whether the main window is frosted: macOS, unless Settings › General ›

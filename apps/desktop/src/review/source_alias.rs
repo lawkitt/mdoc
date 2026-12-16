@@ -277,115 +277,124 @@ impl DocumentView {
             .get(choice.places[0].clone())
             .map(str::to_owned);
         deferred(
-            anchored().position(position).snap_to_window().child(
-                ui::panel("pii-place-chooser", theme)
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(|| "pii-place-chooser".into())
-                    })
-                    .key_context("PiiChooser PseudonymReview UiPanel")
-                    // Focus stays on the list; the highlighted row is its
-                    // active descendant, so a screen reader reads each row
-                    // as ↑/↓ reach it.
-                    .role(gpui::Role::ListBox)
-                    .aria_label(text::source_which(wording.as_deref().unwrap_or_default()))
-                    .aria_description(text::SOURCE_WHICH_DETAIL)
-                    .tab_group()
-                    .tab_stop(false)
-                    .track_focus(&self.pii.focus)
-                    .w(px(380.))
-                    .max_w_full()
-                    .p_2()
-                    .on_action(
-                        cx.listener(|this, _: &PiiNextChoice, _, cx| this.step_place(false, cx)),
-                    )
-                    .on_action(
-                        cx.listener(|this, _: &PiiPreviousChoice, _, cx| this.step_place(true, cx)),
-                    )
-                    .on_action(cx.listener(Self::open_place))
-                    .on_action(cx.listener(Self::cancel_places))
-                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                        // A click in the Markdown: the list goes, the
-                        // editor keeps the focus the click gives it.
-                        let _ = this.pii.close_popup();
-                        let editor = this.editor.read(cx).focus_handle(cx);
-                        window.focus(&editor, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap_2()
-                            .pb_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    // Shrinks, so the detail wraps and the
-                                    // close control stays in the panel.
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                                    .child(div().text_color(palette.header_fg).child(
-                                        text::source_which(wording.as_deref().unwrap_or_default()),
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_color(palette.header_muted)
-                                            .child(text::SOURCE_WHICH_DETAIL),
-                                    ),
-                            )
-                            .child(
-                                ui::close_control("place-chooser-close", theme)
-                                    .aria_label(crate::ui::text::CANCEL)
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(Box::new(PiiClosePopup), cx)
-                                    }),
-                            ),
-                    )
-                    .child(
-                        uniform_list(
-                            "source-places",
-                            rows,
-                            cx.processor(move |this, range: Range<usize>, _, cx| {
-                                range
-                                    .map(|row| {
-                                        let label = labels
-                                            .get(row)
-                                            .cloned()
-                                            .unwrap_or_else(|| text::source_all(rows - 1));
-                                        let theme = this.theme.get();
-                                        ui::control(
-                                            gpui::SharedString::from(format!("place-{row}")),
-                                            label.clone(),
-                                            theme,
-                                            true,
-                                        )
-                                        .h(px(30.))
-                                        .w_full()
-                                        .overflow_hidden()
-                                        .truncate()
-                                        .tooltip(crate::ui::style::tooltip(label, theme))
-                                        .role(gpui::Role::ListBoxOption)
-                                        .aria_selected(Some(row) == selected)
-                                        .when(Some(row) == selected, |v| {
-                                            v.bg(theme.pdf_style().placeholder_bg)
-                                                .aria_active_descendant()
-                                        })
-                                        .on_click(
-                                            cx.listener(move |this, _, window, cx| {
-                                                this.pick_place(row, window, cx)
-                                            }),
-                                        )
-                                    })
-                                    .collect()
+            anchored()
+                .position(position)
+                .snap_to_window()
+                .child(crate::ui::fade_in(
+                    "menu-fade",
+                    ui::panel("pii-place-chooser", theme)
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "pii-place-chooser".into())
+                        })
+                        .key_context("PiiChooser PseudonymReview UiPanel")
+                        // Focus stays on the list; the highlighted row is its
+                        // active descendant, so a screen reader reads each row
+                        // as ↑/↓ reach it.
+                        .role(gpui::Role::ListBox)
+                        .aria_label(text::source_which(wording.as_deref().unwrap_or_default()))
+                        .aria_description(text::SOURCE_WHICH_DETAIL)
+                        .tab_group()
+                        .tab_stop(false)
+                        .track_focus(&self.pii.focus)
+                        .w(px(380.))
+                        .max_w_full()
+                        .p_2()
+                        .on_action(
+                            cx.listener(|this, _: &PiiNextChoice, _, cx| {
+                                this.step_place(false, cx)
                             }),
                         )
-                        .h(px((30 * rows.min(8)) as f32))
-                        .track_scroll(&self.pii.chooser_scroll),
-                    ),
-            ),
+                        .on_action(cx.listener(|this, _: &PiiPreviousChoice, _, cx| {
+                            this.step_place(true, cx)
+                        }))
+                        .on_action(cx.listener(Self::open_place))
+                        .on_action(cx.listener(Self::cancel_places))
+                        .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                            // A click in the Markdown: the list goes, the
+                            // editor keeps the focus the click gives it.
+                            let _ = this.pii.close_popup();
+                            let editor = this.editor.read(cx).focus_handle(cx);
+                            window.focus(&editor, cx);
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap_2()
+                                .pb_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        // Shrinks, so the detail wraps and the
+                                        // close control stays in the panel.
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .child(div().text_color(palette.header_fg).child(
+                                            text::source_which(
+                                                wording.as_deref().unwrap_or_default(),
+                                            ),
+                                        ))
+                                        .child(
+                                            div()
+                                                .text_color(palette.header_muted)
+                                                .child(text::SOURCE_WHICH_DETAIL),
+                                        ),
+                                )
+                                .child(
+                                    ui::close_control("place-chooser-close", theme)
+                                        .aria_label(crate::ui::text::CANCEL)
+                                        .on_click(|_, window, cx| {
+                                            window.dispatch_action(Box::new(PiiClosePopup), cx)
+                                        }),
+                                ),
+                        )
+                        .child(
+                            uniform_list(
+                                "source-places",
+                                rows,
+                                cx.processor(move |this, range: Range<usize>, _, cx| {
+                                    range
+                                        .map(|row| {
+                                            let label = labels
+                                                .get(row)
+                                                .cloned()
+                                                .unwrap_or_else(|| text::source_all(rows - 1));
+                                            let theme = this.theme.get();
+                                            ui::control(
+                                                gpui::SharedString::from(format!("place-{row}")),
+                                                label.clone(),
+                                                theme,
+                                                true,
+                                            )
+                                            .h(px(30.))
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .truncate()
+                                            .tooltip(crate::ui::style::tooltip(label, theme))
+                                            .role(gpui::Role::ListBoxOption)
+                                            .aria_selected(Some(row) == selected)
+                                            .when(Some(row) == selected, |v| {
+                                                v.bg(theme.pdf_style().placeholder_bg)
+                                                    .aria_active_descendant()
+                                            })
+                                            .on_click(
+                                                cx.listener(move |this, _, window, cx| {
+                                                    this.pick_place(row, window, cx)
+                                                }),
+                                            )
+                                        })
+                                        .collect()
+                                }),
+                            )
+                            .h(px((30 * rows.min(8)) as f32))
+                            .track_scroll(&self.pii.chooser_scroll),
+                        ),
+                    cx,
+                )),
         )
         .with_priority(2)
         .into_any_element()

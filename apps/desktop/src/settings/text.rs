@@ -55,6 +55,8 @@ pub(super) const KEEP_RUNNING: &str = "mdoc keeps running after you close its wi
 /// Settings › General › the window's background (macOS).
 pub(super) const OPAQUE_WINDOW: &str = "Opaque window";
 pub(super) const OPAQUE_WINDOW_DETAIL: &str = "The sidebar shows no blur of the desktop behind it.";
+pub(super) const SERIF_TEXT: &str = "Serif text";
+pub(super) const SERIF_TEXT_DETAIL: &str = "Documents read in a serif face.";
 pub(super) const KEYBOARD_SHORTCUTS: &str = crate::commands::table::KEYBOARD_SHORTCUTS.label;
 pub(super) const KEYBOARD_SHORTCUTS_DESCRIPTION: &str =
     "Browse the keys available in each part of mdoc.";

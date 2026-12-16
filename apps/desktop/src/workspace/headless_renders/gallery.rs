@@ -126,7 +126,7 @@ impl Gallery {
         )
     }
 
-    fn choices(theme: Theme) -> gpui::Div {
+    fn choices(theme: Theme, cx: &gpui::App) -> gpui::Div {
         row(
             "Choices",
             theme,
@@ -142,9 +142,9 @@ impl Gallery {
                     .child(ui::text_tab("g-tab-on", "Review", true, theme))
                     .child(ui::text_tab("g-tab", "Share", false, theme))
                     .into_any_element(),
-                ui::switch(true, theme).into_any_element(),
-                ui::switch(false, theme).into_any_element(),
-                disabled(ui::switch(true, theme)),
+                ui::switch(true, theme, cx).into_any_element(),
+                ui::switch(false, theme, cx).into_any_element(),
+                disabled(ui::switch(true, theme, cx)),
                 ui::checkbox(Check::On, theme).into_any_element(),
                 ui::checkbox(Check::Off, theme).into_any_element(),
                 ui::checkbox(Check::Mixed, theme).into_any_element(),
@@ -307,7 +307,7 @@ impl Gallery {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let theme = self.theme.get();
         let p = theme.palette();
         div()
@@ -324,7 +324,7 @@ impl Render for Gallery {
             .gap_2()
             .child(Self::buttons(theme))
             .child(Self::quiet(theme))
-            .child(Self::choices(theme))
+            .child(Self::choices(theme, cx))
             .child(Self::marks(theme))
             .child(self.fields(theme))
             .child(div().h(px(8.)))

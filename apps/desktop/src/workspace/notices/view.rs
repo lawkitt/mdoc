@@ -168,7 +168,8 @@ impl Workspace {
                     ))
                     .anchor(gpui::Anchor::TopRight)
                     .snap_to_window_with_margin(px(8.))
-                    .child(
+                    .child(ui::fade_in(
+                        "menu-fade",
                         ui::panel("notices-popover", theme)
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "notices-popover".into())
@@ -226,7 +227,8 @@ impl Workspace {
                                     ),
                             )
                             .children(cards),
-                    ),
+                        cx,
+                    )),
             )
             .with_priority(2)
             .into_any_element(),

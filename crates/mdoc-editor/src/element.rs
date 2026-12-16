@@ -3875,7 +3875,8 @@ fn shape_document(
                     // 0 for the first body row; None for the header/separator.
                     body_index: idx.checked_sub(r.lines.start + 2),
                     style: r.style,
-                    border: md.map_or(base_color, |m| m.marker),
+                    // Quiet lines: the thematic break's colour.
+                    border: md.map_or(base_color, |m| m.rule),
                     shade: md.map_or(hsla(0., 0., 0., 0.), |m| m.code_bg),
                     rtl: r.rtl,
                 }

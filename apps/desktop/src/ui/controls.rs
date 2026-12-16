@@ -73,7 +73,8 @@ pub fn checkbox(check: Check, theme: Theme) -> gpui::Div {
 /// The switch: on, the primary track with its thumb at the end; off, a
 /// faint track on the focus ring's grey with a grey thumb at the start, so
 /// an off switch never reads as a tinted on one.
-pub fn switch(on: bool, theme: Theme) -> gpui::Div {
+/// Its thumb fades in where a flip puts it.
+pub fn switch(on: bool, theme: Theme, cx: &gpui::App) -> gpui::Div {
     let p = theme.palette();
     div()
         .flex_shrink_0()
@@ -91,11 +92,15 @@ pub fn switch(on: bool, theme: Theme) -> gpui::Div {
         } else {
             p.over(p.page, p.selected)
         })
-        .child(div().size(px(SWITCH_THUMB)).rounded_full().bg(if on {
-            p.on_primary
-        } else {
-            p.focus_ring
-        }))
+        .child(super::fade_in(
+            ("switch-thumb", usize::from(on)),
+            div().size(px(SWITCH_THUMB)).rounded_full().bg(if on {
+                p.on_primary
+            } else {
+                p.focus_ring
+            }),
+            cx,
+        ))
 }
 
 /// A badge's colour: the one neutral and the one amber, for needs review

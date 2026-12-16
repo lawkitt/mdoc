@@ -56,6 +56,11 @@ pub const PROGRESS_HEIGHT: f32 = 3.;
 pub const MENU_WIDTH: f32 = 224.;
 pub const CARD_WIDTH: f32 = 440.;
 pub const DIALOG_WIDTH: f32 = 448.;
+
+/// How long a menu, toast or toggle takes to fade in (decision 16).
+pub const FADE: std::time::Duration = std::time::Duration::from_millis(150);
+/// The most frames a second any motion draws.
+pub const MOTION_FPS: f32 = 30.;
 pub const CAPTION_BUTTON_WIDTH: f32 = 40.;
 /// The notices popover, and the height a crash report scrolls in.
 pub const NOTICES_WIDTH: f32 = 400.;

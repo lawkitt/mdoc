@@ -31,6 +31,14 @@ pub(crate) fn button(label: &'static str, action: impl gpui::Action, theme: Them
 /// The prose measure: about 70 characters of 16 px text.
 pub(crate) const READING_WIDTH: f32 = 580.;
 
+impl DocumentView {
+    /// Settings › General › Serif text.
+    fn serif_text(&self) -> bool {
+        (self.preferences.borrow().current.as_ref())
+            .is_some_and(|preferences| preferences.general.serif_text)
+    }
+}
+
 impl Render for DocumentView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The before/after view follows the applied replacements.
@@ -458,7 +466,7 @@ impl Render for DocumentView {
                             // from the editor, so typing went nowhere.
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| this.click_below_text(event, window, cx)))
                             // A centred reading column.
-                            .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().children(self.for_ai_note(cx)).child(self.editor.clone())
+                            .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().children(self.for_ai_note(cx)).child(div().when(self.serif_text(), |v| v.font_family(crate::ui::style::SERIF_FAMILY)).child(self.editor.clone()))
                                 // The mention bar scrolls with its mention.
                                 .children(self.mention_popup_layer(window, cx))))
                         .child(markdown_scrollbar).children((empty_page && self.file_drag.is_some()).then(|| self.empty_page(cx)))).into_any_element() })

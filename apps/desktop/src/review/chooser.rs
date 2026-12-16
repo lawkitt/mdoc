@@ -71,97 +71,110 @@ impl DocumentView {
             .unwrap_or_else(|| self.scroll.bounds().origin + gpui::point(px(24.), px(24.)));
         let count = ids.len();
         deferred(
-            anchored().position(position).snap_to_window().child(
-                ui::panel("pii-field-chooser", self.theme.get())
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(|| "pii-field-chooser".into())
-                    })
-                    .key_context("PiiChooser PseudonymReview UiPanel")
-                    .tab_group()
-                    .tab_stop(false)
-                    .track_focus(&self.pii.focus)
-                    .w(px(340.))
-                    .max_w_full()
-                    .p_2()
-                    .on_action(
-                        cx.listener(|this, _: &PiiNextChoice, _, cx| this.choose_step(false, cx)),
-                    )
-                    .on_action(
-                        cx.listener(|this, _: &PiiPreviousChoice, _, cx| {
-                            this.choose_step(true, cx)
-                        }),
-                    )
-                    .on_action(cx.listener(Self::open_choice))
-                    .on_action(cx.listener(Self::close_pii_popup))
-                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                        this.close_pii_popup(&PiiClosePopup, window, cx)
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .pb_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                                    .text_color(palette.header_muted)
-                                    .child(text::choose_a_field(count)),
-                            )
-                            .child(
-                                ui::close_control("chooser-close", self.theme.get())
-                                    .aria_label(text::CLOSE_FIELD_CHOOSER)
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(Box::new(PiiClosePopup), cx)
-                                    }),
-                            ),
-                    )
-                    .child(
-                        uniform_list(
-                            "hidden-pii-fields",
-                            count,
-                            cx.processor(move |this, range: Range<usize>, _, cx| {
-                                range
-                                    .map(|index| {
-                                        let id = ids[index];
-                                        let label = if id & APPLIED_ID != 0 {
-                                            this.hidden_applied_label(id & !APPLIED_ID)
-                                        } else {
-                                            this.pii.review.variant(id >> 32).map(|g| {
-                                                format!("{} · {}", g.category.label(), g.original)
-                                            })
-                                        }
-                                        .unwrap_or_else(|| text::FIELD_NO_LONGER_AVAILABLE.into());
-                                        let tooltip = crate::ui::style::tooltip(
-                                            label.clone(),
-                                            this.theme.get(),
-                                        );
-                                        ui::control(
-                                            gpui::SharedString::from(format!("field-{id}")),
-                                            label,
-                                            this.theme.get(),
-                                            true,
-                                        )
-                                        .h(px(30.))
-                                        .w_full()
-                                        .overflow_hidden()
-                                        .truncate()
-                                        .tooltip(tooltip)
-                                        .when(index == selected, |v| v.bg(palette.placeholder_bg))
-                                        .on_click(
-                                            cx.listener(move |this, _, window, cx| {
-                                                this.activate_annotation(id, window, cx)
-                                            }),
-                                        )
-                                    })
-                                    .collect()
+            anchored()
+                .position(position)
+                .snap_to_window()
+                .child(crate::ui::fade_in(
+                    "menu-fade",
+                    ui::panel("pii-field-chooser", self.theme.get())
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "pii-field-chooser".into())
+                        })
+                        .key_context("PiiChooser PseudonymReview UiPanel")
+                        .tab_group()
+                        .tab_stop(false)
+                        .track_focus(&self.pii.focus)
+                        .w(px(340.))
+                        .max_w_full()
+                        .p_2()
+                        .on_action(
+                            cx.listener(|this, _: &PiiNextChoice, _, cx| {
+                                this.choose_step(false, cx)
                             }),
                         )
-                        .h(px(240.))
-                        .track_scroll(&self.pii.chooser_scroll),
-                    ),
-            ),
+                        .on_action(cx.listener(|this, _: &PiiPreviousChoice, _, cx| {
+                            this.choose_step(true, cx)
+                        }))
+                        .on_action(cx.listener(Self::open_choice))
+                        .on_action(cx.listener(Self::close_pii_popup))
+                        .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                            this.close_pii_popup(&PiiClosePopup, window, cx)
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .pb_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_color(palette.header_muted)
+                                        .child(text::choose_a_field(count)),
+                                )
+                                .child(
+                                    ui::close_control("chooser-close", self.theme.get())
+                                        .aria_label(text::CLOSE_FIELD_CHOOSER)
+                                        .on_click(|_, window, cx| {
+                                            window.dispatch_action(Box::new(PiiClosePopup), cx)
+                                        }),
+                                ),
+                        )
+                        .child(
+                            uniform_list(
+                                "hidden-pii-fields",
+                                count,
+                                cx.processor(move |this, range: Range<usize>, _, cx| {
+                                    range
+                                        .map(|index| {
+                                            let id = ids[index];
+                                            let label = if id & APPLIED_ID != 0 {
+                                                this.hidden_applied_label(id & !APPLIED_ID)
+                                            } else {
+                                                this.pii.review.variant(id >> 32).map(|g| {
+                                                    format!(
+                                                        "{} · {}",
+                                                        g.category.label(),
+                                                        g.original
+                                                    )
+                                                })
+                                            }
+                                            .unwrap_or_else(|| {
+                                                text::FIELD_NO_LONGER_AVAILABLE.into()
+                                            });
+                                            let tooltip = crate::ui::style::tooltip(
+                                                label.clone(),
+                                                this.theme.get(),
+                                            );
+                                            ui::control(
+                                                gpui::SharedString::from(format!("field-{id}")),
+                                                label,
+                                                this.theme.get(),
+                                                true,
+                                            )
+                                            .h(px(30.))
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .truncate()
+                                            .tooltip(tooltip)
+                                            .when(index == selected, |v| {
+                                                v.bg(palette.placeholder_bg)
+                                            })
+                                            .on_click(
+                                                cx.listener(move |this, _, window, cx| {
+                                                    this.activate_annotation(id, window, cx)
+                                                }),
+                                            )
+                                        })
+                                        .collect()
+                                }),
+                            )
+                            .h(px(240.))
+                            .track_scroll(&self.pii.chooser_scroll),
+                        ),
+                    cx,
+                )),
         )
         .with_priority(2)
         .into_any_element()

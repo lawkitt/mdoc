@@ -104,6 +104,7 @@ impl Workspace {
                 },
                 2,
                 div().mt(px(12.)).child(menu),
+                cx,
             )
             .into_any_element(),
         )

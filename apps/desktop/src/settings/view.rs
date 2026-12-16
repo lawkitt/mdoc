@@ -450,7 +450,7 @@ impl Panel {
             })
             .p_0()
             .rounded_full()
-            .child(ui::switch(on, theme))
+            .child(ui::switch(on, theme, cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if enabled {
                     this.flip_switch(flip, cx);
@@ -737,6 +737,20 @@ impl Panel {
         let body = match self.category() {
             Category::General => div()
                 .child(self.appearance_section(theme, cx))
+                .child(self.setting_row(
+                    text::SERIF_TEXT,
+                    text::SERIF_TEXT_DETAIL,
+                    self.switch(
+                        "general-serif-text",
+                        text::SERIF_TEXT,
+                        self.draft.general.serif_text,
+                        true,
+                        |p| p.general.serif_text = !p.general.serif_text,
+                        theme,
+                        cx,
+                    ),
+                    theme,
+                ))
                 .when(cfg!(target_os = "macos"), |v| {
                     v.child(self.setting_row(
                         text::OPAQUE_WINDOW,

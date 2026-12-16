@@ -233,7 +233,7 @@ impl DocumentView {
             })
     }
 
-    fn anchored(panel: gpui::Stateful<gpui::Div>) -> gpui::AnyElement {
+    fn anchored(panel: gpui::Stateful<gpui::Div>, cx: &gpui::App) -> gpui::AnyElement {
         ui::popover(
             ui::Placement {
                 corner: Some(gpui::Anchor::TopRight),
@@ -242,6 +242,7 @@ impl DocumentView {
             },
             1,
             panel,
+            cx,
         )
         .into_any_element()
     }
@@ -282,7 +283,7 @@ impl DocumentView {
                 })),
             );
         }
-        Self::anchored(menu)
+        Self::anchored(menu, cx)
     }
 
     /// Ask on an Unfiled document: move it into the shared Project, when
@@ -370,6 +371,6 @@ impl DocumentView {
                         ))
                     })),
             );
-        Self::anchored(card)
+        Self::anchored(card, cx)
     }
 }

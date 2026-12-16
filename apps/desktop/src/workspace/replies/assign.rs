@@ -257,6 +257,7 @@ impl Workspace {
                 },
                 2,
                 panel,
+                cx,
             )
             .into_any_element(),
         )

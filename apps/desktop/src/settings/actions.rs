@@ -212,6 +212,7 @@ impl Panel {
                 // Notes already seen stay seen.
                 self.draft.general.menu_bar = defaults.general.menu_bar;
                 self.draft.general.opaque_window = defaults.general.opaque_window;
+                self.draft.general.serif_text = defaults.general.serif_text;
             }
             Category::Detection => {
                 self.draft.pseudonymization = defaults.pseudonymization;

@@ -636,6 +636,7 @@ impl DocumentView {
                                             self.owner_menu(identity, id, enabled, cx)
                                         })
                                     }),
+                                cx,
                             ),
                         )
                     })
@@ -754,6 +755,7 @@ impl DocumentView {
                                 cx,
                             )
                         }),
+                        cx,
                     ),
                 )
             })
@@ -969,14 +971,18 @@ impl DocumentView {
                     .position_mode(gpui::AnchoredPositionMode::Local)
                     // Kept inside the window, except when parked off it.
                     .when(!offscreen, |v| v.snap_to_window_with_margin(px(4.)))
-                    .child(div().relative().child(panel).when(!offscreen, |v| {
-                        // A notch on the edge facing the mention ties the card
-                        // to its word across the cleared line.
-                        let at = anchor.left() + (anchor.size.width / 2.).min(px(14.)) - x;
-                        let at = at.clamp(px(14.), (width - px(14.)).max(px(14.)));
-                        let fill = theme.palette().floating;
-                        v.child(notch(below, fill, theme.popup_border(), at))
-                    })),
+                    .child(crate::ui::fade_in(
+                        "menu-fade",
+                        div().relative().child(panel).when(!offscreen, |v| {
+                            // A notch on the edge facing the mention ties the card
+                            // to its word across the cleared line.
+                            let at = anchor.left() + (anchor.size.width / 2.).min(px(14.)) - x;
+                            let at = at.clamp(px(14.), (width - px(14.)).max(px(14.)));
+                            let fill = theme.palette().floating;
+                            v.child(notch(below, fill, theme.popup_border(), at))
+                        }),
+                        cx,
+                    )),
             )
             .with_priority(2)
             .into_any_element(),
@@ -988,6 +994,7 @@ impl DocumentView {
         &self,
         anchor: impl IntoElement,
         menu: Option<AnyElement>,
+        cx: &gpui::App,
     ) -> gpui::Div {
         div()
             .flex_shrink_0()
@@ -1007,6 +1014,7 @@ impl DocumentView {
                         },
                         3,
                         div().pt_1().child(menu),
+                        cx,
                     ))
             }))
     }

@@ -215,10 +215,10 @@ pub fn key_bindings(mac: bool) -> Vec<KeyBinding> {
 /// Line height as a multiple of the font size. Derived from the editor's own
 /// font (not the ambient `window.line_height()`, which tracks the host's UI text
 /// style and would leave the caret/rows mismatched against differently-sized
-/// editor text). 1.45 for comfortable reading density while typing (1.25 felt
+/// editor text). 1.55: the redesign's reading line (#1879; 1.25 felt
 /// cramped, especially stacking several list rows). Public so a host's scroll
 /// math (e.g. mdoc's click-to-edit caret prediction) can mirror row heights.
-const LINE_HEIGHT_RATIO: f32 = 1.45;
+const LINE_HEIGHT_RATIO: f32 = 1.55;
 
 /// Extra height under each list/task row in WYSIWYG, matching the reader's
 /// roomier item gap (its list column uses a 4px inter-item gap) — the one

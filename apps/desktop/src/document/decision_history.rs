@@ -260,6 +260,7 @@ impl DocumentView {
                         .text_color(p.header_muted)
                         .child(text::FOOTER),
                 ),
+            cx,
         )
         .into_any_element()
     }

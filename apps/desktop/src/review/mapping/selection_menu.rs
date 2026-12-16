@@ -134,6 +134,7 @@ impl DocumentView {
                 },
                 3,
                 menu,
+                cx,
             )
             .into_any_element(),
         )
