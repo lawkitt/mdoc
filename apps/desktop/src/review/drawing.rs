@@ -191,8 +191,9 @@ impl DocumentView {
                                 .text_color(caution)
                                 .hover(|s| s.underline())
                                 .child(format!(
-                                    "{} →",
-                                    crate::document::text::still_to_decide(pending)
+                                    "{} · {} →",
+                                    crate::document::text::still_to_decide(pending),
+                                    crate::document::text::REVIEW_LINK
                                 ))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.review_first_pending(window, cx)

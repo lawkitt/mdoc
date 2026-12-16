@@ -656,3 +656,5 @@ pub(crate) fn still_to_decide(names: usize) -> String {
         n => format!("{n} names still need a decision"),
     }
 }
+/// The For AI pending link's action word.
+pub(crate) const REVIEW_LINK: &str = "Review";
