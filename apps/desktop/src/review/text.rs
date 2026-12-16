@@ -456,9 +456,11 @@ pub(super) fn share_status(
 }
 
 /// The replacement tip: an applied identity's suffix, and how to edit it.
-pub(super) const DOT_APPLIED: &str = " · applied";
-pub(super) const KEPT_CLICK_TO_EDIT: &str = "Kept · click to edit";
-pub(super) const CLICK_TO_EDIT: &str = "Click to edit";
+pub(super) const DOT_APPLIED: &str = " · replaced";
+pub(super) const KEPT_CLICK_TO_EDIT: &str = "Kept as written · click to review";
+pub(super) const CLICK_TO_EDIT: &str = "Click to review";
+/// An applied name's hover: what the click offers.
+pub(super) const CLICK_TO_UNDO: &str = "Click to review or undo";
 
 // ---- The AI reply ------------------------------------------------------------------------------
 

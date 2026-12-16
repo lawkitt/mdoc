@@ -565,6 +565,8 @@ impl DocumentView {
                             )
                             .child(div().opacity(0.7).child(if kept {
                                 text::KEPT_CLICK_TO_EDIT
+                            } else if applied {
+                                text::CLICK_TO_UNDO
                             } else {
                                 text::CLICK_TO_EDIT
                             })),
