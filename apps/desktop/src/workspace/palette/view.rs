@@ -133,7 +133,7 @@ impl Workspace {
                     // The palette hugs its rows instead of stretching down.
                     .items_start()
                     .pt(px(72.))
-                    .bg(gpui::hsla(0., 0., 0., 0.18))
+                    .bg(theme.scrim())
                     .occlude()
                     .on_mouse_down(
                         gpui::MouseButton::Left,

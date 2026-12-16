@@ -396,7 +396,7 @@ impl Render for DocumentView {
         let measured_bounds = self.view_bounds.clone();
         let measured_owner = cx.entity().downgrade();
         let detached = self.title.detached.get();
-        let body = div().relative().size_full().flex().flex_col().bg(palette.bg).text_color(palette.header_fg).text_size(px(16.))
+        let body = div().relative().size_full().flex().flex_col().bg(palette.bg).text_color(palette.header_fg).text_size(px(crate::ui::tokens::TEXT_DOCUMENT))
             .child(gpui::canvas(move |bounds, _, cx| { if measured_bounds.replace(bounds) != bounds { let _ = measured_owner.update(cx, |_, cx| cx.notify()); } }, |_, _, _, _| {}).absolute().inset_0())
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
                 // Repaint so a replacement tooltip goes when the pointer leaves it.
@@ -435,7 +435,7 @@ impl Render for DocumentView {
             .children(import_notice).children(clipboard_notice).children(ocr_notice.filter(|_| !show_markdown))
             )
             .child(div().flex().flex_1().min_h_0()
-                .when(!self.lifecycle.source_only() && show_markdown, |row| row.child(div().relative().flex().flex_1().min_w_0().h_full().flex().flex_col().text_size(px(16. * self.zoom))
+                .when(!self.lifecycle.source_only() && show_markdown, |row| row.child(div().relative().flex().flex_1().min_w_0().h_full().flex().flex_col().text_size(px(crate::ui::tokens::TEXT_DOCUMENT * self.zoom))
                     .child({ let column = self.switcher.column.clone(); gpui::canvas(move |bounds, _, _| column.set(bounds), |_, _, _, _| {}).absolute().inset_0() })
                     .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| this.switcher_pointer(event.position, cx)))
                     .when(self.search.open(), |column| column.child(search_bar))

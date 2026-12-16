@@ -3,6 +3,7 @@
 //! The wrong-key screen's struct is here; the state, view, actions and
 //! words each have their file.
 mod actions;
+mod keychain_preview;
 mod state;
 mod text;
 mod view;

@@ -47,6 +47,7 @@ lint: fmt-check
     scripts/dev/module-map.sh --check
     scripts/dev/gui-free.sh
     scripts/dev/fixed-delays.sh
+    scripts/dev/ui-literals.sh
     cargo clippy --workspace --all-targets --features headless-renders -- -D warnings
     just check-bin
 

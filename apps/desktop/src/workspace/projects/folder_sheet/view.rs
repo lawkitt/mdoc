@@ -2,13 +2,13 @@
 //! files as checkboxes, with Open as New Project (or Add to “X”), Open
 //! files and Cancel.
 
+use crate::ui;
 use crate::workspace::projects::text;
 use crate::workspace::{
     Close, Import, New, Open, OpenPalette, OpenProject, PasteAiResponse, PseudonymizeClipboard,
     RetryDocument, Settings, SwitchDocument, SwitchDocumentBack, ToggleSidebar, Workspace,
     palette::shortcuts_ui::ShowShortcuts, projects::folder_sheet::CAP_NOTE,
 };
-use crate::{ui, ui::style};
 use gpui::{AnyElement, ClickEvent, Context, Window, div, prelude::*, px};
 
 impl Workspace {
@@ -31,6 +31,7 @@ impl Workspace {
         }
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
+        let hover = theme.palette().hover;
         let rows = sheet.rows().iter().enumerate().map(|(index, row)| {
             let status = row.status.label();
             let spoken = match &status {
@@ -55,11 +56,11 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
-                .min_h(px(28.))
+                .min_h(px(crate::ui::tokens::TOOL_HEIGHT))
                 .px_2()
                 .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .cursor_pointer()
-                .hover(move |s| s.bg(p.placeholder_bg))
+                .hover(move |s| s.bg(hover))
                 .child(ui::checkbox(ui::Check::of(row.ticked), theme))
                 .child(
                     div()
@@ -169,7 +170,7 @@ impl Workspace {
                                 })
                                 .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                 .text_color(if refused {
-                                    style::markdown_style(theme).alert_caution
+                                    theme.palette().destructive
                                 } else {
                                     p.header_muted
                                 })

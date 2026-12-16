@@ -85,6 +85,8 @@ pub const TEXT_BODY: f32 = 13.;
 /// A line that leads a card or an empty state.
 pub const TEXT_LEAD: f32 = 14.;
 pub const TEXT_TITLE: f32 = 16.;
+/// A document's text at 100% (#1879).
+pub const TEXT_DOCUMENT: f32 = 16.;
 pub const TEXT_HEADING: f32 = 18.;
 pub const TEXT_DISPLAY: f32 = 26.;
 
