@@ -10,7 +10,7 @@ repository = "https://github.com/lawkitt/mdoc"
 [dependencies]
 mdoc-store = { path = "../mdoc-store" }
 anydoc = { git = "https://github.com/lawkitt/anydoc.git", rev = "b5714794ebd2f817610fb5cbbe7576ddccf28731", default-features = false }
-pdf-inspector = { git = "https://github.com/lawkitt/pdf-inspector.git", rev = "04ddad08e9fb1dbb178299cf05b627c22c8f78c5", features = ["ocr"] }
+pdf-inspector = { git = "https://github.com/lawkitt/pdf-inspector.git", rev = "bda0b51eb64642c687b041cdb7095f510b6e30ae", features = ["ocr"] }
 sha2 = "0.11"
 ureq = { version = "3.4", default-features = false, features = ["rustls", "platform-verifier"] }
 tar = "0.4"

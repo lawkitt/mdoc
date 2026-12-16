@@ -2060,6 +2060,60 @@ EMC\n";
         assert!(judged >= 15, "only {judged} fixtures judged");
     }
 
+    /// An `/ActualText` span in a font written top to bottom steps down
+    /// the page an em a glyph: from y 700 its four glyphs fill 652..700 at
+    /// 12 points. A mark over the lower two, clear of the first, hides the
+    /// span, which is left out of the import and counted (#1877).
+    #[test]
+    fn a_span_written_top_to_bottom_under_a_mark_is_left_out_and_counted() {
+        let content = "BT /F1 12 Tf 72 760 Td (Visible paragraph on the page.) Tj ET\n\
+BT /F1 10 Tf 72 560 Td 12 TL (Ordinary visible text keeps this page a text page.) Tj \
+T* (It carries enough characters to be read as text.) Tj \
+T* (None of these lines is ever covered.) Tj ET\n\
+BT /F2 12 Tf 0 g 300 700 Td /Span << /ActualText (4321) >> BDC \
+<0001000200030004> Tj EMC ET";
+        let to_unicode = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap \
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def \
+/CMapName /Adobe-Identity-UCS def /CMapType 2 def \
+1 begincodespacerange <0000> <FFFF> endcodespacerange \
+1 beginbfrange <0000> <00FF> <0000> endbfrange \
+endcmap CMapName currentdict /CMap defineresource pop end end";
+        let pdf = write_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Annots [10 0 R] >>"
+                .into(),
+            stream_object("", content),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+            "<< /Type /Font /Subtype /Type0 /BaseFont /TestCID /Encoding /Identity-V \
+             /DescendantFonts [7 0 R] /ToUnicode 9 0 R >>"
+                .into(),
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /TestCID \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+             /FontDescriptor 8 0 R /DW 1000 >>"
+                .into(),
+            "<< /Type /FontDescriptor /FontName /TestCID /Flags 32 \
+             /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 \
+             /CapHeight 700 /StemV 80 >>"
+                .into(),
+            stream_object("", to_unicode),
+            "<< /Type /Annot /Subtype /Redact /Rect [292 640 308 675] >>".into(),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vertical.pdf");
+        std::fs::write(&path, pdf).unwrap();
+        let imported = convert(&path).unwrap();
+        assert!(!imported.markdown.contains("4321"), "{}", imported.markdown);
+        for kept in [
+            "Visible paragraph on the page.",
+            "None of these lines is ever covered.",
+        ] {
+            assert!(imported.markdown.contains(kept), "{}", imported.markdown);
+        }
+        assert_eq!(imported.left_out.hidden_text, 1, "{}", imported.markdown);
+    }
+
     /// Invisible PDF text and form field names never reach the Markdown;
     /// the note counts them after the pictures (#925 decision 9). The
     /// fields' values stay.

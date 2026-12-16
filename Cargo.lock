@@ -5742,7 +5742,7 @@ dependencies = [
 [[package]]
 name = "pdf-inspector"
 version = "1.27.2"
-source = "git+https://github.com/lawkitt/pdf-inspector.git?rev=04ddad08e9fb1dbb178299cf05b627c22c8f78c5#04ddad08e9fb1dbb178299cf05b627c22c8f78c5"
+source = "git+https://github.com/lawkitt/pdf-inspector.git?rev=bda0b51eb64642c687b041cdb7095f510b6e30ae#bda0b51eb64642c687b041cdb7095f510b6e30ae"
 dependencies = [
  "dirs 6.0.0",
  "env_logger",

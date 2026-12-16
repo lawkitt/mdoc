@@ -14,7 +14,7 @@ headless-renders = ["mdoc-store/headless-renders", "mdoc-vault/headless-renders"
 
 [dependencies]
 regex = "1"
-pdf-inspector = { git = "https://github.com/lawkitt/pdf-inspector.git", rev = "04ddad08e9fb1dbb178299cf05b627c22c8f78c5", features = ["ocr"] }
+pdf-inspector = { git = "https://github.com/lawkitt/pdf-inspector.git", rev = "bda0b51eb64642c687b041cdb7095f510b6e30ae", features = ["ocr"] }
 # App data lives under data_local_dir / cache_dir (settings, session, the
 # Vault and its key, models, updates, crash report); a bump must keep those
 # paths (ADR 0053).
