@@ -450,6 +450,12 @@ impl DocumentView {
         anchor: usize,
         cx: &mut Context<Self>,
     ) -> bool {
+        // For AI shows what is copied; it is read, never changed.
+        if self.reading_view() == crate::document::ReadingView::ForAi {
+            self.search.status = Some(text::REPLACE_IN_TEXT.into());
+            cx.notify();
+            return false;
+        }
         let revision = self.editor.read(cx).revision();
         self.search.next_anchor = Some(anchor);
         let committed = self

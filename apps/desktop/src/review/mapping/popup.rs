@@ -960,9 +960,14 @@ impl DocumentView {
     /// Replacements panel's row menu.
     pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
         let review = &self.pii.review;
+        // Its possible matches stay questions of their own.
+        let open: Vec<_> = (review.uncertain_mentions().into_iter())
+            .map(|m| m.range)
+            .collect();
         let candidates = review
             .candidates()
             .iter()
+            .filter(|c| !open.contains(&c.range))
             .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(id))
             .map(|c| (c.variant, c.range.clone()))
             .collect();

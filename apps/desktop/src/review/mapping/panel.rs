@@ -25,6 +25,9 @@ pub(super) struct ReplacementRow {
     pub kept: usize,
     search_original: String,
     search_alias: String,
+    /// The full names of its possible matches ("daniel bennett"): each a
+    /// decision still to make, found by its own name.
+    search_doubts: String,
 }
 
 impl ReplacementRow {
@@ -38,14 +41,15 @@ impl ReplacementRow {
     fn visible(&self, query: &str, filter: PanelFilter) -> bool {
         let shown = match filter {
             PanelFilter::All => true,
-            PanelFilter::Proposed => self.mentions > self.applied,
+            PanelFilter::Proposed => self.mentions > self.applied || !self.search_doubts.is_empty(),
             PanelFilter::Applied => self.applied > 0,
             PanelFilter::Kept => self.kept > 0,
         };
         shown
             && (query.is_empty()
                 || self.search_original.contains(query)
-                || self.search_alias.contains(query))
+                || self.search_alias.contains(query)
+                || self.search_doubts.contains(query))
     }
 }
 
@@ -129,6 +133,7 @@ impl DocumentView {
                 kept: 0,
                 search_original: String::new(),
                 search_alias: String::new(),
+                search_doubts: String::new(),
             });
             match applied {
                 Some(applied) => {
@@ -195,6 +200,7 @@ impl DocumentView {
                 kept: 0,
                 search_original: String::new(),
                 search_alias: String::new(),
+                search_doubts: String::new(),
             });
             row.kept += 1;
         }
@@ -212,6 +218,13 @@ impl DocumentView {
             .map(|mut row| {
                 row.search_original = row.original.to_lowercase();
                 row.search_alias = row.alias.to_lowercase();
+                row.search_doubts = (members.get(&row.id).into_iter().flatten())
+                    .filter_map(|item| match item {
+                        PanelItem::Doubt(_, name) => Some(name.to_lowercase()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 Arc::new(row)
             })
             .collect();
@@ -269,7 +282,8 @@ impl DocumentView {
     /// What is still to decide, in names: the names to replace and each
     /// place that may be someone else (#1880), which its card decides.
     pub(crate) fn pending_decision_count(&self, cx: &App) -> usize {
-        self.pending_name_count(cx) + self.replacement_projection(cx).doubts
+        // Daniel Bennett twice is one name to decide.
+        self.pending_name_count(cx) + self.pii.review.uncertain_people()
     }
     /// Names with an applied replacement, in the same unit.
     pub(crate) fn applied_name_count(&self, cx: &App) -> usize {

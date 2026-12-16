@@ -377,9 +377,14 @@ impl DocumentView {
         // The known person's other places stay theirs: marking the other
         // full name makes a shared form ("Ms Bennett") ambiguous, and
         // discovery would move it to a person of its own.
+        // Another open question ("Clara Bennett") is not theirs to keep:
+        // it stays a question of its own.
         let review = &self.pii.review;
+        let open: Vec<_> = (review.uncertain_mentions().into_iter())
+            .map(|m| m.range)
+            .collect();
         let theirs: Vec<_> = (review.candidates().iter())
-            .filter(|c| c.range != mention.range)
+            .filter(|c| c.range != mention.range && !open.contains(&c.range))
             .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(mention.identity))
             .map(|c| c.range.clone())
             .collect();

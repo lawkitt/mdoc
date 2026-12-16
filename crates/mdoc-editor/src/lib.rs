@@ -1241,8 +1241,15 @@ impl EditorState {
         let range = self.widen_to_names(range);
         let mut out = String::with_capacity(range.len());
         let mut at = range.start;
+        // A table cell draws its source as written, so a name there copies
+        // as drawn too.
+        let tables = markdown_syntax::table_regions(&self.content);
+        let in_table = |offset: usize| {
+            let row = self.content[..offset].matches('\n').count();
+            tables.iter().any(|t| t.lines.contains(&row))
+        };
         for (r, text) in self.display_substitutions() {
-            if r.end <= range.start || r.start >= range.end {
+            if r.end <= range.start || r.start >= range.end || in_table(r.start) {
                 continue;
             }
             out.push_str(&self.content[at..r.start]);

@@ -171,9 +171,18 @@ impl Workspace {
         let panel_open = view
             .as_ref()
             .is_some_and(|view| view.read(cx).replacements_open());
-        let reopen = self.sidebar.set_focus(entering, entering && panel_open);
-        if let Some(view) = view
-            && ((entering && panel_open) || reopen)
+        let closing = (entering && panel_open)
+            .then(|| view.as_ref().map(|v| v.downgrade()))
+            .flatten();
+        let closes = closing.is_some();
+        let reopen = self.sidebar.set_focus(entering, closing);
+        if let Some(view) = view.filter(|_| closes) {
+            view.update(cx, |view, cx| view.toggle_replacements_panel(window, cx));
+        }
+        // Ending Focus opens again only the panel it closed, and only if it
+        // is still closed.
+        if let Some(view) = reopen.and_then(|v| v.upgrade())
+            && !view.read(cx).replacements_open()
         {
             view.update(cx, |view, cx| view.toggle_replacements_panel(window, cx));
         }

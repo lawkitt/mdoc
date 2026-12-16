@@ -332,12 +332,13 @@ impl DocumentView {
         } else {
             theme.category(category)
         };
-        // Cancel addition while this mention's addition is the latest step.
+        let applied = annotation & APPLIED_ID != 0;
+        // Cancel addition while this mention's addition is the latest step:
+        // it backs out the mark and any replacement made with it.
         let cancel = !kept
             && mapping
                 .added_at(self.editor.read(cx).history_id())
                 .is_some_and(|(added, _)| added.original == original);
-        let applied = annotation & APPLIED_ID != 0;
         // This person's other doubts, each settled in its own card.
         let doubts: Vec<_> = (review.uncertain_mentions().into_iter())
             .filter(|m| m.identity == id && doubt.as_ref() != Some(m))
@@ -757,7 +758,9 @@ impl DocumentView {
                     ),
                 )
             })
-            .when(mentions.len() > 1 && !cancel && doubt.is_none(), |v| {
+            // A fresh addition keeps its scope: Only here is as much a
+            // choice for it as for a found name.
+            .when(mentions.len() > 1 && doubt.is_none(), |v| {
                 v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
             })
             .when_some(
@@ -854,14 +857,15 @@ impl DocumentView {
                                     )),
                                 )
                                 .child(div().flex_1())
-                                .child(
-                                    primary(
-                                        "direct-apply",
-                                        text::replace_in(pending),
-                                        enabled && pending > 0,
+                                // Replaced already: nothing to offer but Cancel.
+                                .when(pending > 0, |v| {
+                                    v.child(
+                                        primary("direct-apply", text::replace_in(pending), enabled)
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.apply_scope(cx)),
+                                            ),
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| this.apply_scope(cx))),
-                                )
+                                })
                             } else if kept {
                                 v.child(
                                     quiet(self.popup_control(

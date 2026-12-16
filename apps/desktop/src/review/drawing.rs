@@ -57,7 +57,6 @@ impl DocumentView {
         let first = (self.pii.review.candidates().iter())
             .map(|c| c.range.start)
             .min();
-        self.show_reading_view(ReadingView::Text, window, cx);
         if let Some(offset) = first {
             self.open_card_at(offset, window, cx);
         }
@@ -65,13 +64,16 @@ impl DocumentView {
 
     /// The caret at `offset` and, once Text has laid out, the card of the
     /// name there: before that, line tops may be another view's, and the
-    /// name lands off screen.
+    /// name lands off screen. A card shows only in Text, so Text it is.
     pub(crate) fn open_card_at(
         &mut self,
         offset: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.reading_view() != ReadingView::Text {
+            self.show_reading_view(ReadingView::Text, window, cx);
+        }
         self.editor
             .update(cx, |editor, cx| editor.set_cursor(offset, cx));
         let weak = cx.entity().downgrade();

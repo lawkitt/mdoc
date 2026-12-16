@@ -58,8 +58,9 @@ pub(in crate::workspace) struct Sidebar<H> {
     compact: bool,
     /// Focus: collapsed with no rail until it ends, the user's pick kept.
     focus: bool,
-    /// Focus closed the document's side panel; ending it opens it again.
-    focus_closed_panel: bool,
+    /// The document whose side panel Focus closed; ending Focus opens that
+    /// one again, not whichever document is in front then.
+    focus_closed_panel: Option<gpui::WeakEntity<crate::document::DocumentView>>,
     /// Expanded by the user while the window is narrow; the window widening
     /// ends it, so narrowing again collapses it by itself.
     held_open: bool,
@@ -103,7 +104,7 @@ impl<H> Default for Sidebar<H> {
             narrow: false,
             compact: false,
             focus: false,
-            focus_closed_panel: false,
+            focus_closed_panel: None,
             held_open: false,
             width: DEFAULT_WIDTH,
             resize: None,
@@ -141,13 +142,18 @@ impl<H: Clone + PartialEq> Sidebar<H> {
     pub(in crate::workspace) fn focus(&self) -> bool {
         self.focus
     }
-    /// Start Focus, noting whether it closed the side panel, or end it,
-    /// returning whether to open that again; `settle` applies it on the
-    /// next frame.
-    pub(in crate::workspace) fn set_focus(&mut self, focus: bool, closed_panel: bool) -> bool {
-        let reopen = !focus && self.focus && self.focus_closed_panel;
+    /// Start Focus, noting which document's side panel it closed, or end
+    /// it, returning that document; `settle` applies it on the next frame.
+    pub(in crate::workspace) fn set_focus(
+        &mut self,
+        focus: bool,
+        closed_panel: Option<gpui::WeakEntity<crate::document::DocumentView>>,
+    ) -> Option<gpui::WeakEntity<crate::document::DocumentView>> {
+        let reopen = (!focus && self.focus)
+            .then(|| self.focus_closed_panel.take())
+            .flatten();
         self.focus = focus;
-        self.focus_closed_panel = focus && closed_panel;
+        self.focus_closed_panel = closed_panel.filter(|_| focus);
         self.end_reveal();
         reopen
     }

@@ -21,9 +21,14 @@ impl DocumentView {
     /// An entity's live mentions: pending (variant, range) and applied ids.
     fn entity_mentions(&self, id: u64, only: Option<u64>) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
         let review = &self.pii.review;
+        // A possible match is a question of its own: a bulk keep leaves it
+        // open rather than answering it.
+        let open: Vec<_> = (review.uncertain_mentions().into_iter())
+            .map(|m| m.range)
+            .collect();
         let (mut pending, mut applied) = (Vec::new(), Vec::new());
         for (annotation, range) in self.identity_occurrences(id) {
-            if only.is_some_and(|a| a != annotation) {
+            if only.is_some_and(|a| a != annotation) || open.contains(&range) {
                 continue;
             }
             if annotation & APPLIED_ID != 0 {

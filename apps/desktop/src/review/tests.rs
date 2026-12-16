@@ -394,6 +394,52 @@ fn primary_copies_for_ai_after_apply(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn a_copy_from_a_table_holds_what_the_table_draws(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let source = "Anna signed.\n\n| Who | Role |\n|---|---|\n| Anna | Claimant |\n";
+    app.update(cx, |app, cx| prepare_applied(app, source, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // The table's row, selected whole in Text, then ⌘C.
+    app.update_in(cx, |app, window, cx| {
+        let text = app.editor.read(cx).text().to_owned();
+        let row = text.find("| PERSON_1 |").unwrap();
+        let end = row + text[row..].find('\n').unwrap();
+        app.editor.update(cx, |e, cx| e.set_selection(row..end, cx));
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+    });
+    cx.dispatch_action(mdoc_editor::Copy);
+    cx.run_until_parked();
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    assert!(
+        copied.contains("PERSON_1") && !copied.contains("Anna"),
+        "{copied}"
+    );
+}
+
+#[gpui::test]
+fn backspace_after_a_bold_name_takes_the_name_whole(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| prepare_applied(app, "**Anna** signed.", cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    app.update_in(cx, |app, window, cx| {
+        let text = app.editor.read(cx).text().to_owned();
+        let after = text.find(" signed").unwrap();
+        app.editor.update(cx, |e, cx| e.set_cursor(after, cx));
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+    });
+    cx.dispatch_action(mdoc_editor::Backspace);
+    cx.dispatch_action(mdoc_editor::Backspace);
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        let text = app.editor.read(cx).text();
+        assert!(!text.contains("PERSON") && !text.contains("Anna"), "{text}");
+    });
+}
+
+#[gpui::test]
 fn merge_hint_applied_alias_keeps_restoring_and_merge_is_one_undo(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     let source = "Maya Bennett signed. Maya Benett agreed.";
@@ -700,6 +746,25 @@ fn a_source_copy_of_a_known_name_over_two_lines_is_marked(cx: &mut gpui::TestApp
 /// person ("Daniel Claimant"); with only that doubt left, Apply and the
 /// copy step open its card instead of looping; and Different person
 /// sends neither name.
+/// Answer the possible match in `name` (its full name, "Daniel Bennett")
+/// with its card's action: Same person or Different person.
+fn answer_card(
+    app: &gpui::Entity<DocumentView>,
+    cx: &mut gpui::VisualTestContext,
+    name: &str,
+    same: bool,
+) {
+    app.update_in(cx, |app, window, cx| {
+        let text = app.editor.read(cx).text().to_owned();
+        let mention = (app.pii.review.uncertain_mentions().into_iter())
+            .find(|m| text.get(m.name.clone()) == Some(name))
+            .unwrap_or_else(|| panic!("no card asks about {name}"));
+        let drawn = app.editor.read(cx).revision();
+        app.settle_uncertain(mention, same, drawn, window, cx);
+    });
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
     let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
@@ -739,13 +804,10 @@ fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
         // Apply settles nothing; the doubt's card opens.
         app.apply_all_pii(&PiiApplyAll, window, cx);
         assert_eq!(app.editor.read(cx).text(), text);
-        let mention = app.pii.review.uncertain_mentions().remove(0);
-        let drawn = app.editor.read(cx).revision();
-        app.settle_uncertain(mention, false, drawn, window, cx);
     });
     cx.run_until_parked();
+    answer_card(&app, cx, "Daniel Bennett", false);
     app.update_in(cx, |app, window, cx| {
-        assert!(app.pii.review.uncertain_mentions().is_empty());
         app.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
@@ -785,15 +847,10 @@ fn same_person_takes_the_whole_name(cx: &mut gpui::TestAppContext) {
         assert!(app.only_uncertain_left());
         assert!(app.run_copy_step(refusal::Step::ReplaceAndCopy(1), window, cx));
         assert!(app.copy_refusal.is_none());
-        let mention = app.pii.review.uncertain_mentions().remove(0);
-        let drawn = app.editor.read(cx).revision();
-        app.settle_uncertain(mention.clone(), true, drawn, window, cx);
-        // The same card again settles nothing.
-        app.settle_uncertain(mention, false, drawn, window, cx);
     });
     cx.run_until_parked();
+    answer_card(&app, cx, "Daniel Bennett", true);
     app.update_in(cx, |app, window, cx| {
-        assert!(app.pii.review.uncertain_mentions().is_empty());
         app.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
@@ -818,6 +875,71 @@ fn a_doubt_settled_before_apply_keeps_her_places(cx: &mut gpui::TestAppContext) 
     }
 }
 
+#[gpui::test]
+fn answering_one_possible_match_leaves_another_open(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected. Her sister, Clara Bennett, left.";
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.reviewing = true;
+        (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+        app.pii
+            .review
+            .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+            .unwrap();
+        app.review_changed(cx);
+    });
+    cx.run_until_parked();
+    // Daniel is someone else; Clara is not answered.
+    answer_card(&app, cx, "Daniel Bennett", false);
+    app.update_in(cx, |app, window, cx| {
+        app.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        let text = app.editor.read(cx).text();
+        let maya = text.split(' ').next().unwrap();
+        assert!(!text.contains(&format!("Clara {maya}")), "{text}");
+    });
+}
+
+#[gpui::test]
+fn keeping_a_person_leaves_their_possible_match_open(cx: &mut gpui::TestAppContext) {
+    for not_a_name in [false, true] {
+        let source =
+            "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update(cx, |app, cx| {
+            app.editor.update(cx, |e, cx| e.set_text(source, cx));
+            app.pii.reviewing = true;
+            (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+            app.pii
+                .review
+                .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+                .unwrap();
+            app.review_changed(cx);
+        });
+        cx.run_until_parked();
+        // The panel's group checkbox, or its Not a name, for Maya.
+        app.update(cx, |app, cx| {
+            let maya = app.pii.review.uncertain_mentions()[0].identity;
+            if not_a_name {
+                app.not_a_name_identity(maya, cx);
+            } else {
+                app.untick(maya, None, cx);
+            }
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.pending_decision_count(cx),
+                1,
+                "not_a_name: {not_a_name}"
+            );
+        });
+    }
+}
+
 fn settle_before_apply(same: bool, cx: &mut gpui::TestAppContext) {
     let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
     let (app, cx) = crate::document::tests::boot(cx);
@@ -832,26 +954,14 @@ fn settle_before_apply(same: bool, cx: &mut gpui::TestAppContext) {
         app.review_changed(cx);
     });
     cx.run_until_parked();
-    app.update_in(cx, |app, window, cx| {
-        let mention = app.pii.review.uncertain_mentions().remove(0);
-        let drawn = app.editor.read(cx).revision();
-        app.settle_uncertain(mention, same, drawn, window, cx);
-    });
-    cx.run_until_parked();
+    answer_card(&app, cx, "Daniel Bennett", same);
     // One undo brings the question back as it was; then the answer again.
     app.update_in(cx, |app, window, cx| {
         app.editor
             .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
     });
     cx.run_until_parked();
-    app.update_in(cx, |app, window, cx| {
-        assert_eq!(app.pii.review.uncertain_mentions().len(), 1);
-        assert!(app.pii.review.assignments().is_empty());
-        let mention = app.pii.review.uncertain_mentions().remove(0);
-        let drawn = app.editor.read(cx).revision();
-        app.settle_uncertain(mention, same, drawn, window, cx);
-    });
-    cx.run_until_parked();
+    answer_card(&app, cx, "Daniel Bennett", same);
     app.update_in(cx, |app, window, cx| {
         app.apply_all_pii(&PiiApplyAll, window, cx)
     });

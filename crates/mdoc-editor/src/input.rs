@@ -269,6 +269,11 @@ impl EditorState {
             // previous VISIBLE character (never a marker byte), and take an
             // emptied construct's marker pair with it.
             if let Some(range) = self.fmt_delete_range(off, true) {
+                // Past hidden markers ("**PERSON_1**|"), a name still goes
+                // as one.
+                if self.select_name_in(&range, cx) {
+                    return;
+                }
                 self.replace_range(range, "", cx);
                 self.emit_changed(cx);
                 return;
@@ -282,6 +287,19 @@ impl EditorState {
             return;
         }
         self.replace_text_in_range(None, "", window, cx);
+    }
+
+    /// A name that a one-character deletion of `range` would cut: selected
+    /// whole instead, as the next key deletes it.
+    fn select_name_in(&mut self, range: &std::ops::Range<usize>, cx: &mut Context<Self>) -> bool {
+        let Some(name) = (self.live_name_spans().iter())
+            .find(|s| s.range.start < range.end && range.start < s.range.end)
+            .map(|s| s.range.clone())
+        else {
+            return false;
+        };
+        self.set_selection(name, cx);
+        true
     }
 
     pub(super) fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
@@ -325,6 +343,9 @@ impl EditorState {
             }
             // Cditor-style around hidden formatting markers (see backspace).
             if let Some(range) = self.fmt_delete_range(off, false) {
+                if self.select_name_in(&range, cx) {
+                    return;
+                }
                 self.replace_range(range, "", cx);
                 self.emit_changed(cx);
                 return;
