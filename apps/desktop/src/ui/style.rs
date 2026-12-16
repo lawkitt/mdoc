@@ -258,6 +258,124 @@ impl Theme {
     }
 }
 
+/// Spike #1419: the main window is frosted on macOS (GPUI's `Blurred`
+/// background, which leaves only the blur of the desktop behind it) unless
+/// `MDOC_OPAQUE_WINDOW=1`. Tests and renders stay opaque.
+pub fn frosted() -> bool {
+    static FROSTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FROSTED.get_or_init(|| {
+        cfg!(target_os = "macos")
+            && !cfg!(test)
+            && std::env::var_os("MDOC_OPAQUE_WINDOW").is_none_or(|v| v != "1")
+    })
+}
+
+/// The frosted sidebar's colours, chosen for the worst case: the blur of a
+/// pure black or pure white desktop under `tint`.
+#[derive(Clone, Copy, Debug)]
+pub struct Frost {
+    /// The window ground over the blur.
+    pub tint: Hsla,
+    pub text: Hsla,
+    /// Secondary text, section labels and row icons.
+    pub muted: Hsla,
+    pub caution: Hsla,
+    /// The warning mark on a row (an icon, 3:1).
+    pub warning: Hsla,
+    /// Row states, painted over the ground.
+    pub selected: Hsla,
+    pub hover: Hsla,
+    /// A Project dot's lightness (3:1).
+    pub dot_lightness: f32,
+}
+
+impl Theme {
+    pub fn frost(self) -> Frost {
+        match self {
+            Self::Dark => Frost {
+                tint: Hsla {
+                    a: 0.88,
+                    ..rgb(0x111113).into()
+                },
+                text: rgb(0xececee).into(),
+                muted: rgb(0xc0c0c8).into(),
+                caution: hsla(0.01, 0.9, 0.75, 1.),
+                warning: hsla(0.12, 0.75, 0.55, 1.),
+                selected: hsla(0., 0., 1., 0.06),
+                hover: hsla(0., 0., 1., 0.04),
+                dot_lightness: 0.72,
+            },
+            Self::Light => Frost {
+                tint: Hsla {
+                    a: 0.88,
+                    ..rgb(0xf8f8f6).into()
+                },
+                text: rgb(0x1a1a1f).into(),
+                muted: rgb(0x4a4a52).into(),
+                caution: rgb(0x8f1d25).into(),
+                warning: rgb(0x6b4a00).into(),
+                selected: hsla(0., 0., 0., 0.06),
+                hover: hsla(0., 0., 0., 0.04),
+                dot_lightness: 0.28,
+            },
+        }
+    }
+
+    /// The window ground: the frosted tint, or [`Self::sidebar_bg`].
+    pub fn window_ground(self) -> Hsla {
+        if frosted() {
+            self.frost().tint
+        } else {
+            self.sidebar_bg()
+        }
+    }
+
+    /// The sidebar's palette: the frosted text and hover when frosted.
+    pub fn sidebar_palette(self) -> PdfStyle {
+        let mut p = self.pdf_style();
+        if frosted() {
+            let f = self.frost();
+            p.header_fg = f.text;
+            p.header_muted = f.muted;
+            p.placeholder_fg = f.muted;
+            p.placeholder_bg = f.hover;
+        }
+        p
+    }
+
+    pub fn sidebar_row_selected(self) -> Hsla {
+        if frosted() {
+            self.frost().selected
+        } else {
+            self.sidebar_selected()
+        }
+    }
+
+    pub fn sidebar_dot(self, hue: u32) -> Hsla {
+        let mut dot = project_color(hue, self);
+        if frosted() {
+            dot.l = self.frost().dot_lightness;
+        }
+        dot
+    }
+
+    pub fn sidebar_caution(self) -> Hsla {
+        if frosted() {
+            self.frost().caution
+        } else {
+            markdown_style(self).alert_caution
+        }
+    }
+
+    pub fn sidebar_warning(self) -> Hsla {
+        if frosted() {
+            self.frost().warning
+        } else {
+            markdown_style(self).alert_warning
+        }
+    }
+}
+
 /// The comment rail's colours: the tints and underline
 /// drawn over a page, which follow its paper, and the cards and markers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -447,5 +565,92 @@ pub fn tooltip(
             theme,
         })
         .into()
+    }
+}
+
+/// WCAG 2.2 contrast of the frosted sidebar (#1419): text 4.5:1, marks 3:1,
+/// over the blur of a pure black and a pure white desktop. Every desktop's
+/// blur lies between the two per channel, so text on the same side of the
+/// ground for both passes for every desktop.
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+
+    fn over(color: Hsla, ground: gpui::Rgba) -> gpui::Rgba {
+        let c = gpui::Rgba::from(color);
+        let mix = |c: f32, g: f32| c * color.a + g * (1. - color.a);
+        gpui::Rgba {
+            r: mix(c.r, ground.r),
+            g: mix(c.g, ground.g),
+            b: mix(c.b, ground.b),
+            a: 1.,
+        }
+    }
+
+    fn luminance(c: gpui::Rgba) -> f32 {
+        let lin = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    #[test]
+    fn frosted_sidebar_meets_wcag_contrast_over_black_and_white_desktops() {
+        let mut failed = Vec::new();
+        for theme in [Theme::Light, Theme::Dark] {
+            let f = theme.frost();
+            let p = theme.pdf_style();
+            let mut text = vec![("text", f.text), ("muted", f.muted), ("caution", f.caution)];
+            let mut marks = vec![("warning", f.warning)];
+            for swatch in mdoc_vault::Colour::ALL {
+                let mut dot = project_color(swatch.hue(), theme);
+                dot.l = f.dot_lightness;
+                marks.push(("dot", dot));
+            }
+            // Headers sit on the bare ground while the sidebar is collapsed.
+            text.extend([("header", p.header_fg), ("header muted", p.header_muted)]);
+            let mut lighter = std::collections::HashMap::new();
+            for (desktop, backdrop) in [("black", 0.), ("white", 1.)] {
+                let ground = over(
+                    f.tint,
+                    gpui::Rgba {
+                        r: backdrop,
+                        g: backdrop,
+                        b: backdrop,
+                        a: 1.,
+                    },
+                );
+                for (state, ground) in [
+                    ("ground", ground),
+                    ("selected", over(f.selected, ground)),
+                    ("hover", over(f.hover, ground)),
+                ] {
+                    let rows = text
+                        .iter()
+                        .map(|t| (t, 4.5))
+                        .chain(marks.iter().map(|m| (m, 3.)));
+                    for ((name, color), minimum) in rows {
+                        if name.starts_with("header") && state != "ground" {
+                            continue;
+                        }
+                        let (a, b) = (luminance(over(*color, ground)), luminance(ground));
+                        let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                        if ratio < minimum {
+                            failed.push(format!(
+                                "{theme:?} {name} on {state} over {desktop}: {ratio:.2}"
+                            ));
+                        }
+                        if *lighter.entry((name.to_string(), state)).or_insert(a > b) != (a > b) {
+                            failed.push(format!("{theme:?} {name} on {state} crosses the ground"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
     }
 }

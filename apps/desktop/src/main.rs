@@ -75,6 +75,13 @@ fn main() {
     // After the headless renders, which keep their own sandbox; workers
     // inherit the variable, so they read the same profile as the app.
     let dev_profile = mdoc_store::app_paths::use_dev_profile();
+    // Spike #1419: a release build of this branch never touches the real
+    // profile or the Keychain.
+    #[cfg(not(debug_assertions))]
+    if dev_profile.is_none() {
+        eprintln!("spike build: set MDOC_DEV_PROFILE=<scratch folder>");
+        std::process::exit(2);
+    }
     if args.get(1).is_some_and(|arg| arg == "--mdoc-docx-worker") {
         // The document comes on stdin; the PDF goes back on stdout.
         let options = docx_preview::RenderOptions {
@@ -235,6 +242,12 @@ fn main() {
                 }),
                 window_decorations: Some(gpui::WindowDecorations::Client),
                 window_min_size: Some(size(px(720.), px(480.))),
+                // Spike #1419: frosted unless MDOC_OPAQUE_WINDOW=1.
+                window_background: if ui::style::frosted() {
+                    gpui::WindowBackgroundAppearance::Blurred
+                } else {
+                    gpui::WindowBackgroundAppearance::Opaque
+                },
                 focus: !for_connector,
                 ..Default::default()
             },

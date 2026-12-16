@@ -46,6 +46,9 @@ impl Render for Workspace {
             .filter(|_| !home)
             .map(|view| view.read(cx).window_title())
             .unwrap_or_else(|| "mdoc".into());
+        if let Some(view) = self.active_view().filter(|_| !home) {
+            super::spike_scroll::start(view, window);
+        }
         let title = window_title(title, mdoc_store::app_paths::dev_profile().is_some());
         if title != self.window.window_title {
             window.set_window_title(&title);
@@ -99,7 +102,7 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.sidebar_bg())
+            .bg(theme.window_ground())
             .child(self.navigation_mouse(cx))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.navigate(true, window, cx);

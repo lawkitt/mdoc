@@ -284,7 +284,7 @@ impl Workspace {
                             .when(cfg!(test), |v| v.debug_selector(|| "drop-refused".into()))
                             .px_4()
                             .py_1()
-                            .text_color(style::markdown_style(theme).alert_caution)
+                            .text_color(theme.sidebar_caution())
                             .child(text::FILES_CANNOT_OPEN),
                     )
                 })
@@ -596,7 +596,7 @@ impl Workspace {
     /// Search ⌘K and Home under the top row.
     pub(in crate::workspace) fn sidebar_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+        let p = theme.sidebar_palette();
         let home = self.showing_home(cx);
         div()
             .flex()
@@ -650,7 +650,7 @@ impl Workspace {
     }
     /// A small section label, e.g. "Open" over tabs without a Project.
     pub(in crate::workspace) fn section_label(&self, label: &'static str) -> AnyElement {
-        let p = self.window.theme.get().pdf_style();
+        let p = self.window.theme.get().sidebar_palette();
         div()
             .px_2()
             .pt_3()
@@ -663,7 +663,7 @@ impl Workspace {
     /// The update card and the Settings · theme · Help row.
     pub(in crate::workspace) fn sidebar_foot(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+        let p = theme.sidebar_palette();
         let theme_icon = match self.window.theme_choice {
             ThemeChoice::System => ui::Icon::ThemeSystem,
             ThemeChoice::Light => ui::Icon::Sun,
@@ -699,7 +699,7 @@ impl Workspace {
                                         })
                                         .size(px(7.))
                                         .rounded_full()
-                                        .bg(style::markdown_style(theme).alert_warning),
+                                        .bg(theme.sidebar_warning()),
                                 )
                             })
                             .on_click(|_, window, cx| {
@@ -784,7 +784,7 @@ impl Workspace {
                                 .right(px(6.))
                                 .size(px(6.))
                                 .rounded_full()
-                                .bg(style::markdown_style(theme).alert_warning),
+                                .bg(theme.sidebar_warning()),
                         )
                     }),
             )
@@ -799,7 +799,7 @@ pub(super) fn nav_row(
     theme: Theme,
     selected: bool,
 ) -> ui::Control {
-    let p = theme.pdf_style();
+    let p = theme.sidebar_palette();
     crate::ui::focus_ring(id, theme)
         .when(cfg!(test), |v| v.debug_selector(move || id.into()))
         .role(gpui::Role::Button)
@@ -813,7 +813,7 @@ pub(super) fn nav_row(
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .when(selected, |v| v.bg(theme.sidebar_selected()))
+        .when(selected, |v| v.bg(theme.sidebar_row_selected()))
         .hover(move |s| s.bg(p.placeholder_bg))
         .child(
             gpui::svg()
