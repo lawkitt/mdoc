@@ -420,6 +420,15 @@ pub(super) fn replace_names_and_copy(names: usize) -> String {
 }
 pub(super) const COPY_FOR_AI: &str = crate::commands::table::COPY_FOR_AI.label;
 
+/// The Share status while only possible matches are left to decide.
+pub(super) fn decide_first(names: usize) -> String {
+    let it = if names == 1 { "it" } else { "them" };
+    format!(
+        "{} — review {it} first.",
+        crate::document::text::still_to_decide(names)
+    )
+}
+
 /// The Share status for `pending` proposals, `applied` replacements, `kept`
 /// mentions and `left` known names still in the text as written. It counts
 /// `names`, the Review tab's unit: those still to replace while any is,

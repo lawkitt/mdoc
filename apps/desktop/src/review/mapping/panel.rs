@@ -321,10 +321,14 @@ impl DocumentView {
                     entries.push(((*row).clone(), PanelItem::Hint(hint.clone())));
                 }
             }
-            if mapping.expanded.contains(&row.id)
-                && let Some(items) = projection.members.get(&row.id)
-            {
+            // A collapsed identity still shows its possible matches: they
+            // are the decisions left, and must not hide behind a fold.
+            let expanded = mapping.expanded.contains(&row.id);
+            if let Some(items) = projection.members.get(&row.id) {
                 for item in items {
+                    if !expanded && !matches!(item, PanelItem::Doubt(..)) {
+                        continue;
+                    }
                     let shown = match item {
                         PanelItem::Mention(annotation, _) => {
                             mapping.filter.shows(annotation & APPLIED_ID != 0)

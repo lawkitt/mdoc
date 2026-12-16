@@ -271,6 +271,11 @@ impl DocumentView {
     /// while readiness finds none left as written (#301), after a scan
     /// (#1821).
     pub(in crate::review) fn share_status(&self, cx: &App) -> String {
+        // Only possible matches left: a question to answer, not a
+        // replacement to apply.
+        if self.only_uncertain_left() {
+            return text::decide_first(self.pending_decision_count(cx));
+        }
         let pending = self.pii.review.remaining();
         let applied = self.pii.review.applied().len();
         let left = if pending == 0 && applied > 0 {
