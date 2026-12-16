@@ -371,11 +371,15 @@ fn sequence(seed: u64) -> Vec<Op> {
 struct Pasted {
     /// Its slots.
     names: Vec<usize>,
-    /// Which names were one by a merge when it was written: one alias
-    /// then, either may be meant after the merge's Undo.
+    /// Which names were one by a merge in force where its document was
+    /// when it was written: one alias then, either may be meant after the
+    /// merge's Undo. A merge in another owner's table joined nothing here.
     then: [usize; 6],
     /// The document it answers.
     document: usize,
+    /// The Project that document was in when it was written: the reply is
+    /// that Project's, or, with none, the document's, which it follows.
+    project: Option<String>,
     /// The names its tokens stand for: the slots that held an alias.
     tokens: BTreeSet<usize>,
     /// [`Written::handed`] of its document when it was written: only those
@@ -411,6 +415,9 @@ struct World {
     /// The names each Project forgot: a document arriving there later
     /// brings them forgotten, under a fresh id (names-moves.md, Undo).
     forgotten_in: BTreeMap<String, BTreeSet<usize>>,
+    /// Each document's box: the replies its fills wrote, while they are
+    /// one saved reply, and the Project that reply is of.
+    boxes: HashMap<usize, (Vec<usize>, Option<String>)>,
 }
 
 /// Each document's place, the merges in force there and the notice.
@@ -819,6 +826,7 @@ impl Run<'_> {
                 if let Some((_, view)) = self.show(document)
                     && let Some(reply) = self.reply_to(document, &view)
                 {
+                    self.refill(document);
                     view.update_in(self.cx, |view, window, cx| {
                         view.fill_reply(&reply, window, cx)
                     });
@@ -1732,18 +1740,18 @@ impl Run<'_> {
 
     /// The names an Undo in `document` took back that a copy of it may
     /// send as written: only while no other document of its owner hides a
-    /// name of its group and no reply of it names one (names-saved.md,
-    /// Decision 55). Its group is read by the merges in force where it
-    /// is: a merge in another owner's table joins nothing here. A reply
-    /// names what its tokens stand for, by the merges then too, since a
-    /// token may name either name of a merge since undone.
+    /// name of its group and no reply of its owner names one
+    /// (names-saved.md, Decision 55). Its group is read by the merges in
+    /// force where it is: a merge in another owner's table joins nothing
+    /// here. A reply names what its tokens stand for, by the merges then
+    /// too, since a token may name either name of a merge since undone.
     fn left_off(&mut self, document: usize) -> BTreeSet<usize> {
         let Some(hidden) = self.hidden_elsewhere(document) else {
             return BTreeSet::new();
         };
         let same = self.same(document);
-        let named: Vec<(usize, [usize; 6])> = (self.world.replies.iter())
-            .filter(|reply| reply.document == document)
+        let named: Vec<(usize, [usize; 6])> = (self.owners_replies(document).into_iter())
+            .map(|tag| &self.world.replies[tag])
             .flat_map(|reply| reply.tokens.iter().map(|token| (*token, reply.then)))
             .collect();
         let kept = |name: usize| {
@@ -1756,6 +1764,70 @@ impl Run<'_> {
         (written.taken_back.iter().copied())
             .filter(|name| !written.marked.contains(name))
             .filter(|name| !kept(*name))
+            .collect()
+    }
+
+    /// The Project `document` is in now.
+    fn place(&mut self, document: usize) -> Option<String> {
+        let id = self.world.documents[document].id.to_string();
+        (vault(&self.tabs, self.cx).documents().into_iter())
+            .find(|summary| summary.id == id)
+            .and_then(|summary| summary.project)
+    }
+
+    /// The reply just written fills `document`'s box. While a reply an
+    /// earlier fill wrote is still saved, the box saves over it: one of
+    /// the document's own stays its, and one of a Project stays that
+    /// Project's while the document is there. Otherwise the fill is a new
+    /// reply where the document is, and a Project's earlier one stays.
+    fn refill(&mut self, document: usize) {
+        let tag = self.world.replies.len() - 1;
+        let stored = self.stored_replies();
+        let here = self.world.replies[tag].project.clone();
+        let over = |(tags, project): &(Vec<usize>, Option<String>)| {
+            tags.iter().any(|t| stored.contains(t)) && (project.is_none() || *project == here)
+        };
+        let (mut tags, project) = match self.world.boxes.remove(&document) {
+            Some(saved) if over(&saved) => saved,
+            _ => (vec![tag], here),
+        };
+        if !tags.contains(&tag) {
+            tags.push(tag);
+        }
+        self.world.replies[tag].project = project.clone();
+        self.world.boxes.insert(document, (tags, project));
+    }
+
+    /// The tags of the replies the Vault holds.
+    fn stored_replies(&mut self) -> BTreeSet<usize> {
+        let vault = vault(&self.tabs, self.cx);
+        (vault.replies().into_iter())
+            .filter_map(|summary| tag_of(&vault.reply(&summary.id).ok()?.markdown).ok())
+            .collect()
+    }
+
+    /// The tags of the replies of `document`'s owner, whichever document
+    /// they were written in: those written in a member of its Project
+    /// while there, and those written in a document Unfiled then that is
+    /// with it now (itself, while Unfiled). Whose each is comes from this
+    /// search's record; whether it is still there comes from the Vault,
+    /// since a box keeps one reply, a save may be refused and a Project's
+    /// delete takes its replies.
+    fn owners_replies(&mut self, document: usize) -> BTreeSet<usize> {
+        let stored = self.stored_replies();
+        let here = self.place(document);
+        let places: Vec<Option<String>> = (0..self.world.documents.len())
+            .map(|other| self.place(other))
+            .collect();
+        (self.world.replies.iter().enumerate())
+            .filter(|(tag, _)| stored.contains(tag))
+            .filter(|(_, reply)| match &reply.project {
+                Some(project) => here.as_ref() == Some(project),
+                None => {
+                    reply.document == document || (here.is_some() && places[reply.document] == here)
+                }
+            })
+            .map(|(tag, _)| tag)
             .collect()
     }
 
@@ -1829,17 +1901,19 @@ impl Run<'_> {
             return None;
         }
         let tag = self.world.replies.len();
-        let then = self.same_anywhere();
+        let then = self.same(document);
         let names = self.world.documents[document].names.to_vec();
         let tokens = (slots.iter().zip(&names))
             .filter(|(slot, _)| name_in(slot) == Ok(None))
             .map(|(_, name)| *name)
             .collect();
         let handed = self.world.documents[document].handed.clone();
+        let project = self.place(document);
         (self.world.replies).push(Pasted {
             names,
             then,
             document,
+            project,
             tokens,
             handed,
         });
@@ -2393,6 +2467,7 @@ fn run_in(
         left_unfiled: BTreeMap::new(),
         seen: None,
         forgotten_in: BTreeMap::new(),
+        boxes: HashMap::new(),
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();

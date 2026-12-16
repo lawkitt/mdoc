@@ -9,10 +9,12 @@
 #   * sources    — crates.io only, plus the git repos we depend on
 
 [advisories]
-# Unmaintained crates anywhere in the graph: by default cargo-deny looks
-# only at the workspace's direct dependencies and reports the transitive
-# ignores below as "not encountered".
+# Unmaintained and unsound crates anywhere in the graph: by default
+# cargo-deny looks only at the workspace's direct dependencies, passes
+# over an unsound crate that comes in transitively, and reports the
+# transitive ignores below as "not encountered".
 unmaintained = "all"
+unsound = "all"
 # Severity for vulnerability advisories is "deny" by default. Below
 # are explicit upstream-unmaintained advisories we cannot fix
 # without bumping a parent dep that doesn't have a fix yet.

@@ -107,12 +107,13 @@ impl DocumentSession {
             let review = &document.review.review;
             let door = review.names();
             let marks = review.marks();
+            let held = review.marks_hold(&marks);
             let draft_in_project = matches!(&read.1, Some((None, Some(_))));
             let mut off = review.not_a_name_pairs();
             off.extend(
                 (review.left_off().iter())
                     .filter(|_| !draft_in_project)
-                    .filter(|left| !marks.contains(left))
+                    .filter(|left| !held(left))
                     .filter_map(|left| {
                         let wordings = door.name(&left.name)?.wordings;
                         let (_, wording) =

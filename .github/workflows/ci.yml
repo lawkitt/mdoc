@@ -13,10 +13,10 @@ name: CI
 # the full hosted matrix here, as do manual runs and release.yml's call; the
 # areas job skips clippy and test for a change outside the desktop and core
 # areas (scripts/ci/ci-areas.txt). On a queue commit only `lint (ubuntu)` runs,
-# a required check. On `main` (ADR 0100) clippy runs as everywhere, with the
-# mdoc-ffi check on macOS, and test only builds the tests: these jobs save
-# the caches ci-desktop.yml's jobs of the same ids (`checks`, `test`)
-# restore.
+# a required check. On `main` (ADR 0100) `lint (ubuntu)` runs, which
+# `just release` reads (scripts/release/release-ci.sh), and the unit tier
+# builds its tests for its cache; clippy and test do not run there:
+# main-caches-desktop.yml saves their caches.
 on:
   push:
     branches: [main]
@@ -249,19 +249,18 @@ jobs:
   # Which areas the change touches (scripts/ci/ci-areas.txt, ADR 0091). Clippy
   # and test run only for the desktop and core areas: a change to only the
   # iOS or Android app or their scripts skips them (lint (ubuntu) still runs).
-  # A PR's merge commit is diffed against its base, a push against the commit
-  # before it; a manual run or a release call runs every area. On
+  # A PR's merge commit is diffed against its base; a manual run or a release
+  # call runs every area. On
   # pull_request clippy and test run only for third-party PRs: from a fork (a
   # deleted fork's head repo is null, so it counts) or opened by anything but
   # a user; `desktop` is false for the others. Every PR gets `detection-head`
-  # (below). The first two clauses repeat lint (ubuntu)'s release-commit and
-  # closed skip.
+  # (below). Never on a push to main, where clippy and test do not run (in a
+  # call from release.yml the event is the tag push, so ref_type is "tag").
   areas:
     name: areas
     if: >-
       ${{ github.event.action != 'closed' && github.event_name != 'merge_group' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch' &&
-      startsWith(github.event.head_commit.message, 'release: v')) }}
+      !(github.event_name == 'push' && github.ref_type == 'branch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -282,8 +281,6 @@ jobs:
         run: scripts/ci/ci-areas.sh --github >>"$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          RELEASE_CALL: ${{ inputs.release-call }}
 
   # The detection gate on a recognition-area PR head (ADR 0100): when a file
   # the PR changes takes the recognition area from its own line of the table
@@ -304,12 +301,8 @@ jobs:
 
   # The shipped targets: clippy and the full test suite, as parallel jobs so
   # the slow Windows test build doesn't wait for clippy (ADR 0070), when the
-  # areas job says the desktop area changed. On `main` they fill the caches
-  # of ci-desktop.yml's `checks` and `test` jobs (ADR 0100).
-  #
-  # The id is `checks`, not `clippy`, since the job also runs mdoc-ffi: a
-  # cache that matches its key exactly is never saved again, so new builds
-  # in a job reach main's cache only under a new key (ADR 0100).
+  # areas job says the desktop area changed. They restore the caches
+  # main-caches-desktop.yml saves under these job ids (`checks`, `test`).
   checks:
     name: clippy (${{ matrix.runner }})
     needs: areas
@@ -328,8 +321,6 @@ jobs:
       - uses: ./.github/actions/setup
 
       - run: just lint
-      # ci/macos (checks) runs it on the queue commit; here it also puts the
-      # iOS and Android targets' dependencies in main's `checks` cache.
       - if: runner.os == 'macOS'
         run: just mobile --ffi
 
@@ -346,10 +337,6 @@ jobs:
     # software-rendered headless renders last, in this one job; a release
     # call does the same everywhere. The nightly splits Windows across two.
     timeout-minutes: ${{ (inputs.release-call || matrix.runner == 'windows-latest') && 50 || 30 }}
-    env:
-      # A push to main builds the tests without running them (ADR 0100): it
-      # saves the cache, and the nightly runs the full hosted suite.
-      BUILD_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -368,36 +355,31 @@ jobs:
         with:
           tools: just cargo-nextest
 
-      # The build `just test`'s nextest runs make (scripts/dev/test.sh), flag for
-      # flag, so its dependencies are the ones the test tiers restore.
-      - name: Build the tests
-        if: env.BUILD_ONLY == 'true'
-        run: cargo nextest run --locked --workspace --features headless-renders --no-run
       - id: tests
-        if: env.BUILD_ONLY != 'true' && runner.os != 'Windows'
+        if: runner.os != 'Windows'
         run: just test
         env:
           MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
       # On Windows, WARP draws every render in software: beside the other
       # tests it outruns its own time limit, so the tiers run one after
       # another, renders last, as `just test` would run them all.
-      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+      - if: runner.os == 'Windows'
         run: just test-tier unit
-      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+      - if: runner.os == 'Windows'
         run: just test-tier recognition
-      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+      - if: runner.os == 'Windows'
         run: just test-tier app
-      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+      - if: runner.os == 'Windows'
         run: just test-tier scripts
       - id: renders
-        if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         run: just test-tier renders
         env:
           MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Headless screens and keyboard walks
         # Not when an earlier Windows tier failed and the renders never ran.
         if: >-
-          ${{ !cancelled() && !inputs.release-call && env.BUILD_ONLY != 'true' &&
+          ${{ !cancelled() && !inputs.release-call &&
           (steps.tests.outcome != 'skipped' || steps.renders.outcome != 'skipped') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -410,13 +392,14 @@ jobs:
       - if: inputs.smoke-ocr
         run: just smoke-ocr
 
-  # Each main run saves new cache generations; delete the older generations of
+  # A main run can save new cache generations; delete the older generations of
   # the same keys so the cache stays under the 10 GB repository limit
   # (ADR 0082). Runs after every saving job, failed ones too
-  # (cache-on-failure), and never in a PR or a release call.
+  # (cache-on-failure), and never in a PR or a release call. It also deletes
+  # what main-caches.yml's last run left.
   cache-cleanup:
     name: cache cleanup
-    needs: [lint-linux, fast-linux, checks, test]
+    needs: [lint-linux, fast-linux]
     if: >-
       ${{ !cancelled() && !inputs.release-call &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' }}

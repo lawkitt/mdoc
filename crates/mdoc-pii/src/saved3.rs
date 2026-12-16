@@ -458,8 +458,9 @@ impl Review {
     pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
         let mut saved = by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())?;
         let marks = self.marks();
+        let held = self.marks_hold(&marks);
         saved.left_off = (self.left_off.iter())
-            .filter(|name| !marks.contains(name))
+            .filter(|name| !held(name))
             .cloned()
             .collect();
         Ok(saved)
@@ -506,11 +507,33 @@ impl Review {
     /// new mark, ends it with no call.
     pub fn took_back(&mut self, before: Vec<NameRef>) {
         let marks = self.marks();
-        for name in before {
-            if !marks.contains(&name) && !self.left_off.contains(&name) {
+        let taken: Vec<NameRef> = {
+            let held = self.marks_hold(&marks);
+            before.into_iter().filter(|name| !held(name)).collect()
+        };
+        for name in taken {
+            if !self.left_off.contains(&name) {
                 self.left_off.push(name);
             }
         }
+    }
+
+    /// Whether `marks`, as [`Self::marks`] reads them, mark a reference's
+    /// wording: the same spelling in the same group under any reference,
+    /// as readiness excuses one. A left-off wording marked again this way
+    /// is left off no more: an Apply names the group's holder of a wording
+    /// that a hand mark of another name in that group marked, and an Undo
+    /// of the Apply leaves that hand mark in place. The marks are read
+    /// once, for every reference asked.
+    pub fn marks_hold<'a>(&'a self, marks: &'a [NameRef]) -> impl Fn(&NameRef) -> bool + 'a {
+        let door = self.names.names.as_ref();
+        let key = move |name: &NameRef| {
+            let wordings = door.name(&name.name)?.wordings;
+            let (_, wording) = wordings.into_iter().find(|(n, _)| *n == name.wording)?;
+            Some((door.shown(&name.name)?.id, wording))
+        };
+        let held: Vec<_> = marks.iter().filter_map(key).collect();
+        move |name| marks.contains(name) || key(name).is_some_and(|key| held.contains(&key))
     }
 
     /// The name each replaced occurrence's step took it from, and none

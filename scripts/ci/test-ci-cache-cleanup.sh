@@ -4,7 +4,9 @@
 source "$(dirname "$0")/../lib.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export GH_LOG="$tmp/gh.log" GH_ENTRIES="$tmp/entries" GH_CORE="$tmp/core"
+export GH_LOG="$tmp/gh.log" GH_ENTRIES="$tmp/entries" GH_CORE="$tmp/core" GH_GONE="$tmp/gone" GH_LEFT="$tmp/left"
+: >"$GH_GONE"
+: >"$GH_LEFT"
 mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
@@ -14,7 +16,10 @@ case "$*" in
     cat "$GH_ENTRIES" ;;
   'cache list --ref refs/heads/main --key ios-core- --sort created_at --order desc --limit 100 --json id,key --jq '*)
     cat "$GH_CORE" ;;
-  'cache delete '*) echo "$3" >>"$GH_LOG" ;;
+  'cache list --ref refs/heads/main --key '*) cat "$GH_LEFT" ;;
+  'cache delete '*)
+    if grep -qx "$3" "$GH_GONE"; then echo "Could not find a cache matching $3" >&2 && exit 1; fi
+    echo "$3" >>"$GH_LOG" ;;
   *) echo "unexpected gh $*" >&2 && exit 90 ;;
 esac
 FAKE
@@ -50,6 +55,19 @@ LIST
 scripts/ci/ci-cache-cleanup.sh >"$tmp/out" || fail "cleanup exited non-zero"
 [ "$(cat "$GH_LOG")" = $'4\n3\n2\n1\n10\n9\n8' ] || fail "deleted: $(tr '\n' ' ' <"$GH_LOG")"
 grep -qx 'deleted 7 older cache generation(s)' "$tmp/out" || fail "summary: $(cat "$tmp/out")"
+
+# ci.yml's and main-caches-desktop.yml's cleanups run after one push: a
+# cache the other deleted first is passed over; one that is still listed
+# fails the cleanup.
+printf '3\n9\n' >"$GH_GONE"
+: >"$GH_LOG"
+scripts/ci/ci-cache-cleanup.sh >"$tmp/out" 2>/dev/null || fail "a cache deleted by the other run failed the cleanup"
+[ "$(cat "$GH_LOG")" = $'4\n2\n1\n10\n8' ] || fail "deleted beside the other run: $(tr '\n' ' ' <"$GH_LOG")"
+grep -qx 'deleted 5 older cache generation(s)' "$tmp/out" || fail "summary: $(cat "$tmp/out")"
+echo 3 v0-rust-test-Darwin-arm64-de33f1f6-ce98b0bd >"$GH_LEFT"
+if scripts/ci/ci-cache-cleanup.sh >"$tmp/out" 2>&1; then fail "a failed delete ignored"; fi
+: >"$GH_GONE"
+: >"$GH_LEFT"
 
 # No caches, or one generation per key: nothing to delete.
 : >"$GH_ENTRIES"

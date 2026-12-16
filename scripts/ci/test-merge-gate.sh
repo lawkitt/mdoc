@@ -183,7 +183,7 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
     mkdir -p "$(dirname "$path")" && echo x >"$path"
     g add -A && g commit -qm "App-only $path"
     eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-      "areas=desktop jobs=macos windows macos=true ios=false detection=false scripts=false "
+      "areas=desktop jobs=macos windows macos=true ios=false detection=false scripts=false ios-parts=unit "
     g update-ref refs/remotes/origin/main HEAD
   done
   # Each detection input still selects the gate, including core dependencies.
@@ -191,9 +191,10 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
     mkdir -p "$(dirname "$path")" && echo x >"$path"
     g add -A && g commit -qm "Detection input $path"
     case "$path" in
-      tests/*) want="areas=recognition jobs=detection macos=false ios=false detection=true scripts=false " ;;
-      crates/mdoc-import/* | crates/mdoc-store/*) want="areas=core desktop recognition ios android ci jobs=macos windows ios detection macos=true ios=true detection=true scripts=false " ;;
-      *) want="areas=desktop recognition jobs=macos windows detection macos=true ios=false detection=true scripts=false " ;;
+      tests/*) want="areas=recognition jobs=detection macos=false ios=false detection=true scripts=false ios-parts=unit " ;;
+      # A core change runs the iOS job without its UI part (#1842).
+      crates/mdoc-import/* | crates/mdoc-store/*) want="areas=core desktop recognition ios android ci jobs=macos windows ios detection macos=true ios=true detection=true scripts=false ios-parts=unit " ;;
+      *) want="areas=desktop recognition jobs=macos windows detection macos=true ios=false detection=true scripts=false ios-parts=unit " ;;
     esac
     eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" "$want"
     g update-ref refs/remotes/origin/main HEAD
@@ -201,47 +202,54 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
   mkdir -p apps/ios && echo x >apps/ios/App.swift
   g add -A && g commit -qm "iOS (#1)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas=ios jobs=ios macos=false ios=true detection=false scripts=false "
+    "areas=ios jobs=ios macos=false ios=true detection=false scripts=false ios-parts=all "
   mkdir -p crates/mdoc-pii && echo x >crates/mdoc-pii/lib.rs
   g add -A && g commit -qm "PII (#2)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas=desktop recognition ios jobs=macos windows ios detection macos=true ios=true detection=true scripts=false "
+    "areas=desktop recognition ios jobs=macos windows ios detection macos=true ios=true detection=true scripts=false ios-parts=all "
+  # An iOS change beside a core one keeps the UI part.
+  echo x >Cargo.lock
+  g add -A && g commit -qm "Core (#2)"
+  eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
+    "areas=core desktop recognition ios android ci jobs=macos windows ios detection macos=true ios=true detection=true scripts=false ios-parts=all "
   # The CI machinery alone: only the script suites.
   g update-ref refs/remotes/origin/main HEAD
   echo x >scripts/ci/merge-gate.sh
   mkdir -p .github/workflows && echo x >.github/workflows/merge-gate.yml
   g add -A && g commit -qm "Gate (#3)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas=ci jobs=scripts macos=false ios=false detection=false scripts=true "
+    "areas=ci jobs=scripts macos=false ios=false detection=false scripts=true ios-parts=unit "
   # Docs on top of it: its own change is docs only, so no job, though it
   # brings the gate change onto main too. Code on top still needs its jobs.
   mkdir -p docs && echo x >docs/a.md && echo x >README.md
   g add -A && g commit -qm "Docs (#4)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas= jobs= macos=false ios=false detection=false scripts=false "
+    "areas= jobs= macos=false ios=false detection=false scripts=false ios-parts=unit "
   echo y >docs/a.md && echo y >src/main.rs
   g add -A && g commit -qm "Docs and code (#5)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas=desktop ci jobs=macos windows macos=true ios=false detection=false scripts=false "
+    "areas=desktop ci jobs=macos windows macos=true ios=false detection=false scripts=false ios-parts=unit "
   g reset -q --hard HEAD^
   # Behind 300 files of code (every area, as GitHub's lists stop there),
   # docs on top still need no job (Codex on #902).
   g update-ref refs/remotes/origin/main HEAD
   mkdir -p src/many && for i in $(seq 1 300); do echo x >"src/many/$i.rs"; done
   g add -A && g commit -qm "Many (#6)"
-  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n 2p)" "jobs=macos windows ios detection"
+  # No iOS file among them: the UI part is still left to the nightly.
+  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n '2p;$p' | tr '\n' ' ')" "jobs=macos windows ios detection ios-parts=unit "
   echo z >docs/a.md
   g add -A && g commit -qm "Docs after many (#7)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
-    "areas= jobs= macos=false ios=false detection=false scripts=false "
+    "areas= jobs= macos=false ios=false detection=false scripts=false ios-parts=unit "
   # No main to diff against: every job, docs on top or not.
   g update-ref -d refs/remotes/origin/main
-  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n 2p)" "jobs=macos windows ios detection"
+  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n '2p;$p' | tr '\n' ' ')" "jobs=macos windows ios detection ios-parts=all "
 ) || exit 1
 for job in macos ios detection scripts; do
   grep -q "if: needs.areas.outputs.$job == 'true'" .github/workflows/queue.yml || fail "queue.yml starts no $job job"
 done
 grep -q 'run: scripts/ci/ci-areas.sh --queue' .github/workflows/queue.yml || fail "queue.yml's areas job reads no areas"
+grep -q "parts: \${{ needs.areas.outputs.ios-parts }}" .github/workflows/queue.yml || fail "queue.yml's iOS job takes no parts"
 echo "ok: queue.yml's jobs are the ones merge-gate waits for"
 
 # Detection on PR heads: only a file on a recognition line of the

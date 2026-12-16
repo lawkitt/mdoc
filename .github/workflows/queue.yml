@@ -38,6 +38,7 @@ jobs:
       ios: ${{ steps.areas.outputs.ios }}
       detection: ${{ steps.areas.outputs.detection }}
       scripts: ${{ steps.areas.outputs.scripts }}
+      ios-parts: ${{ steps.areas.outputs.ios-parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,10 +57,14 @@ jobs:
     with:
       os: macos
 
+  # The UI part only for an iOS change (`ios-parts`): a core change's UI
+  # tests run in the nightly, off the queue's macOS runners (#1842).
   ios:
     needs: areas
     if: needs.areas.outputs.ios == 'true'
     uses: ./.github/workflows/ci-ios.yml
+    with:
+      parts: ${{ needs.areas.outputs.ios-parts }}
 
   # Four shards on hosted Windows, whose model budget only warns here
   # (ci-detection.yml). They take runners from the pool Windows shares with

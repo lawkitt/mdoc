@@ -107,8 +107,9 @@ impl DocumentView {
         // A Redo, or a new mark, of a wording marks it again: it is left
         // off no more.
         let marks = review.marks();
+        let held = review.marks_hold(&marks);
         let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
-            .filter(|left| !marks.contains(left))
+            .filter(|left| !held(left))
             .filter_map(|left| {
                 let wordings = door.name(&left.name)?.wordings;
                 let (_, wording) = wordings.into_iter().find(|(n, _)| *n == left.wording)?;

@@ -8,10 +8,10 @@ name: Nightly
 # red", or comments on the open one; a green night closes it
 # (scripts/ci/nightly-issue.sh).
 #
-# It also measures ADR 0113's CI targets (scripts/ci/ci-stats.sh) and keeps a
-# second issue, "CI targets missed", opened after 3 nights that missed one
-# (scripts/ci/ci-targets-issue.sh). A missed target is not a red night; only an
-# error reading GitHub is.
+# It also measures the CI target, a core change's queue median
+# (scripts/ci/ci-stats.sh), and keeps a second issue, "CI targets missed",
+# opened after 3 nights that missed it (scripts/ci/ci-targets-issue.sh). A
+# missed target is not a red night; only an error reading GitHub is.
 on:
   schedule:
     # 03:17 UTC, so it starts during the maintainer's night (UTC+7), when
@@ -49,9 +49,11 @@ jobs:
     with:
       os: windows
 
-  # With the timing test, which the queue skips (ADR 0112), and Xcode 27 on
-  # iOS 27, which the queue does not test (ADR 0124); on main its core job
-  # saves the core the archive restores (ios-release.yml).
+  # Every part: a core change's only run of the UI tests, which the queue
+  # runs for an iOS change alone (#1842). With the timing test, which the
+  # queue skips (ADR 0112), and Xcode 27 on iOS 27, which the queue does not
+  # test (ADR 0124); on main its core job saves the core the archive
+  # restores (ios-release.yml).
   ios:
     if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-ios.yml
@@ -134,8 +136,8 @@ jobs:
           tools: just cargo-deny
       - run: just deny-advisories
 
-  # ADR 0113's targets over the last 7 days, as on each of the last 3
-  # nights: an issue once all 3 missed one. Fails only when it cannot read
+  # The target over the last 7 days, as on each of the last 3
+  # nights: an issue once all 3 missed it. Fails only when it cannot read
   # GitHub (two reads per queue commit, retried), which the report then
   # names.
   targets:

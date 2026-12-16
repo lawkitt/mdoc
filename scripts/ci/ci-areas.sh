@@ -9,19 +9,21 @@
 # A core change lists every area. <from> and <to> default to HEAD^1 and
 # HEAD: on a merge ref, what the PR brings onto its base.
 #
-# --github is ci.yml's areas job: from GitHub Actions' environment (EVENT,
-# BEFORE, RELEASE_CALL) it writes `areas=<list>` and `desktop=true|false`
-# for $GITHUB_OUTPUT on stdout. A PR's merge commit is diffed against its
-# base, a push against the commit before it; a manual run, a release call or
-# a push whose earlier commit is unknown lists every area. On a PR it also
-# writes `detection-head=true|false`: whether the head runs the detection
-# gate (head_detection in lib.sh).
+# --github is ci.yml's areas job: from GitHub Actions' environment (EVENT)
+# it writes `areas=<list>` and `desktop=true|false` for $GITHUB_OUTPUT on
+# stdout. A PR's merge commit is diffed against its base; a manual run or a
+# release call lists every area. On a PR it also writes
+# `detection-head=true|false`: whether the head runs the detection gate
+# (head_detection in lib.sh).
 #
 # --queue is queue.yml's areas job: what a queue commit brings
 # onto main, from main's merge base (origin/main, fetched), the same diff
 # merge-gate reads. It writes `areas=<list>`, `jobs=<list>` (needed_jobs)
 # and `<job>=true|false` for macos, ios, detection and scripts, the hosted
-# jobs queue.yml starts. Windows runs on the PC; Android is paused. A
+# jobs queue.yml starts, then `ios-parts=all|unit`, the parts of the iOS job:
+# the UI part runs only for an iOS change, one that brings a file on the
+# table's ios lines (own_area in lib.sh); a core change's runs in the
+# nightly (#1842). Windows runs on the PC; Android is paused. A
 # queue commit whose own change, against its one parent, is docs only
 # (docs_only in lib.sh) needs no job, whatever the entries ahead of it
 # bring.
@@ -41,30 +43,23 @@ github() {
         head=true
       fi
       ;;
-    push)
-      if [ "${RELEASE_CALL:-false}" != true ] && [[ ${BEFORE:-} =~ ^[0-9a-f]{40}$ ]] &&
-        [[ $BEFORE != 0000000000000000000000000000000000000000 ]]; then
-        git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
-          git fetch --quiet --no-tags --depth=1 origin "$BEFORE" || true
-        areas=$(diff_areas "$BEFORE" HEAD 2>/dev/null) || areas=$every
-      fi
-      ;;
   esac
   echo "areas=$areas"
-  # Hosted clippy and test also run the recognition fixtures: on main they
-  # are the hosted check of a fixture change (the Mac's runner tests it too).
+  # Hosted clippy and test also run the recognition fixtures.
   if affects desktop "$areas" || affects recognition "$areas"; then echo desktop=true; else echo desktop=false; fi
   [ -z "$head" ] || echo "detection-head=$head"
 }
 
 queue() {
-  local base areas=$every jobs job
+  local base areas=$every jobs job parts=all files
   # merge-gate counts every area from 300 files (GitHub's compare lists
   # at most 300), so the queue does too. The commit's own change is read
-  # whatever that count, as merge-gate and the PC read it.
+  # whatever that count, as merge-gate and the PC read it. So are the iOS
+  # parts, which the gate does not read: a diff that fails keeps both.
   if base=$(git merge-base origin/main HEAD 2>/dev/null); then
-    if [ "$(git diff --no-renames --name-only "$base" HEAD | wc -l)" -lt 300 ]; then
-      areas=$(diff_areas "$base" HEAD) || areas=$every
+    if files=$(git diff --no-renames --name-only "$base" HEAD); then
+      [ "$(grep -c . <<<"$files")" -ge 300 ] || areas=$(diff_areas "$base" HEAD) || areas=$every
+      git diff --no-renames --name-only -z "$base" HEAD | own_area ios "$(cat scripts/ci/ci-areas.txt)" || parts=unit
     fi
     if [ -n "$areas" ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 2 ] &&
       git diff --no-renames --name-only -z HEAD^1 HEAD | docs_only "$(cat scripts/ci/ci-areas.txt)"; then
@@ -77,6 +72,7 @@ queue() {
   for job in macos ios detection scripts; do
     if affects "$job" "$jobs"; then echo "$job=true"; else echo "$job=false"; fi
   done
+  echo "ios-parts=$parts"
 }
 
 case "${1:-}" in

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Usage: scripts/ci/ci-targets-issue.sh [scripts/ci/ci-stats.sh arguments]
 #
-# The nightly's check of the CI targets: runs scripts/ci/ci-stats.sh with
-# the arguments given (the nightly: --days 7 --nights 3) and keeps one issue,
-# "CI targets missed":
-#   - a target missed in every window measured (ci-stats exit 3: the last 3
-#     nights) opens it, or comments on the one already open;
-#   - a target missed only lately (exit 2) comments on the open one, if any;
-#   - every target held (exit 0) closes the open one with a comment.
+# The nightly's check of the CI target, a core change's queue median:
+# runs scripts/ci/ci-stats.sh with the arguments given (the nightly: --days 7
+# --nights 3) and keeps one issue, "CI targets missed":
+#   - the target missed in every window measured (ci-stats exit 3: the last
+#     3 nights) opens it, or comments on the one already open;
+#   - missed only lately (exit 2) comments on the open one, if any;
+#   - held (exit 0) closes the open one with a comment.
 # A ci-stats error (exit 1) prints its output and fails, so the nightly's own
 # report names this job. Not nightly-issue.sh: that one opens its issue on
 # the first red night and reads job results, not a measurement. CI_STATS
@@ -31,7 +31,7 @@ issue=$(gh issue list --state open --search "\"$title\" in:title" --json number,
 
 if [ "$rc" -eq 0 ]; then
   if [ -n "$issue" ]; then
-    gh issue close "$issue" --comment "Every target held: ${RUN_URL:-the latest nightly run}." || die "could not close #$issue"
+    gh issue close "$issue" --comment "The target held: ${RUN_URL:-the latest nightly run}." || die "could not close #$issue"
     echo "ci-targets: held; closed #$issue"
   else
     echo "ci-targets: held"
@@ -40,9 +40,9 @@ if [ "$rc" -eq 0 ]; then
 fi
 
 if [ "$rc" -eq 3 ]; then
-  lead="A target was missed in every window measured: on each of the last nights."
+  lead="The target was missed in every window measured: on each of the last nights."
 else
-  lead="A target was missed in the latest window."
+  lead="The target was missed in the latest window."
 fi
 body="$lead Run: ${RUN_URL:-unknown}.
 
@@ -50,7 +50,7 @@ body="$lead Run: ${RUN_URL:-unknown}.
 $out
 \`\`\`
 
-\`scripts/ci/ci-stats.sh\`'s header says what each line counts. The next night that meets every target closes this issue."
+\`scripts/ci/ci-stats.sh\`'s header says what each line counts. The next night that meets the target closes this issue."
 
 if [ -n "$issue" ]; then
   gh issue comment "$issue" --body "$body" || die "could not comment on #$issue"

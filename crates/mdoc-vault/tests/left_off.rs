@@ -2,7 +2,7 @@
 //! document may send written out; #1527 Decision 55): the review saves its
 //! wording as `left_off` until the document names it again, the Vault
 //! stores it as sent, and that wording is not counted while no other
-//! document of the owner refers to its group and no reply of this document
+//! document of the owner refers to its group and no reply of the owner
 //! names one.
 mod common;
 
@@ -146,6 +146,77 @@ fn a_reply_of_the_document_naming_it_counts_the_wording() {
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
     );
+}
+
+/// Every reply of the Project counts it too, whichever member it came
+/// from: the Project's own, and one another member saved for itself.
+#[test]
+fn a_reply_of_the_project_or_another_member_counts_the_wording() {
+    for of_project in [true, false] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let (project, ann) = matter(&vault);
+        let letter = document(&vault, &project, "");
+        save(&vault, &letter, "PERSON_1 signed.", &ann);
+        undone(&vault, &letter, "Ann Lee signed.", &ann);
+        let memo = document(&vault, &project, "");
+        assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+        let owner = match of_project {
+            true => ReplyOwner::Project(project.clone()),
+            false => ReplyOwner::Document(memo.clone()),
+        };
+        vault
+            .save_reply(NewReply {
+                owner,
+                title: "Reply".into(),
+                source_app: None,
+                markdown: "So PERSON_1 it was.".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "a reply of the {}",
+            if of_project {
+                "Project"
+            } else {
+                "other member"
+            }
+        );
+        assert!(vault.text_for_ai(&letter).is_err());
+    }
+}
+
+/// A member's own reply counts only while that member is in the Project:
+/// moved into another Project, it takes its reply along, still naming
+/// her, and the document is Ready again.
+#[test]
+fn a_members_reply_counts_no_more_once_it_leaves() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    save(&vault, &letter, "PERSON_1 signed.", &ann);
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
+    let memo = document(&vault, &project, "");
+    save(&vault, &memo, "", &ann);
+    let reply = vault
+        .save_reply(NewReply {
+            owner: ReplyOwner::Document(memo.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "So PERSON_1 it was.".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    let other = common::new_project(&vault, "Other", &[]);
+    vault.move_document(&memo, Some(&other.id)).unwrap();
+    let named = vault.reply(&reply.id).unwrap().tokens[0].name.clone();
+    assert_eq!(named, Some(ann.name.clone()), "it still names her");
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
 }
 
 /// The Vault stores `left_off` as the review sent it: a save of its own,

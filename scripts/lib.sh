@@ -304,17 +304,20 @@ diff_areas() { # from to
   git diff --no-renames --name-only -z "$1" "$2" | changed_areas "$table"
 }
 
-# Whether a PR head runs the detection gate: true when one of the
-# files on stdin (NUL-separated, as changed_areas reads them) takes the
-# recognition area from its own line of the table given as text, the
-# fixtures', recognition code's, resources' or gate machinery's. Core lists
-# every area, so a core change alone runs it only in the queue; app-only
-# desktop changes skip it.
-# ci.yml's areas job (scripts/ci/ci-areas.sh --github) starts the head run and
-# merge-gate.sh waits for it.
-head_detection() { # table-text
+# Whether one of the files on stdin (NUL-separated, as changed_areas reads
+# them) takes area $1 from its own line of the table given as text. Core
+# lists every area, so a core change alone has none of its own.
+own_area() { # area table-text
   local areas
   # Without core's lines a core file is desktop; an empty list is still core.
-  areas=$(changed_areas "$(tr -d '\r' <<<"$1" | awk '$1 !~ /(^|,)core(,|$)/')")
-  affects recognition "$areas" && ! affects core "$areas"
+  areas=$(changed_areas "$(tr -d '\r' <<<"$2" | awk '$1 !~ /(^|,)core(,|$)/')")
+  affects "$1" "$areas" && ! affects core "$areas"
 }
+
+# Whether a PR head runs the detection gate: true when one of the files on
+# stdin is on the table's recognition lines, the fixtures', recognition
+# code's, resources' or gate machinery's. A core change alone runs it only
+# in the queue; app-only desktop changes skip it.
+# ci.yml's areas job (scripts/ci/ci-areas.sh --github) starts the head run and
+# merge-gate.sh waits for it.
+head_detection() { own_area recognition "$1"; } # table-text

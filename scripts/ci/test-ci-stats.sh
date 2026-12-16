@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Usage: scripts/ci/test-ci-stats.sh
 #
-# Checks scripts/ci/ci-stats.sh against fake GitHub answers: the summaries, each
+# Checks scripts/ci/ci-stats.sh against fake GitHub answers: the summaries, the
 # target's verdict at its boundary, what merge-gate and the PC's statuses say,
 # what ci/ios's annotations name (failing parts, retried passes), each queue
-# commit's class, the iOS UI shards, each target's start, which drops count
+# commit's class, which drops count
 # as not caused by the PR (PC and hosted iOS tests), the day-by-day run
 # listing, whole reports over one window and several nights, the retried and
 # flaky lines, and scripts/ci/ci-targets-issue.sh opening, commenting on and
@@ -20,8 +20,6 @@ printf '%s\n' \
   'test(=deep::slow)  #3  2099-01-01' \
   'ios:mdocUITests/S/testQuar  #4  2099-01-01' >"$tmp/quarantine"
 export CI_STATS_QUARANTINE=$tmp/quarantine
-# The report fixtures below were written for a 15-minute UI shard.
-export CI_STATS_IOS_UI_MIN=15
 CI_STATS_SOURCED=1 source scripts/ci/ci-stats.sh
 # No GitHub: a case that reads annotations fakes them.
 fetch_ios_annotations() { :; }
@@ -47,13 +45,13 @@ if within 901 15; then fail "15m01s is not within 15"; fi
 within - 20 || fail "no samples hold"
 echo "ok: a median within its limit, unrounded"
 
-# The default limits: a core change's is 30 minutes (#1041).
+# The default limit: a core change's is 30 minutes (#1609).
 eq "$(
-  unset CI_STATS_CORE_MIN CI_STATS_DESKTOP_MIN CI_STATS_QUEUE_MIN CI_STATS_IOS_UI_MIN
+  unset CI_STATS_CORE_MIN
   CI_STATS_SOURCED=1 source scripts/ci/ci-stats.sh
-  echo "$core_min $desktop_min $queue_min $ios_ui_min"
-)" "30 15 25 20"
-echo "ok: the default limits"
+  echo "$core_min"
+)" "30"
+echo "ok: the default limit"
 
 eq "$(printf 'pending 1000 Waiting: macos\nsuccess 1660 Passed: macos (hosted)\n' | queue_seconds 1000)" "660 1660"
 eq "$(printf 'pending 1000 Waiting\nfailure 1300 Failed: ios (hosted)\n' | queue_seconds 1000)" ""
@@ -108,32 +106,6 @@ retried ios:mdocUITests/S/testG"
 eq "$(ios_annotations </dev/null)" ""
 echo "ok: what ci/ios's annotations name"
 
-# The slowest UI shard of a green set, or the old single job.
-jobs='success 1000 2000 ios / ci/ios (unit)
-success 1000 1840 ios / ci/ios (ui 1)
-success 1100 1500 ios / ci/ios (ui 2)
-success 2141 2145 ios / ci/ios'
-eq "$(ios_ui_seconds <<<"$jobs")" "840 1840"
-eq "$(sed 3s/1100/1700/ <<<"$jobs" | ios_ui_seconds)" "840 1840"
-eq "$(sed 3s/1500/2200/ <<<"$jobs" | ios_ui_seconds)" "1100 2200"
-eq "$(sed 3s/success/failure/ <<<"$jobs" | ios_ui_seconds)" ""
-eq "$(sed 2s/success/cancelled/ <<<"$jobs" | ios_ui_seconds)" ""
-eq "$(sed 3s/1500/0/ <<<"$jobs" | ios_ui_seconds)" ""
-eq "$(sed 3d <<<"$jobs" | ios_ui_seconds)" ""
-eq "$(printf '%s\n' "$jobs" 'success 1000 1200 ios / ci/ios (ui)' | ios_ui_seconds)" ""
-# Three shards since #997: the whole set, never one with a gap or a repeat.
-three=$(printf '%s\n' "$jobs" 'success 1000 2300 ios / ci/ios (ui 3)')
-eq "$(ios_ui_seconds <<<"$three")" "1300 2300"
-eq "$(sed 3d <<<"$three" | ios_ui_seconds)" ""
-eq "$(ios_ui_seconds <<<"${three/(ui 3)/(ui 2)}")" ""
-eq "$(sed 5s/success/failure/ <<<"$three" | ios_ui_seconds)" ""
-jobs='success 1000 2000 ios / ci/ios (unit)
-success 1000 2140 ios / ci/ios (ui)'
-eq "$(ios_ui_seconds <<<"$jobs")" "1140 2140"
-eq "$(sed 2s/success/failure/ <<<"$jobs" | ios_ui_seconds)" ""
-eq "$(echo 'success 1 2 macos / ci/macos (tests)' | ios_ui_seconds)" ""
-echo "ok: the slowest iOS UI shard, and the single job before it"
-
 # A queue commit's class from the jobs it started.
 eq "$(printf '%s\n' 'success 10 20 ios / ci/ios (unit)' 'failure 11 30 macos / ci/macos (tests)' \
   'success 12 13 detection / ci/detection (3)' 'success 14 15 detection / detection shards' \
@@ -154,24 +126,6 @@ eq "$(commit_classes "$tmp/classes" 0 899 | tr '\n' ' ')" \
 eq "$(commit_classes "$tmp/classes" 0 2000 | grep late)" "late core"
 eq "$(commit_classes "$tmp/classes" 150 250 | tr '\n' ' ')" "det desktop-only ios iOS-only "
 echo "ok: a queue commit's class (core, desktop-only, iOS-only, other) by the jobs it ran"
-
-# Each target's start: pending reads the whole window and is not judged; a
-# date reads from itself or from the window's start, whichever is later.
-target_start_real=$(declare -f target_start)
-target_start() { echo "$t_start"; }
-t_start=pending
-eq "$(target_from core 500)" "500 not judged: start date pending"
-t_start=1970-01-01T00:10:00Z
-eq "$(target_from core 500)" "600 since 1970-01-01T00:10:00Z"
-eq "$(target_from core 700)" "700 since 1970-01-01T00:10:00Z"
-t_start=1970-13-01
-if (target_from core 0) >/dev/null 2>&1; then fail "a bad start date is an error"; fi
-eval "$target_start_real"
-for t in core desktop queue ios-ui drops; do
-  d=$(target_start "$t")
-  [ "$d" = pending ] || [[ $d =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || fail "$t's start is pending or a UTC time: $d"
-done
-echo "ok: each target's start"
 
 quarantined "android:io.github.x.ATest#flaky" || fail "an app UI line by name"
 if quarantined "android:io.github.x.ATest#flak"; then fail "an app UI line by its whole name only"; fi
@@ -357,84 +311,42 @@ fetch_jobs() {
     *) : ;;
   esac
 }
-# Every target reads from the epoch unless a case sets its start.
-t_core=1970-01-01T00:00:00Z t_desktop=1970-01-01T00:00:00Z t_queue=1970-01-01T00:00:00Z
-t_ios=1970-01-01T00:00:00Z t_drops=1970-01-01T00:00:00Z
-target_start() {
-  case "$1" in
-    core) echo "$t_core" ;;
-    desktop) echo "$t_desktop" ;;
-    queue) echo "$t_queue" ;;
-    ios-ui) echo "$t_ios" ;;
-    drops) echo "$t_drops" ;;
-  esac
-}
 dir=$tmp/week
 mkdir "$dir"
 week=$((7 * day))
 gather 0 "$week" "$dir"
 eq "$(wc -l <"$dir/queue" | tr -d ' ')" 2
 eq "$(wc -l <"$dir/drops" | tr -d ' ')" 4
-eq "$(cat "$dir/ios-ui")" "$(q 1) 840 $(($(q 1) + 850))
-$(q 3) 1200 $(($(q 3) + 1210))"
 eq "$(commit_classes "$dir/classes" 0 "$week" | tr '\n' ' ')" "q1 core q2 desktop-only q3 iOS-only q4 other q5 other "
-since='since 1970-01-01T00:00:00Z'
 out=$(report 0 "$week" "$dir") && rc=0 || rc=$?
-eq "$rc" 1
+eq "$rc" 0
 eq "$(sed -n 1p <<<"$out")" "classes  queue commits: 1 core, 1 desktop-only, 1 iOS-only, 2 other"
-eq "$(sed -n 2p <<<"$out")" "core     pass  core queue commits to green gate: 1, median 20.0 min, p90 20.0 min (target: median 30 or less; $since)"
-eq "$(sed -n 3p <<<"$out")" "desktop  FAIL  desktop-only queue commits to green gate: 1, median 30.0 min, p90 30.0 min (target: median 15 or less; $since)"
-eq "$(sed -n 4p <<<"$out")" "queue    pass  every queue commit to green gate: 2, median 25.0 min, p90 30.0 min (target: median 25 or less; $since)"
-eq "$(sed -n 5p <<<"$out")" "ios-ui   FAIL  green iOS UI runs, the slower shard: 2, median 17.0 min, p90 20.0 min (target: median 15 or less; $since)"
-eq "$(sed -n 6p <<<"$out")" "drops    FAIL  queue drops not caused by the PR: 3 of 4 drops in 7.0 days (1 infrastructure, 1 quarantined test, 1 repeated test), 3.00 a week (target: 1 or fewer; $since)"
-eq "$(sed -n 7p <<<"$out")" "         1970-01-02T01:00:00Z q2 PR #2: infrastructure (ios did not run, 3 attempts)"
-eq "$(sed -n 8p <<<"$out")" "         1970-01-03T01:00:00Z q3 PR #3: repeated (mdoc-core tests::flake, on another PR's queue commit)"
-eq "$(sed -n 9p <<<"$out")" "         1970-01-06T01:00:00Z q5 PR #3: quarantined (android:io.github.x.ATest#flaky)"
-eq "$(sed -n 10p <<<"$out")" "retried  hosted iOS UI tests passed on their retry, each an unrelated failure: 0 on 0 queue commits"
-eq "$(sed -n 11p <<<"$out")" "flaky    tests with unrelated failures on two or more queue commits, not quarantined (quarantine each): 0"
-eq "$(wc -l <<<"$out" | tr -d ' ')" 11
-echo "ok: a week's report, each class, each target and the drops the PRs did not cause"
+eq "$(sed -n 2p <<<"$out")" "core     pass  core queue commits to green gate: 1, median 20.0 min, p90 20.0 min (target: median 30 or less)"
+eq "$(sed -n 3p <<<"$out")" "queue    every queue commit to green gate: 2, median 25.0 min, p90 30.0 min"
+eq "$(sed -n 4p <<<"$out")" "drops    queue drops not caused by the PR: 3 of 4 drops in 7.0 days (1 infrastructure, 1 quarantined test, 1 repeated test), 3.00 a week"
+eq "$(sed -n 5p <<<"$out")" "         1970-01-02T01:00:00Z q2 PR #2: infrastructure (ios did not run, 3 attempts)"
+eq "$(sed -n 6p <<<"$out")" "         1970-01-03T01:00:00Z q3 PR #3: repeated (mdoc-core tests::flake, on another PR's queue commit)"
+eq "$(sed -n 7p <<<"$out")" "         1970-01-06T01:00:00Z q5 PR #3: quarantined (android:io.github.x.ATest#flaky)"
+eq "$(sed -n 8p <<<"$out")" "retried  hosted iOS UI tests passed on their retry, each an unrelated failure: 0 on 0 queue commits"
+eq "$(sed -n 9p <<<"$out")" "flaky    tests with unrelated failures on two or more queue commits, not quarantined (quarantine each): 0"
+eq "$(wc -l <<<"$out" | tr -d ' ')" 9
+echo "ok: a week's report: each class, the target, and the drops the PRs did not cause, which fail nothing"
 
-# A pending start reports the target but never fails the window.
-out=$(t_desktop=pending t_ios=pending t_drops=pending report 0 "$week" "$dir") && rc=0 || rc=$?
-eq "$rc" 0
-eq "$(sed -n 3p <<<"$out")" "desktop  FAIL  desktop-only queue commits to green gate: 1, median 30.0 min, p90 30.0 min (target: median 15 or less; not judged: start date pending)"
-eq "$(sed -n 5p <<<"$out" | cut -c1-14)" "ios-ui   FAIL "
-grep -q '^drops    FAIL .*3.00 a week (target: 1 or fewer; not judged: start date pending)$' <<<"$out" || fail "a pending drops line"
-# A start inside the window reads from it: the single job's 20-minute q3
-# alone; the drops from day 4, over 4 days.
-out=$(t_ios=1970-01-03T00:00:00Z t_drops=1970-01-04T00:00:00Z report 0 "$week" "$dir") && rc=0 || rc=$?
-eq "$rc" 1
-eq "$(sed -n 5p <<<"$out")" "ios-ui   FAIL  green iOS UI runs, the slower shard: 1, median 20.0 min, p90 20.0 min (target: median 15 or less; since 1970-01-03T00:00:00Z)"
-eq "$(sed -n 6p <<<"$out")" "drops    FAIL  queue drops not caused by the PR: 1 of 2 drops in 4.0 days (0 infrastructure, 1 quarantined test, 0 repeated test), 1.75 a week (target: 1 or fewer; since 1970-01-04T00:00:00Z)"
-# A window ending before a start holds with no samples.
-out=$(t_core=1970-01-05T00:00:00Z t_drops=1970-01-05T00:00:00Z report 0 "$day" "$dir") && rc=0 || rc=$?
-eq "$rc" 0
-eq "$(sed -n 2p <<<"$out")" "core     pass  core queue commits to green gate: 0, median - min, p90 - min (target: median 30 or less; since 1970-01-05T00:00:00Z)"
-grep -q '^drops    pass  queue drops not caused by the PR: 0 of 0 drops in 0.0 days' <<<"$out" || fail "drops before their start"
-echo "ok: each target from its start, and a pending one not judged"
-
-# Only q1: everything holds. The limits can be forced for a drill.
-out=$(report 0 "$day" "$dir") && rc=0 || rc=$?
-eq "$rc" 0
-eq "$(sed -n 1p <<<"$out")" "classes  queue commits: 1 core, 0 desktop-only, 0 iOS-only, 0 other"
-eq "$(sed -n 5p <<<"$out")" "ios-ui   pass  green iOS UI runs, the slower shard: 1, median 14.0 min, p90 14.0 min (target: median 15 or less; $since)"
-eq "$(sed -n 6p <<<"$out")" "drops    pass  queue drops not caused by the PR: 0 of 0 drops in 1.0 days (0 infrastructure, 0 quarantined test, 0 repeated test), 0.00 a week (target: 1 or fewer; $since)"
+# The limit can be forced; a window with no core commit holds.
 out=$(core_min=19 report 0 "$day" "$dir") && rc=0 || rc=$?
 eq "$rc" 1
-eq "$(sed -n 2p <<<"$out")" "core     FAIL  core queue commits to green gate: 1, median 20.0 min, p90 20.0 min (target: median 19 or less; $since); missing it reopens a self-hosted Mac (#1041)"
-out=$(queue_min=0 report 0 "$day" "$dir") && rc=0 || rc=$?
-eq "$rc" 1
-eq "$(sed -n 4p <<<"$out")" "queue    FAIL  every queue commit to green gate: 1, median 20.0 min, p90 20.0 min (target: median 0 or less; $since)"
+eq "$(sed -n 2p <<<"$out")" "core     FAIL  core queue commits to green gate: 1, median 20.0 min, p90 20.0 min (target: median 19 or less)"
+out=$(core_min=19 report "$day" "$week" "$dir") && rc=0 || rc=$?
+eq "$rc" 0
+eq "$(sed -n 2p <<<"$out")" "core     pass  core queue commits to green gate: 0, median - min, p90 - min (target: median 19 or less)"
 out=$(drill=1 report "$day" $((day + 60)) "$dir") && rc=0 || rc=$?
 eq "$rc" 1
-eq "$(sed -n 4p <<<"$out")" "queue    pass  every queue commit to green gate: 0, median - min, p90 - min (target: median 25 or less; $since)"
 eq "$(tail -n 1 <<<"$out")" "drill    FAIL  forced red by CI_STATS_DRILL, a drill of the nightly's issue"
-echo "ok: a window whose targets hold, a target forced red, and a drill with no samples"
+echo "ok: the target forced red, a window without a core commit, and a drill with no samples"
 
-# Several nights from one read (q4 and q5 only): windows of 2 days ending
-# at day 7 and 6 (q5's drop) and 5 (q4's, which reads as the PR's: q3 is not
-# read), and the exit codes.
+# Several nights from one read (q1 only, 20 minutes, green 80 minutes into
+# day 1): windows of a day ending at day 1 (it fails a 19-minute limit) and
+# at day 0 (not yet read), then two that both hold it, and the exit codes.
 calls=$tmp/calls
 fetch_statuses_real=$(declare -f fetch_statuses)
 eval "${fetch_statuses_real/fetch_statuses ()/fetch_statuses_fake ()}"
@@ -442,18 +354,18 @@ fetch_statuses() {
   echo "$1" >>"$calls"
   fetch_statuses_fake "$1"
 }
-out=$(measure $((5 * day)) "$week" 3) && rc=0 || rc=$?
+out=$(core_min=19 measure 0 "$day" 2) && rc=0 || rc=$?
 eq "$rc" 2
-eq "$(grep -c . "$calls")" 2
-eq "$(grep '^==' <<<"$out" | tr '\n' '|')" "== 1970-01-06T00:00:00Z to 1970-01-08T00:00:00Z ==|== 1970-01-05T00:00:00Z to 1970-01-07T00:00:00Z ==|== 1970-01-04T00:00:00Z to 1970-01-06T00:00:00Z ==|"
-eq "$(tail -n 1 <<<"$out")" "missed a target in 2 of 3 windows"
-out=$(measure $((5 * day)) "$week" 2) && rc=0 || rc=$?
+eq "$(grep -c . "$calls")" 1
+eq "$(grep '^==' <<<"$out" | tr '\n' '|')" "== 1970-01-01T00:00:00Z to 1970-01-02T00:00:00Z ==|== 1969-12-31T00:00:00Z to 1970-01-01T00:00:00Z ==|"
+eq "$(tail -n 1 <<<"$out")" "missed the target in 1 of 2 windows"
+out=$(core_min=19 measure 0 $((2 * day)) 2) && rc=0 || rc=$?
 eq "$rc" 3
-eq "$(tail -n 1 <<<"$out")" "missed a target in 2 of 2 windows"
-out=$(measure 0 "$day" 1) && rc=0 || rc=$?
+eq "$(tail -n 1 <<<"$out")" "missed the target in 2 of 2 windows"
+out=$(measure 0 "$week" 1) && rc=0 || rc=$?
 eq "$rc" 0
 eq "$(grep -c '^==' <<<"$out")" 0
-out=$(measure 0 "$week" 1) && rc=0 || rc=$?
+out=$(core_min=19 measure 0 "$week" 1) && rc=0 || rc=$?
 eq "$rc" 2
 echo "ok: several nights read once, and their exit codes"
 
@@ -529,7 +441,7 @@ $(q 1) h1 7 $(($(q 1) + 870)) ios:mdocUITests/S/testG
 $(q 2) h2 8 $(($(q 2) + 870)) ios:mdocUITests/S/testG
 $(q 3) h3 9 $(($(q 3) + 870)) ios:mdocUITests/S/testQuar"
 out=$(report 0 "$week" "$dir") && rc=0 || rc=$?
-eq "$(grep '^drops ' <<<"$out")" "drops    FAIL  queue drops not caused by the PR: 2 of 3 drops in 7.0 days (0 infrastructure, 0 quarantined test, 2 repeated test), 2.00 a week (target: 1 or fewer; $since)"
+eq "$(grep '^drops ' <<<"$out")" "drops    queue drops not caused by the PR: 2 of 3 drops in 7.0 days (0 infrastructure, 0 quarantined test, 2 repeated test), 2.00 a week"
 eq "$(sed -n '/^drops /,$p' <<<"$out" | tail -n +2)" "         1970-01-02T01:00:00Z h2 PR #8: repeated (ios:mdocUITests/S/testF, on another PR's queue commit)
          1970-01-04T01:00:00Z h6 PR #10: repeated (ios:mdocUITests/S/testF, on another PR's queue commit)
 retried  hosted iOS UI tests passed on their retry, each an unrelated failure: 4 on 3 queue commits
@@ -546,9 +458,6 @@ eq "$(sed -n '/^retried /,$p' <<<"$out")" "retried  hosted iOS UI tests passed o
          1970-01-01T01:00:00Z h1 PR #7: ios:mdocUITests/S/testF
          1970-01-01T01:00:00Z h1 PR #7: ios:mdocUITests/S/testG
 flaky    tests with unrelated failures on two or more queue commits, not quarantined (quarantine each): 0"
-# Each read from the drops target's start.
-out=$(t_drops=1970-01-02T00:00:00Z report 0 "$week" "$dir") && rc=0 || rc=$?
-eq "$(grep -c '^         .*h1 PR #7' <<<"$out")" 0
 echo "ok: hosted iOS failures and retried passes from ci/ios's annotations, and the tests to quarantine"
 
 eq "$(bash scripts/ci/ci-stats.sh --since 2026-01-01T00:00:00Z --nights 3 2>&1 >/dev/null)" "error: --nights takes --days, not --since"
@@ -559,7 +468,7 @@ echo "ok: arguments"
 # and a fake gh (the open issue's number in $tmp/open; every call logged).
 mkdir -p "$tmp/bin"
 cat >"$tmp/stats" <<EOF
-echo "queue    FAIL  args: \$*"
+echo "core     FAIL  args: \$*"
 exit \$(cat "$tmp/rc")
 EOF
 cat >"$tmp/bin/gh" <<EOF
@@ -586,7 +495,7 @@ eq "$(calls create)$(calls comment)" 00
 grep -q 'not yet every night; no issue' "$tmp/out" || fail "a missed night without an issue says so"
 issue 3 || fail "the third missed night succeeds"
 eq "$(calls create)" 1
-grep -q 'queue    FAIL  args: --days 7 --nights 3' "$tmp/gh.log" || fail "the issue holds the report"
+grep -q 'core     FAIL  args: --days 7 --nights 3' "$tmp/gh.log" || fail "the issue holds the report"
 grep -q 'Run: https://run' "$tmp/gh.log" || fail "the issue links the run"
 issue 2 || fail "a missed night with the issue open succeeds"
 eq "$(calls comment)" 1
@@ -594,7 +503,7 @@ grep -q '^issue comment 42 ' "$tmp/gh.log" || fail "it comments on the open issu
 issue 3 || fail "another third night succeeds"
 eq "$(calls create)$(calls comment)" 01
 issue 0 || fail "a met night succeeds"
-grep -q '^issue close 42 --comment Every target held: https://run\.' "$tmp/gh.log" || fail "a met night closes the issue"
+grep -q '^issue close 42 --comment The target held: https://run\.' "$tmp/gh.log" || fail "a met night closes the issue"
 if issue 1; then fail "a ci-stats error fails"; fi
 eq "$(calls list)" 0
 grep -q 'ci-stats.sh failed (exit 1)' "$tmp/out" || fail "an error says so"

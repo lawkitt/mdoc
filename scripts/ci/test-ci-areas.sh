@@ -2,9 +2,10 @@
 # Usage: scripts/ci/test-ci-areas.sh
 #
 # The area table (scripts/ci/ci-areas.txt) and its readers in lib.sh and
-# scripts/ci/ci-areas.sh: ci.yml's and main-caches.yml's paths-ignore repeat the
-# table's `none` lines word for word, and each file routes to the areas the
-# table gives it. No network or builds. Bash 3.2 compatible.
+# scripts/ci/ci-areas.sh: ci.yml's paths-ignore repeats the table's `none` lines
+# word for word, main-caches.yml's paths name every input of the built iOS
+# core's key, and each file routes to the areas the table gives it. No
+# network or builds. Bash 3.2 compatible.
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 failures=0
@@ -48,8 +49,25 @@ ignored=$(tr -d '\r' <.github/workflows/ci.yml | paths_ignore)
 none=$(awk '$1 == "none" { print $2 }' <<<"$table")
 check "ci.yml's paths-ignore list is read" [ -n "$ignored" ]
 check "ci.yml's paths-ignore is the table's none lines, in order" [ "$ignored" = "$none" ]
-check "main-caches.yml's paths-ignore is the same" \
-  [ "$(tr -d '\r' <.github/workflows/main-caches.yml | paths_ignore)" = "$none" ]
+# main-caches.yml runs for a push that changes an input of the built iOS
+# core's key (scripts/ios/ios-core-cache.sh): a file or a folder there.
+core_inputs=$(tr -d '\r' <scripts/ios/ios-core-cache.sh | awk '/^inputs=\(/ { on = 1 } on { print } on && /\)/ { exit }' |
+  tr -d '()' | sed 's/^inputs=//' | tr -s ' ' '\n' | grep .)
+check "ios-core-cache.sh's inputs are read" [ "$(grep -c . <<<"$core_inputs")" -ge 5 ]
+warmed=$(tr -d '\r' <.github/workflows/main-caches.yml)
+# shellcheck disable=SC2317,SC2329 # called through check
+warms() { grep -qxF -e "      - \"$1\"" -e "      - \"$1/**\"" <<<"$warmed"; }
+for input in $core_inputs; do
+  case "$input" in Cargo.toml | rust-toolchain.toml) input="**/$input" ;; esac
+  check "main-caches.yml runs for a change to $input" warms "$input"
+done
+# A docs-only push starts neither warmer: Markdown is in no cache key, and
+# the last pattern of a filter wins.
+for warmer in main-caches main-caches-desktop; do
+  check "$warmer.yml skips Markdown" \
+    [ "$(tr -d '\r' <".github/workflows/$warmer.yml" | awk '/^  workflow_dispatch:/ { exit } /^      - / { last = $0 } END { print last }')" = '      - "!**/*.md"' ]
+done
+check "the built iOS core's key hashes no Markdown" grep -q 'git ls-tree -r HEAD .* | grep -vE "[$]docs"' scripts/ios/ios-core-cache.sh
 # The lines above the first none line are exceptions to it: the fixture
 # folders, whose Markdown tests read. GitHub's paths-ignore takes no `!`, so
 # ci.yml's push filter skips them.
@@ -88,7 +106,7 @@ routes desktop scripts/release/release.sh scripts/release/test-release.sh script
 # The CI machinery: the script suites, not the desktop jobs.
 routes ci scripts/ci/merge-gate.sh scripts/ci/test-merge-gate.sh scripts/queue-runner.sh scripts/ci/test-queue-runner.sh scripts/ci/queue-runner-setup.ps1
 routes ci scripts/ci/ci-cache-cleanup.sh scripts/ci/ci-stats.sh scripts/ci/deny-ci.sh scripts/ci/nightly-issue.sh
-routes ci .github/workflows/ci.yml .github/workflows/ci-scripts.yml .github/workflows/merge-gate.yml .github/workflows/nightly.yml .github/workflows/main-caches.yml
+routes ci .github/workflows/ci.yml .github/workflows/ci-scripts.yml .github/workflows/merge-gate.yml .github/workflows/nightly.yml .github/workflows/main-caches.yml .github/workflows/main-caches-desktop.yml
 # A workflow that builds or tests the app keeps the area of what it runs.
 routes desktop .github/workflows/ci-desktop.yml .github/workflows/queue.yml .github/workflows/release.yml
 routes ios .github/workflows/ci-ios.yml
@@ -141,11 +159,10 @@ check "a dot is literal" not matches build/appiconxsvg build/appicon.svg
 check "** crosses directories" matches docs/a/b/c.png "docs/**"
 check "**/ matches at the root and below" eval 'matches b.md "**/*.md" && matches a/b.md "**/*.md"'
 check "affects reads the list" eval 'affects ios "desktop ios" && ! affects android "desktop ios"'
-# The CLI's GitHub mode: anything but a PR or a known push runs every area.
+# The CLI's GitHub mode: anything but a PR runs every area.
 every="areas=core desktop recognition ios android ci"$'\n'"desktop=true"
 check "a manual run runs every area" [ "$(EVENT=workflow_dispatch bash scripts/ci/ci-areas.sh --github)" = "$every" ]
-check "a release call runs every area" [ "$(EVENT=push RELEASE_CALL=true BEFORE=1234567890123456789012345678901234567890 bash scripts/ci/ci-areas.sh --github)" = "$every" ]
-check "a new branch's push runs every area" [ "$(EVENT=push BEFORE=0000000000000000000000000000000000000000 bash scripts/ci/ci-areas.sh --github)" = "$every" ]
+check "a release call runs every area" [ "$(EVENT=push bash scripts/ci/ci-areas.sh --github)" = "$every" ]
 
 [ "$failures" -eq 0 ] || die "$failures area table check(s) failed"
 echo "area table: all checks passed"

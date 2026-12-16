@@ -1,27 +1,50 @@
 name: Main caches
 
-# Builds on each push to main that save the caches the merge queue's hosted
-# jobs restore (ADR 0095, ROADMAP CI redesign item 7): GitHub lets a branch
+# Builds on main that save the caches the merge queue's hosted jobs restore
+# (ADR 0095, ROADMAP CI redesign item 7): GitHub lets a branch
 # restore only its own caches and main's, so a cache saved on a queue
-# commit helps nothing. ci.yml's main run saves the desktop jobs' (`checks`
-# and `test`, ADR 0100); this saves the iOS core's (`ios`), the detection
-# build's (`detection`) and the detection model, and the built iOS core
-# itself (target/ios, scripts/ios/ios-core-cache.sh), which ci/ios (core)
-# restores to skip that build: ci-ios.yml's tests pin, the queue's (ADR
-# 0124). Same cache keys as the queue's jobs.
+# commit helps nothing. main-caches-desktop.yml saves the desktop jobs'
+# (`checks` and `test`, ADR 0100); this saves the iOS core's (`ios`), the
+# detection build's (`detection`) and the detection model, and the built iOS
+# core itself (target/ios, scripts/ios/ios-core-cache.sh), which ci/ios
+# (core) restores to skip that build: ci-ios.yml's tests pin, the queue's
+# (ADR 0124). Same cache keys as the queue's jobs.
+#
+# Only for a push that changes what a cache key here reads (#1842); any
+# other run saves nothing. A run that failed or found no runner is not
+# repeated by a later push: re-run it, or `gh workflow run main-caches.yml`.
 on:
   push:
     branches: [main]
-    # ci.yml's push filter: files no job reads.
-    paths-ignore:
-      - "**/*.md"
-      - "LICENSE"
-      - ".gitignore"
-      - "build/appicon.svg"
-      - "docs/**"
-      - ".github/workflows/actionlint.yml"
-      - ".github/actionlint.yaml"
-      - ".github/dependabot.yml"
+    paths:
+      # The cargo caches' key: main-caches-desktop.yml's list, which says
+      # what each entry is.
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/rust-toolchain"
+      - "**/rust-toolchain.toml"
+      - ".cargo/**"
+      - "**/.cargo/config.toml"
+      - ".github/actions/setup/**"
+      - "scripts/tools.env"
+      # The built core's key: the rest of ios-core-cache.sh's inputs
+      # (scripts/ci/test-ci-areas.sh fails when one is missing here), and
+      # what picks its Xcode (scripts/tools.env, above, has the pin).
+      - "crates/**"
+      - "resources/**"
+      - "justfile"
+      - "scripts/ios/build-ios-core.sh"
+      - "scripts/lib.sh"
+      - "scripts/ios/ios-core-cache.sh"
+      - "scripts/ios/ios-toolchain.sh"
+      # The detection model's key is resources/pseudonymization-model.json,
+      # above. The workflows that make the keys:
+      - ".github/workflows/main-caches.yml"
+      - ".github/workflows/ci-ios.yml"
+      - ".github/workflows/ci-detection.yml"
+      # Last, so it wins: Markdown is in no key (ios-core-cache.sh leaves
+      # it out of the core's), and a docs-only push starts no macOS job.
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,7 @@
+# Found by the search on the fix for #1856: document 0 fills its reply box
+# twice around an Undo that wrote Boris Ivanov out again. The box keeps
+# one reply, and the second fill replaced the first, the only one naming
+# him. The oracle still counted the first, so it held back a name no
+# reply named and called the app's copy a leak. It now counts only the
+# replies still stored.
+(53000493, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Scan, 0, 0, true), op(ReplaceAndCopy, 0, 0, true), op(FillBox, 0, 0, true), op(Undo, 0, 0, true), op(FillBox, 0, 0, true), op(CopyOut, 0, 0, true), ])

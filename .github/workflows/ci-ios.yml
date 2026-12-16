@@ -19,7 +19,9 @@ name: CI iOS
 #                   when its test runner failed to start or hung before any
 #                   test (#1065, #1226), warned.
 # The merge queue calls it for a queue commit that touches the ios or core
-# area, and the nightly; both run every part. A dispatch of this workflow
+# area, and the nightly. The nightly runs every part; the queue runs the UI
+# part only for an iOS change (queue.yml's `parts`), so a core change's UI
+# tests run in the nightly (#1842). A dispatch of this workflow
 # runs what the branch touched (`parts`, scripts/ios/ios-ci-parts.sh), one
 # dispatch at a time, and its summary is `ci/ios only: <parts>` unless it
 # asked for all, so merge-gate, which reads `ci/ios`, never counts it.
@@ -45,6 +47,10 @@ on:
         description: "The Xcode pin (scripts/tools.env, ADR 0124): tests, Xcode 26 on macos-26 (the queue, branches, main's caches); builds, Xcode 27 on xcode-27 (the nightly)."
         type: string
         default: tests
+      parts:
+        description: "all, or a list such as `unit` (the queue, for a core change)."
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       ref:
@@ -90,8 +96,8 @@ env:
   MDOC_IOS_TEST_WORKERS: ""
 
 jobs:
-  # The parts to test: every one for a call (the queue, the nightly), the
-  # `parts` input for a dispatch (blank: touched), and every one when the
+  # The parts to test: the `parts` input (blank: every one for a call,
+  # touched for a dispatch), and every one when the
   # commit predates scripts/ios/ios-ci-parts.sh. A dispatch fetches the
   # full history for `touched`'s merge base, without file contents (a
   # deleted file's old copy is fetched when read).
@@ -118,10 +124,8 @@ jobs:
           DISPATCH: ${{ github.event_name == 'workflow_dispatch' && contains(github.workflow_ref, '/.github/workflows/ci-ios.yml@') }}
           PARTS: ${{ inputs.parts }}
         run: |
-          if [ "$DISPATCH" != true ]; then
-            PARTS=all
-          elif [ -z "${PARTS//[[:space:]]/}" ]; then
-            PARTS=touched
+          if [ -z "${PARTS//[[:space:]]/}" ]; then
+            if [ "$DISPATCH" = true ]; then PARTS=touched; else PARTS=all; fi
           fi
           if [ -f scripts/ios/ios-ci-parts.sh ]; then
             parts=$(scripts/ios/ios-ci-parts.sh "$PARTS")

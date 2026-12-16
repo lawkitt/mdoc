@@ -1,0 +1,118 @@
+name: Main caches (desktop)
+
+# The desktop jobs' cargo caches (ADR 0100): clippy's, with the mdoc-ffi
+# check's on macOS, and the test build's, saved on main under the job ids
+# (`checks`, `test`) of ci-desktop.yml's and ci.yml's jobs, which restore
+# them. GitHub lets a branch restore only its own caches and main's.
+#
+# Only for a push that changes what the cache key reads (#1842): a cache
+# that matches its key exactly is never saved again, so any other run saves
+# nothing and only takes macOS runners from the queue. Swatinem/rust-cache
+# (src/config.ts at the commit .github/actions/setup pins) keys a cache by
+# its job id, the runner's OS and architecture, the installed Rust versions,
+# the CARGO*, CC*, CFLAGS*, CXX*, CMAKE* and RUST* variables, and the files
+# `paths` lists: `.cargo/config.toml`, `rust-toolchain` and
+# `rust-toolchain.toml` in any folder, every workspace member's `Cargo.toml`
+# (any `Cargo.toml` here: one glob, and the others seldom change) and
+# `Cargo.lock`. The setup action and
+# this file decide the rest of the key. scripts/tools.env is loaded after
+# the cache step and is here for main-caches.yml's list, which repeats this
+# one. A new list entry goes in both.
+#
+# No later push repeats a run that failed or found no runner: re-run it, or
+# `gh workflow run main-caches-desktop.yml`. The nightly's desktop jobs save
+# the same keys on main, so a missed save, or a new runner image's Rust,
+# lasts a day at most. GitHub reads a push's first 300 changed files only.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/rust-toolchain"
+      - "**/rust-toolchain.toml"
+      - ".cargo/**"
+      - "**/.cargo/config.toml"
+      - ".github/actions/setup/**"
+      - "scripts/tools.env"
+      - ".github/workflows/main-caches-desktop.yml"
+      # Last, so it wins: Markdown is in no key, and a docs-only push
+      # starts no macOS job.
+      - "!**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One build at a time, never cancelled, as main-caches.yml: a newer main
+# waits, and replaces an older one that is still waiting.
+concurrency:
+  group: main-caches-desktop
+  cancel-in-progress: false
+
+jobs:
+  # The id is `checks`, not `clippy`, since the job also runs mdoc-ffi: new
+  # builds in a job reach main's cache only under a new key (ADR 0100).
+  checks:
+    name: clippy (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: &shipped [macos-26, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - run: just lint
+      # The iOS and Android targets' dependencies, for ci/macos (checks).
+      - if: runner.os == 'macOS'
+        run: just mobile --ffi
+
+  test:
+    name: test build (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: *shipped
+    runs-on: ${{ matrix.runner }}
+    # Hosted Windows builds take 32 minutes cold.
+    timeout-minutes: ${{ matrix.runner == 'windows-latest' && 50 || 30 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          tools: just cargo-nextest
+
+      # The build `just test`'s nextest runs make (scripts/dev/test.sh), flag
+      # for flag, so its dependencies are the ones the test tiers restore;
+      # the tests do not run.
+      - run: cargo nextest run --locked --workspace --features headless-renders --no-run
+
+  # Right after the saves, as ci.yml's job of this name: the old generations
+  # of these four caches are about 4 GB of the 10 GB limit.
+  cache-cleanup:
+    name: cache cleanup
+    needs: [checks, test]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: scripts/ci/ci-cache-cleanup.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

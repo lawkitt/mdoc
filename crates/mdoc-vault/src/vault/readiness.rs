@@ -12,7 +12,7 @@ use super::Vault;
 use crate::{
     VaultError,
     names::{self, NamesTable, Owner},
-    records::Document,
+    records::{Document, ReplyOwner},
 };
 use mdoc_pii::{names::NameView, restore::RestoreMap};
 use sha2::Digest;
@@ -467,7 +467,7 @@ impl Vault {
 
 impl Vault {
     /// The groups of `owner`'s `table` that another document of `owner`
-    /// hides or a reply of `document` names now, by shown id; `None` while
+    /// hides or a reply of `owner` names now, by shown id; `None` while
     /// a record does not open, as it may. Read from the summaries after
     /// taking in what other handles stored, never this handle's copy
     /// (Decision 77); `.lock` held.
@@ -484,18 +484,24 @@ impl Vault {
         {
             return Ok(None);
         }
+        let in_owner = |id: &str| match owner {
+            Owner::Project(project) => (state.manifest.documents.ok.get(id))
+                .is_some_and(|entry| entry.summary.project.as_deref() == Some(project.as_str())),
+            Owner::Document(own) => id == own.as_str(),
+        };
         let documents = (state.manifest.documents.ok.values())
             .map(|entry| &entry.summary)
-            .filter(|summary| summary.id != document.id)
-            .filter(|summary| match owner {
-                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
-                Owner::Document(_) => false,
-            })
+            .filter(|summary| summary.id != document.id && in_owner(&summary.id))
             .flat_map(|summary| &summary.hidden);
-        let own = crate::records::ReplyOwner::Document(document.id.clone());
+        // Every reply of the owner: a Project's own, and those of the
+        // documents in it now, whichever member it was pasted in.
         let replies = (state.manifest.replies.ok.values())
             .map(|entry| &entry.summary)
-            .filter(|summary| summary.owner == own)
+            .filter(|summary| match (&summary.owner, owner) {
+                (ReplyOwner::Project(of), Owner::Project(project)) => of == project.as_str(),
+                (ReplyOwner::Project(_), Owner::Document(_)) => false,
+                (ReplyOwner::Document(of), _) => in_owner(of),
+            })
             .flat_map(|summary| &summary.names);
         Ok(Some(
             (documents.chain(replies))

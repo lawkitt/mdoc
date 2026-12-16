@@ -461,7 +461,16 @@ impl Review {
         // A wording marked here again is no longer left off, whatever
         // this transaction does to the mark: only an Undo leaves it off.
         let marks = self.marks();
-        self.left_off.retain(|name| !marks.contains(name));
+        if !self.left_off.is_empty() {
+            let kept = {
+                let held = self.marks_hold(&marks);
+                (self.left_off.iter())
+                    .filter(|name| !held(name))
+                    .cloned()
+                    .collect()
+            };
+            self.left_off = kept;
+        }
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
