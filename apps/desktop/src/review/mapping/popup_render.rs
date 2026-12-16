@@ -568,7 +568,7 @@ impl DocumentView {
                                         })
                                         .min_w_0()
                                         .text_color(palette.header_muted)
-                                        .child(text::KEPT_AS_WRITTEN)
+                                        .child(text::kept_as_written(&original))
                                         .tooltip(crate::ui::style::tooltip(
                                             text::kept_as_original(&alias),
                                             theme,
@@ -617,7 +617,7 @@ impl DocumentView {
                 let keep = secondary(
                     self.popup_control(
                         "direct-keep",
-                        text::KEEP_ORIGINAL,
+                        text::keep_original(&original),
                         enabled && pending + replaced > 0,
                         cx,
                     ),
@@ -666,7 +666,7 @@ impl DocumentView {
                             v.child(
                                 quiet(self.popup_control(
                                     "direct-keep",
-                                    text::RETURN_TO_REVIEW,
+                                    text::DONT_KEEP,
                                     enabled && kept_here > 0,
                                     cx,
                                 ))

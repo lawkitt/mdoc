@@ -185,7 +185,11 @@ impl DocumentView {
                                 "compare-reply",
                                 &state.reply_scroll,
                                 &state.reply,
-                                label("compare-label-reply", text::REPLY, &state.reply_scroll),
+                                label(
+                                    "compare-label-reply",
+                                    text::RESTORED_AI_REPLY,
+                                    &state.reply_scroll,
+                                ),
                             )),
                     )
                 })

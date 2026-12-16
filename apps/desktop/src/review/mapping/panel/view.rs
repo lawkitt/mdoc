@@ -1,8 +1,6 @@
 //! How the Replacements panel draws: its setup card, its header controls,
 //! the list and its footer.
-use super::{
-    DropTarget, PanelDrag, PanelFilter, PanelItem, PanelMenu, ROW_HEIGHT, replacement_summary,
-};
+use super::{DropTarget, PanelDrag, PanelFilter, PanelMenu, ROW_HEIGHT, replacement_summary};
 use crate::review::text::{self, SetupCopy};
 use crate::{document::DocumentView, ui, ui::style};
 use gpui::{AnyElement, Context, Hsla, SharedString, Window, div, prelude::*, px, uniform_list};
@@ -322,10 +320,6 @@ impl DocumentView {
             .and_then(|d| self.pii.review.identity(d.identity()))
             .map(|identity| self.pii.review.next_alias(identity.category));
         let rows_height = px(ROW_HEIGHT * count as f32);
-        let total_entities = entries
-            .iter()
-            .filter(|(_, item)| matches!(item, PanelItem::Header))
-            .count();
         let kept = self.kept_mention_count(cx);
         let applied = self.pii.review.applied().len();
         let names = self.pending_name_count(cx);
@@ -407,7 +401,7 @@ impl DocumentView {
                     this.finish_key_move(cx);
                 }
             }))
-            .child(self.inspector_tabs(total_entities, cx))
+            .child(self.inspector_tabs(cx))
             .child(
                 div().flex_shrink_0().px_3().pb_2().child(
                     div()

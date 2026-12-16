@@ -96,7 +96,6 @@ pub(super) const FIELD_NO_LONGER_AVAILABLE: &str = "Field no longer available";
 
 pub(super) const ORIGINAL: &str = "Original";
 pub(super) const PSEUDONYMIZED: &str = crate::commands::table::SHOW_PSEUDONYMIZED_VIEW.label;
-pub(super) const REPLY: &str = "Reply";
 pub(super) const SWITCH_COLUMN: &str = "Switch column";
 pub(super) const CLOSE_REPLY: &str = "Close reply (Esc)";
 pub(super) const CLOSE_SIDE_BY_SIDE: &str = "Close side by side (Esc)";
@@ -385,9 +384,13 @@ pub(super) fn held_or(error: String, alias: &str) -> String {
 
 // ---- The Inspector's tabs and Share ------------------------------------------------------------
 
-/// The Review tab's label: the names in the list (#1314).
-pub(super) fn review_tab_label(names: usize) -> String {
-    format!("Review · {names}")
+/// The Review tab's label: how many names still wait for a decision, none
+/// once every one is decided.
+pub(super) fn review_tab_label(pending: usize) -> String {
+    match pending {
+        0 => "Review".to_string(),
+        n => format!("Review · {n}"),
+    }
 }
 
 pub(super) const SHARE: &str = "Share";
@@ -444,7 +447,9 @@ pub(super) fn share_status(
     };
     match left {
         0 if !scanned => format!("{applied} replaced{kept}. Its names haven't been found yet."),
-        0 => format!("{applied} replaced{kept}. Names in the text are aliases now."),
+        0 => format!(
+            "{applied} replaced{kept}. Copy for AI uses the aliases; Text shows the real names so you can read."
+        ),
         1 => format!("{applied} replaced{kept}. 1 name not replaced."),
         n => format!("{applied} replaced{kept}. {n} names not replaced."),
     }
@@ -457,7 +462,7 @@ pub(super) const CLICK_TO_EDIT: &str = "Click to edit";
 
 // ---- The AI reply ------------------------------------------------------------------------------
 
-pub(super) const AI_REPLY_HEADING: &str = "AI REPLY";
+pub(super) const AI_REPLY_HEADING: &str = "PASTE AI REPLY";
 pub(super) const AI_REPLY: &str = "AI reply";
 pub(super) const NOTHING_CAN_BE_RESTORED: &str =
     "No aliases are applied, so nothing can be restored.";
@@ -611,10 +616,34 @@ pub(crate) const REVIEW_DID_NOT_OPEN: &str =
 // ---- The name card ------------------------------------------------------------------------------
 
 pub(super) const REPLACE_WITH: &str = "Replace with";
-pub(super) const REPLACED_WITH: &str = "Replaced with";
-pub(super) const KEPT_AS_WRITTEN: &str = "The original will be shared.";
-pub(super) const KEEP_ORIGINAL: &str = "Keep original";
-pub(super) const RETURN_TO_REVIEW: &str = "Return to review";
+pub(super) const REPLACED_WITH: &str = "AI copy uses";
+/// A kept name's consequence, said where the choice is made.
+pub(super) fn kept_as_written(original: &str) -> String {
+    format!(
+        "“{}” will appear unchanged in the AI copy.",
+        short_name(original)
+    )
+}
+/// Keep: names what stays, since keeping it shares it.
+pub(super) fn keep_original(original: &str) -> String {
+    format!("Keep “{}”", short_name(original))
+}
+pub(super) const RETURN_TO_REVIEW: &str = "Undo replacement";
+/// A kept name back to a proposal, to decide again.
+pub(super) const DONT_KEEP: &str = "Don't keep";
+/// The restored reply's label over its text.
+pub(super) const RESTORED_AI_REPLY: &str = "Restored AI reply";
+
+/// A name short enough for a button: its first 20 characters and "…".
+fn short_name(original: &str) -> String {
+    let mut chars = original.chars();
+    let head: String = chars.by_ref().take(20).collect();
+    if chars.next().is_some() {
+        format!("{}…", head.trim_end())
+    } else {
+        head
+    }
+}
 pub(super) const ONLY_HERE: &str = "Only here";
 pub(super) const WHERE_TO_REPLACE: &str = "Where to replace";
 /// The card's primary: how many places it replaces, never a bare count.

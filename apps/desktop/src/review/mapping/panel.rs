@@ -239,14 +239,6 @@ impl DocumentView {
             .trim()
             .to_lowercase()
     }
-    pub(crate) fn replacement_entity_count(&self, cx: &App) -> usize {
-        let query = self.replacement_query(cx);
-        self.replacement_projection(cx)
-            .rows
-            .iter()
-            .filter(|row| row.visible(&query, self.pii.mapping.filter))
-            .count()
-    }
     /// Names still to replace: the list's rows with a pending mention, the
     /// unit of the Review tab's count (#1314).
     pub(crate) fn pending_name_count(&self, cx: &App) -> usize {

@@ -51,6 +51,20 @@ impl DocumentView {
         cx.notify();
     }
 
+    /// For AI's pending link: Text, on the first name still to decide,
+    /// with its card open.
+    fn review_first_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let first = (self.pii.review.candidates().iter())
+            .map(|c| c.range.start)
+            .min();
+        self.show_reading_view(ReadingView::Text, window, cx);
+        if let Some(offset) = first {
+            self.editor
+                .update(cx, |editor, cx| editor.set_cursor(offset, cx));
+            self.step_pii_highlight(false, true, window, cx);
+        }
+    }
+
     /// Switch between Text and For AI, keeping the caret and its line's
     /// place on screen.
     pub(crate) fn show_for_ai(
@@ -167,14 +181,28 @@ impl DocumentView {
                         // when narrow.
                         .child("·")
                         .child(if pending > 0 {
+                            // A way forward, not only a warning: back to Text,
+                            // on the first undecided name, its card open.
                             div()
+                                .id("for-ai-pending")
+                                .role(gpui::Role::Link)
+                                .cursor_pointer()
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(caution)
-                                .child(crate::document::text::still_to_decide(pending))
+                                .hover(|s| s.underline())
+                                .child(format!(
+                                    "{} →",
+                                    crate::document::text::still_to_decide(pending)
+                                ))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.review_first_pending(window, cx)
+                                }))
+                                .into_any_element()
                         } else {
                             div()
                                 .text_color(p.header_fg)
                                 .child(crate::document::text::CHECK_FOR_MISSED)
+                                .into_any_element()
                         }),
                 )
                 .when(!note.is_empty(), |v| {

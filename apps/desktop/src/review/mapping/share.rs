@@ -14,7 +14,7 @@ use gpui::{AnyElement, App, Context, Focusable, Window, div, prelude::*, px};
 
 impl DocumentView {
     /// Review | Share | Notes, the Inspector's tabs.
-    pub(crate) fn inspector_tabs(&self, entities: usize, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn inspector_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
         let tab = |id: &'static str, label: String, which: Inspector| {
             ui::text_tab(id, label, self.inspector == which, theme)
@@ -34,7 +34,7 @@ impl DocumentView {
             .mb_2()
             .child(tab(
                 "inspector-review",
-                review_tab_label(entities),
+                review_tab_label(self.pending_name_count(cx)),
                 Inspector::Review,
             ))
             .child(tab("inspector-share", text::SHARE.into(), Inspector::Share))
@@ -53,7 +53,6 @@ impl DocumentView {
         let step = self.copy_step(cx);
         let copy_enabled = copy_for_ai || step.is_some();
         let copied = self.copy_feedback.is_some();
-        let entities = self.replacement_entity_count(cx);
         let section = |title: &'static str| {
             div()
                 .pt_3()
@@ -90,7 +89,7 @@ impl DocumentView {
             .flex_col()
             .text_size(px(13.))
             .w(self.replacements_panel_width(window))
-            .child(self.inspector_tabs(entities, cx))
+            .child(self.inspector_tabs(cx))
             .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(
                 div()

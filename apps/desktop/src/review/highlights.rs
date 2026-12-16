@@ -257,6 +257,8 @@ pub(crate) fn name_underline(theme: crate::ui::style::Theme) -> Hsla {
             l: blue.l - 0.07,
             ..blue
         },
-        crate::ui::style::Theme::Light => blue,
+        // Light: quieter at rest, so a page of names doesn't read as
+        // links; hover and the card bring the full blue back.
+        crate::ui::style::Theme::Light => Hsla { a: 0.62, ..blue },
     }
 }

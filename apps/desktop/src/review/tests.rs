@@ -365,7 +365,7 @@ fn share_counts_a_lone_first_name_left_after_apply(cx: &mut gpui::TestAppContext
         assert_eq!(app.names_not_replaced(cx), 0);
         assert!(
             app.share_status(cx)
-                .ends_with("Names in the text are aliases now.")
+                .ends_with("Text shows the real names so you can read.")
         );
     });
 }

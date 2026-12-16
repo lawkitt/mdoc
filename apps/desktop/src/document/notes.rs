@@ -214,7 +214,6 @@ impl DocumentView {
     pub(crate) fn notes_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
         let p = theme.pdf_style();
-        let entities = self.replacement_entity_count(cx);
         let muted = |text: &'static str| {
             div()
                 .text_size(px(12.))
@@ -281,7 +280,7 @@ impl DocumentView {
             .flex_col()
             .text_size(px(13.))
             .w(self.replacements_panel_width(window))
-            .child(self.inspector_tabs(entities, cx))
+            .child(self.inspector_tabs(cx))
             .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(
                 div()
