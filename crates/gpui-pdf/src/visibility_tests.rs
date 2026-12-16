@@ -453,22 +453,37 @@ fn invisible_text_counts_only_over_ink_it_can_stand_for() {
     assert!(hits(page, "inked").is_empty(), "OCR under a redaction");
 }
 
-/// An OCR word whose scan has a black bar burned in tight to its ink, short
-/// of the em box its font stands for, is not shown: the paper the box
-/// reaches past the bar is no ink of its own (#1875).
+/// An OCR word whose scan has a black bar burned in over it is not shown,
+/// though the em box its font stands for reaches past the bar onto paper:
+/// above and below it, beside it, on a turned page (#1875).
 #[test]
 fn ocr_over_a_bar_burned_into_its_scan_is_out() {
     // [`barred`] at a point a pixel: its bar over x 60.25–96.25, y 120–129,
-    // off the drawn pixel grid, so the glyphs' boxes take in part of a pixel
-    // past it. "ivanov" in 12 pt [`glyphless`] spans the same x, its em box
-    // y 117.6–129.6.
-    let content = "q 100 0 0 60 50.25 100 cm /Im2 Do Q\n\
+    // off the drawn pixel grid. "ivanov" in 12 pt [`glyphless`] spans the
+    // same x, its em box y 117.6–129.6.
+    let tight = "q 100 0 0 60 50.25 100 cm /Im2 Do Q\n\
         BT 3 Tr /F2 12 Tf 60.25 120 Td (ivanov) Tj ET\n";
-    let page = &layers(pdf(vec![Page {
-        content: content.into(),
-        ..Page::default()
-    }]))[0];
-    assert_eq!(page.text(), "");
+    // At half a point a pixel the bar spans x 61.25–79.25: a point short of
+    // each end of "ivan" in 10 pt, x 60.25–80.25.
+    let short = "q 50 0 0 60 56.25 100 cm /Im2 Do Q\n\
+        BT 3 Tr /F2 10 Tf 60.25 120 Td (ivan) Tj ET\n";
+    let cases = [
+        ("tight", tight, 0),
+        ("on a turned page", tight, 90),
+        ("short of its ends", short, 0),
+    ];
+    let shown: Vec<(&str, String)> = (cases.iter())
+        .map(|&(case, content, rotate)| {
+            let page = &layers(pdf(vec![Page {
+                content: content.into(),
+                extra: dictionary! { "Rotate" => rotate },
+                ..Page::default()
+            }]))[0];
+            (case, page.text())
+        })
+        .collect();
+    let none: Vec<(&str, String)> = cases.iter().map(|c| (c.0, String::new())).collect();
+    assert_eq!(shown, none);
 }
 
 #[test]
