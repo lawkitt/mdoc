@@ -37,10 +37,6 @@ In this order:
 4. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
    devices.
 
-**[Craft & Zorite sync](https://github.com/lawkitt/mdoc/milestone/20)**:
-#1558 unblocks the editor side of the GPUI migration; the other source and
-fork work follows it.
-
 Neither holds desktop 0.5.0:
 **[Recognition 0.5](https://github.com/lawkitt/mdoc/milestone/17)**, two
 name forms an accepted name leaves unreplaced, and the separate
