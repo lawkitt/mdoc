@@ -1973,6 +1973,9 @@ impl Run<'_> {
         }
         self.settle();
         self.follow_history();
+        // A move that landed while it settled, an earlier step's too,
+        // brings its merges before the copy is judged (#1869).
+        self.follow_places();
         let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
         if copied == BEFORE {
             self.world.reached.refusals += 1;
