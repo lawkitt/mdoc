@@ -16,56 +16,29 @@ impl DocumentView {
     /// Review | Share | Notes, the Inspector's tabs.
     pub(crate) fn inspector_tabs(&self, entities: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
-        let p = theme.pdf_style();
         let tab = |id: &'static str, label: String, which: Inspector| {
-            let on = self.inspector == which;
-            ui::focus_ring(id, theme)
+            ui::text_tab(id, label, self.inspector == which, theme)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
-                .role(gpui::Role::Tab)
-                .aria_label(label.clone())
-                .key_context("UiControl")
                 .tab_index(0)
-                .flex_1()
-                .flex()
-                .justify_center()
-                .py(px(5.))
-                .rounded_md()
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(on, |v| {
-                    v.bg(p.bg)
-                        .shadow_sm()
-                        .text_color(p.header_fg)
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                })
-                .when(!on, |v| v.text_color(p.header_muted))
-                .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.inspector = which;
                     window.focus(&this.pii.mapping.focus, cx);
                     cx.notify();
                 }))
         };
-        div()
+        // Quiet text tabs, as the sidebar's Library | Outline.
+        ui::text_tabs("inspector-tabs", text::INSPECTOR, theme)
             .flex_shrink_0()
-            .px_3()
-            .pt_3()
-            .pb_2()
-            .child(
-                div()
-                    .flex()
-                    .p(px(3.))
-                    .gap(px(2.))
-                    .rounded_lg()
-                    .bg(p.placeholder_bg)
-                    .child(tab(
-                        "inspector-review",
-                        review_tab_label(entities),
-                        Inspector::Review,
-                    ))
-                    .child(tab("inspector-share", text::SHARE.into(), Inspector::Share))
-                    .child(tab("inspector-notes", text::NOTES.into(), Inspector::Notes)),
-            )
+            .mx_4()
+            .mt_3()
+            .mb_2()
+            .child(tab(
+                "inspector-review",
+                review_tab_label(entities),
+                Inspector::Review,
+            ))
+            .child(tab("inspector-share", text::SHARE.into(), Inspector::Share))
+            .child(tab("inspector-notes", text::NOTES.into(), Inspector::Notes))
             .into_any_element()
     }
 
@@ -100,11 +73,8 @@ impl DocumentView {
         let link = self.project.link().cloned();
         // Only a document in the Vault can move into a Project.
         let movable = self.session.document.vault.is_some();
-        ui::panel("identity-panel", theme)
+        ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
-            .m_2()
-            .rounded_lg()
-            .shadow_none()
             .overflow_hidden()
             .key_context("IdentityPanel UiPanel UiMenu")
             .tab_group()
@@ -119,7 +89,7 @@ impl DocumentView {
             .flex()
             .flex_col()
             .text_size(px(13.))
-            .w(self.replacements_panel_width(window) - px(16.))
+            .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(entities, cx))
             .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(

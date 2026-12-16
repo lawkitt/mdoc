@@ -264,11 +264,8 @@ impl DocumentView {
                 })
                 .into_any_element(),
         };
-        ui::panel("identity-panel", theme)
+        ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
-            .m_2()
-            .rounded_lg()
-            .shadow_none()
             .overflow_hidden()
             .key_context("IdentityPanel UiPanel UiMenu")
             .tab_group()
@@ -283,7 +280,7 @@ impl DocumentView {
             .flex()
             .flex_col()
             .text_size(px(13.))
-            .w(self.replacements_panel_width(window) - px(16.))
+            .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(entities, cx))
             .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(

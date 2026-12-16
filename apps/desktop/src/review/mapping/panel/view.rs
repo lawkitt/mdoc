@@ -125,12 +125,8 @@ impl DocumentView {
                 )
         };
         let note = copy.note;
-        ui::panel("identity-panel", theme)
+        ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
-            // A card inset in the document, like the content card.
-            .m_2()
-            .rounded_lg()
-            .shadow_none()
             .overflow_hidden()
             .key_context("IdentityPanel UiPanel UiMenu")
             .tab_group()
@@ -146,7 +142,7 @@ impl DocumentView {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .w(self.replacements_panel_width(window) - px(16.))
+            .w(self.replacements_panel_width(window))
             .p_3()
             .child(
                 card.child(ui::card_note(note, theme))
@@ -340,7 +336,7 @@ impl DocumentView {
                 .identity(a.step.identity)
                 .is_some_and(|i| a.step.after.as_ref() != i.alias)
         });
-        let panel = ui::panel("identity-panel", theme)
+        let panel = ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
             .on_drag_move::<PanelDrag>(cx.listener(
                 |this, e: &gpui::DragMoveEvent<PanelDrag>, _, cx| {
@@ -355,10 +351,6 @@ impl DocumentView {
                     }
                 },
             ))
-            // A card inset in the document, like the content card.
-            .m_2()
-            .rounded_lg()
-            .shadow_none()
             .overflow_hidden()
             .key_context("IdentityPanel UiPanel UiMenu")
             .tab_group()
@@ -369,7 +361,7 @@ impl DocumentView {
             .flex()
             .flex_col()
             .text_size(px(13.))
-            .w(self.replacements_panel_width(window) - px(16.))
+            .w(self.replacements_panel_width(window))
             .relative()
             .child(
                 gpui::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})

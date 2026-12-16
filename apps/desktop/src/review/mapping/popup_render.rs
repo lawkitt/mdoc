@@ -255,8 +255,6 @@ impl DocumentView {
         // The card fits its content, capped at the view.
         let max_width = (view.size.width - px(8.)).max(px(120.));
         let width = measured.width.min(max_width);
-        // One row; only a truly narrow view lets the bar wrap.
-        let narrow = max_width < px(560.);
         let left_min = view.left() + px(4.) - origin.x;
         let left_max = (view.right() - width - px(4.) - origin.x).max(left_min);
         let x = anchor.left().clamp(left_min, left_max);
@@ -284,19 +282,21 @@ impl DocumentView {
             .tab_stop(false)
             .track_focus(&self.pii.focus)
             .map(|v| self.popup_decision_actions(v, cx))
-            .max_w(max_width)
+            // A card a name's decision fits in, narrower in a narrow view.
+            .w(px(380.).min(max_width))
             .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&self.pii.popup_scroll)
-            .px(px(6.))
-            .py(px(4.))
+            .px(px(14.))
+            .pt(px(10.))
+            .pb(px(12.))
             .rounded_lg()
             .border_color(theme.popup_border())
             .shadow_lg()
             .flex()
             .flex_col()
-            .gap_1()
-            .text_size(px(12.))
+            .gap(px(6.))
+            .text_size(px(13.))
             // Hidden by opacity, not visibility: a hidden element skips paint,
             // where its key and action listeners register.
             .when(offscreen, |v| v.opacity(0.))
@@ -380,172 +380,43 @@ impl DocumentView {
                     this.close_pii_popup(&PiiClosePopup, window, cx);
                 }),
             )
-            // ☑ Replace · original → alias · category ▾ · scope · ‹ n of N › ·
-            // × in one row; the original truncates first, and only a narrow
-            // view wraps.
+            // The name card, top to bottom: the name with its category, ‹ n/N ›
+            // and ×; what it becomes; where (all places or only here); then
+            // the decision in words that say how many places it touches.
             .child(
                 div()
                     .flex_shrink_0()
                     .flex()
-                    .when(narrow, |v| v.flex_wrap().gap_y_1())
                     .items_center()
-                    .gap_x(px(6.))
-                    .child(if cancel {
-                        // A just-made selection is backed out, not kept.
-                        secondary(
-                            self.popup_control(
-                                "direct-cancel-addition",
-                                crate::ui::text::CANCEL,
-                                enabled,
-                                cx,
-                            ),
-                            theme,
-                        )
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "direct-cancel-addition".into())
-                        })
-                        .aria_label(text::CANCEL_ADDITION)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.cancel_addition(window, cx)),
-                        )
-                        .into_any_element()
-                    } else {
-                        // Ticked: replaced. Unticking keeps the originals in
-                        // scope; ticking a kept mention proposes it again.
-                        let (scoped_candidates, scoped_applied) = self.scoped_mentions();
-                        let in_scope = if kept {
-                            self.scoped_kept(mapping.scope).len()
-                        } else {
-                            scoped_candidates.len() + scoped_applied.len()
-                        };
-                        let (fill, mark) = theme.checkbox();
-                        self.popup_control("direct-keep", "", enabled && in_scope > 0, cx)
-                            .when(cfg!(test), |v| v.debug_selector(|| "direct-keep".into()))
-                            .role(gpui::Role::CheckBox)
-                            .aria_toggled(if kept {
-                                gpui::Toggled::False
-                            } else {
-                                gpui::Toggled::True
-                            })
-                            .aria_label(if kept {
-                                text::tick_to_propose(in_scope)
-                            } else {
-                                text::untick_to_keep(in_scope)
-                            })
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .px_1()
-                            .child(
-                                div()
-                                    .size(px(14.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(4.))
-                                    .when(!kept, |v| {
-                                        v.bg(fill).child(
-                                            gpui::svg()
-                                                .data(crate::ui::Icon::Check.data())
-                                                .size(px(10.))
-                                                .text_color(mark),
-                                        )
-                                    })
-                                    .when(kept, |v| {
-                                        v.border_1().border_color(palette.header_muted)
-                                    }),
-                            )
-                            .child(text::REPLACE)
-                            .tooltip(crate::ui::style::tooltip(
-                                if kept {
-                                    text::TICK_TO_REPLACE_AGAIN.to_string()
-                                } else {
-                                    text::untick_to_keep_original(scope_keys(mapping.scope, "⌫"))
-                                },
-                                theme,
-                            ))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)),
-                            )
-                            .into_any_element()
-                    })
-                    .child(div().w(px(1.)).h(px(16.)).bg(palette.border))
+                    .gap(px(6.))
                     .child(
-                        // The original → alias pair; the original gives way first.
-                        self.with_dropdown(
-                            div()
-                                .min_w_0()
-                                .flex()
-                                .when(narrow, |v| v.flex_wrap().gap_y_1())
-                                .items_center()
-                                .gap_x(px(6.))
-                                .child(
-                                    div()
-                                        .id("direct-original")
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "pseudonym-original".into())
-                                        })
-                                        .min_w_0()
-                                        .max_w(px(120.))
-                                        .truncate()
-                                        .text_color(palette.header_muted)
-                                        .child(original.to_string())
-                                        .tooltip(crate::ui::style::tooltip(
-                                            original.to_string(),
-                                            theme,
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_color(palette.header_muted)
-                                        .child("→"),
-                                )
-                                .child(if identity.is_some() {
-                                    self.alias_field(accent, cx)
-                                } else {
-                                    div()
-                                        .id("direct-alias-kept")
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "direct-alias-kept".into())
-                                        })
-                                        .min_w_0()
-                                        .max_w(px(140.))
-                                        .truncate()
-                                        .text_color(palette.header_muted)
-                                        .child(alias.clone())
-                                        .tooltip(crate::ui::style::tooltip(
-                                            text::kept_as_original(&alias),
-                                            theme,
-                                        ))
-                                        .into_any_element()
-                                }),
-                            identity.filter(|_| choices).map(|identity| {
-                                self.alias_menu(
-                                    identity,
-                                    &draft,
-                                    changed,
-                                    selected_count,
-                                    targets,
-                                    enabled,
-                                    cx,
-                                )
-                            }),
-                        )
-                        .flex_shrink(1.)
-                        .min_w_0(),
+                        div()
+                            .id("direct-original")
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "pseudonym-original".into())
+                            })
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(palette.header_fg)
+                            .child(original.to_string())
+                            .tooltip(crate::ui::style::tooltip(original.to_string(), theme)),
                     )
                     .child(
                         self.with_dropdown(
                             self.popup_control(
                                 "direct-category",
                                 "",
-                                enabled && identity.is_some(),
+                                enabled && (identity.is_some() || kept),
                                 cx,
                             )
                             .flex()
                             .items_center()
                             .gap(px(5.))
+                            .px(px(6.))
+                            .text_color(palette.header_muted)
                             .child(
                                 div()
                                     .size(px(7.))
@@ -598,32 +469,13 @@ impl DocumentView {
                                 }),
                         ),
                     )
-                    .when(applied, |v| {
-                        let accent = theme.applied();
+                    .when(mentions.len() > 1, |v| {
                         v.child(
                             div()
+                                .flex()
+                                .items_center()
                                 .flex_shrink_0()
-                                .when(cfg!(test), |v| v.debug_selector(|| "direct-applied".into()))
-                                .px_1()
-                                .rounded_sm()
-                                .text_size(px(11.))
-                                .text_color(accent)
-                                .bg(Hsla { a: 0.16, ..accent })
-                                .child(text::APPLIED),
-                        )
-                    })
-                    .when(mentions.len() > 1, |v| {
-                        v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
-                    })
-                    // ‹ n of N › and × follow the scope.
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.))
-                            .flex_shrink_0()
-                            .when(mentions.len() > 1, |v| {
-                                v.child(
+                                .child(
                                     self.popup_control("direct-prev", "‹", true, cx)
                                         .aria_label(text::PREVIOUS_MENTION)
                                         .tooltip(crate::ui::style::tooltip(
@@ -651,7 +503,7 @@ impl DocumentView {
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "direct-position".into())
                                     })
-                                    .text_size(px(11.))
+                                    .text_size(px(12.))
                                     .text_color(palette.header_muted)
                                     .child(format!(
                                         "{}/{}",
@@ -669,17 +521,197 @@ impl DocumentView {
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.step_identity_occurrence(Step::Next, window, cx)
                                         })),
+                                ),
+                        )
+                    })
+                    .child(
+                        self.popup_control("direct-close", "×", true, cx)
+                            .aria_label(text::CLOSE_REPLACEMENT_POPUP)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_pii_popup(&PiiClosePopup, window, cx)
+                            })),
+                    ),
+            )
+            // What it becomes: the alias, editable while it is a name; a kept
+            // name says so instead.
+            .child(
+                self.with_dropdown(
+                    div()
+                        .min_h(px(26.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(13.))
+                        .map(|v| {
+                            if identity.is_some() {
+                                v.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_color(palette.header_muted)
+                                        .child(if applied {
+                                            text::REPLACED_WITH
+                                        } else {
+                                            text::REPLACE_WITH
+                                        }),
+                                )
+                                .child(self.alias_field(accent, cx))
+                            } else {
+                                v.child(
+                                    div()
+                                        .id("direct-alias-kept")
+                                        .when(cfg!(test), |v| {
+                                            v.debug_selector(|| "direct-alias-kept".into())
+                                        })
+                                        .min_w_0()
+                                        .text_color(palette.header_muted)
+                                        .child(text::KEPT_AS_WRITTEN)
+                                        .tooltip(crate::ui::style::tooltip(
+                                            text::kept_as_original(&alias),
+                                            theme,
+                                        )),
+                                )
+                            }
+                        }),
+                    identity.filter(|_| choices).map(|identity| {
+                        self.alias_menu(
+                            identity,
+                            &draft,
+                            changed,
+                            selected_count,
+                            targets,
+                            enabled,
+                            cx,
+                        )
+                    }),
+                ),
+            )
+            .when(mentions.len() > 1 && !cancel, |v| {
+                v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
+            })
+            .child({
+                // The decision, sized by the places in scope.
+                let (scoped_candidates, scoped_applied) = self.scoped_mentions();
+                let pending = scoped_candidates.len();
+                let replaced = scoped_applied.len();
+                let kept_here = if kept {
+                    self.scoped_kept(mapping.scope).len()
+                } else {
+                    0
+                };
+                let primary = |id: &'static str, label: String, on: bool| {
+                    self.pii.reveal_popup_control(
+                        id,
+                        crate::ui::filled_button(id, label, theme, on)
+                            .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
+                        cx,
+                    )
+                };
+                div()
+                    .flex_shrink_0()
+                    .mt(px(4.))
+                    .pt(px(10.))
+                    .border_t_1()
+                    .border_color(palette.border)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .map(|v| {
+                        if cancel {
+                            // A just-made selection is backed out, not kept.
+                            v.child(
+                                primary(
+                                    "direct-apply",
+                                    text::replace_in(pending),
+                                    enabled && pending > 0,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.apply_scope(cx))),
+                            )
+                            .child(
+                                secondary(
+                                    self.popup_control(
+                                        "direct-cancel-addition",
+                                        crate::ui::text::CANCEL,
+                                        enabled,
+                                        cx,
+                                    ),
+                                    theme,
+                                )
+                                .aria_label(text::CANCEL_ADDITION)
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| this.cancel_addition(window, cx),
+                                )),
+                            )
+                        } else if kept {
+                            v.child(
+                                secondary(
+                                    self.popup_control(
+                                        "direct-keep",
+                                        text::REPLACE_INSTEAD,
+                                        enabled && kept_here > 0,
+                                        cx,
+                                    ),
+                                    theme,
+                                )
+                                .aria_label(text::tick_to_propose(kept_here))
+                                .tooltip(crate::ui::style::tooltip(
+                                    text::TICK_TO_REPLACE_AGAIN.to_string(),
+                                    theme,
+                                ))
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| this.toggle_replace(window, cx),
+                                )),
+                            )
+                        } else {
+                            let undo: std::collections::HashSet<u64> =
+                                scoped_applied.iter().copied().collect();
+                            v.when(pending > 0, |v| {
+                                v.child(
+                                    primary("direct-apply", text::replace_in(pending), enabled)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.apply_scope(cx)),
+                                        ),
+                                )
+                            })
+                            .when(replaced > 0, |v| {
+                                v.child(
+                                    secondary(
+                                        self.popup_control(
+                                            "direct-undo",
+                                            text::undo_replacement_in(replaced),
+                                            enabled,
+                                            cx,
+                                        ),
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.undo_replacements(undo.clone(), cx)
+                                        },
+                                    )),
                                 )
                             })
                             .child(
-                                self.popup_control("direct-close", "×", true, cx)
-                                    .aria_label(text::CLOSE_REPLACEMENT_POPUP)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.close_pii_popup(&PiiClosePopup, window, cx)
-                                    })),
-                            ),
-                    ),
-            )
+                                secondary(
+                                    self.popup_control(
+                                        "direct-keep",
+                                        text::KEEP_AS_IS,
+                                        enabled && pending + replaced > 0,
+                                        cx,
+                                    ),
+                                    theme,
+                                )
+                                .aria_label(text::untick_to_keep(pending + replaced))
+                                .tooltip(crate::ui::style::tooltip(
+                                    text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
+                                    theme,
+                                ))
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| this.toggle_replace(window, cx),
+                                )),
+                            )
+                        }
+                    })
+            })
             .when(hidden, |v| {
                 v.child(
                     div()
@@ -1289,81 +1321,92 @@ impl DocumentView {
         alias: &str,
         enabled: bool,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let selected = self.pii.mapping.scope;
-        div().flex_shrink_0().flex().items_center().child(
-            div().flex().min_w_0().gap(px(2.)).children(
-                [Scope::Mention, Scope::Entity].into_iter().map(|scope| {
-                    let (label, count, tip) = match scope {
-                        Scope::Mention => {
-                            (text::THIS_ONE, None, text::ONLY_THIS_MENTION.to_string())
-                        }
-                        _ => (
-                            text::ALL,
-                            Some(mentions),
-                            text::all_mentions_of(mentions, alias),
-                        ),
-                    };
-                    let on = selected == scope;
-                    self.popup_control(
-                        SharedString::from(format!("scope-{}", scope as u8)),
-                        "",
-                        enabled,
-                        cx,
-                    )
-                    .key_context("UiControl PiiScope")
-                    // The label and count are drawn as children; name the
-                    // segment for screen readers and report the chosen one.
-                    .aria_label(match count {
-                        Some(count) => text::all_mentions(count),
-                        None => label.to_string(),
-                    })
-                    .aria_toggled(if on {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py(px(1.))
-                    .rounded_sm()
-                    .text_size(px(12.))
-                    .whitespace_nowrap()
-                    .child(label)
-                    .children(count.map(|count| {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(palette.header_muted)
-                            .child(count.to_string())
-                    }))
-                    .tooltip(crate::ui::style::tooltip(tip, theme))
-                    .when(on, |v| {
-                        v.bg(palette.placeholder_bg)
-                            .text_color(palette.header_fg)
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                    })
-                    .when(!on, |v| v.text_color(palette.header_muted))
-                    // Hovering previews the segment's scope outline.
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        let mapping = &mut this.pii.mapping;
-                        if *hovered {
-                            mapping.scope_hover = Some(scope);
-                        } else if mapping.scope_hover == Some(scope) {
-                            mapping.scope_hover = None;
-                        }
-                        cx.notify();
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pii.mapping.set_scope(scope);
-                        cx.notify();
-                    }))
-                }),
-            ),
-        )
+        // Two radios, the wider scope first: all of this name's places, or
+        // only the one clicked.
+        div()
+            .id("direct-scope")
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .role(gpui::Role::RadioGroup)
+            .aria_label(text::WHERE_TO_REPLACE)
+            .children([Scope::Entity, Scope::Mention].into_iter().map(|scope| {
+                let (label, tip) = match scope {
+                    Scope::Mention => (
+                        text::ONLY_HERE.to_string(),
+                        text::ONLY_THIS_MENTION.to_string(),
+                    ),
+                    _ => (
+                        text::all_places(mentions),
+                        text::all_mentions_of(mentions, alias),
+                    ),
+                };
+                // Under ⌘ the scope is this wording; it reads as All.
+                let on =
+                    selected == scope || (scope == Scope::Entity && selected == Scope::Wording);
+                self.popup_control(
+                    SharedString::from(format!("scope-{}", scope as u8)),
+                    "",
+                    enabled,
+                    cx,
+                )
+                .key_context("UiControl PiiScope")
+                .role(gpui::Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(if on {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px_1()
+                .text_color(if on {
+                    palette.header_fg
+                } else {
+                    palette.header_muted
+                })
+                .child(
+                    div()
+                        .size(px(14.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if on {
+                            palette.header_fg
+                        } else {
+                            palette.header_muted
+                        })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(on, |v| {
+                            v.child(div().size(px(6.)).rounded_full().bg(palette.header_fg))
+                        }),
+                )
+                .child(label)
+                .tooltip(crate::ui::style::tooltip(tip, theme))
+                // Hovering previews the scope's outline in the text.
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    let mapping = &mut this.pii.mapping;
+                    if *hovered {
+                        mapping.scope_hover = Some(scope);
+                    } else if mapping.scope_hover == Some(scope) {
+                        mapping.scope_hover = None;
+                    }
+                    cx.notify();
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pii.mapping.set_scope(scope);
+                    cx.notify();
+                }))
+            }))
     }
 }
 

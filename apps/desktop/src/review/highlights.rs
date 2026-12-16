@@ -17,7 +17,20 @@ impl DocumentView {
         // the alias blue.
         let theme = self.theme.get();
         let accent = theme.proposed();
-        let applied_accent = self.theme.get().applied();
+        // The double underline runs under whole sentences of names: in
+        // Dark, a step quieter than the alias blue so the eye stays on
+        // the words.
+        let applied_accent = match theme {
+            crate::ui::style::Theme::Dark => {
+                let blue = theme.applied();
+                Hsla {
+                    s: blue.s * 0.72,
+                    l: blue.l - 0.07,
+                    ..blue
+                }
+            }
+            crate::ui::style::Theme::Light => theme.applied(),
+        };
         let review = &self.pii.review;
         let show_candidates = self.pii.reviewing;
         let mut candidates = review
@@ -42,8 +55,8 @@ impl DocumentView {
             };
             annotations.push(if candidate_first {
                 let occurrence = candidates.next().unwrap();
-                // A proposal: a light tint of its category with the category's
-                // underline; the glyphs keep their colour.
+                // A proposal: its category's solid underline, no fill (a fill
+                // only while hovered or chosen); the glyphs keep their colour.
                 let category = review
                     .occurrence_identity(occurrence.variant, &occurrence.range)
                     .and_then(|id| review.identity(id))
@@ -53,8 +66,8 @@ impl DocumentView {
                 mdoc_editor::SourceAnnotation {
                     id: occurrence.id,
                     range: occurrence.range.clone(),
-                    color: Hsla { a: 0.12, ..tint },
-                    active_color: Hsla { a: 0.28, ..tint },
+                    color: gpui::transparent_black(),
+                    active_color: Hsla { a: 0.2, ..tint },
                     border: gpui::transparent_black(),
                     text_color: None,
                     underline: Some(Hsla { a: 0.9, ..tint }),

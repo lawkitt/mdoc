@@ -313,7 +313,6 @@ pub(super) fn kept_as_original(alias: impl Display) -> String {
     format!("Kept as the original; tick Replace to use {alias}")
 }
 pub(super) const CORRECT_CATEGORY: &str = "Correct category for selected scope";
-pub(super) const APPLIED: &str = "Applied";
 pub(super) const PREVIOUS_MENTION: &str = "Previous mention";
 pub(super) fn previous_mention_of(alias: impl Display) -> String {
     format!("Previous mention of {alias} (←)")
@@ -347,14 +346,9 @@ pub(super) fn use_alias(
     format!("Use {alias}, {original}, {}", category)
 }
 pub(super) const NOBODY: &str = "Nobody";
-pub(super) const THIS_ONE: &str = "This one";
 pub(super) const ONLY_THIS_MENTION: &str = "Only this mention";
-pub(super) const ALL: &str = "All";
 pub(super) fn all_mentions_of(mentions: usize, alias: impl Display) -> String {
     format!("All {mentions} mentions of {alias}, in every spelling")
-}
-pub(super) fn all_mentions(count: usize) -> String {
-    format!("All {count} mentions")
 }
 
 // ---- The popup's and the panel's refusals -----------------------------------------------------
@@ -396,6 +390,7 @@ pub(super) fn review_tab_label(names: usize) -> String {
 
 pub(super) const SHARE: &str = "Share";
 pub(super) const NOTES: &str = "Notes";
+pub(super) const INSPECTOR: &str = "Inspector";
 pub(super) const SEND_TO_AN_AI: &str = "Send to an AI";
 pub(super) const ADDS_A_SHORT_NOTE: &str =
     "Adds a short note asking the AI to keep every alias exactly as written.";
@@ -610,3 +605,29 @@ pub(crate) const ALIASES_CHANGED: &str = "its aliases changed on joining the Vau
 pub(crate) const NAMES_IN_MEMORY: &str = "they are not in the Vault yet";
 pub(crate) const REVIEW_DID_NOT_OPEN: &str =
     "its saved review did not open, and only it records what its aliases stand for";
+
+// ---- The name card ------------------------------------------------------------------------------
+
+pub(super) const REPLACE_WITH: &str = "Replace with";
+pub(super) const REPLACED_WITH: &str = "Replaced with";
+pub(super) const KEPT_AS_WRITTEN: &str = "Kept as written. It goes out as is.";
+pub(super) const KEEP_AS_IS: &str = "Keep as is";
+pub(super) const REPLACE_INSTEAD: &str = "Replace instead";
+pub(super) const ONLY_HERE: &str = "Only here";
+pub(super) const WHERE_TO_REPLACE: &str = "Where to replace";
+/// The card's primary: how many places it replaces, never a bare count.
+pub(super) fn replace_in(places: usize) -> String {
+    match places {
+        1 => "Replace here".into(),
+        n => format!("Replace in {n} places"),
+    }
+}
+pub(super) fn undo_replacement_in(places: usize) -> String {
+    match places {
+        1 => "Undo replacement here".into(),
+        n => format!("Undo replacement in {n} places"),
+    }
+}
+pub(super) fn all_places(places: usize) -> String {
+    format!("All {places} places")
+}

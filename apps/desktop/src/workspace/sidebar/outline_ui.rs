@@ -42,50 +42,19 @@ impl Workspace {
                 });
             }
         };
-        // Two quiet text tabs, not another pill: the chosen one in the
-        // primary colour, underlined.
-        let p = theme.pdf_style();
-        let tab = |label: &'static str, selected: bool| {
-            div()
-                .id(label)
-                .role(gpui::Role::Tab)
-                .aria_label(label)
-                .aria_selected(selected)
-                .tab_stop(true)
-                .key_context("UiControl")
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .border_b_2()
-                .border_color(if selected {
-                    p.header_fg
-                } else {
-                    gpui::transparent_black()
-                })
-                .text_size(px(13.))
-                .cursor_pointer()
-                .text_color(if selected {
-                    p.header_fg
-                } else {
-                    p.header_muted
-                })
-                .when(selected, |v| v.font_weight(gpui::FontWeight::SEMIBOLD))
-                .when(!selected, |v| v.hover(|v| v.text_color(p.header_fg)))
-                .child(label)
-        };
+        // Two quiet text tabs, not another pill.
         Some(
-            div()
-                .id("library-outline")
-                .role(gpui::Role::TabList)
-                .aria_label(text::LIBRARY_OR_OUTLINE)
+            ui::text_tabs("library-outline", text::LIBRARY_OR_OUTLINE, theme)
                 .mx_4()
                 .mb_2()
-                .flex()
-                .gap(px(16.))
-                .border_b_1()
-                .border_color(p.border)
-                .child(tab(text::LIBRARY, !outline).on_click(cx.listener(choose(false))))
-                .child(tab(text::OUTLINE, outline).on_click(cx.listener(choose(true))))
+                .child(
+                    ui::text_tab(text::LIBRARY, text::LIBRARY, !outline, theme)
+                        .on_click(cx.listener(choose(false))),
+                )
+                .child(
+                    ui::text_tab(text::OUTLINE, text::OUTLINE, outline, theme)
+                        .on_click(cx.listener(choose(true))),
+                )
                 .into_any_element(),
         )
     }

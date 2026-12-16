@@ -1,5 +1,6 @@
-//! The segmented choice: a few options side by side, one chosen, as the
-//! header's view switch and the sidebar's Library | Outline use it.
+//! Choices side by side, one chosen: the segmented control (the header's
+//! view switch) and quiet text tabs (Library | Outline, the Inspector's
+//! Review | Share | Notes).
 use super::style::Theme;
 use gpui::{div, prelude::*, px};
 
@@ -68,6 +69,54 @@ pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::State
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .when(theme == Theme::Light, |v| v.shadow_xs())
         })
+        .when(!selected, |v| v.hover(|v| v.text_color(p.header_fg)))
+        .child(label)
+}
+
+/// A row of quiet text tabs on a hairline.
+pub fn text_tabs(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .role(gpui::Role::TabList)
+        .aria_label(label)
+        .flex()
+        .gap(px(16.))
+        .border_b_1()
+        .border_color(theme.pdf_style().border)
+}
+
+/// One text tab: the chosen one in the primary colour, underlined.
+pub fn text_tab(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    selected: bool,
+    theme: Theme,
+) -> super::Control {
+    let p = theme.pdf_style();
+    let label = label.into();
+    super::focus_ring(id, theme)
+        .role(gpui::Role::Tab)
+        .aria_label(label.clone())
+        .aria_selected(selected)
+        .tab_stop(true)
+        .key_context("UiControl")
+        .h(px(28.))
+        .flex()
+        .items_center()
+        .border_b_2()
+        .border_color(if selected {
+            p.header_fg
+        } else {
+            gpui::transparent_black()
+        })
+        .text_size(px(13.))
+        .cursor_pointer()
+        .text_color(if selected {
+            p.header_fg
+        } else {
+            p.header_muted
+        })
+        .when(selected, |v| v.font_weight(gpui::FontWeight::SEMIBOLD))
         .when(!selected, |v| v.hover(|v| v.text_color(p.header_fg)))
         .child(label)
 }

@@ -37,7 +37,7 @@ pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{menu_divider, menu_row, menu_row_because};
 pub use popover::{MenuFocus, MenuPanel, Placement, popover};
-pub use segmented::{segment, segmented};
+pub use segmented::{segment, segmented, text_tab, text_tabs};
 pub use sheet::{sheet_panel, sheet_scrim};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 
@@ -56,6 +56,20 @@ pub fn panel(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
         .shadow_md()
         .bg(p.bg)
         .border_1()
+        .border_color(p.border)
+        .text_color(p.header_fg)
+        .text_size(px(13.))
+}
+
+/// The Inspector beside the text: flat on the page, one hairline between.
+pub fn side_pane(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpui::Div> {
+    let p = theme.pdf_style();
+    div()
+        .id(id)
+        .occlude()
+        .h_full()
+        .bg(p.bg)
+        .border_l_1()
         .border_color(p.border)
         .text_color(p.header_fg)
         .text_size(px(13.))
