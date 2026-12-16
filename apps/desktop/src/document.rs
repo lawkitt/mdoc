@@ -51,6 +51,7 @@ pub(crate) use search_session::bind_markdown_search_keys;
 #[cfg(test)]
 pub(crate) mod tests;
 mod view;
+pub(crate) use view::READING_WIDTH;
 actions!(
     mdoc,
     [

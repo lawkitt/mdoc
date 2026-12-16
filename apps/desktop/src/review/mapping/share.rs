@@ -121,6 +121,9 @@ impl DocumentView {
                             v.debug_selector(|| "share-copy-for-ai".into())
                         })
                         .h(px(32.))
+                        // A short window scrolls the tab; it never squeezes
+                        // the button.
+                        .flex_shrink_0()
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 this.share_copy(step, copy_for_ai, window, cx)

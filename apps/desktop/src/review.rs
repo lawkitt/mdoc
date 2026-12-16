@@ -7,6 +7,7 @@ mod chooser;
 mod compare;
 mod decisions;
 mod project_names;
+#[cfg(any(test, feature = "headless-renders"))]
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::{CompareState, SwitcherRest};
 mod discovery;

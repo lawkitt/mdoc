@@ -94,21 +94,27 @@ impl DocumentView {
                         .overflow_y_scroll()
                         .track_scroll(scroll)
                         .px_6()
-                        .pt(px(44.))
+                        .pt(px(56.))
                         // Room for the view switcher over the last lines.
                         .pb(px(72.))
                         .on_scroll(cx.listener(|this, _, _, cx| {
                             this.wake_switcher(cx);
                             cx.notify();
                         }))
-                        .child(editor.clone()),
+                        // The text's own measure, centred, as in Text.
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(px(crate::document::READING_WIDTH))
+                                .mx_auto()
+                                .child(editor.clone()),
+                        ),
                 )
                 .child(label)
         };
         let reply = state.mode == CompareMode::Reply;
         let (show_left, show_right) = match state.mode {
             CompareMode::Reply => (false, false),
-            CompareMode::Original => (true, false),
             CompareMode::Side => (
                 !narrow || state.original_only,
                 !narrow || !state.original_only,

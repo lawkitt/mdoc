@@ -29,7 +29,7 @@ pub(crate) fn button(label: &'static str, action: impl gpui::Action, theme: Them
 
 /// The widest the Markdown reading column gets at 100%.
 /// The prose measure: about 70 characters of 16 px text.
-const READING_WIDTH: f32 = 580.;
+pub(crate) const READING_WIDTH: f32 = 580.;
 
 impl Render for DocumentView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -354,8 +354,10 @@ impl Render for DocumentView {
         } else {
             40.
         };
+        // Side by side wants about 380 pt a column; narrower, the text
+        // reads alone and Original is a click away.
         let narrow_preview =
-            self.preview.visible() && (content_width < 620. || self.original_selected);
+            self.preview.visible() && (content_width < 760. || self.original_selected);
         let show_original = self.preview.visible() && (!narrow_preview || self.original_selected);
         let show_markdown = !narrow_preview || !self.original_selected;
         self.panes_drawn.set((show_markdown, show_original));
@@ -536,16 +538,21 @@ impl Render for DocumentView {
             )
             // View › Edit, Original and Pseudonymized: the view switcher's
             // segments.
-            .on_action(
-                cx.listener(|this, _: &ShowEditView, window, cx| {
-                    this.show_for_ai(false, window, cx)
-                }),
-            )
+            .on_action(cx.listener(|this, _: &ShowEditView, window, cx| {
+                this.show_reading_view(crate::document::ReadingView::Text, window, cx)
+            }))
+            // Original is the source file's own page; without one the
+            // switcher has no Original either.
             .on_action(cx.listener(|this, _: &ShowOriginalView, window, cx| {
-                this.set_view_mode(Some(crate::review::CompareMode::Original), window, cx)
+                if this.preview.pdf().is_some()
+                    || this.preview.source().is_some()
+                    || this.preview.failed()
+                {
+                    this.show_reading_view(crate::document::ReadingView::Original, window, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &ShowPseudonymizedView, window, cx| {
-                this.show_for_ai(true, window, cx)
+                this.show_reading_view(crate::document::ReadingView::ForAi, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowReplacements, window, cx| {
                 this.show_replacements(window, cx)

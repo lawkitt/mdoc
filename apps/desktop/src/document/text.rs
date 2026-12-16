@@ -647,3 +647,12 @@ pub(crate) const RECOGNITION_OUTPUT: &str = "Recognition output";
 pub(crate) const PREPARED_MARKDOWN: &str = "Prepared Markdown";
 pub(crate) const RESULTS_READ_ONLY: &str =
     "Results are read-only. Comparing never edits the document or changes defaults.";
+
+/// For AI's label while names wait for a decision: they show as written and
+/// Copy for AI waits for them.
+pub(crate) fn still_to_decide(names: usize) -> String {
+    match names {
+        1 => "1 name still needs a decision".to_string(),
+        n => format!("{n} names still need a decision"),
+    }
+}

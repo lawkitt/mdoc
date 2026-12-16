@@ -1,5 +1,4 @@
-//! Compare's read-only views: the Original,
-//! Side by side and the Reply. Side by side sets the original wording beside
+//! Compare's read-only views: Side by side and the Reply. Side by side sets the original wording beside
 //! the pseudonymized text, both formatted like the editor, scrolling
 //! together. Live: it follows every change to the applied replacements, with
 //! the editor's replacement motion.
@@ -25,7 +24,6 @@ const LABEL_HEIGHT: f32 = 22.;
 pub(crate) enum CompareMode {
     /// Both columns (one at a time in a narrow window).
     Side,
-    Original,
     /// The restored AI reply, read-only.
     Reply,
 }

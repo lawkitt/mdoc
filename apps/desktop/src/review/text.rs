@@ -210,7 +210,8 @@ pub(super) fn replacement_summary(
         parts.push(format!("{} to replace", names_in_places(names, pending)));
     }
     if applied > 0 {
-        parts.push(format!("{applied} applied"));
+        let unit = if applied == 1 { "place" } else { "places" };
+        parts.push(format!("{applied} {unit} replaced"));
     }
     if kept > 0 {
         parts.push(format!("{kept} kept"));

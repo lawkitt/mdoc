@@ -32,13 +32,20 @@ impl DocumentView {
                 if !self.preview.visible() {
                     self.toggle_preview(window, cx);
                 }
+                // The editor is hidden: focus stays in the document, so its
+                // menus and shortcuts still reach it.
+                window.focus(&self.preview_region, cx);
             }
             ReadingView::Text | ReadingView::ForAi => {
+                let leaving_original = self.original_selected;
                 if self.original_selected && self.preview.visible() {
                     self.toggle_preview(window, cx);
                 }
                 self.original_selected = false;
                 self.show_for_ai(view == ReadingView::ForAi, window, cx);
+                if leaving_original {
+                    window.focus(&gpui::Focusable::focus_handle(self.editor.read(cx), cx), cx);
+                }
             }
         }
         cx.notify();
@@ -117,6 +124,8 @@ impl DocumentView {
             .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
             .map(|a| a.step.after.as_ref());
         let note = mdoc_pii::handoff::note_for(aliases);
+        let pending = self.pending_name_count(cx);
+        let caution = crate::ui::style::markdown_style(theme).alert_caution;
         let note = note
             .trim_end()
             .trim_end_matches("---")
@@ -137,7 +146,9 @@ impl DocumentView {
                 .child(
                     div()
                         .flex()
-                        .gap(px(6.))
+                        .flex_wrap()
+                        .gap_x(px(6.))
+                        .gap_y(px(2.))
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(p.header_muted)
@@ -149,13 +160,22 @@ impl DocumentView {
                         )
                         .child("·")
                         .child(crate::document::text::READ_ONLY)
-                        // Detection is never proof: the reminder sits outside
-                        // what is copied, on the label's line.
-                        .child(
+                        // A name still undecided shows here as written, and
+                        // Copy for AI waits for it: say so. Otherwise,
+                        // detection is never proof: the reminder sits outside
+                        // what is copied, after the label, wrapping under it
+                        // when narrow.
+                        .child("·")
+                        .child(if pending > 0 {
                             div()
-                                .ml_auto()
-                                .child(crate::document::text::CHECK_FOR_MISSED),
-                        ),
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(caution)
+                                .child(crate::document::text::still_to_decide(pending))
+                        } else {
+                            div()
+                                .text_color(p.header_fg)
+                                .child(crate::document::text::CHECK_FOR_MISSED)
+                        }),
                 )
                 .when(!note.is_empty(), |v| {
                     v.child(

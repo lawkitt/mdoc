@@ -231,15 +231,15 @@ fn a_kept_name_and_a_document_never_scanned_copy_marked(cx: &mut TestAppContext)
     assert_eq!(menu_item(&typed, "today", cx), None);
 }
 
-/// Done when: in Original, a copy holding a restored name is marked and a
-/// clean stretch is not; the Original offers no "Replace N and Copy", its
-/// copy holding the originals whatever is replaced.
+/// Done when: in Side by side's original column, a copy holding a restored
+/// name is marked and a clean stretch is not; the column offers no "Replace
+/// N and Copy", its copy holding the originals whatever is replaced.
 #[gpui::test]
 fn original_marks_a_copy_holding_a_restored_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (_tabs, cx, view) = replaced(cx, dir.path());
     view.update_in(cx, |view, window, cx| {
-        view.set_view_mode(Some(CompareMode::Original), window, cx)
+        view.set_view_mode(Some(CompareMode::Side), window, cx)
     });
     cx.run_until_parked();
     let (original, _) = columns(&view, cx);
