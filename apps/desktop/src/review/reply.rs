@@ -19,29 +19,40 @@ pub(crate) struct SavedReplyRow {
     pub detail: String,
 }
 
-/// A restored reply's marks: restored values in the original's gold,
-/// unresolved tokens red, as the restore tab marked them.
+/// A restored reply's marks: a restored name as Text draws one, over a
+/// blue double underline; a token that restores no one in red on a quiet
+/// red wash, since it still needs a look.
 pub(crate) fn reply_marks(
     restored: &RestoredText,
     theme: crate::ui::style::Theme,
 ) -> Vec<mdoc_editor::SourceAnnotation> {
-    let gold = theme.proposed();
+    let blue = super::highlights::name_underline(theme);
     let red = crate::ui::style::markdown_style(theme).alert_caution;
-    let mark = |id, range, accent: gpui::Hsla| mdoc_editor::SourceAnnotation {
+    let restored_mark = |id, range| mdoc_editor::SourceAnnotation {
         id,
         range,
-        color: gpui::Hsla { a: 0.16, ..accent },
-        active_color: gpui::Hsla { a: 0.34, ..accent },
-        border: gpui::Hsla { a: 0.5, ..accent },
-        text_color: Some(accent),
+        color: gpui::transparent_black(),
+        active_color: gpui::Hsla { a: 0.14, ..blue },
+        border: gpui::transparent_black(),
+        text_color: None,
+        underline: Some(blue),
+        line: mdoc_editor::UnderlineLine::Double,
+    };
+    let unknown_mark = |id, range| mdoc_editor::SourceAnnotation {
+        id,
+        range,
+        color: gpui::Hsla { a: 0.12, ..red },
+        active_color: gpui::Hsla { a: 0.26, ..red },
+        border: gpui::transparent_black(),
+        text_color: Some(red),
         underline: None,
         line: mdoc_editor::UnderlineLine::Solid,
     };
     (restored.restored.iter().enumerate())
-        .map(|(i, (range, _))| mark(i as u64, range.clone(), gold))
+        .map(|(i, (range, _))| restored_mark(i as u64, range.clone()))
         .chain(
             (restored.unresolved.iter())
-                .map(|range| mark(UNRESOLVED_ID | range.start as u64, range.clone(), red)),
+                .map(|range| unknown_mark(UNRESOLVED_ID | range.start as u64, range.clone())),
         )
         .collect()
 }

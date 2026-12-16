@@ -1321,6 +1321,59 @@ impl Element for EditorElement {
                     if lh <= px(0.5) {
                         continue;
                     }
+                    if tables.get(row).and_then(Option::as_ref).is_some() && bidi(row).is_none() {
+                        // A table cell wraps on the shared geometry, which
+                        // runs a wrapped range to the cell's edge: take each
+                        // word's own quads (a word doesn't wrap), then join
+                        // those on one row.
+                        let text = &editor.content[rs..re];
+                        let mut row_quads: Vec<PaintQuad> = Vec::new();
+                        let mut words = text
+                            .char_indices()
+                            .filter(|(_, c)| !c.is_whitespace())
+                            .peekable();
+                        while let Some((i, c)) = words.next() {
+                            let mut j = i + c.len_utf8();
+                            while let Some(&(k, c)) = words.peek() {
+                                if k != j {
+                                    break;
+                                }
+                                j = k + c.len_utf8();
+                                words.next();
+                            }
+                            let mut word = range_quads(rs + i, rs + j, color, window);
+                            word.retain(|q| q.bounds.size.width > px(1.));
+                            // A word starting on a soft wrap resolves to the
+                            // end of the row above: drop that band.
+                            let second = rs + i + c.len_utf8();
+                            if word.len() > 1
+                                && second < rs + j
+                                && range_quads(second, rs + j, color, window)
+                                    .iter()
+                                    .filter(|q| q.bounds.size.width > px(1.))
+                                    .count()
+                                    < word.len()
+                            {
+                                word.remove(0);
+                            }
+                            for quad in word {
+                                match row_quads.last_mut() {
+                                    Some(last) if last.bounds.top() == quad.bounds.top() => {
+                                        last.bounds = Bounds::from_corners(
+                                            last.bounds.origin,
+                                            point(
+                                                quad.bounds.right().max(last.bounds.right()),
+                                                last.bounds.bottom(),
+                                            ),
+                                        );
+                                    }
+                                    _ => row_quads.push(quad),
+                                }
+                            }
+                        }
+                        quads.extend(row_quads);
+                        continue;
+                    }
                     if shared_geometry(row) {
                         quads.extend(range_quads(rs, re, color, window));
                         continue;

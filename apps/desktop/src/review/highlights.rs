@@ -17,20 +17,7 @@ impl DocumentView {
         // the alias blue.
         let theme = self.theme.get();
         let accent = theme.proposed();
-        // The double underline runs under whole sentences of names: in
-        // Dark, a step quieter than the alias blue so the eye stays on
-        // the words.
-        let applied_accent = match theme {
-            crate::ui::style::Theme::Dark => {
-                let blue = theme.applied();
-                Hsla {
-                    s: blue.s * 0.72,
-                    l: blue.l - 0.07,
-                    ..blue
-                }
-            }
-            crate::ui::style::Theme::Light => theme.applied(),
-        };
+        let applied_accent = name_underline(theme);
         let review = &self.pii.review;
         let show_candidates = self.pii.reviewing;
         let mut candidates = review
@@ -256,5 +243,20 @@ impl DocumentView {
                 cx,
             )
         });
+    }
+}
+
+/// The double underline under a name drawn over its alias: in Dark, a step
+/// quieter than the alias blue, since it runs under whole sentences of
+/// names and the eye should stay on the words.
+pub(crate) fn name_underline(theme: crate::ui::style::Theme) -> Hsla {
+    let blue = theme.applied();
+    match theme {
+        crate::ui::style::Theme::Dark => Hsla {
+            s: blue.s * 0.72,
+            l: blue.l - 0.07,
+            ..blue
+        },
+        crate::ui::style::Theme::Light => blue,
     }
 }

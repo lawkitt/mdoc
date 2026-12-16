@@ -125,7 +125,10 @@ impl Workspace {
                 } else {
                     p.header_muted
                 })
-                .when(selected, |v| v.bg(theme.sidebar_selected()))
+                .when(selected, |v| {
+                    v.bg(theme.sidebar_selected())
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                })
                 .hover(move |s| s.bg(p.placeholder_bg))
                 .child(div().flex_1().min_w_0().truncate().child(heading.title))
                 .on_click(
