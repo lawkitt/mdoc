@@ -1,8 +1,9 @@
 //! Timing tests: the app's own work measured on this computer's CPU, not
 //! display latency or visual acceptance.
 use crate::{
+    document::DocumentView,
     document::search_session::{CloseMarkdownSearch, FindMarkdown, FindNextMarkdown},
-    document::tests::{boot, close_document, open_document},
+    document::tests::{active_document, boot, close_document, open_document},
 };
 use gpui::{Entity, TestAppContext, VisualTestContext, px};
 use mdoc_editor::SearchIndex;
@@ -278,7 +279,7 @@ fn host_performance_matrix(cx: &mut TestAppContext) {
     let cycles = if large.exists() { 12 } else { 0 };
     for cycle in 0..cycles {
         let started = Instant::now();
-        app = open_document(&app, large.clone(), cx);
+        app = reopen_document(&app, large.clone(), cx);
         app.update_in(cx, |app, window, cx| {
             if cycle % 2 == 0 {
                 app.open_pdf(base.join("../../tests/fixtures/reference.pdf"), window, cx);
@@ -538,4 +539,19 @@ fn pii_annotation_geometry_matrix(cx: &mut TestAppContext) {
             warm - base
         );
     }
+}
+
+/// Opens a document the Vault already holds, answering the repeated-import
+/// question with Open Existing so the cycle measures switching, not importing.
+fn reopen_document(
+    app: &Entity<DocumentView>,
+    path: PathBuf,
+    cx: &mut VisualTestContext,
+) -> Entity<DocumentView> {
+    let app = open_document(app, path, cx);
+    if cx.has_pending_prompt() {
+        cx.simulate_prompt_answer("Open Existing");
+        cx.run_until_parked();
+    }
+    active_document(&app, cx)
 }
