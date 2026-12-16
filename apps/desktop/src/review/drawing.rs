@@ -58,11 +58,19 @@ impl DocumentView {
             .map(|c| c.range.start)
             .min();
         self.show_reading_view(ReadingView::Text, window, cx);
-        if let Some(offset) = first {
-            self.editor
-                .update(cx, |editor, cx| editor.set_cursor(offset, cx));
-            self.step_pii_highlight(false, true, window, cx);
-        }
+        let Some(offset) = first else { return };
+        self.editor
+            .update(cx, |editor, cx| editor.set_cursor(offset, cx));
+        // Scroll once Text has laid out: before that, line tops are For
+        // AI's, and the name lands off screen.
+        let weak = cx.entity().downgrade();
+        window.on_next_frame(move |window, _| {
+            window.on_next_frame(move |window, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.step_pii_highlight(false, true, window, cx)
+                });
+            });
+        });
     }
 
     /// Switch between Text and For AI, keeping the caret and its line's
