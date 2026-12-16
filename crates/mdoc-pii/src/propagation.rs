@@ -1878,18 +1878,18 @@ pub(crate) fn name_around(
         .map(|t| line_start + t.start()..line_start + t.end())
         .filter(|word| blank(&source[word.end..range.start]) && other(word))
         .map(|word| word.start..range.end);
-    let pair = previous.or_else(|| {
-        (TOKEN.find_iter(after).next())
-            .map(|t| range.end + t.start()..range.end + t.end())
-            .filter(|word| blank(&source[range.end..word.start]) && other(word))
-            .map(|word| range.start..word.end)
-    })?;
-    let text = &source[pair.clone()];
-    let whole = parse_whole(text)?;
-    (!sentence_start(source, pair.start)
-        && exact_boundary(source, &pair, text)
-        && !people.candidates(&whole).proposed)
-        .then_some(pair)
+    let next = (TOKEN.find_iter(after).next())
+        .map(|t| range.end + t.start()..range.end + t.end())
+        .filter(|word| blank(&source[range.end..word.start]) && other(word))
+        .map(|word| range.start..word.end);
+    // Each side on its own: "Contact Maya Chen" starts a sentence with
+    // "Contact Maya", yet "Maya Chen" is someone else.
+    previous.into_iter().chain(next).find(|pair| {
+        let text = &source[pair.clone()];
+        parse_whole(text).is_some_and(|whole| !people.candidates(&whole).proposed)
+            && !sentence_start(source, pair.start)
+            && exact_boundary(source, pair, text)
+    })
 }
 
 /// Spans of the forms of full person names `names` in `source`, found as

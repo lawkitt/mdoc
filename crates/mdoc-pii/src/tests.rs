@@ -1877,6 +1877,74 @@ fn a_surname_inside_another_full_name_waits_for_the_user() {
     );
 }
 
+/// #1880's review: the doubt holds for a surname a Project brings, on an
+/// edit before discovery runs again, beside a first word that starts the
+/// sentence, and a stale "separate person" is refused.
+#[test]
+fn a_surname_inside_another_full_name_waits_however_it_comes() {
+    let mark = |source: &str| {
+        let mut review = Review::default();
+        let start = source.find("Maya Bennett").unwrap();
+        review
+            .add_manual(
+                source,
+                start..start + "Maya Bennett".len(),
+                Category::Person,
+            )
+            .unwrap();
+        review
+    };
+    let first = "Maya Bennett signed. Ms Bennett agreed.";
+    let mut project = mark(first);
+    crate::restore::tests::apply_pending(&mut project, first, 1);
+    let views = views_of(&here(&project));
+    let alias = views[0].alias.clone();
+    let second = "Maya Bennett signed with her husband, Daniel Bennett, today.";
+    let mut there = Review::default();
+    seeded(&mut there, &views, second);
+    there.refresh(second);
+    let sent = crate::restore::tests::apply_pending(&mut there, second, 1);
+    assert!(sent.contains("husband, Daniel Bennett,"), "{sent}");
+    assert!(!sent.contains(&format!("Daniel {alias}")), "{sent}");
+
+    let source = "Maya Bennett signed with her husband, Daniel Bennett, today.";
+    let mut edited = mark(source);
+    let text = format!("Now {source}");
+    edited.on_transaction(
+        &mdoc_history::EditorTransaction {
+            revision: 1,
+            changes: vec![mdoc_history::HistoryChange {
+                before: 0,
+                after: 1,
+                edits: vec![mdoc_history::SourceEdit {
+                    range: 0..0,
+                    new_len: "Now ".len(),
+                }],
+            }],
+            retained: vec![0, 1],
+        },
+        &text,
+    );
+    let daniel = text.find("Daniel Bennett").unwrap() + "Daniel ".len();
+    let plans = edited.pending_plans(&text, &HashMap::new()).unwrap();
+    assert!(plans.iter().all(|p| p.range.start != daniel), "{plans:?}");
+
+    let source = "Maya Bennett signed. Bravo Maya Chen came too.";
+    let review = mark(source);
+    let sent = crate::restore::tests::apply_pending(&mut mark(source), source, 1);
+    assert!(sent.contains("Maya Chen came"), "{sent}");
+    let mention = review.uncertain_mentions().remove(0);
+    assert_eq!(&source[mention.name.clone()], "Maya Chen");
+
+    let source = "Maya Bennett signed with her husband, Daniel Bennett, today.";
+    let mut review = mark(source);
+    let mention = review.uncertain_mentions().remove(0);
+    let sent = crate::restore::tests::apply_pending(&mut review, source, 1);
+    review.refresh(&sent);
+    assert!(review.separate_uncertain(&sent, &mention).is_err());
+    assert!(review.separate_uncertain(source, &mention).is_err());
+}
+
 #[test]
 fn a_surname_or_first_name_with_one_candidate_joins_it() {
     let source = "Priya Raman and James Paul signed. Raman's counsel, Dr. Raman, \
