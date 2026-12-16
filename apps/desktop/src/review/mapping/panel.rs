@@ -199,11 +199,12 @@ impl DocumentView {
             row.kept += 1;
         }
         for items in members.values_mut() {
+            // A possible match is the decision left to make: it leads its
+            // person's places, so it is in view without scrolling.
             items.sort_by_key(|item| match item {
-                PanelItem::Mention(_, range)
-                | PanelItem::Kept(range)
-                | PanelItem::Doubt(range, _) => range.start,
-                _ => 0,
+                PanelItem::Doubt(range, _) => (false, range.start),
+                PanelItem::Mention(_, range) | PanelItem::Kept(range) => (true, range.start),
+                _ => (true, 0),
             });
         }
         let mut rows: Vec<_> = rows

@@ -322,16 +322,9 @@ impl DocumentView {
         let rows_height = px(ROW_HEIGHT * count as f32);
         let kept = self.kept_mention_count(cx);
         let applied = self.pii.review.applied().len();
-        let names = self.pending_name_count(cx);
         let doubts = self.replacement_projection(cx).doubts;
-        let summary = replacement_summary(
-            busy,
-            names,
-            pending.saturating_sub(doubts),
-            applied,
-            kept,
-            doubts,
-        );
+        let summary =
+            replacement_summary(busy, pending.saturating_sub(doubts), applied, kept, doubts);
         let search_focused =
             gpui::Focusable::focus_handle(mapping.search.read(cx), cx).is_focused(window);
         let upgrade = self.pii.review.applied().iter().any(|a| {

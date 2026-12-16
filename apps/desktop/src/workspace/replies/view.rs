@@ -140,6 +140,10 @@ impl Workspace {
                     })
                     .text_size(px(12.))
                     .text_color(p.header_muted)
+                    // As in Share: an unrecognized alias reads as a caution.
+                    .when(unresolved, |v| {
+                        v.text_color(crate::ui::style::markdown_style(theme).alert_caution)
+                    })
                     .child(page.summary()),
             )
             .child(

@@ -446,7 +446,10 @@ impl Render for DocumentView {
                             .when(self.lifecycle.unavailable(), |view| view.child(button(text::RETRY, RetryDocument, theme))).into_any_element()
                     } else if let Some(compare) = self.compare_view(content_width, cx) {
                         compare
-                    } else { div().relative().flex_1().min_w_0().min_h_0()
+                    } else { div().flex_1().min_w_0().min_h_0().flex().flex_col()
+                        // For AI's label stays put above the scrolling text.
+                        .children(self.for_ai_label(cx).map(|label| div().w_full().px_6().border_b_1().border_color(palette.border).child(div().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().child(label))))
+                        .child(div().relative().flex_1().min_w_0().min_h_0()
                         // Absolute, so the column's intrinsic sizing never measures the
                         // editor: each probe width (search-bar min-content, max content,
                         // 0 px) shaped it again, and a changing one missed every cache.
@@ -460,7 +463,7 @@ impl Render for DocumentView {
                             .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().children(self.for_ai_note(cx)).child(self.editor.clone())
                                 // The mention bar scrolls with its mention.
                                 .children(self.mention_popup_layer(window, cx))))
-                        .child(markdown_scrollbar).children((empty_page && self.file_drag.is_some()).then(|| self.empty_page(cx))).into_any_element() })
+                        .child(markdown_scrollbar).children((empty_page && self.file_drag.is_some()).then(|| self.empty_page(cx)))).into_any_element() })
                     ))
                 // Replacements sit beside the text they describe, before Original.
                 .children(self.replacements_panel(window, cx))

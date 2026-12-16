@@ -191,12 +191,10 @@ pub(super) const REVIEW_FOR_MISSED_IDENTIFIERS: &str =
     "Review for missed identifiers before sharing.";
 
 /// The Replacements footer's summary. A running scan has no counts to give
-/// yet, so it says so instead of "Nothing to replace yet" (#309). What is
-/// left counts `names`, the Review tab's unit, and its `pending` places
-/// when they differ (#1314).
+/// yet, so it says so instead of "Nothing to replace yet" (#309). Every
+/// count names its unit (#1314): places here, names on the tab and button.
 pub(super) fn replacement_summary(
     scanning: bool,
-    names: usize,
     pending: usize,
     applied: usize,
     kept: usize,
@@ -207,7 +205,8 @@ pub(super) fn replacement_summary(
     }
     let mut parts = Vec::new();
     if pending > 0 {
-        parts.push(format!("{} to replace", names_in_places(names, pending)));
+        let unit = if pending == 1 { "place" } else { "places" };
+        parts.push(format!("{pending} {unit} to replace"));
     }
     match doubts {
         0 => {}
