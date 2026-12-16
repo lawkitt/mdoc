@@ -198,12 +198,11 @@ fn scan_styled_body(
 }
 
 /// Heading styling (`#`..`######` + a space) for `text[from..end]`: dim the
-/// marker, bold the rest. The larger heading SIZE is applied per line at
-/// layout time (variable line heights), not here — so the rest of the line
-/// isn't scanned for inline constructs in W2. (W2) Returns whether it matched,
-/// so callers can `return` and skip inline scanning the same as a bare
-/// heading line. Shared by the line-start check and the post-list-marker
-/// check (`- ### Heading` nests like the reading view's AST does).
+/// marker and scan the rest as bold, its inline constructs nested in it. The
+/// larger size comes per line at layout time, not here. Returns whether it
+/// matched, so callers skip their own inline scan. Shared by the line-start
+/// check and the post-list-marker check (`- ### Heading` nests like the
+/// reading view's AST does).
 fn apply_heading(text: &str, from: usize, end: usize, out: &mut Vec<Span>) -> bool {
     let Some(level) = heading_level(&text[from..end]) else {
         return false;

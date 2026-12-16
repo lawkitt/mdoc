@@ -589,8 +589,8 @@ pub(crate) fn alert_fold_regions(content: &str) -> Vec<(Range<usize>, bool)> {
 
 /// Font-size multiplier for a line — larger for headings (matching the reading
 /// view's scale), 1.0 for body text. Drives the editor's variable line heights.
-/// A heading right after a list/task marker (`- ### Notes`) counts too, same
-/// as [`apply_heading`].
+/// A heading right after a list/task marker (`- ### Notes`) counts too, as
+/// the span scan styles it.
 pub(crate) fn line_scale(line: &str) -> f32 {
     let body = list_prefix(line).map_or(line, |(p, ..)| &line[p..]);
     match heading_level(body) {

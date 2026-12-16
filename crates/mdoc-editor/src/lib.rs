@@ -961,7 +961,6 @@ impl EditorState {
         }
     }
 
-    /// Builder: start with the given text (caret at the start).
     /// Make this editor read-only (see the field).
     pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
         self.read_only = read_only;
