@@ -56,12 +56,6 @@ impl DocumentView {
         window.focus(&self.history.button, cx);
         cx.notify();
     }
-    /// The clock button shows once there is something to decide or decided.
-    pub(super) fn shows_history_button(&self, reviewable: bool, cx: &App) -> bool {
-        let path = self.editor.read(cx).history_path();
-        reviewable || self.history.open || self.pii.decisions().rows(&path).next().is_some()
-    }
-
     pub(super) fn history_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.theme.get();
         let open = self.history.open;

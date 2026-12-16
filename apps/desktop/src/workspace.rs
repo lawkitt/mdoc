@@ -79,6 +79,7 @@ actions!(
         SwitchDocument,
         SwitchDocumentBack,
         ToggleSidebar,
+        ToggleFocus,
         ToggleTheme,
         ToggleNotices,
         OpenProject,
@@ -216,9 +217,12 @@ struct SidebarStatus {
     error: bool,
     pseudonymized: bool,
     recognized: bool,
+    /// Shown, the outline follows the text and the caret.
+    outline: Option<(u64, usize)>,
 }
 impl SidebarStatus {
-    fn of(view: &DocumentView) -> Self {
+    fn of(view: &DocumentView, cx: &App) -> Self {
+        let editor = view.editor.read(cx);
         Self {
             source: view.preview.source().cloned(),
             loading: view.lifecycle.loading() || view.preview.loading(),
@@ -230,6 +234,9 @@ impl SidebarStatus {
                 || view.import.password_prompt().is_some(),
             pseudonymized: view.pseudonymized(),
             recognized: view.recognized(),
+            outline: view
+                .outline
+                .then(|| (editor.revision(), editor.selection().start)),
         }
     }
 }
@@ -666,7 +673,7 @@ impl Workspace {
 
 /// The collapsed rail. Narrow: the traffic lights and the expand toggle sit
 /// in the title row beside the document header, above it.
-const RAIL_WIDTH: f32 = 44.;
+pub(super) const RAIL_WIDTH: f32 = 44.;
 /// How far either side of the expanded sidebar's edge a drag can start.
 const RESIZE_GRIP: f32 = 3.;
 const REVEAL_DELAY: Duration = Duration::from_millis(100);

@@ -56,6 +56,7 @@ impl Workspace {
                     record.blank_disposable = false;
                 }
                 record.preview_visible = view.preview.visible();
+                record.outline = view.outline;
                 record.preview_split = view.preview.split_ratio();
                 if let Some(pdf) = view.preview.pdf() {
                     let (page, zoom) = pdf.read(cx).reading_position();

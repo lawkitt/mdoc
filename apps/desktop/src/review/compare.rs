@@ -1,4 +1,4 @@
-//! The view switcher's read-only views: the Original, the Pseudonymized,
+//! Compare's read-only views: the Original,
 //! Side by side and the Reply. Side by side sets the original wording beside
 //! the pseudonymized text, both formatted like the editor, scrolling
 //! together. Live: it follows every change to the applied replacements, with
@@ -20,13 +20,12 @@ const FLOAT_TOP: f32 = 12.;
 /// A column label's height: 11 pt text and its border.
 const LABEL_HEIGHT: f32 = 22.;
 
-/// Which columns an open before/after view shows, from the view switcher.
+/// Which columns an open before/after view shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CompareMode {
     /// Both columns (one at a time in a narrow window).
     Side,
     Original,
-    Pseudonymized,
     /// The restored AI reply, read-only.
     Reply,
 }
@@ -164,7 +163,6 @@ impl CompareState {
 /// How long the view pill stays after the last pointer, scroll, zoom or view
 /// change before it fades, so it does not rest over the text.
 pub(crate) const SWITCHER_IDLE: std::time::Duration = std::time::Duration::from_millis(1500);
-const SWITCHER_FADE: std::time::Duration = std::time::Duration::from_millis(200);
 /// The pointer this close to the bottom of the text column wakes the pill.
 const SWITCHER_REACH: f32 = 96.;
 

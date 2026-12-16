@@ -455,22 +455,9 @@ impl Workspace {
                 .update(cx, |panel, cx| panel.show_category(category, window, cx)),
             Command::Shortcuts => dispatch(window, cx, table::KEYBOARD_SHORTCUTS.action()),
             Command::Theme => self.cycle_theme(window, cx),
-            Command::Heading(offset) => {
-                // The Markdown editor must be the pane shown: not Before/After,
-                // nor Source in a narrow window.
-                if let Some(view) = self.active_view() {
-                    view.update(cx, |view, cx| {
-                        if view.compare.is_some() {
-                            view.close_compare(window, cx);
-                        }
-                        view.original_selected = false;
-                        view.editor
-                            .update(cx, |editor, cx| editor.reveal_offset(offset, cx));
-                        cx.notify();
-                    });
-                }
-                self.focus_active(window, cx);
-            }
+            // The Markdown editor must be the pane shown: not Before/After,
+            // nor Source in a narrow window.
+            Command::Heading(offset) => self.go_to_heading(offset, window, cx),
             Command::Document(id) => self.open_vault_document(id, window, cx),
             Command::Project(id) => self.open_project(&id, window, cx),
             Command::Page(action) => self.run_page_action(action, window, cx),

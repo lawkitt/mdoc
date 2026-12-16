@@ -60,16 +60,56 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         });
     })?;
     d.settle()?;
-    d.capture_with("focus-text", json!({}))?;
-    d.change(|w, window, cx| {
+    let applied = d.change(|w, _, cx| {
         w.active_view()
             .unwrap()
-            .update(cx, |v, cx| v.show_for_ai(true, window, cx));
+            .read(cx)
+            .editor
+            .read(cx)
+            .text()
+            .to_string()
+    })?;
+    d.capture_with("focus-text", json!({}))?;
+    // The capture's Tab walk indents the line under the caret: take that
+    // back so For AI shows the same text.
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            for _ in 0..8 {
+                if v.editor.read(cx).text() == applied.as_str() {
+                    break;
+                }
+                v.editor.update(cx, |e, cx| e.undo_step(window, cx));
+            }
+            v.show_for_ai(true, window, cx);
+        });
     })?;
     d.capture_with("focus-for-ai", json!({}))?;
     d.change(|w, window, cx| {
         w.active_view()
             .unwrap()
             .update(cx, |v, cx| v.show_for_ai(false, window, cx));
-    })
+    })?;
+    // The outline in the sidebar, the caret moved to Terms from it.
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap();
+        let terms = view.update(cx, |v, cx| {
+            v.outline = true;
+            let text = v.editor.read(cx).text().to_string();
+            mdoc_editor::headings(&text)
+                .into_iter()
+                .find(|h| h.title == "Terms")
+                .expect("the agreement has Terms")
+                .offset
+        });
+        w.go_to_heading(terms, window, cx);
+    })?;
+    d.capture_with("focus-outline", json!({}))?;
+    // Focus: the sidebar steps aside, the text stays where it was.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.capture_with("focus-mode", json!({}))?;
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    // The smallest window: the same text, the header folded.
+    d.resize(720., 480.)?;
+    d.capture_with("focus-narrow", json!({"viewport": [720., 480.]}))?;
+    d.resize(1100., 760.)
 }

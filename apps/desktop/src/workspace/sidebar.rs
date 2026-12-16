@@ -1,9 +1,11 @@
 //! The sidebar: its state, its view and its actions, with the tree,
-//! navigation, the switcher and the window's F6 regions beside them.
+//! navigation, the switcher, the outline and the window's F6 regions beside
+//! them.
 pub(super) mod actions;
 pub(super) mod focus_regions;
 pub(super) mod navigation;
 pub(super) mod navigation_ui;
+mod outline_ui;
 pub(super) mod state;
 pub(super) mod switcher;
 pub(super) mod switcher_ui;

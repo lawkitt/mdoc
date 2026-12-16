@@ -595,11 +595,9 @@ pub(crate) fn alert_fold_regions(content: &str) -> Vec<(Range<usize>, bool)> {
 pub(crate) fn line_scale(line: &str) -> f32 {
     let body = list_prefix(line).map_or(line, |(p, ..)| &line[p..]);
     match heading_level(body) {
-        Some(1) => 1.8,
-        Some(2) => 1.5,
-        Some(3) => 1.3,
-        Some(4) => 1.15,
-        Some(5) => 1.05,
+        Some(1) => 1.75,
+        Some(2) => 1.25,
+        Some(3) => 1.0625,
         _ => 1.0,
     }
 }

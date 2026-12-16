@@ -6,7 +6,7 @@ use super::Workspace;
 use crate::workspace::{
     AddDocumentToProject, ChangeProjectColour, CheckForUpdates, DeleteProject, ExportProject,
     MoveToNewProject, MoveToProject, New, NewProject, Open, OpenProject, ProjectCategories, Quit,
-    RenameProject, Settings, ToggleSidebar, ToggleTheme, palette::PageAction,
+    RenameProject, Settings, ToggleFocus, ToggleSidebar, ToggleTheme, palette::PageAction,
     palette::shortcuts_ui::ShowShortcuts,
 };
 use gpui::{App, Context, Window};
@@ -87,6 +87,7 @@ pub(crate) fn bind(cx: &mut App) {
     app_action_with::<crate::commands::menus::ShowLiveView>(cx, |this, show, window, cx| {
         this.show_live_view(show.0, window, cx)
     });
+    app_action::<ToggleFocus>(cx, |this, window, cx| this.toggle_focus(window, cx));
     app_action::<ToggleSidebar>(cx, |this, window, cx| {
         let effect = this.sidebar.toggle(std::time::Instant::now());
         this.carry_out_sidebar(Some(effect), window, cx);

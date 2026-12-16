@@ -93,15 +93,9 @@ pub(super) const FIELD_NO_LONGER_AVAILABLE: &str = "Field no longer available";
 
 // ---- The view switcher and Side by side ---------------------------------------------
 
-pub(super) const VIEW: &str = "View";
-pub(super) const EDIT: &str = crate::commands::table::SHOW_EDIT_VIEW.label;
 pub(super) const ORIGINAL: &str = "Original";
-pub(super) const PSEUDONYMIZED: &str = "Pseudonymized";
-pub(super) const SIDE_BY_SIDE: &str = crate::commands::table::SIDE_BY_SIDE.label;
+pub(super) const PSEUDONYMIZED: &str = crate::commands::table::SHOW_PSEUDONYMIZED_VIEW.label;
 pub(super) const REPLY: &str = "Reply";
-pub(super) const ZOOM_OUT: &str = crate::commands::table::ZOOM_OUT.label;
-pub(super) const RESET_ZOOM: &str = "Reset zoom";
-pub(super) const ZOOM_IN: &str = crate::commands::table::ZOOM_IN.label;
 pub(super) const SWITCH_COLUMN: &str = "Switch column";
 pub(super) const CLOSE_REPLY: &str = "Close reply (Esc)";
 pub(super) const CLOSE_SIDE_BY_SIDE: &str = "Close side by side (Esc)";

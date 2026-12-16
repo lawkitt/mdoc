@@ -188,6 +188,8 @@ pub(crate) const COMMAND_PALETTE: Command =
 pub(crate) const TOGGLE_SIDEBAR: Command =
     Command::new(text::TOGGLE_SIDEBAR, || Box::new(workspace::ToggleSidebar))
         .menu(text::TOGGLE_SIDEBAR_MENU);
+/// Focus: the sidebar and the side panel step aside; again, they return.
+pub(crate) const FOCUS: Command = Command::new(text::FOCUS, || Box::new(workspace::ToggleFocus));
 pub(crate) const SHOW_EDIT_VIEW: Command =
     Command::new(text::EDIT, || Box::new(document::ShowEditView));
 pub(crate) const SHOW_ORIGINAL_VIEW: Command =

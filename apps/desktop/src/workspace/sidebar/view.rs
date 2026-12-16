@@ -7,7 +7,7 @@ use crate::workspace::Settings;
 use crate::workspace::home::ShowHome;
 use crate::workspace::palette::OpenPalette;
 use crate::workspace::palette::key;
-use crate::workspace::{New, RAIL_WIDTH, RESIZE_GRIP, ToggleSidebar, Workspace, palette};
+use crate::workspace::{New, RESIZE_GRIP, ToggleSidebar, Workspace, palette};
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, App, Context, Window, div, px};
 use mdoc_import::import;
@@ -235,7 +235,13 @@ impl Workspace {
         let revealed = !expanded && self.sidebar.reveal() != Reveal::Hidden;
         let panel_width = self.sidebar.width();
         let menu_open = self.context_menu_open();
-        let rows = self.tree_view(cx);
+        let rail = self.sidebar.rail_width();
+        let outline = self.outline_shown(cx);
+        let rows = if outline {
+            Vec::new()
+        } else {
+            self.tree_view(cx)
+        };
         let sliding = self.sidebar.sliding(std::time::Instant::now()) && !cx.reduce_motion();
         let collapsing = sliding && !expanded && !revealed;
         let mut panel = (expanded || revealed || collapsing).then(|| {
@@ -276,7 +282,8 @@ impl Workspace {
                             .into_any_element(),
                     ),
                 )
-                .child(self.sidebar_nav(cx))
+                .children(self.outline_switch(cx))
+                .when(!outline, |v| v.child(self.sidebar_nav(cx)))
                 // Above the scrolling list, so it shows however long it is.
                 .when(self.sidebar.drop_refused(), |v| {
                     v.child(
@@ -288,19 +295,22 @@ impl Workspace {
                             .child(text::FILES_CANNOT_OPEN),
                     )
                 })
-                .child(
-                    div()
-                        .id("sidebar-tree")
-                        .role(gpui::Role::Tree)
-                        .aria_label(text::PROJECTS_AND_DOCUMENTS)
-                        .track_scroll(&self.sidebar_controls.sidebar_scroll)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px_2()
-                        .pb_1()
-                        .children(rows),
-                )
+                .when(outline, |v| v.child(self.outline_list(cx)))
+                .when(!outline, |v| {
+                    v.child(
+                        div()
+                            .id("sidebar-tree")
+                            .role(gpui::Role::Tree)
+                            .aria_label(text::PROJECTS_AND_DOCUMENTS)
+                            .track_scroll(&self.sidebar_controls.sidebar_scroll)
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px_2()
+                            .pb_1()
+                            .children(rows),
+                    )
+                })
                 .child(self.sidebar_foot(cx))
         });
         let content = if expanded {
@@ -318,18 +328,18 @@ impl Workspace {
                             .with_animation(
                                 ("sidebar-open", self.sidebar.generation()),
                                 Animation::new(SLIDE).with_easing(gpui::ease_out_quint()),
-                                move |v, delta| {
-                                    v.w(px(RAIL_WIDTH + (panel_width - RAIL_WIDTH) * delta))
-                                },
+                                move |v, delta| v.w(px(rail + (panel_width - rail) * delta)),
                             ),
                     )
                     .into_any_element()
             } else {
                 list.into_any_element()
             }
+        } else if rail == 0. {
+            div().into_any_element()
         } else {
             div()
-                .w(px(RAIL_WIDTH - 1.))
+                .w(px(rail - 1.))
                 .h_full()
                 .flex()
                 .flex_col()
@@ -420,7 +430,7 @@ impl Workspace {
                 .child(self.rail_foot(cx))
                 .into_any_element()
         };
-        let width = |open: bool| if open { panel_width } else { RAIL_WIDTH };
+        let width = |open: bool| if open { panel_width } else { rail };
         let mut sidebar = div()
             .id("sidebar")
             .track_focus(self.focus_regions.sidebar())
@@ -505,9 +515,9 @@ impl Workspace {
             });
         if revealed && let Some(panel) = panel.take() {
             let (from, to) = if self.sidebar.reveal() == Reveal::Shown {
-                (RAIL_WIDTH, panel_width)
+                (rail, panel_width)
             } else {
-                (panel_width, RAIL_WIDTH)
+                (panel_width, rail)
             };
             sidebar = sidebar.child(gpui::deferred(
                 div()
@@ -565,7 +575,7 @@ impl Workspace {
                     .with_animation(
                         ("sidebar-close", self.sidebar.generation()),
                         Animation::new(SLIDE).with_easing(gpui::ease_out_quint()),
-                        move |v, delta| v.w(px(panel_width - (panel_width - RAIL_WIDTH) * delta)),
+                        move |v, delta| v.w(px(panel_width - (panel_width - rail) * delta)),
                     ),
             ));
         }

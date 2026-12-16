@@ -18,7 +18,7 @@ impl DocumentView {
                 || !self.pii.review().variants().is_empty()
                 || !self.pii.review().applied().is_empty())
     }
-    /// View › Show Replacements: open the panel when it can show; an open
+    /// View › Show Names: open the panel when it can show; an open
     /// panel stays as it is.
     pub(crate) fn show_replacements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.replacements_open() && self.can_show_replacements() {

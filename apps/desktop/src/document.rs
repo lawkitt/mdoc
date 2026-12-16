@@ -76,6 +76,15 @@ actions!(
     ]
 );
 
+/// The header's view switch: the editable text with real names, the file's
+/// pages, or the text as it leaves for an AI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReadingView {
+    Text,
+    Original,
+    ForAi,
+}
+
 /// The Inspector's tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Inspector {
@@ -228,6 +237,8 @@ pub(crate) struct DocumentView {
     pub(crate) view_bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
     pub(crate) split_dragging: bool,
     pub(crate) original_selected: bool,
+    /// The sidebar shows this document's outline, not the Library.
+    pub(crate) outline: bool,
     /// The card's primary action takes focus once when OCR consent appears.
     /// Stable focus for a setup card's primary action or its in-progress Cancel.
     pub(crate) card_focus: gpui::FocusHandle,
@@ -440,6 +451,7 @@ impl DocumentView {
             view_bounds: Rc::new(Cell::new(gpui::Bounds::default())),
             split_dragging: false,
             original_selected: false,
+            outline: false,
             card_focus: cx.focus_handle(),
             focus_card: false,
             ocr_state: dependencies.ocr,

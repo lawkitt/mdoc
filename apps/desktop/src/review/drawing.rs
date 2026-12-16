@@ -2,14 +2,46 @@
 //! blue double underline while the text keeps the alias; For AI shows the
 //! aliases as they leave, read-only. Either way a name is one unit the caret
 //! steps over, and a switch keeps the caret and its line where they were.
-use crate::document::DocumentView;
-use gpui::{Context, Window};
+use crate::document::{DocumentView, ReadingView};
+use gpui::{Context, Window, div, prelude::*, px};
 use mdoc_editor::NameSpan;
 
 impl DocumentView {
-    /// The text shows For AI rather than Text.
-    pub(crate) fn shows_for_ai(&self) -> bool {
-        self.pii.for_ai
+    /// The view the header's switch shows as chosen.
+    pub(crate) fn reading_view(&self) -> ReadingView {
+        if self.preview.visible() && self.original_selected {
+            ReadingView::Original
+        } else if self.pii.for_ai {
+            ReadingView::ForAi
+        } else {
+            ReadingView::Text
+        }
+    }
+
+    /// Show one view of the document: Original puts the file's pages in
+    /// place of the text; Text and For AI put the text back.
+    pub(crate) fn show_reading_view(
+        &mut self,
+        view: ReadingView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match view {
+            ReadingView::Original => {
+                self.original_selected = true;
+                if !self.preview.visible() {
+                    self.toggle_preview(window, cx);
+                }
+            }
+            ReadingView::Text | ReadingView::ForAi => {
+                if self.original_selected && self.preview.visible() {
+                    self.toggle_preview(window, cx);
+                }
+                self.original_selected = false;
+                self.show_for_ai(view == ReadingView::ForAi, window, cx);
+            }
+        }
+        cx.notify();
     }
 
     /// Switch between Text and For AI, keeping the caret and its line's
@@ -69,5 +101,64 @@ impl DocumentView {
                 }
             })
             .collect()
+    }
+
+    /// For AI's head: what it is, then the note that goes before the text,
+    /// word for word, above a hairline.
+    pub(crate) fn for_ai_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        if !self.pii.for_ai {
+            return None;
+        }
+        let theme = self.theme.get();
+        let p = theme.pdf_style();
+        let text = self.editor.read(cx).text();
+        let aliases = (self.pii.review.applied().iter())
+            .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
+            .map(|a| a.step.after.as_ref());
+        let note = mdoc_pii::handoff::note_for(aliases);
+        let note = note
+            .trim_end()
+            .trim_end_matches("---")
+            .trim_end()
+            .to_owned();
+        // Compact, and scrolled away with the text: 12/16 label, 13/18
+        // note, a hairline (the column starts 24 pt down in For AI).
+        Some(
+            div()
+                .id("for-ai-note")
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .pb(px(12.))
+                .mb(px(16.))
+                .border_b_1()
+                .border_color(p.border)
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(p.header_muted)
+                        .child(
+                            div()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(p.header_fg)
+                                .child(crate::document::text::WHAT_WILL_BE_COPIED),
+                        )
+                        .child("·")
+                        .child(crate::document::text::READ_ONLY),
+                )
+                .when(!note.is_empty(), |v| {
+                    v.child(
+                        div()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .text_color(p.header_muted)
+                            .child(note),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 }

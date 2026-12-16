@@ -1005,7 +1005,8 @@ impl EditorState {
     /// Whether the editor shapes as though the caret's construct reveals
     /// its markers: focused, with markers shown.
     pub(crate) fn reveals_at_caret(&self, window: &Window) -> bool {
-        self.reveal_markers && self.focus_handle.is_focused(window)
+        // Read-only text is for reading: nothing to edit, nothing revealed.
+        self.reveal_markers && !self.read_only && self.focus_handle.is_focused(window)
     }
 
     /// With markers hidden for good, `offset` moved out of its line's
@@ -5085,6 +5086,9 @@ enum LineMark {
     /// Thematic break (`---`): a full-width muted divider painted in place of the
     /// source; the line has no body text (reveal-on-caret shows the raw `---`).
     Rule(Hsla),
+    /// A heading whose `#` marks the caret reveals: they hang in the margin
+    /// (`text_inset` is negative, their width) so the title stays put.
+    Marks { text_inset: Pixels },
 }
 
 impl LineMark {
@@ -5095,7 +5099,8 @@ impl LineMark {
             LineMark::Alert { text_inset, .. } => text_inset,
             LineMark::List { text_inset, .. }
             | LineMark::Check { text_inset, .. }
-            | LineMark::Hang { text_inset, .. } => text_inset,
+            | LineMark::Hang { text_inset, .. }
+            | LineMark::Marks { text_inset } => text_inset,
             LineMark::Rule(_) => px(0.),
         }
     }

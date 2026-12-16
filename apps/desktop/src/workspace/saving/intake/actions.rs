@@ -338,7 +338,8 @@ impl Workspace {
             let id = match step {
                 Ok(Ok((document, title, path))) => {
                     let mut record = TabRecord {
-                        preview_visible: needs_conversion(&path),
+                        // Imports open on the text; the original is a view away.
+                        preview_visible: false,
                         ..TabRecord::default()
                     };
                     record.set_document(DocumentId::Vault(document));

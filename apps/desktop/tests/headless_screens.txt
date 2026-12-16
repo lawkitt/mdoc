@@ -186,3 +186,6 @@ ask-unfiled
 project-ask-menu
 focus-text
 focus-for-ai
+focus-narrow
+focus-outline
+focus-mode

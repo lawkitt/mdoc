@@ -52,6 +52,8 @@ pub struct TabRecord {
     pub name: Option<String>,
     pub attachment: Option<PathBuf>,
     pub preview_visible: bool,
+    /// The sidebar shows this document's outline, not the Library.
+    pub outline: bool,
     pub caret: usize,
     pub scroll_y: f32,
     pub preview_page: usize,

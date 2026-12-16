@@ -467,6 +467,11 @@ pub static SHORTCUTS: &[Shortcut] = &[
         table::TOGGLE_SIDEBAR.sheet,
         &[cmd!(App, None, &[], TOGGLE_SIDEBAR).mac(&["ctrl-cmd-s"])],
     ),
+    row(
+        Everywhere,
+        table::FOCUS.sheet,
+        &[cmd!(App, None, &["mod-."], FOCUS)],
+    ),
     // Keyboard reach.
     row(
         Everywhere,

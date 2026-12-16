@@ -1,8 +1,8 @@
 //! The window's view: its render, with the content card beside the sidebar.
 use super::{
-    Back, Close, Forward, Import, PasteAiResponse, PseudonymizeClipboard, RAIL_WIDTH,
-    RestoreClipboard, RetryDocument, SwitchDocument, SwitchDocumentBack, ToggleNotices, Workspace,
-    activate_for_drop, home, notices, palette, text, window_title,
+    Back, Close, Forward, Import, PasteAiResponse, PseudonymizeClipboard, RestoreClipboard,
+    RetryDocument, SwitchDocument, SwitchDocumentBack, ToggleNotices, Workspace, activate_for_drop,
+    home, notices, palette, text, window_title,
 };
 use crate::review::PiiApplyAll;
 use crate::ui::MenuPanel;
@@ -89,7 +89,9 @@ impl Render for Workspace {
         self.window.title.inset.set(if self.sidebar.visible() {
             0.
         } else {
-            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - RAIL_WIDTH - 16.)
+            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12.
+                - self.sidebar.rail_width()
+                - 16.)
                 .max(0.)
         });
         div()
@@ -348,15 +350,18 @@ impl Workspace {
                 None => div().into_any_element(),
             }
         };
+        // One flat surface, no frame inside a frame: beside the sidebar a
+        // hairline divides them and the view's header lines up with the
+        // sidebar's; collapsed, the view's header fills the title row.
         div()
             .flex_1()
             .min_w_0()
             .h_full()
-            // Expanded: one margin all round. Collapsed: the view's header
-            // fills the title row and it draws its own card below.
-            .when(self.sidebar.visible(), |v| v.p(px(style::CARD_MARGIN)))
-            .when(!self.sidebar.visible(), |v| {
-                v.pr(px(style::CARD_MARGIN)).pb(px(style::CARD_MARGIN))
+            .bg(theme.pdf_style().bg)
+            .when(self.sidebar.visible(), |v| {
+                v.pt(px(style::CARD_MARGIN))
+                    .border_l_1()
+                    .border_color(theme.card_border())
             })
             .child(
                 div()
@@ -364,7 +369,6 @@ impl Workspace {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .when(self.sidebar.visible(), |v| ui::card_surface(v, theme))
                     .when(home && self.project_ui.page.is_none(), |v| {
                         v.on_drop(
                             cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {

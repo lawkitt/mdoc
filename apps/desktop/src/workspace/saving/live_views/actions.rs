@@ -235,6 +235,7 @@ impl Workspace {
                         })
                     }),
             );
+            view.outline = record.outline;
             view.preview.restore(
                 record.attachment.clone(),
                 record.preview_visible,
@@ -248,9 +249,9 @@ impl Workspace {
         let events = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
             this.event(id, event, window, cx);
         });
-        let mut status = SidebarStatus::of(view.read(cx));
+        let mut status = SidebarStatus::of(view.read(cx), cx);
         let changes = cx.observe(&view, move |_, view, cx| {
-            let next = SidebarStatus::of(view.read(cx));
+            let next = SidebarStatus::of(view.read(cx), cx);
             if next != status {
                 status = next;
                 cx.notify();

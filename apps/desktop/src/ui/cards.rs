@@ -137,13 +137,7 @@ pub fn setup_progress(
         })
 }
 
-/// The content card's surface: rounded, on the window ground.
+/// The content's surface: flat, the page colour.
 pub fn card_surface<E: Styled>(surface: E, theme: Theme) -> E {
-    surface
-        .rounded_lg()
-        .overflow_hidden()
-        .bg(theme.pdf_style().bg)
-        .border_1()
-        .border_color(theme.card_border())
-        .shadow_sm()
+    surface.overflow_hidden().bg(theme.pdf_style().bg)
 }

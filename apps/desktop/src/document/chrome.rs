@@ -4,10 +4,10 @@
 //! zoom, the theme key, a click below the text, and the tab's F6 regions.
 use super::DocumentView;
 use crate::commands::table;
-use crate::document::text::{self, apply_label};
+use crate::document::ReadingView;
+use crate::document::text;
 use crate::ui::MenuPanel;
 use crate::{
-    document::TogglePreview,
     document::spelling::ToggleDocumentSpelling,
     review::PiiApplyAll,
     ui,
@@ -199,7 +199,7 @@ impl DocumentView {
                     .into_any_element()
             }
             Primary::Pseudonymize => {
-                ui::filled_button("primary-action", text::PSEUDONYMIZE, theme, true)
+                ui::filled_button("primary-action", text::FIND_NAMES, theme, true)
                     .tooltip(crate::ui::style::tooltip(
                         crate::commands::shortcuts::tip(
                             text::FIND_NAMES_TO_REPLACE,
@@ -214,23 +214,25 @@ impl DocumentView {
             Primary::Apply(n) => {
                 // Keep the element's generated focus handle when Apply becomes
                 // Share (and back on Undo), so chrome shortcuts still dispatch.
-                ui::filled_button("primary-action", apply_label(n), theme, true)
+                ui::filled_button("primary-action", text::replace_names_label(n), theme, true)
                     .when(cfg!(test), |v| v.debug_selector(|| "primary-apply".into()))
                     .child(ui::key_hint(format!("{modifier}↩")))
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(PiiApplyAll), cx))
                     .into_any_element()
             }
-            Primary::Share => ui::primary_button("primary-action", text::SHARE, theme, true)
-                .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
-                .h(px(28.))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.inspector = crate::document::Inspector::Share;
-                    if !this.replacements_open() {
-                        this.toggle_replacements_panel(window, cx);
-                    }
-                    cx.notify();
-                }))
-                .into_any_element(),
+            // Reviewed: the next step is the copy itself, at once; Share
+            // and the reply wait in the inspector.
+            Primary::Share => ui::filled_button(
+                "primary-action",
+                crate::commands::table::COPY_FOR_AI.label,
+                theme,
+                true,
+            )
+            .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::review::CopyForAi), cx)
+            })
+            .into_any_element(),
         })
     }
 
@@ -353,56 +355,38 @@ impl DocumentView {
                 (self.reply_origin_line(cx))
                     .map(|line| ui::no_drag(div().flex_shrink_0().child(line))),
             );
-        let controls = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .flex_shrink_0()
-            .when(reviewable, |v| {
-                v.child(
-                    ui::header_icon(
-                        "header-panel",
-                        if self.replacements_open() {
-                            text::HIDE_REPLACEMENTS
-                        } else {
-                            text::SHOW_REPLACEMENTS
-                        },
-                        ui::Icon::PanelRight,
-                        theme,
-                        self.replacements_open(),
-                    )
-                    .when(cfg!(test), |v| v.debug_selector(|| "header-panel".into()))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| {
+        let controls =
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .flex_shrink_0()
+                .children(self.view_switch(has_preview, window, cx))
+                .when(reviewable, |v| {
+                    v.child(
+                        ui::header_icon(
+                            "header-panel",
+                            if self.replacements_open() {
+                                text::HIDE_REPLACEMENTS
+                            } else {
+                                text::SHOW_REPLACEMENTS
+                            },
+                            ui::Icon::PanelRight,
+                            theme,
+                            self.replacements_open(),
+                        )
+                        .when(cfg!(test), |v| v.debug_selector(|| "header-panel".into()))
+                        .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_replacements_panel(window, cx)
-                        }),
-                    ),
-                )
-            })
-            .when(has_preview && self.compare.is_none(), |v| {
-                v.child(
-                    ui::header_icon(
-                        "header-source",
-                        if self.preview.visible() {
-                            text::HIDE_THE_ORIGINAL_FILE
-                        } else {
-                            text::SHOW_THE_ORIGINAL_FILE
-                        },
-                        ui::Icon::Source,
-                        theme,
-                        self.preview.visible(),
+                        })),
                     )
-                    .when(cfg!(test), |v| v.debug_selector(|| "header-source".into()))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(TogglePreview), cx)),
-                )
-            })
-            .children(ui::notice_bell(&self.title, theme))
-            .when(self.shows_history_button(reviewable, cx), |v| {
-                v.child(self.history_button(cx))
-            })
-            .children(self.ask_button(cx))
-            .child(self.more_button(cx))
-            .children(self.primary_button(cx).map(|b| div().ml_1().child(b)));
+                })
+                .children(ui::notice_bell(&self.title, theme))
+                // What you did lives in the palette; its popover shows here.
+                .when(self.history.open, |v| v.child(self.history_button(cx)))
+                .children(self.ask_button(cx))
+                .child(self.more_button(cx))
+                .children(self.primary_button(cx).map(|b| div().ml_2().child(b)));
         let detached = self.title.detached.get();
         let bar = ui::title_drag(
             div()
@@ -429,6 +413,74 @@ impl DocumentView {
         .child(div().flex_1().min_w_0())
         .child(ui::no_drag(controls));
         ui::title_bar(bar, (!detached).then_some(p.border), window, theme)
+    }
+
+    /// Text · Original · For AI: one radio group in the header. Original
+    /// shows the file's pages in place of the text; For AI the text as it
+    /// leaves, read-only. Narrow, it shows the chosen view alone.
+    fn view_switch(
+        &self,
+        has_preview: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if self.lifecycle.loading() || self.lifecycle.unavailable() || self.lifecycle.source_only()
+        {
+            return None;
+        }
+        let theme = self.theme.get();
+        let current = self.reading_view();
+        let narrow = self.chrome_width(window) < 640.;
+        let views = [
+            (ReadingView::Text, text::VIEW_TEXT),
+            (ReadingView::Original, text::VIEW_ORIGINAL),
+            (ReadingView::ForAi, text::VIEW_FOR_AI),
+        ];
+        let segment =
+            |view: ReadingView, label: &'static str, cx: &mut Context<Self>| {
+                ui::segment(label, view == current, theme)
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(move || format!("view-{label}"))
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_reading_view(view, window, cx)
+                    }))
+            };
+        let shown: Vec<_> = views
+            .into_iter()
+            .filter(|(view, _)| *view != ReadingView::Original || has_preview)
+            .collect();
+        if narrow {
+            // One compact control: the chosen view's name; a click moves on.
+            let (next, _) = shown
+                .iter()
+                .cycle()
+                .skip_while(|(view, _)| *view != current)
+                .nth(1)
+                .copied()
+                .unwrap_or((ReadingView::Text, text::VIEW_TEXT));
+            let label = shown
+                .iter()
+                .find(|(view, _)| *view == current)
+                .map_or(text::VIEW_TEXT, |(_, label)| *label);
+            return Some(
+                ui::control("view-switch-compact", format!("{label} ▾"), theme, true)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_reading_view(next, window, cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
+        Some(
+            ui::segmented("view-switch", text::VIEW, theme)
+                .mr_2()
+                .children(
+                    shown
+                        .into_iter()
+                        .map(|(view, label)| segment(view, label, cx)),
+                )
+                .into_any_element(),
+        )
     }
 
     /// Close the More menu, focus back on its button.
@@ -674,6 +726,14 @@ impl DocumentView {
                         }),
                     ),
                 )
+                .child(
+                    row("more-history", text::WHAT_YOU_DID.into(), None, None, true).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.more_open = false;
+                            this.open_decision_history(window, cx);
+                        }),
+                    ),
+                )
                 .child(ui::menu_divider(theme))
                 .child(
                     row(
@@ -749,52 +809,6 @@ impl DocumentView {
                 ),
         )
         .into_any_element()
-    }
-
-    pub(super) fn pane_switch(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let theme = self.theme.get();
-        // One choice of two panes: a radio group, not two buttons.
-        div()
-            .id("pane-switch")
-            .role(gpui::Role::RadioGroup)
-            .aria_label(text::VIEW)
-            .flex()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(theme.pdf_style().border)
-            .children(
-                [(false, text::MARKDOWN), (true, text::SOURCE)]
-                    .into_iter()
-                    .map(|(original, label)| {
-                        ui::control(label, label, theme, true)
-                            .role(gpui::Role::RadioButton)
-                            .aria_toggled(if self.original_selected == original {
-                                gpui::Toggled::True
-                            } else {
-                                gpui::Toggled::False
-                            })
-                            .when(cfg!(test), |v| v.debug_selector(move || label.into()))
-                            .when(self.original_selected == original, |v| {
-                                v.bg(theme.sidebar_selected())
-                                    .text_color(theme.search_accent())
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.original_selected = original;
-                                if original {
-                                    if let Some(pdf) = this.preview.pdf() {
-                                        window.focus(&pdf.read(cx).focus_handle(cx), cx);
-                                    }
-                                } else if !this.lifecycle.source_only() {
-                                    window.focus(&this.editor.read(cx).focus_handle(cx), cx);
-                                }
-                                cx.notify();
-                            }))
-                    }),
-            )
-            .into_any_element()
     }
 }
 

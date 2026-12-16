@@ -1566,11 +1566,22 @@ impl Element for EditorElement {
                     } else if let (Some(underline), crate::UnderlineLine::Double) =
                         (annotation.underline, annotation.line)
                     {
-                        // Two hairlines at the glyphs' foot, no band.
+                        // Two hairlines under the baseline, the same for every
+                        // weight and row height: 1 pt, a 1 pt gap, 1 pt,
+                        // starting 2 pt below the baseline, on device pixels.
+                        let style = window.text_style();
+                        let fs = style.font_size.to_pixels(window.rem_size());
+                        let font = window.text_system().resolve_font(&style.font());
+                        let ascent = window.text_system().ascent(font, fs);
+                        let descent = window.text_system().descent(font, fs).abs();
+                        let sf = window.scale_factor();
+                        let snap = |y: Pixels| px((f32::from(y) * sf).round() / sf);
                         for quad in &quads {
                             let b = quad.bounds;
-                            let y = b.bottom() - (b.size.height * 0.12).min(px(3.)) - px(1.);
-                            for dy in [px(-2.), px(0.)] {
+                            let baseline =
+                                b.top() + (b.size.height - ascent - descent) / 2. + ascent;
+                            let y = snap(baseline + px(2.));
+                            for dy in [px(0.), px(2.)] {
                                 annotations.push(gpui::fill(
                                     Bounds::new(
                                         point(b.left(), y + dy),
@@ -2665,7 +2676,9 @@ impl Element for EditorElement {
             }
         }
 
+        // Read-only text is read, not edited: no insertion caret.
         if focus.is_focused(window)
+            && !self.editor.read(cx).read_only
             && let Some(cursor) = prepaint.cursor.take()
         {
             window.paint_quad(cursor);
@@ -3139,6 +3152,11 @@ fn image_display_size(w: &BlockImg, resize: Option<ImageResize>, line: usize) ->
         Some(r) if r.line == line => (px(r.width), w.height * (r.width / f32::from(w.width))),
         _ => (w.width, w.height),
     }
+}
+
+/// Where display byte `index` of a shaped line starts.
+fn shaped_x(wl: &WrappedLine, index: usize) -> Pixels {
+    wl.unwrapped_layout.x_for_index(index)
 }
 
 /// Horizontal text inset for a row from its decorations: [`CODE_INSET`] inside a
@@ -4375,13 +4393,29 @@ fn shape_document(
                                 .map(|im| im.height)
                                 .max()
                                 .unwrap_or(px(0.));
-                            let mut h =
-                                (fs * LINE_HEIGHT_RATIO).max(math_h + px(INLINE_MATH_ROW_PAD));
-                            // List items breathe like the reader's (LIST_ROW_GAP).
-                            if md.is_some() && markdown_syntax::list_prefix(line).is_some() {
-                                h += px(LIST_ROW_GAP);
-                            }
-                            h
+                            // Body text breathes at 1.55; headings sit tighter
+                            // and a blank line between blocks is a shorter gap.
+                            let blank = line.trim().is_empty() && md.is_some();
+                            let ratio = if blank {
+                                // A heading belongs to what follows it: more
+                                // room above it than below.
+                                let level = |i: Option<usize>| {
+                                    i.and_then(|i| lines.get(i))
+                                        .and_then(|l| mdoc_markdown::lines::heading_level(l))
+                                };
+                                let gap = match (level(idx.checked_sub(1)), level(Some(idx + 1))) {
+                                    (_, Some(l)) if l > 1 => GAP_BEFORE_HEADING,
+                                    (Some(1), _) => GAP_AFTER_TITLE,
+                                    (Some(_), _) => GAP_AFTER_HEADING,
+                                    _ => GAP_BETWEEN_BLOCKS,
+                                };
+                                gap / 16.
+                            } else if fs > base_font_size {
+                                HEADING_LINE_RATIO
+                            } else {
+                                BODY_LINE_RATIO
+                            };
+                            (fs * ratio).max(math_h + px(INLINE_MATH_ROW_PAD))
                         }
                     },
                 }
@@ -4443,11 +4477,40 @@ fn shape_document(
             let span = rtl_rows
                 .as_ref()
                 .map_or(wl.wrap_boundaries().len() + 1, Vec::len);
+            // List items breathe like the reader's (LIST_ROW_GAP) between
+            // items, not between the rows of one: the item's rows share it.
+            let h = if h > px(0.)
+                && table.is_none()
+                && widget.is_none()
+                && md.is_some()
+                && markdown_syntax::list_prefix(line).is_some()
+            {
+                h + px(LIST_ROW_GAP) / span as f32
+            } else {
+                h
+            };
             if let Some(hk) = plain_hkey {
                 caches.line_heights.borrow_mut().insert(hk, (h, span));
             }
             out.wrap_rows.push(span);
             out.rtl_rows.push(rtl_rows.map(|rows| (line_rtl, rows)));
+            // A revealed `## ` on a one-row heading hangs left of the text.
+            let mark = match mark {
+                None if span == 1 && md.is_some() && shaped_text.starts_with('#') => {
+                    let hashes = shaped_text.bytes().take_while(|b| *b == b'#').count();
+                    let plen = hashes
+                        + shaped_text[hashes..]
+                            .bytes()
+                            .take_while(|b| *b == b' ')
+                            .count();
+                    (plen > hashes && mdoc_markdown::lines::heading_level(line).is_some()).then(
+                        || LineMark::Marks {
+                            text_inset: -shaped_x(&wl, plen),
+                        },
+                    )
+                }
+                mark => mark,
+            };
             out.wrapped.push(std::rc::Rc::new(wl));
             out.heights.push(h);
             out.widgets.push(widget);
@@ -4621,6 +4684,18 @@ fn paint_chip(
         cx,
     );
 }
+
+/// A body row's height over its font size.
+const BODY_LINE_RATIO: f32 = 1.55;
+/// A heading row's, set tighter than body text.
+const HEADING_LINE_RATIO: f32 = 1.25;
+/// The blank line between blocks, in points at 16 pt text (it scales with
+/// the text): between paragraphs, before a section heading, after one,
+/// and after the title.
+const GAP_BETWEEN_BLOCKS: f32 = 12.;
+const GAP_BEFORE_HEADING: f32 = 20.;
+const GAP_AFTER_HEADING: f32 = 8.;
+const GAP_AFTER_TITLE: f32 = 12.;
 
 /// Where a flash peaks, as a fraction of its duration.
 const FLASH_PEAK: f32 = 0.35;

@@ -28,7 +28,8 @@ pub(crate) fn button(label: &'static str, action: impl gpui::Action, theme: Them
 }
 
 /// The widest the Markdown reading column gets at 100%.
-const READING_WIDTH: f32 = 760.;
+/// The prose measure: about 70 characters of 16 px text.
+const READING_WIDTH: f32 = 580.;
 
 impl Render for DocumentView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -342,7 +343,19 @@ impl Render for DocumentView {
             .map(|detail| self.notice("clipboard-notice", text::CLIPBOARD, detail, false, cx));
         let width = self.chrome_width(window);
         let content_width = (width - f32::from(self.replacements_panel_width(window))).max(1.);
-        let narrow_preview = self.preview.visible() && content_width < 620.;
+        // Original replaces the text unless Compare asked for both side by
+        // side and there is room for them.
+        // 40 pt above the text; 24 where height is scarce, and in For AI,
+        // whose note sits above it.
+        let top_inset = if self.reading_view() == crate::document::ReadingView::ForAi
+            || window.viewport_size().height < px(560.)
+        {
+            24.
+        } else {
+            40.
+        };
+        let narrow_preview =
+            self.preview.visible() && (content_width < 620. || self.original_selected);
         let show_original = self.preview.visible() && (!narrow_preview || self.original_selected);
         let show_markdown = !narrow_preview || !self.original_selected;
         self.panes_drawn.set((show_markdown, show_original));
@@ -420,7 +433,7 @@ impl Render for DocumentView {
                     .px_3().py_2().border_b_1().border_color(palette.border)))
             .when_some(self.session.ocr_configuration.clone(),|v,config|v.child(div().px_3().py_1().text_size(px(11.)).text_color(palette.header_muted).child(text::recognized_by(crate::app::models::short_name(settings::Model::Ocr(config.model)),config.dpi,config.minimum_confidence))))
             .children(import_notice).children(clipboard_notice).children(ocr_notice.filter(|_| !show_markdown))
-            .when(narrow_preview, |v| v.child(self.pane_switch(cx))))
+            )
             .child(div().flex().flex_1().min_h_0()
                 .when(!self.lifecycle.source_only() && show_markdown, |row| row.child(div().relative().flex().flex_1().min_w_0().h_full().flex().flex_col().text_size(px(16. * self.zoom))
                     .child({ let column = self.switcher.column.clone(); gpui::canvas(move |bounds, _, _| column.set(bounds), |_, _, _, _| {}).absolute().inset_0() })
@@ -435,18 +448,18 @@ impl Render for DocumentView {
                         // Absolute, so the column's intrinsic sizing never measures the
                         // editor: each probe width (search-bar min-content, max content,
                         // 0 px) shaped it again, and a changing one missed every cache.
-                        .child(div().id("document-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(&self.scroll).p_6().pb(px(72.))
+                        .child(div().id("document-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(&self.scroll).px_6().pt(px(top_inset)).pb(px(96.))
                             .on_scroll(cx.listener(|this, _, _, cx| { this.wake_switcher(cx); cx.notify(); }))
                             // A click in the blank page under the last line puts the caret
                             // at the end, as in other editors; it used to take focus away
                             // from the editor, so typing went nowhere.
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| this.click_below_text(event, window, cx)))
                             // A centred reading column.
-                            .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().child(self.editor.clone())
+                            .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().children(self.for_ai_note(cx)).child(self.editor.clone())
                                 // The mention bar scrolls with its mention.
                                 .children(self.mention_popup_layer(window, cx))))
                         .child(markdown_scrollbar).children((empty_page && self.file_drag.is_some()).then(|| self.empty_page(cx))).into_any_element() })
-                    .children(self.view_switcher(window, cx).filter(|_| !self.lifecycle.loading() && !self.lifecycle.unavailable()))))
+                    ))
                 // Replacements sit beside the text they describe, before Original.
                 .children(self.replacements_panel(window, cx))
                 .when(self.lifecycle.source_only() && show_markdown, |row| row.child(div().id("conversion-pane").flex_1().min_w_0().p_6().flex().items_center().justify_center().overflow_y_scroll()
@@ -478,10 +491,7 @@ impl Render for DocumentView {
                         .key_context("ToolbarRegion")
                         .child(self.header(window, cx)),
                 )
-                .child(
-                    ui::card_surface(div().flex_1().min_h_0().ml(px(style::CARD_MARGIN)), theme)
-                        .child(body),
-                )
+                .child(ui::card_surface(div().flex_1().min_h_0(), theme).child(body))
                 .into_any_element()
         } else {
             body.into_any_element()

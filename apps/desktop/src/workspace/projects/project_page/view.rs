@@ -188,16 +188,10 @@ impl Workspace {
             )
             .child(header)
             .child(if detached {
-                // The card clips its corners; it wraps the scroll area so its
-                // overflow_hidden does not replace the area's scrolling.
+                // The surface wraps the scroll area so its overflow_hidden
+                // does not replace the area's scrolling.
                 ui::card_surface(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .ml(px(style::CARD_MARGIN))
-                        .child(body),
+                    div().flex_1().min_h_0().flex().flex_col().child(body),
                     theme,
                 )
                 .into_any_element()

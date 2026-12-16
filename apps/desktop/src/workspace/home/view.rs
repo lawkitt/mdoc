@@ -139,7 +139,7 @@ impl Workspace {
             .flex_col_reverse()
             .map(|v| {
                 if detached {
-                    v.child(ui::card_surface(body.ml(px(style::CARD_MARGIN)), theme))
+                    v.child(ui::card_surface(body, theme))
                 } else {
                     v.child(body)
                 }

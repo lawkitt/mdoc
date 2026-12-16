@@ -64,13 +64,7 @@ impl Workspace {
             .child(header)
             .child(if detached {
                 ui::card_surface(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .ml(px(style::CARD_MARGIN))
-                        .child(body),
+                    div().flex_1().min_h_0().flex().flex_col().child(body),
                     theme,
                 )
                 .into_any_element()

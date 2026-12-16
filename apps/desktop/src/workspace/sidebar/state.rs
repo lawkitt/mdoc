@@ -20,6 +20,10 @@ pub(in crate::workspace) const DEFAULT_WIDTH: f32 = 240.;
 /// Below this window width the sidebar collapses by itself.
 pub(in crate::workspace) const NARROW_WINDOW: f32 = 900.;
 
+/// Below this window width the collapsed sidebar leaves no rail: the text
+/// takes the window, and the header's toggle brings the sidebar back.
+pub(in crate::workspace) const RAIL_WINDOW: f32 = 800.;
+
 /// The collapsed rail's hover reveal of the full document list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::workspace) enum Reveal {
@@ -50,6 +54,12 @@ pub(in crate::workspace) struct Sidebar<H> {
     choice: Option<bool>,
     /// The window is narrower than `NARROW_WINDOW`.
     narrow: bool,
+    /// The window is narrower than `RAIL_WINDOW`.
+    compact: bool,
+    /// Focus: collapsed with no rail until it ends, the user's pick kept.
+    focus: bool,
+    /// Focus closed the document's side panel; ending it opens it again.
+    focus_closed_panel: bool,
     /// Expanded by the user while the window is narrow; the window widening
     /// ends it, so narrowing again collapses it by itself.
     held_open: bool,
@@ -91,6 +101,9 @@ impl<H> Default for Sidebar<H> {
             visible: true,
             choice: None,
             narrow: false,
+            compact: false,
+            focus: false,
+            focus_closed_panel: false,
             held_open: false,
             width: DEFAULT_WIDTH,
             resize: None,
@@ -115,6 +128,28 @@ impl<H> Default for Sidebar<H> {
 impl<H: Clone + PartialEq> Sidebar<H> {
     pub(in crate::workspace) fn visible(&self) -> bool {
         self.visible
+    }
+    /// The collapsed sidebar's width: a rail, or nothing in Focus or a
+    /// small window.
+    pub(in crate::workspace) fn rail_width(&self) -> f32 {
+        if self.focus || self.compact {
+            0.
+        } else {
+            crate::workspace::RAIL_WIDTH
+        }
+    }
+    pub(in crate::workspace) fn focus(&self) -> bool {
+        self.focus
+    }
+    /// Start Focus, noting whether it closed the side panel, or end it,
+    /// returning whether to open that again; `settle` applies it on the
+    /// next frame.
+    pub(in crate::workspace) fn set_focus(&mut self, focus: bool, closed_panel: bool) -> bool {
+        let reopen = !focus && self.focus && self.focus_closed_panel;
+        self.focus = focus;
+        self.focus_closed_panel = focus && closed_panel;
+        self.end_reveal();
+        reopen
     }
     pub(in crate::workspace) fn choice(&self) -> Option<bool> {
         self.choice
@@ -144,10 +179,12 @@ impl<H: Clone + PartialEq> Sidebar<H> {
     /// collapsed now.
     pub(in crate::workspace) fn settle(&mut self, window_width: f32) -> bool {
         self.narrow = window_width < NARROW_WINDOW;
+        self.compact = window_width < RAIL_WINDOW;
         if !self.narrow {
             self.held_open = false;
         }
         let visible = match self.choice {
+            _ if self.focus => false,
             Some(false) => false,
             _ => !self.narrow || self.held_open,
         };
@@ -161,6 +198,8 @@ impl<H: Clone + PartialEq> Sidebar<H> {
     /// Expand or collapse at `now`; any reveal ends at once. Expanding in a
     /// narrow window holds it open until the window widens.
     pub(in crate::workspace) fn toggle(&mut self, now: Instant) -> SidebarEffect {
+        // Showing the sidebar ends Focus.
+        self.focus = false;
         self.visible = !self.visible;
         self.choice = Some(self.visible);
         self.held_open = self.visible && self.narrow;
