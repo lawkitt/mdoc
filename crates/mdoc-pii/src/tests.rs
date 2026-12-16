@@ -1754,6 +1754,197 @@ fn a_scan_proposes_title_surname_and_possessive_forms_of_a_full_name() {
     );
 }
 
+/// #1880: a mark of "Maya Bennett" alone never gives her alias to the
+/// surname of "Daniel Bennett" by default. That "Bennett" stays pending as
+/// an uncertain mention until the user says whose it is: a separate person
+/// stays apart in what goes out and in what comes back, and an explicit
+/// link to Maya joins her. Undo takes each step back.
+#[test]
+fn a_surname_inside_another_full_name_waits_for_the_user() {
+    let source = include_str!("../../../docs/product-media/Settlement agreement.md");
+    let mut review = Review::default();
+    let before_mark = review.identity_snapshot();
+    let start = source.find("Maya Bennett").unwrap();
+    let marked = review
+        .add_manual(
+            source,
+            start..start + "Maya Bennett".len(),
+            Category::Person,
+        )
+        .unwrap();
+    let maya = review.variant_identity(marked).unwrap();
+    let alias = |review: &Review, identity: u64| review.identity(identity).unwrap().alias.clone();
+    let maya_alias = alias(&review, maya);
+    let husband = source.find("Daniel Bennett").unwrap();
+    let inside = husband + "Daniel ".len()..husband + "Daniel Bennett".len();
+
+    let uncertain = review.uncertain_mentions();
+    assert_eq!(uncertain.len(), 1);
+    let mention = uncertain[0].clone();
+    assert_eq!(mention.range, inside);
+    assert_eq!(mention.identity, maya);
+    assert_eq!(&source[mention.name.clone()], "Daniel Bennett");
+    assert!(source[mention.sentence.clone()].contains("her husband, Daniel Bennett,"));
+    assert_eq!(review.uncertain_people(), 1);
+
+    // The default apply leaves it pending, neither applied nor kept.
+    let mut applied = Review::default();
+    applied
+        .add_manual(
+            source,
+            start..start + "Maya Bennett".len(),
+            Category::Person,
+        )
+        .unwrap();
+    let sent = crate::restore::tests::apply_pending(&mut applied, source, 1);
+    assert!(!sent.contains(&format!("Daniel {maya_alias}")), "{sent}");
+    assert!(sent.contains("her husband, Daniel Bennett,"), "{sent}");
+    assert!(sent.contains(&format!("**Ms {maya_alias}**")), "{sent}");
+    assert!(
+        sent.contains(&format!("Ms {maya_alias} will withdraw")),
+        "{sent}"
+    );
+    applied.refresh(&sent);
+    assert_eq!(applied.remaining(), 1);
+    assert_eq!(applied.uncertain_mentions().len(), 1);
+    assert!(applied.kept_mentions().is_empty());
+
+    // An explicit link to Maya joins her.
+    let linked = review
+        .pending_plans(source, &HashMap::from([((inside.start, inside.end), maya)]))
+        .unwrap();
+    let plan = linked.iter().find(|p| p.range == inside).unwrap();
+    assert_eq!(
+        (plan.identity, plan.after.as_ref()),
+        (maya, maya_alias.as_str())
+    );
+
+    // A separate person: two identities, apart out and back.
+    let before_separate = review.identity_snapshot();
+    let separate = review.separate_uncertain(source, &mention).unwrap();
+    let daniel = review.variant_identity(separate).unwrap();
+    assert_ne!(daniel, maya);
+    let daniel_alias = alias(&review, daniel);
+    assert_ne!(daniel_alias, maya_alias);
+    assert!(review.uncertain_mentions().is_empty());
+    let mut separated = Review::default();
+    separated
+        .add_manual(
+            source,
+            start..start + "Maya Bennett".len(),
+            Category::Person,
+        )
+        .unwrap();
+    let mention_there = separated.uncertain_mentions().remove(0);
+    separated
+        .separate_uncertain(source, &mention_there)
+        .unwrap();
+    let sent = crate::restore::tests::apply_pending(&mut separated, source, 1);
+    let daniel_there = separated
+        .variant_identity(proposed(&separated, "Daniel Bennett").id)
+        .unwrap();
+    let daniel_there = alias(&separated, daniel_there);
+    assert!(
+        sent.contains(&format!("her husband, {daniel_there},")),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("Daniel") && !sent.contains("Bennett"),
+        "{sent}"
+    );
+    let map = restore::RestoreMap::from_names(views_of(&here(&separated)));
+    let mut restored = sent.clone();
+    for (range, wording) in map.restore(&sent).edits.iter().rev() {
+        restored.replace_range(range.clone(), wording);
+    }
+    assert!(restored.contains("**Ms Maya Bennett**"), "{restored}");
+    assert!(
+        restored.contains("her husband, Daniel Bennett,"),
+        "{restored}"
+    );
+
+    // Undo of the choice brings the question back; undo of the mark
+    // leaves nothing to apply.
+    review.restore_identity_snapshot(before_separate);
+    review.refresh(source);
+    assert_eq!(review.uncertain_mentions(), [mention]);
+    review.restore_identity_snapshot(before_mark);
+    review.refresh(source);
+    assert!(review.uncertain_mentions().is_empty());
+    assert_eq!(
+        crate::restore::tests::apply_pending(&mut review, source, 1),
+        source
+    );
+}
+
+/// #1880's review: the doubt holds for a surname a Project brings, on an
+/// edit before discovery runs again, beside a first word that starts the
+/// sentence, and a stale "separate person" is refused.
+#[test]
+fn a_surname_inside_another_full_name_waits_however_it_comes() {
+    let mark = |source: &str| {
+        let mut review = Review::default();
+        let start = source.find("Maya Bennett").unwrap();
+        review
+            .add_manual(
+                source,
+                start..start + "Maya Bennett".len(),
+                Category::Person,
+            )
+            .unwrap();
+        review
+    };
+    let first = "Maya Bennett signed. Ms Bennett agreed.";
+    let mut project = mark(first);
+    crate::restore::tests::apply_pending(&mut project, first, 1);
+    let views = views_of(&here(&project));
+    let alias = views[0].alias.clone();
+    let second = "Maya Bennett signed with her husband, Daniel Bennett, today.";
+    let mut there = Review::default();
+    seeded(&mut there, &views, second);
+    there.refresh(second);
+    let sent = crate::restore::tests::apply_pending(&mut there, second, 1);
+    assert!(sent.contains("husband, Daniel Bennett,"), "{sent}");
+    assert!(!sent.contains(&format!("Daniel {alias}")), "{sent}");
+
+    let source = "Maya Bennett signed with her husband, Daniel Bennett, today.";
+    let mut edited = mark(source);
+    let text = format!("Now {source}");
+    edited.on_transaction(
+        &mdoc_history::EditorTransaction {
+            revision: 1,
+            changes: vec![mdoc_history::HistoryChange {
+                before: 0,
+                after: 1,
+                edits: vec![mdoc_history::SourceEdit {
+                    range: 0..0,
+                    new_len: "Now ".len(),
+                }],
+            }],
+            retained: vec![0, 1],
+        },
+        &text,
+    );
+    let daniel = text.find("Daniel Bennett").unwrap() + "Daniel ".len();
+    let plans = edited.pending_plans(&text, &HashMap::new()).unwrap();
+    assert!(plans.iter().all(|p| p.range.start != daniel), "{plans:?}");
+
+    let source = "Maya Bennett signed. Bravo Maya Chen came too.";
+    let review = mark(source);
+    let sent = crate::restore::tests::apply_pending(&mut mark(source), source, 1);
+    assert!(sent.contains("Maya Chen came"), "{sent}");
+    let mention = review.uncertain_mentions().remove(0);
+    assert_eq!(&source[mention.name.clone()], "Maya Chen");
+
+    let source = "Maya Bennett signed with her husband, Daniel Bennett, today.";
+    let mut review = mark(source);
+    let mention = review.uncertain_mentions().remove(0);
+    let sent = crate::restore::tests::apply_pending(&mut review, source, 1);
+    review.refresh(&sent);
+    assert!(review.separate_uncertain(&sent, &mention).is_err());
+    assert!(review.separate_uncertain(source, &mention).is_err());
+}
+
 #[test]
 fn a_surname_or_first_name_with_one_candidate_joins_it() {
     let source = "Priya Raman and James Paul signed. Raman's counsel, Dr. Raman, \

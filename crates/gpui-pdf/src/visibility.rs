@@ -49,6 +49,10 @@ const COVER_FRACTION: f64 = 0.5;
 /// (pdfcraft's `COVER_CONTRAST`).
 const COVER_CONTRAST: f64 = 3.0;
 
+/// The luma spread that separates ink from paper (scan noise stays well
+/// under it).
+const INK_SPREAD: u8 = 64;
+
 /// A page painting more than this is judged by its marks only, as the
 /// converter judges nothing on it: a paint left out of the log could be the
 /// background some text sits on (pdf-inspector's `MAX_PAINTS`).
@@ -836,9 +840,6 @@ pub(crate) fn annotation_rgb(values: &[f64]) -> Option<[f64; 3]> {
 /// points): the luma `pixels` (`w` × `h`, drawn at `scale`) under it hold
 /// both dark and light, not blank paper and not one solid block.
 pub(crate) fn shows_ink(pixels: &[u8], w: u32, h: u32, scale: f64, bbox: Rect) -> bool {
-    /// The luma spread that separates ink from paper (scan noise stays well
-    /// under it).
-    const INK_SPREAD: u8 = 64;
     let to_px = |v: f64, max: u32| ((v * scale).max(0.) as u32).min(max);
     let (x0, x1) = (to_px(bbox.x0, w), to_px(bbox.x1.ceil(), w));
     let (y0, y1) = (to_px(bbox.y0, h), to_px(bbox.y1.ceil(), h));
@@ -851,4 +852,90 @@ pub(crate) fn shows_ink(pixels: &[u8], w: u32, h: u32, scale: f64, bbox: Rect) -
         }
     }
     hi.saturating_sub(lo) >= INK_SPREAD
+}
+
+/// An invisible glyph with no outline (an OCR layer's GlyphLessFont, a
+/// Type3 procedure): it stands for letters a scan holds under its em box.
+pub(crate) struct StandIn {
+    /// Its em frame: ems along and up its baseline to device space (page
+    /// points).
+    pub(crate) frame: Affine,
+    /// Where it stands along its baseline, and up it, in ems.
+    pub(crate) along: (f64, f64),
+    pub(crate) up: (f64, f64),
+    /// The part of the page its clip shows (device space).
+    pub(crate) shown: Rect,
+}
+
+/// Which glyphs of one word of [`StandIn`]s the page as drawn shows letters
+/// under. It reads the luma `pixels` (`w` × `h`, drawn at `scale`) along lines
+/// parallel to the word's baseline, a pixel apart, so a turned or skewed page
+/// reads as upright. A glyph needs dark and light along one of its own lines.
+/// A word of more than one glyph also needs dark, then light, then dark
+/// again along one line across it: letters leave paper between their
+/// strokes. A bar burned into the scan over the word is one dark run
+/// whatever paper lies above, below or beside it (#1875). A word of one
+/// glyph, which may be one stroke, needs only its own ink.
+pub(crate) fn shows_letters(
+    pixels: &[u8],
+    w: u32,
+    h: u32,
+    scale: f64,
+    word: &[StandIn],
+) -> Vec<bool> {
+    /// The most samples along one glyph's line, or lines up it.
+    const MAX_SAMPLES: f64 = 1024.;
+    let (w, h) = (w as usize, h as usize);
+    // How many samples a pixel apart `len` ems along `axis` takes.
+    let count = |g: &StandIn, axis: Point, len: f64| {
+        let px = (g.frame * axis - g.frame * Point::ORIGIN).hypot() * len * scale;
+        px.ceil().clamp(1., MAX_SAMPLES) as usize
+    };
+    let sample = |g: &StandIn, u: f64, v: f64| {
+        let p = g.frame * Point::new(u, v);
+        let (x, y) = (p.x * scale, p.y * scale);
+        (g.shown.contains(p) && x >= 0. && y >= 0. && (x as usize) < w && (y as usize) < h)
+            .then(|| pixels[y as usize * w + x as usize])
+    };
+    let lines = word
+        .iter()
+        .map(|g| count(g, Point::new(0., 1.), g.up.1 - g.up.0))
+        .max()
+        .unwrap_or(0);
+    let mut own = vec![false; word.len()];
+    let mut letters = word.len() == 1;
+    let mut line = Vec::new();
+    for i in 0..lines {
+        let at = (i as f64 + 0.5) / lines as f64;
+        line.clear();
+        for (g, own) in word.iter().zip(&mut own) {
+            let v = g.up.0 + at * (g.up.1 - g.up.0);
+            let n = count(g, Point::new(1., 0.), g.along.1 - g.along.0);
+            let start = line.len();
+            line.extend((0..n).filter_map(|j| {
+                let u = g.along.0 + (j as f64 + 0.5) / n as f64 * (g.along.1 - g.along.0);
+                sample(g, u, v)
+            }));
+            let mine = &line[start..];
+            if let (Some(lo), Some(hi)) = (mine.iter().min(), mine.iter().max()) {
+                *own |= hi.saturating_sub(*lo) >= INK_SPREAD;
+            }
+        }
+        letters = letters || paper_between(&line);
+    }
+    own.into_iter().map(|own| own && letters).collect()
+}
+
+/// Whether `line` holds a light sample with darker ink on each side of it.
+fn paper_between(line: &[u8]) -> bool {
+    let mut after = vec![u8::MAX; line.len() + 1];
+    for j in (0..line.len()).rev() {
+        after[j] = after[j + 1].min(line[j]);
+    }
+    let mut before = u8::MAX;
+    line.iter().zip(&after[1..]).any(|(&v, &next)| {
+        let light = v.saturating_sub(before) >= INK_SPREAD && v.saturating_sub(next) >= INK_SPREAD;
+        before = before.min(v);
+        light
+    })
 }

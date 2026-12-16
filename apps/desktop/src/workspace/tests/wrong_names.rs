@@ -409,6 +409,10 @@ struct World {
     /// Each document's own names when it last left Unfiled by a quiet move:
     /// what an Undo of that move lands among.
     left_unfiled: BTreeMap<String, Vec<NameRow>>,
+    /// Each document's own table as the last check saw it Unfiled: it
+    /// keeps it for good (Decision 66), and a Project's delete brings it
+    /// back there.
+    own_unfiled: BTreeMap<String, Vec<NameRow>>,
     /// Each document's place, the merges in force there and the notice, as
     /// the last check saw them: a move since brings those merges along.
     seen: Option<Seen>,
@@ -1929,6 +1933,8 @@ impl Run<'_> {
             return None;
         }
         let tag = self.world.replies.len();
+        // A move the document's showing landed brings its merges first.
+        self.follow_places();
         let then = self.same(document);
         let names = self.world.documents[document].names.to_vec();
         let tokens = (slots.iter().zip(&names))
@@ -1973,6 +1979,9 @@ impl Run<'_> {
         }
         self.settle();
         self.follow_history();
+        // A move that landed while it settled, an earlier step's too,
+        // brings its merges before the copy is judged (#1869).
+        self.follow_places();
         let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
         if copied == BEFORE {
             self.world.reached.refusals += 1;
@@ -2088,14 +2097,25 @@ impl Run<'_> {
         let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
         let notice =
             (self.cx).update(|_, cx| self.tabs.read(cx).notices.message().map(str::to_owned));
+        let projects = self.projects();
         if let Some((was, pairs, seen_notice)) = self.world.seen.take() {
             let apart = notice != seen_notice
                 && (notice.as_deref()).is_some_and(|n| n.contains("are apart here"));
-            for (d, pairs) in pairs.into_iter().enumerate() {
+            for (d, mut pairs) in pairs.into_iter().enumerate() {
                 let id = self.world.documents[d].id.to_string();
                 let (before, now) = (was.get(&id), places.get(&id));
                 if before == now {
                     continue;
+                }
+                // A Project's delete brings it home to its own table, whose
+                // links win there (Decisions 62, 66): no notice says so, so
+                // the names it held apart stay apart.
+                let deleted = matches!(before, Some(Some(left)) if !projects.contains(left));
+                if deleted
+                    && now == Some(&None)
+                    && let Some(own) = self.world.own_unfiled.get(&id)
+                {
+                    pairs.retain(|(a, b)| !held_apart(own, *a, *b));
                 }
                 // A move clears what an Undo took back (names-moves.md).
                 self.world.documents[d].taken_back.clear();
@@ -2116,6 +2136,13 @@ impl Run<'_> {
         let pairs = (0..self.world.documents.len())
             .map(|d| self.pairs_at(d, &places))
             .collect();
+        let vault = vault(&self.tabs, self.cx);
+        for (id, place) in &places {
+            if place.is_none() {
+                let owner = mdoc_vault::Owner::Document(id.clone());
+                (self.world.own_unfiled).insert(id.clone(), table_identities(&vault, owner));
+            }
+        }
         self.world.seen = Some((places, pairs, notice));
     }
 
@@ -2408,6 +2435,29 @@ fn group_of(identities: &[crate::names::Held], identity: &crate::names::Held) ->
     group.into_iter().flat_map(names_of).collect()
 }
 
+/// Whether `rows`, a table as read, holds people `a` and `b` apart: both
+/// Live there, and no group holds the two.
+fn held_apart(rows: &[NameRow], a: usize, b: usize) -> bool {
+    let root = |row: &NameRow| {
+        let mut at = row;
+        for _ in 0..rows.len() {
+            match (at.merged_into.as_ref()).and_then(|to| rows.iter().find(|r| &r.id == to)) {
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        at.id.clone()
+    };
+    let groups = |person: usize| -> BTreeSet<String> {
+        (rows.iter())
+            .filter(|row| row.originals.iter().any(|o| o == NAMES[person].0))
+            .map(root)
+            .collect()
+    };
+    let (a, b) = (groups(a), groups(b));
+    !a.is_empty() && !b.is_empty() && a.is_disjoint(&b)
+}
+
 /// Which of [`NAMES`] `identity` holds.
 fn names_of(identity: &crate::names::Held) -> Vec<usize> {
     (identity.originals.iter())
@@ -2508,6 +2558,7 @@ fn run_in(
         merges: Vec::new(),
         kept: BTreeSet::new(),
         left_unfiled: BTreeMap::new(),
+        own_unfiled: BTreeMap::new(),
         seen: None,
         forgotten_in: BTreeMap::new(),
         boxes: HashMap::new(),
@@ -2988,6 +3039,58 @@ fn a_name_the_apps_left_off_excuses_with_no_undo_is_a_leak() {
             why.starts_with("Copy for AI of document 0 leaked Boris Ivanov"),
             "{why}"
         ),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A fault in a Project's delete: document 1 comes home to its own table,
+/// which holds Northwind Ltd and Elm Row LLP apart, and the link document
+/// 2 made between them in the Project reaches it there anyway. Its copy
+/// then calls both by one alias.
+fn link_what_its_own_table_holds_apart(run: &mut Run) -> Result<(), String> {
+    let (northwind, elm_row) = (3, 4);
+    let (_, view) = run.show(1).ok_or("document 1 does not open")?;
+    let identities = run.identities(&view);
+    let alias = |person| {
+        (identities.iter())
+            .find(|e| names_of(e).contains(&person))
+            .map(|e| e.alias.clone())
+            .ok_or(format!("document 1 holds no {}", NAMES[person].0))
+    };
+    let (from, into) = (alias(northwind)?, alias(elm_row)?);
+    view.update(run.cx, |view, cx| {
+        let review = view.pii.review();
+        let ids = (
+            crate::names::called(review, &from),
+            crate::names::called(review, &into),
+        );
+        if let (Some(from), Some(into)) = ids {
+            view.merge_identities(from, into, cx);
+        }
+    });
+    run.settle();
+    run.copy(1, true)
+}
+
+/// A Project's delete brings each member home to its own table, whose
+/// links win there (Decisions 62, 66): a merge the Project took joins no
+/// names that table holds apart, though no notice says they are apart.
+#[test]
+fn a_delete_keeps_apart_what_a_members_own_table_holds_apart() {
+    // Seed 0's finder finds every name: both scans give their documents
+    // their own tables, Northwind Ltd and Elm Row LLP apart.
+    let ops = [
+        op(Scan, 1, 0, true),
+        op(Scan, 2, 0, true),
+        op(MoveNew, 1, 0, true),
+        op(Move, 2, 1, true),
+        op(Merge, 2, 0, true),
+        op(DeleteProject, 0, 0, true),
+    ];
+    let copied = [&ops[..], &[op(ReplaceAndCopy, 1, 0, true)]].concat();
+    assert!(run(0, &copied).is_ok());
+    match run_then(0, &ops, Some(link_what_its_own_table_holds_apart)) {
+        Err(Failure::Rule(why)) => assert!(why.starts_with("Copy for AI of document 1"), "{why}"),
         other => panic!("{other:?}"),
     }
 }

@@ -1062,7 +1062,14 @@ impl DocumentView {
         // mentions whose alias is corrected. Both count as applied.
         let mut edits = Vec::new();
         let mut applied = Vec::new();
+        // An uncertain mention waits for the user's choice (#1880).
+        let uncertain: Vec<_> = (review.uncertain_mentions().into_iter())
+            .map(|m| m.range)
+            .collect();
         for c in review.candidates() {
+            if uncertain.contains(&c.range) {
+                continue;
+            }
             let Some(id) = review.occurrence_identity(c.variant, &c.range) else {
                 continue;
             };

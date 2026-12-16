@@ -1840,6 +1840,58 @@ fn find_forms_with(
     found
 }
 
+/// Someone else's full name that a known person's lone first name or
+/// surname at `range` stands in (#1880): "Daniel Bennett" beside a known
+/// "Maya Bennett". The other word is next to it on the line, capitalised,
+/// outside `covered`, and no title, particle, patronymic or known person's
+/// form; the document never writes it in lower case ("When Bennett", "Maya
+/// brought" are no names), and the two do not start a sentence. Nobody
+/// known is called by the two words.
+pub(crate) fn name_around(
+    source: &str,
+    people: &People,
+    covered: &[Range<usize>],
+    range: &Range<usize>,
+) -> Option<Range<usize>> {
+    let form = parse_form(source.get(range.clone())?)?;
+    if !matches!(form, Form::Word { titled: false, .. }) || !people.candidates(&form).proposed {
+        return None;
+    }
+    let (before, after) = line_around(source, range);
+    let line_start = range.start - before.len();
+    let blank = |gap: &str| !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t');
+    let other = |word: &Range<usize>| {
+        let text = crate::view::unwrapped(&source[word.clone()]);
+        let read = read_name(&text);
+        let lower = read.to_lowercase();
+        read.chars().next().is_some_and(char::is_uppercase)
+            && read.chars().count() > 1
+            && !is_title(&text)
+            && !is_particle(&text)
+            && !common_word(&lower)
+            && !patronymic_like(&lower)
+            && !intersects(covered, word)
+            && !parse_form(&text).is_some_and(|f| people.candidates(&f).proposed)
+            && !TOKEN.find_iter(source).any(|t| t.as_str() == lower)
+    };
+    let previous = (TOKEN.find_iter(before).last())
+        .map(|t| line_start + t.start()..line_start + t.end())
+        .filter(|word| blank(&source[word.end..range.start]) && other(word))
+        .map(|word| word.start..range.end);
+    let next = (TOKEN.find_iter(after).next())
+        .map(|t| range.end + t.start()..range.end + t.end())
+        .filter(|word| blank(&source[range.end..word.start]) && other(word))
+        .map(|word| range.start..word.end);
+    // Each side on its own: "Contact Maya Chen" starts a sentence with
+    // "Contact Maya", yet "Maya Chen" is someone else.
+    previous.into_iter().chain(next).find(|pair| {
+        let text = &source[pair.clone()];
+        parse_whole(text).is_some_and(|whole| !people.candidates(&whole).proposed)
+            && !sentence_start(source, pair.start)
+            && exact_boundary(source, pair, text)
+    })
+}
+
 /// Spans of the forms of full person names `names` in `source`, found as
 /// for a name in the document: the user's Always list proposes
 /// a listed person's forms where the full name never appears, so no
@@ -1894,7 +1946,7 @@ impl Review {
         names.retain(|(id, wording)| seen.insert((*id, wording.clone())));
         names
     }
-    fn people(&self) -> People {
+    pub(super) fn people(&self) -> People {
         let names = self.known_people();
         People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))).reading(&self.source)
     }

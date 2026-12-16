@@ -1,0 +1,8 @@
+# #1869: document 2 merges Northwind Ltd into Elm Row LLP in the Project
+# document 0 shares, and the Project is deleted with Move to Unfiled. The
+# delete is still settling when document 0 opens for Replace and Copy.
+# Document 0 arrives in Unfiled with the two linked, as the Project linked
+# them, so its copy calls both ORG_2. The search had not yet followed the
+# move, so it counted no merge for document 0. It now follows the moves
+# before it judges a copy.
+(53000127, &[op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 0, true), op(DeleteProject, 0, 0, false), op(ReplaceAndCopy, 0, 0, true), ])

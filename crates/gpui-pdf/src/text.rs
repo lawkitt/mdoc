@@ -24,8 +24,8 @@ use kurbo::{Affine, BezPath, Point, Rect, Shape};
 
 use crate::Document;
 use crate::visibility::{
-    AnnotKind, DrawnAnnot, Look, PaintKind, PaintLog, as_rect, drawn_annotations, fill_shapes,
-    shows_ink,
+    AnnotKind, DrawnAnnot, Look, PaintKind, PaintLog, StandIn, as_rect, drawn_annotations,
+    fill_shapes, shows_ink, shows_letters,
 };
 
 /// A point in normalized page coordinates (0..1, origin at the top-left), as
@@ -102,6 +102,10 @@ struct Candidate {
     origin: Point,
     along: kurbo::Vec2,
     up: kurbo::Vec2,
+    /// Its em frame: ems along and up its baseline to device space, where
+    /// the page as drawn is read for the letters a glyph without an outline
+    /// stands for.
+    frame: Affine,
     /// How far the pen moves after it, in ems.
     advance: f64,
     /// Where along its baseline it stands, from and to, in ems from its pen
@@ -530,7 +534,7 @@ impl Collector {
                 true,
             )
         } else {
-            let gb = outline.unwrap_or(Rect::new(0., -0.2 * EM, spans, 0.8 * EM));
+            let gb = outline.unwrap_or(Rect::new(0., EM_BOX.0 * EM, spans, EM_BOX.1 * EM));
             // Transform the glyph-space bbox corners by `m`, take their extent.
             let corners = [
                 m * Point::new(gb.x0, gb.y0),
@@ -572,6 +576,7 @@ impl Collector {
             origin,
             along,
             up,
+            frame: m * Affine::scale(EM),
             advance: pen,
             extent,
             annot: self.drawing,
@@ -620,6 +625,10 @@ fn unicode(glyph: &Glyph<'_>) -> Option<String> {
 
 /// Glyph-space units per em (hayro's `UNITS_PER_EM`).
 const EM: f64 = 1000.;
+
+/// The em box a glyph with no outline stands for, from and to, in ems up
+/// from its baseline.
+const EM_BOX: (f64, f64) = (-0.2, 0.8);
 
 /// The smallest glyph side, in points, that draws something a reader sees.
 const MIN_SIDE: f64 = 0.1;
@@ -743,11 +752,33 @@ pub fn extract_page_text(doc: &Document, index: usize) -> Option<PageText> {
         let drawn = (scale >= INK_SCALE / 4.)
             .then(|| crate::page_luma(doc, index, scale as f32).ok())
             .flatten();
+        // An invisible glyph with no outline has only its em box: it stands
+        // for letters of its word, which the page must show.
+        let stand_in = |c: &Candidate| invisible(c) && !c.outlined;
         for (c, k) in candidates.iter().zip(keep.iter_mut()) {
-            if *k && needs_ink(c) {
+            if *k && needs_ink(c) && !stand_in(c) {
                 *k = drawn
                     .as_ref()
                     .is_some_and(|(w, h, luma)| shows_ink(luma, *w, *h, scale, c.shown));
+            }
+        }
+        for word in words(&candidates) {
+            let ids: Vec<usize> = word.filter(|&i| stand_in(&candidates[i])).collect();
+            if !ids.iter().any(|&i| keep[i]) {
+                continue;
+            }
+            let glyphs: Vec<StandIn> = (ids.iter().map(|&i| &candidates[i]))
+                .map(|c| StandIn {
+                    frame: c.frame,
+                    along: c.extent,
+                    up: EM_BOX,
+                    shown: c.shown,
+                })
+                .collect();
+            let shows =
+                (drawn.as_ref()).map(|(w, h, luma)| shows_letters(luma, *w, *h, scale, &glyphs));
+            for (n, &i) in ids.iter().enumerate() {
+                keep[i] &= shows.as_ref().is_some_and(|s| s[n]);
             }
         }
     }

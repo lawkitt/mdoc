@@ -23,6 +23,8 @@ pub mod saved;
 pub mod selection;
 mod syntax;
 pub mod tracking;
+mod uncertain;
+pub use uncertain::UncertainMention;
 pub mod view;
 pub mod web;
 use candidates::Candidates;
@@ -1861,13 +1863,21 @@ impl Review {
     }
     /// Plan every pending mention with its assigned identity's alias.
     /// `assigned` overrides occurrence identities staged by a mapping change.
+    /// An uncertain mention ([`Review::uncertain_mentions`]) is planned only
+    /// with an identity in `assigned`: until the user says whose it is, it
+    /// stays pending (#1880).
     pub fn pending_plans(
         &self,
         source: &str,
         assigned: &HashMap<(usize, usize), u64>,
     ) -> Result<Vec<ReplacementPlan>, String> {
+        let uncertain: HashSet<(usize, usize)> = (self.uncertain_mentions().into_iter())
+            .map(|m| (m.range.start, m.range.end))
+            .filter(|range| !assigned.contains_key(range))
+            .collect();
         self.candidates()
             .iter()
+            .filter(|c| !uncertain.contains(&(c.range.start, c.range.end)))
             .map(|candidate| {
                 let range = &candidate.range;
                 let group = self
