@@ -214,7 +214,12 @@ impl DocumentView {
             Primary::Apply(n) => {
                 // Keep the element's generated focus handle when Apply becomes
                 // Share (and back on Undo), so chrome shortcuts still dispatch.
-                ui::filled_button("primary-action", text::replace_names_label(n), theme, true)
+                let label = if self.only_uncertain_left() {
+                    text::review_names_label(n)
+                } else {
+                    text::replace_names_label(n)
+                };
+                ui::filled_button("primary-action", label, theme, true)
                     .when(cfg!(test), |v| v.debug_selector(|| "primary-apply".into()))
                     .child(ui::key_hint(format!("{modifier}↩")))
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(PiiApplyAll), cx))

@@ -139,7 +139,7 @@ pub(super) struct MappingUi {
     pub(super) pickers: Pickers,
     pub(super) target_index: Option<usize>,
     pub(super) target_scroll: gpui::UniformListScrollHandle,
-    field_error: Option<String>,
+    pub(in crate::review) field_error: Option<String>,
     remembered: std::collections::HashMap<u64, usize>,
     /// The popup's mention as (entity, index among its live and kept
     /// mentions): undo and redo flip kept and live without reordering them.

@@ -342,6 +342,52 @@ impl DocumentView {
     /// Show the document's earliest pending proposal, as a shelf click on a
     /// document that is not ready does. Returns whether there
     /// was one.
+    /// Every name still to decide is an uncertain mention (#1880): Apply
+    /// leaves those, so only their cards move the review on.
+    pub(crate) fn only_uncertain_left(&self) -> bool {
+        let left = self.pii.review.remaining();
+        left > 0 && left == self.pii.review.uncertain_mentions().len()
+    }
+    /// Settle an uncertain mention from its card: the known person's
+    /// (`same`), pinned to them, or a person of its own, its full name
+    /// marked. One undo step either way; the card then shows the name it
+    /// became.
+    pub(in crate::review) fn settle_uncertain(
+        &mut self,
+        mention: mdoc_pii::UncertainMention,
+        same: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let source = self.editor.read(cx).text().to_owned();
+        let settled = if same {
+            self.checkpoint_review_at(cx, |review, at| {
+                review.commit_assignment(at, mention.range.clone(), mention.identity);
+                Ok(0)
+            })
+        } else {
+            self.checkpoint_review(cx, |review| review.separate_uncertain(&source, &mention))
+        };
+        match settled {
+            None => return,
+            Some(Err(error)) => {
+                self.pii.mapping.field_error = Some(error);
+                cx.notify();
+                return;
+            }
+            Some(Ok(_)) => {}
+        }
+        self.pii.review.refresh(&source);
+        self.pii.mapping.field_error = None;
+        self.pii.dismiss_popup();
+        self.review_changed(cx);
+        let at = if same {
+            mention.range.start
+        } else {
+            mention.name.start
+        };
+        self.open_card_at(at, window, cx);
+    }
     pub(crate) fn select_first_proposal(
         &mut self,
         window: &mut Window,
@@ -660,6 +706,12 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.pii.reviewing && self.only_uncertain_left() {
+            // Nothing Apply may replace: the doubt left is the user's to
+            // settle, in its card (#1891 item 7).
+            self.review_first_pending(window, cx);
+            return;
+        }
         if self.pii.reviewing && self.pii.review.remaining() > 0 {
             self.apply_replacements(cx);
             // Inspector: next comes sharing.
@@ -721,6 +773,15 @@ impl DocumentView {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Review) -> R,
     ) -> Option<R> {
+        self.checkpoint_review_at(cx, |review, _| change(review))
+    }
+    /// [`Self::checkpoint_review`], handing the change its undo step's
+    /// history id, for a pin made there.
+    pub(super) fn checkpoint_review_at<R>(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Review, u64) -> R,
+    ) -> Option<R> {
         let old = self.pii.review.identity_snapshot();
         let before = self.editor.read(cx).history_id();
         let revision = self.editor.read(cx).revision();
@@ -732,7 +793,8 @@ impl DocumentView {
         }
         let tx = self.editor.read(cx).last_transaction().cloned().unwrap();
         self.pii_transaction(&tx, cx);
-        let result = change(&mut self.pii.review);
+        let at = self.editor.read(cx).history_id();
+        let result = change(&mut self.pii.review, at);
         let after = self.editor.read(cx).history_id();
         self.pii.review.commit_identity_snapshot(before, after, old);
         Some(result)

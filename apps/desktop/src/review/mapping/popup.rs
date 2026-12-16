@@ -529,10 +529,16 @@ impl DocumentView {
             .map(|r| (r.start, r.end))
             .collect();
         let review = &self.pii.review;
+        // An uncertain mention is decided in its own card, never with the
+        // places of a name (#1880).
+        let uncertain: Vec<_> = (review.uncertain_mentions().into_iter())
+            .map(|m| m.range)
+            .collect();
         let candidates = review
             .candidates()
             .iter()
             .filter(|c| ranges.contains(&(c.range.start, c.range.end)))
+            .filter(|c| !uncertain.contains(&c.range))
             .map(|c| (c.variant, c.range.clone()))
             .collect();
         let applied = review

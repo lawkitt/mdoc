@@ -69,6 +69,14 @@ pub(crate) fn replace_names_label(names: usize) -> String {
         n => format!("Replace {n} names"),
     }
 }
+/// The header's next action while only uncertain mentions wait: their
+/// cards, since replacing can't settle them.
+pub(crate) fn review_names_label(names: usize) -> String {
+    match names {
+        1 => "Review 1 name".into(),
+        n => format!("Review {n} names"),
+    }
+}
 /// The header's first action on a document: look for names.
 pub(crate) const FIND_NAMES: &str = "Find names";
 /// The view switch's three views.

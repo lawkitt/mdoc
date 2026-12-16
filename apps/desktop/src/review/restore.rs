@@ -190,6 +190,9 @@ impl DocumentView {
         let scanned = self.names_looked_for();
         if review.remaining() > 0 {
             return Some(match scanned {
+                // Only a doubt is left: replacing can't settle it, so the
+                // step opens it (#1891 item 7).
+                true if self.only_uncertain_left() => Step::Review,
                 true => Step::ReplaceAndCopy(review.remaining()),
                 false => Step::FindNames,
             });

@@ -694,3 +694,67 @@ fn a_source_copy_of_a_known_name_over_two_lines_is_marked(cx: &mut gpui::TestApp
         ));
     });
 }
+
+/// #1891 items 1 and 7, and #1880's card: a surname inside another full
+/// name never takes the marked person's alias from a change made for that
+/// person ("Daniel Claimant"); with only that doubt left, Apply and the
+/// copy step open its card instead of looping; and Different person
+/// sends neither name.
+#[gpui::test]
+fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.reviewing = true;
+        (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+        app.pii
+            .review
+            .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+            .unwrap();
+        app.review_changed(cx);
+    });
+    cx.run_until_parked();
+    // A new alias for Maya, for every place of hers.
+    app.update_in(cx, |app, window, cx| {
+        let maya = (app.pii.review.candidates().iter())
+            .find(|c| c.range.start == 0)
+            .unwrap()
+            .id;
+        app.activate_annotation(maya, window, cx);
+        app.pii.mapping.set_scope(mapping::Scope::Entity);
+        app.pii
+            .mapping
+            .alias
+            .update(cx, |input, cx| input.set_value("Claimant".into(), cx));
+        assert!(app.confirm_alias(false, mapping::Applying::All, cx));
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let text = app.editor.read(cx).text().to_owned();
+        assert!(!text.contains("Daniel Claimant"), "{text}");
+        assert!(text.contains("Daniel Bennett"), "{text}");
+        assert!(app.only_uncertain_left());
+        assert_eq!(app.copy_step(cx), Some(refusal::Step::Review));
+        // Apply settles nothing; the doubt's card opens.
+        app.apply_all_pii(&PiiApplyAll, window, cx);
+        assert_eq!(app.editor.read(cx).text(), text);
+        let mention = app.pii.review.uncertain_mentions().remove(0);
+        app.settle_uncertain(mention, false, window, cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        assert!(app.pii.review.uncertain_mentions().is_empty());
+        app.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        let text = app.editor.read(cx).text();
+        assert!(
+            !text.contains("Bennett") && !text.contains("Daniel"),
+            "{text}"
+        );
+        assert!(text.starts_with("Claimant signed."), "{text}");
+        assert!(!text.contains("husband, Claimant"), "{text}");
+    });
+}

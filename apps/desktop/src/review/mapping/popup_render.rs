@@ -26,6 +26,148 @@ fn secondary(v: crate::ui::Control, theme: crate::ui::style::Theme) -> crate::ui
         .border_1()
         .border_color(theme.pdf_style().border)
 }
+impl DocumentView {
+    /// An uncertain mention's question: whose it is, in its sentence with
+    /// the other full name in bold, and the two answers.
+    fn doubt_choice(
+        &self,
+        doubt: &mdoc_pii::UncertainMention,
+        alias: &str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme.get();
+        let palette = theme.pdf_style();
+        let source = self.editor.read(cx).text();
+        let known = self.known_person_name(doubt.identity);
+        let name = source
+            .get(doubt.name.clone())
+            .unwrap_or_default()
+            .to_string();
+        let (sentence, bold) = sentence_excerpt(source, &doubt.sentence, &doubt.name);
+        let different = {
+            let doubt = doubt.clone();
+            secondary(
+                self.popup_control("doubt-different", text::DIFFERENT_PERSON, enabled, cx),
+                theme,
+            )
+            .tooltip(crate::ui::style::tooltip(
+                text::gets_own_alias(&name),
+                theme,
+            ))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settle_uncertain(doubt.clone(), false, window, cx)
+            }))
+        };
+        let same = {
+            let doubt = doubt.clone();
+            secondary(
+                self.popup_control("doubt-same", text::SAME_PERSON, enabled, cx),
+                theme,
+            )
+            .tooltip(crate::ui::style::tooltip(
+                text::uses_alias_here(alias),
+                theme,
+            ))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settle_uncertain(doubt.clone(), true, window, cx)
+            }))
+        };
+        div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(text::same_person_as(&known)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .line_height(px(18.))
+                    .text_color(palette.header_muted)
+                    .child(gpui::StyledText::new(sentence).with_highlights([(
+                        bold,
+                        gpui::HighlightStyle {
+                            font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                            color: Some(palette.header_fg),
+                            ..Default::default()
+                        },
+                    )])),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .pt(px(12.))
+                    .border_t_1()
+                    .border_color(palette.border)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(different)
+                    .child(div().flex_1())
+                    .child(same),
+            )
+            .into_any_element()
+    }
+    /// A known person's full name as written: the longest wording any of
+    /// their mentions has, else their alias.
+    fn known_person_name(&self, identity: u64) -> String {
+        let review = &self.pii.review;
+        let proposed = (review.variants().iter())
+            .filter(|v| review.variant_identity(v.id) == Some(identity))
+            .map(|v| v.original.to_string());
+        let applied = (review.applied().iter())
+            .filter(|a| a.step.identity == identity)
+            .map(|a| a.step.original().to_string());
+        proposed
+            .chain(applied)
+            .max_by_key(|w| w.chars().count())
+            .or_else(|| review.identity(identity).map(|i| i.alias.clone()))
+            .unwrap_or_default()
+    }
+}
+
+/// The sentence around an uncertain mention, cut to about 60 characters
+/// either side of the other full name, and that name's range in it.
+fn sentence_excerpt(
+    source: &str,
+    sentence: &std::ops::Range<usize>,
+    name: &std::ops::Range<usize>,
+) -> (String, std::ops::Range<usize>) {
+    const SIDE: usize = 60;
+    let before = source.get(sentence.start..name.start).unwrap_or_default();
+    let after = source.get(name.end..sentence.end).unwrap_or_default();
+    // Cut at a word, so the excerpt never opens or closes mid-word.
+    let before = if before.chars().count() > SIDE {
+        let tail: String = (before
+            .chars()
+            .rev()
+            .take(SIDE)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev())
+        .collect();
+        let word = tail.find(char::is_whitespace).map_or(0, |i| i + 1);
+        format!("…{}", tail[word..].trim_start())
+    } else {
+        before.to_string()
+    };
+    let after = if after.chars().count() > SIDE {
+        let head: String = after.chars().take(SIDE).collect();
+        let word = head.rfind(char::is_whitespace).unwrap_or(head.len());
+        format!("{}…", head[..word].trim_end())
+    } else {
+        after.to_string()
+    };
+    let name = source.get(name.clone()).unwrap_or_default();
+    let start = before.len();
+    (format!("{before}{name}{after}"), start..start + name.len())
+}
+
 /// A 12 × 6 px notch centred at `at` on the card's top edge (`up`) or bottom
 /// edge, filled like the card and outlined like its border.
 fn notch(up: bool, fill: Hsla, border: Hsla, at: Pixels) -> gpui::Canvas<()> {
@@ -181,6 +323,15 @@ impl DocumentView {
                 .added_at(self.editor.read(cx).history_id())
                 .is_some_and(|(added, _)| added.original == original);
         let applied = annotation & APPLIED_ID != 0;
+        // A mention that may be this person or the full name it stands in
+        // asks whose it is before anything else (#1880).
+        let doubt = (!applied && !kept)
+            .then(|| (review.uncertain_mentions().into_iter()).find(|m| m.range == range))
+            .flatten();
+        // This person's other doubts, each settled in its own card.
+        let doubts: Vec<_> = (review.uncertain_mentions().into_iter())
+            .filter(|m| m.identity == id && doubt.as_ref() != Some(m))
+            .collect();
         let mentions = self.popup_occurrences(id);
         let index = mentions
             .iter()
@@ -538,174 +689,209 @@ impl DocumentView {
             )
             // What it becomes: the alias, editable while it is a name; a kept
             // name says so instead.
-            .child(
-                self.with_dropdown(
-                    div()
-                        .min_h(px(26.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(13.))
-                        .map(|v| {
-                            if identity.is_some() {
-                                v.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_color(palette.header_muted)
-                                        .child(if applied {
-                                            text::REPLACED_WITH
-                                        } else {
-                                            text::REPLACE_WITH
-                                        }),
-                                )
-                                .child(self.alias_field(accent, cx))
-                            } else {
-                                v.child(
-                                    div()
-                                        .id("direct-alias-kept")
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "direct-alias-kept".into())
-                                        })
-                                        .min_w_0()
-                                        .text_color(palette.header_muted)
-                                        .child(text::kept_as_written(&original))
-                                        .tooltip(crate::ui::style::tooltip(
-                                            text::kept_as_original(&alias),
-                                            theme,
-                                        )),
-                                )
-                            }
+            .when(doubt.is_none(), |v| {
+                v.child(
+                    self.with_dropdown(
+                        div()
+                            .min_h(px(26.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(13.))
+                            .map(|v| {
+                                if identity.is_some() {
+                                    v.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_color(palette.header_muted)
+                                            .child(if applied {
+                                                text::REPLACED_WITH
+                                            } else {
+                                                text::REPLACE_WITH
+                                            }),
+                                    )
+                                    .child(self.alias_field(accent, cx))
+                                } else {
+                                    v.child(
+                                        div()
+                                            .id("direct-alias-kept")
+                                            .when(cfg!(test), |v| {
+                                                v.debug_selector(|| "direct-alias-kept".into())
+                                            })
+                                            .min_w_0()
+                                            .text_color(palette.header_muted)
+                                            .child(text::kept_as_written(&original))
+                                            .tooltip(crate::ui::style::tooltip(
+                                                text::kept_as_original(&alias),
+                                                theme,
+                                            )),
+                                    )
+                                }
+                            }),
+                        identity.filter(|_| choices).map(|identity| {
+                            self.alias_menu(
+                                identity,
+                                &draft,
+                                changed,
+                                selected_count,
+                                targets,
+                                enabled,
+                                cx,
+                            )
                         }),
-                    identity.filter(|_| choices).map(|identity| {
-                        self.alias_menu(
-                            identity,
-                            &draft,
-                            changed,
-                            selected_count,
-                            targets,
-                            enabled,
+                    ),
+                )
+            })
+            .when(
+                mentions.len() > doubts.len() + 1 && !cancel && doubt.is_none(),
+                |v| v.child(self.scope_control(mentions.len() - doubts.len(), &alias, enabled, cx)),
+            )
+            .when_some(
+                doubts
+                    .first()
+                    .filter(|_| doubt.is_none())
+                    .map(|m| m.range.start),
+                |v, at| {
+                    v.child(
+                        div()
+                            .id("doubt-elsewhere")
+                            .role(gpui::Role::Link)
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .text_color(style::markdown_style(theme).alert_caution)
+                            .hover(|s| s.underline())
+                            .child(text::possible_matches(doubts.len()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.pii.dismiss_popup();
+                                this.open_card_at(at, window, cx)
+                            })),
+                    )
+                },
+            )
+            .when_some(doubt.clone(), |v, doubt| {
+                v.child(self.doubt_choice(&doubt, &alias, enabled, cx))
+            })
+            .when(doubt.is_none(), |v| {
+                v.child({
+                    // The decision, sized by the places in scope: replacing on
+                    // the right, filled; keeping the original outlined; a quiet
+                    // way back to review.
+                    let (scoped_candidates, scoped_applied) = self.scoped_mentions();
+                    let pending = scoped_candidates.len();
+                    let replaced = scoped_applied.len();
+                    let kept_here = if kept {
+                        self.scoped_kept(mapping.scope).len()
+                    } else {
+                        0
+                    };
+                    let primary = |id: &'static str, label: String, on: bool| {
+                        self.pii.reveal_popup_control(
+                            id,
+                            crate::ui::filled_button(id, label, theme, on)
+                                .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
                             cx,
                         )
-                    }),
-                ),
-            )
-            .when(mentions.len() > 1 && !cancel, |v| {
-                v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
-            })
-            .child({
-                // The decision, sized by the places in scope: replacing on
-                // the right, filled; keeping the original outlined; a quiet
-                // way back to review.
-                let (scoped_candidates, scoped_applied) = self.scoped_mentions();
-                let pending = scoped_candidates.len();
-                let replaced = scoped_applied.len();
-                let kept_here = if kept {
-                    self.scoped_kept(mapping.scope).len()
-                } else {
-                    0
-                };
-                let primary = |id: &'static str, label: String, on: bool| {
-                    self.pii.reveal_popup_control(
-                        id,
-                        crate::ui::filled_button(id, label, theme, on)
-                            .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
-                        cx,
+                    };
+                    let quiet = |control: crate::ui::Control| {
+                        control.px_1().text_color(palette.header_muted)
+                    };
+                    let keep = secondary(
+                        self.popup_control(
+                            "direct-keep",
+                            text::keep_original(&original),
+                            enabled && pending + replaced > 0,
+                            cx,
+                        ),
+                        theme,
                     )
-                };
-                let quiet =
-                    |control: crate::ui::Control| control.px_1().text_color(palette.header_muted);
-                let keep = secondary(
-                    self.popup_control(
-                        "direct-keep",
-                        text::keep_original(&original),
-                        enabled && pending + replaced > 0,
-                        cx,
-                    ),
-                    theme,
-                )
-                .aria_label(text::untick_to_keep(pending + replaced))
-                .tooltip(crate::ui::style::tooltip(
-                    text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
-                    theme,
-                ))
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)));
-                div()
-                    .flex_shrink_0()
-                    .mt(px(4.))
-                    .pt(px(12.))
-                    .border_t_1()
-                    .border_color(palette.border)
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .map(|v| {
-                        if cancel {
-                            // A just-made selection is backed out, not kept.
-                            v.child(
-                                quiet(self.popup_control(
-                                    "direct-cancel-addition",
-                                    crate::ui::text::CANCEL,
-                                    enabled,
-                                    cx,
-                                ))
-                                .aria_label(text::CANCEL_ADDITION)
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| this.cancel_addition(window, cx),
-                                )),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                primary(
-                                    "direct-apply",
-                                    text::replace_in(pending),
-                                    enabled && pending > 0,
+                    .aria_label(text::untick_to_keep(pending + replaced))
+                    .tooltip(crate::ui::style::tooltip(
+                        text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)));
+                    div()
+                        .flex_shrink_0()
+                        .mt(px(4.))
+                        .pt(px(12.))
+                        .border_t_1()
+                        .border_color(palette.border)
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .map(|v| {
+                            if cancel {
+                                // A just-made selection is backed out, not kept.
+                                v.child(
+                                    quiet(self.popup_control(
+                                        "direct-cancel-addition",
+                                        crate::ui::text::CANCEL,
+                                        enabled,
+                                        cx,
+                                    ))
+                                    .aria_label(text::CANCEL_ADDITION)
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.cancel_addition(window, cx),
+                                    )),
                                 )
-                                .on_click(cx.listener(|this, _, _, cx| this.apply_scope(cx))),
-                            )
-                        } else if kept {
-                            v.child(
-                                quiet(self.popup_control(
-                                    "direct-keep",
-                                    text::DONT_KEEP,
-                                    enabled && kept_here > 0,
-                                    cx,
-                                ))
-                                .aria_label(text::tick_to_propose(kept_here))
-                                .tooltip(crate::ui::style::tooltip(
-                                    text::TICK_TO_REPLACE_AGAIN.to_string(),
-                                    theme,
-                                ))
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| this.toggle_replace(window, cx),
-                                )),
-                            )
-                        } else if replaced > 0 && pending == 0 {
-                            let undo: std::collections::HashSet<u64> =
-                                scoped_applied.iter().copied().collect();
-                            v.child(
-                                quiet(self.popup_control(
-                                    "direct-undo",
-                                    text::RETURN_TO_REVIEW,
-                                    enabled,
-                                    cx,
-                                ))
-                                .tooltip(crate::ui::style::tooltip(
-                                    text::undo_replacement_in(replaced),
-                                    theme,
-                                ))
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| this.undo_replacements(undo.clone(), cx),
-                                )),
-                            )
-                            .child(div().flex_1())
-                            .child(keep)
-                        } else {
-                            v.child(keep).child(div().flex_1()).child(
-                                primary("direct-apply", text::replace_in(pending), enabled)
+                                .child(div().flex_1())
+                                .child(
+                                    primary(
+                                        "direct-apply",
+                                        text::replace_in(pending),
+                                        enabled && pending > 0,
+                                    )
                                     .on_click(cx.listener(|this, _, _, cx| this.apply_scope(cx))),
-                            )
-                        }
-                    })
+                                )
+                            } else if kept {
+                                v.child(
+                                    quiet(self.popup_control(
+                                        "direct-keep",
+                                        text::DONT_KEEP,
+                                        enabled && kept_here > 0,
+                                        cx,
+                                    ))
+                                    .aria_label(text::tick_to_propose(kept_here))
+                                    .tooltip(crate::ui::style::tooltip(
+                                        text::TICK_TO_REPLACE_AGAIN.to_string(),
+                                        theme,
+                                    ))
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.toggle_replace(window, cx),
+                                    )),
+                                )
+                            } else if replaced > 0 && pending == 0 {
+                                let undo: std::collections::HashSet<u64> =
+                                    scoped_applied.iter().copied().collect();
+                                v.child(
+                                    quiet(self.popup_control(
+                                        "direct-undo",
+                                        text::RETURN_TO_REVIEW,
+                                        enabled,
+                                        cx,
+                                    ))
+                                    .tooltip(crate::ui::style::tooltip(
+                                        text::undo_replacement_in(replaced),
+                                        theme,
+                                    ))
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.undo_replacements(undo.clone(), cx)
+                                        },
+                                    )),
+                                )
+                                .child(div().flex_1())
+                                .child(keep)
+                            } else {
+                                v.child(keep).child(div().flex_1()).child(
+                                    primary("direct-apply", text::replace_in(pending), enabled)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.apply_scope(cx)),
+                                        ),
+                                )
+                            }
+                        })
+                })
             })
             .when(hidden, |v| {
                 v.child(

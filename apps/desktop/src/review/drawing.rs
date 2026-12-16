@@ -53,16 +53,27 @@ impl DocumentView {
 
     /// For AI's pending link: Text, on the first name still to decide,
     /// with its card open.
-    fn review_first_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn review_first_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let first = (self.pii.review.candidates().iter())
             .map(|c| c.range.start)
             .min();
         self.show_reading_view(ReadingView::Text, window, cx);
-        let Some(offset) = first else { return };
+        if let Some(offset) = first {
+            self.open_card_at(offset, window, cx);
+        }
+    }
+
+    /// The caret at `offset` and, once Text has laid out, the card of the
+    /// name there: before that, line tops may be another view's, and the
+    /// name lands off screen.
+    pub(crate) fn open_card_at(
+        &mut self,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.editor
             .update(cx, |editor, cx| editor.set_cursor(offset, cx));
-        // Scroll once Text has laid out: before that, line tops are For
-        // AI's, and the name lands off screen.
         let weak = cx.entity().downgrade();
         window.on_next_frame(move |window, _| {
             window.on_next_frame(move |window, cx| {

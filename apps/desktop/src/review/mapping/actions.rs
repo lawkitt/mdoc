@@ -450,8 +450,15 @@ impl DocumentView {
                         .rename_identity(target, alias)
                         .map_err(|e| text::held_or(e, alias))?;
                 }
+                // An uncertain mention waits for its own Same or Different
+                // person, which a change made for the name doesn't give it
+                // (#1891 item 1).
+                let uncertain: Vec<_> = (review.uncertain_mentions().into_iter())
+                    .map(|m| m.range)
+                    .collect();
                 for c in review.candidates() {
                     if ranges.contains(&(c.range.start, c.range.end))
+                        && !uncertain.contains(&c.range)
                         && review.occurrence_identity(c.variant, &c.range) == Some(identity)
                     {
                         if source.get(c.range.clone())
