@@ -1,6 +1,7 @@
 - **Text under a redaction or a black box stays out of PDF imports, counted.**
   Words under an unapplied redaction mark, a filled square or a dark
-  highlight never reach the Markdown, and neither does what OCR reads
+  highlight never reach the Markdown, text set at an angle (a name up the
+  margin, a tilted stamp) included, and neither does what OCR reads
   there: the import note counts them with the other hidden passages
   ("2 hidden passages not imported."). A mark over only part of a word
   takes the characters under it and leaves the rest, so `Account:1234` with
@@ -15,4 +16,5 @@
   gaps keeps each point with its category
   ([#1563](https://github.com/lawkitt/mdoc/issues/1563),
   [#1564](https://github.com/lawkitt/mdoc/issues/1564),
-  [#1850](https://github.com/lawkitt/mdoc/issues/1850)).
+  [#1850](https://github.com/lawkitt/mdoc/issues/1850),
+  [#1874](https://github.com/lawkitt/mdoc/issues/1874)).

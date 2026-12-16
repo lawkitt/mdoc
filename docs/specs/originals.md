@@ -41,7 +41,8 @@ Terms are in [CONTEXT.md](../../CONTEXT.md).
   Markdown's words on the converter's fixtures (`tests/fixtures/visibility`,
   letter for letter against `expected.json`). Paint is judged glyph by
   glyph, and may leave out more where it hides a glyph for certain; text that isn't
-  upright on the page is judged by its ink, which the converter keeps.
+  upright on the page is judged by its ink, and the converter judges it
+  along its own baseline (#1874).
 - Words drawn by separate show operators a space or more apart copy with a
   space between them.
 - Existing invisible OCR text counts only over a drawn image that shows ink
