@@ -360,14 +360,23 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         let source = self.editor.read(cx).text().to_owned();
-        let settled = if same {
-            self.checkpoint_review_at(cx, |review, at| {
-                review.commit_assignment(at, mention.range.clone(), mention.identity);
-                Ok(0)
-            })
-        } else {
-            self.checkpoint_review(cx, |review| review.separate_uncertain(&source, &mention))
-        };
+        // A card drawn before an edit or another choice settles nothing,
+        // and takes no undo step.
+        if !self.pii.review.uncertain_mentions().contains(&mention) {
+            self.pii.mapping.field_error = Some(text::NO_LONGER_IN_DOUBT.into());
+            cx.notify();
+            return;
+        }
+        // Either way the whole full name is decided, so no part of it
+        // ("Daniel") stays as written: a person of its own, or joined to
+        // the known one.
+        let settled = self.checkpoint_review(cx, |review| {
+            let variant = review.separate_uncertain(&source, &mention)?;
+            if same {
+                review.assign_variant(variant, mention.identity)?;
+            }
+            Ok::<_, String>(variant)
+        });
         match settled {
             None => return,
             Some(Err(error)) => {
@@ -381,12 +390,7 @@ impl DocumentView {
         self.pii.mapping.field_error = None;
         self.pii.dismiss_popup();
         self.review_changed(cx);
-        let at = if same {
-            mention.range.start
-        } else {
-            mention.name.start
-        };
-        self.open_card_at(at, window, cx);
+        self.open_card_at(mention.name.start, window, cx);
     }
     pub(crate) fn select_first_proposal(
         &mut self,

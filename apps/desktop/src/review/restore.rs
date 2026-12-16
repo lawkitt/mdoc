@@ -235,6 +235,12 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.copy_refusal = None;
+        // Only a doubt is left, whatever the notice's step says: open its
+        // card in Text, and copy nothing until it is settled (#1891 item 7).
+        if self.only_uncertain_left() && matches!(step, Step::ReplaceAndCopy(_) | Step::Review) {
+            self.review_first_pending(window, cx);
+            return true;
+        }
         let shown = match step {
             // A button drawn for another count (a notice shown before more
             // names were marked) replaces nothing: it shows the count now.

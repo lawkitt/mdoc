@@ -758,3 +758,50 @@ fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
         assert!(!text.contains("husband, Claimant"), "{text}");
     });
 }
+
+/// #1880's card, Same person: the whole other full name joins the known
+/// person, so no part of it ("Daniel") leaves as written; and the copy
+/// refusal's step, with only that doubt left, opens its card and copies
+/// nothing (#1891 item 7).
+#[gpui::test]
+fn same_person_takes_the_whole_name(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.reviewing = true;
+        (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+        app.pii
+            .review
+            .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+            .unwrap();
+        app.review_changed(cx);
+        app.apply_replacements(cx);
+        app.review_changed(cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        assert!(app.only_uncertain_left());
+        assert!(app.run_copy_step(refusal::Step::ReplaceAndCopy(1), window, cx));
+        assert!(app.copy_refusal.is_none());
+        let mention = app.pii.review.uncertain_mentions().remove(0);
+        app.settle_uncertain(mention.clone(), true, window, cx);
+        // The same card again settles nothing.
+        app.settle_uncertain(mention, false, window, cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        assert!(app.pii.review.uncertain_mentions().is_empty());
+        app.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        let text = app.editor.read(cx).text();
+        let alias = text.split(' ').next().unwrap().to_string();
+        assert!(
+            !text.contains("Daniel") && !text.contains("Bennett"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("husband, {alias},")), "{text}");
+    });
+}

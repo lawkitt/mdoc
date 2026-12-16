@@ -474,7 +474,17 @@ impl DocumentView {
                     .when_some(
                         (self.copy_refusal.as_ref())
                             .filter(|_| id == "copy-refusal-notice")
-                            .and_then(|refusal| refusal.step),
+                            .and_then(|refusal| refusal.step)
+                            // Only a doubt left: its card, not a replace
+                            // that can't settle it (#1891 item 7).
+                            .map(|step| match step {
+                                crate::review::refusal::Step::ReplaceAndCopy(_)
+                                    if self.only_uncertain_left() =>
+                                {
+                                    crate::review::refusal::Step::Review
+                                }
+                                step => step,
+                            }),
                         |v, step| {
                             v.child(
                                 ui::filled_button("copy-refusal-step", step.label(), theme, true)

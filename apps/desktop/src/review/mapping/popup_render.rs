@@ -66,7 +66,7 @@ impl DocumentView {
                 theme,
             )
             .tooltip(crate::ui::style::tooltip(
-                text::uses_alias_here(alias),
+                text::becomes_alias(&name, alias),
                 theme,
             ))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -82,7 +82,7 @@ impl DocumentView {
                 div()
                     .text_size(px(13.))
                     .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(text::same_person_as(&known)),
+                    .child(text::same_person_as(&name, &known)),
             )
             .child(
                 div()
@@ -151,7 +151,9 @@ fn sentence_excerpt(
             .into_iter()
             .rev())
         .collect();
-        let word = tail.find(char::is_whitespace).map_or(0, |i| i + 1);
+        let word = (tail.char_indices())
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(0, |(i, c)| i + c.len_utf8());
         format!("…{}", tail[word..].trim_start())
     } else {
         before.to_string()
@@ -304,9 +306,13 @@ impl DocumentView {
         let original = self.active_original()?;
         let review = &self.pii.review;
         let kept = self.active_is_kept();
+        // A mention that may be this person or the full name it stands in
+        // asks whose it is before anything else (#1880); until then, no
+        // change for the person reaches it.
+        let doubt = self.active_doubt();
         // A kept mention shows its name read-only; ticking Replace brings
         // the alias and category controls back.
-        let identity = review.identity(id).filter(|_| !kept);
+        let identity = review.identity(id).filter(|_| !kept && doubt.is_none());
         let mapping = &self.pii.mapping;
         let theme = self.theme.get();
         let palette = theme.pdf_style();
@@ -323,11 +329,6 @@ impl DocumentView {
                 .added_at(self.editor.read(cx).history_id())
                 .is_some_and(|(added, _)| added.original == original);
         let applied = annotation & APPLIED_ID != 0;
-        // A mention that may be this person or the full name it stands in
-        // asks whose it is before anything else (#1880).
-        let doubt = (!applied && !kept)
-            .then(|| (review.uncertain_mentions().into_iter()).find(|m| m.range == range))
-            .flatten();
         // This person's other doubts, each settled in its own card.
         let doubts: Vec<_> = (review.uncertain_mentions().into_iter())
             .filter(|m| m.identity == id && doubt.as_ref() != Some(m))
@@ -742,10 +743,9 @@ impl DocumentView {
                     ),
                 )
             })
-            .when(
-                mentions.len() > doubts.len() + 1 && !cancel && doubt.is_none(),
-                |v| v.child(self.scope_control(mentions.len() - doubts.len(), &alias, enabled, cx)),
-            )
+            .when(mentions.len() > 1 && !cancel && doubt.is_none(), |v| {
+                v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
+            })
             .when_some(
                 doubts
                     .first()
@@ -753,18 +753,23 @@ impl DocumentView {
                     .map(|m| m.range.start),
                 |v, at| {
                     v.child(
-                        div()
-                            .id("doubt-elsewhere")
-                            .role(gpui::Role::Link)
-                            .cursor_pointer()
+                        div().flex().child(
+                            self.popup_control(
+                                "doubt-elsewhere",
+                                text::possible_matches(doubts.len()),
+                                enabled,
+                                cx,
+                            )
+                            .px_1()
                             .text_size(px(12.))
-                            .text_color(style::markdown_style(theme).alert_caution)
-                            .hover(|s| s.underline())
-                            .child(text::possible_matches(doubts.len()))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.pii.dismiss_popup();
-                                this.open_card_at(at, window, cx)
-                            })),
+                            .text_color(palette.header_fg)
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.pii.dismiss_popup();
+                                    this.open_card_at(at, window, cx)
+                                },
+                            )),
+                        ),
                     )
                 },
             )
@@ -1658,4 +1663,21 @@ pub(super) fn snippet_bounds(source: &str, range: &Range<usize>) -> (usize, usiz
             .unwrap_or(range.end);
     }
     (start, end)
+}
+
+#[cfg(test)]
+mod tests {
+    /// A sentence cut where Word put a non-breaking space never splits a
+    /// character (it would panic while drawing the card).
+    #[test]
+    fn an_excerpt_cuts_at_any_space() {
+        let lead = "x".repeat(70);
+        let source =
+            format!("{lead}\u{a0}y said to her husband, Daniel Bennett, that it was fine.");
+        let name = source.find("Daniel Bennett").unwrap();
+        let (excerpt, bold) =
+            super::sentence_excerpt(&source, &(0..source.len()), &(name..name + 14));
+        assert_eq!(&excerpt[bold], "Daniel Bennett");
+        assert!(excerpt.starts_with('…'));
+    }
 }

@@ -687,14 +687,15 @@ pub(super) fn category_group(category: Category) -> &'static str {
 // ---- An uncertain mention's card (#1880) ----------------------------------
 
 /// The question an uncertain mention's card asks.
-pub(super) fn same_person_as(known: &str) -> String {
-    format!("Same person as {known}?")
+pub(super) fn same_person_as(name: &str, known: &str) -> String {
+    format!("Is {name} the same person as {known}?")
 }
 pub(super) const SAME_PERSON: &str = "Same person";
+pub(super) const NO_LONGER_IN_DOUBT: &str = "This place changed. Open it again to decide.";
 pub(super) const DIFFERENT_PERSON: &str = "Different person";
-/// What Same person does.
-pub(super) fn uses_alias_here(alias: &str) -> String {
-    format!("Uses {alias} here too")
+/// What Same person does: the whole name joins the known person.
+pub(super) fn becomes_alias(name: &str, alias: &str) -> String {
+    format!("“{name}” becomes {alias} too")
 }
 /// What Different person does.
 pub(super) fn gets_own_alias(name: &str) -> String {
@@ -703,7 +704,7 @@ pub(super) fn gets_own_alias(name: &str) -> String {
 /// A name's card, when some of its places may be someone else.
 pub(super) fn possible_matches(n: usize) -> String {
     match n {
-        1 => "1 place may be someone else · Review →".into(),
-        n => format!("{n} places may be someone else · Review →"),
+        1 => "1 possible match · Review →".into(),
+        n => format!("{n} possible matches · Review →"),
     }
 }
