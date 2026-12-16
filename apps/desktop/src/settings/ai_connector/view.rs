@@ -59,7 +59,7 @@ impl Panel {
                         })
                         .pb_3()
                         .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                        .text_color(style::markdown_style(theme).alert_caution)
+                        .text_color(theme.palette().destructive)
                         .child(why),
                 )
             })
@@ -138,7 +138,7 @@ impl Panel {
         if !self.draft.general.menu_bar {
             description.push_str(text::HOTKEY_NEEDS_MENU_BAR);
         }
-        let caution = style::markdown_style(theme).alert_caution;
+        let caution = theme.palette().destructive;
         let line = |id: &'static str, text: String, color| {
             div()
                 .id(id)
@@ -298,7 +298,7 @@ impl Panel {
                             })
                             .py_2()
                             .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(style::markdown_style(theme).alert_caution)
+                            .text_color(theme.palette().destructive)
                             .child(why.clone()),
                     )
                 },

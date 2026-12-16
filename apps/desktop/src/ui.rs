@@ -36,14 +36,14 @@ pub use cards::{
     model_attribution, setup_progress, state_card,
 };
 pub use controls::{
-    Check, Tone, badge, checkbox, count_badge, destructive, field, list_row, switch, toast,
+    Check, Tone, badge, checkbox, count_badge, destructive, field, list_row, radio, switch, toast,
     toggle_chip,
 };
 pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{menu_divider, menu_row, menu_row_because};
 pub use popover::{MenuFocus, MenuPanel, Placement, popover};
-pub use segmented::{segment, segmented, text_tab, text_tabs};
+pub use segmented::{segment, segment_look, segmented, segmented_track, text_tab, text_tabs};
 pub use sheet::{sheet_panel, sheet_scrim};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 

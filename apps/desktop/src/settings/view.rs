@@ -9,7 +9,7 @@ use crate::{
     app::updater,
     document::{ExportMarkdown, Save},
     ui,
-    ui::style::{self, Theme},
+    ui::style::Theme,
     workspace::{Close, Import, New, Open, SwitchDocument, SwitchDocumentBack},
 };
 use gpui::{AnyElement, App, Context, Focusable, MouseButton, Window, div, prelude::*, px};
@@ -44,26 +44,11 @@ pub(super) fn quiet_control(
     theme: Theme,
     enabled: bool,
 ) -> ui::Control {
-    let label = label.into();
-    crate::ui::focus_ring(id, theme)
-        .key_context("UiControl")
+    ui::control(id, label, theme, enabled)
         .tab_index(0)
         .tab_stop(enabled)
-        .role(gpui::Role::Button)
-        .aria_label(label.clone())
-        .px_2()
-        .py_1()
-        .rounded(px(crate::ui::tokens::RADIUS_ROW))
         .text_size(px(crate::ui::tokens::TEXT_SMALL))
-        .text_color(theme.pdf_style().header_muted)
-        .child(label)
-        .when(enabled, |v| {
-            v.cursor_pointer().hover(|v| {
-                v.bg(theme.pdf_style().placeholder_bg)
-                    .text_color(theme.pdf_style().header_fg)
-            })
-        })
-        .when(!enabled, |v| v.opacity(0.45))
+        .text_color(theme.palette().secondary)
 }
 
 /// Height of the fade where a page's rows continue past the viewport.
@@ -351,8 +336,7 @@ impl Panel {
                 .id("settings-theme")
                 .role(gpui::Role::RadioGroup)
                 .aria_label(text::THEME)
-                .flex()
-                .gap_2()
+                .map(|v| ui::segmented_track(v, theme))
                 .children(
                     [
                         (ThemeChoice::System, text::SYSTEM, "settings-theme-system"),
@@ -471,8 +455,6 @@ impl Panel {
         theme: Theme,
         cx: &App,
     ) -> ui::Control {
-        let p = theme.pdf_style();
-        let accent = theme.accent();
         let id = id.into();
         let segment = ui::focus_ring(id.clone(), theme)
             .role(gpui::Role::RadioButton)
@@ -485,26 +467,8 @@ impl Panel {
             .key_context("UiControl")
             .tab_index(0)
             .tab_stop(true)
-            .flex_shrink_0()
-            .px_3()
-            .py_1()
-            .rounded(px(crate::ui::tokens::RADIUS_ROW))
-            .border_1()
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
-            .cursor_pointer()
-            .map(|v| {
-                if selected {
-                    v.bg(accent)
-                        .border_color(accent)
-                        .text_color(p.bg)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                } else {
-                    v.border_color(p.border)
-                        .text_color(p.header_fg)
-                        .hover(move |s| s.bg(p.placeholder_bg))
-                }
-            });
-        self.reveal(id, segment, true, cx)
+            .flex_shrink_0();
+        self.reveal(id, ui::segment_look(segment, selected, theme), true, cx)
     }
 
     fn spelling_section(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -664,7 +628,7 @@ impl Panel {
             .children(self.number_errors[index].clone().map(|error| {
                 div()
                     .text_size(px(crate::ui::tokens::TEXT_CAPTION))
-                    .text_color(style::markdown_style(theme).alert_warning)
+                    .text_color(theme.palette().review)
                     .child(error)
             }))
             .into_any_element()
@@ -853,8 +817,7 @@ impl Panel {
                                 .id("settings-dpi")
                                 .role(gpui::Role::RadioGroup)
                                 .aria_label(text::RESOLUTION)
-                                .flex()
-                                .gap_2()
+                                .map(|v| ui::segmented_track(v, theme))
                                 .children([150, 200, 300].map(|dpi| {
                                     self.segment(
                                         ("dpi", dpi as usize),
@@ -967,13 +930,9 @@ impl Panel {
                     .when(cfg!(test), |v| {
                         v.debug_selector(move || format!("settings-category-{}", category.label()))
                     })
+                    .map(|v| ui::list_row(v, selected, theme))
                     .px_3()
-                    .py_2()
-                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                    .cursor_pointer()
                     .child(category.label())
-                    .when(selected, |v| v.bg(theme.sidebar_selected()))
-                    .hover(|v| v.bg(p.placeholder_bg))
                     .on_action(cx.listener(|this, _: &NextCategory, window, cx| {
                         this.step_category(false, window, cx);
                         cx.stop_propagation();
@@ -1034,7 +993,8 @@ impl Panel {
                 // fades at an edge where rows continue.
                 let (above, below) = self.scroll_cues();
                 let fade = |top: bool| {
-                    let clear = gpui::Hsla { a: 0., ..p.bg };
+                    let surface = theme.palette().floating;
+                    let clear = gpui::Hsla { a: 0., ..surface };
                     div()
                         .absolute()
                         .left_0()
@@ -1045,7 +1005,7 @@ impl Panel {
                         .bg(gpui::linear_gradient(
                             if top { 0. } else { 180. },
                             gpui::linear_color_stop(clear, 0.),
-                            gpui::linear_color_stop(p.bg, 1.),
+                            gpui::linear_color_stop(surface, 1.),
                         ))
                 };
                 v.child(
@@ -1096,7 +1056,7 @@ impl Panel {
                         .px_4()
                         .py_2()
                         .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                        .text_color(style::markdown_style(theme).alert_warning)
+                        .text_color(theme.palette().review)
                         .child(e),
                 )
             })
@@ -1120,7 +1080,7 @@ impl Panel {
             .items_center()
             .justify_center()
             .occlude()
-            .bg(gpui::Hsla { a: 0.35, ..p.bg })
+            .bg(theme.scrim())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -1148,11 +1108,9 @@ impl Panel {
                     .flex_col()
                     .rounded(px(crate::ui::tokens::RADIUS_CARD))
                     .shadow(crate::ui::tokens::floating_shadow(theme))
-                    .bg(p.bg)
+                    .bg(theme.palette().floating)
                     .text_color(p.header_fg)
                     .text_size(px(crate::ui::tokens::TEXT_BODY))
-                    .border_1()
-                    .border_color(p.border)
                     .on_action(
                         cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)),
                     )

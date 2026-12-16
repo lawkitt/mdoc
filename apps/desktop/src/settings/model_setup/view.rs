@@ -17,7 +17,6 @@ impl Panel {
     pub(in crate::settings) fn row(&self, model: Model, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let accent = theme.accent();
         let index = Self::index(model);
         let status = self.row_status(model);
         let pending = self.pending[index];
@@ -63,7 +62,7 @@ impl Panel {
             .min_w_0()
             .border_b_1()
             .border_color(palette.border)
-            .when(selected, |v| v.bg(gpui::Hsla { a: 0.05, ..accent }))
+            .when(selected, |v| v.bg(theme.palette().hover))
             .child(
                 div()
                     .flex()
@@ -90,7 +89,9 @@ impl Panel {
                             .items_center()
                             .gap_3()
                             .when(selectable, |v| v.cursor_pointer())
-                            .when(!selectable, |v| v.opacity(0.5))
+                            .when(!selectable, |v| {
+                                v.opacity(crate::ui::tokens::DISABLED_OPACITY)
+                            })
                             .child(
                                 div()
                                     .flex()
@@ -112,22 +113,12 @@ impl Panel {
                                             )
                                             .when(model.recommended(), |v| {
                                                 v.child(
-                                                    div()
-                                                        .flex_shrink_0()
-                                                        .px_1()
-                                                        .rounded(px(
-                                                            crate::ui::tokens::RADIUS_SMALL,
-                                                        ))
-                                                        .text_size(px(
-                                                            crate::ui::tokens::TEXT_BADGE,
-                                                        ))
-                                                        .text_color(accent)
-                                                        .border_1()
-                                                        .border_color(gpui::Hsla {
-                                                            a: 0.5,
-                                                            ..accent
-                                                        })
-                                                        .child(text::RECOMMENDED),
+                                                    crate::ui::badge(
+                                                        text::RECOMMENDED,
+                                                        crate::ui::Tone::Neutral,
+                                                        theme,
+                                                    )
+                                                    .flex_shrink_0(),
                                                 )
                                             }),
                                     )
@@ -143,15 +134,7 @@ impl Panel {
                                             )),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_color(if selected {
-                                        accent
-                                    } else {
-                                        palette.header_muted
-                                    })
-                                    .child(if selected { "●" } else { "○" }),
-                            )
+                            .child(crate::ui::radio(selected, theme))
                             .when(cfg!(test) && model == Model::Pii(PiiModel::Fp32), |v| {
                                 v.debug_selector(|| "settings-select-fp32".into())
                             })

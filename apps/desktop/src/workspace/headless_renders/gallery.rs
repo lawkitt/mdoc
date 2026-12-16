@@ -149,6 +149,8 @@ impl Gallery {
                 ui::checkbox(Check::Off, theme).into_any_element(),
                 ui::checkbox(Check::Mixed, theme).into_any_element(),
                 disabled(ui::checkbox(Check::On, theme)),
+                ui::radio(true, theme).into_any_element(),
+                ui::radio(false, theme).into_any_element(),
             ],
         )
     }

@@ -3,7 +3,7 @@
 use super::{AddDictionaryWord, Typed};
 use crate::settings::{Panel, text, view::quiet_control};
 use crate::ui;
-use crate::ui::style::{self, Theme};
+use crate::ui::style::Theme;
 use gpui::{AnyElement, Context, div, prelude::*, px, uniform_list};
 use std::rc::Rc;
 
@@ -42,7 +42,7 @@ impl Panel {
             .children(error.map(|e| {
                 div()
                     .text_size(px(crate::ui::tokens::TEXT_CAPTION))
-                    .text_color(style::markdown_style(theme).alert_warning)
+                    .text_color(theme.palette().review)
                     .child(e.to_string())
             }))
             .into_any_element()
@@ -121,20 +121,15 @@ impl Panel {
                 words.len(),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                     let theme = this.theme.get();
-                    let p = theme.pdf_style();
                     range
                         .map(|index| {
                             let word = words[index].clone();
-                            div()
-                                .id(gpui::SharedString::from(format!("dictionary-row-{word}")))
+                            let row = div()
+                                .id(gpui::SharedString::from(format!("dictionary-row-{word}")));
+                            crate::ui::list_row(row, false, theme)
                                 .w_full()
-                                .flex()
-                                .items_center()
                                 .gap_2()
-                                .h(px(30.))
-                                .px_2()
-                                .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                                .hover(move |s| s.bg(p.placeholder_bg))
+                                .cursor_default()
                                 .child(div().flex_1().min_w_0().text_ellipsis().child(word.clone()))
                                 .child({
                                     let target = word.clone();

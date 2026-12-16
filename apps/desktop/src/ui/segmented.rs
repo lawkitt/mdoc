@@ -6,10 +6,15 @@ use gpui::{div, prelude::*, px};
 
 /// The group around the segments, a radio group for assistive tech.
 pub fn segmented(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .role(gpui::Role::RadioGroup)
-        .aria_label(label)
+    segmented_track(
+        div().id(id).role(gpui::Role::RadioGroup).aria_label(label),
+        theme,
+    )
+}
+
+/// The track's look on any group of segments.
+pub fn segmented_track<E: Styled>(group: E, theme: Theme) -> E {
+    group
         .flex()
         .items_center()
         .gap(px(2.))
@@ -37,8 +42,7 @@ fn raised(theme: Theme) -> gpui::Hsla {
 
 /// One option: the chosen one raised on the page colour.
 pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::Stateful<gpui::Div> {
-    let p = theme.pdf_style();
-    div()
+    let option = div()
         .id(label)
         .role(gpui::Role::RadioButton)
         .aria_label(label)
@@ -49,6 +53,18 @@ pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::State
         })
         .tab_stop(true)
         .key_context("UiControl")
+        .child(label);
+    segment_look(option, selected, theme)
+}
+
+/// One option's look, on any control.
+pub fn segment_look<E: Styled + InteractiveElement + FluentBuilder>(
+    option: E,
+    selected: bool,
+    theme: Theme,
+) -> E {
+    let p = theme.pdf_style();
+    option
         .px(px(10.))
         // Inside the track's 2 px: the whole control is a control's height.
         .h(px(super::tokens::CONTROL_HEIGHT - 4.))
@@ -68,8 +84,7 @@ pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::State
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .when(theme == Theme::Light, |v| v.shadow_xs())
         })
-        .when(!selected, |v| v.hover(|v| v.text_color(p.header_fg)))
-        .child(label)
+        .when(!selected, |v| v.hover(move |v| v.text_color(p.header_fg)))
 }
 
 /// A row of quiet text tabs on a hairline.

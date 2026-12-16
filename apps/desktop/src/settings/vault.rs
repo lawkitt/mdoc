@@ -97,7 +97,7 @@ impl Panel {
                 div()
                     .py_3()
                     .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(style::markdown_style(theme).alert_caution)
+                    .text_color(theme.palette().destructive)
                     .child(why.clone()),
             );
         }
