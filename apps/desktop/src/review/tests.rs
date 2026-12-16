@@ -274,10 +274,10 @@ fn find_and_replace_never_touches_applied_aliases(cx: &mut gpui::TestAppContext)
     cx.run_until_parked();
     let applied = cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned());
     assert_ne!(applied, source, "the manual mention is applied");
-    let alias = cx.update(|_, cx| app.read(cx).pii.review.applied()[0].step.after.to_string());
+    // Text draws the name over its alias, and Find looks for what is drawn.
     cx.dispatch_action(crate::document::search_session::FindReplaceMarkdown);
     cx.run_until_parked();
-    cx.simulate_input(&alias);
+    cx.simulate_input("Bob");
     app.update_in(cx, |app, window, cx| {
         window.focus(&app.markdown_replace.read(cx).focus_handle(cx), cx);
     });

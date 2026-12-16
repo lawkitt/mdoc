@@ -232,6 +232,46 @@ impl SearchIndex {
 
     /// Find non-overlapping literal occurrences. With `match_case = false`,
     /// matching uses Unicode full default case folding without normalization.
+    /// The index as the text is drawn when names stand in for parts of the
+    /// source: each `(range, display)` reads as `display`, and a match in it
+    /// maps back to the whole `range`.
+    pub fn with_substitutions(self, names: &[(Range<usize>, String)]) -> Self {
+        if names.is_empty() {
+            return self;
+        }
+        let name_at = |source: &Range<usize>| {
+            names
+                .iter()
+                .find(|(range, _)| range.start <= source.start && source.end <= range.end)
+        };
+        let segments = self
+            .segments
+            .into_iter()
+            .filter_map(|segment| {
+                let mut builder = SegmentBuilder::default();
+                let mut last: Option<Range<usize>> = None;
+                for unit in &segment.units {
+                    match name_at(&unit.source) {
+                        Some((range, display)) => {
+                            if last.as_ref() != Some(range) {
+                                builder.push_str(display, range.clone());
+                                last = Some(range.clone());
+                            }
+                        }
+                        None => {
+                            last = None;
+                            for ch in segment.text[unit.visible.clone()].chars() {
+                                builder.push_char(ch, unit.source.clone());
+                            }
+                        }
+                    }
+                }
+                builder.finish()
+            })
+            .collect();
+        Self { segments }
+    }
+
     pub fn find(&self, query: &str, match_case: bool) -> Vec<SearchMatch> {
         self.find_with(
             query,
@@ -730,6 +770,22 @@ mod tests {
             match_case,
             whole_word,
         }
+    }
+
+    /// Find in Text looks for what is drawn: the real name over its alias.
+    #[test]
+    fn a_substituted_name_is_found_as_drawn_and_maps_to_its_alias() {
+        let source = "Pay **PERSON_1** now";
+        let index = SearchIndex::from_markdown(source)
+            .with_substitutions(&[(6..14, "Maya Bennett".into())]);
+        let found = |q: &str| {
+            (index.find_with(q, options(false, false)).into_iter())
+                .map(|m| m.source)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found("bennett"), vec![vec![6..14]]);
+        assert_eq!(found("pay maya"), vec![vec![0..4, 6..14]]);
+        assert!(found("PERSON_1").is_empty());
     }
 
     #[test]

@@ -12,14 +12,21 @@ pub(super) const AGREEMENT: &str =
 
 /// Every place each fixture name stands, as a detection.
 pub(super) fn detections(text: &str) -> Vec<Detection> {
-    let names: [(&str, Category); 7] = [
+    let names: [(&str, Category); 14] = [
+        ("6001842/2026", Category::CaseNumber),
         ("Harrow & Finch Ltd", Category::Organization),
+        ("7 Coopers Yard, Bristol BS1 9ZX", Category::Address),
         ("Maya Bennett", Category::Person),
+        ("Flat 3, 41 Larch Road, Bristol BS6 9ZY", Category::Address),
+        ("14 March 1988", Category::Date),
+        ("QQ 12 34 56 C", Category::Identity),
         ("Ms Bennett", Category::Person),
+        ("Mia", Category::Person),
         ("Daniel Bennett", Category::Person),
         ("Priya Shah", Category::Person),
         ("Elm Row Legal LLP", Category::Organization),
         ("maya.bennett@example.com", Category::Email),
+        ("07700 900461", Category::Phone),
     ];
     let mut out: Vec<Detection> = names
         .iter()
@@ -67,8 +74,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
                 .review_mut()
                 .ingest(&text, detections(&text))
                 .expect("agreement fixture");
-            // The agreement's own reading: Ms Bennett is Maya Bennett, as a
-            // user links them; Daniel Bennett stays his own person.
+            // The agreement's own reading: Ms Bennett and Mia are Maya
+            // Bennett, as a user links them; Daniel Bennett stays his own
+            // person.
             let review = v.pii.review_mut();
             let identity_of = |review: &mdoc_pii::Review, wording: &str| {
                 (review.variants().iter())
@@ -76,9 +84,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
                     .map(|x| x.identity)
                     .expect("fixture name")
             };
-            let ms = identity_of(review, "Ms Bennett");
             let maya = identity_of(review, "Maya Bennett");
-            review.merge_identity(ms, maya).expect("one person");
+            for other in ["Ms Bennett", "Mia"] {
+                let other = identity_of(review, other);
+                review.merge_identity(other, maya).expect("one person");
+            }
             v.pii.set_decision_clock(|| "14:02".into());
             v.pii.add_scan(Default::default());
             v.review_changed(cx);

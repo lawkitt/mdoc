@@ -200,23 +200,23 @@ impl DocumentView {
             .flex()
             .items_end()
             .gap(px(6.))
-            .text_size(px(11.))
+            .text_size(px(12.))
             .text_color(palette.header_muted)
             .child(
                 div()
-                    .mb(px(4.))
+                    .mb(px(5.))
                     .size(px(7.))
                     .flex_shrink_0()
                     .rounded_full()
                     .bg(theme.category(category)),
             )
+            // The group in plain words; each row carries its own count.
             .child(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(palette.header_fg)
-                    .child(category.label().to_uppercase()),
+                    .child(text::category_group(category)),
             )
-            .child(format!("{entities} ({mentions})"))
             .into_any_element()
     }
 

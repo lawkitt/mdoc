@@ -7,6 +7,7 @@
 use super::mapping::PanelFilter;
 use super::refusal::Step;
 use crate::shelf::Readiness;
+use mdoc_pii::Category;
 use mdoc_store::settings;
 use std::fmt::Display;
 
@@ -162,7 +163,7 @@ pub(super) fn show_filter(filter: &str) -> String {
 }
 
 /// The search field's and the alias fields' placeholders.
-pub(super) const FIND_ALIAS_OR_ORIGINAL: &str = "Find an alias or original";
+pub(super) const FIND_ALIAS_OR_ORIGINAL: &str = "Find a name or alias";
 pub(super) const ALIAS: &str = "Alias";
 pub(super) const FIND_AN_IDENTITY: &str = "Find an identity";
 pub(super) const NEW_ALIAS: &str = "New alias";
@@ -610,9 +611,9 @@ pub(crate) const REVIEW_DID_NOT_OPEN: &str =
 
 pub(super) const REPLACE_WITH: &str = "Replace with";
 pub(super) const REPLACED_WITH: &str = "Replaced with";
-pub(super) const KEPT_AS_WRITTEN: &str = "Kept as written. It goes out as is.";
-pub(super) const KEEP_AS_IS: &str = "Keep as is";
-pub(super) const REPLACE_INSTEAD: &str = "Replace instead";
+pub(super) const KEPT_AS_WRITTEN: &str = "The original will be shared.";
+pub(super) const KEEP_ORIGINAL: &str = "Keep original";
+pub(super) const RETURN_TO_REVIEW: &str = "Return to review";
 pub(super) const ONLY_HERE: &str = "Only here";
 pub(super) const WHERE_TO_REPLACE: &str = "Where to replace";
 /// The card's primary: how many places it replaces, never a bare count.
@@ -630,4 +631,23 @@ pub(super) fn undo_replacement_in(places: usize) -> String {
 }
 pub(super) fn all_places(places: usize) -> String {
     format!("All {places} places")
+}
+
+/// A group heading in the Inspector: what the rows under it are, in plain
+/// words.
+pub(super) fn category_group(category: Category) -> &'static str {
+    match category {
+        Category::Person => "People",
+        Category::Organization => "Organizations",
+        Category::Email => "Email addresses",
+        Category::Url => "Web addresses",
+        Category::Phone => "Phone numbers",
+        Category::Address => "Addresses",
+        Category::Identity => "Identity numbers",
+        Category::Tax => "Tax identifiers",
+        Category::Bank => "Bank details",
+        Category::CaseNumber => "Case numbers",
+        Category::Date => "Dates",
+        Category::Other => "Other",
+    }
 }

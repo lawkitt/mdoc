@@ -220,14 +220,14 @@ impl DocumentView {
             .and_then(|owner| review.identity(owner))
             .map(|owner| owner.alias.clone());
 
-        // Geometry, in the editor's own coordinates. The bar keeps
-        // its mention's line and the line below visible, flips above under
-        // the same rule, and hides (keeping its state) while the mention is
-        // scrolled out of view.
+        // Geometry, in the editor's own coordinates. The card keeps its
+        // mention's line visible, flips above when there is more room there,
+        // and hides (keeping its state) while the mention is scrolled out of
+        // view.
         let editor = self.editor.read(cx);
-        // A row is taller than the base line height and the mention's box is
-        // inset inside its row: clear a little more than one line.
-        let line = editor.base_line_height().max(px(12.)) * 1.25;
+        // Just under (or over) the name's own row, so the notch points at
+        // it and the lines beyond stay readable.
+        let line = (editor.base_line_height() * 0.25).max(px(8.));
         let hidden = editor.annotation_is_hidden(annotation);
         let local = editor.local_annotation_bounds(annotation, range.start);
         if local.is_some() {
@@ -283,7 +283,11 @@ impl DocumentView {
             .track_focus(&self.pii.focus)
             .map(|v| self.popup_decision_actions(v, cx))
             // A card a name's decision fits in, narrower in a narrow view.
-            .w(px(380.).min(max_width))
+            .w(px(352.).min(max_width))
+            // Dark: a step above the page, so the card doesn't sink into it.
+            .when(theme == crate::ui::style::Theme::Dark, |v| {
+                v.bg(gpui::rgb(0x27272c))
+            })
             .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&self.pii.popup_scroll)
@@ -589,7 +593,9 @@ impl DocumentView {
                 v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
             })
             .child({
-                // The decision, sized by the places in scope.
+                // The decision, sized by the places in scope: replacing on
+                // the right, filled; keeping the original outlined; a quiet
+                // way back to review.
                 let (scoped_candidates, scoped_applied) = self.scoped_mentions();
                 let pending = scoped_candidates.len();
                 let replaced = scoped_applied.len();
@@ -606,10 +612,27 @@ impl DocumentView {
                         cx,
                     )
                 };
+                let quiet =
+                    |control: crate::ui::Control| control.px_1().text_color(palette.header_muted);
+                let keep = secondary(
+                    self.popup_control(
+                        "direct-keep",
+                        text::KEEP_ORIGINAL,
+                        enabled && pending + replaced > 0,
+                        cx,
+                    ),
+                    theme,
+                )
+                .aria_label(text::untick_to_keep(pending + replaced))
+                .tooltip(crate::ui::style::tooltip(
+                    text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
+                    theme,
+                ))
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)));
                 div()
                     .flex_shrink_0()
                     .mt(px(4.))
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .border_t_1()
                     .border_color(palette.border)
                     .flex()
@@ -619,6 +642,19 @@ impl DocumentView {
                         if cancel {
                             // A just-made selection is backed out, not kept.
                             v.child(
+                                quiet(self.popup_control(
+                                    "direct-cancel-addition",
+                                    crate::ui::text::CANCEL,
+                                    enabled,
+                                    cx,
+                                ))
+                                .aria_label(text::CANCEL_ADDITION)
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| this.cancel_addition(window, cx),
+                                )),
+                            )
+                            .child(div().flex_1())
+                            .child(
                                 primary(
                                     "direct-apply",
                                     text::replace_in(pending),
@@ -626,32 +662,14 @@ impl DocumentView {
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| this.apply_scope(cx))),
                             )
-                            .child(
-                                secondary(
-                                    self.popup_control(
-                                        "direct-cancel-addition",
-                                        crate::ui::text::CANCEL,
-                                        enabled,
-                                        cx,
-                                    ),
-                                    theme,
-                                )
-                                .aria_label(text::CANCEL_ADDITION)
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| this.cancel_addition(window, cx),
-                                )),
-                            )
                         } else if kept {
                             v.child(
-                                secondary(
-                                    self.popup_control(
-                                        "direct-keep",
-                                        text::REPLACE_INSTEAD,
-                                        enabled && kept_here > 0,
-                                        cx,
-                                    ),
-                                    theme,
-                                )
+                                quiet(self.popup_control(
+                                    "direct-keep",
+                                    text::RETURN_TO_REVIEW,
+                                    enabled && kept_here > 0,
+                                    cx,
+                                ))
                                 .aria_label(text::tick_to_propose(kept_here))
                                 .tooltip(crate::ui::style::tooltip(
                                     text::TICK_TO_REPLACE_AGAIN.to_string(),
@@ -661,53 +679,30 @@ impl DocumentView {
                                     |this, _, window, cx| this.toggle_replace(window, cx),
                                 )),
                             )
-                        } else {
+                        } else if replaced > 0 && pending == 0 {
                             let undo: std::collections::HashSet<u64> =
                                 scoped_applied.iter().copied().collect();
-                            v.when(pending > 0, |v| {
-                                v.child(
-                                    primary("direct-apply", text::replace_in(pending), enabled)
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.apply_scope(cx)),
-                                        ),
-                                )
-                            })
-                            .when(replaced > 0, |v| {
-                                v.child(
-                                    secondary(
-                                        self.popup_control(
-                                            "direct-undo",
-                                            text::undo_replacement_in(replaced),
-                                            enabled,
-                                            cx,
-                                        ),
-                                        theme,
-                                    )
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.undo_replacements(undo.clone(), cx)
-                                        },
-                                    )),
-                                )
-                            })
-                            .child(
-                                secondary(
-                                    self.popup_control(
-                                        "direct-keep",
-                                        text::KEEP_AS_IS,
-                                        enabled && pending + replaced > 0,
-                                        cx,
-                                    ),
-                                    theme,
-                                )
-                                .aria_label(text::untick_to_keep(pending + replaced))
+                            v.child(
+                                quiet(self.popup_control(
+                                    "direct-undo",
+                                    text::RETURN_TO_REVIEW,
+                                    enabled,
+                                    cx,
+                                ))
                                 .tooltip(crate::ui::style::tooltip(
-                                    text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
+                                    text::undo_replacement_in(replaced),
                                     theme,
                                 ))
                                 .on_click(cx.listener(
-                                    |this, _, window, cx| this.toggle_replace(window, cx),
+                                    move |this, _, _, cx| this.undo_replacements(undo.clone(), cx),
                                 )),
+                            )
+                            .child(div().flex_1())
+                            .child(keep)
+                        } else {
+                            v.child(keep).child(div().flex_1()).child(
+                                primary("direct-apply", text::replace_in(pending), enabled)
+                                    .on_click(cx.listener(|this, _, _, cx| this.apply_scope(cx))),
                             )
                         }
                     })
@@ -771,7 +766,11 @@ impl DocumentView {
                         // to its word across the cleared line.
                         let at = anchor.left() + (anchor.size.width / 2.).min(px(14.)) - x;
                         let at = at.clamp(px(14.), (width - px(14.)).max(px(14.)));
-                        v.child(notch(below, palette.bg, theme.popup_border(), at))
+                        let fill = match theme {
+                            crate::ui::style::Theme::Dark => gpui::rgb(0x27272c).into(),
+                            crate::ui::style::Theme::Light => palette.bg,
+                        };
+                        v.child(notch(below, fill, theme.popup_border(), at))
                     })),
             )
             .with_priority(2)
@@ -1331,7 +1330,7 @@ impl DocumentView {
             .id("direct-scope")
             .flex_shrink_0()
             .flex()
-            .flex_col()
+            .gap(px(20.))
             .role(gpui::Role::RadioGroup)
             .aria_label(text::WHERE_TO_REPLACE)
             .children([Scope::Entity, Scope::Mention].into_iter().map(|scope| {

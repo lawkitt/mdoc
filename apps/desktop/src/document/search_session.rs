@@ -56,6 +56,8 @@ pub(crate) struct SearchSession {
 
 struct SearchRequest {
     source: Arc<str>,
+    /// Names drawn over their aliases in Text: Find matches what is drawn.
+    names: Arc<[(Range<usize>, String)]>,
     query: String,
     options: SearchOptions,
     revision: u64,
@@ -477,6 +479,14 @@ impl DocumentView {
         });
     }
 
+    /// The names drawn over the text changed (Text ⇄ For AI): Find looks
+    /// again at what is drawn now.
+    pub(crate) fn names_redrawn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.index = None;
+        self.search.source = Arc::from("");
+        self.refresh_markdown_search(SearchRefresh::Query, false, window, cx);
+    }
+
     pub(crate) fn refresh_markdown_search(
         &mut self,
         reason: SearchRefresh,
@@ -533,8 +543,12 @@ impl DocumentView {
             self.publish_markdown_search(Vec::new(), anchor, false, window, cx);
             return;
         }
+        let names: Arc<[_]> = (self.name_spans(&source).into_iter())
+            .filter_map(|span| Some((span.range, span.display?.to_string())))
+            .collect();
         self.search.pending = Some(SearchRequest {
             source,
+            names,
             query,
             options: self.search.options(),
             revision: self.search.revision,
@@ -554,7 +568,9 @@ impl DocumentView {
         };
         if request.source.len() > 64 * 1024 {
             let work = cx.background_executor().spawn(async move {
-                let index = index.unwrap_or_else(|| SearchIndex::from_markdown(&request.source));
+                let index = index.unwrap_or_else(|| {
+                    SearchIndex::from_markdown(&request.source).with_substitutions(&request.names)
+                });
                 let matches = index.find_with(&request.query, request.options);
                 (request, index, matches)
             });
@@ -566,7 +582,9 @@ impl DocumentView {
                 });
             }));
         } else {
-            let index = index.unwrap_or_else(|| SearchIndex::from_markdown(&request.source));
+            let index = index.unwrap_or_else(|| {
+                SearchIndex::from_markdown(&request.source).with_substitutions(&request.names)
+            });
             let matches = index.find_with(&request.query, request.options);
             self.finish_search_work(request, index, matches, window, cx);
         }

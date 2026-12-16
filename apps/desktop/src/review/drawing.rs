@@ -64,6 +64,7 @@ impl DocumentView {
         self.editor
             .update(cx, |editor, cx| editor.set_read_only(for_ai, cx));
         self.sync_annotations(cx);
+        self.names_redrawn(window, cx);
         // Every line around the caret re-wraps; once it has, move the view
         // so the caret's line sits where it was.
         if let Some(before) = before {
@@ -121,7 +122,7 @@ impl DocumentView {
             .trim_end_matches("---")
             .trim_end()
             .to_owned();
-        // Compact, and scrolled away with the text: 12/16 label, 13/18
+        // Compact, and scrolled away with the text: 12/16 label, 12/17
         // note, a hairline (the column starts 24 pt down in For AI).
         Some(
             div()
@@ -147,13 +148,20 @@ impl DocumentView {
                                 .child(crate::document::text::WHAT_WILL_BE_COPIED),
                         )
                         .child("·")
-                        .child(crate::document::text::READ_ONLY),
+                        .child(crate::document::text::READ_ONLY)
+                        // Detection is never proof: the reminder sits outside
+                        // what is copied, on the label's line.
+                        .child(
+                            div()
+                                .ml_auto()
+                                .child(crate::document::text::CHECK_FOR_MISSED),
+                        ),
                 )
                 .when(!note.is_empty(), |v| {
                     v.child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
+                            .text_size(px(12.))
+                            .line_height(px(17.))
                             .text_color(p.header_muted)
                             .child(note),
                     )

@@ -385,7 +385,9 @@ impl Workspace {
             div()
                 .flex_1()
                 .min_w_0()
-                .child(crate::workspace::sidebar::view::middle_truncated(&title)),
+                // A title is prose: it fits by losing its end.
+                .truncate()
+                .child(title.clone()),
         )
         .when(recognized, |v| {
             v.child(crate::workspace::sidebar::view::tab_badge(

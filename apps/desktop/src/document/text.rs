@@ -78,6 +78,7 @@ pub(crate) const VIEW_FOR_AI: &str = crate::commands::table::SHOW_PSEUDONYMIZED_
 /// For AI's line above the outgoing text.
 pub(crate) const WHAT_WILL_BE_COPIED: &str = "What will be copied";
 pub(crate) const READ_ONLY: &str = "Read-only";
+pub(crate) const CHECK_FOR_MISSED: &str = "Check for missed identifiers before sharing.";
 
 pub(crate) const TRY_AGAIN: &str = "Try again";
 pub(crate) const CONVERT_TO_MARKDOWN: &str = crate::commands::table::CONVERT_TO_MARKDOWN.label;

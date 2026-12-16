@@ -330,6 +330,8 @@ impl DocumentView {
         let applied = self.pii.review.applied().len();
         let names = self.pending_name_count(cx);
         let summary = replacement_summary(busy, names, pending, applied, kept);
+        let search_focused =
+            gpui::Focusable::focus_handle(mapping.search.read(cx), cx).is_focused(window);
         let upgrade = self.pii.review.applied().iter().any(|a| {
             self.pii
                 .review
@@ -416,7 +418,11 @@ impl DocumentView {
                         .pl_2()
                         .rounded_md()
                         .border_1()
-                        .border_color(palette.border)
+                        .border_color(if search_focused {
+                            theme.search_accent()
+                        } else {
+                            palette.border
+                        })
                         .child(
                             gpui::svg()
                                 .data(ui::Icon::Search.data())
