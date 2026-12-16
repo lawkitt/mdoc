@@ -155,7 +155,8 @@ impl DocumentView {
         annotation: u64,
         cx: &mut Context<Self>,
     ) {
-        self.pii.mapping.show();
+        // The name card decides; the Inspector stays as the user left it,
+        // its row following along when it is open.
         let review = &self.pii.review;
         let selection = if annotation & KEPT_ID != 0 {
             self.kept_selection((annotation & !KEPT_ID) as usize)

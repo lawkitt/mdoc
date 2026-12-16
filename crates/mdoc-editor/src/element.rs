@@ -1812,8 +1812,10 @@ impl Element for EditorElement {
                 {
                     continue;
                 }
-                // A ring around the chip's own quads with an even 2 px gap, so
-                // it hugs the text the chip covers (#303).
+                // A soft wash over the chip's own quads, a little wider than
+                // the text: a scope of many places reads as marked words, not
+                // as boxes (#303).
+                let wash = gpui::Hsla { a: 0.12, ..*color };
                 let rings: Vec<_> = chip_quads(range.start, range.end, *color, window)
                     .into_iter()
                     .filter(|q| q.bounds.bottom() > low && q.bounds.top() < high)
@@ -1822,13 +1824,13 @@ impl Element for EditorElement {
                         let inset = (b.size.height * 0.1).min(px(3.));
                         gpui::quad(
                             Bounds::from_corners(
-                                point(b.left() - px(4.), b.top() + inset - px(2.)),
-                                point(b.right() + px(4.), b.bottom() - inset + px(2.)),
+                                point(b.left() - px(2.), b.top() + inset),
+                                point(b.right() + px(2.), b.bottom() - inset),
                             ),
-                            px(5.),
+                            px(3.),
+                            wash,
+                            px(0.),
                             gpui::transparent_black(),
-                            px(1.5),
-                            *color,
                             BorderStyle::Solid,
                         )
                     })

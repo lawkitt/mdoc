@@ -37,9 +37,24 @@ pub(super) fn detections(text: &str) -> Vec<Detection> {
 }
 
 pub(super) fn scenes(d: &mut Driver) -> Result<()> {
+    // The agreement as converted from its DOCX, which stays the Original.
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/product-media/Settlement agreement.docx");
+    let preview = mdoc_import::docx_preview::render_in_process(
+        &mdoc_import::docx_preview::read_source(&source).map_err(|e| e.to_string())?,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        crate::document::preview::read_comment_marks,
+        Default::default(),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
+            v.session.source = Some(source.clone());
+            v.begin_preview(source.clone());
+            v.load_docx(source, preview, window, cx);
+            v.preview.hide();
             v.editor.update(cx, |e, cx| e.set_text(AGREEMENT, cx));
         });
     })?;
@@ -52,6 +67,18 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
                 .review_mut()
                 .ingest(&text, detections(&text))
                 .expect("agreement fixture");
+            // The agreement's own reading: Ms Bennett is Maya Bennett, as a
+            // user links them; Daniel Bennett stays his own person.
+            let review = v.pii.review_mut();
+            let identity_of = |review: &mdoc_pii::Review, wording: &str| {
+                (review.variants().iter())
+                    .find(|x| &*x.original == wording)
+                    .map(|x| x.identity)
+                    .expect("fixture name")
+            };
+            let ms = identity_of(review, "Ms Bennett");
+            let maya = identity_of(review, "Maya Bennett");
+            review.merge_identity(ms, maya).expect("one person");
             v.pii.set_decision_clock(|| "14:02".into());
             v.pii.add_scan(Default::default());
             v.review_changed(cx);
@@ -69,25 +96,41 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             .text()
             .to_string()
     })?;
-    d.capture_with("focus-text", json!({}))?;
-    // The capture's Tab walk indents the line under the caret: take that
-    // back so For AI shows the same text.
-    d.change(|w, window, cx| {
-        w.active_view().unwrap().update(cx, |v, cx| {
-            for _ in 0..8 {
-                if v.editor.read(cx).text() == applied.as_str() {
-                    break;
+    // A capture's Tab walk types Tab into the text, indenting the line
+    // under the caret: each capture takes that back.
+    let restore = |d: &mut Driver| {
+        let applied = applied.clone();
+        d.change(move |w, window, cx| {
+            w.active_view().unwrap().update(cx, |v, cx| {
+                for _ in 0..8 {
+                    if v.editor.read(cx).text() == applied.as_str() {
+                        break;
+                    }
+                    v.editor.update(cx, |e, cx| e.undo_step(window, cx));
                 }
-                v.editor.update(cx, |e, cx| e.undo_step(window, cx));
-            }
-            v.show_for_ai(true, window, cx);
-        });
-    })?;
-    d.capture_with("focus-for-ai", json!({}))?;
+            });
+        })
+    };
+    d.capture_with("focus-text", json!({}))?;
+    restore(d)?;
     d.change(|w, window, cx| {
         w.active_view()
             .unwrap()
-            .update(cx, |v, cx| v.show_for_ai(false, window, cx));
+            .update(cx, |v, cx| v.show_for_ai(true, window, cx));
+    })?;
+    d.capture_with("focus-for-ai", json!({}))?;
+    // Original: the DOCX's pages in place of the text.
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.show_reading_view(crate::document::ReadingView::Original, window, cx)
+        });
+    })?;
+    d.capture_with("focus-original", json!({}))?;
+    restore(d)?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.show_reading_view(crate::document::ReadingView::Text, window, cx)
+        });
     })?;
     // The outline in the sidebar, the caret moved to Terms from it.
     d.change(|w, window, cx| {
@@ -104,10 +147,37 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         w.go_to_heading(terms, window, cx);
     })?;
     d.capture_with("focus-outline", json!({}))?;
+    restore(d)?;
     // Focus: the sidebar steps aside, the text stays where it was.
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
     d.capture_with("focus-mode", json!({}))?;
+    restore(d)?;
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    // The name card on a replaced name, in the body: what it became, where,
+    // and the way back.
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.close_replacements(window, cx);
+            let applied = v.pii.review().applied();
+            let maya = (applied.iter())
+                .find(|a| a.step.original() == "Maya Bennett")
+                .expect("Maya Bennett")
+                .step
+                .identity;
+            // Her first mention in the body, as Ms Bennett.
+            let id = (applied.iter())
+                .find(|a| a.step.identity == maya && a.step.original() == "Ms Bennett")
+                .expect("Ms Bennett")
+                .id;
+            v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+        });
+    })?;
+    d.capture_with("focus-name-card", json!({}))?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)
+        });
+    })?;
     // The smallest window: the same text, the header folded.
     d.resize(720., 480.)?;
     d.capture_with("focus-narrow", json!({"viewport": [720., 480.]}))?;
