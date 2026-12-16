@@ -19,3 +19,17 @@ The same clause in each: "…she may disclose them to her husband, Daniel Bennet
 → For AI "her husband, PERSON_1," (Same person) or "PERSON_2," (Different person).
 
 ## windows/ — pushed by the Windows hub (see #1882)
+
+Windows 11 Pro 26300 (Ryzen 9 3900X, 1600×900 at 100%), debug build, PrintWindow
+captures of the mdoc window only. Window sizes: 1100×780 and 720×480.
+Rows 2–4 use the hand-mark path above; `model-*` is the Standard model scan
+(Download & scan, then Replace all) in its own fresh profile.
+
+| Commit | Files |
+|---|---|
+| 7f381788 | dark-1100 r2-card-and-panel, r2-doubt-card, r2-after-replace, r2-for-ai-pending, r4-reply-page, r4-share-reply, model-for-ai-top, model-for-ai-end; dark-720 r2-card-and-panel, r2-doubt-card, r2-for-ai-pending, r4-share-reply; light-1100 r2-card-and-panel, r2-doubt-card, r2-after-replace, r2-for-ai-pending, r4-reply-page, r4-share-reply; light-720 r2-card-and-panel, r2-doubt-card, r2-for-ai-pending, r4-share-reply |
+| 94faab6b | dark-1100 r1-text, r1-docx-text-on-open, r1-original-chosen, r3-for-ai-pending, r3-review-done; dark-720 r1-text, r1-docx-text-on-open, r3-for-ai-pending, r3-review-done, r5-header; light-1100 r1-docx-text-on-open, r3-for-ai-pending, r3-review-done; light-720 r1-docx-text-on-open, r3-for-ai-pending, r3-review-done, r5-header |
+
+r4: the synthetic reply "PERSON_1 should sign first. PERSON_9 is not in the
+document." `r4-share-reply` shows "1 value restored · 1 unrecognized" in the
+caution colour; `r4-reply-page` (the saved reply page) shows it muted.
