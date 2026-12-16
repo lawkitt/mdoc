@@ -95,14 +95,16 @@ impl Workspace {
         );
         let delete = id.clone();
         menu = menu.child(ui::menu_divider(theme)).child(
-            ui::control("project-action-delete", text::DELETE_PROJECT, theme, true)
-                .text_color(style::markdown_style(theme).popover_danger)
-                .when(cfg!(test), |v| {
-                    v.debug_selector(|| "project-action-delete".into())
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.project_menu_delete(delete.clone(), window, cx)
-                })),
+            ui::destructive(
+                ui::control("project-action-delete", text::DELETE_PROJECT, theme, true),
+                theme,
+            )
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "project-action-delete".into())
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.project_menu_delete(delete.clone(), window, cx)
+            })),
         );
         Some(
             ui::popover(
@@ -570,10 +572,13 @@ impl Workspace {
                             ),
                     )
                     .child(
-                        self.page_control(
-                            SharedString::from(format!("project-reply-delete-{index}")),
-                            text::DELETE,
-                            cx,
+                        ui::destructive(
+                            self.page_control(
+                                SharedString::from(format!("project-reply-delete-{index}")),
+                                text::DELETE,
+                                cx,
+                            ),
+                            self.window.theme.get(),
                         )
                         .flex_shrink_0()
                         .aria_label(text::delete_named(&reply.title))
@@ -678,17 +683,21 @@ impl Workspace {
                         .map(|category| {
                             let id = id.clone();
                             let on = !skipped.contains(&category);
-                            self.page_control(
-                                SharedString::from(format!("page-category-{}", category.token())),
-                                text::category_toggle(on, category.detection_label()),
-                                cx,
+                            let theme = self.window.theme.get();
+                            ui::toggle_chip(
+                                self.page_control(
+                                    SharedString::from(format!(
+                                        "page-category-{}",
+                                        category.token()
+                                    )),
+                                    "",
+                                    cx,
+                                ),
+                                category.detection_label(),
+                                theme.category(category),
+                                on,
+                                theme,
                             )
-                            .role(gpui::Role::CheckBox)
-                            .aria_toggled(if on {
-                                gpui::Toggled::True
-                            } else {
-                                gpui::Toggled::False
-                            })
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.toggle_project_category(&id, category, cx)

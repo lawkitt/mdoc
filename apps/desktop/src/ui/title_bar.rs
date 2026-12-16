@@ -12,7 +12,6 @@ pub fn notice_bell(title: &crate::ui::style::TitleBar, theme: Theme) -> Option<A
         return None;
     }
     let open = title.notices_open.get();
-    let amber = crate::ui::style::markdown_style(theme).alert_warning;
     let bell = title.notices_bell.clone();
     Some(
         div()
@@ -36,22 +35,10 @@ pub fn notice_bell(title: &crate::ui::style::TitleBar, theme: Theme) -> Option<A
                 }),
             )
             .child(
-                div()
+                super::count_badge(count.to_string(), super::Tone::Review, theme)
                     .absolute()
                     .top(px(3.))
-                    .right(px(2.))
-                    .min_w(px(14.))
-                    .h(px(14.))
-                    .px(px(3.))
-                    .rounded_full()
-                    .bg(amber)
-                    .text_color(theme.badge_fg())
-                    .text_size(px(crate::ui::tokens::TEXT_BADGE))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(count.to_string()),
+                    .right(px(2.)),
             )
             .into_any_element(),
     )
@@ -111,7 +98,7 @@ fn caption_buttons(window: &Window, theme: Theme) -> Option<AnyElement> {
     let button = |id: &'static str, glyph: &'static str, area: gpui::WindowControlArea| {
         div()
             .id(id)
-            .w(px(40.))
+            .w(px(crate::ui::tokens::CAPTION_BUTTON_WIDTH))
             .h_full()
             .flex()
             .items_center()

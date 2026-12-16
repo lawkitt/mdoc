@@ -3,7 +3,7 @@
 //! scan left over from an earlier scene. A scene passes `capture_with` only
 //! what its own screen changes, so a stray overlay fails on the screen it
 //! strays onto.
-use super::{Driver, HEIGHT, Result, WIDTH, ai, shelf};
+use super::{Driver, HEIGHT, Result, WIDTH, ai, gallery, shelf};
 use crate::{review::CompareMode, workspace::Workspace};
 use mdoc_store::session_store::ThemeChoice;
 use serde_json::{Value, json};
@@ -189,6 +189,8 @@ impl Driver {
                         .map(|stage| (stage.state(cx), stage.resting()))
                 })
                 .map_err(|e| e.to_string())
+        } else if self.window.downcast::<gallery::Gallery>().is_some() {
+            Ok((json!({"gallery": true}), json!({})))
         } else {
             Ok((json!({"model_comparison": true}), json!({})))
         }

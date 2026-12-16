@@ -28,8 +28,11 @@ pub fn bind_keys(cx: &mut App) {
 
 /// Replace the platform prompt for the rest of the app's life.
 pub fn install(theme: Rc<Cell<Theme>>, cx: &mut App) {
-    cx.set_prompt_builder(move |_, message, detail, buttons, handle, window, cx| {
-        let view = cx.new(|cx| ConfirmDialog::new(theme.get(), message, detail, buttons, cx));
+    cx.set_prompt_builder(move |level, message, detail, buttons, handle, window, cx| {
+        let view = cx.new(|cx| {
+            let critical = level == gpui::PromptLevel::Critical;
+            ConfirmDialog::new(theme.get(), critical, message, detail, buttons, cx)
+        });
         let first = view
             .read(cx)
             .buttons
@@ -53,6 +56,8 @@ pub fn install(theme: Rc<Cell<Theme>>, cx: &mut App) {
 
 pub struct ConfirmDialog {
     theme: Theme,
+    /// The default deletes or removes: it is drawn destructive.
+    critical: bool,
     message: SharedString,
     detail: Option<SharedString>,
     buttons: Vec<(PromptButton, FocusHandle)>,
@@ -62,6 +67,7 @@ pub struct ConfirmDialog {
 impl ConfirmDialog {
     fn new(
         theme: Theme,
+        critical: bool,
         message: &str,
         detail: Option<&str>,
         buttons: &[PromptButton],
@@ -69,6 +75,7 @@ impl ConfirmDialog {
     ) -> Self {
         Self {
             theme,
+            critical,
             message: message.to_owned().into(),
             detail: detail.map(|detail| detail.to_owned().into()),
             buttons: buttons
@@ -109,11 +116,14 @@ impl ConfirmDialog {
         platform_order(&labels, self.cancel_index(), cfg!(target_os = "macos"))
     }
 
-    /// The default is filled; the others are outlined.
+    /// The default is filled, or red when it deletes; the others are
+    /// outlined.
     fn button(&self, index: usize, theme: Theme, cx: &mut Context<Self>) -> ui::Control {
         let (button, focus) = &self.buttons[index];
         let label = button.label().clone();
-        let control = if index == 0 {
+        let control = if index == 0 && self.critical {
+            ui::destructive_button(("confirm-button", index), label, theme, true)
+        } else if index == 0 {
             ui::filled_button(("confirm-button", index), label, theme, true)
         } else {
             // As tall as the filled default, so the row lines up.
@@ -177,11 +187,13 @@ impl Render for ConfirmDialog {
                     Some(DIALOG),
                 )
                 .when_some(self.detail.clone(), |v, detail| v.aria_description(detail))
-                .w(px(420.))
-                .p_5()
+                // Quiet.md's dialog: 24 in, its parts 8 apart and the
+                // buttons 16 below them.
+                .w(px(super::tokens::DIALOG_WIDTH))
+                .p_6()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_2()
                 // ⌘D / Alt+D: Don't Save, as in the platform's save sheets.
                 .on_action(cx.listener(|this, _: &Discard, _, cx| {
                     match this.position(super::text::DONT_SAVE) {
@@ -209,7 +221,7 @@ impl Render for ConfirmDialog {
                         .justify_end()
                         .items_center()
                         .gap_2()
-                        .pt_1()
+                        .pt_2()
                         .children(leading)
                         .when(cfg!(target_os = "macos"), |v| v.child(div().flex_1()))
                         .children(trailing)

@@ -607,7 +607,7 @@ impl Workspace {
             .find(|reply| reply.id == id)
             .map_or_else(|| text::THIS_REPLY.to_string(), |r| text::quoted(&r.title));
         let answer = window.prompt(
-            PromptLevel::Warning,
+            PromptLevel::Critical,
             &text::delete_title(title),
             Some(text::DELETE_DETAIL),
             &[text::DELETE, crate::ui::text::CANCEL],

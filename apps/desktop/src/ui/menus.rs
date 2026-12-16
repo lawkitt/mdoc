@@ -31,7 +31,11 @@ pub fn menu_row_because(
     let label = label.into();
     let reason = reason.filter(|_| !enabled);
     // Disabled rows fade their label and shortcut; the reason stays legible.
-    let fade = if enabled { 1. } else { 0.45 };
+    let fade = if enabled {
+        1.
+    } else {
+        super::tokens::DISABLED_OPACITY
+    };
     focus_ring(id, theme)
         .role(gpui::Role::MenuItem)
         .aria_label(label.clone())
@@ -43,7 +47,7 @@ pub fn menu_row_because(
         .flex()
         .items_center()
         .gap_2()
-        .min_w(px(220.))
+        .min_w(px(super::tokens::MENU_WIDTH))
         .px_2()
         .min_h(px(super::tokens::MENU_ROW_HEIGHT))
         .when(reason.is_some(), |v| v.py_1())
@@ -54,14 +58,14 @@ pub fn menu_row_because(
         })
         .child(
             div()
-                .w(px(14.))
+                .w(px(super::tokens::ICON))
                 .flex_shrink_0()
                 .opacity(fade)
                 .when(checked == Some(true), |v| {
                     v.child(
                         gpui::svg()
                             .data(Icon::Check.data())
-                            .size(px(14.))
+                            .size(px(super::tokens::ICON))
                             .text_color(p.header_fg),
                     )
                 }),
@@ -95,5 +99,9 @@ pub fn menu_row_because(
 
 /// A thin divider between menu groups.
 pub fn menu_divider(theme: Theme) -> gpui::Div {
-    div().my_1().h(px(1.)).mx_2().bg(theme.pdf_style().border)
+    div()
+        .my_1()
+        .h(px(super::tokens::RULE))
+        .mx_2()
+        .bg(theme.pdf_style().border)
 }

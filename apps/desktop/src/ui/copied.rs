@@ -18,7 +18,7 @@ pub fn copied_look(control: Control, copied: bool, idle: Hsla, theme: Theme) -> 
             button.child(
                 gpui::svg()
                     .data(Icon::Check.data())
-                    .size(px(12.))
+                    .size(px(super::tokens::ICON_SMALL))
                     .text_color(theme.applied_text()),
             )
         })

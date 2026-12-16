@@ -7,7 +7,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.cx.update_window(d.window, |_, window, cx| {
         // Render the shared confirm component without starting a removal job.
         drop(window.prompt(
-            PromptLevel::Warning,
+            PromptLevel::Critical,
             &format!(
                 "Remove {} model files?",
                 settings::Model::Pii(settings::PiiModel::Fp16).name()

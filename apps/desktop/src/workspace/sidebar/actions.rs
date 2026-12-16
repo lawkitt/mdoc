@@ -546,7 +546,7 @@ impl Workspace {
         };
         let detail = super::text::delete_detail(documents.len());
         let answer = window.prompt(
-            PromptLevel::Warning,
+            PromptLevel::Critical,
             &title,
             Some(detail),
             &[

@@ -11,16 +11,9 @@ impl Workspace {
         let toast = self.project_ui.toast.as_ref()?;
         let theme = self.window.theme.get();
         let palette = theme.pdf_style();
-        let panel = ui::panel("move-toast", theme)
+        let panel = ui::toast("move-toast", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "move-toast".into()))
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_3()
-            .py_2()
             .max_w(px(520.))
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
-            .role(gpui::Role::Status)
             .child(div().flex_1().min_w_0().child(toast.text.clone()))
             .when(toast.undo.is_some(), |v| {
                 v.child(

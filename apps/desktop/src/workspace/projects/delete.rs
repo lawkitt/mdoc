@@ -33,7 +33,7 @@ impl Workspace {
         let count = members.len();
         let answer = if count == 0 {
             window.prompt(
-                PromptLevel::Warning,
+                PromptLevel::Critical,
                 &text::delete_project_question(&name),
                 Some(text::DELETE_EMPTY_DETAIL),
                 &[text::DELETE_BUTTON, crate::ui::text::CANCEL],

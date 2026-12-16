@@ -337,10 +337,6 @@ pub(crate) const NAME_CHANGED: &str = "That name changed meanwhile. Try again.";
 /// The categories to detect.
 pub(crate) const CATEGORIES_NOTE: &str =
     "Scans skip categories that are off. Names you mark yourself are still replaced.";
-/// A category's toggle, ticked or not.
-pub(crate) fn category_toggle(on: bool, label: &str) -> String {
-    format!("{} {}", if on { "✓" } else { "○" }, label)
-}
 /// The Project's lists.
 pub(crate) const ALWAYS_AND_NEVER: &str = "Always and never replace";
 pub(crate) const LISTS_NOTE: &str = "Scans in this Project's documents propose what you marked yourself and skip \

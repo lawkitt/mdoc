@@ -65,6 +65,7 @@ mod document;
 mod encoder;
 mod expect;
 mod focus;
+mod gallery;
 mod home;
 mod palette;
 mod projects;
@@ -453,6 +454,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(projects::delete(d, project))?;
     scene!(projects::new_project::scenes(d))?;
     scene!(ui::scenes(d))?;
+    scene!(gallery::scenes(d))?;
     scene!(document::comparison::scenes(d, &view))?;
     scene!(document::import::scenes(d))?;
     scene!(review::restore::saved_reply(d))?;

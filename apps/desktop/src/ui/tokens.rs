@@ -25,6 +25,42 @@ pub const CONTROL_HEIGHT: f32 = 30.;
 pub const MENU_ROW_HEIGHT: f32 = 32.;
 /// A row in the sidebar.
 pub const SIDEBAR_ROW_HEIGHT: f32 = 30.;
+/// An icon button in a header or a toolbar.
+pub const TOOL_HEIGHT: f32 = 28.;
+/// A badge or a toggle chip's height.
+pub const BADGE_HEIGHT: f32 = 20.;
+/// A checkbox's side.
+pub const CHECKBOX: f32 = 16.;
+/// A switch: its track, and the thumb that travels inside it.
+pub const SWITCH_WIDTH: f32 = 32.;
+pub const SWITCH_HEIGHT: f32 = 18.;
+pub const SWITCH_THUMB: f32 = 12.;
+/// A glyph in a control, the small one beside a caption, and the large
+/// one that leads an empty card.
+pub const ICON: f32 = 16.;
+pub const ICON_SMALL: f32 = 12.;
+pub const ICON_LARGE: f32 = 24.;
+/// A colour dot: a category's, a Project's.
+pub const DOT: f32 = 8.;
+/// A rule between groups, and a progress bar's track.
+pub const RULE: f32 = 1.;
+pub const PROGRESS_HEIGHT: f32 = 3.;
+/// Widths: a menu (Quiet.md's small one), an empty pane's card, a dialog,
+/// and a Windows or Linux caption button.
+pub const MENU_WIDTH: f32 = 224.;
+pub const CARD_WIDTH: f32 = 440.;
+pub const DIALOG_WIDTH: f32 = 448.;
+pub const CAPTION_BUTTON_WIDTH: f32 = 40.;
+/// A key hint's edge: mid-grey, faint, so it reads on any button it sits
+/// in, filled or not.
+pub const HINT_EDGE: Hsla = Hsla {
+    h: 0.,
+    s: 0.,
+    l: 0.5,
+    a: 0.45,
+};
+/// A control that cannot be used now: all of it at this opacity.
+pub const DISABLED_OPACITY: f32 = 0.5;
 
 // Interface text at the default interface size (#1879: 13–14 px, with
 // document text and zoom kept apart). Small and Large move the whole scale
@@ -156,6 +192,15 @@ pub fn palette(theme: Theme) -> Palette {
 impl Palette {
     /// A tint laid over `surface`, as one opaque colour: for the places
     /// that need a solid fill (a selected sidebar row, a tooltip).
+    /// A destructive button's fill: its red, faint.
+    pub fn destructive_soft(self) -> Hsla {
+        let dark = self.ground.l < 0.5;
+        Hsla {
+            a: if dark { 0.1 } else { 0.08 },
+            ..self.destructive
+        }
+    }
+
     pub fn over(self, surface: Hsla, tint: Hsla) -> Hsla {
         blend(surface, tint)
     }
@@ -163,6 +208,31 @@ impl Palette {
 
 /// The floating surface's shadow: a half-point ring and a soft drop,
 /// instead of a border and a hard shadow.
+/// A card at rest in a page: the hairline ring and a 1–2 px drop, as
+/// Quiet.md's frame edge.
+pub fn frame_shadow(theme: Theme) -> Vec<BoxShadow> {
+    let p = palette(theme);
+    vec![
+        BoxShadow {
+            color: p.hairline,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(0.5),
+            inset: false,
+        },
+        BoxShadow {
+            color: Hsla {
+                a: p.shadow.a / 3.,
+                ..p.shadow
+            },
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(2.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+    ]
+}
+
 pub fn floating_shadow(theme: Theme) -> Vec<BoxShadow> {
     let p = palette(theme);
     vec![
@@ -199,7 +269,14 @@ pub enum Family {
 }
 
 impl Family {
-    #[cfg(test)]
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
     pub const ALL: [Family; 7] = [
         Family::Person,
         Family::Organization,
@@ -377,6 +454,21 @@ mod contrast_tests {
             }
             check("replaced on its tint", p.replaced, p.replaced_bg, 4.5);
             check("text on its replaced tint", p.text, p.replaced_bg, 4.5);
+            for bg in [p.page, p.floating] {
+                let soft = blend(bg, p.destructive_soft());
+                check("destructive on its soft fill", p.destructive, soft, 4.5);
+                let hovered = blend(soft, p.destructive_soft());
+                check(
+                    "destructive on its hovered fill",
+                    p.destructive,
+                    hovered,
+                    4.5,
+                );
+                // An off switch and an empty checkbox: their edge and thumb.
+                let track = blend(bg, p.selected);
+                check("an off switch's edge", p.focus_ring, track, 3.);
+                check("an empty checkbox's edge", p.focus_ring, bg, 3.);
+            }
             check("on primary", p.on_primary, p.primary, 4.5);
             check("primary on page", p.primary, p.page, 3.);
             check("on review", p.on_review, p.review, 4.5);

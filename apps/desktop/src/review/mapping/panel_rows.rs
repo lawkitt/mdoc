@@ -233,9 +233,6 @@ impl DocumentView {
         toggle: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme.get();
-        let palette = theme.pdf_style();
-        let filled = tick != Tick::Off;
-        let (fill, mark) = theme.checkbox();
         div()
             .id(id)
             .role(gpui::Role::CheckBox)
@@ -246,32 +243,14 @@ impl DocumentView {
                 Tick::Mixed => gpui::Toggled::Mixed,
             })
             .flex_shrink_0()
-            .size(px(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-            .border_1()
-            .border_color(if filled {
-                fill
-            } else {
-                Hsla {
-                    a: 0.7,
-                    ..palette.header_muted
-                }
-            })
-            .when(filled, |v| v.bg(fill))
-            .when(tick == Tick::On, |v| {
-                v.child(
-                    gpui::svg()
-                        .data(ui::Icon::Check.data())
-                        .size(px(11.))
-                        .text_color(mark),
-                )
-            })
-            .when(tick == Tick::Mixed, |v| {
-                v.child(div().w(px(7.)).h(px(1.5)).bg(mark))
-            })
+            .child(ui::checkbox(
+                match tick {
+                    Tick::On => ui::Check::On,
+                    Tick::Off => ui::Check::Off,
+                    Tick::Mixed => ui::Check::Mixed,
+                },
+                theme,
+            ))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();

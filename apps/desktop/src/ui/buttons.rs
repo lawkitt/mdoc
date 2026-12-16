@@ -53,7 +53,7 @@ fn card_button(
         .text_size(px(super::tokens::TEXT_BODY))
         .child(label)
         .when(enabled, |v| v.cursor_pointer())
-        .when(!enabled, |v| v.opacity(0.45))
+        .when(!enabled, |v| v.opacity(super::tokens::DISABLED_OPACITY))
 }
 
 /// The one prominent action of a card or dialog.
@@ -66,6 +66,28 @@ pub fn primary_button(
     let p = theme.pdf_style();
     outlined(card_button(id, label, enabled, theme).px_3(), theme)
         .when(enabled, |v| v.hover(move |s| s.bg(p.placeholder_bg)))
+}
+
+/// A button that deletes or removes: red text on its faint red, deeper
+/// under the pointer.
+pub fn destructive_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    theme: Theme,
+    enabled: bool,
+) -> Control {
+    let p = theme.palette();
+    let soft = p.destructive_soft();
+    let deeper = p.over(soft, soft);
+    card_button(id, label, enabled, theme)
+        .px_3()
+        .h(px(super::tokens::CONTROL_HEIGHT))
+        .flex()
+        .items_center()
+        .bg(soft)
+        .text_color(p.destructive)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .when(enabled, |v| v.hover(move |s| s.bg(deeper)))
 }
 
 /// The header's one filled button: ink on paper inverted, so it is
@@ -95,7 +117,7 @@ pub fn filled_button(
         .font_weight(gpui::FontWeight::MEDIUM)
         .child(label)
         .when(enabled, |v| v.cursor_pointer().hover(|s| s.opacity(0.88)))
-        .when(!enabled, |v| v.opacity(0.45))
+        .when(!enabled, |v| v.opacity(super::tokens::DISABLED_OPACITY))
 }
 
 /// A keyboard hint inside a button or menu row, such as "⌘↩".
@@ -104,13 +126,13 @@ pub fn key_hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
         .px(px(4.))
         .rounded(px(super::tokens::RADIUS_SMALL))
         .border_1()
-        .border_color(gpui::hsla(0., 0., 0.5, 0.45))
+        .border_color(super::tokens::HINT_EDGE)
         .text_size(px(super::tokens::TEXT_CAPTION))
         .opacity(0.8)
         .child(text.into())
 }
 
-/// A 28 px header icon control, quieter than [`icon_button`].
+/// A header icon control, a tool's height,, quieter than [`icon_button`].
 pub fn header_icon(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
@@ -152,7 +174,7 @@ pub fn header_icon_untipped(
     let p = theme.pdf_style();
     control_base(id, label.into(), theme, true)
         .p_0()
-        .size(px(28.))
+        .size(px(super::tokens::TOOL_HEIGHT))
         .flex()
         .items_center()
         .justify_center()
@@ -160,7 +182,7 @@ pub fn header_icon_untipped(
         .child(
             gpui::svg()
                 .data(icon.data())
-                .size(px(16.))
+                .size(px(super::tokens::ICON))
                 .text_color(if on { p.header_fg } else { p.header_muted }),
         )
 }
@@ -176,7 +198,7 @@ pub fn split_button(
 ) -> (gpui::Div, Control) {
     let p = theme.pdf_style();
     let more = header_menu_icon(more_id, more_label, Icon::ChevronDown, theme, open)
-        .w(px(22.))
+        .w(px(super::tokens::CONTROL_HEIGHT - 8.))
         .h(px(super::tokens::CONTROL_HEIGHT - 2.));
     let frame = div()
         .flex()
@@ -192,7 +214,12 @@ pub fn split_button(
                 .items_center()
                 .font_weight(gpui::FontWeight::MEDIUM),
         )
-        .child(div().w(px(1.)).h(px(16.)).bg(p.border));
+        .child(
+            div()
+                .w(px(super::tokens::RULE))
+                .h(px(super::tokens::ICON))
+                .bg(p.border),
+        );
     (frame, more)
 }
 
@@ -231,7 +258,7 @@ fn control_base(
         .when(enabled, |v| {
             v.cursor_pointer().hover(move |s| s.bg(p.placeholder_bg))
         })
-        .when(!enabled, |v| v.opacity(0.45))
+        .when(!enabled, |v| v.opacity(super::tokens::DISABLED_OPACITY))
 }
 
 pub fn control(
@@ -252,7 +279,7 @@ pub fn close_control(id: impl Into<gpui::ElementId>, theme: Theme) -> Control {
 }
 
 /// The height of a [`floating_button`]; labels floating beside one center on it.
-pub const FLOATING_BUTTON_HEIGHT: f32 = 32.;
+pub const FLOATING_BUTTON_HEIGHT: f32 = super::tokens::MENU_ROW_HEIGHT;
 
 /// An outlined icon-and-text control that floats over content; `label` is its
 /// tooltip and accessible name, `text` what it shows.
@@ -277,7 +304,7 @@ pub fn floating_button(
         .child(
             gpui::svg()
                 .data(icon.data())
-                .size(px(16.))
+                .size(px(super::tokens::ICON))
                 .text_color(p.header_fg),
         )
         .child(text.into())

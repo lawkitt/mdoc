@@ -88,11 +88,14 @@ impl Workspace {
                         )),
                     )
                     .child(
-                        ui::control(
-                            gpui::SharedString::from(format!("delete-project-{}", summary.id)),
-                            text::DELETE,
+                        ui::destructive(
+                            ui::control(
+                                gpui::SharedString::from(format!("delete-project-{}", summary.id)),
+                                text::DELETE,
+                                theme,
+                                true,
+                            ),
                             theme,
-                            true,
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {

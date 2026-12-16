@@ -176,7 +176,7 @@ impl Workspace {
         }
         asked.sort();
         let answer = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             &text::forget_identity_question(&aliases),
             Some(&text::forget_identity_detail(aliases.len(), changed)),
             &[text::FORGET_IDENTITY, crate::ui::text::CANCEL],

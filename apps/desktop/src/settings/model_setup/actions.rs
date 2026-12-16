@@ -76,7 +76,7 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         let prompt = window.prompt(
-            PromptLevel::Warning,
+            PromptLevel::Critical,
             &text::remove_model_files(model.name()),
             Some(text::REMOVE_MODEL_KEEPS),
             &[text::REMOVE, crate::ui::text::CANCEL],

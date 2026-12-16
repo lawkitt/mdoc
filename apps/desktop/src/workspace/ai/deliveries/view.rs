@@ -3,7 +3,7 @@
 use crate::ui;
 use crate::workspace::Workspace;
 use crate::workspace::ai::text;
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, prelude::*, px};
 
 impl Workspace {
     /// The AI card's badge: how many things arrived and are not opened
@@ -26,15 +26,8 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.85))
                 .flex_shrink_0()
-                .px_2()
-                .py(px(1.))
                 .rounded_full()
-                // The neutral badge (decision 33).
-                .bg(theme.palette().primary)
-                .text_color(theme.palette().on_primary)
-                .text_size(px(crate::ui::tokens::TEXT_BADGE))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(text::new_count(count))
+                .child(ui::badge(text::new_count(count), ui::Tone::Neutral, theme))
                 .on_click(cx.listener(|this, _, window, cx| this.open_newest(window, cx)))
                 .into_any_element(),
         )
@@ -48,25 +41,16 @@ impl Workspace {
         }
         let theme = self.window.theme.get();
         Some(
-            div()
-                .when(cfg!(test), |v| v.debug_selector(|| "rail-ai-badge".into()))
-                .absolute()
-                .top(px(1.))
-                .right(px(0.))
-                .min_w(px(14.))
-                .h(px(14.))
-                .px(px(3.))
-                .rounded_full()
-                // The neutral badge (decision 33).
-                .bg(theme.palette().primary)
-                .text_color(theme.palette().on_primary)
-                .text_size(px(crate::ui::tokens::TEXT_BADGE))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(SharedString::from(text::badge_count(count)))
-                .into_any_element(),
+            ui::count_badge(
+                SharedString::from(text::badge_count(count)),
+                ui::Tone::Neutral,
+                theme,
+            )
+            .when(cfg!(test), |v| v.debug_selector(|| "rail-ai-badge".into()))
+            .absolute()
+            .top(px(1.))
+            .right(px(0.))
+            .into_any_element(),
         )
     }
 }

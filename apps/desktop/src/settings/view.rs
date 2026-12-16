@@ -439,11 +439,6 @@ impl Panel {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // On is the accent; off is neutral grey, so an off switch never
-        // reads as a tinted on one.
-        let accent = theme.accent();
-        let p = theme.pdf_style();
-        let off = p.header_muted;
         self.scrolled_quiet(id, "", theme, enabled, cx)
             .when(cfg!(test), |v| v.debug_selector(move || id.into()))
             .role(gpui::Role::Switch)
@@ -453,23 +448,9 @@ impl Panel {
             } else {
                 gpui::Toggled::False
             })
-            .w(px(36.))
-            .h(px(22.))
-            .p(px(3.))
+            .p_0()
             .rounded_full()
-            .flex()
-            .items_center()
-            .border_1()
-            .border_color(if on { accent } else { off })
-            .bg(if on { accent } else { p.placeholder_bg })
-            .when(on, |v| v.justify_end())
-            .child(
-                div()
-                    .w(px(14.))
-                    .h(px(14.))
-                    .rounded_full()
-                    .bg(if on { p.bg } else { off }),
-            )
+            .child(ui::switch(on, theme))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if enabled {
                     this.flip_switch(flip, cx);
@@ -621,29 +602,20 @@ impl Panel {
                     .children(mdoc_pii::Category::DETECTED.into_iter().map(|category| {
                         let on = self.draft.categories.detects(category);
                         let id = format!("settings-detect-{}", category.token());
-                        self.scrolled_control(
-                            gpui::SharedString::from(id.clone()),
-                            format!(
-                                "{} {}",
-                                if on { "✓" } else { "○" },
-                                category.detection_label()
+                        ui::toggle_chip(
+                            self.scrolled_control(
+                                gpui::SharedString::from(id.clone()),
+                                "",
+                                theme,
+                                true,
+                                cx,
                             ),
+                            category.detection_label(),
+                            theme.category(category),
+                            on,
                             theme,
-                            true,
-                            cx,
                         )
                         .when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
-                        .role(gpui::Role::CheckBox)
-                        .aria_label(category.detection_label())
-                        .aria_toggled(if on {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
-                        .when(on, |v| {
-                            v.bg(theme.sidebar_selected()).border_color(theme.accent())
-                        })
-                        .when(!on, |v| v.text_color(p.header_muted))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.set_detects(category, !on, cx)),
                         )
@@ -675,15 +647,9 @@ impl Panel {
                 self.setting_row(
                     title,
                     description,
-                    div()
-                        .id(id)
+                    ui::field(id, theme)
                         .key_context("SettingsNumber")
                         .w(px(80.))
-                        .border_1()
-                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                        .border_color(theme.pdf_style().border)
-                        .px_2()
-                        .py_1()
                         .child(input.clone())
                         .map(|v| {
                             ui::reveal_focus(

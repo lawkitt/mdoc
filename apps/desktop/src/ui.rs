@@ -7,6 +7,7 @@
 mod buttons;
 mod cards;
 pub(crate) mod confirm_dialog;
+mod controls;
 mod copied;
 mod menus;
 mod popover;
@@ -26,13 +27,16 @@ use gpui::{
 use std::time::Duration;
 
 pub use buttons::{
-    FLOATING_BUTTON_HEIGHT, action_control, close_control, control, filled_button, floating_button,
-    header_icon, header_icon_untipped, header_menu_icon, key_hint, link_button, primary_button,
-    split_button,
+    FLOATING_BUTTON_HEIGHT, action_control, close_control, control, destructive_button,
+    filled_button, floating_button, header_icon, header_icon_untipped, header_menu_icon, key_hint,
+    link_button, primary_button, split_button,
 };
 pub use cards::{
     card_actions, card_error, card_hint, card_note, card_surface, card_text, card_title,
     model_attribution, setup_progress, state_card,
+};
+pub use controls::{
+    Check, Tone, badge, checkbox, count_badge, destructive, field, switch, toast, toggle_chip,
 };
 pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
@@ -54,10 +58,9 @@ pub fn panel(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
         .id(id)
         .occlude()
         .rounded(px(self::tokens::RADIUS_CARD))
+        // The ring in the shadow is its edge: no border (Quiet.md's).
         .shadow(self::tokens::floating_shadow(theme))
         .bg(theme.palette().floating)
-        .border_1()
-        .border_color(p.border)
         .text_color(p.header_fg)
         .text_size(px(crate::ui::tokens::TEXT_BODY))
 }
@@ -81,7 +84,7 @@ pub fn side_pane(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful
 pub fn spinner(id: impl Into<gpui::ElementId>, theme: Theme) -> AnyElement {
     gpui::svg()
         .data(include_bytes!("../resources/ui/spinner.svg"))
-        .size(px(14.))
+        .size(px(self::tokens::ICON_SMALL))
         .flex_shrink_0()
         .text_color(theme.accent())
         .with_animations(
@@ -155,7 +158,7 @@ pub fn progress_bar(received: u64, total: u64, theme: Theme) -> gpui::Div {
         (received as f32 / total as f32).clamp(0., 1.)
     };
     div()
-        .h(px(3.))
+        .h(px(self::tokens::PROGRESS_HEIGHT))
         .w_full()
         .rounded_full()
         .bg(theme.pdf_style().placeholder_bg)

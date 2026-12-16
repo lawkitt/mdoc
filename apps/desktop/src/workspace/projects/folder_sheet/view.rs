@@ -31,7 +31,6 @@ impl Workspace {
         }
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let (fill, mark) = theme.checkbox();
         let rows = sheet.rows().iter().enumerate().map(|(index, row)| {
             let status = row.status.label();
             let spoken = match &status {
@@ -61,32 +60,7 @@ impl Workspace {
                 .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.placeholder_bg))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .size(px(15.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                        .border_1()
-                        .border_color(if row.ticked {
-                            fill
-                        } else {
-                            gpui::Hsla {
-                                a: 0.7,
-                                ..p.header_muted
-                            }
-                        })
-                        .when(row.ticked, |v| {
-                            v.bg(fill).child(
-                                gpui::svg()
-                                    .data(ui::Icon::Check.data())
-                                    .size(px(11.))
-                                    .text_color(mark),
-                            )
-                        }),
-                )
+                .child(ui::checkbox(ui::Check::of(row.ticked), theme))
                 .child(
                     div()
                         .flex_1()

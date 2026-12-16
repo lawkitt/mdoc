@@ -181,12 +181,6 @@ impl Theme {
         self.palette().ground
     }
 
-    /// A ticked checkbox: the primary button's ink, and the tick on it.
-    pub fn checkbox(self) -> (Hsla, Hsla) {
-        let p = self.palette();
-        (p.primary, p.on_primary)
-    }
-
     /// The content card's hairline edge on the ground.
     pub fn card_border(self) -> Hsla {
         self.palette().hairline
@@ -261,13 +255,7 @@ impl Theme {
     }
 }
 
-impl Theme {
-    /// Text on the notices bell's amber badge: dark on the dark theme's
-    /// lighter amber, white on the light theme's deeper one.
-    pub fn badge_fg(self) -> Hsla {
-        self.palette().on_review
-    }
-}
+impl Theme {}
 
 pub fn markdown_style(theme: Theme) -> SyntaxStyle {
     let mut style = SyntaxStyle {

@@ -91,6 +91,7 @@ new-project-sheet
 new-project-page
 move-to-new-project-name
 confirm-remove-model
+kit-gallery
 model-comparison
 conversion-failed
 conversion-cancelled
