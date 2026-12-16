@@ -526,14 +526,16 @@ impl Render for DocumentView {
             )
             // View › Edit, Original and Pseudonymized: the view switcher's
             // segments.
-            .on_action(cx.listener(|this, _: &ShowEditView, window, cx| {
-                this.set_view_mode(None, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &ShowEditView, window, cx| {
+                    this.show_for_ai(false, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ShowOriginalView, window, cx| {
                 this.set_view_mode(Some(crate::review::CompareMode::Original), window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowPseudonymizedView, window, cx| {
-                this.set_view_mode(Some(crate::review::CompareMode::Pseudonymized), window, cx)
+                this.show_for_ai(true, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowReplacements, window, cx| {
                 this.show_replacements(window, cx)

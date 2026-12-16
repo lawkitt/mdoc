@@ -35,7 +35,7 @@ pub(crate) fn reply_marks(
         border: gpui::Hsla { a: 0.5, ..accent },
         text_color: Some(accent),
         underline: None,
-        dotted: false,
+        line: mdoc_editor::UnderlineLine::Solid,
     };
     (restored.restored.iter().enumerate())
         .map(|(i, (range, _))| mark(i as u64, range.clone(), gold))

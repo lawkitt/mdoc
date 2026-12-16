@@ -473,7 +473,7 @@ fn pii_annotation_geometry_matrix(cx: &mut TestAppContext) {
                 border: gpui::transparent_black(),
                 text_color: None,
                 underline: None,
-                dotted: false,
+                line: mdoc_editor::UnderlineLine::Solid,
             })
             .collect();
         app.update(cx, |app, cx| {

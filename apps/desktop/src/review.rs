@@ -10,6 +10,7 @@ mod project_names;
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::{CompareState, SwitcherRest};
 mod discovery;
+mod drawing;
 mod edit_scan;
 mod hand_copy;
 mod highlights;
@@ -138,6 +139,9 @@ pub(crate) struct ReviewUi {
     /// The popup's last measured anchor. Right after an edit the editor has
     /// not measured the new chip yet; holding this keeps the popup in place.
     popup_anchor: Cell<Option<gpui::Bounds<Pixels>>>,
+    /// The text shows For AI: aliases as they leave, read-only. Otherwise
+    /// it is Text, each replaced name drawn in its real wording.
+    for_ai: bool,
     /// The popup layer's window origin and the document scroll offset when it
     /// was last laid out; with the current offset this places the mention on
     /// screen in the frame being built.
@@ -211,6 +215,7 @@ impl ReviewUi {
             popup_previous: None,
             popup_scroll: gpui::ScrollHandle::new(),
             popup_anchor: Cell::new(None),
+            for_ai: false,
             popup_layer: Default::default(),
             popup_size: Rc::new(Cell::new(gpui::size(px(480.), px(36.)))),
             chooser_scroll: gpui::UniformListScrollHandle::new(),
@@ -288,7 +293,7 @@ impl ReviewUi {
         self.reviewing
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "headless-renders"))]
     pub(crate) fn set_reviewing(&mut self, reviewing: bool) {
         self.reviewing = reviewing;
     }

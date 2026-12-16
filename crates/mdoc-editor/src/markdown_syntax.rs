@@ -16,7 +16,8 @@
 use std::ops::Range;
 
 use gpui::{
-    Font, FontStyle, FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, hsla, px,
+    Font, FontStyle, FontWeight, Hsla, SharedString, StrikethroughStyle, TextRun, UnderlineStyle,
+    hsla, px,
 };
 use mdoc_markdown::spans::{Background, Color, SpanStyle, scan};
 
@@ -721,4 +722,64 @@ pub(crate) fn splice_inline_math(
     nr.extend(clip_runs(runs, cursor, display.len()));
     nm.push(*map.last().unwrap_or(&0)); // final source-end sentinel
     (nd, nr, nm, places)
+}
+
+/// Draw each name's `wording` in place of its source bytes. Takes
+/// `hidden_runs` output (`display`, `runs`, `map`, the display→source byte map
+/// of length `display.len() + 1`) and the line's names as `(line-local source
+/// range, wording)`, sorted and non-overlapping. The wording takes the style
+/// of the run it replaces; its bytes map to the name's start, and the byte
+/// after it to the name's end, so the caret lands on either edge of the name
+/// and never inside it.
+pub(crate) fn splice_names(
+    display: &str,
+    runs: &[TextRun],
+    map: &[usize],
+    names: &[(Range<usize>, SharedString)],
+) -> (String, Vec<TextRun>, Vec<usize>) {
+    let mut nd = String::with_capacity(display.len());
+    let mut nm: Vec<usize> = Vec::with_capacity(map.len());
+    let mut nr: Vec<TextRun> = Vec::new();
+    let mut cursor = 0;
+    for (src, wording) in names {
+        let d0 = map
+            .iter()
+            .position(|&s| s >= src.start)
+            .unwrap_or(display.len())
+            .min(display.len());
+        let d1 = map
+            .iter()
+            .position(|&s| s >= src.end)
+            .unwrap_or(display.len())
+            .min(display.len());
+        if d0 < cursor || d1 < d0 || wording.is_empty() {
+            continue;
+        }
+        nd.push_str(&display[cursor..d0]);
+        nm.extend_from_slice(&map[cursor..d0]);
+        nr.extend(clip_runs(runs, cursor, d0));
+        // The style of the name's first drawn glyph (or the one before an
+        // empty drawing), so bold and italic carry over.
+        let style = clip_runs(runs, d0, (d0 + 1).max(d1).min(display.len()))
+            .into_iter()
+            .next()
+            .or_else(|| runs.last().cloned());
+        let Some(style) = style else {
+            cursor = d0;
+            continue;
+        };
+        let start = map.get(d0).copied().unwrap_or(src.start).min(src.start);
+        nd.push_str(wording);
+        nm.extend(std::iter::repeat_n(start, wording.len()));
+        nr.push(TextRun {
+            len: wording.len(),
+            ..style
+        });
+        cursor = d1;
+    }
+    nd.push_str(&display[cursor..]);
+    nm.extend_from_slice(&map[cursor..display.len()]);
+    nr.extend(clip_runs(runs, cursor, display.len()));
+    nm.push(*map.last().unwrap_or(&0));
+    (nd, nr, nm)
 }

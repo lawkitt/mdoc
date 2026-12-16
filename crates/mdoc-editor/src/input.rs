@@ -236,6 +236,16 @@ impl EditorState {
                 self.emit_changed(cx);
                 return;
             }
+            // A name goes as one: the first ⌫ selects it, the next deletes it.
+            if let Some(name) = self
+                .live_name_spans()
+                .iter()
+                .find(|s| s.range.end == off)
+                .map(|s| s.range.clone())
+            {
+                self.set_selection(name, cx);
+                return;
+            }
             // A plain-text field removes one character, whatever it is.
             if self.plain {
                 let prev = self.previous_boundary(off);
@@ -287,6 +297,15 @@ impl EditorState {
             }) {
                 self.replace_range(range, "", cx);
                 self.emit_changed(cx);
+                return;
+            }
+            if let Some(name) = self
+                .live_name_spans()
+                .iter()
+                .find(|s| s.range.start == off)
+                .map(|s| s.range.clone())
+            {
+                self.set_selection(name, cx);
                 return;
             }
             if self.plain {
@@ -640,7 +659,9 @@ impl EditorState {
             Some(check) => check(&self.content, range.clone(), cx).metadata,
             None => self.copy_metadata.clone(),
         };
-        let text = self.content[range].to_string();
+        // What the reader sees is what a hand copy takes; the host's check
+        // marks a copy that shows a name's real wording.
+        let text = self.display_text(range);
         cx.write_to_clipboard(match metadata {
             Some(metadata) => ClipboardItem::new_string_with_metadata(text, metadata),
             None => ClipboardItem::new_string(text),
@@ -919,6 +940,8 @@ impl EntityInputHandler for EditorState {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        // An edit never cuts a name: one it touches inside goes whole.
+        let range = self.widen_to_names(range);
         self.record_edit(&range, new_text);
         self.content =
             self.content[0..range.start].to_owned() + new_text + &self.content[range.end..];

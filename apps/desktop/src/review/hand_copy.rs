@@ -74,6 +74,15 @@ impl DocumentView {
         cx: &App,
     ) -> CopyCheck {
         let check = match from {
+            // Text draws replaced names in their real wording, and a hand
+            // copy takes what is drawn: a restored name in it is marked.
+            CopyFrom::Editor
+                if (self.name_spans(text).iter()).any(|s| {
+                    s.display.is_some() && s.range.start < range.end && range.start < s.range.end
+                }) =>
+            {
+                return marked();
+            }
             CopyFrom::Editor => self.selection_check(text, range),
             CopyFrom::Pseudonymized if self.editor.read(cx).text() == text => {
                 self.selection_check(text, range)

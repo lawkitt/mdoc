@@ -177,7 +177,7 @@ impl Element for EditorElement {
             } else {
                 // Sum of per-line (variable) heights × each line's wrap rows.
                 // Reveal-on-caret applies only while focused (matches prepaint).
-                let focused = editor.focus_handle.is_focused(window);
+                let focused = editor.reveals_at_caret(window);
                 let caret_row = focused.then(|| editor.row_col(editor.cursor_offset()).0);
                 let selection = if focused {
                     (editor.selected_range.start, editor.selected_range.end)
@@ -194,6 +194,7 @@ impl Element for EditorElement {
                     font_size,
                     &editor.diagnostics,
                     &editor.annotation_text_colors(),
+                    &editor.display_substitutions(),
                     editor.markdown_style.as_ref(),
                     wrap_width,
                     caret_row,
@@ -286,7 +287,7 @@ impl Element for EditorElement {
         // applies only while the editor is focused. An unfocused editor — always
         // shown in WYSIWYG mode but not being edited — renders fully, like a
         // reading view. `caret_row = None` + a no-match selection do that.
-        let focused = editor.focus_handle.is_focused(window);
+        let focused = editor.reveals_at_caret(window);
         // The active image-resize drag (if any), so a dragged image's grip hitbox
         // tracks its live preview size (copied out — `editor` stays borrowed below).
         let image_resize = editor.image_resize;
@@ -363,6 +364,7 @@ impl Element for EditorElement {
                 font_size,
                 &editor.diagnostics,
                 &editor.annotation_text_colors(),
+                &editor.display_substitutions(),
                 editor.markdown_style.as_ref(),
                 wrap_width,
                 caret_row,
@@ -1561,8 +1563,25 @@ impl Element for EditorElement {
                             quad.border_widths = Edges::all(px(1.));
                             quad.border_color = border;
                         }
-                    } else if let (Some(underline), true) =
-                        (annotation.underline, annotation.dotted)
+                    } else if let (Some(underline), crate::UnderlineLine::Double) =
+                        (annotation.underline, annotation.line)
+                    {
+                        // Two hairlines at the glyphs' foot, no band.
+                        for quad in &quads {
+                            let b = quad.bounds;
+                            let y = b.bottom() - (b.size.height * 0.12).min(px(3.)) - px(1.);
+                            for dy in [px(-2.), px(0.)] {
+                                annotations.push(gpui::fill(
+                                    Bounds::new(
+                                        point(b.left(), y + dy),
+                                        size(b.size.width, px(1.)),
+                                    ),
+                                    underline,
+                                ));
+                            }
+                        }
+                    } else if let (Some(underline), crate::UnderlineLine::Dotted) =
+                        (annotation.underline, annotation.line)
                     {
                         // A quiet marker: 1 px dots at the glyphs' foot, no band.
                         // Each row's bounds still count for hit-testing and anchors.
@@ -3356,6 +3375,9 @@ fn shape_document(
     // Host glyph colours by source range (annotations), applied over the
     // finished runs so the run caches stay colour-free.
     text_colors: &[(Range<usize>, Hsla)],
+    // Names drawn in other wording than their source (see `NameSpan`), in
+    // source order.
+    substitutions: &[(Range<usize>, SharedString)],
     md: Option<&SyntaxStyle>,
     wrap_width: Option<Pixels>,
     caret_row: Option<usize>,
@@ -4103,10 +4125,22 @@ fn shape_document(
                     }
                 }
             };
+            // This line's drawn names, line-local; part of the key so a
+            // height cached for one drawing never stands for the other.
+            let line_names: Vec<(Range<usize>, SharedString)> = {
+                let i = substitutions.partition_point(|(r, _)| r.end <= line_start);
+                substitutions[i..]
+                    .iter()
+                    .take_while(|(r, _)| r.start < line_end)
+                    .filter(|(r, _)| r.start >= line_start && r.end <= line_end)
+                    .map(|(r, w)| ((r.start - line_start)..(r.end - line_start), w.clone()))
+                    .collect()
+            };
             let key = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 ckey.hash(&mut h);
+                line_names.hash(&mut h);
                 caret_col.hash(&mut h);
                 reveal_prefix.hash(&mut h);
                 hide_prefix.hash(&mut h);
@@ -4219,6 +4253,16 @@ fn shape_document(
                 (disp, runs, m)
             } else {
                 (disp, runs, m)
+            };
+            let (disp, runs, m) = if line_names.is_empty() {
+                (disp, runs, m)
+            } else {
+                let (d, r, mm) = markdown_syntax::splice_names(&disp, &runs, &m, &line_names);
+                (
+                    SharedString::from(d),
+                    std::rc::Rc::new(r),
+                    std::rc::Rc::new(mm),
+                )
             };
             // Inline `![](src)` images: swap each ready one's glyphs for a
             // spacer to paint the raster over.

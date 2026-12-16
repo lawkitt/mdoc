@@ -396,6 +396,30 @@ impl TableMenuAction {
 
 /// Events the editor emits so a host can react. Subscribe with
 /// `cx.subscribe(&editor, …)` — e.g. to re-run spell-check after an edit.
+/// A name the host treats as one unit: the caret never rests inside it, and
+/// an edit that would cut into it takes it whole. `display`, when set, is
+/// drawn in place of the source bytes, which the buffer keeps (a replaced
+/// name shown in its real wording). Valid only for the revision passed to
+/// [`EditorState::set_name_spans`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameSpan {
+    pub range: Range<usize>,
+    pub display: Option<SharedString>,
+}
+
+/// How an annotation's underline is drawn, so states differ by shape and
+/// not by colour alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnderlineLine {
+    /// A 2 px line at the glyphs' foot, over the annotation's fill.
+    #[default]
+    Solid,
+    /// Quiet 1 px dots, no fill.
+    Dotted,
+    /// Two 1 px lines, no fill.
+    Double,
+}
+
 /// Host-owned source annotation, independent of Markdown find. Byte ranges
 /// are valid only for the revision passed to `set_annotations`.
 #[derive(Clone, Debug)]
@@ -410,8 +434,8 @@ pub struct SourceAnnotation {
     pub text_color: Option<Hsla>,
     /// An underline under an unbordered fill, e.g. a category's colour.
     pub underline: Option<Hsla>,
-    /// Draw `underline` as a quiet 1 px dotted line, without the fill band.
-    pub dotted: bool,
+    /// How `underline` is drawn.
+    pub line: UnderlineLine,
 }
 
 /// A transient colour change on annotations, e.g. a replacement settling in.
@@ -571,6 +595,9 @@ pub struct EditorState {
     /// Shown for reading only: no user edit changes the text. The host can
     /// still replace it (`set_text`, `replace_ranges`).
     read_only: bool,
+    /// The caret's construct shows its Markdown markers (`#`, `**`, `1.`);
+    /// off, a document reads as formatted text everywhere.
+    reveal_markers: bool,
     /// Clipboard metadata on every copy and cut (see
     /// [`Self::set_copy_metadata`]).
     copy_metadata: Option<String>,
@@ -597,6 +624,9 @@ pub struct EditorState {
     search_bounds: Vec<Option<Bounds<Pixels>>>,
     annotations: Vec<SourceAnnotation>,
     annotation_revision: u64,
+    /// Atomic names and their drawn wording, valid for `name_span_revision`.
+    name_spans: Vec<NameSpan>,
+    name_span_revision: u64,
     /// Display-only outlined source ranges (e.g. a review scope), valid for
     /// `outline_revision`.
     outlines: Vec<(Range<usize>, Hsla)>,
@@ -860,6 +890,7 @@ impl EditorState {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             read_only: false,
+            reveal_markers: true,
             copy_metadata: None,
             copy_check: None,
             plain: false,
@@ -873,6 +904,8 @@ impl EditorState {
             search_bounds: Vec::new(),
             annotations: Vec::new(),
             annotation_revision: 0,
+            name_spans: Vec::new(),
+            name_span_revision: 0,
             outlines: Vec::new(),
             outline_revision: 0,
             annotation_ends: Vec::new(),
@@ -962,6 +995,45 @@ impl EditorState {
     }
 
     /// Make this editor read-only (see the field).
+    /// Show (the default) or never show the caret construct's Markdown
+    /// markers. Hidden, the caret never rests in a line's hidden prefix.
+    pub fn set_reveal_markers(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        self.reveal_markers = reveal;
+        cx.notify();
+    }
+
+    /// Whether the editor shapes as though the caret's construct reveals
+    /// its markers: focused, with markers shown.
+    pub(crate) fn reveals_at_caret(&self, window: &Window) -> bool {
+        self.reveal_markers && self.focus_handle.is_focused(window)
+    }
+
+    /// With markers hidden for good, `offset` moved out of its line's
+    /// hidden prefix (`# `, `1. `, `- [ ] `, `> `) to the body's start.
+    fn snap_out_of_prefix(&self, offset: usize) -> usize {
+        if self.reveal_markers || self.markdown_style.is_none() || offset > self.content.len() {
+            return offset;
+        }
+        let line_start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = self.content[line_start..]
+            .find('\n')
+            .map_or(self.content.len(), |i| line_start + i);
+        let line = &self.content[line_start..line_end];
+        let prefix = markdown_syntax::task_prefix(line)
+            .map(|(l, ..)| l)
+            .or_else(|| markdown_syntax::list_prefix(line).map(|(l, ..)| l))
+            .or_else(|| markdown_syntax::blockquote_prefix(line))
+            .or_else(|| {
+                let level = markdown_syntax::heading_level(line)? as usize;
+                let rest = &line[level..];
+                Some(level + rest.len() - rest.trim_start_matches(' ').len())
+            });
+        match prefix {
+            Some(p) if offset - line_start < p => line_start + p,
+            _ => offset,
+        }
+    }
+
     pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
         self.read_only = read_only;
         cx.notify();
@@ -1083,6 +1155,108 @@ impl EditorState {
         self.annotation_revision = revision;
         self.annotation_hover = None;
         cx.notify();
+    }
+
+    /// Make `spans` the document's atomic names for `revision` (stale spans
+    /// are ignored until the host sends new ones). Sorted and non-overlapping
+    /// spans are kept; an overlapping one is dropped.
+    pub fn set_name_spans(
+        &mut self,
+        revision: u64,
+        mut spans: Vec<NameSpan>,
+        cx: &mut Context<Self>,
+    ) {
+        spans.sort_by_key(|s| (s.range.start, s.range.end));
+        let mut end = 0;
+        spans.retain(|s| {
+            let keep = !s.range.is_empty()
+                && s.range.start >= end
+                && s.range.end <= self.content.len()
+                && self.content.is_char_boundary(s.range.start)
+                && self.content.is_char_boundary(s.range.end);
+            if keep {
+                end = s.range.end;
+            }
+            keep
+        });
+        if revision == self.name_span_revision && spans == self.name_spans {
+            return;
+        }
+        self.name_spans = spans;
+        self.name_span_revision = revision;
+        cx.notify();
+    }
+
+    /// The atomic names for the current text; none while the host's are stale.
+    fn live_name_spans(&self) -> &[NameSpan] {
+        if self.name_span_revision == self.content_gen {
+            &self.name_spans
+        } else {
+            &[]
+        }
+    }
+
+    /// The name strictly containing `offset` (not at either edge).
+    fn name_around(&self, offset: usize) -> Option<Range<usize>> {
+        let spans = self.live_name_spans();
+        let i = spans.partition_point(|s| s.range.end <= offset);
+        spans
+            .get(i)
+            .filter(|s| s.range.start < offset && offset < s.range.end)
+            .map(|s| s.range.clone())
+    }
+
+    /// `offset`, moved out of a name to its end (`forward`) or start.
+    fn snap_out_of_name(&self, offset: usize, forward: bool) -> usize {
+        match self.name_around(offset) {
+            Some(r) if forward => r.end,
+            Some(r) => r.start,
+            None => offset,
+        }
+    }
+
+    /// `range` grown to take whole every name it cuts into.
+    fn widen_to_names(&self, range: Range<usize>) -> Range<usize> {
+        if range.is_empty() {
+            let at = self.snap_out_of_name(range.start, true);
+            return at..at;
+        }
+        let start = self.snap_out_of_name(range.start, false);
+        let end = self.snap_out_of_name(range.end, true);
+        start..end
+    }
+
+    /// Drawn substitutions, in source order: each name shown in other wording.
+    fn display_substitutions(&self) -> Vec<(Range<usize>, SharedString)> {
+        self.live_name_spans()
+            .iter()
+            .filter_map(|s| Some((s.range.clone(), s.display.clone()?)))
+            .collect()
+    }
+
+    /// `range` of the text as it is drawn: each name in its drawn wording.
+    /// A name cut by the range is drawn whole (the caret can't split one).
+    pub fn display_text(&self, range: Range<usize>) -> String {
+        let range = self.widen_to_names(range);
+        let mut out = String::with_capacity(range.len());
+        let mut at = range.start;
+        for (r, text) in self.display_substitutions() {
+            if r.end <= range.start || r.start >= range.end {
+                continue;
+            }
+            out.push_str(&self.content[at..r.start]);
+            out.push_str(&text);
+            at = r.end;
+        }
+        out.push_str(&self.content[at..range.end]);
+        out
+    }
+
+    /// Whether `range` shows any name in wording other than the text's own.
+    pub fn shows_substitution_in(&self, range: Range<usize>) -> bool {
+        self.live_name_spans()
+            .iter()
+            .any(|s| s.display.is_some() && s.range.start < range.end && range.start < s.range.end)
     }
 
     /// Current annotations' glyph colours, in source order.
@@ -1377,6 +1551,7 @@ impl EditorState {
             offset
         };
         let (start, end) = (clamp(range.start), clamp(range.end));
+        let start = self.snap_out_of_name(start, false);
         self.move_to(start, cx);
         self.selection_reversed = false;
         self.select_to(end, cx);
@@ -3080,6 +3255,8 @@ impl EditorState {
     // --- Selection helpers ---------------------------------------------------
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = self.snap_out_of_name(offset, offset > self.cursor_offset());
+        let offset = self.snap_out_of_prefix(offset);
         self.selected_range = offset..offset;
         self.upstream_caret = None;
         self.cell_goal = None;
@@ -3134,6 +3311,12 @@ impl EditorState {
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let anchor = if self.selection_reversed {
+            self.selected_range.end
+        } else {
+            self.selected_range.start
+        };
+        let offset = self.snap_out_of_name(offset, offset >= anchor);
         self.upstream_caret = None;
         self.cell_goal = None;
         if self.selection_reversed {

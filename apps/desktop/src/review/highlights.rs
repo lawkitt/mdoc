@@ -58,28 +58,25 @@ impl DocumentView {
                     border: gpui::transparent_black(),
                     text_color: None,
                     underline: Some(Hsla { a: 0.9, ..tint }),
-                    dotted: false,
+                    line: mdoc_editor::UnderlineLine::Solid,
                 }
             } else {
                 let occurrence = applied.next().unwrap();
+                // Text: the real wording over a blue double underline. For
+                // AI: the alias itself in blue, as it leaves.
+                let for_ai = self.pii.for_ai;
                 mdoc_editor::SourceAnnotation {
                     id: APPLIED_ID | occurrence.id,
                     range: occurrence.range.clone(),
-                    color: Hsla {
-                        a: 0.16,
-                        ..applied_accent
-                    },
+                    color: gpui::transparent_black(),
                     active_color: Hsla {
-                        a: 0.34,
+                        a: 0.14,
                         ..applied_accent
                     },
-                    border: Hsla {
-                        a: 0.5,
-                        ..applied_accent
-                    },
-                    text_color: Some(theme.applied_text()),
-                    underline: None,
-                    dotted: false,
+                    border: gpui::transparent_black(),
+                    text_color: for_ai.then(|| theme.applied_text()),
+                    underline: (!for_ai).then_some(applied_accent),
+                    line: mdoc_editor::UnderlineLine::Double,
                 }
             });
         }
@@ -96,11 +93,13 @@ impl DocumentView {
                     border: gpui::transparent_black(),
                     text_color: None,
                     underline: Some(Hsla { a: 0.75, ..muted }),
-                    dotted: true,
+                    line: mdoc_editor::UnderlineLine::Dotted,
                 }
             }));
         }
+        let spans = self.name_spans(self.editor.read(cx).text());
         self.editor.update(cx, |editor, cx| {
+            editor.set_name_spans(editor.revision(), spans, cx);
             editor.set_annotations(editor.revision(), annotations, cx)
         });
         self.sync_selection_action(cx);
@@ -139,7 +138,8 @@ impl DocumentView {
         before: &str,
         cx: &mut Context<Self>,
     ) {
-        if cx.reduce_motion() || edits.is_empty() {
+        // Text keeps drawing the real wording, so nothing visible rolls.
+        if cx.reduce_motion() || edits.is_empty() || !self.pii.for_ai {
             return;
         }
         let mut sorted: Vec<_> = edits.iter().collect();
