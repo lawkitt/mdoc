@@ -21,7 +21,7 @@ impl Workspace {
         let action = |id: &'static str, label: &'static str| {
             ui::control(id, label, theme, true)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
         };
         let send_report = report.clone();
         let copy_report = report.clone();
@@ -34,7 +34,7 @@ impl Workspace {
                 .gap_1()
                 .px_3()
                 .py_1()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .bg(gpui::Hsla { a: 0.07, ..accent })
                 .border_b_0()
                 .border_color(palette.border)
@@ -87,12 +87,12 @@ impl Workspace {
                             .max_h(px(220.))
                             .overflow_y_scroll()
                             .p_2()
-                            .rounded_md()
+                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             .bg(palette.bg)
                             .border_1()
                             .border_color(palette.border)
                             .font_family("Menlo")
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(palette.header_muted)
                             .child(report),
                     )
@@ -108,7 +108,7 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .bg(gpui::Hsla { a: 0.07, ..accent })
                 .border_b_0()
                 .border_color(palette.border)
@@ -137,7 +137,7 @@ impl Workspace {
                             .aria_label(text::DISMISS_NOTICE)
                             .px_2()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             .cursor_pointer()
                             .hover(|v| v.bg(palette.placeholder_bg))
                             .child("×")
@@ -173,7 +173,7 @@ impl Workspace {
         .flatten()
         .map(|bar| {
             div()
-                .rounded_md()
+                .rounded(px(crate::ui::tokens::RADIUS_ROW))
                 .overflow_hidden()
                 .border_1()
                 .border_color(p.border)
@@ -207,8 +207,7 @@ impl Workspace {
                             }))
                             .w(px(400.))
                             .p_2()
-                            .rounded_lg()
-                            .shadow_lg()
+                            .rounded(px(crate::ui::tokens::RADIUS_CARD))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -236,7 +235,7 @@ impl Workspace {
                                         div()
                                             .flex_1()
                                             .px_1()
-                                            .text_size(px(11.))
+                                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(p.header_muted)
                                             .child(text::NOTICES),
@@ -270,7 +269,7 @@ impl Workspace {
         }
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let version = banner.version.clone();
         let (title, detail) = match banner.kind {
             BannerKind::Available => (
@@ -305,7 +304,7 @@ impl Workspace {
                 .px_2()
                 .py(px(6.))
                 .mb_1()
-                .rounded_lg()
+                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
                 .border_1()
                 .border_color(p.border)
                 .bg(p.bg)
@@ -327,14 +326,14 @@ impl Workspace {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(title),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(11.))
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(detail),
                         ),
@@ -358,7 +357,7 @@ impl Workspace {
                         })
                         .aria_label(crate::ui::text::DISMISS)
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .text_color(p.header_muted)
                         .hover(move |s| s.bg(p.placeholder_bg))
                         .child("×")

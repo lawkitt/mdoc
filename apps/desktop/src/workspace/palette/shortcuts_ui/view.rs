@@ -25,7 +25,7 @@ impl Workspace {
             .overflow_y_scroll()
             .flex_1()
             .min_h_0()
-            .rounded_sm()
+            .rounded(px(crate::ui::tokens::RADIUS_SMALL))
             .border_1()
             .border_color(gpui::transparent_black())
             .on_key_down(cx.listener(|this, event, _, cx| this.scroll_shortcuts(event, cx)))
@@ -43,7 +43,7 @@ impl Workspace {
                     .px_2()
                     .pt_3()
                     .pb_1()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
                     .child(group.title()),
@@ -63,7 +63,7 @@ impl Workspace {
                         .gap_4()
                         .min_h(px(LINE))
                         .px_2()
-                        .rounded_sm()
+                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .hover(move |s| s.bg(p.placeholder_bg))
                         .child(div().flex_1().min_w_0().child(row.label))
                         .child(
@@ -132,7 +132,7 @@ impl Workspace {
                             div()
                                 .px_2()
                                 .py_1()
-                                .rounded_md()
+                                .rounded(px(crate::ui::tokens::RADIUS_ROW))
                                 .border_1()
                                 .border_color(p.border)
                                 .child(sheet.filter.clone()),

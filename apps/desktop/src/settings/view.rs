@@ -53,8 +53,8 @@ pub(super) fn quiet_control(
         .aria_label(label.clone())
         .px_2()
         .py_1()
-        .rounded_md()
-        .text_size(px(12.))
+        .rounded(px(crate::ui::tokens::RADIUS_ROW))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(theme.pdf_style().header_muted)
         .child(label)
         .when(enabled, |v| {
@@ -271,7 +271,7 @@ impl Panel {
                             .when(cfg!(test), |v| v.debug_selector(|| "updates-status".into()))
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
+                            .text_size(px(crate::ui::tokens::TEXT_BODY))
                             .child(status),
                     )
                     .child(div().max_w(px(260.)).child(actions)),
@@ -288,7 +288,7 @@ impl Panel {
             .when_some(blocked, |v, why| {
                 v.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .child(why),
                 )
@@ -296,7 +296,7 @@ impl Panel {
             .when_some(notes.filter(|n| !n.is_empty()), |v, notes| {
                 v.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .child(notes),
                 )
@@ -412,10 +412,14 @@ impl Panel {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_size(px(13.)).child(title))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(theme.pdf_style().header_muted)
                             .child(description.into()),
                     ),
@@ -437,7 +441,7 @@ impl Panel {
     ) -> AnyElement {
         // On is the accent; off is neutral grey, so an off switch never
         // reads as a tinted on one.
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let p = theme.pdf_style();
         let off = p.header_muted;
         self.scrolled_quiet(id, "", theme, enabled, cx)
@@ -487,7 +491,7 @@ impl Panel {
         cx: &App,
     ) -> ui::Control {
         let p = theme.pdf_style();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let id = id.into();
         let segment = ui::focus_ring(id.clone(), theme)
             .role(gpui::Role::RadioButton)
@@ -503,9 +507,9 @@ impl Panel {
             .flex_shrink_0()
             .px_3()
             .py_1()
-            .rounded_md()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .border_1()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .cursor_pointer()
             .map(|v| {
                 if selected {
@@ -595,10 +599,14 @@ impl Panel {
             .py_3()
             .border_b_1()
             .border_color(p.border)
-            .child(div().text_size(px(13.)).child(text::CATEGORIES_TO_DETECT))
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                    .child(text::CATEGORIES_TO_DETECT),
+            )
+            .child(
+                div()
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::CATEGORIES_TO_DETECT_DESCRIPTION),
             )
@@ -633,8 +641,7 @@ impl Panel {
                             gpui::Toggled::False
                         })
                         .when(on, |v| {
-                            v.bg(theme.sidebar_selected())
-                                .border_color(theme.search_accent())
+                            v.bg(theme.sidebar_selected()).border_color(theme.accent())
                         })
                         .when(!on, |v| v.text_color(p.header_muted))
                         .on_click(
@@ -673,7 +680,7 @@ impl Panel {
                         .key_context("SettingsNumber")
                         .w(px(80.))
                         .border_1()
-                        .rounded_md()
+                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
                         .border_color(theme.pdf_style().border)
                         .px_2()
                         .py_1()
@@ -690,7 +697,7 @@ impl Panel {
             )
             .children(self.number_errors[index].clone().map(|error| {
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(style::markdown_style(theme).alert_warning)
                     .child(error)
             }))
@@ -753,7 +760,7 @@ impl Panel {
         rows.child(
             div()
                 .py_3()
-                .text_size(px(11.))
+                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(theme.pdf_style().header_muted)
                 .child(text::PRIVACY_NOTE),
         )
@@ -801,7 +808,7 @@ impl Panel {
             Category::Detection => div()
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(theme.pdf_style().header_muted)
                         .child(self.section_note(
                             text::DETECTION_NOTE,
@@ -840,7 +847,7 @@ impl Panel {
                 div()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(theme.pdf_style().header_muted)
                             .child(note.clone())
                             .when(cfg!(test), |v| v.debug_selector(move || note.clone())),
@@ -980,7 +987,7 @@ impl Panel {
                     })
                     .px_3()
                     .py_2()
-                    .rounded_md()
+                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
                     .cursor_pointer()
                     .child(category.label())
                     .when(selected, |v| v.bg(theme.sidebar_selected()))
@@ -1028,7 +1035,7 @@ impl Panel {
                     })
                     .child(
                         div()
-                            .text_size(px(18.))
+                            .text_size(px(crate::ui::tokens::TEXT_HEADING))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(if self.dictionary.is_some() {
                                 text::YOUR_DICTIONARY
@@ -1106,7 +1113,7 @@ impl Panel {
                         .when(cfg!(test), |v| v.debug_selector(|| "settings-error".into()))
                         .px_4()
                         .py_2()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(style::markdown_style(theme).alert_warning)
                         .child(e),
                 )
@@ -1157,11 +1164,11 @@ impl Panel {
                     .max_h((window.viewport_size().height - px(32.)).max(px(160.)))
                     .flex()
                     .flex_col()
-                    .rounded_lg()
-                    .shadow_lg()
+                    .rounded(px(crate::ui::tokens::RADIUS_CARD))
+                    .shadow(crate::ui::tokens::floating_shadow(theme))
                     .bg(p.bg)
                     .text_color(p.header_fg)
-                    .text_size(px(13.))
+                    .text_size(px(crate::ui::tokens::TEXT_BODY))
                     .border_1()
                     .border_color(p.border)
                     .on_action(

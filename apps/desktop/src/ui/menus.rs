@@ -45,10 +45,10 @@ pub fn menu_row_because(
         .gap_2()
         .min_w(px(220.))
         .px_2()
-        .min_h(px(28.))
+        .min_h(px(super::tokens::MENU_ROW_HEIGHT))
         .when(reason.is_some(), |v| v.py_1())
-        .rounded_md()
-        .text_size(px(13.))
+        .rounded(px(super::tokens::RADIUS_ROW))
+        .text_size(px(super::tokens::TEXT_BODY))
         .when(enabled, |v| {
             v.cursor_pointer().hover(move |s| s.bg(p.placeholder_bg))
         })
@@ -76,7 +76,7 @@ pub fn menu_row_because(
                 .when_some(reason, |v, reason| {
                     v.child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(reason),
                     )
@@ -85,7 +85,7 @@ pub fn menu_row_because(
         .when_some(shortcut, |v, s| {
             v.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .opacity(fade)
                     .child(s),

@@ -16,7 +16,7 @@ use mdoc_vault::{Colour, DocumentSummary, Project, ReplySummary, SourceKind};
 
 pub(super) fn section(label: &'static str) -> gpui::Div {
     div()
-        .text_size(px(16.))
+        .text_size(px(crate::ui::tokens::TEXT_TITLE))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(label)
 }
@@ -24,7 +24,7 @@ pub(super) fn section(label: &'static str) -> gpui::Div {
 pub(super) fn empty_line(text: &'static str, p: gpui_pdf::PdfStyle) -> gpui::Div {
     div()
         .py_2()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
         .child(text)
 }
@@ -36,10 +36,10 @@ pub(super) fn kind_badge(kind: SourceKind, p: gpui_pdf::PdfStyle) -> gpui::Div {
         .flex()
         .justify_center()
         .px_1()
-        .rounded_sm()
+        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
         .border_1()
         .border_color(p.border)
-        .text_size(px(10.))
+        .text_size(px(crate::ui::tokens::TEXT_BADGE))
         .text_color(p.header_muted)
         .child(kind_label(kind))
 }
@@ -148,7 +148,7 @@ impl Workspace {
                     v.h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
                         .pt(px(style::CARD_MARGIN))
                 })
-                .text_size(px(13.)),
+                .text_size(px(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
         .child(
@@ -245,7 +245,7 @@ impl Workspace {
             .items_center()
             .gap_1()
             .p_1()
-            .rounded_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
             .border_1()
             .border_color(self.window.theme.get().pdf_style().border)
             .children(
@@ -278,7 +278,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_5()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .child(heading)
             .child(div().flex().child(segments))
             .child(body)
@@ -309,7 +309,7 @@ impl Workspace {
                 .min_w_0()
                 .border_1()
                 .border_color(p.border)
-                .rounded_sm()
+                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .p_1()
                 .on_action(cx.listener(|this, _: &ConfirmProjectName, window, cx| {
                     this.finish_rename(true, window, cx);
@@ -331,7 +331,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(26.))
+                .text_size(px(crate::ui::tokens::TEXT_DISPLAY))
                 .on_click(cx.listener({
                     let id = id.clone();
                     move |this, _, window, cx| this.start_rename_project(id.clone(), window, cx)
@@ -386,7 +386,7 @@ impl Workspace {
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "project-page-counts".into())
                     })
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(project_counts(documents, replies, names, project.created)),
             )
@@ -485,7 +485,7 @@ impl Workspace {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(detail),
                     )
@@ -563,7 +563,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .px_2()
-                                    .text_size(px(11.))
+                                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                     .text_color(p.header_muted)
                                     .truncate()
                                     .child(detail),
@@ -609,7 +609,7 @@ impl Workspace {
                 })
                 .border_1()
                 .border_color(p.border)
-                .rounded_sm()
+                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .p_1()
                 .child(page.filter.clone()),
             page.filter.read(cx).focus_handle(cx),
@@ -647,7 +647,7 @@ impl Workspace {
                         .flex_1()
                         .border_1()
                         .border_color(p.border)
-                        .rounded_sm()
+                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .p_1()
                         .child(page.add.clone()),
                     page.add.read(cx).focus_handle(cx),
@@ -666,7 +666,7 @@ impl Workspace {
             .child(section(text::CATEGORIES_TO_DETECT))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::CATEGORIES_NOTE),
             )
@@ -720,7 +720,7 @@ impl Workspace {
             .child(section(text::ALWAYS_AND_NEVER))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::LISTS_NOTE),
             );
@@ -751,7 +751,7 @@ impl Workspace {
             lists = lists.child(
                 div()
                     .pt_2()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(if always {
                         text::ALWAYS_REPLACE
@@ -760,13 +760,16 @@ impl Workspace {
                     }),
             );
             if entries.is_empty() {
-                lists = lists.child(div().text_size(px(12.)).text_color(p.header_muted).child(
-                    if always {
-                        text::NO_ALWAYS
-                    } else {
-                        text::NO_NEVER
-                    },
-                ));
+                lists = lists.child(
+                    div()
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(p.header_muted)
+                        .child(if always {
+                            text::NO_ALWAYS
+                        } else {
+                            text::NO_NEVER
+                        }),
+                );
             }
             for (index, (wording, category)) in entries.into_iter().enumerate() {
                 let control = format!("project-{list}-remove-{index}");
@@ -780,7 +783,7 @@ impl Workspace {
                         .child(div().flex_1().min_w_0().truncate().child(wording.clone()))
                         .children(category.map(|label| {
                             div()
-                                .text_size(px(11.))
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(label)
                         }))

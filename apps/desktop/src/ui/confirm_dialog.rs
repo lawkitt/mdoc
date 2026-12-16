@@ -118,7 +118,7 @@ impl ConfirmDialog {
         } else {
             // As tall as the filled default, so the row lines up.
             ui::action_control(("confirm-button", index), label, theme, true, false)
-                .h(px(28.))
+                .h(px(super::tokens::CONTROL_HEIGHT))
                 .flex()
                 .items_center()
         };

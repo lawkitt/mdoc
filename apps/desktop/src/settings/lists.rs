@@ -138,10 +138,14 @@ impl Panel {
             .py_3()
             .border_b_1()
             .border_color(p.border)
-            .child(div().text_size(px(13.)).child(text::ALWAYS_AND_NEVER))
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                    .child(text::ALWAYS_AND_NEVER),
+            )
+            .child(
+                div()
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::LISTS_DESCRIPTION),
             );
@@ -155,7 +159,7 @@ impl Panel {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(12.))
+                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                 .text_color(p.header_muted)
                                 .child(text::LISTS_LOCKED),
                         )
@@ -169,122 +173,124 @@ impl Panel {
                 )
                 .into_any_element();
         };
-        let rows = |always: bool,
-                    entries: Vec<(String, Option<&'static str>)>,
-                    cx: &mut Context<Self>| {
-            let list = if always { "always" } else { "never" };
-            let input = if always {
-                self.user_lists.always.clone()
-            } else {
-                self.user_lists.never.clone()
-            };
-            let mut column = div().flex().flex_col().gap_1().child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(if always {
-                        text::ALWAYS_REPLACE
-                    } else {
-                        text::NEVER_REPLACE
-                    }),
-            );
-            if entries.is_empty() {
-                column = column.child(div().text_size(px(12.)).text_color(p.header_muted).child(
-                    if always {
-                        text::NO_WORDINGS
-                    } else {
-                        text::NO_NEVER_WORDINGS
-                    },
-                ));
-            }
-            for (index, (wording, category)) in entries.into_iter().enumerate() {
-                let id = format!("user-{list}-remove-{index}");
-                let remove = wording.clone();
-                column = column.child(
+        let rows =
+            |always: bool, entries: Vec<(String, Option<&'static str>)>, cx: &mut Context<Self>| {
+                let list = if always { "always" } else { "never" };
+                let input = if always {
+                    self.user_lists.always.clone()
+                } else {
+                    self.user_lists.never.clone()
+                };
+                let mut column = div().flex().flex_col().gap_1().child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13.))
-                                .truncate()
-                                .child(wording.clone()),
-                        )
-                        .children(category.map(|label| {
-                            div()
-                                .text_size(px(11.))
-                                .text_color(p.header_muted)
-                                .child(label)
-                        }))
-                        .child(
-                            self.scrolled_quiet(
-                                gpui::SharedString::from(id.clone()),
-                                text::REMOVE,
-                                theme,
-                                true,
-                                cx,
-                            )
-                            .aria_label(text::remove_wording(&wording))
-                            .when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.remove_user_list_entry(always, &remove, cx)
-                                },
-                            )),
-                        ),
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(if always {
+                            text::ALWAYS_REPLACE
+                        } else {
+                            text::NEVER_REPLACE
+                        }),
                 );
-            }
-            let add_id = format!("user-{list}-add");
-            column
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .key_context("UserListInput")
-                        .on_action(cx.listener(move |this, _: &AddUserListEntry, _, cx| {
-                            this.add_user_list_entry(always, cx);
-                            cx.stop_propagation();
-                        }))
-                        .child(ui::reveal_focus(
-                            div()
-                                .flex_1()
-                                .border_1()
-                                .rounded_md()
-                                .border_color(p.border)
-                                .bg(p.bg)
-                                .px_2()
-                                .py_1()
-                                .child(input.clone()),
-                            input.read(cx).focus_handle(cx),
-                            self.scroll.clone(),
-                        ))
-                        .child(
-                            self.scrolled_quiet(
-                                gpui::SharedString::from(add_id.clone()),
-                                text::ADD,
-                                theme,
-                                true,
-                                cx,
-                            )
-                            .aria_label(if always {
-                                text::ADD_TO_ALWAYS
+                if entries.is_empty() {
+                    column = column.child(
+                        div()
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_color(p.header_muted)
+                            .child(if always {
+                                text::NO_WORDINGS
                             } else {
-                                text::ADD_TO_NEVER
-                            })
-                            .when(cfg!(test), move |v| {
-                                v.debug_selector(move || add_id.clone())
-                            })
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| this.add_user_list_entry(always, cx),
-                            )),
-                        ),
-                )
-                .into_any_element()
-        };
+                                text::NO_NEVER_WORDINGS
+                            }),
+                    );
+                }
+                for (index, (wording, category)) in entries.into_iter().enumerate() {
+                    let id = format!("user-{list}-remove-{index}");
+                    let remove = wording.clone();
+                    column = column.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                                    .truncate()
+                                    .child(wording.clone()),
+                            )
+                            .children(category.map(|label| {
+                                div()
+                                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                    .text_color(p.header_muted)
+                                    .child(label)
+                            }))
+                            .child(
+                                self.scrolled_quiet(
+                                    gpui::SharedString::from(id.clone()),
+                                    text::REMOVE,
+                                    theme,
+                                    true,
+                                    cx,
+                                )
+                                .aria_label(text::remove_wording(&wording))
+                                .when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.remove_user_list_entry(always, &remove, cx)
+                                    },
+                                )),
+                            ),
+                    );
+                }
+                let add_id = format!("user-{list}-add");
+                column
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .key_context("UserListInput")
+                            .on_action(cx.listener(move |this, _: &AddUserListEntry, _, cx| {
+                                this.add_user_list_entry(always, cx);
+                                cx.stop_propagation();
+                            }))
+                            .child(ui::reveal_focus(
+                                div()
+                                    .flex_1()
+                                    .border_1()
+                                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
+                                    .border_color(p.border)
+                                    .bg(p.bg)
+                                    .px_2()
+                                    .py_1()
+                                    .child(input.clone()),
+                                input.read(cx).focus_handle(cx),
+                                self.scroll.clone(),
+                            ))
+                            .child(
+                                self.scrolled_quiet(
+                                    gpui::SharedString::from(add_id.clone()),
+                                    text::ADD,
+                                    theme,
+                                    true,
+                                    cx,
+                                )
+                                .aria_label(if always {
+                                    text::ADD_TO_ALWAYS
+                                } else {
+                                    text::ADD_TO_NEVER
+                                })
+                                .when(cfg!(test), move |v| {
+                                    v.debug_selector(move || add_id.clone())
+                                })
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.add_user_list_entry(always, cx),
+                                )),
+                            ),
+                    )
+                    .into_any_element()
+            };
         let always = lists
             .always
             .iter()

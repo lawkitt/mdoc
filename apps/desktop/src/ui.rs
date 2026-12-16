@@ -16,6 +16,7 @@ pub(crate) mod style;
 pub(crate) mod text;
 pub(crate) mod text_field;
 mod title_bar;
+pub(crate) mod tokens;
 
 use crate::ui::style::Theme;
 use gpui::{
@@ -43,7 +44,7 @@ pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 
 /// The one keyboard focus indicator.
 pub fn focus_ring(id: impl Into<gpui::ElementId>, theme: Theme) -> Control {
-    gpui_pdf::focus_ring(id, theme.search_accent())
+    gpui_pdf::focus_ring(id, theme.focus_ring())
 }
 
 /// A common surface for app-owned popovers and dialogs. Callers own sizing/focus.
@@ -52,13 +53,13 @@ pub fn panel(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
     div()
         .id(id)
         .occlude()
-        .rounded_md()
-        .shadow_md()
-        .bg(p.bg)
+        .rounded(px(self::tokens::RADIUS_CARD))
+        .shadow(self::tokens::floating_shadow(theme))
+        .bg(theme.palette().floating)
         .border_1()
         .border_color(p.border)
         .text_color(p.header_fg)
-        .text_size(px(13.))
+        .text_size(px(crate::ui::tokens::TEXT_BODY))
 }
 
 /// The Inspector beside the text: flat on the page, one hairline between.
@@ -72,7 +73,7 @@ pub fn side_pane(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful
         .border_l_1()
         .border_color(p.border)
         .text_color(p.header_fg)
-        .text_size(px(13.))
+        .text_size(px(crate::ui::tokens::TEXT_BODY))
 }
 
 /// Only mounted while busy. The first phase reserves space without flashing;
@@ -82,7 +83,7 @@ pub fn spinner(id: impl Into<gpui::ElementId>, theme: Theme) -> AnyElement {
         .data(include_bytes!("../resources/ui/spinner.svg"))
         .size(px(14.))
         .flex_shrink_0()
-        .text_color(theme.search_accent())
+        .text_color(theme.accent())
         .with_animations(
             id,
             vec![
@@ -117,7 +118,7 @@ pub fn activity(
         .items_center()
         .gap_2()
         .min_w_0()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(theme.pdf_style().header_muted)
         .role(gpui::Role::Status)
         .aria_label(label.clone())
@@ -163,7 +164,7 @@ pub fn progress_bar(received: u64, total: u64, theme: Theme) -> gpui::Div {
                 .h_full()
                 .w(gpui::relative(fraction))
                 .rounded_full()
-                .bg(theme.search_accent()),
+                .bg(theme.accent()),
         )
 }
 

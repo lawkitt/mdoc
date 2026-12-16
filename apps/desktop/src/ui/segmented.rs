@@ -14,27 +14,25 @@ pub fn segmented(id: &'static str, label: &'static str, theme: Theme) -> gpui::S
         .items_center()
         .gap(px(2.))
         .p(px(2.))
-        .rounded(px(7.))
+        .rounded(px(super::tokens::RADIUS_CONTROL))
         .bg(track(theme))
 }
 
 /// The track: a step off the page, deep enough that the chosen option's
 /// raised surface reads in both themes.
 fn track(theme: Theme) -> gpui::Hsla {
-    match theme {
-        Theme::Dark => gpui::rgb(0x29292f),
-        Theme::Light => gpui::rgb(0xe8e8e5),
-    }
-    .into()
+    let p = theme.palette();
+    p.over(p.page, p.selected)
 }
 
-/// The chosen option's surface.
+/// The chosen option's surface: the floating surface, a selected tint
+/// above it in Dark, where floating and track are close.
 fn raised(theme: Theme) -> gpui::Hsla {
+    let p = theme.palette();
     match theme {
-        Theme::Dark => gpui::rgb(0x414149),
-        Theme::Light => gpui::rgb(0xffffff),
+        Theme::Dark => p.over(p.floating, p.selected),
+        Theme::Light => p.floating,
     }
-    .into()
 }
 
 /// One option: the chosen one raised on the page colour.
@@ -52,12 +50,13 @@ pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::State
         .tab_stop(true)
         .key_context("UiControl")
         .px(px(10.))
-        .h(px(24.))
+        // Inside the track's 2 px: the whole control is a control's height.
+        .h(px(super::tokens::CONTROL_HEIGHT - 4.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.))
-        .text_size(px(13.))
+        .rounded(px(super::tokens::RADIUS_CONTROL - 2.))
+        .text_size(px(super::tokens::TEXT_BODY))
         .cursor_pointer()
         .text_color(if selected {
             p.header_fg
@@ -100,7 +99,7 @@ pub fn text_tab(
         .aria_selected(selected)
         .tab_stop(true)
         .key_context("UiControl")
-        .h(px(28.))
+        .h(px(super::tokens::CONTROL_HEIGHT))
         .flex()
         .items_center()
         .border_b_2()
@@ -109,7 +108,7 @@ pub fn text_tab(
         } else {
             gpui::transparent_black()
         })
-        .text_size(px(13.))
+        .text_size(px(crate::ui::tokens::TEXT_BODY))
         .cursor_pointer()
         .text_color(if selected {
             p.header_fg

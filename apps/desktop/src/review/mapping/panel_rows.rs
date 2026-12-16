@@ -26,11 +26,11 @@ impl gpui::Render for DragGhost {
         gpui::div()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .bg(palette.bg)
             .border_1()
             .border_color(self.theme.applied())
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_fg)
             .shadow_md()
             .child(self.label.to_string())
@@ -201,7 +201,7 @@ impl DocumentView {
             .flex()
             .items_end()
             .gap(px(6.))
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(
                 div()
@@ -250,7 +250,7 @@ impl DocumentView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::tokens::RADIUS_SMALL))
             .border_1()
             .border_color(if filled {
                 fill
@@ -335,14 +335,14 @@ impl DocumentView {
         } else if link_hint {
             div()
                 .flex_shrink_0()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .text_color(theme.applied())
                 .child(text::link_to(&row.alias))
                 .into_any_element()
         } else if kept_only {
             div()
                 .flex_shrink_0()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .text_color(palette.header_muted)
                 .child(text::KEPT_TAG)
                 .into_any_element()
@@ -358,9 +358,9 @@ impl DocumentView {
                 .max_w(px(140.))
                 .truncate()
                 .px(px(5.))
-                .rounded_sm()
+                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .font_family(style::markdown_style(theme).mono.family.clone())
-                .text_size(px(11.))
+                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(if applied {
                     theme.applied()
                 } else {
@@ -399,8 +399,8 @@ impl DocumentView {
             .items_center()
             .justify_end()
             .gap(px(2.))
-            .rounded_sm()
-            .text_size(px(11.))
+            .rounded(px(crate::ui::tokens::RADIUS_SMALL))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
             .hover(move |s| s.bg(palette.placeholder_bg))
             .when(total > 1, |v| {
@@ -451,7 +451,9 @@ impl DocumentView {
         .px(px(ROW_INSET))
         // The keyboard row is outlined, so it never reads as selected.
         .when(mapping.cursor == Some(PanelCursor::Header(id)), |v| {
-            v.border_1().border_color(palette.header_muted).rounded_md()
+            v.border_1()
+                .border_color(palette.header_muted)
+                .rounded(px(crate::ui::tokens::RADIUS_ROW))
         })
         .when(mapping.key_moving && link_hint, |v| {
             v.border_1().border_color(palette.header_muted)
@@ -521,7 +523,7 @@ impl DocumentView {
             })
             .pl(px(MENTION_INSET))
             .pr_3()
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(guide(colors.guide_for(false, false)))
             .child(
@@ -566,7 +568,7 @@ impl DocumentView {
             })
             .pl(px(MENTION_INSET))
             .pr_3()
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .child(guide(colors.guide_for(false, false)))
             // Where a checkbox would be: this place is not ticked or kept.
             .child(div().flex_shrink_0().size(px(15.)))
@@ -637,7 +639,7 @@ impl DocumentView {
         })
         .pl(px(MENTION_INSET))
         .pr_3()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .when(current, |v| v.bg(colors.selected))
         .child(guide(colors.guide_for(applied, current)))
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {

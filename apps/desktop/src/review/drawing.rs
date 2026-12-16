@@ -167,7 +167,7 @@ impl DocumentView {
                 .gap_x(px(6.))
                 .gap_y(px(2.))
                 .py(px(8.))
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .line_height(px(16.))
                 .text_color(p.header_muted)
                 .child(
@@ -234,7 +234,7 @@ impl DocumentView {
                 .mb(px(16.))
                 .border_b_1()
                 .border_color(p.border)
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .line_height(px(17.))
                 .text_color(p.header_muted)
                 .child(note)

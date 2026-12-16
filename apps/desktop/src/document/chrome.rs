@@ -45,7 +45,7 @@ impl DocumentView {
     pub(super) fn empty_page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.theme.get();
         let p = theme.pdf_style();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let shortcut = if cfg!(target_os = "macos") {
             "⌘O"
         } else {
@@ -53,12 +53,12 @@ impl DocumentView {
         };
         let body = match self.file_drag {
             Some(true) => div()
-                .text_size(px(15.))
+                .text_size(px(crate::ui::tokens::TEXT_TITLE))
                 .text_color(accent)
                 .child(text::DROP_TO_OPEN)
                 .into_any_element(),
             Some(false) => div()
-                .text_size(px(15.))
+                .text_size(px(crate::ui::tokens::TEXT_TITLE))
                 .text_color(p.header_muted)
                 .child(text::NO_SUPPORTED_FILES)
                 .into_any_element(),
@@ -74,7 +74,7 @@ impl DocumentView {
                         .gap_2()
                         .px_4()
                         .py_2()
-                        .text_size(px(14.))
+                        .text_size(px(crate::ui::tokens::TEXT_LEAD))
                         .child(div().opacity(0.7).child(shortcut))
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "empty-page-open".into())
@@ -88,14 +88,14 @@ impl DocumentView {
                         .items_center()
                         .text_center()
                         .px_4()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(mdoc_import::import::supported_formats())
                         .child(text::SELECT_SEVERAL),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .opacity(0.7)
                         .child(text::OR_JUST_START_TYPING),
@@ -107,7 +107,7 @@ impl DocumentView {
             .absolute()
             .inset_0()
             .m_2()
-            .rounded_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .flex()
             .items_center()
             .justify_center()
@@ -274,7 +274,7 @@ impl DocumentView {
                         .px_1()
                         .border_1()
                         .border_color(p.border)
-                        .rounded_sm()
+                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .bg(p.bg)
                         .text_color(p.header_fg)
                         .on_action(cx.listener(|_, _: &ConfirmProjectName, _, cx| {
@@ -309,7 +309,7 @@ impl DocumentView {
             .gap(px(6.))
             .min_w_0()
             .flex_shrink(1.)
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .when_some(project, |v, (project_name, link)| {
                 v.child(
                     div()
@@ -345,7 +345,7 @@ impl DocumentView {
                         .gap(px(4.))
                         .min_w(px(16.))
                         .flex_shrink(2.)
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         // Without a role the label never reaches the
                         // accessibility tree, and the line truncates at the
@@ -643,8 +643,7 @@ impl DocumentView {
                 )
                 .mt(px(32.))
                 .p_1()
-                .rounded_lg()
-                .shadow_lg()
+                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
                 .menu_dismiss(cx, |this, event, window, cx| {
                     // A press on the More button is its toggle's.
                     if this.more_bounds.get().contains(&event.position) {
@@ -838,7 +837,7 @@ fn local_note(theme: crate::ui::style::Theme) -> impl IntoElement {
         .flex()
         .items_center()
         .gap_1()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
         .aria_label(text::stay_on_detail(machine, &detail))
         .tooltip(crate::ui::style::tooltip(detail, theme))

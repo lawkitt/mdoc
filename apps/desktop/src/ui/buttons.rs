@@ -24,7 +24,7 @@ pub fn action_control(
 /// outlined button on the window background, in medium weight.
 fn outlined(v: Control, theme: Theme) -> Control {
     let p = theme.pdf_style();
-    v.rounded_lg()
+    v.rounded(px(super::tokens::RADIUS_CONTROL))
         .bg(p.bg)
         .border_1()
         .border_color(p.border)
@@ -49,8 +49,8 @@ fn card_button(
         .flex_shrink_0()
         .px_2()
         .py_1()
-        .rounded_md()
-        .text_size(px(13.))
+        .rounded(px(super::tokens::RADIUS_CONTROL))
+        .text_size(px(super::tokens::TEXT_BODY))
         .child(label)
         .when(enabled, |v| v.cursor_pointer())
         .when(!enabled, |v| v.opacity(0.45))
@@ -76,7 +76,6 @@ pub fn filled_button(
     theme: Theme,
     enabled: bool,
 ) -> Control {
-    let p = theme.pdf_style();
     let label = label.into();
     focus_ring(id, theme)
         .role(gpui::Role::Button)
@@ -87,12 +86,12 @@ pub fn filled_button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(28.))
+        .h(px(super::tokens::CONTROL_HEIGHT))
         .px_3()
-        .rounded_md()
-        .bg(p.header_fg)
-        .text_color(p.bg)
-        .text_size(px(13.))
+        .rounded(px(super::tokens::RADIUS_CONTROL))
+        .bg(theme.palette().primary)
+        .text_color(theme.palette().on_primary)
+        .text_size(px(super::tokens::TEXT_BODY))
         .font_weight(gpui::FontWeight::MEDIUM)
         .child(label)
         .when(enabled, |v| v.cursor_pointer().hover(|s| s.opacity(0.88)))
@@ -103,10 +102,10 @@ pub fn filled_button(
 pub fn key_hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .px(px(4.))
-        .rounded_sm()
+        .rounded(px(super::tokens::RADIUS_SMALL))
         .border_1()
         .border_color(gpui::hsla(0., 0., 0.5, 0.45))
-        .text_size(px(11.))
+        .text_size(px(super::tokens::TEXT_CAPTION))
         .opacity(0.8)
         .child(text.into())
 }
@@ -178,17 +177,17 @@ pub fn split_button(
     let p = theme.pdf_style();
     let more = header_menu_icon(more_id, more_label, Icon::ChevronDown, theme, open)
         .w(px(22.))
-        .h(px(26.));
+        .h(px(super::tokens::CONTROL_HEIGHT - 2.));
     let frame = div()
         .flex()
         .flex_shrink_0()
         .items_center()
-        .h(px(28.))
-        .rounded_md()
+        .h(px(super::tokens::CONTROL_HEIGHT))
+        .rounded(px(super::tokens::RADIUS_CONTROL))
         .border_1()
         .border_color(p.border)
         .child(
-            main.h(px(26.))
+            main.h(px(super::tokens::CONTROL_HEIGHT - 2.))
                 .flex()
                 .items_center()
                 .font_weight(gpui::FontWeight::MEDIUM),
@@ -205,7 +204,7 @@ pub fn link_button(
     enabled: bool,
 ) -> Control {
     card_button(id, label, enabled, theme)
-        .text_color(theme.search_accent())
+        .text_color(theme.accent())
         .when(enabled, |v| v.hover(|s| s.underline()))
 }
 
@@ -226,8 +225,8 @@ fn control_base(
         .flex_shrink_0()
         .px_2()
         .py_1()
-        .rounded_md()
-        .text_size(px(13.))
+        .rounded(px(super::tokens::RADIUS_CONTROL))
+        .text_size(px(super::tokens::TEXT_BODY))
         .text_color(p.header_fg)
         .when(enabled, |v| {
             v.cursor_pointer().hover(move |s| s.bg(p.placeholder_bg))

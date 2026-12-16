@@ -19,7 +19,7 @@ impl Workspace {
             .px_3()
             .py_2()
             .max_w(px(520.))
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .role(gpui::Role::Status)
             .child(div().flex_1().min_w_0().child(toast.text.clone()))
             .when(toast.undo.is_some(), |v| {

@@ -96,45 +96,41 @@ pub fn theme_switch_label(next: ThemeChoice) -> &'static str {
 }
 
 impl Theme {
-    /// The icon names the theme the button will switch to.
+    /// The tokens' greys and colours for this theme (#1422).
+    pub fn palette(self) -> super::tokens::Palette {
+        super::tokens::palette(self)
+    }
+
+    /// The chrome's colours, in the shape the PDF viewer and most views
+    /// read: every value is a token.
     pub fn pdf_style(self) -> PdfStyle {
-        match self {
-            Self::Dark => PdfStyle {
-                bg: rgb(0x1e1e22).into(),
-                border: rgb(0x38383f).into(),
-                placeholder_bg: rgb(0x35353c).into(),
-                placeholder_fg: rgb(0xa0a0aa).into(),
-                header_fg: rgb(0xe6e6e6).into(),
-                focus_accent: self.search_accent(),
-                header_muted: rgb(0xa0a0aa).into(),
-                overlays: PageOverlays::default(),
-                // Dark Original pages: paper a step above the viewer
-                // background so page edges stay visible; ink short of pure white.
-                themed_pages: Some(ThemedPages {
-                    paper: rgb(0x26262b).into(),
-                    ink: rgb(0xd8d8dc).into(),
-                    overlays: PageOverlays {
-                        search: hsla(0.09, 0.95, 0.5, 0.4),
-                        search_current: hsla(0.09, 0.95, 0.5, 0.65),
-                        search_border: hsla(0.09, 0.95, 0.62, 0.95),
-                        link_hover: hsla(0.58, 0.9, 0.62, 0.25),
-                        field_hover: hsla(0.25, 0.8, 0.58, 0.25),
-                    },
-                }),
-            },
-            Self::Light => PdfStyle {
-                bg: rgb(0xfafaf9).into(),
-                border: rgb(0xdcdce0).into(),
-                placeholder_bg: rgb(0xececef).into(),
-                // 4.5:1 or more on every light ground, the selected
-                // sidebar row included.
-                placeholder_fg: rgb(0x5f5f69).into(),
-                header_fg: rgb(0x24242b).into(),
-                focus_accent: self.search_accent(),
-                header_muted: rgb(0x5f5f69).into(),
-                overlays: PageOverlays::default(),
-                themed_pages: None,
-            },
+        let p = self.palette();
+        let find = PageOverlays {
+            search: p.find,
+            search_current: p.find_current,
+            ..PageOverlays::default()
+        };
+        PdfStyle {
+            bg: p.page,
+            border: p.hairline,
+            placeholder_bg: p.over(p.page, p.selected),
+            placeholder_fg: p.secondary,
+            header_fg: p.text,
+            focus_accent: p.focus_ring,
+            header_muted: p.secondary,
+            overlays: find,
+            // Dark Original pages: paper a step above the page so page
+            // edges stay visible; ink short of pure white.
+            themed_pages: (self == Self::Dark).then(|| ThemedPages {
+                paper: p.floating,
+                ink: rgb(0xd8d8d8).into(),
+                overlays: PageOverlays {
+                    search_border: hsla(0.09, 0.95, 0.62, 0.95),
+                    link_hover: hsla(0., 0., 1., 0.12),
+                    field_hover: hsla(0., 0., 1., 0.12),
+                    ..find
+                },
+            }),
         }
     }
 
@@ -147,114 +143,65 @@ impl Theme {
         }
     }
 
-    /// The floating mention bar's edge: a step stronger than `border`, so it
-    /// stays distinct over text in both themes.
+    /// A floating card's edge over text: the hairline, a step stronger.
     pub fn popup_border(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x56565f),
-            Self::Light => rgb(0xbcbcc4),
-        }
-        .into()
+        let mut edge = self.palette().hairline;
+        edge.a *= 1.6;
+        edge
     }
 
-    pub fn search_accent(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x82b9a7),
-            Self::Light => rgb(0x336b5c),
-        }
-        .into()
+    /// The keyboard focus ring: neutral, never an accent (decision 36).
+    pub fn focus_ring(self) -> Hsla {
+        self.palette().focus_ring
     }
 
-    /// A proposed replacement: warm gold chips, rings and markers.
+    /// What the retired mint marked: an active control, a count, a link
+    /// in the chrome. Now the text colour: the chrome has no accent.
+    pub fn accent(self) -> Hsla {
+        self.palette().text
+    }
+
+    /// Needs review: the amber badge.
     pub fn proposed(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0xdfc07c),
-            Self::Light => rgb(0x9a7516),
-        }
-        .into()
+        self.palette().review
     }
 
-    /// An applied replacement: blue chips, rings, badges and aliases.
+    /// A replaced name: the one blue (decision 3).
     pub fn applied(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x6aa7f5),
-            Self::Light => rgb(0x2a62c0),
-        }
-        .into()
+        self.palette().replaced
     }
 
-    /// Applied alias text on its own blue tint in the editor: a stronger
-    /// shade of [`Self::applied`], 4.5:1 even on the active tint.
+    /// Replaced alias text on its own blue tint: 4.5:1 on the tint.
     pub fn applied_text(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x9cc6fa),
-            Self::Light => rgb(0x1c4a94),
-        }
-        .into()
+        self.palette().replaced
     }
 
     /// The window ground: the sidebar and the margin around the content card.
-    /// A step darker than the card in both themes.
     pub fn sidebar_bg(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x161619),
-            Self::Light => rgb(0xededeb),
-        }
-        .into()
+        self.palette().ground
     }
 
-    /// A ticked checkbox: a soft, slightly warm grey rather than
-    /// ink, still clearly filled in both themes; and the tick drawn on it.
+    /// A ticked checkbox: the primary button's ink, and the tick on it.
     pub fn checkbox(self) -> (Hsla, Hsla) {
-        match self {
-            Self::Dark => (hsla(0.08, 0.06, 0.74, 1.), hsla(0., 0., 0.13, 1.)),
-            Self::Light => (hsla(0.08, 0.05, 0.36, 1.), hsla(0., 0., 1., 1.)),
-        }
+        let p = self.palette();
+        (p.primary, p.on_primary)
     }
 
     /// The content card's hairline edge on the ground.
     pub fn card_border(self) -> Hsla {
-        match self {
-            Self::Dark => hsla(0., 0., 1., 0.06),
-            Self::Light => hsla(0., 0., 0., 0.07),
-        }
+        self.palette().hairline
     }
 
-    /// A category's colour: the dot on its panel header and the
-    /// underline of its mentions. Muted, readable on both cards; never state.
+    /// A category's colour: its family's (decision 32), the dot on its
+    /// header and the underline of its mentions.
     pub fn category(self, category: mdoc_pii::Category) -> Hsla {
-        use mdoc_pii::Category::*;
-        let (hue, sat) = match category {
-            Person => (0.10, 0.62),
-            Organization => (0.48, 0.45),
-            Email => (0.58, 0.50),
-            Phone => (0.80, 0.35),
-            Address => (0.62, 0.45),
-            Date => (0.74, 0.35),
-            Identity => (0.01, 0.50),
-            Tax => (0.92, 0.40),
-            Bank => (0.33, 0.40),
-            // The widest gap left: between Person's orange and Bank's green.
-            CaseNumber => (0.18, 0.32),
-            // The next widest gap: between Bank's green and Organization's
-            // teal.
-            Url => (0.40, 0.40),
-            Other => (0.0, 0.0),
-        };
-        match self {
-            // Mention words and aliases are drawn in it: 4.5:1.
-            Self::Dark => hsla(hue, sat, 0.70, 1.),
-            Self::Light => hsla(hue, sat, 0.32, 1.),
-        }
+        super::tokens::Family::of(category).color(self)
     }
 
-    /// The selected sidebar row: neutral, a step above the ground.
+    /// The selected sidebar row: the selected tint over the ground.
     pub fn sidebar_selected(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x2a2a30),
-            Self::Light => rgb(0xdfdfdc),
-        }
-        .into()
+        let p = self.palette();
+        p.over(p.ground, p.selected)
     }
 }
 
@@ -295,17 +242,11 @@ impl Theme {
                 gpui::white(),
             )
         };
-        let (card, card_border, card_active) = match self {
-            Self::Dark => (
-                rgb(0x2a2a30).into(),
-                rgb(0x44444c).into(),
-                hsla(0.12, 0.9, 0.62, 1.),
-            ),
-            Self::Light => (
-                gpui::white(),
-                rgb(0xd2d2d8).into(),
-                hsla(0.1, 0.85, 0.33, 1.),
-            ),
+        let p = self.palette();
+        let (card, card_border) = (p.floating, self.popup_border());
+        let card_active = match self {
+            Self::Dark => hsla(0.12, 0.9, 0.62, 1.),
+            Self::Light => hsla(0.1, 0.85, 0.33, 1.),
         };
         CommentColors {
             tint,
@@ -324,10 +265,7 @@ impl Theme {
     /// Text on the notices bell's amber badge: dark on the dark theme's
     /// lighter amber, white on the light theme's deeper one.
     pub fn badge_fg(self) -> Hsla {
-        match self {
-            Self::Dark => rgb(0x1e1e22).into(),
-            Self::Light => gpui::white(),
-        }
+        self.palette().on_review
     }
 }
 
@@ -357,7 +295,6 @@ pub fn markdown_style(theme: Theme) -> SyntaxStyle {
         style.marker = hsla(0., 0., 0.35, 0.7);
         style.code = rgb(0x934115).into();
         style.code_bg = hsla(0., 0., 0., 0.05);
-        style.link = rgb(0x175bb5).into();
         style.quote = rgb(0x666670).into();
         style.alert_note = rgb(0x175bb5).into();
         style.alert_tip = rgb(0x287442).into();
@@ -366,14 +303,17 @@ pub fn markdown_style(theme: Theme) -> SyntaxStyle {
         style.alert_caution = rgb(0xb52c36).into();
         style.rule = hsla(0., 0., 0., 0.18);
         style.mark_bg = hsla(0.13, 1., 0.5, 0.3);
-        style.popover_danger = rgb(0xb52c36).into();
     }
-    let palette = theme.pdf_style();
-    style.popover_bg = palette.bg;
-    style.popover_fg = palette.header_fg;
-    style.popover_border = palette.border;
-    style.popover_hover = palette.placeholder_bg;
-    style.popover_divider = palette.border;
+    let p = theme.palette();
+    // Links are the text's colour, underlined: blue means only "replaced"
+    // (decision 3); a selection's tint derives from it, neutral too.
+    style.link = p.text;
+    style.popover_bg = p.floating;
+    style.popover_fg = p.text;
+    style.popover_border = theme.popup_border();
+    style.popover_hover = p.over(p.floating, p.hover);
+    style.popover_divider = p.hairline;
+    style.popover_danger = p.destructive;
     style
 }
 
@@ -416,8 +356,9 @@ pub fn live_tooltip(
 
 pub(crate) fn tip_body(text: String, theme: Theme) -> impl gpui::IntoElement {
     {
+        use super::tokens;
         use gpui::{div, prelude::*, px};
-        let palette = theme.pdf_style();
+        let p = theme.palette();
         div()
             .when(cfg!(test), |v| {
                 let selector = format!("tooltip-{text}");
@@ -425,14 +366,13 @@ pub(crate) fn tip_body(text: String, theme: Theme) -> impl gpui::IntoElement {
             })
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(px(tokens::RADIUS_SMALL * 1.5))
             // Long explanations wrap instead of running off the window.
             .max_w(px(320.))
-            .text_size(px(12.))
-            .bg(palette.placeholder_bg)
-            .text_color(palette.header_fg)
-            .border_1()
-            .border_color(palette.border)
+            .text_size(px(tokens::TEXT_SMALL))
+            .bg(p.floating)
+            .text_color(p.text)
+            .shadow(tokens::floating_shadow(theme))
             .child(text)
     }
 }

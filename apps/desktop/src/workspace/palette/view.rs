@@ -36,7 +36,7 @@ impl Workspace {
                         .px_2()
                         .pt_2()
                         .pb_1()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .child(section),
                 );
@@ -79,7 +79,7 @@ impl Workspace {
                     .gap_2()
                     .h(px(32.))
                     .px_2()
-                    .rounded_md()
+                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
                     .cursor_pointer()
                     .when(i == selected, |v| v.bg(p.placeholder_bg))
                     .hover(move |s| s.bg(p.placeholder_bg))
@@ -91,10 +91,20 @@ impl Workspace {
                     )
                     .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
                     .when_some(row.detail.clone(), |v, d| {
-                        v.child(div().text_size(px(11.)).text_color(p.header_muted).child(d))
+                        v.child(
+                            div()
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_color(p.header_muted)
+                                .child(d),
+                        )
                     })
                     .when_some(row.command.shortcut(), |v, s| {
-                        v.child(div().text_size(px(11.)).text_color(p.header_muted).child(s))
+                        v.child(
+                            div()
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_color(p.header_muted)
+                                .child(s),
+                        )
                     })
                     .on_click({
                         let command = row.command.clone();
@@ -155,8 +165,8 @@ impl Workspace {
                             .w(px(560.))
                             .flex()
                             .flex_col()
-                            .rounded_xl()
-                            .shadow_lg()
+                            .rounded(px(crate::ui::tokens::RADIUS_CARD))
+                            .shadow(crate::ui::tokens::floating_shadow(theme))
                             .overflow_hidden()
                             .child(
                                 div()
@@ -177,7 +187,7 @@ impl Workspace {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_size(px(14.))
+                                            .text_size(px(crate::ui::tokens::TEXT_LEAD))
                                             .child(palette.input.clone()),
                                     ),
                             )

@@ -31,7 +31,7 @@ use std::time::Duration;
 pub(super) fn home_label(label: &'static str, theme: Theme) -> gpui::Div {
     div()
         .pt_2()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(theme.pdf_style().header_muted)
         .child(label)
@@ -60,7 +60,7 @@ impl Workspace {
                         .pt(px(style::CARD_MARGIN))
                 })
                 .when(!detached, |v| v.border_b_1().border_color(p.border))
-                .text_size(px(13.)),
+                .text_size(px(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
         .child(
@@ -109,13 +109,13 @@ impl Workspace {
                                             .gap_1()
                                             .child(
                                                 div()
-                                                    .text_size(px(26.))
+                                                    .text_size(px(crate::ui::tokens::TEXT_DISPLAY))
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .child(text::HELLO),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(14.))
+                                                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
                                                     .text_color(p.header_muted)
                                                     .child(text::PREPARE_FOR_AI),
                                             ),
@@ -166,7 +166,7 @@ impl Workspace {
                 .px_4()
                 .py_2()
                 .bg(p.placeholder_bg)
-                .text_size(px(13.))
+                .text_size(px(crate::ui::tokens::TEXT_BODY))
                 .child(div().flex_1().child(text::installed(&version)))
                 .child(
                     ui::link_button("whats-new", text::WHATS_NEW, theme, true)
@@ -184,7 +184,7 @@ impl Workspace {
     pub(super) fn drop_zone(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let active = self.home.drop.is_some_and(|n| n > 0);
         let refused = self.home.drop == Some(0);
         let ink = if active { accent } else { p.header_muted };
@@ -255,7 +255,7 @@ impl Workspace {
             .gap_2()
             .pt_6()
             .pb_5()
-            .rounded_xl()
+            .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .border_1()
             .border_dashed()
             .border_color(Hsla {
@@ -273,7 +273,7 @@ impl Workspace {
             .child(illustration)
             .child(
                 div()
-                    .text_size(px(15.))
+                    .text_size(px(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(if active { accent } else { p.header_fg })
                     .child(title),
@@ -292,7 +292,7 @@ impl Workspace {
                     .items_center()
                     .text_center()
                     .px_4()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .map(|v| match unavailable {
                         Some(why) => v.max_w(px(460.)).child(why.to_owned()),
@@ -353,7 +353,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .aria_label(text::local_label(machine, &detail))
                     // Above the note, right-aligned with it: a pointer tooltip
@@ -422,7 +422,7 @@ impl Workspace {
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "home-strip-more".into())
                     })
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(more)
             }));
@@ -441,7 +441,7 @@ impl Workspace {
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "home-strip-empty".into())
                             })
-                            .text_size(px(13.))
+                            .text_size(px(crate::ui::tokens::TEXT_BODY))
                             .text_color(p.header_muted)
                             .child(text::NOTHING_NEEDS_REVIEW_SENTENCE),
                     )
@@ -517,10 +517,10 @@ impl Workspace {
                     .flex_col()
                     .gap_1()
                     .p_3()
-                    .rounded_lg()
+                    .rounded(px(crate::ui::tokens::RADIUS_CARD))
                     .border_1()
                     .border_color(p.border)
-                    .text_size(px(13.))
+                    .text_size(px(crate::ui::tokens::TEXT_BODY))
                     .cursor_pointer()
                     .hover(move |s| s.bg(p.placeholder_bg))
                     .child(
@@ -531,7 +531,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(10.))
+                                    .text_size(px(crate::ui::tokens::TEXT_BADGE))
                                     .text_color(p.header_muted)
                                     .child(badge),
                             )
@@ -549,7 +549,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .text_size(px(12.))
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                             .text_color(p.header_muted)
                             .children(dot.map(|dot| {
                                 div().size(px(8.)).rounded_full().bg(dot).flex_shrink_0()
@@ -558,7 +558,7 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                             .text_color(p.header_muted)
                             .truncate()
                             .child(text::card_status(&status, &age)),

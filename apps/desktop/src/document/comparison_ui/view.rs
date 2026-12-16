@@ -67,11 +67,16 @@ impl Render for View {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().text_size(px(18.)).child(if is_ocr {
-                        text::COMPARE_OCR_MODELS
-                    } else {
-                        text::COMPARE_PII_MODELS
-                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(crate::ui::tokens::TEXT_HEADING))
+                            .child(if is_ocr {
+                                text::COMPARE_OCR_MODELS
+                            } else {
+                                text::COMPARE_PII_MODELS
+                            }),
+                    )
                     .child(
                         control("new-comparison", text::NEW_COMPARISON, theme, !self.running)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -98,14 +103,16 @@ impl Render for View {
                         ),
                     ),
             )
-            .child(div().text_size(px(11.)).child(text::captured_input(
-                &self.input_hash,
-                if is_ocr {
-                    text::PDF_SNAPSHOT
-                } else {
-                    text::MARKDOWN_SNAPSHOT
-                },
-            )))
+            .child(div().text_size(px(crate::ui::tokens::TEXT_CAPTION)).child(
+                text::captured_input(
+                    &self.input_hash,
+                    if is_ocr {
+                        text::PDF_SNAPSHOT
+                    } else {
+                        text::MARKDOWN_SNAPSHOT
+                    },
+                ),
+            ))
             .child(
                 div()
                     .flex()
@@ -162,11 +169,13 @@ impl Render for View {
                                     },
                                 ))
                             }))
-                            .child(div().text_size(px(11.)).child(if is_ocr {
-                                text::MINIMUM_CONFIDENCE
-                            } else {
-                                text::THRESHOLD
-                            }))
+                            .child(div().text_size(px(crate::ui::tokens::TEXT_CAPTION)).child(
+                                if is_ocr {
+                                    text::MINIMUM_CONFIDENCE
+                                } else {
+                                    text::THRESHOLD
+                                },
+                            ))
                             .child(
                                 div()
                                     .w(px(65.))
@@ -340,18 +349,22 @@ impl Render for View {
                 )
             })
             .when_some(self.records.get(self.selected), |v, record| {
-                v.child(div().text_size(px(11.)).child(format!(
-                    "{} · {} · {}",
-                    record.configuration.summary(),
-                    record.identity["revision"].as_str().unwrap_or_default(),
-                    record.warnings()
-                )))
+                v.child(
+                    div()
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .child(format!(
+                            "{} · {} · {}",
+                            record.configuration.summary(),
+                            record.identity["revision"].as_str().unwrap_or_default(),
+                            record.warnings()
+                        )),
+                )
                 .child(
                     div()
                         .id("qa-page-details")
                         .max_h(px(90.))
                         .overflow_y_scroll()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .child(record.measurements()),
                 )
                 .child(
@@ -364,7 +377,7 @@ impl Render for View {
                         .border_1()
                         .border_color(p.border)
                         .font_family("monospace")
-                        .text_size(px(13.))
+                        .text_size(px(crate::ui::tokens::TEXT_BODY))
                         .child(self.display.clone()),
                 )
             })

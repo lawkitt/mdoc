@@ -216,7 +216,7 @@ impl DocumentView {
         let p = theme.pdf_style();
         let muted = |text: &'static str| {
             div()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(text)
         };
@@ -246,11 +246,11 @@ impl DocumentView {
                             .track_scroll(&self.notes.scroll)
                             .px_2()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             .border_1()
                             .border_color(p.border)
                             .bg(p.bg)
-                            .text_size(px(13.))
+                            .text_size(px(crate::ui::tokens::TEXT_BODY))
                             .cursor_text()
                             .on_click(move |_, window, cx| window.focus(&focus, cx))
                             .child(editor),
@@ -278,7 +278,7 @@ impl DocumentView {
             .min_h_0()
             .flex()
             .flex_col()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(cx))
             .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
@@ -307,7 +307,7 @@ impl DocumentView {
                 div()
                     .id("from-reply")
                     .when(cfg!(test), |v| v.debug_selector(|| "from-reply".into()))
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::FROM_A_DELETED_REPLY)
                     .into_any_element(),
@@ -317,8 +317,8 @@ impl DocumentView {
             ui::control("from-reply", text::FROM_AI_REPLY, theme, true)
                 .when(cfg!(test), |v| v.debug_selector(|| "from-reply".into()))
                 .aria_label(text::OPEN_THE_REPLY)
-                .text_size(px(12.))
-                .text_color(theme.search_accent())
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_color(theme.accent())
                 .on_click(cx.listener(|this, _, _, cx| this.open_source_reply(cx)))
                 .into_any_element(),
         )

@@ -87,11 +87,11 @@ impl Render for DocumentView {
                 .bg(palette.bg)
                 .border_1()
                 .border_color(if focused {
-                    theme.search_accent()
+                    theme.accent()
                 } else {
                     palette.border
                 })
-                .rounded_md()
+                .rounded(px(crate::ui::tokens::RADIUS_ROW))
         };
         let replace_toggle = search_bar_button(
             "markdown-search-replace-toggle",
@@ -116,8 +116,7 @@ impl Render for DocumentView {
         )
         .aria_toggled(toggled(self.search.match_case()))
         .when(self.search.match_case(), |view| {
-            view.bg(palette.placeholder_bg)
-                .text_color(theme.search_accent())
+            view.bg(palette.placeholder_bg).text_color(theme.accent())
         })
         .on_click(cx.listener(|this, _, window, cx| {
             this.toggle_markdown_match_case(&ToggleMarkdownMatchCase, window, cx)
@@ -131,8 +130,7 @@ impl Render for DocumentView {
         )
         .aria_toggled(toggled(self.search.whole_word()))
         .when(self.search.whole_word(), |view| {
-            view.bg(palette.placeholder_bg)
-                .text_color(theme.search_accent())
+            view.bg(palette.placeholder_bg).text_color(theme.accent())
         })
         .on_click(cx.listener(|this, _, window, cx| {
             this.toggle_markdown_whole_word(&ToggleMarkdownWholeWord, window, cx)
@@ -151,7 +149,7 @@ impl Render for DocumentView {
             .flex_shrink_0()
             .max_w_full()
             .px_2()
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(if self.search.running() {
                 div()
@@ -272,7 +270,7 @@ impl Render for DocumentView {
             .gap_1()
             .px_2()
             .py_1()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .flex_shrink_0()
             .border_b_1()
             .border_color(palette.border)
@@ -433,7 +431,7 @@ impl Render for DocumentView {
             .when(!self.lifecycle.source_only() && self.import.busy(), |v| v.child(
                 ui::activity("document-work-activity", if matches!(self.ocr_state, OcrState::Installing) || self.import.setting_up() { text::SETTING_UP_TEXT_RECOGNITION } else if self.import.recognizing() { text::RECOGNIZING_TEXT } else { text::CONVERTING_TO_MARKDOWN }, theme)
                     .px_3().py_2().border_b_1().border_color(palette.border)))
-            .when_some(self.session.ocr_configuration.clone(),|v,config|v.child(div().px_3().py_1().text_size(px(11.)).text_color(palette.header_muted).child(text::recognized_by(crate::app::models::short_name(settings::Model::Ocr(config.model)),config.dpi,config.minimum_confidence))))
+            .when_some(self.session.ocr_configuration.clone(),|v,config|v.child(div().px_3().py_1().text_size(px(crate::ui::tokens::TEXT_CAPTION)).text_color(palette.header_muted).child(text::recognized_by(crate::app::models::short_name(settings::Model::Ocr(config.model)),config.dpi,config.minimum_confidence))))
             .children(import_notice).children(clipboard_notice).children(ocr_notice.filter(|_| !show_markdown))
             )
             .child(div().flex().flex_1().min_h_0()
@@ -655,7 +653,7 @@ pub(super) fn search_bar_button(
         .aria_keyshortcuts(shortcut)
         .tooltip(style::tooltip(format!("{label}  {shortcut}"), theme))
         .flex_shrink_0()
-        .rounded_md()
+        .rounded(px(crate::ui::tokens::RADIUS_ROW))
         .px_2()
         .h(px(28.))
         .flex()

@@ -22,7 +22,7 @@ use std::{ops::Range, sync::Arc, time::Duration};
 fn secondary(v: crate::ui::Control, theme: crate::ui::style::Theme) -> crate::ui::Control {
     v.px_3()
         .py_1()
-        .rounded_md()
+        .rounded(px(crate::ui::tokens::RADIUS_ROW))
         .border_1()
         .border_color(theme.pdf_style().border)
 }
@@ -81,13 +81,13 @@ impl DocumentView {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(crate::ui::tokens::TEXT_BODY))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(text::same_person_as(&name, &known)),
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .line_height(px(18.))
                     .text_color(palette.header_muted)
                     .child(gpui::StyledText::new(sentence).with_highlights([(
@@ -446,23 +446,22 @@ impl DocumentView {
             .map(|v| self.popup_decision_actions(v, cx))
             // A card a name's decision fits in, narrower in a narrow view.
             .w(px(352.).min(max_width))
-            // Dark: a step above the page, so the card doesn't sink into it.
-            .when(theme == crate::ui::style::Theme::Dark, |v| {
-                v.bg(gpui::rgb(0x27272c))
-            })
+            // The floating surface: in Dark a step above the page, so the
+            // card doesn't sink into it.
+            .bg(theme.palette().floating)
             .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&self.pii.popup_scroll)
             .px(px(14.))
             .pt(px(10.))
             .pb(px(12.))
-            .rounded_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .border_color(theme.popup_border())
-            .shadow_lg()
+            .shadow(crate::ui::tokens::floating_shadow(theme))
             .flex()
             .flex_col()
             .gap(px(6.))
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             // Hidden by opacity, not visibility: a hidden element skips paint,
             // where its key and action listeners register.
             .when(offscreen, |v| v.opacity(0.))
@@ -564,7 +563,7 @@ impl DocumentView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(15.))
+                            .text_size(px(crate::ui::tokens::TEXT_TITLE))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(palette.header_fg)
                             .child(title.clone())
@@ -674,7 +673,7 @@ impl DocumentView {
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "direct-position".into())
                                     })
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                     .text_color(palette.header_muted)
                                     .child(format!(
                                         "{}/{}",
@@ -713,7 +712,7 @@ impl DocumentView {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .text_size(px(13.))
+                            .text_size(px(crate::ui::tokens::TEXT_BODY))
                             .map(|v| {
                                 if identity.is_some() {
                                     v.child(
@@ -778,7 +777,7 @@ impl DocumentView {
                                 cx,
                             )
                             .px_1()
-                            .text_size(px(12.))
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                             .text_color(palette.header_fg)
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
@@ -920,7 +919,7 @@ impl DocumentView {
                 v.child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(palette.header_muted)
                         .child(text::HIDDEN_SOURCE_VALUE),
                 )
@@ -929,7 +928,7 @@ impl DocumentView {
                 v.child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(style::markdown_style(theme).alert_warning)
                         .child(error),
                 )
@@ -975,10 +974,7 @@ impl DocumentView {
                         // to its word across the cleared line.
                         let at = anchor.left() + (anchor.size.width / 2.).min(px(14.)) - x;
                         let at = at.clamp(px(14.), (width - px(14.)).max(px(14.)));
-                        let fill = match theme {
-                            crate::ui::style::Theme::Dark => gpui::rgb(0x27272c).into(),
-                            crate::ui::style::Theme::Light => palette.bg,
-                        };
+                        let fill = theme.palette().floating;
                         v.child(notch(below, fill, theme.popup_border(), at))
                     })),
             )
@@ -1135,7 +1131,7 @@ impl DocumentView {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .child(detail.into()),
             )
@@ -1144,7 +1140,7 @@ impl DocumentView {
         div()
             .px_2()
             .pt_1()
-            .text_size(px(11.))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(self.theme.get().pdf_style().header_muted)
             .child(text)
     }
@@ -1254,7 +1250,7 @@ impl DocumentView {
             .cursor(gpui::CursorStyle::IBeam)
             .px(px(6.))
             .py(px(2.))
-            .rounded_md()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .border_1()
             .border_color(gpui::transparent_black())
             .text_color(accent)
@@ -1271,7 +1267,7 @@ impl DocumentView {
                     .bottom_0()
                     .flex()
                     .items_center()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(palette.header_muted)
                     .opacity(0.)
                     .group_hover("direct-alias", |s| s.opacity(1.))
@@ -1399,7 +1395,7 @@ impl DocumentView {
                                             .flex_1()
                                             .min_w_0()
                                             .text_ellipsis()
-                                            .text_size(px(12.))
+                                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                             .text_color(palette.header_muted)
                                             .child(original),
                                     )

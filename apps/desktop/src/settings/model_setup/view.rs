@@ -17,7 +17,7 @@ impl Panel {
     pub(in crate::settings) fn row(&self, model: Model, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let index = Self::index(model);
         let status = self.row_status(model);
         let pending = self.pending[index];
@@ -106,7 +106,7 @@ impl Panel {
                                             .min_w_0()
                                             .child(
                                                 div()
-                                                    .text_size(px(13.))
+                                                    .text_size(px(crate::ui::tokens::TEXT_BODY))
                                                     .text_ellipsis()
                                                     .child(models::title(model)),
                                             )
@@ -115,8 +115,12 @@ impl Panel {
                                                     div()
                                                         .flex_shrink_0()
                                                         .px_1()
-                                                        .rounded_sm()
-                                                        .text_size(px(10.))
+                                                        .rounded(px(
+                                                            crate::ui::tokens::RADIUS_SMALL,
+                                                        ))
+                                                        .text_size(px(
+                                                            crate::ui::tokens::TEXT_BADGE,
+                                                        ))
                                                         .text_color(accent)
                                                         .border_1()
                                                         .border_color(gpui::Hsla {
@@ -129,7 +133,7 @@ impl Panel {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.))
+                                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                             .text_color(palette.header_muted)
                                             .child(text::model_line(
                                                 model.summary(),
@@ -294,7 +298,7 @@ impl Panel {
                     .px_2()
                     .pb_3()
                     .min_w_0()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(palette.header_muted)
                     .child(div().text_color(palette.header_fg).child(text::model_size(
                         model.name(),

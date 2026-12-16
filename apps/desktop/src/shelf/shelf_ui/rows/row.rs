@@ -272,10 +272,10 @@ fn label(text: impl Into<SharedString>, color: Hsla) -> gpui::Div {
         .h(px(18.))
         .line_height(px(18.))
         .px(px(6.))
-        .rounded(px(4.))
+        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
         .bg(color.opacity(0.14))
         .text_color(color)
-        .text_size(px(11.))
+        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .child(text.into())
@@ -340,10 +340,10 @@ impl ShelfRows {
                             .flex()
                             .items_center()
                             .gap(px(4.))
-                            .rounded_md()
+                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             .border_1()
                             .border_color(p.border)
-                            .text_size(px(12.)),
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL)),
                         copied,
                         p.header_fg,
                         theme,
@@ -370,7 +370,7 @@ impl ShelfRows {
                         .px(px(8.))
                         .flex()
                         .items_center()
-                        .rounded_md()
+                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
                         .border_1()
                         .border_color(p.border)
                         .text_size(px(BUTTON_SIZE))
@@ -389,7 +389,7 @@ impl ShelfRows {
             div()
                 .id(("shelf-preview", index))
                 .h(px(2. * PREVIEW_LINE))
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .line_height(px(PREVIEW_LINE))
                 .text_color(p.header_fg.opacity(0.82))
                 .line_clamp(2)
@@ -444,7 +444,7 @@ impl ShelfRows {
             .flex()
             .flex_row()
             .items_center()
-            .text_size(px(11.))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .whitespace_nowrap()
             // Listed ready, gone or kept from AI by the time it was asked.
@@ -471,7 +471,7 @@ impl ShelfRows {
             .h(px(height(document)))
             .px(px(8.))
             .py(px(8.))
-            .rounded_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .flex()
             .flex_col()
             .gap(px(ROW_INNER_GAP))

@@ -344,10 +344,11 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
                     "incomplete 2 px ring ({count} pixels): {theme}/{control}"
                 );
             }
+            // `tokens::Palette::focus_ring` in each theme.
             let accent = if theme == "light" {
-                [0x33, 0x6b, 0x5c]
+                [0x5c, 0x5e, 0x62]
             } else {
-                [0x82, 0xb9, 0xa7]
+                [0xa6, 0xa6, 0xa6]
             };
             assert!(
                 changed

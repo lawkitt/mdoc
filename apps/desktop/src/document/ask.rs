@@ -214,8 +214,7 @@ impl DocumentView {
             })
             .mt(px(32.))
             .p_1()
-            .rounded_lg()
-            .shadow_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
             .menu_dismiss(cx, |this, event, window, cx| {
                 // A press on the chevron is its toggle's.
                 if this.ask.bounds.get().contains(&event.position) {
@@ -308,7 +307,7 @@ impl DocumentView {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )
@@ -339,7 +338,7 @@ impl DocumentView {
                                 true,
                                 false,
                             )
-                            .rounded_lg(),
+                            .rounded(px(crate::ui::tokens::RADIUS_CONTROL)),
                             None => ui::primary_button(
                                 "ask-move-and-share",
                                 crate::ai::ask::MOVE_AND_SHARE,

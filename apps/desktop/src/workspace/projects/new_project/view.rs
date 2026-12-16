@@ -97,7 +97,7 @@ impl Workspace {
                             div()
                                 .border_1()
                                 .border_color(p.border)
-                                .rounded_sm()
+                                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                                 .p_1()
                                 .child(sheet.input.clone()),
                         )

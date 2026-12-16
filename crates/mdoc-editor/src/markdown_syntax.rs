@@ -196,11 +196,15 @@ fn run_for(
             .unwrap_or(base_color),
         background_color: styled.and_then(|(s, md)| s.bg.map(|b| md.background(b))),
         underline: underline.or_else(|| {
-            style.filter(|s| s.underline).map(|_| UnderlineStyle {
-                thickness: px(1.0),
-                color: None,
-                wavy: false,
-            })
+            // A link is underlined: its colour is the text's in a quiet
+            // theme, so the line is what tells it apart (#1422).
+            style
+                .filter(|s| s.underline || s.color == Some(Color::Link))
+                .map(|_| UnderlineStyle {
+                    thickness: px(1.0),
+                    color: None,
+                    wavy: false,
+                })
         }),
         strikethrough: style.filter(|s| s.strike).map(|_| StrikethroughStyle {
             thickness: px(1.5),

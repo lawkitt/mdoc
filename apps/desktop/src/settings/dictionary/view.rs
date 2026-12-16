@@ -41,7 +41,7 @@ impl Panel {
             )
             .children(error.map(|e| {
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(style::markdown_style(theme).alert_warning)
                     .child(e.to_string())
             }))
@@ -86,14 +86,14 @@ impl Panel {
             ),
             Typed::Present => Some(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::ALREADY_IN_DICTIONARY)
                     .into_any_element(),
             ),
             Typed::Invalid => Some(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::NOT_A_WORD)
                     .into_any_element(),
@@ -106,7 +106,7 @@ impl Panel {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(if all.is_empty() {
                     text::DICTIONARY_EMPTY
@@ -133,7 +133,7 @@ impl Panel {
                                 .gap_2()
                                 .h(px(30.))
                                 .px_2()
-                                .rounded_md()
+                                .rounded(px(crate::ui::tokens::RADIUS_ROW))
                                 .hover(move |s| s.bg(p.placeholder_bg))
                                 .child(div().flex_1().min_w_0().text_ellipsis().child(word.clone()))
                                 .child({
@@ -170,9 +170,9 @@ impl Panel {
                 .gap_2()
                 .px_2()
                 .py_1()
-                .rounded_md()
+                .rounded(px(crate::ui::tokens::RADIUS_ROW))
                 .bg(theme.sidebar_bg())
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .child(
                     div()
                         .flex_1()
@@ -211,7 +211,7 @@ impl Panel {
                             .id("dictionary-search")
                             .flex_1()
                             .border_1()
-                            .rounded_md()
+                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             .border_color(p.border)
                             .bg(p.bg)
                             .px_2()
@@ -220,7 +220,7 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(count),
                     ),

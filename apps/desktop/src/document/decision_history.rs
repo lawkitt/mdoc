@@ -141,7 +141,7 @@ impl DocumentView {
                     .w_full()
                     .px_2()
                     .min_h(px(28.))
-                    .rounded_md()
+                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
                     .when(reachable, |v| {
                         v.cursor_pointer()
                             .hover(move |s| s.bg(p.placeholder_bg))
@@ -154,12 +154,17 @@ impl DocumentView {
                     .text_color(if undone { p.header_muted } else { p.header_fg })
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .when_some(note, |v, note| {
-                        v.child(div().flex_shrink_0().text_size(px(11.)).child(note))
+                        v.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .child(note),
+                        )
                     })
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(12.))
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                             .text_color(p.header_muted)
                             // The dot separates the time from a note; alone,
                             // at the row's end, it read as a stray mark.
@@ -214,8 +219,7 @@ impl DocumentView {
                 .mt(px(32.))
                 .w(px(340.))
                 .p_1()
-                .rounded_lg()
-                .shadow_lg()
+                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
                 .flex()
                 .flex_col()
                 .child(
@@ -252,7 +256,7 @@ impl DocumentView {
                     div()
                         .px(px(12.))
                         .pb_1()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(text::FOOTER),
                 ),

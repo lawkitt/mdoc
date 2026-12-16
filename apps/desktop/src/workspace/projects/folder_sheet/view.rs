@@ -58,7 +58,7 @@ impl Workspace {
                 .gap_2()
                 .min_h(px(28.))
                 .px_2()
-                .rounded_sm()
+                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.placeholder_bg))
                 .child(
@@ -68,7 +68,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .border_1()
                         .border_color(if row.ticked {
                             fill
@@ -99,7 +99,7 @@ impl Workspace {
                 .children(status.map(|status| {
                     div()
                         .flex_shrink_0()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(status)
                 }))
@@ -193,7 +193,7 @@ impl Workspace {
                                 .when(cfg!(test), |v| {
                                     v.debug_selector(|| "folder-sheet-note".into())
                                 })
-                                .text_size(px(12.))
+                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                 .text_color(if refused {
                                     style::markdown_style(theme).alert_caution
                                 } else {

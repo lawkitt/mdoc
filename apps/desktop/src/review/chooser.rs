@@ -105,7 +105,7 @@ impl DocumentView {
                             .child(
                                 div()
                                     .flex_1()
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                     .text_color(palette.header_muted)
                                     .child(text::choose_a_field(count)),
                             )

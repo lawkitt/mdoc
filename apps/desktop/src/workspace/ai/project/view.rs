@@ -30,7 +30,7 @@ impl Workspace {
             .gap(px(2.))
             .px_1()
             .py_1()
-            .rounded_md()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .border_1()
             .border_color(p.border)
             .child(
@@ -42,7 +42,7 @@ impl Workspace {
                     .child(
                         div()
                             .px_1()
-                            .text_size(px(10.))
+                            .text_size(px(crate::ui::tokens::TEXT_BADGE))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(p.header_muted)
                             .child(text::SHARED_WITH_AI_APPS_HEADING),
@@ -82,7 +82,7 @@ impl Workspace {
                                     v.debug_selector(|| "ai-stop-sharing".into())
                                 })
                                 .flex_shrink_0()
-                                .text_size(px(12.))
+                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.stop_sharing_with_ai(cx)),
                                 ),
@@ -93,7 +93,7 @@ impl Workspace {
                 div()
                     .px_1()
                     .pb_1()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::NO_PROJECT_SHARED),
             ),
@@ -219,14 +219,13 @@ impl Workspace {
             .w(px(320.))
             .max_w_full()
             .p_4()
-            .rounded_lg()
-            .shadow_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .flex()
             .flex_col()
             .gap_2()
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )
@@ -280,7 +279,7 @@ impl Workspace {
             return None;
         }
         let theme = self.window.theme.get();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         Some(
             div()
                 .id("project-page-ai")
@@ -290,7 +289,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(12.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .child(
                     div()
                         .px_2()
@@ -343,7 +342,7 @@ impl Workspace {
                 .child(
                     div()
                         .py_2()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(text::NO_ACTIVITY),
                 )
@@ -379,7 +378,7 @@ impl Workspace {
                     .child(
                         div()
                             .px_2()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .truncate()
                             .child(line.detail),
@@ -390,7 +389,7 @@ impl Workspace {
             list = list.child(
                 div()
                     .py_2()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::showing_newest(ACTIVITY_SHOWN, entries.len())),
             );

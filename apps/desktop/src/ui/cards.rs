@@ -16,11 +16,11 @@ pub fn state_card(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Statefu
         .flex_col()
         .gap_2()
         .p_5()
-        .rounded_lg()
+        .rounded(px(super::tokens::RADIUS_CARD))
         .border_1()
         .border_color(p.border)
         .bg(theme.sidebar_bg())
-        .text_size(px(13.))
+        .text_size(px(super::tokens::TEXT_BODY))
         .text_color(p.header_fg)
         .child(
             gpui::svg()
@@ -32,20 +32,20 @@ pub fn state_card(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Statefu
 }
 pub fn card_title(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
-        .text_size(px(16.))
+        .text_size(px(crate::ui::tokens::TEXT_TITLE))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(text.into())
 }
 pub fn card_text(text: impl Into<gpui::SharedString>, theme: Theme) -> gpui::Div {
     div()
-        .text_size(px(13.))
+        .text_size(px(crate::ui::tokens::TEXT_BODY))
         .text_color(theme.pdf_style().header_muted)
         .child(text.into())
 }
 pub fn card_note(text: impl Into<gpui::SharedString>, theme: Theme) -> gpui::Div {
     div()
         .pt_1()
-        .text_size(px(11.))
+        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
         .text_color(theme.pdf_style().header_muted)
         .child(text.into())
 }
@@ -62,7 +62,7 @@ pub fn model_attribution(
         .role(gpui::Role::Group)
         .aria_label(format!("{}. {text}", model.name()))
         .min_w_0()
-        .text_size(px(11.))
+        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
         .text_color(theme.pdf_style().header_muted)
         .child(text.clone())
         .when(cfg!(test), |v| {
@@ -75,14 +75,14 @@ pub fn card_hint(text: impl Into<gpui::SharedString>, theme: Theme) -> gpui::Div
     div()
         .flex()
         .gap_1()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
         .child(div().flex_shrink_0().child("ⓘ"))
         .child(div().min_w_0().child(text.into()))
 }
 pub fn card_error(text: impl Into<gpui::SharedString>, theme: Theme) -> gpui::Div {
     div()
-        .text_size(px(12.))
+        .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(crate::ui::style::markdown_style(theme).alert_caution)
         .child(text.into())
 }
@@ -123,7 +123,7 @@ pub fn setup_progress(
                     v.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(theme.pdf_style().header_muted)
                             .child(super::text::megabytes_of(
                                 received / 1_000_000,

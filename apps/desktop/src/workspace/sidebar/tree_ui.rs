@@ -89,7 +89,7 @@ impl Workspace {
                         div()
                             .px_2()
                             .pb_1()
-                            .text_size(px(12.))
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                             .text_color(palette.header_muted)
                             .child(super::text::NO_PROJECTS_YET)
                             .into_any_element()
@@ -193,9 +193,9 @@ impl Workspace {
             .min_w_0()
             .gap_1()
             .px_2()
-            .min_h(px(30.))
+            .min_h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
             .mb(px(1.))
-            .rounded_md()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .when(is_selected, |v| v.bg(theme.sidebar_selected()))
             .hover(move |v| v.bg(palette.placeholder_bg))
             .cursor_pointer()
@@ -270,7 +270,7 @@ impl Workspace {
         )
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(palette.header_muted)
                 .child(documents.to_string()),
         )
@@ -370,13 +370,13 @@ impl Workspace {
         .when(chosen, |v| {
             v.bg(gpui::Hsla {
                 a: 0.18,
-                ..theme.search_accent()
+                ..theme.accent()
             })
         })
         .child(
             div()
                 .min_w(px(32.))
-                .text_size(px(10.))
+                .text_size(px(crate::ui::tokens::TEXT_BADGE))
                 .text_color(palette.header_muted)
                 .flex_shrink_0()
                 .child(kind_label(document)),
@@ -491,7 +491,7 @@ impl Workspace {
             .px_2()
             .pt_3()
             .pb_1()
-            .text_size(px(11.))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
             .child(div().flex_1().child(super::text::PROJECTS))
             .child(
@@ -535,7 +535,7 @@ impl Workspace {
             .px_2()
             .pt_3()
             .pb_1()
-            .text_size(px(11.))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
             .child(div().flex_1().child(super::text::UNFILED))
             .when(chosen > 1, |v| {
@@ -642,7 +642,7 @@ impl Workspace {
                 })
                 .px_3()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .cursor_pointer()
                 .hover(move |v| v.bg(palette.placeholder_bg))
                 .max_w(px(320.))

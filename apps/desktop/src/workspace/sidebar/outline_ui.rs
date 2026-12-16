@@ -96,7 +96,7 @@ impl Workspace {
                     div()
                         .px_2()
                         .py_1()
-                        .text_size(px(13.))
+                        .text_size(px(crate::ui::tokens::TEXT_BODY))
                         .text_color(p.header_muted)
                         .child(text::NO_HEADINGS),
                 )
@@ -114,12 +114,12 @@ impl Workspace {
                 .tab_index(0)
                 .flex()
                 .items_center()
-                .h(px(28.))
+                .h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
                 .pl(px(8. + 12. * depth))
                 .pr_2()
-                .rounded_md()
+                .rounded(px(crate::ui::tokens::RADIUS_ROW))
                 .cursor_pointer()
-                .text_size(px(13.))
+                .text_size(px(crate::ui::tokens::TEXT_BODY))
                 .text_color(if selected || depth == 0. {
                     p.header_fg
                 } else {

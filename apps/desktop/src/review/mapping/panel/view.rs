@@ -357,7 +357,7 @@ impl DocumentView {
             .min_h_0()
             .flex()
             .flex_col()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .relative()
             .child(
@@ -411,10 +411,10 @@ impl DocumentView {
                         .gap_1()
                         .h(px(30.))
                         .pl_2()
-                        .rounded_md()
+                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
                         .border_1()
                         .border_color(if search_focused {
-                            theme.search_accent()
+                            theme.accent()
                         } else {
                             palette.border
                         })
@@ -483,7 +483,7 @@ impl DocumentView {
                         .items_center()
                         .justify_center()
                         .gap_1()
-                        .rounded_lg()
+                        .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
                         .border_1()
                         .border_dashed()
                         .border_color(if over {
@@ -497,13 +497,13 @@ impl DocumentView {
                         .when(over, |v| v.bg(Hsla { a: 0.08, ..accent }))
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(palette.header_muted)
                                 .child(text::DROP_FOR_A_NEW_ALIAS),
                         )
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(px(crate::ui::tokens::TEXT_BODY))
                                 .text_color(accent)
                                 .child(format!("→ {alias}")),
                         )
@@ -566,7 +566,7 @@ impl DocumentView {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(palette.header_muted)
                         .child(if searching {
                             text::NO_MATCHING_REPLACEMENTS
@@ -600,7 +600,7 @@ impl DocumentView {
                                     })
                                     .flex_1()
                                     .min_w(px(96.))
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                     .text_color(palette.header_fg)
                                     .child(summary),
                             )
@@ -646,7 +646,7 @@ impl DocumentView {
                                         .flex_1()
                                         .min_w_0()
                                         .text_ellipsis()
-                                        .text_size(px(12.))
+                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                                         .text_color(palette.header_muted)
                                         .child(text),
                                 )
@@ -668,7 +668,7 @@ impl DocumentView {
                     .when_some(self.pii.error.clone(), |v, error| {
                         v.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(style::markdown_style(theme).alert_warning)
                                 .child(error),
                         )
@@ -676,7 +676,7 @@ impl DocumentView {
                     .children(self.project_names_section(cx))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(palette.header_muted)
                             .child(text::REVIEW_FOR_MISSED_IDENTIFIERS),
                     ),

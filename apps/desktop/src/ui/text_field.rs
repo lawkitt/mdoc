@@ -95,13 +95,13 @@ impl SearchInput {
         mut self,
         theme: std::rc::Rc<std::cell::Cell<crate::ui::style::Theme>>,
     ) -> Self {
-        self.focus_accent = std::rc::Rc::new(move || theme.get().search_accent());
+        self.focus_accent = std::rc::Rc::new(move || theme.get().focus_ring());
         self
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            focus_accent: std::rc::Rc::new(|| crate::ui::style::Theme::default().search_accent()),
+            focus_accent: std::rc::Rc::new(|| crate::ui::style::Theme::default().focus_ring()),
             placeholder: text::SEARCH_MARKDOWN,
             label: None,
             focus_handle: cx.focus_handle().tab_index(0).tab_stop(true),

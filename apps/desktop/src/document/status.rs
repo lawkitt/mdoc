@@ -42,7 +42,7 @@ impl DocumentView {
             })
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .text_ellipsis()
                     .child(self.display_name()),
@@ -81,7 +81,7 @@ impl DocumentView {
             return card
                 .child(if busy {
                     ui::activity("conversion-activity", title, theme)
-                        .text_size(px(14.))
+                        .text_size(px(crate::ui::tokens::TEXT_LEAD))
                         .into_any_element()
                 } else {
                     ui::card_title(title).into_any_element()
@@ -246,7 +246,7 @@ impl DocumentView {
                 recognition::label(&unreadable),
             )
         };
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         let picker = div()
             .id("recognition-languages")
             .role(gpui::Role::RadioGroup)
@@ -258,7 +258,7 @@ impl DocumentView {
             .child(
                 div()
                     .mr_1()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .child(text::RECOGNIZE),
             )
@@ -280,11 +280,11 @@ impl DocumentView {
                         .tab_stop(!disabled)
                         .px_2()
                         .py(px(2.))
-                        .rounded_md()
+                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
                         .border_1()
                         .border_color(if selected { accent } else { palette.border })
                         .when(selected, |v| v.bg(gpui::Hsla { a: 0.08, ..accent }))
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(if selected { accent } else { palette.header_fg })
                         .when(!disabled, |v| v.cursor_pointer())
                         .when(disabled, |v| v.opacity(0.45))
@@ -405,7 +405,7 @@ impl DocumentView {
             .items_center()
             .gap_3()
             .text_center()
-            .text_size(px(14.))
+            .text_size(px(crate::ui::tokens::TEXT_LEAD))
             .child(message)
             .when(!self.preview.queued() && self.preview.retryable(), |v| {
                 v.child(button(text::RETRY, RetryPreview, theme))
@@ -434,7 +434,7 @@ impl DocumentView {
             .when(cfg!(test), |v| v.debug_selector(move || id.into()))
             .flex_col()
             .flex_shrink_0()
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .bg(gpui::Hsla { a: 0.07, ..accent })
             .border_b_1()
             .border_color(palette.border)
@@ -520,7 +520,7 @@ impl DocumentView {
                             .cursor_pointer()
                             .px_2()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             .hover(|v| v.bg(palette.placeholder_bg))
                             .child("×")
                             .on_click(cx.listener(move |this, _, _, cx| {

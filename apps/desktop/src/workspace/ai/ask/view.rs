@@ -72,8 +72,7 @@ impl Workspace {
                 },
             )
             .p_1()
-            .rounded_lg()
-            .shadow_lg()
+            .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
             .menu_dismiss(cx, |this, _, _, cx| this.ask_menu_dismissed(cx));
         for (key, with) in [
             ("project-ask-claude", AskWith::Claude),

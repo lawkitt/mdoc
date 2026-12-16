@@ -58,7 +58,7 @@ impl ShelfView {
             .justify_center()
             .border_1()
             .border_color(p.border)
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .font_weight(gpui::FontWeight::MEDIUM)
             .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
     }
@@ -107,7 +107,7 @@ impl ShelfView {
             .flex_row()
             .items_center()
             .gap(px(2.))
-            .text_size(px(11.))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .child(
                 div()
@@ -126,7 +126,7 @@ impl ShelfView {
                         .aria_label(text::CHOOSE_WHOSE_NAMES)
                         .px(px(4.))
                         .py_0()
-                        .text_size(px(11.))
+                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.toggle_picker(window, cx)),
@@ -145,7 +145,7 @@ impl ShelfView {
                     .flex()
                     .items_end()
                     .px(px(4.))
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
                     .child(text::CLIPBOARD),
@@ -167,7 +167,7 @@ impl ShelfView {
                     .px_2()
                     .flex()
                     .items_center()
-                    .text_size(px(11.))
+                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::CLIPBOARD_NAMES_FROM),
             )
@@ -272,7 +272,7 @@ impl Render for ShelfView {
             .overflow_y_scroll()
             .bg(surface(theme))
             .text_color(p.header_fg)
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .child(self.body(list, cx))
     }
 }

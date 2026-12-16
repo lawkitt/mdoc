@@ -30,7 +30,7 @@ impl Workspace {
                     v.h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
                         .pt(px(style::CARD_MARGIN))
                 })
-                .text_size(px(13.)),
+                .text_size(px(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
         .child(text::AI_REPLY)
@@ -119,16 +119,16 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             .child(
                 div()
-                    .text_size(px(26.))
+                    .text_size(px(crate::ui::tokens::TEXT_DISPLAY))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(reply.title.clone()),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(meta),
             )
@@ -138,7 +138,7 @@ impl Workspace {
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "reply-page-summary".into())
                     })
-                    .text_size(px(12.))
+                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     // As in Share: an unrecognized alias reads as a caution.
                     .when(unresolved, |v| {
@@ -201,7 +201,7 @@ impl Workspace {
                     })
                     .mt_2()
                     .p_4()
-                    .rounded_md()
+                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
                     .border_1()
                     .border_color(p.border)
                     .child(page.editor.clone()),

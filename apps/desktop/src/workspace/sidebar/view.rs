@@ -341,7 +341,7 @@ impl Workspace {
             .w(px(width(expanded)))
             .flex_shrink_0()
             .h_full()
-            .text_size(px(13.))
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
             // Keep the collapsed title controls in the sidebar's focus region
             // and before its list in Tab order. Deferred painting leaves them
             // above the adjacent content card without clipping to the rail.
@@ -440,7 +440,7 @@ impl Workspace {
                     .overflow_hidden()
                     .bg(theme.sidebar_bg())
                     .rounded_r_lg()
-                    .shadow_lg()
+                    .shadow(crate::ui::tokens::floating_shadow(theme))
                     .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                         this.hover_sidebar(true, *hovered, window, cx)
                     }))
@@ -527,10 +527,10 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .h(px(30.))
+                    .h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
                     .px_2()
                     .mb_1()
-                    .rounded_md()
+                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
                     .border_1()
                     .border_color(p.border)
                     .bg(p.bg)
@@ -544,7 +544,11 @@ impl Workspace {
                             .text_color(p.header_muted),
                     )
                     .child(div().flex_1().child(text::SEARCH))
-                    .child(div().text_size(px(11.)).child(key(&OpenPalette)))
+                    .child(
+                        div()
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .child(key(&OpenPalette)),
+                    )
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPalette), cx)),
             )
             .child(
@@ -552,7 +556,7 @@ impl Workspace {
                     .track_focus(&self.sidebar_controls.panel_home_focus)
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(key(&ShowHome)),
                     )
@@ -567,7 +571,7 @@ impl Workspace {
             .px_2()
             .pt_3()
             .pb_1()
-            .text_size(px(11.))
+            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .child(label)
             .into_any_element()
@@ -721,9 +725,9 @@ pub(super) fn nav_row(
         .flex()
         .items_center()
         .gap_2()
-        .h(px(30.))
+        .h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
         .px_2()
-        .rounded_md()
+        .rounded(px(crate::ui::tokens::RADIUS_ROW))
         .cursor_pointer()
         .when(selected, |v| v.bg(theme.sidebar_selected()))
         .hover(move |s| s.bg(p.placeholder_bg))

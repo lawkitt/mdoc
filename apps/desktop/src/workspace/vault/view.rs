@@ -519,7 +519,7 @@ impl Workspace {
             return None;
         }
         let theme = self.window.theme.get();
-        let accent = theme.search_accent();
+        let accent = theme.accent();
         Some(
             div()
                 .id("recovery-nudge")

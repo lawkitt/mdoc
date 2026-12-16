@@ -52,7 +52,7 @@ impl DocumentView {
                 None => v.min_w(px(112.)),
             })
             .whitespace_nowrap()
-            .text_size(px(12.))
+            .text_size(px(crate::ui::tokens::TEXT_SMALL))
             .text_color(theme.pdf_style().header_muted)
             .child(stage.text.clone());
         // Each timed stage fades in, holds, and fades out before the next.
@@ -77,7 +77,7 @@ impl DocumentView {
                 .ml_1()
                 .h(px(24.))
                 .px(px(6.))
-                .rounded_md()
+                .rounded(px(crate::ui::tokens::RADIUS_ROW))
                 // The faint fill alone vanishes on a light header, so the
                 // revealed Cancel also gets an outline; the border is always
                 // there (transparent) so hovering does not shift the layout.
@@ -103,7 +103,7 @@ impl DocumentView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(12.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(palette.header_fg)
                         .opacity(0.)
