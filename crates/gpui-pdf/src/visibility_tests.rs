@@ -1154,6 +1154,27 @@ fn a_grazing_box_takes_only_the_glyphs_under_it() {
     }
 }
 
+/// In a proportional font each glyph is judged where it stands: a box over
+/// the digits after wide letters takes the digits, and the narrow letters
+/// after them stay (#1851 review).
+#[test]
+fn a_box_over_proportional_glyphs_takes_those_it_holds() {
+    // 12 pt Helvetica: eight W to 140.6, the digits to 167.3, then the i.
+    let page = &layers(pdf(vec![Page {
+        content: word(50, 300, "", "WWWWWWWW1234iiiiiiii"),
+        annots: vec![annot("Redact", [140., 295., 168., 315.], Dictionary::new())],
+        ..Page::default()
+    }]))[0];
+    assert!(hits(page, "1234").is_empty(), "{:?}", page.text());
+    assert!(
+        !page.text().contains(['1', '2', '3', '4']),
+        "{:?}",
+        page.text()
+    );
+    assert_eq!(hits(page, "wwwwwwww").len(), 1);
+    assert_eq!(hits(page, "iiiiiiii").len(), 1);
+}
+
 /// An `/ActualText` span goes whole when any glyph of it is covered or
 /// hidden, wherever its glyphs stand: its text can't be told apart by glyph
 /// (#1851 review).
