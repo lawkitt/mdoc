@@ -1476,11 +1476,6 @@ impl PdfView {
         &self.search_query
     }
 
-    /// Whether the find bar is open.
-    pub fn is_search_open(&self) -> bool {
-        self.search_open
-    }
-
     /// Focus the find field when the bar opens; return focus to the viewer
     /// when it closes while the field held it.
     fn focus_search_field(&self, window: &mut Window, cx: &mut Context<Self>) {

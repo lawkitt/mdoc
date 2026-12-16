@@ -967,9 +967,6 @@ impl EditorState {
         self.read_only = read_only;
         cx.notify();
     }
-    pub fn is_read_only(&self) -> bool {
-        self.read_only
-    }
 
     /// Write every copy and cut from this editor with `metadata`, or as a
     /// plain string with `None` (the default). A host tags text that needs
@@ -1161,30 +1158,6 @@ impl EditorState {
         cx.notify();
     }
 
-    /// Whether changed text is still rolling.
-    pub fn is_rolling_text(&self) -> bool {
-        let now = std::time::Instant::now();
-        self.text_rolls
-            .iter()
-            .any(|(start, r)| now < *start + r.duration && r.revision == self.content_gen)
-    }
-
-    /// Whether a range ghost is still fading.
-    pub fn is_fading_ranges(&self) -> bool {
-        let now = std::time::Instant::now();
-        self.range_flashes
-            .iter()
-            .any(|(start, f)| now < *start + f.duration && f.revision == self.content_gen)
-    }
-
-    /// Whether annotation `id` has a colour change still playing.
-    pub fn is_flashing(&self, id: u64) -> bool {
-        let now = std::time::Instant::now();
-        self.annotation_flashes
-            .iter()
-            .any(|(start, f)| f.ids.contains(&id) && now < *start + f.duration)
-    }
-
     /// Host-selected occurrence remains distinct while keyboard focus is in its popup.
     pub fn set_active_annotation(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
         self.annotation_active = id;
@@ -1322,27 +1295,6 @@ impl EditorState {
             *current = active.filter(|&index| index < matches.len());
             cx.notify();
         }
-    }
-
-    /// Compatibility adapter for hosts that still provide one contiguous range
-    /// per match. New Markdown search callers should use [`Self::set_search_matches`].
-    pub fn set_search(
-        &mut self,
-        matches: Vec<Range<usize>>,
-        active: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        self.set_search_matches(
-            matches
-                .into_iter()
-                .map(|range| SearchMatch {
-                    source: vec![range],
-                    replaceable: true,
-                })
-                .collect(),
-            active,
-            cx,
-        );
     }
 
     /// Actual width used by the last painted layout, for host measurements.

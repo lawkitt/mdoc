@@ -129,11 +129,6 @@ const AUTOSCROLL_MAX: f32 = 40.;
 const AUTOSCROLL_TICK: Duration = Duration::from_millis(16);
 
 impl PdfView {
-    /// Whether some text is selected.
-    pub fn has_selection(&self) -> bool {
-        self.select.selection.is_some()
-    }
-
     /// Let the host add items to the selection's right-click menu: `items`
     /// gets the selected text once its pages are read.
     pub fn set_selection_items(&mut self, items: SelectionItemsFn) {
