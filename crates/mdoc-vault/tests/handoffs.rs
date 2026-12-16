@@ -1355,8 +1355,10 @@ fn a_who_is_for_an_alias_a_move_gave_away_lasts_until_the_next_edit() {
 /// #1870: Bob Hart is `PERSON_1` in a letter's own table, Anna Petrova in
 /// the Project it joins, where its Anna and Bob join hers and his. Forget
 /// takes Anna's group there, and the letter is saved as it shows now: its
-/// Anna by her own alias. The letter and that Project's id.
-fn a_letter_after_its_projects_forget(vault: &Vault) -> (String, String) {
+/// Anna by her own alias. With `merged_again`, Anna's group joins another
+/// Anna there first, and Forget takes that. The letter and that Project's
+/// id.
+fn a_letter_after_its_projects_forget(vault: &Vault, merged_again: bool) -> (String, String) {
     let text = "PERSON_1 and PERSON_2 signed.";
     let letter = vault
         .create_document(new_document(None, "Letter", text))
@@ -1384,6 +1386,7 @@ fn a_letter_after_its_projects_forget(vault: &Vault) -> (String, String) {
         &[
             person("PERSON_1", &["Anna Petrova"]),
             person("PERSON_2", &["Bob Hart"]),
+            person("PERSON_3", &["A. Petrova"]),
         ],
     )
     .id;
@@ -1395,7 +1398,14 @@ fn a_letter_after_its_projects_forget(vault: &Vault) -> (String, String) {
         .find(|name| name.merged_into.as_ref() == Some(&annas))
         .map(|name| name.alias.clone())
         .expect("the letter's Anna joins the Project's");
-    names.forget(&annas).unwrap();
+    let group = match merged_again {
+        true => holder(vault, &there, "PERSON_3"),
+        false => annas.clone(),
+    };
+    if merged_again {
+        names.merge(&annas, &group).unwrap();
+    }
+    names.forget(&group).unwrap();
     let shown = format!("PERSON_2 and {own_anna} signed.");
     (vault.update_document(&letter, |d| d.markdown = shown)).unwrap();
     (letter, project)
@@ -1408,7 +1418,7 @@ fn a_letter_after_its_projects_forget(vault: &Vault) -> (String, String) {
 fn a_forgotten_groups_alias_restores_no_one_after_a_delete_brings_a_member_home() {
     let folder = Folder::new();
     let vault = folder.open();
-    let (letter, project) = a_letter_after_its_projects_forget(&vault);
+    let (letter, project) = a_letter_after_its_projects_forget(&vault, false);
 
     let members = vec![letter.clone()];
     let deleted = vault.delete_project_with(&project, ProjectDocuments::MoveToUnfiled, &members);
@@ -1422,7 +1432,20 @@ fn a_forgotten_groups_alias_restores_no_one_after_a_delete_brings_a_member_home(
 fn a_forgotten_groups_alias_restores_no_one_after_a_move_home() {
     let folder = Folder::new();
     let vault = folder.open();
-    let (letter, _) = a_letter_after_its_projects_forget(&vault);
+    let (letter, _) = a_letter_after_its_projects_forget(&vault, false);
+
+    vault.move_document(&letter, None).unwrap();
+    let restored = reply_restores(&vault, &letter);
+    assert!(!restored.contains("Bob Hart"), "{restored}");
+}
+
+/// #1870: and when Anna's group joined another there before the Forget,
+/// so that the letter showed `PERSON_1` and then `PERSON_3` for her.
+#[test]
+fn each_alias_a_forgotten_name_showed_on_its_links_restores_no_one_after_a_move_home() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _) = a_letter_after_its_projects_forget(&vault, true);
 
     vault.move_document(&letter, None).unwrap();
     let restored = reply_restores(&vault, &letter);

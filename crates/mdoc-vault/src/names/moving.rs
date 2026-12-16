@@ -5,7 +5,7 @@
 //! gives everything as it reads there; it reads and writes no file, and
 //! the Vault's move writes its answer as one commit.
 use super::{
-    MemoryNames, NamesTable,
+    MemoryNames, Name, NamesTable,
     admit::{Incoming, Standing, Uses, admit},
     rules::NewId,
 };
@@ -256,23 +256,17 @@ pub fn carry(
             renumbered.insert(id);
         }
     }
-    // Each alias, current or earlier, a name had or showed (its group's)
+    // Each alias, current or earlier, a name had or showed (its groups')
     // at the source that it shows no more there (Decision 64; an Undo's
     // own alias back): older text with it may not restore whoever takes
-    // it later (#1824).
+    // it later (#1824). It showed each group on its links in turn, as
+    // they were merged, and a forgotten name showed them until the Forget,
+    // which keeps its links (#1870).
     for name in &incoming.names {
         let Some(is) = by.names.get(&name.id) else {
             continue;
         };
-        // A forgotten name showed its group's alias until the Forget,
-        // which keeps its links: that alias is one it showed too (#1870).
-        let group = match name.forgotten {
-            true => linked_end(from, &name.id),
-            false => from.shown_id(&name.id),
-        };
-        let group = group.filter(|shown| *shown != name.id);
-        let had = (std::iter::once(name.id.as_str()).chain(group))
-            .filter_map(|id| from.name(id))
+        let had = (linked(from, &name.id).into_iter())
             .flat_map(|was| std::iter::once(&was.alias).chain(&was.earlier));
         for had in had {
             let kept = (to.alias_holder(had)).is_some_and(|at| to.shown_id(at) == to.shown_id(is));
@@ -372,17 +366,18 @@ pub fn carry(
     })
 }
 
-/// The end of `id`'s links in `table`, forgotten or not.
-fn linked_end<'a>(table: &'a NamesTable, id: &str) -> Option<&'a str> {
-    let mut at = table.name(id)?;
+/// `id`'s name in `table` and each name on its links, forgotten or not.
+fn linked<'a>(table: &'a NamesTable, id: &str) -> Vec<&'a Name> {
+    let mut on = Vec::from_iter(table.name(id));
     // Bounded, as `shown_id` is: a damaged table must not hang a move.
-    for _ in 0..table.names.len() {
-        match at.merged_into.as_deref().and_then(|into| table.name(into)) {
-            Some(next) => at = next,
-            None => break,
-        }
+    while on.len() <= table.names.len()
+        && let Some(next) = (on.last())
+            .and_then(|at| at.merged_into.as_deref())
+            .and_then(|into| table.name(into))
+    {
+        on.push(next);
     }
-    Some(&at.id)
+    on
 }
 
 /// `by` read the other way: two incoming names never become one, nor two
