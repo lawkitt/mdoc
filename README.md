@@ -11,8 +11,10 @@ Window sizes: 1100×760 and 720×480.
 
 | Commit | Files |
 |---|---|
-| 7f381788 | dark-1100 r2-card-and-panel, r2-doubt-card, r3-forai-pending, r4-reply; light-1100 r2-doubt-card, r3-forai-pending, r4-reply; light-720 r2-doubt-card, r2-same-person-forai |
-| 05f4848c | dark-1100 r2-card-replaced, r3-forai-done; dark-720 r1-outline, r5-sidebar-folded; light-1100 r1-text-outline, r2-panel-doubt, r3-forai-done; light-720 r5-forai-pending, r5-panel, r5-sidebar-folded |
+| 43f91230 | light-1100 r2-panel-doubt, r4-reply-page |
+| dd9f2e92 | dark-1100 r2-card-and-panel, r3-forai-pending, r3-forai-done; light-1100 r3-forai-pending, r3-forai-done; light-720 r2-same-person-forai, r5-panel, r5-forai-pending |
+| 7f381788 | dark-1100 r2-doubt-card, r4-reply; light-1100 r2-doubt-card, r4-reply; light-720 r2-doubt-card |
+| 05f4848c | dark-1100 r2-card-replaced; dark-720 r1-outline, r5-sidebar-folded; light-1100 r1-text-outline; light-720 r5-sidebar-folded |
 | 94faab6b | dark-1100 r1-text |
 
 The same clause in each: "…she may disclose them to her husband, Daniel Bennett, …"
