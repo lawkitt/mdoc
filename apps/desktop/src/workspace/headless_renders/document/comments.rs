@@ -60,6 +60,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         view.update(cx, |v, cx| {
             v.preview.set_split(0.25);
             v.begin_preview(source.clone());
+            v.preview.show();
             v.load_docx(source, preview, window, cx);
         });
         view
@@ -104,6 +105,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         let _ = w.update_general(|general| general.show_hidden_text = true, cx);
         view.update(cx, |v, cx| {
             v.begin_preview(source.clone());
+            v.preview.show();
             v.load_docx(source, preview, window, cx);
         });
     })?;

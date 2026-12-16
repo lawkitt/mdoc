@@ -39,6 +39,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
             v.preview.set_split(0.25);
             v.preview.imported(&read, Vec::new(), annotations);
             v.open_pdf(source, window, cx);
+            v.preview.show();
         });
         view
     })?;
@@ -136,6 +137,7 @@ pub(in crate::workspace::headless_renders) fn encrypted(d: &mut Driver) -> Resul
             view.update(cx, |v, cx| {
                 v.preview.set_split(0.25);
                 v.begin_preview(path.clone());
+                v.preview.show();
                 v.load_preview_source(path, source, None, window, cx);
             });
             view
@@ -177,6 +179,7 @@ pub(in crate::workspace::headless_renders) fn unlocked(d: &mut Driver) -> Result
                     password: mdoc_import::import::Password::new(PASSWORD.into()),
                 });
             v.open_pdf(path, window, cx);
+            v.preview.show();
         });
         view
     })?;
@@ -218,6 +221,7 @@ pub(in crate::workspace::headless_renders) fn locked(d: &mut Driver) -> Result<(
                     .show_password_fixture(v.session.generation, path.to_str().unwrap(), wrong);
                 v.resume_import(window, cx);
                 v.open_pdf(path, window, cx);
+                v.preview.show();
                 v.password_field.update(cx, |field, cx| {
                     field.set_value("fictional-pass".into(), cx);
                     field.move_to_end(cx);
@@ -238,6 +242,7 @@ pub(in crate::workspace::headless_renders) fn locked(d: &mut Driver) -> Result<(
             view.update(cx, |v, cx| {
                 v.preview.set_split(0.5);
                 v.open_pdf(path.clone(), window, cx);
+                v.preview.show();
             });
             view
         })?;

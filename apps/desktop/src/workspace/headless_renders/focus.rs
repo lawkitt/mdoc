@@ -60,6 +60,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.session.source = Some(source.clone());
             v.begin_preview(source.clone());
+            v.preview.show();
             v.load_docx(source, preview, window, cx);
             v.preview.hide();
             v.editor.update(cx, |e, cx| e.set_text(AGREEMENT, cx));

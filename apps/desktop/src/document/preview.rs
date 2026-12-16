@@ -391,11 +391,11 @@ impl PreviewState {
         self.restore_position = position;
     }
 
-    /// Show `path` as the tab's source before anything loads it.
+    /// Take `path` as the tab's source before anything loads it. It shows
+    /// only when Original is chosen: Compare is explicit (ADR 0131).
     pub(crate) fn show_source(&mut self, path: PathBuf) {
         self.source = Some(path.clone());
         self.attachment = Some(path);
-        self.visible = true;
     }
 
     /// The source can't be shown at all, its original not opening: the
@@ -566,7 +566,6 @@ impl PreviewState {
         self.source = Some(path);
         self.pdf_source = false;
         self.loading = true;
-        self.visible = true;
         self.generation
     }
 

@@ -77,6 +77,13 @@ pub(super) fn imported(
     cx.run_until_parked();
     let markdown = cx.update(|_, cx| view.read(cx).editor.read(cx).text().to_owned());
     assert!(markdown.contains(line), "imported: {markdown:?}");
+    // Beside the text: Compare is explicit, so the import leaves it shut.
+    view.update_in(cx, |view, window, cx| {
+        if !view.preview.visible() {
+            view.toggle_preview(window, cx);
+        }
+    });
+    cx.run_until_parked();
     draw(cx);
     view
 }

@@ -123,6 +123,7 @@ fn locked_original(d: &mut Driver) -> Result<()> {
                 cx,
             );
             v.begin_preview(fixture.clone());
+            v.preview.show();
             v.load_docx(fixture.clone(), preview, window, cx);
             cx.notify();
         });

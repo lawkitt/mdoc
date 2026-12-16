@@ -93,22 +93,23 @@ impl DocumentView {
                     window.focus(&self.editor.read(cx).focus_handle(cx), cx);
                 }
                 self.error = None;
+                // The source loads for Original, which shows it only when
+                // chosen (Compare is explicit, ADR 0131); one already loaded
+                // for this file stays as it is.
                 if !retain_preview {
                     self.preview.clear_message();
-                }
-                if retain_preview {
-                    self.preview.show();
-                } else if imported.is_image {
-                    // The import's own PDF of the image is its Original.
-                    let path = imported.source.path.clone();
-                    self.begin_preview(path.clone());
-                    self.show_image_pdf(path, imported.source.bytes().to_vec(), window, cx);
-                } else if imported.is_pdf {
-                    self.open_pdf(imported.source.path, window, cx);
-                } else if imported.is_docx {
-                    self.open_docx(imported.source.path, window, cx);
-                } else {
-                    self.preview.no_preview(imported.source.path);
+                    if imported.is_image {
+                        // The import's own PDF of the image is its Original.
+                        let path = imported.source.path.clone();
+                        self.begin_preview(path.clone());
+                        self.show_image_pdf(path, imported.source.bytes().to_vec(), window, cx);
+                    } else if imported.is_pdf {
+                        self.open_pdf(imported.source.path, window, cx);
+                    } else if imported.is_docx {
+                        self.open_docx(imported.source.path, window, cx);
+                    } else {
+                        self.preview.no_preview(imported.source.path);
+                    }
                 }
                 self.scroll.set_offset(gpui::point(px(0.), px(0.)));
             }

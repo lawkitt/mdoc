@@ -626,7 +626,7 @@ impl DocumentView {
                                 }),
                         ),
                     )
-                    .when(mentions.len() > 1, |v| {
+                    .when(mentions.len() > 1 && doubt.is_none(), |v| {
                         v.child(
                             div()
                                 .flex()

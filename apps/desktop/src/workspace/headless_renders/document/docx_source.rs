@@ -19,6 +19,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         let view = w.active_view().unwrap();
         view.update(cx, |v, cx| {
             v.begin_preview(source.clone());
+            v.preview.show();
             v.load_docx(source, preview, window, cx);
         });
     })?;
