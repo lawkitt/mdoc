@@ -264,7 +264,13 @@ pub fn carry(
         let Some(is) = by.names.get(&name.id) else {
             continue;
         };
-        let group = from.shown_id(&name.id).filter(|shown| *shown != name.id);
+        // A forgotten name showed its group's alias until the Forget,
+        // which keeps its links: that alias is one it showed too (#1870).
+        let group = match name.forgotten {
+            true => linked_end(from, &name.id),
+            false => from.shown_id(&name.id),
+        };
+        let group = group.filter(|shown| *shown != name.id);
         let had = (std::iter::once(name.id.as_str()).chain(group))
             .filter_map(|id| from.name(id))
             .flat_map(|was| std::iter::once(&was.alias).chain(&was.earlier));
@@ -364,6 +370,19 @@ pub fn carry(
         renumbered: renumbered.len(),
         apart,
     })
+}
+
+/// The end of `id`'s links in `table`, forgotten or not.
+fn linked_end<'a>(table: &'a NamesTable, id: &str) -> Option<&'a str> {
+    let mut at = table.name(id)?;
+    // Bounded, as `shown_id` is: a damaged table must not hang a move.
+    for _ in 0..table.names.len() {
+        match at.merged_into.as_deref().and_then(|into| table.name(into)) {
+            Some(next) => at = next,
+            None => break,
+        }
+    }
+    Some(&at.id)
 }
 
 /// `by` read the other way: two incoming names never become one, nor two
