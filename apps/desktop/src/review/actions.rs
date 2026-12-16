@@ -356,13 +356,17 @@ impl DocumentView {
         &mut self,
         mention: mdoc_pii::UncertainMention,
         same: bool,
+        drawn: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let source = self.editor.read(cx).text().to_owned();
-        // A card drawn before an edit or another choice settles nothing,
-        // and takes no undo step.
-        if !self.pii.review.uncertain_mentions().contains(&mention) {
+        // A card drawn before an edit (even one that keeps every range,
+        // "Daniel" to "Donald") or another choice settles nothing, and
+        // takes no undo step.
+        if self.editor.read(cx).revision() != drawn
+            || !self.pii.review.uncertain_mentions().contains(&mention)
+        {
             self.pii.mapping.field_error = Some(text::NO_LONGER_IN_DOUBT.into());
             cx.notify();
             return;
@@ -370,10 +374,34 @@ impl DocumentView {
         // Either way the whole full name is decided, so no part of it
         // ("Daniel") stays as written: a person of its own, or joined to
         // the known one.
-        let settled = self.checkpoint_review(cx, |review| {
+        // The known person's other places stay theirs: marking the other
+        // full name makes a shared form ("Ms Bennett") ambiguous, and
+        // discovery would move it to a person of its own.
+        let review = &self.pii.review;
+        let theirs: Vec<_> = (review.candidates().iter())
+            .filter(|c| c.range != mention.range)
+            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(mention.identity))
+            .map(|c| c.range.clone())
+            .collect();
+        let settled = self.checkpoint_review_at(cx, |review, at| {
             let variant = review.separate_uncertain(&source, &mention)?;
             if same {
-                review.assign_variant(variant, mention.identity)?;
+                // The whole new person joins the known one, with any form
+                // its mark took over ("Ms Bennett" before Apply).
+                let separate = (review.variant_identity(variant))
+                    .ok_or_else(|| text::NO_LONGER_IN_DOUBT.to_string())?;
+                if separate != mention.identity {
+                    review.merge_identity(separate, mention.identity)?;
+                }
+            }
+            for range in theirs {
+                let moved = (review.candidates().iter()).any(|c| {
+                    c.range == range
+                        && review.occurrence_identity(c.variant, &c.range) != Some(mention.identity)
+                });
+                if moved {
+                    review.commit_assignment(at, range, mention.identity);
+                }
             }
             Ok::<_, String>(variant)
         });

@@ -39,6 +39,7 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let source = self.editor.read(cx).text();
+        let drawn = self.editor.read(cx).revision();
         let known = self.known_person_name(doubt.identity);
         let name = source
             .get(doubt.name.clone())
@@ -56,7 +57,7 @@ impl DocumentView {
                 theme,
             ))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.settle_uncertain(doubt.clone(), false, window, cx)
+                this.settle_uncertain(doubt.clone(), false, drawn, window, cx)
             }))
         };
         let same = {
@@ -70,7 +71,7 @@ impl DocumentView {
                 theme,
             ))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.settle_uncertain(doubt.clone(), true, window, cx)
+                this.settle_uncertain(doubt.clone(), true, drawn, window, cx)
             }))
         };
         div()

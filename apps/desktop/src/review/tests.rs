@@ -740,7 +740,8 @@ fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
         app.apply_all_pii(&PiiApplyAll, window, cx);
         assert_eq!(app.editor.read(cx).text(), text);
         let mention = app.pii.review.uncertain_mentions().remove(0);
-        app.settle_uncertain(mention, false, window, cx);
+        let drawn = app.editor.read(cx).revision();
+        app.settle_uncertain(mention, false, drawn, window, cx);
     });
     cx.run_until_parked();
     app.update_in(cx, |app, window, cx| {
@@ -785,9 +786,10 @@ fn same_person_takes_the_whole_name(cx: &mut gpui::TestAppContext) {
         assert!(app.run_copy_step(refusal::Step::ReplaceAndCopy(1), window, cx));
         assert!(app.copy_refusal.is_none());
         let mention = app.pii.review.uncertain_mentions().remove(0);
-        app.settle_uncertain(mention.clone(), true, window, cx);
+        let drawn = app.editor.read(cx).revision();
+        app.settle_uncertain(mention.clone(), true, drawn, window, cx);
         // The same card again settles nothing.
-        app.settle_uncertain(mention, false, window, cx);
+        app.settle_uncertain(mention, false, drawn, window, cx);
     });
     cx.run_until_parked();
     app.update_in(cx, |app, window, cx| {
@@ -803,5 +805,75 @@ fn same_person_takes_the_whole_name(cx: &mut gpui::TestAppContext) {
             "{text}"
         );
         assert!(text.contains(&format!("husband, {alias},")), "{text}");
+    });
+}
+
+/// A doubt settled before anything is applied: "Ms Bennett" stays the
+/// known person's either way, and the other full name is hers too (Same
+/// person) or someone else's (Different person).
+#[gpui::test]
+fn a_doubt_settled_before_apply_keeps_her_places(cx: &mut gpui::TestAppContext) {
+    for same in [true, false] {
+        settle_before_apply(same, cx);
+    }
+}
+
+fn settle_before_apply(same: bool, cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.reviewing = true;
+        (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+        app.pii
+            .review
+            .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+            .unwrap();
+        app.review_changed(cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let mention = app.pii.review.uncertain_mentions().remove(0);
+        let drawn = app.editor.read(cx).revision();
+        app.settle_uncertain(mention, same, drawn, window, cx);
+    });
+    cx.run_until_parked();
+    // One undo brings the question back as it was; then the answer again.
+    app.update_in(cx, |app, window, cx| {
+        app.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        assert_eq!(app.pii.review.uncertain_mentions().len(), 1);
+        assert!(app.pii.review.assignments().is_empty());
+        let mention = app.pii.review.uncertain_mentions().remove(0);
+        let drawn = app.editor.read(cx).revision();
+        app.settle_uncertain(mention, same, drawn, window, cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        app.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        let text = app.editor.read(cx).text();
+        let alias = text.split(' ').next().unwrap();
+        let husband = text
+            .split("husband, ")
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .next()
+            .unwrap();
+        assert_eq!(
+            text,
+            format!("{alias} signed. Ms {alias} agreed. Her husband, {husband}, objected.")
+        );
+        assert_eq!(husband == alias, same, "{text}");
+        assert!(
+            !husband.contains("Daniel") && !husband.contains("Bennett"),
+            "{text}"
+        );
     });
 }
