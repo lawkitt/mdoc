@@ -1,10 +1,11 @@
 - **Text under a redaction or a black box stays out of PDF imports, counted.**
   Words under an unapplied redaction mark, a filled square or a dark
   highlight never reach the Markdown, text set at an angle (a name up the
-  margin, a tilted stamp), written top to bottom or in a scaled Type3 font
-  included, and neither does what OCR reads
+  margin, a tilted stamp) included, and neither does what OCR reads
   there: the import note counts them with the other hidden passages
-  ("2 hidden passages not imported."). A mark over only part of a word
+  ("2 hidden passages not imported."). Replacement text a PDF gives a word
+  is left out with the covered glyphs it stands for, also when they are
+  drawn in a scaled Type3 font or written top to bottom. A mark over only part of a word
   takes the characters under it and leaves the rest, so `Account:1234` with
   the digits blacked out imports as `Account`; a thin edge that grazes a
   word leaves it whole. Converter fixes from upstream and the community: a
