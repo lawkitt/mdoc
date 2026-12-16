@@ -191,7 +191,23 @@ impl Workspace {
                 self.project_gone(&project_id, cx);
                 for (tab, member) in tabs {
                     match documents {
-                        ProjectDocuments::MoveToUnfiled => self.reload_tab(tab, member, window, cx),
+                        ProjectDocuments::MoveToUnfiled => {
+                            // Its box's draft goes as the Project's replies
+                            // did: read in Unfiled, an alias it was pasted
+                            // with could name someone else (#1892). Only
+                            // its document's own reply, unedited, stays.
+                            if let Some(view) = self.tab_view(tab) {
+                                let reply = &view.read(cx).reply;
+                                let kept = (reply.unsaved().is_none())
+                                    .then(|| reply.saved_id())
+                                    .flatten()
+                                    .is_some_and(|id| vault.reply(&id).is_ok());
+                                if !kept {
+                                    view.update(cx, |view, cx| view.empty_reply(window, cx));
+                                }
+                            }
+                            self.reload_tab(tab, member, window, cx);
+                        }
                         ProjectDocuments::Delete => {
                             self.projects.moving.remove(&member);
                             self.remove(tab, window, cx);

@@ -470,6 +470,49 @@ fn a_reply_filled_after_a_move_restores_no_one_for_a_colliding_alias(cx: &mut Te
     assert_eq!(page_text(&tabs, cx), nobody.1, "the Reply page");
 }
 
+/// A reply pasted in a member's box, in its Project, names no one by an
+/// alias only another member uses there. Its Project deleted with Move to
+/// Unfiled, the box is emptied, as the Project's replies are deleted: its
+/// draft is never read against the member's own table, where the delete
+/// gave that alias to Anna, nor saved there (#1892).
+#[gpui::test]
+fn a_project_delete_never_reads_a_members_box_against_its_new_table(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let (tab, project, _) = anna_reply_and_boris_project(cx, &tabs, dir.path(), false);
+    move_tab(&tabs, cx, tab, Some(&project));
+    settle(cx);
+    // In the Project, Boris (of the other member) holds the alias Anna's
+    // document does not use; the box restores no one for it.
+    let view = active(&tabs, cx);
+    let anna = cx.update(|_, cx| view.read(cx).editor.read(cx).text().to_string());
+    let boris = if anna.starts_with("PERSON_1") {
+        "PERSON_2"
+    } else {
+        "PERSON_1"
+    };
+    let pasted = format!("{boris} replied.");
+    view.update_in(cx, |view, window, cx| view.fill_reply(&pasted, window, cx));
+    tabs.update_in(cx, |tabs, window, cx| {
+        let members = tabs.project_members(&project);
+        let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
+        tabs.forget_project(&project, unfiled, members, window, cx);
+    });
+    settle(cx);
+    let view = active(&tabs, cx);
+    let held = view.read_with(cx, |view, _| {
+        (view.reply.text().to_owned(), view.reply.saved_id())
+    });
+    assert_eq!(held, (String::new(), None), "the box is empty");
+    assert_eq!(boxed(&view, cx), (String::new(), String::new()));
+    let vault = vault(&tabs, cx);
+    for reply in vault.replies() {
+        let restored = vault.restore_reply(&reply.id).unwrap().text;
+        assert!(!restored.contains("Anna"), "{restored:?}");
+    }
+}
+
 /// A reply saved in Unfiled, then its document moved back into a Project
 /// that forgot its name meanwhile: the move gives the name a new id and
 /// translates the reply's token, which the box reads (#1527 Decision 59).
@@ -586,8 +629,9 @@ fn a_projects_reply_restores_from_its_project_after_its_document_left(cx: &mut T
 }
 
 /// A Project deleted with its documents moved to Unfiled deletes the
-/// replies it owns: the box keeps its text, holds no reply, and its next
-/// edit saves a new one (Codex on #1738, P2).
+/// replies it owns and empties its members' boxes (#1892): the box holds
+/// no text and no reply, and its next paste saves a new one (Codex on
+/// #1738, P2).
 #[gpui::test]
 fn a_box_whose_project_was_deleted_saves_a_new_reply(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -621,7 +665,7 @@ fn a_box_whose_project_was_deleted_saves_a_new_reply(cx: &mut TestAppContext) {
     let held = view.read_with(cx, |view, _| {
         (view.reply.text().to_owned(), view.reply.saved_id())
     });
-    assert_eq!(held, ("PERSON_1 replied.".to_string(), None));
+    assert_eq!(held, (String::new(), None));
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied again.", window, cx)
     });
@@ -632,10 +676,10 @@ fn a_box_whose_project_was_deleted_saves_a_new_reply(cx: &mut TestAppContext) {
     assert_eq!(saved.markdown, "PERSON_1 replied again.");
 }
 
-/// Who is on an alias of that box, its reply deleted with the Project,
+/// Who is on an alias of a box whose reply was deleted, its text kept,
 /// saves the box anew and offers the names (Codex on #1813, P2).
 #[gpui::test]
-fn who_is_in_a_box_whose_project_was_deleted_opens_its_menu(cx: &mut TestAppContext) {
+fn who_is_in_a_box_whose_reply_was_deleted_opens_its_menu(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -647,21 +691,19 @@ fn who_is_in_a_box_whose_project_was_deleted_opens_its_menu(cx: &mut TestAppCont
         "Anna Petrova wrote.",
         &[("Anna Petrova", Person)],
     );
-    let project = new_project(&tabs, cx, tab);
+    new_project(&tabs, cx, tab);
     settle(cx);
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_9 replied.", window, cx)
     });
     settle(cx);
-    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.delete_project(project.clone(), window, cx)
+        tabs.delete_saved_reply(&id, window, cx)
     });
-    cx.simulate_prompt_answer("Move to Unfiled");
     cx.run_until_parked();
-    settle(cx);
-    assert!(vault(&tabs, cx).replies().is_empty(), "deleted with it");
+    assert!(vault(&tabs, cx).replies().is_empty(), "deleted");
 
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     tabs.update_in(cx, |tabs, window, cx| {

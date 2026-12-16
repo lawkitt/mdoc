@@ -60,6 +60,16 @@ impl DocumentView {
         self.carry_out_reply(effects, window, cx);
     }
 
+    /// Empty the box, as clearing it by hand does: its draft is saved
+    /// nowhere, and a save waiting for it finds nothing to save.
+    pub(crate) fn empty_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.reply_box().cloned() {
+            editor.update(cx, |editor, cx| editor.set_text(String::new(), cx));
+        }
+        let effects = self.reply.edited("", self.showing_reply());
+        self.carry_out_reply(effects, window, cx);
+    }
+
     /// Whether the Reply view is the one open.
     fn showing_reply(&self) -> bool {
         self.compare.as_ref().map(|c| c.mode) == Some(CompareMode::Reply)

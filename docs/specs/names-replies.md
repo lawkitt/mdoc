@@ -35,8 +35,8 @@ pub struct NameToken {
   alias, current and earlier, of the owner's table, forgotten names'
   included) takes the id of the name that holds that alias; no tab hands
   a save its own reading.
-- A token that is an alias as written names that alias's holder, which
-  is exact, because an alias has one name for good. A looser spelling of
+- A token that is an alias as written names that alias's holder,
+  exact, as an alias has one name for good. A looser spelling of
   a generated alias (`date-1` for `DATE_1`) names its holder only where
   no alias as written covers that text: today's matcher gives the loose
   reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
@@ -90,8 +90,8 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   Pseudonymize Clipboard record nothing; connector reads join with #1783.
 - A move translates each name with its `Translation`, as a reply's tokens,
   and keeps `project`; a name that did not come reads `None`.
-- Forget writes nothing to it: the forgotten name restores nothing from
-  then on. Deleting the Document deletes the file with its folder.
+- Forget writes nothing to it; a forgotten name restores nothing.
+  Deleting the Document deletes the file with its folder.
 - A move writes one `moved` entry, bringing no name: each alias the
   text or a reply token showed that the destination gives another name
   (#1826), and each alias (current, earlier, its group's) a name it
@@ -129,9 +129,9 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 - The reply box's later edits keep the reply:
   `Vault::update_shared_reply(id, from, title, markdown)` stays. It
   keeps the id, so a Document promoted from the reply still points at
-  it, with its app and creation time and its owner, and writes `title`,
+  it, with its app, creation time and owner, and writes `title`,
   `markdown` and `tokens` together under one lock. `NotFound` once the reply is
-  deleted, as today. A reply a Project owns stays there: once its
+  deleted. A reply a Project owns stays there: once its
   document has left that Project, the box's next edit saves a new reply.
 - A token whose alias the stored reply already binds takes that id,
   after a move the translated one (Decision 59): within one reply an
@@ -153,9 +153,9 @@ reply alone.
 
 - `Vault::reply_choices(reply, alias)` offers each live group of the
   reply's owner table once, under the wording it restores as, in the
-  table's order; only names of the alias's category when it is a
-  generated one. Never a forgotten name, a name merged into another, or
-  another table's name.
+  table's order; only its category's names for a generated alias.
+  Never a forgotten name, a name merged into another, or another
+  table's name.
 - `Vault::assign_reply_alias(reply, alias, name)` writes `name` on that
   reply's tokens of `alias` (any spelling of a generated alias) that
   restore no one, under the write lock. It is then a binding like any
@@ -174,3 +174,5 @@ reply alone.
   job, as a new reply when its own was deleted; the choice names that
   reply by its id. iOS: the Reply pane's
   Who is button. Leave unresolved stores nothing.
+- Desktop: a Project delete empties each member's box, unless it holds
+  its document's own reply unedited (#1892).
