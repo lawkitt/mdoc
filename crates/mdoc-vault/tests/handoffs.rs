@@ -4,11 +4,11 @@
 //! and deletion leave nothing to restore.
 mod common;
 
-use common::{Folder, Person, new_document, new_project, person};
+use common::{Folder, Person, new_document, new_project, person, seed};
 use mdoc_pii::Review;
 use mdoc_pii::names::{NameRef, Names};
 use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
-use mdoc_vault::{Owner, Vault, VaultError};
+use mdoc_vault::{Owner, ProjectDocuments, Vault, VaultError};
 use std::ops::Range;
 
 /// A Ready Document of `project` holding `text`, each of `applied`
@@ -1350,4 +1350,104 @@ fn a_who_is_for_an_alias_a_move_gave_away_lasts_until_the_next_edit() {
     let edit = "PERSON_1 agreed!";
     (vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into())).unwrap();
     assert_eq!(vault.restore_reply(&saved).unwrap().text, edit);
+}
+
+/// #1870: Bob Hart is `PERSON_1` in a letter's own table, Anna Petrova in
+/// the Project it joins, where its Anna and Bob join hers and his. Forget
+/// takes Anna's group there, and the letter is saved as it shows now: its
+/// Anna by her own alias. The letter and that Project's id.
+fn a_letter_after_its_projects_forget(vault: &Vault) -> (String, String) {
+    let text = "PERSON_1 and PERSON_2 signed.";
+    let letter = vault
+        .create_document(new_document(None, "Letter", text))
+        .unwrap()
+        .id;
+    let own = Owner::Document(letter.clone());
+    seed(
+        vault,
+        &own,
+        &[
+            person("PERSON_1", &["Bob Hart"]),
+            person("PERSON_2", &["Anna Petrova"]),
+        ],
+    );
+    let (bob, anna) = (
+        holder(vault, &own, "PERSON_1"),
+        holder(vault, &own, "PERSON_2"),
+    );
+    let applied = [(0..8, &bob), (13..21, &anna)].map(|(range, name)| (range, name.as_str()));
+    let review = review_of(vault, &own, &applied);
+    set_ready(vault, &letter, Some(review));
+    let project = new_project(
+        vault,
+        "Petrova",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
+    )
+    .id;
+    vault.move_document(&letter, Some(&project)).unwrap();
+    let there = Owner::Project(project.clone());
+    let annas = holder(vault, &there, "PERSON_1");
+    let names = vault.names(&there).unwrap();
+    let own_anna = (names.table().names.iter())
+        .find(|name| name.merged_into.as_ref() == Some(&annas))
+        .map(|name| name.alias.clone())
+        .expect("the letter's Anna joins the Project's");
+    names.forget(&annas).unwrap();
+    let shown = format!("PERSON_2 and {own_anna} signed.");
+    (vault.update_document(&letter, |d| d.markdown = shown)).unwrap();
+    (letter, project)
+}
+
+/// #1870: the Project's delete brings the letter home, where Bob holds
+/// `PERSON_1` again. A reply to the Project's text, `PERSON_1` for Anna,
+/// restores no one, never Bob.
+#[test]
+fn a_forgotten_groups_alias_restores_no_one_after_a_delete_brings_a_member_home() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, project) = a_letter_after_its_projects_forget(&vault);
+
+    let members = vec![letter.clone()];
+    let deleted = vault.delete_project_with(&project, ProjectDocuments::MoveToUnfiled, &members);
+    assert!(deleted.unwrap());
+    let restored = reply_restores(&vault, &letter);
+    assert!(!restored.contains("Bob Hart"), "{restored}");
+}
+
+/// #1870: so too when the letter moves to Unfiled itself.
+#[test]
+fn a_forgotten_groups_alias_restores_no_one_after_a_move_home() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, _) = a_letter_after_its_projects_forget(&vault);
+
+    vault.move_document(&letter, None).unwrap();
+    let restored = reply_restores(&vault, &letter);
+    assert!(!restored.contains("Bob Hart"), "{restored}");
+}
+
+/// A review applying each of `applied`, as that name's first wording in
+/// `owner`'s table.
+fn review_of(vault: &Vault, owner: &Owner, applied: &[(Range<usize>, &str)]) -> SavedReview {
+    let table = vault.names(owner).unwrap().table();
+    let applied = (applied.iter().enumerate())
+        .map(|(at, (range, name))| SavedApplied {
+            id: at as u64 + 1,
+            range: range.clone(),
+            name: NameRef {
+                name: name.to_string(),
+                wording: (table.name(name).unwrap().wordings.iter())
+                    .position(Option::is_some)
+                    .unwrap() as _,
+            },
+        })
+        .collect::<Vec<_>>();
+    SavedReview {
+        next_id: applied.len() as u64 + 1,
+        applied,
+        ..Default::default()
+    }
 }
