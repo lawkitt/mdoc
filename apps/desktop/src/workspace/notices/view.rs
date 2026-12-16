@@ -17,7 +17,6 @@ impl Workspace {
             .map(|(report, open)| (report.to_owned(), open))?;
         let theme = self.window.theme.get();
         let palette = theme.pdf_style();
-        let accent = style::markdown_style(theme).alert_warning;
         let action = |id: &'static str, label: &'static str| {
             ui::control(id, label, theme, true)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
@@ -32,12 +31,9 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .px_3()
+                .px_2()
                 .py_1()
                 .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                .bg(gpui::Hsla { a: 0.07, ..accent })
-                .border_b_0()
-                .border_color(palette.border)
                 .child(
                     div()
                         .flex()
@@ -84,7 +80,7 @@ impl Workspace {
                         div()
                             .id("crash-report")
                             .when(cfg!(test), |v| v.debug_selector(|| "crash-report".into()))
-                            .max_h(px(220.))
+                            .max_h(px(crate::ui::tokens::REPORT_HEIGHT))
                             .overflow_y_scroll()
                             .p_2()
                             .rounded(px(crate::ui::tokens::RADIUS_ROW))
@@ -103,49 +99,27 @@ impl Workspace {
 
     pub(in crate::workspace) fn notice_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.notices.message().map(str::to_owned).map(|notice| {
-            let palette = self.window.theme.get().pdf_style();
-            let accent = style::markdown_style(self.window.theme.get()).alert_warning;
+            let theme = self.window.theme.get();
             div()
                 .flex()
-                .flex_col()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
                 .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                .bg(gpui::Hsla { a: 0.07, ..accent })
-                .border_b_0()
-                .border_color(palette.border)
+                .child(div().flex_1().min_w_0().child(notice))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .child(div().text_color(accent).child("ⓘ"))
-                        .child(div().flex_1().min_w_0().child(notice))
-                        .child(
-                            crate::ui::focus_ring(
-                                "dismiss-session-notice",
-                                self.window.theme.get(),
-                            )
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "dismiss-session-notice".into())
-                            })
-                            .flex_shrink_0()
-                            .role(gpui::Role::Button)
-                            .aria_label(text::DISMISS_NOTICE)
-                            .key_context("UiControl")
-                            .tab_index(0)
-                            .aria_label(text::DISMISS_NOTICE)
-                            .px_2()
-                            .py_1()
-                            .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                            .cursor_pointer()
-                            .hover(|v| v.bg(palette.placeholder_bg))
-                            .child("×")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.notices.dismiss();
-                                cx.notify();
-                            })),
-                        ),
+                    ui::control("dismiss-session-notice", "×", theme, true)
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "dismiss-session-notice".into())
+                        })
+                        .flex_shrink_0()
+                        .aria_label(text::DISMISS_NOTICE)
+                        .text_color(theme.palette().secondary)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.notices.dismiss();
+                            cx.notify();
+                        })),
                 )
                 .into_any_element()
         })
@@ -162,23 +136,23 @@ impl Workspace {
             return None;
         }
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+        let p = theme.palette();
         let cards: Vec<AnyElement> = [
-            self.project_key_bar(cx),
+            (!self.vault_locked_line())
+                .then(|| self.project_key_bar(cx))
+                .flatten(),
             self.recovery_nudge_bar(cx),
             self.crash_bar(cx),
             self.notice_bar(cx),
         ]
         .into_iter()
         .flatten()
-        .map(|bar| {
-            div()
-                .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                .overflow_hidden()
-                .border_1()
-                .border_color(p.border)
-                .child(bar)
-                .into_any_element()
+        .enumerate()
+        .flat_map(|(i, bar)| {
+            (i > 0)
+                .then(|| ui::menu_divider(theme).into_any_element())
+                .into_iter()
+                .chain([bar])
         })
         .collect();
         if cards.is_empty() {
@@ -205,7 +179,7 @@ impl Workspace {
                                 this.close_notices(window, cx);
                                 cx.stop_propagation();
                             }))
-                            .w(px(400.))
+                            .w(px(crate::ui::tokens::NOTICES_WIDTH))
                             .p_2()
                             .rounded(px(crate::ui::tokens::RADIUS_CARD))
                             .flex()
@@ -234,10 +208,10 @@ impl Workspace {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .px_1()
-                                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                            .px_2()
+                                            .text_size(px(crate::ui::tokens::TEXT_BODY))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(p.header_muted)
+                                            .text_color(p.text)
                                             .child(text::NOTICES),
                                     )
                                     .child(

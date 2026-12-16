@@ -211,6 +211,7 @@ impl Panel {
                 self.draft.updates = defaults.updates;
                 // Notes already seen stay seen.
                 self.draft.general.menu_bar = defaults.general.menu_bar;
+                self.draft.general.opaque_window = defaults.general.opaque_window;
             }
             Category::Detection => {
                 self.draft.pseudonymization = defaults.pseudonymization;

@@ -3,7 +3,7 @@
 //! Project for the window's one writer, which saves the record as it is
 //! when its write starts; moves and deletes run through the same writer and
 //! hand back the records they wrote. Here are the owner's struct on the
-//! window and the move toast; its state, view, actions and words, and each
+//! window; its state, view, actions and words, and each
 //! job's own folder or file, sit beside.
 
 mod actions;
@@ -20,7 +20,6 @@ mod view;
 use crate::ui::text_field;
 use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::MoveUndo;
 pub(crate) use state::ProjectLink;
 pub(super) use state::{ProjectChange, Projects};
 
@@ -40,15 +39,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys(bindings);
 }
 
-/// The toast a move shows: what happened, and how to undo it.
-pub(in crate::workspace) struct MoveToast {
-    pub(in crate::workspace) text: String,
-    /// Undo moves the document back; a Project the move created goes
-    /// with it once empty.
-    undo: Option<(MoveUndo, Option<String>)>,
-    _timeout: gpui::Task<()>,
-}
-
 pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) page: Option<crate::workspace::projects::project_page::ProjectPage>,
     pub(in crate::workspace) header_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
@@ -61,7 +51,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// its name is ready to edit once the document's tab has loaded again.
     naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
-    pub(in crate::workspace) toast: Option<MoveToast>,
     /// Member loader invocations, including attempts that would fail to read.
     #[cfg(test)]
     pub(in crate::workspace) member_reads: usize,
@@ -88,7 +77,6 @@ impl ProjectsState {
             rename_blur: None,
             naming: Default::default(),
             list_open: false,
-            toast: None,
             #[cfg(test)]
             member_reads: 0,
             project_list_focus: cx.focus_handle(),

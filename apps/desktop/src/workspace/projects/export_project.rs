@@ -140,7 +140,15 @@ impl Workspace {
                 if let Ok(exported) = &exported {
                     this.saw_export(&vault, &project, exported.folder.clone());
                 }
-                this.notices.post(text::exported_notice(&name, exported));
+                // A clean export is a result: a toast. A failure, whole or in
+                // part, waits behind the bell (#1357, decision 35).
+                let clean = exported.as_ref().is_ok_and(|e| e.failed.is_empty());
+                let words = text::exported_notice(&name, exported);
+                if clean {
+                    this.show_toast(words, None, cx);
+                } else {
+                    this.notices.post(words);
+                }
                 cx.notify();
                 this.advance_writer(window, cx);
             });

@@ -266,7 +266,9 @@ impl Workspace {
                 }
             }
             TabEvent::Project(ProjectEvent::MappingMissing) => {
-                if self.vault_banner().is_some() {
+                if self.vault_locked_line() {
+                    self.unlock_projects(window, cx);
+                } else if self.vault_banner().is_some() {
                     self.carry_out_notices(self.notices.show_locked_projects());
                     cx.notify();
                 }
@@ -401,7 +403,9 @@ impl Workspace {
     /// unavailable, and whether that opens the bell. A Vault sealed with
     /// another key doesn't: Home asks for its recovery key.
     pub(super) fn vault_notice(&self) -> (bool, bool) {
-        let locked = self.vault_banner().is_some();
+        // Plain locked documents are a line on Home, not a notice (#1357,
+        // decision 15).
+        let locked = self.vault_banner().is_some() && !self.vault_locked_line();
         (locked, locked && self.vault.wrong_key_root().is_none())
     }
 }

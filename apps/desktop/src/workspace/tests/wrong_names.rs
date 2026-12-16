@@ -798,7 +798,7 @@ impl Run<'_> {
             }
             UndoMove => {
                 let offered =
-                    (self.cx).update(|_, cx| self.tabs.read(cx).project_ui.toast.is_some());
+                    (self.cx).update(|_, cx| !self.tabs.read(cx).toasts.texts().is_empty());
                 self.world.reached.moves_undone += usize::from(offered);
                 // After an unsettled step, another move may still land.
                 self.undoing = (offered && self.settled).then(|| self.places());

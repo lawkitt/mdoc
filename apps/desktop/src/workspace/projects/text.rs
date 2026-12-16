@@ -432,8 +432,6 @@ pub(crate) fn moved(title: &str, place: &str, renumbered: usize) -> String {
 pub(crate) fn merged_names_apart(title: &str) -> String {
     format!("Names merged where “{title}” came from are apart here. You can merge them again.")
 }
-/// The toast's undo button.
-pub(crate) const UNDO: &str = "Undo";
 /// Deleting a Project: the question.
 pub(crate) fn delete_project_question(name: &str) -> String {
     format!("Delete the Project “{name}”?")

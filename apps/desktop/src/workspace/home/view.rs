@@ -120,6 +120,7 @@ impl Workspace {
                                                     .child(text::PREPARE_FOR_AI),
                                             ),
                                     )
+                                    .children(self.locked_line(cx))
                                     .child(self.drop_zone(cx))
                                     .child(self.home_actions(cx))
                                     .children(self.home_strip(cx)),

@@ -42,7 +42,7 @@ impl Workspace {
                         theme,
                     ))
                     .p_0()
-                    .size(px(28.))
+                    .size(px(crate::ui::tokens::TOOL_HEIGHT))
                     .text_size(px(crate::ui::tokens::TEXT_HEADING))
                     .flex()
                     .items_center()

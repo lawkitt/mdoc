@@ -14,7 +14,7 @@ pub(crate) const COPY: &str = "Copy";
 pub(crate) const DISMISS_NOTICE: &str = "Dismiss notice";
 
 /// The notices popover's heading.
-pub(crate) const NOTICES: &str = "NOTICES";
+pub(crate) const NOTICES: &str = "Notices";
 /// Its close button, as a screen reader names it.
 pub(crate) const CLOSE_NOTICES: &str = "Close notices";
 

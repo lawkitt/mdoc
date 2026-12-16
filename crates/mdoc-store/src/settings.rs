@@ -320,6 +320,10 @@ pub struct GeneralConfig {
     /// key was shown; it never shows again.
     #[serde(default)]
     pub recovery_key_nudge_dismissed: bool,
+    /// "Opaque window" (macOS): the sidebar shows no blur of the desktop.
+    /// Off by default: the window is frosted.
+    #[serde(default)]
+    pub opaque_window: bool,
 }
 fn on() -> bool {
     true
@@ -334,6 +338,7 @@ impl Default for GeneralConfig {
             show_comments: true,
             show_hidden_text: false,
             recovery_key_nudge_dismissed: false,
+            opaque_window: false,
         }
     }
 }

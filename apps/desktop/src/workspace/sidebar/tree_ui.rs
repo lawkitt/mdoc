@@ -63,7 +63,7 @@ impl Workspace {
     /// The tree's rows for the expanded sidebar or the rail's reveal.
     pub(in crate::workspace) fn tree_view(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
+        let palette = theme.sidebar_palette();
         if !self.tree_has_vault() {
             return vec![
                 self.section_label(super::text::PROJECTS),
@@ -140,7 +140,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
         let focus = self
             .tree_focus(key, cx)
             .tab_stop(stop.as_ref() == Some(key));
@@ -188,17 +187,10 @@ impl Workspace {
                 window.focus(&this.menus.menu_focus, cx);
                 cx.notify();
             }))
-            .flex()
-            .items_center()
+            .map(|v| ui::list_row(v, is_selected, theme))
             .min_w_0()
             .gap_1()
-            .px_2()
-            .min_h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
             .mb(px(1.))
-            .rounded(px(crate::ui::tokens::RADIUS_ROW))
-            .when(is_selected, |v| v.bg(theme.sidebar_selected()))
-            .hover(move |v| v.bg(palette.placeholder_bg))
-            .cursor_pointer()
     }
     fn tree_project_row(
         &self,
@@ -210,7 +202,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
+        let palette = theme.sidebar_palette();
         let id = project.id.clone();
         let key = RowKey::Project(id.clone());
         let hue = project
@@ -256,10 +248,10 @@ impl Workspace {
         )
         .child(
             div()
-                .size(px(8.))
+                .size(px(crate::ui::tokens::DOT))
                 .flex_shrink_0()
                 .rounded_full()
-                .bg(style::project_color(hue, theme)),
+                .bg(theme.sidebar_dot(hue)),
         )
         .child(
             div()
@@ -304,7 +296,7 @@ impl Workspace {
                 }
             }),
         )
-        .drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_selected()))
+        .drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
         .on_drop(cx.listener({
             let id = id.clone();
             move |this, drag: &DocumentDrag, window, cx| {
@@ -312,7 +304,7 @@ impl Workspace {
             }
         }))
         // OS files dropped here are imported into this Project.
-        .drag_over::<gpui::ExternalPaths>(move |v, _, _, _| v.bg(theme.sidebar_selected()))
+        .drag_over::<gpui::ExternalPaths>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
         .can_drop(crate::workspace::sidebar::can_drop_files)
         .on_drop(cx.listener({
             let id = id.clone();
@@ -332,7 +324,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
+        let palette = theme.sidebar_palette();
         let Some(id) = VaultId::parse(&document.id) else {
             return div().into_any_element();
         };
@@ -405,7 +397,7 @@ impl Workspace {
             v.child(
                 div()
                     .text_color(if error {
-                        style::markdown_style(theme).alert_warning
+                        theme.sidebar_warning()
                     } else {
                         palette.header_muted
                     })
@@ -471,7 +463,7 @@ impl Workspace {
             },
         )
         .when(unfiled, |v| {
-            v.drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_selected()))
+            v.drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
                 .on_drop(cx.listener(move |this, drag: &DocumentDrag, window, cx| {
                     this.drop_document(drag.id.clone(), None, window, cx)
                 }))
@@ -481,7 +473,7 @@ impl Workspace {
     /// The Projects label, with New Project.
     fn tree_projects_label(&self) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
+        let palette = theme.sidebar_palette();
         div()
             .id("tree-projects")
             .when(cfg!(test), |v| v.debug_selector(|| "tree-projects".into()))
@@ -514,7 +506,7 @@ impl Workspace {
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "tree-new-project".into())
                 })
-                .size(px(22.))
+                .size(px(crate::ui::tokens::ROW_BUTTON))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::workspace::NewProject), cx)
                 }),
@@ -525,7 +517,7 @@ impl Workspace {
     /// while several rows are chosen.
     fn tree_unfiled_label(&self, chosen: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
+        let palette = theme.sidebar_palette();
         div()
             .id("tree-unfiled")
             .when(cfg!(test), |v| v.debug_selector(|| "tree-unfiled".into()))
@@ -552,7 +544,7 @@ impl Workspace {
                     .aria_label(super::text::delete_chosen_label(chosen))
                     .px_1()
                     .py_0()
-                    .text_color(style::markdown_style(theme).alert_caution)
+                    .text_color(theme.sidebar_caution())
                     .on_click(cx.listener(|this, _, window, cx| {
                         let documents = this.tree.selection().to_vec();
                         this.delete_documents(documents, window, cx);
@@ -578,12 +570,12 @@ impl Workspace {
                     ))
                 })
                 .when(cfg!(test), |v| v.debug_selector(|| "tree-new".into()))
-                .size(px(22.))
+                .size(px(crate::ui::tokens::ROW_BUTTON))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::workspace::New), cx)
                 }),
             )
-            .drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_selected()))
+            .drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
             .on_drop(cx.listener(|this, drag: &DocumentDrag, window, cx| {
                 this.drop_document(drag.id.clone(), None, window, cx)
             }))
@@ -596,7 +588,7 @@ impl Workspace {
         stop: &Option<RowKey>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.window.theme.get().pdf_style();
+        let palette = self.window.theme.get().sidebar_palette();
         let label = if hidden > 0 {
             super::text::show_all(hidden)
         } else {

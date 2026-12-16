@@ -36,7 +36,8 @@ pub use cards::{
     model_attribution, setup_progress, state_card,
 };
 pub use controls::{
-    Check, Tone, badge, checkbox, count_badge, destructive, field, switch, toast, toggle_chip,
+    Check, Tone, badge, checkbox, count_badge, destructive, field, list_row, switch, toast,
+    toggle_chip,
 };
 pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;

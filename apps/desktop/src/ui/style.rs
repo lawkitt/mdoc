@@ -4,6 +4,7 @@ use gpui::{Hsla, font, hsla, rgb};
 use gpui_pdf::{PageOverlays, PdfStyle, ThemedPages};
 use mdoc_editor::SyntaxStyle;
 use mdoc_store::session_store::ThemeChoice;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The unified title-bar row: the content card's top margin and
 /// header height, and the traffic lights centred on that header.
@@ -255,7 +256,78 @@ impl Theme {
     }
 }
 
-impl Theme {}
+static FROSTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the main window is frosted: macOS, unless Settings › General ›
+/// Opaque window is on. Tests and renders stay opaque: only the window
+/// sets it.
+pub fn frosted() -> bool {
+    FROSTED.load(Ordering::Relaxed)
+}
+
+pub fn set_frosted(on: bool) {
+    FROSTED.store(on, Ordering::Relaxed);
+}
+
+impl Theme {
+    pub fn frost(self) -> super::tokens::Frost {
+        super::tokens::frost(self)
+    }
+
+    /// The window ground: the frosted tint, or the opaque ground.
+    pub fn window_ground(self) -> Hsla {
+        if frosted() {
+            self.frost().tint
+        } else {
+            self.sidebar_bg()
+        }
+    }
+
+    /// The sidebar's palette: the frosted text and hover when frosted.
+    pub fn sidebar_palette(self) -> PdfStyle {
+        let mut p = self.pdf_style();
+        if frosted() {
+            let f = self.frost();
+            p.header_fg = f.text;
+            p.header_muted = f.secondary;
+            p.placeholder_fg = f.secondary;
+            p.placeholder_bg = f.hover;
+        }
+        p
+    }
+
+    pub fn sidebar_row_selected(self) -> Hsla {
+        if frosted() {
+            self.frost().selected
+        } else {
+            self.sidebar_selected()
+        }
+    }
+
+    pub fn sidebar_dot(self, hue: u32) -> Hsla {
+        let mut dot = project_color(hue, self);
+        if frosted() {
+            dot.l = self.frost().dot_lightness;
+        }
+        dot
+    }
+
+    pub fn sidebar_caution(self) -> Hsla {
+        if frosted() {
+            self.frost().destructive
+        } else {
+            markdown_style(self).alert_caution
+        }
+    }
+
+    pub fn sidebar_warning(self) -> Hsla {
+        if frosted() {
+            self.frost().review
+        } else {
+            markdown_style(self).alert_warning
+        }
+    }
+}
 
 pub fn markdown_style(theme: Theme) -> SyntaxStyle {
     let mut style = SyntaxStyle {

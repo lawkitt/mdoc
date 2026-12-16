@@ -63,7 +63,7 @@ impl Workspace {
     /// A lone top heading is the title: its sections stand at the top.
     pub(in crate::workspace) fn outline_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+        let p = theme.sidebar_palette();
         let (mut headings, caret) = self.outline_view(cx).map_or((Vec::new(), 0), |view| {
             let editor = view.read(cx).editor.read(cx);
             (
@@ -107,29 +107,20 @@ impl Workspace {
             let depth = f32::from(heading.level.saturating_sub(top));
             // The caret lands on the title, past its hidden `## `.
             let offset = heading.offset + usize::from(heading.level) + 1;
-            ui::focus_ring(("outline-row", i), theme)
+            let row = ui::focus_ring(("outline-row", i), theme)
                 .role(gpui::Role::TreeItem)
                 .aria_label(heading.title.clone())
                 .key_context("UiControl")
-                .tab_index(0)
-                .flex()
-                .items_center()
-                .h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
+                .tab_index(0);
+            ui::list_row(row, selected, theme)
                 .pl(px(8. + 12. * depth))
-                .pr_2()
-                .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                .cursor_pointer()
                 .text_size(px(crate::ui::tokens::TEXT_BODY))
                 .text_color(if selected || depth == 0. {
                     p.header_fg
                 } else {
                     p.header_muted
                 })
-                .when(selected, |v| {
-                    v.bg(theme.sidebar_selected())
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                })
-                .hover(move |s| s.bg(p.placeholder_bg))
+                .when(selected, |v| v.font_weight(gpui::FontWeight::MEDIUM))
                 .child(div().flex_1().min_w_0().truncate().child(heading.title))
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.go_to_heading(offset, window, cx)),

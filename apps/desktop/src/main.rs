@@ -256,7 +256,8 @@ fn main() {
                         workspace.open_paths(pending, window, cx)
                     });
                 }
-                let _ = handle.update(cx, |workspace, _, cx| {
+                let _ = handle.update(cx, |workspace, window, cx| {
+                    workspace.apply_window_background(window);
                     workspace.check_for_updates_at_launch(cx)
                 });
                 let (menu_bar, note_shown, companion) = handle

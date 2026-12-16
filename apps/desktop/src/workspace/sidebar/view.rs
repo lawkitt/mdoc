@@ -88,7 +88,7 @@ impl Render for SidebarResize {
 pub(in crate::workspace) fn tab_badge(icon: ui::Icon, color: gpui::Hsla) -> gpui::Svg {
     gpui::svg()
         .data(icon.data())
-        .size(px(12.))
+        .size(px(crate::ui::tokens::ICON_SMALL))
         .flex_shrink_0()
         .text_color(color)
 }
@@ -109,7 +109,7 @@ pub(in crate::workspace) fn sidebar_toggle(
             crate::commands::shortcuts::tip(label, &ToggleSidebar),
             theme,
         ))
-        .size(px(32.))
+        .size(px(crate::ui::tokens::RAIL_BUTTON))
         .track_focus(focus)
         .when(cfg!(test), |v| v.debug_selector(|| "sidebar-toggle".into()))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx))
@@ -193,7 +193,7 @@ impl Workspace {
                             .when(cfg!(test), |v| v.debug_selector(|| "drop-refused".into()))
                             .px_4()
                             .py_1()
-                            .text_color(style::markdown_style(theme).alert_caution)
+                            .text_color(theme.sidebar_caution())
                             .child(text::FILES_CANNOT_OPEN),
                     )
                 })
@@ -325,7 +325,7 @@ impl Workspace {
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "sidebar-new-collapsed".into())
                             })
-                            .size(px(32.))
+                            .size(px(crate::ui::tokens::RAIL_BUTTON))
                             .on_click(|_, window, cx| window.dispatch_action(Box::new(New), cx)),
                         ),
                 )
@@ -508,7 +508,7 @@ impl Workspace {
     /// Search ⌘K and Home under the top row.
     pub(in crate::workspace) fn sidebar_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+        let p = theme.sidebar_palette();
         let home = self.showing_home(cx);
         div()
             .flex()
@@ -540,7 +540,7 @@ impl Workspace {
                     .child(
                         gpui::svg()
                             .data(ui::Icon::Search.data())
-                            .size(px(14.))
+                            .size(px(crate::ui::tokens::ICON))
                             .text_color(p.header_muted),
                     )
                     .child(div().flex_1().child(text::SEARCH))
@@ -566,7 +566,7 @@ impl Workspace {
     }
     /// A small section label, e.g. "Open" over tabs without a Project.
     pub(in crate::workspace) fn section_label(&self, label: &'static str) -> AnyElement {
-        let p = self.window.theme.get().pdf_style();
+        let p = self.window.theme.get().sidebar_palette();
         div()
             .px_2()
             .pt_3()
@@ -579,7 +579,7 @@ impl Workspace {
     /// The update card and the Settings · theme · Help row.
     pub(in crate::workspace) fn sidebar_foot(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+        let p = theme.sidebar_palette();
         let theme_icon = match self.window.theme_choice {
             ThemeChoice::System => ui::Icon::ThemeSystem,
             ThemeChoice::Light => ui::Icon::Sun,
@@ -613,9 +613,9 @@ impl Workspace {
                                         .when(cfg!(test), |v| {
                                             v.debug_selector(|| "update-dot".into())
                                         })
-                                        .size(px(7.))
+                                        .size(px(crate::ui::tokens::NOTICE_DOT))
                                         .rounded_full()
-                                        .bg(style::markdown_style(theme).alert_warning),
+                                        .bg(theme.sidebar_warning()),
                                 )
                             })
                             .on_click(|_, window, cx| {
@@ -650,7 +650,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .h(px(1.))
+                    .h(px(crate::ui::tokens::RULE))
                     .bg(gpui::transparent_black())
                     .text_color(p.header_muted),
             )
@@ -686,7 +686,7 @@ impl Workspace {
                             false,
                         )
                         .when(cfg!(test), |v| v.debug_selector(|| "rail-settings".into()))
-                        .size(px(32.))
+                        .size(px(crate::ui::tokens::RAIL_BUTTON))
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(Settings), cx)),
                     )
                     .when(update, |v| {
@@ -698,9 +698,9 @@ impl Workspace {
                                 .absolute()
                                 .top(px(6.))
                                 .right(px(6.))
-                                .size(px(6.))
+                                .size(px(crate::ui::tokens::NOTICE_DOT))
                                 .rounded_full()
-                                .bg(style::markdown_style(theme).alert_warning),
+                                .bg(theme.sidebar_warning()),
                         )
                     }),
             )
@@ -715,26 +715,19 @@ pub(super) fn nav_row(
     theme: Theme,
     selected: bool,
 ) -> ui::Control {
-    let p = theme.pdf_style();
-    crate::ui::focus_ring(id, theme)
+    let p = theme.sidebar_palette();
+    let row = crate::ui::focus_ring(id, theme)
         .when(cfg!(test), |v| v.debug_selector(move || id.into()))
         .role(gpui::Role::Button)
         .aria_label(label)
         .key_context("UiControl")
-        .tab_index(0)
-        .flex()
-        .items_center()
+        .tab_index(0);
+    crate::ui::list_row(row, selected, theme)
         .gap_2()
-        .h(px(crate::ui::tokens::SIDEBAR_ROW_HEIGHT))
-        .px_2()
-        .rounded(px(crate::ui::tokens::RADIUS_ROW))
-        .cursor_pointer()
-        .when(selected, |v| v.bg(theme.sidebar_selected()))
-        .hover(move |s| s.bg(p.placeholder_bg))
         .child(
             gpui::svg()
                 .data(icon.data())
-                .size(px(15.))
+                .size(px(crate::ui::tokens::ICON))
                 .flex_shrink_0()
                 .text_color(if selected {
                     p.header_fg

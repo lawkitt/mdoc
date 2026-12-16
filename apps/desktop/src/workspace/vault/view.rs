@@ -484,20 +484,14 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let (text, action) = self.vault_banner()?;
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
-        let accent = style::markdown_style(theme).alert_warning;
         Some(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_3()
+                .px_2()
                 .py_1()
-                .text_size(px(12.))
-                .bg(gpui::Hsla { a: 0.07, ..accent })
-                .border_b_0()
-                .border_color(palette.border)
-                .child(div().text_color(accent).child("ⓘ"))
+                .text_size(px(ui::tokens::TEXT_SMALL))
                 .child(div().flex_1().min_w_0().child(text))
                 .children(action.map(|action| {
                     ui::control("unlock-vault", action, theme, true)
@@ -506,6 +500,41 @@ impl Workspace {
                             cx.listener(|this, _, window, cx| this.unlock_projects(window, cx)),
                         )
                 }))
+                .into_any_element(),
+        )
+    }
+
+    /// Home's line while the documents are locked, with Unlock (#1357,
+    /// decision 15).
+    pub(in crate::workspace) fn locked_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.vault_locked_line() {
+            return None;
+        }
+        let theme = self.window.theme.get();
+        let p = theme.palette();
+        Some(
+            div()
+                .when(cfg!(test), |v| v.debug_selector(|| "home-locked".into()))
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(ui::tokens::TEXT_BODY))
+                .text_color(p.secondary)
+                .child(
+                    gpui::svg()
+                        .data(include_bytes!("../../../resources/ui/lock.svg"))
+                        .size(px(ui::tokens::ICON))
+                        .flex_shrink_0()
+                        .text_color(p.secondary),
+                )
+                .child(text::LOCKED)
+                .child(
+                    ui::link_button("unlock-vault", text::UNLOCK, theme, true)
+                        .when(cfg!(test), |v| v.debug_selector(|| "unlock-vault".into()))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.unlock_projects(window, cx)),
+                        ),
+                )
                 .into_any_element(),
         )
     }
@@ -519,7 +548,6 @@ impl Workspace {
             return None;
         }
         let theme = self.window.theme.get();
-        let accent = theme.accent();
         Some(
             div()
                 .id("recovery-nudge")
@@ -527,17 +555,10 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .px_3()
-                .py_2()
-                .text_size(px(12.))
-                .bg(gpui::Hsla { a: 0.07, ..accent })
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().text_color(accent).child("ⓘ"))
-                        .child(div().flex_1().min_w_0().child(text::NUDGE)),
-                )
+                .px_2()
+                .py_1()
+                .text_size(px(ui::tokens::TEXT_SMALL))
+                .child(text::NUDGE)
                 .child(
                     div()
                         .flex()

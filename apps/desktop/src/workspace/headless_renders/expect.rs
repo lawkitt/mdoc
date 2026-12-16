@@ -121,7 +121,7 @@ impl Driver {
                     "project_page": w.project_ui.page.is_some(),
                     "project_page_documents": members.as_ref().map(Vec::len),
                     "project_page_names": project.map(|_| names.len()),
-                    "move_toast": w.project_ui.toast.as_ref().map(|toast| toast.text.clone()),
+                    "move_toast": w.toasts.texts().last().cloned(),
                     "project_page_members": members,
                     "project_rename": w.project_ui.renaming.is_some(),
                     "project_categories": w.project_ui.page.as_ref().is_some_and(|page| page.categories()),

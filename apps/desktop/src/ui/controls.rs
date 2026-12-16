@@ -235,6 +235,21 @@ pub fn toast(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
         .text_size(px(TEXT_BODY))
 }
 
+/// A row in a list on the window's ground: the sidebar's rows, the
+/// outline's and the switcher's. Selected and hover tints follow the frost.
+pub fn list_row(control: Control, selected: bool, theme: Theme) -> Control {
+    let hover = theme.sidebar_palette().placeholder_bg;
+    control
+        .flex()
+        .items_center()
+        .min_h(px(super::tokens::SIDEBAR_ROW_HEIGHT))
+        .px_2()
+        .rounded(px(super::tokens::RADIUS_ROW))
+        .cursor_pointer()
+        .when(selected, |v| v.bg(theme.sidebar_row_selected()))
+        .hover(move |v| v.bg(hover))
+}
+
 /// The destructive state of a quiet control or a menu row: red text. Its
 /// hover stays the control's own (GPUI takes one hover per element).
 pub fn destructive(control: Control, theme: Theme) -> Control {

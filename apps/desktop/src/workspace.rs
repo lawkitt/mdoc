@@ -62,6 +62,7 @@ pub(crate) use palette::{OpenPalette, PALETTE, PaletteClose};
 pub(crate) use shelf_source::{ClipboardNames, ClipboardSource};
 mod sidebar;
 mod text;
+mod toasts;
 pub(crate) use sidebar::navigation_ui::{Back, Forward};
 mod vault;
 pub(crate) use vault::OpenWithRecoveryKey;
@@ -293,6 +294,7 @@ pub(super) struct Workspace {
     quit_flow: saving::quit_flow::QuitFlow,
     session_writer: saving::session_writer::SessionWriter<Session>,
     project_ui: projects::ProjectsState,
+    toasts: toasts::Toasts,
     /// The Reply page, when it shows: view state only.
     reply_page: Option<replies::ReplyPage>,
     /// The menu of names for an alias that restores no one, when open.
@@ -335,6 +337,19 @@ impl Workspace {
             .current
             .as_ref()
             .is_some_and(|preferences| preferences.general.menu_bar)
+    }
+    /// Settings › General › "Opaque window" off, on macOS: the window is
+    /// frosted (#1357 decision 19). Windows stays opaque for now.
+    pub(crate) fn apply_window_background(&self, window: &mut Window) {
+        let opaque = (self.window.preferences.borrow().current.as_ref())
+            .is_some_and(|preferences| preferences.general.opaque_window);
+        let frosted = cfg!(target_os = "macos") && !opaque;
+        style::set_frosted(frosted);
+        window.set_background_appearance(if frosted {
+            gpui::WindowBackgroundAppearance::Blurred
+        } else {
+            gpui::WindowBackgroundAppearance::Opaque
+        });
     }
     /// Every prompt in the app is mdoc's own confirm dialog.
     pub(crate) fn install_prompts(&self, cx: &mut App) {
@@ -524,6 +539,7 @@ impl Workspace {
             quit_flow: saving::quit_flow::QuitFlow::default(),
             session_writer: saving::session_writer::SessionWriter::new(None),
             project_ui: projects::ProjectsState::new(cx),
+            toasts: Default::default(),
             reply_page: None,
             reply_menu: None,
             projects: Default::default(),
@@ -558,6 +574,9 @@ impl Workspace {
                     crate::settings::Event::Applied | crate::settings::Event::Checked => {
                         this.refresh_model_settings(cx);
                         crate::shelf::menu_bar::set_enabled(this.menu_bar_setting(), cx);
+                        if !cfg!(test) {
+                            this.apply_window_background(window);
+                        }
                         // "AI connector (preview)" starts or stops at once; a
                         // model now set up lets entering documents scan.
                         this.refresh_ai_connector(window, cx);

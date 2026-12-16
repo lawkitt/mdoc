@@ -345,6 +345,14 @@ impl Workspace {
         None
     }
 
+    /// The Vault is only locked: Home says so in a line with Unlock.
+    pub(in crate::workspace) fn vault_locked_line(&self) -> bool {
+        self.vault.unavailable().is_none()
+            && self.vault.wrong_key_root().is_none()
+            && !self.vault.denied()
+            && self.vault.locked()
+    }
+
     /// Open, paste, New and drop make Vault documents: while the key is
     /// locked, the explainer offers to unlock it first; with no Vault this
     /// run, say why. Either way nothing is added now.

@@ -23,7 +23,7 @@ impl Workspace {
     pub(in crate::workspace) fn switcher_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let switcher = self.switcher.as_ref()?;
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
+        let palette = theme.sidebar_palette();
         let picked = switcher.picked();
         let rows: Vec<AnyElement> = (switcher.views().iter())
             .filter_map(|id| self.tabs.get(*id))
@@ -45,7 +45,7 @@ impl Workspace {
                     .px_3()
                     .py_1()
                     .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                    .when(chosen, |v| v.bg(theme.sidebar_selected()))
+                    .when(chosen, |v| v.bg(theme.sidebar_row_selected()))
                     .hover(move |v| v.bg(palette.placeholder_bg))
                     .cursor_pointer()
                     .child(

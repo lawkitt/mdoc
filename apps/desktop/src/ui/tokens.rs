@@ -40,8 +40,14 @@ pub const SWITCH_THUMB: f32 = 12.;
 pub const ICON: f32 = 16.;
 pub const ICON_SMALL: f32 = 12.;
 pub const ICON_LARGE: f32 = 24.;
-/// A colour dot: a category's, a Project's.
+/// A colour dot: a category's, a Project's; and the smaller one that
+/// marks a waiting update or notice.
 pub const DOT: f32 = 8.;
+pub const NOTICE_DOT: f32 = 6.;
+/// The collapsed rail's icon buttons, and the small add button beside a
+/// section label.
+pub const RAIL_BUTTON: f32 = 32.;
+pub const ROW_BUTTON: f32 = 22.;
 /// A rule between groups, and a progress bar's track.
 pub const RULE: f32 = 1.;
 pub const PROGRESS_HEIGHT: f32 = 3.;
@@ -51,6 +57,11 @@ pub const MENU_WIDTH: f32 = 224.;
 pub const CARD_WIDTH: f32 = 440.;
 pub const DIALOG_WIDTH: f32 = 448.;
 pub const CAPTION_BUTTON_WIDTH: f32 = 40.;
+/// The notices popover, and the height a crash report scrolls in.
+pub const NOTICES_WIDTH: f32 = 400.;
+pub const REPORT_HEIGHT: f32 = 220.;
+/// A toast's widest.
+pub const TOAST_WIDTH: f32 = 520.;
 /// A key hint's edge: mid-grey, faint, so it reads on any button it sits
 /// in, filled or not.
 pub const HINT_EDGE: Hsla = Hsla {
@@ -324,6 +335,58 @@ impl Family {
     }
 }
 
+/// The frosted sidebar on macOS (#1357 decision 19, measured in #1419):
+/// the window ground is `tint` over the blur of the desktop, and what sits
+/// on it draws in these colours, chosen for the worst case, the blur of a
+/// pure black and of a pure white desktop.
+#[derive(Clone, Copy, Debug)]
+pub struct Frost {
+    pub tint: Hsla,
+    pub text: Hsla,
+    /// Secondary text, section labels and row icons.
+    pub secondary: Hsla,
+    pub destructive: Hsla,
+    /// The review mark on a row (an icon, 3:1).
+    pub review: Hsla,
+    /// Row states, as tints over the ground.
+    pub hover: Hsla,
+    pub selected: Hsla,
+    /// A Project dot's lightness (3:1).
+    pub dot_lightness: f32,
+}
+
+/// How much of the tint covers the blur: more glass fails the worst case.
+pub const FROST_COVER: f32 = 0.88;
+
+pub fn frost(theme: Theme) -> Frost {
+    let cover = |c: Hsla| Hsla {
+        a: FROST_COVER,
+        ..c
+    };
+    match theme {
+        Theme::Light => Frost {
+            tint: cover(grey(0xf8f8f6)),
+            text: grey(0x1a1a1f),
+            secondary: grey(0x4a4a52),
+            destructive: grey(0x8f1d25),
+            review: grey(0x6b4a00),
+            hover: tint(0., 0.04),
+            selected: tint(0., 0.06),
+            dot_lightness: 0.28,
+        },
+        Theme::Dark => Frost {
+            tint: cover(grey(0x111113)),
+            text: grey(0xececee),
+            secondary: grey(0xc0c0c8),
+            destructive: gpui::hsla(4. / 360., 0.9, 0.75, 1.),
+            review: gpui::hsla(43. / 360., 0.75, 0.55, 1.),
+            hover: tint(1., 0.04),
+            selected: tint(1., 0.06),
+            dot_lightness: 0.72,
+        },
+    }
+}
+
 const fn grey(hex: u32) -> Hsla {
     // `rgb` is not const: an opaque sRGB colour as HSL.
     let r = ((hex >> 16) & 0xff) as f32 / 255.;
@@ -537,6 +600,58 @@ mod contrast_tests {
     /// Two families never differ by hue alone: under protanopia and
     /// deuteranopia, where most hue differences collapse, each pair stays
     /// at least ΔE 10 apart (CIE 1976), as it does in full colour.
+    /// The frosted sidebar over the blur of a pure black and a pure white
+    /// desktop. Every desktop's blur lies between the two per channel, so a
+    /// colour on the same side of the ground for both passes for all.
+    #[test]
+    fn the_frosted_sidebar_meets_its_contrast_over_any_desktop() {
+        let mut failed = Vec::new();
+        for theme in [Theme::Light, Theme::Dark] {
+            let (f, p) = (frost(theme), palette(theme));
+            let mut rows = vec![
+                ("text", f.text, 4.5),
+                ("secondary", f.secondary, 4.5),
+                ("destructive", f.destructive, 4.5),
+                ("review", f.review, 3.),
+                // Headers sit on the bare ground while the sidebar is
+                // collapsed.
+                ("header", p.text, 4.5),
+                ("header secondary", p.secondary, 4.5),
+            ];
+            for swatch in mdoc_vault::Colour::ALL {
+                let mut dot = crate::ui::style::project_color(swatch.hue(), theme);
+                dot.l = f.dot_lightness;
+                rows.push(("dot", dot, 3.));
+            }
+            let mut side = std::collections::HashMap::new();
+            for (desktop, l) in [("black", 0.), ("white", 1.)] {
+                let ground = blend(tint(l, 1.), f.tint);
+                for (state, under) in [
+                    ("ground", ground),
+                    ("hover", blend(ground, f.hover)),
+                    ("selected", blend(ground, f.selected)),
+                ] {
+                    for &(name, colour, minimum) in &rows {
+                        if name.starts_with("header") && state != "ground" {
+                            continue;
+                        }
+                        let r = ratio(colour, under);
+                        if r < minimum {
+                            failed.push(format!(
+                                "{theme:?} {name} on {state} over {desktop}: {r:.2}"
+                            ));
+                        }
+                        let lighter = luminance(colour) > luminance(under);
+                        if *side.entry((name, state)).or_insert(lighter) != lighter {
+                            failed.push(format!("{theme:?} {name} on {state} crosses the ground"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
     #[test]
     fn category_families_stay_apart_without_hue() {
         for theme in [Theme::Light, Theme::Dark] {

@@ -11,6 +11,8 @@ pub(crate) const CLOSE: &str = "Close";
 pub(crate) const COPIED: &str = "Copied";
 /// The control that puts a notice or a hint away.
 pub(crate) const DISMISS: &str = "Dismiss";
+/// A toast's undo button.
+pub(crate) const UNDO: &str = "Undo";
 /// The answer that puts a question off.
 pub(crate) const NOT_NOW: &str = "Not now";
 /// A download card while its cancel is under way.

@@ -101,7 +101,7 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.sidebar_bg())
+            .bg(theme.window_ground())
             .child(self.navigation_mouse(cx))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.navigate(true, window, cx);
@@ -292,7 +292,7 @@ impl Render for Workspace {
             )
             .children(self.project_list(cx))
             .children(self.switcher_view(cx))
-            .children(self.move_toast(cx))
+            .children(self.toasts_view(cx))
             .children(self.ai_prompt_view(window, cx))
             .children(self.project_header_menu(cx))
             .children(self.alias_menu_view(cx))

@@ -737,6 +737,22 @@ impl Panel {
         let body = match self.category() {
             Category::General => div()
                 .child(self.appearance_section(theme, cx))
+                .when(cfg!(target_os = "macos"), |v| {
+                    v.child(self.setting_row(
+                        text::OPAQUE_WINDOW,
+                        text::OPAQUE_WINDOW_DETAIL,
+                        self.switch(
+                            "general-opaque-window",
+                            text::OPAQUE_WINDOW,
+                            self.draft.general.opaque_window,
+                            true,
+                            |p| p.general.opaque_window = !p.general.opaque_window,
+                            theme,
+                            cx,
+                        ),
+                        theme,
+                    ))
+                })
                 // MacOS; Windows only while the preview is on (its tray).
                 .when(
                     crate::shelf::tray::setting_shown(self.draft.ai_connector.preview),

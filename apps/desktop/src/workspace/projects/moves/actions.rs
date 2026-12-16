@@ -2,7 +2,7 @@
 //! and back with Undo; the job on the writer, the members it reloads, and
 //! the toast.
 
-use crate::workspace::projects::{MoveToast, text};
+use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
     saving::autosave::{Op, Ran, Write},
@@ -11,10 +11,6 @@ use crate::workspace::{
 use gpui::{Context, Window};
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{MoveUndo, Moved, NewProject, ProjectDocuments, VaultError};
-use std::time::Duration;
-
-/// How long the move toast stays, with its Undo.
-pub(in crate::workspace::projects) const TOAST: Duration = Duration::from_secs(10);
 
 /// What a move shows in its toast, and whether it can be undone.
 pub(in crate::workspace::projects) enum Moving {
@@ -154,11 +150,30 @@ impl Workspace {
         );
     }
 
-    /// The toast's Undo.
+    /// The newest move toast's Undo.
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
     pub(in crate::workspace) fn undo_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((undo, made)) = self.project_ui.toast.take().and_then(|toast| toast.undo) else {
+        let Some((undo, made)) = self.toasts.take_move_undo() else {
             return;
         };
+        self.undo_move_with(undo, made, window, cx);
+    }
+
+    /// Move a document back, as `undo` says.
+    pub(in crate::workspace) fn undo_move_with(
+        &mut self,
+        undo: MoveUndo,
+        made: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(document) = VaultId::parse(&undo.document) else {
             return;
         };
@@ -374,8 +389,9 @@ impl Workspace {
                     Moving::Undo => text::moved_back(&title, &place),
                     _ => text::moved(&title, &place, renumbered),
                 };
-                let undo = (!matches!(moving, Moving::Undo)).then(|| (moved.undo.clone(), made));
-                self.show_toast(text, undo, window, cx);
+                let undo = (!matches!(moving, Moving::Undo))
+                    .then(|| crate::workspace::toasts::Undo::Move(moved.undo.clone(), made));
+                self.show_toast(text, undo, cx);
                 if moved.apart {
                     self.notices.post(text::merged_names_apart(&title));
                 }
@@ -535,32 +551,6 @@ impl Workspace {
                 self.projects.moving.remove(&document);
             }
         }
-    }
-
-    pub(in crate::workspace::projects) fn show_toast(
-        &mut self,
-        text: String,
-        undo: Option<(MoveUndo, Option<String>)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let timeout = cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(TOAST).await;
-            let _ = this.update(cx, |this, cx| {
-                this.project_ui.toast = None;
-                cx.notify();
-            });
-        });
-        self.project_ui.toast = Some(MoveToast {
-            text,
-            undo,
-            _timeout: timeout,
-        });
-    }
-
-    pub(in crate::workspace) fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
-        self.project_ui.toast = None;
-        cx.notify();
     }
 
     /// A load of `document` ends, done or with its tab gone. When it is a
