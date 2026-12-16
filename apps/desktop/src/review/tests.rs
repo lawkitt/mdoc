@@ -371,7 +371,7 @@ fn share_counts_a_lone_first_name_left_after_apply(cx: &mut gpui::TestAppContext
 }
 
 #[gpui::test]
-fn inspector_share_tab_copies_for_ai_after_apply(cx: &mut gpui::TestAppContext) {
+fn primary_copies_for_ai_after_apply(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     app.update(cx, |app, cx| prepare_applied(app, "Anna Bob Anna", cx));
@@ -387,9 +387,8 @@ fn inspector_share_tab_copies_for_ai_after_apply(cx: &mut gpui::TestAppContext) 
         cx.run_until_parked();
         draw(cx);
     };
-    // Applied: the header offers Share, which opens the Inspector's Share tab.
+    // Applied: the header's Copy for AI copies at once, no panel between.
     click(cx, "primary-share");
-    click(cx, "share-copy-for-ai");
     let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
     assert!(copied.contains("PERSON_1"));
 }

@@ -73,16 +73,13 @@ impl DocumentView {
         range: Range<usize>,
         cx: &App,
     ) -> CopyCheck {
+        // Text draws replaced names in their real wording, and a hand copy
+        // takes what is drawn: one holding a restored name is never clean.
+        let drawn = from == CopyFrom::Editor
+            && (self.name_spans(text).iter()).any(|s| {
+                s.display.is_some() && s.range.start < range.end && range.start < s.range.end
+            });
         let check = match from {
-            // Text draws replaced names in their real wording, and a hand
-            // copy takes what is drawn: a restored name in it is marked.
-            CopyFrom::Editor
-                if (self.name_spans(text).iter()).any(|s| {
-                    s.display.is_some() && s.range.start < range.end && range.start < s.range.end
-                }) =>
-            {
-                return marked();
-            }
             CopyFrom::Editor => self.selection_check(text, range),
             CopyFrom::Pseudonymized if self.editor.read(cx).text() == text => {
                 self.selection_check(text, range)
@@ -104,7 +101,7 @@ impl DocumentView {
             }
         };
         match check {
-            Some(SelectionCheck::Clean) => CopyCheck::default(),
+            Some(SelectionCheck::Clean) if !drawn => CopyCheck::default(),
             Some(SelectionCheck::NotClean(not)) if not.proposals > 0 && self.can_replace() => {
                 CopyCheck {
                     action: Some(text::replace_and_copy_selection(not.proposals).into()),
@@ -171,13 +168,14 @@ impl DocumentView {
         !self.pii.scanning() && self.can_copy_markdown()
     }
 
-    /// The clipboard item for a hand copy of `range` of the editor's text.
+    /// The clipboard item for Copy Markdown of `range` of the editor's
+    /// text: the Markdown as written, aliases and all, checked as such.
     pub(crate) fn hand_copy_item(&self, range: Range<usize>, cx: &App) -> ClipboardItem {
         let editor = self.editor.read(cx);
         let text = editor.text();
         let copy = text[range.clone()].to_owned();
         match self
-            .hand_copy_check(CopyFrom::Editor, text, range, cx)
+            .hand_copy_check(CopyFrom::Pseudonymized, text, range, cx)
             .metadata
         {
             Some(metadata) => ClipboardItem::new_string_with_metadata(copy, metadata),
@@ -253,8 +251,18 @@ impl DocumentView {
         }
         self.editor
             .update(cx, |editor, cx| editor.set_selection(planned.after, cx));
+        // The point of the item: a copy safe to share, so the aliases as
+        // written, never the wording Text draws over them.
         let range = self.editor.read(cx).copy_selection_range();
-        let item = self.hand_copy_item(range, cx);
+        let text = self.editor.read(cx).text();
+        let copy = text[range.clone()].to_owned();
+        let item = match self.selection_check(text, range) {
+            Some(SelectionCheck::Clean) => ClipboardItem::new_string(copy),
+            _ => match marked().metadata {
+                Some(metadata) => ClipboardItem::new_string_with_metadata(copy, metadata),
+                None => ClipboardItem::new_string(copy),
+            },
+        };
         crate::app::clipboard::write(cx, item);
         cx.notify();
     }

@@ -85,10 +85,13 @@ fn menu_item(
     cx.update(|window, cx| window.focus(&focus, cx));
     editor.update(cx, |e, cx| e.set_selection(range, cx));
     draw(cx);
+    // Just inside the selection's last glyph: the caret after it may sit
+    // where a row wraps.
     let at = editor
         .read_with(cx, |e, _| e.caret_bounds())
         .unwrap()
-        .center();
+        .center()
+        - gpui::point(gpui::px(3.), gpui::px(0.));
     cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
     cx.run_until_parked();
     draw(cx);
@@ -133,18 +136,16 @@ fn edit_marks_a_copy_holding_a_name_and_offers_replace_and_copy(cx: &mut TestApp
     let dir = tempfile::tempdir().unwrap();
     let (_tabs, cx, view) = replaced(cx, dir.path());
     let editor = main_editor(&view, cx);
-    // Replaced and Ready: clean.
+    // Replaced: Text draws the real names, and a copy takes what is
+    // drawn, marked.
     assert_eq!(
         copy(&editor, "PERSON_1 met ORG_1", cx),
-        ("PERSON_1 met ORG_1".into(), false)
+        ("Anna Petrova met Northwind Traders Ltd".into(), true)
     );
     assert_eq!(menu_item(&editor, "PERSON_1 met ORG_1", cx), None);
 
     propose_boris(&view, cx);
-    assert!(
-        !copy(&editor, "PERSON_1 met ORG_1", cx).1,
-        "outside the proposal"
-    );
+    assert!(!copy(&editor, " met ", cx).1, "outside the proposal");
     assert_eq!(
         copy(&editor, "Boris Ivanov signed", cx),
         ("Boris Ivanov signed".into(), true)
