@@ -311,14 +311,6 @@ fn spans(lines: &Lines, blocks: Blocks, selection: Range<usize>) -> Vec<Span> {
     out
 }
 
-/// The kinds of the blocks `selection` touches, in order.
-pub fn selected_kinds(source: &str, blocks: Blocks, selection: Range<usize>) -> Vec<TurnKind> {
-    spans(&Lines::new(source), blocks, selection)
-        .into_iter()
-        .map(|s| s.kind)
-        .collect()
-}
-
 /// "Turn into" over `selection`: every block it touches becomes
 /// `kind`; when every one is `kind` already, they all turn back into text.
 /// `None` when nothing changes.
@@ -728,10 +720,6 @@ mod tests {
         assert_eq!(
             turn(s, all(s), Bullet).unwrap().0,
             "- Перед\n\n| а | б |\n| - | - |\n| 1 | 2 |\n\n- После"
-        );
-        assert_eq!(
-            selected_kinds(s, BlockScan::new(s).view(), all(s)),
-            [Text, Text]
         );
     }
 }

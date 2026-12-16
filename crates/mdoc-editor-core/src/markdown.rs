@@ -1,10 +1,10 @@
 //! Markdown helpers the editing rules, search and spell exclusions share:
-//! semantic spans, formatting-marker pairs, ordered numbering, task boxes,
-//! image lines and display math. Recognition itself is `mdoc-markdown`'s.
+//! semantic spans, formatting-marker pairs, task boxes, image lines and
+//! display math. Recognition itself is `mdoc-markdown`'s.
 
 use std::ops::Range;
 
-use mdoc_markdown::lines::{list_prefix, ordered_scan, task_prefix};
+use mdoc_markdown::lines::{list_prefix, task_prefix};
 use mdoc_markdown::spans::{inline_code_end, is_backslash_escaped, scan, scan_line};
 use mdoc_markdown::syntax::{AlertKind, alert_prefix};
 
@@ -90,14 +90,6 @@ pub fn fmt_marker_pairs(line: &str) -> Vec<(Range<usize>, Range<usize>)> {
 /// starts with an alert marker (see [`mdoc_markdown::syntax::alert_prefix`]).
 pub fn alert_kind(body: &str) -> Option<AlertKind> {
     alert_prefix(body).map(|(kind, ..)| kind)
-}
-
-/// `(number, nesting level)` of every ordered list item: the number as
-/// written in the source, the level 0-based and STRUCTURAL (how
-/// many lists are open above), so it survives any spaces-per-level setting.
-/// Non-items are (0, 0). See [`mdoc_markdown::lines::ordered_scan`].
-pub fn ordered_numbers(lines: &[&str]) -> Vec<(u32, usize)> {
-    ordered_scan(lines).0
 }
 
 /// Toggle a GFM task item's checkbox in `line` — flip the char between the
