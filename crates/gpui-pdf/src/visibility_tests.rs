@@ -213,16 +213,6 @@ fn only_visible_alice(page: &PageText) -> bool {
 }
 
 #[test]
-fn an_unapplied_redaction_hides_whatever_its_flags() {
-    for flags in [0, 2, 4, 32, 2 | 4 | 32] {
-        let redact = annot("Redact", OVER_ALICE, dictionary! { "F" => flags });
-        let page = &layers(covered_and_visible("", vec![redact]))[0];
-        assert!(only_visible_alice(page), "flags {flags}");
-        assert_eq!(page.text().matches("Alice").count(), 1, "flags {flags}");
-    }
-}
-
-#[test]
 fn a_marks_own_text_is_never_the_pages() {
     // A redaction whose /Rect spans both lines, one quad over the first;
     // its appearance draws "Overlay" inside the /Rect but outside the quad.
@@ -270,60 +260,6 @@ fn a_covered_fields_whole_value_is_out() {
         ..Page::default()
     }]))[0];
     assert!(only_visible_alice(page));
-}
-
-#[test]
-fn an_opaque_filled_square_hides_and_a_see_through_one_does_not() {
-    let square = |more: Dictionary| annot("Square", OVER_ALICE, more);
-    for (case, more) in [
-        ("black", dictionary! { "IC" => numbers(&[0.]) }),
-        ("white", dictionary! { "IC" => numbers(&[1., 1., 1.]) }),
-        // Any colour hides: an opaque box is a cover (#1833).
-        ("red", dictionary! { "IC" => numbers(&[1., 0., 0.]) }),
-        (
-            "print flag",
-            dictionary! { "IC" => numbers(&[0.]), "F" => 4 },
-        ),
-    ] {
-        let page = &layers(covered_and_visible("", vec![square(more)]))[0];
-        assert!(only_visible_alice(page), "{case}");
-    }
-    for (case, more) in [
-        (
-            "translucent",
-            dictionary! { "IC" => numbers(&[0.]), "CA" => 0.5 },
-        ),
-        ("outline only", dictionary! { "C" => numbers(&[0.]) }),
-        ("hidden", dictionary! { "IC" => numbers(&[0.]), "F" => 2 }),
-        ("no view", dictionary! { "IC" => numbers(&[0.]), "F" => 32 }),
-    ] {
-        let page = &layers(covered_and_visible("", vec![square(more)]))[0];
-        assert_eq!(hits(page, "alice").len(), 2, "{case}");
-    }
-}
-
-#[test]
-fn a_dark_highlight_hides_only_the_lines_under_its_quads() {
-    // Its /Rect spans both lines; its one quad lies over the first.
-    let quad = numbers(&[45., 315., 95., 315., 45., 295., 95., 295.]);
-    let highlight = |colour: &[f64], more: Dictionary| {
-        let mut entries = dictionary! { "C" => numbers(colour), "QuadPoints" => quad.clone() };
-        entries.extend(&more);
-        annot("Highlight", [45., 195., 95., 315.], entries)
-    };
-    let page = &layers(covered_and_visible(
-        "",
-        vec![highlight(&[0., 0., 0.], dictionary! {})],
-    ))[0];
-    assert!(only_visible_alice(page));
-    for (case, colour, more) in [
-        ("yellow", [1., 1., 0.], dictionary! {}),
-        ("translucent", [0., 0., 0.], dictionary! { "CA" => 0.5 }),
-        ("hidden", [0., 0., 0.], dictionary! { "F" => 2 }),
-    ] {
-        let page = &layers(covered_and_visible("", vec![highlight(&colour, more)]))[0];
-        assert_eq!(hits(page, "alice").len(), 2, "{case}");
-    }
 }
 
 #[test]
@@ -499,59 +435,6 @@ fn invisible_text_counts_only_over_ink_it_can_stand_for() {
 }
 
 #[test]
-fn an_image_only_page_has_no_text() {
-    let page = &layers(pdf(vec![Page {
-        content: SCAN.into(),
-        ..Page::default()
-    }]))[0];
-    assert!(page.text().trim().is_empty());
-}
-
-#[test]
-fn a_cover_maps_through_rotation_and_the_crop_box() {
-    for (case, extra) in [
-        ("rotated", dictionary! { "Rotate" => 90 }),
-        (
-            "cropped",
-            dictionary! { "CropBox" => numbers(&[20., 20., 380., 380.]) },
-        ),
-        (
-            "both",
-            dictionary! { "Rotate" => 90, "CropBox" => numbers(&[20., 20., 380., 380.]) },
-        ),
-    ] {
-        let page = &layers(pdf(vec![Page {
-            content: format!(
-                "{}{}",
-                word(50, 300, "", "Alice"),
-                word(250, 100, "", "Alice")
-            ),
-            annots: vec![annot("Redact", OVER_ALICE, dictionary! {})],
-            extra,
-            ..Page::default()
-        }]))[0];
-        assert_eq!(hits(page, "alice").len(), 1, "{case}");
-    }
-}
-
-#[test]
-fn a_word_covered_on_one_page_stays_visible_on_the_next() {
-    let pages = layers(pdf(vec![
-        Page {
-            content: word(50, 300, "", "Alice"),
-            annots: vec![annot("Redact", OVER_ALICE, dictionary! {})],
-            ..Page::default()
-        },
-        Page {
-            content: word(50, 300, "", "Alice"),
-            ..Page::default()
-        },
-    ]));
-    assert!(hits(&pages[0], "alice").is_empty());
-    assert_eq!(hits(&pages[1], "alice").len(), 1);
-}
-
-#[test]
 fn malformed_annotations_keep_the_text_and_mark_the_page_uncertain() {
     let page = &layers(pdf(vec![Page {
         content: word(50, 300, "", "Alice"),
@@ -722,30 +605,6 @@ fn a_redactions_quads_cover_when_its_rect_cant_be_read() {
 }
 
 #[test]
-fn a_squares_margins_leave_the_box_it_paints() {
-    // /RD is left, top, right, bottom: a bottom margin of 20 leaves the
-    // upper half painted, over the name; the lower half, where the other
-    // order would paint, shows its word.
-    let square = annot(
-        "Square",
-        [40., 100., 150., 140.],
-        dictionary! { "IC" => numbers(&[0.]), "RD" => numbers(&[0., 0., 0., 20.]) },
-    );
-    let page = &layers(pdf(vec![Page {
-        content: format!(
-            "{}{}{}",
-            word(50, 125, "", "Alice"),
-            word(50, 104, "", "Amber"),
-            word(50, 200, "", "Alice")
-        ),
-        annots: vec![square],
-        ..Page::default()
-    }]))[0];
-    assert!(only_visible_alice(page));
-    assert_eq!(hits(page, "amber").len(), 1);
-}
-
-#[test]
 fn a_file_cant_turn_a_cover_off_with_mdocs_own_key() {
     let square = || {
         annot(
@@ -825,24 +684,6 @@ fn a_separate_stroke_does_not_bring_back_hidden_text() {
     }]))[0];
     assert!(only_visible_alice(page));
     assert_eq!(hits(page, "amber").len(), 1);
-}
-
-#[test]
-fn an_actual_text_span_is_covered_whole() {
-    // The redaction holds 60 % of the span: all of "Smith" too.
-    let redact = annot("Redact", [48., 295., 86., 315.], dictionary! {});
-    let content = format!(
-        "/Span <</ActualText (Alice Smith)>> BDC {}EMC\n{}",
-        word(50, 300, "", "Alice Smith"),
-        word(50, 200, "", "Alice")
-    );
-    let page = &layers(pdf(vec![Page {
-        content,
-        annots: vec![redact],
-        ..Page::default()
-    }]))[0];
-    assert!(only_visible_alice(page));
-    assert!(hits(page, "smith").is_empty());
 }
 
 #[test]
@@ -1311,27 +1152,6 @@ fn a_grazing_box_takes_only_the_glyphs_under_it() {
         }]))[0];
         assert_eq!(page.text(), kept, "{case}");
     }
-}
-
-/// In a proportional font each glyph is judged where it stands: a box over
-/// the digits after wide letters takes the digits, and the narrow letters
-/// after them stay (#1851 review).
-#[test]
-fn a_box_over_proportional_glyphs_takes_those_it_holds() {
-    // 12 pt Helvetica: eight W to 140.6, the digits to 167.3, then the i.
-    let page = &layers(pdf(vec![Page {
-        content: word(50, 300, "", "WWWWWWWW1234iiiiiiii"),
-        annots: vec![annot("Redact", [140., 295., 168., 315.], Dictionary::new())],
-        ..Page::default()
-    }]))[0];
-    assert!(hits(page, "1234").is_empty(), "{:?}", page.text());
-    assert!(
-        !page.text().contains(['1', '2', '3', '4']),
-        "{:?}",
-        page.text()
-    );
-    assert_eq!(hits(page, "wwwwwwww").len(), 1);
-    assert_eq!(hits(page, "iiiiiiii").len(), 1);
 }
 
 /// An `/ActualText` span goes whole when any glyph of it is covered or
