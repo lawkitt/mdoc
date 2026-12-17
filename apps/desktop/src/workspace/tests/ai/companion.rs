@@ -226,6 +226,17 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
         .collect();
     assert_eq!(listed, [("Anna Petrova", 2), ("Boris Ivanov", 1)]);
     assert!(proposals.iter().all(|p| !p.alias.is_empty()));
+    // The card says Replace all opens it, though the connector lists it
+    // as never reviewed, not as names left to replace.
+    let (opens, state) = view(open, cx, |view, _| {
+        let content = view.content();
+        let review = content.review.as_ref().unwrap();
+        let listed = (content.documents.as_ref().unwrap().iter())
+            .find(|d| d.id == review.document)
+            .unwrap();
+        (review.opens, listed.state.clone())
+    });
+    assert!(opens, "{state}");
     // Replace all: in mdoc's window.
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);

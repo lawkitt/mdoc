@@ -44,22 +44,8 @@ impl Workspace {
     /// Every source the picker offers: open tabs outside a Project that
     /// have a mapping, then every Project.
     pub(crate) fn clipboard_sources(&self, cx: &App) -> Vec<ClipboardSource> {
-        let mut sources: Vec<_> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| {
-                let view = tab.view()?.read(cx);
-                if view.project.link().is_some() || view.pii.review().applied().is_empty() {
-                    return None;
-                }
-                // Only its title is shown: the Vault is not asked.
-                let (names, title) = (view.known_identities(), view.display_name());
-                let row = ShelfDocument::of_tab(open_tab(tab.id(), view, &title, &names, cx)?)?;
-                Some(ClipboardSource::Tab {
-                    id: tab.id(),
-                    title: row.display_title().to_string(),
-                })
-            })
+        let mut sources: Vec<_> = (self.tabs.iter())
+            .filter_map(|tab| self.tab_source(tab.id(), cx))
             .collect();
         let mut projects = self.projects.summaries();
         projects.sort_by_key(|project| project.name.to_lowercase());
@@ -69,6 +55,21 @@ impl Workspace {
                 .map(|project| self.project_source(&project.id, &project.name)),
         );
         sources
+    }
+
+    /// Tab `id` as a clipboard source: an Unfiled document with a name
+    /// replaced. Only its title is shown: the Vault is not asked.
+    fn tab_source(&self, id: u64, cx: &App) -> Option<ClipboardSource> {
+        let view = self.tabs.get(id)?.view()?.read(cx);
+        if view.project.link().is_some() || view.pii.review().applied().is_empty() {
+            return None;
+        }
+        let (names, title) = (view.known_identities(), view.display_name());
+        let row = ShelfDocument::of_tab(open_tab(id, view, &title, &names, cx)?)?;
+        Some(ClipboardSource::Tab {
+            id,
+            title: row.display_title().to_string(),
+        })
     }
 
     /// A Project as a clipboard source, named as the shelf may show it:
@@ -97,10 +98,8 @@ impl Workspace {
         if let Some(link) = view.project.link() {
             return Some(self.project_source(&link.id, &link.name));
         }
-        let id = self.tabs.active();
-        self.clipboard_sources(cx)
-            .into_iter()
-            .find(|source| matches!(source, ClipboardSource::Tab { id: tab, .. } if *tab == id))
+        // Only this tab's entry: the others' Projects are not read.
+        self.tab_source(self.tabs.active(), cx)
     }
 
     /// The names `source` restores or pseudonymizes with. Never reads the

@@ -196,19 +196,17 @@ pub(super) fn model_line(
     parts.join(" · ")
 }
 
-pub(super) fn model_size(name: impl Display, megabytes: impl Display) -> String {
-    format!("{} · {} MB", name, megabytes)
-}
-
 pub(super) fn languages(languages: impl Display) -> String {
     format!("Languages: {}", languages)
 }
 
-pub(super) fn model_facts(revision: &str, license: &str, storage: impl Display) -> String {
-    format!(
-        "Revision: {revision}\nLicenses: {license}\nStorage: {}",
-        storage
-    )
+pub(super) fn model_facts(
+    source: &str,
+    revision: &str,
+    license: &str,
+    storage: impl Display,
+) -> String {
+    format!("Source: {source}\nRevision: {revision}\nLicenses: {license}\nStorage: {storage}")
 }
 
 pub(super) fn remove_model_files(name: impl Display) -> String {

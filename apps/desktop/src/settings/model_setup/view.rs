@@ -271,7 +271,7 @@ impl Panel {
                     Model::Ocr(m) => m.evidence(),
                     Model::Pii(m) => m.evidence(),
                 };
-                let (_, license) = models::source_and_license(model);
+                let (source, license) = models::source_and_license(model);
                 let mut details = div()
                     .flex()
                     .flex_col()
@@ -281,10 +281,8 @@ impl Panel {
                     .min_w_0()
                     .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(palette.header_muted)
-                    .child(div().text_color(palette.header_fg).child(text::model_size(
-                        model.name(),
-                        model_download::megabytes(bytes),
-                    )))
+                    // The size is on the line or its Download button.
+                    .child(div().text_color(palette.header_fg).child(model.name()))
                     .child(evidence)
                     .when_some(
                         match status {
@@ -331,6 +329,7 @@ impl Panel {
                 }
                 details = details
                     .child(text::model_facts(
+                        &source,
                         &revision,
                         &license,
                         path.map(|p| p.display().to_string()).unwrap_or_else(|e| e),

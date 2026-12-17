@@ -66,8 +66,6 @@ pub(crate) struct CompanionDocument {
     pub(crate) ready: bool,
     /// "Ready", or why it needs review.
     pub(crate) state: String,
-    /// Only names it has not replaced keep it from AI apps.
-    pub(crate) only_names: bool,
 }
 
 /// The latest delivered reply, restored.
@@ -125,7 +123,16 @@ pub(crate) struct CompanionProposal {
 /// first appear, each with what Replace all writes for it.
 pub(crate) fn proposals_of(review: &Review) -> Vec<CompanionProposal> {
     let mut proposals: Vec<CompanionProposal> = Vec::new();
+    // A mention that may be someone else is the window's to decide: Replace
+    // all leaves it pending (#1880).
+    let uncertain = review.uncertain_mentions();
     for candidate in review.candidates() {
+        if uncertain
+            .iter()
+            .any(|u| u.variant == candidate.variant && u.range == candidate.range)
+        {
+            continue;
+        }
         let Some(variant) = review.variant(candidate.variant) else {
             continue;
         };
@@ -157,6 +164,14 @@ pub(crate) fn replaceable(review: &Review) -> Option<Vec<CompanionProposal>> {
             .is_some_and(|identity| applied.step.after.as_ref() != identity.alias)
     });
     (!corrected).then(|| proposals_of(review))
+}
+
+/// Whether Replace all leaves `review` with nothing pending, so an AI app
+/// can read its document straight after: no mention that may be someone
+/// else, and no Keep, which a Project's document never counts as done
+/// (#1429).
+pub(crate) fn replace_opens(review: &Review) -> bool {
+    review.uncertain_mentions().is_empty() && review.kept_mentions().is_empty()
 }
 
 /// What the companion last saw of the requested document's tab: its
@@ -205,19 +220,12 @@ impl Workspace {
                 .map(|listed| {
                     (listed.into_iter())
                         .map(|listed| {
-                            let only_names = matches!(
-                                listed.state,
-                                mdoc_connector::State::NeedsReview(
-                                    mdoc_connector::Readiness::NamesNotReplaced(_)
-                                )
-                            );
                             let (ready, state) = state(listed.state);
                             CompanionDocument {
                                 id: listed.doc_id,
                                 label: listed.label,
                                 ready,
                                 state,
-                                only_names,
                             }
                         })
                         .collect()
@@ -230,7 +238,12 @@ impl Workspace {
         let review = self.ai.project.review_ask().and_then(|ask| {
             let listed = (documents.as_ref().ok().into_iter().flatten())
                 .find(|document| document.id == ask.document)?;
-            let replaceable = || self.companion_proposals(&ask.document, cx);
+            let mut opens = false;
+            let mut replaceable = || {
+                let (proposals, then_ready) = self.companion_proposals(&ask.document, cx)?;
+                opens = then_ready;
+                Some(proposals)
+            };
             let step = match (self.ai.project.replace_of(&ask.document), listed.ready) {
                 (Some(Replace::Running(_)), _) => {
                     ReviewStep::Replacing(replaceable().unwrap_or_default())
@@ -248,7 +261,7 @@ impl Workspace {
                 from: crate::ai::connector::display_name(&ask.app),
                 label: ask.label.clone(),
                 step,
-                opens: listed.only_names,
+                opens,
             })
         });
         CompanionContent {
@@ -263,19 +276,25 @@ impl Workspace {
     }
 
     /// What Replace all may replace in document `document`
-    /// ([`replaceable`]): as the tab that has it loaded holds its review,
+    /// ([`replaceable`]), and whether it would leave the document ready
+    /// ([`replace_opens`]): as the tab that has it loaded holds its review,
     /// else as its review was saved.
-    fn companion_proposals(&self, document: &str, cx: &App) -> Option<Vec<CompanionProposal>> {
+    fn companion_proposals(
+        &self,
+        document: &str,
+        cx: &App,
+    ) -> Option<(Vec<CompanionProposal>, bool)> {
+        let with_opens = |review: &Review| Some((replaceable(review)?, replace_opens(review)));
         let tab = (self.companion_tab(document, cx)).and_then(|tab| self.tab_view(tab));
         if let Some(view) = tab.filter(|view| view.read(cx).lifecycle.ready()) {
-            return replaceable(view.read(cx).pii.review());
+            return with_opens(view.read(cx).pii.review());
         }
         // A closed one's, back over its text through its owner's table; a
         // document never reviewed proposes nothing.
         let vault = self.vault.vault()?;
         let stored = vault.document(document).ok()?;
         let Some(saved) = stored.review else {
-            return Some(Vec::new());
+            return Some((Vec::new(), false));
         };
         let owner = match stored.project {
             Some(project) => mdoc_vault::Owner::Project(project),
@@ -283,7 +302,7 @@ impl Workspace {
         };
         let names = vault.names_of(document, &owner).ok()?;
         let review = mdoc_pii::Review::restore_names(saved, &stored.markdown, names, 0).ok()?;
-        replaceable(&review)
+        with_opens(&review)
     }
 
     /// The tab that has Vault document `document`, if one does.

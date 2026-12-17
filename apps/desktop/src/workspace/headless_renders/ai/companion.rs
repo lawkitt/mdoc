@@ -105,7 +105,6 @@ fn document(n: usize, label: &str, state: &str) -> CompanionDocument {
         label: label.into(),
         ready: state == "Ready",
         state: state.into(),
-        only_names: state.contains("not replaced"),
     }
 }
 

@@ -4273,15 +4273,18 @@ impl Render for EditorState {
                         // for pasting literal source into rich surfaces
                         // (email, chat) where Copy's HTML flavor would win.
                         .child(
-                            clip_item("menu-copy-md", SharedString::new_static("Copy as Markdown"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|editor, _: &MouseDownEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        editor.menu = None;
-                                        editor.copy_plain(window, cx);
-                                    }),
-                                ),
+                            clip_item(
+                                "menu-copy-md",
+                                SharedString::new_static("Copy as plain text"),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|editor, _: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    editor.menu = None;
+                                    editor.copy_plain(window, cx);
+                                }),
+                            ),
                         );
                 }
                 let clipboard = clipboard.child(
@@ -4678,7 +4681,7 @@ impl Render for EditorState {
                     Row::Div,
                     item(
                         "⊞",
-                        SharedString::new_static("Copy as Markdown"),
+                        SharedString::new_static("Copy table"),
                         TableMenuAction::CopyTable,
                     ),
                     Row::Div,

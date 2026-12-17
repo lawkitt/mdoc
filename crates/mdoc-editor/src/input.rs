@@ -664,7 +664,7 @@ impl EditorState {
 
     /// Copy the selection as the raw markdown ONLY — no host clipboard
     /// flavors — for pasting literal source into rich surfaces (the context
-    /// menu's "Copy as Markdown"). Same selection rules and copy metadata as
+    /// menu's "Copy as plain text"). Same selection rules and copy metadata as
     /// `copy`.
     pub(crate) fn copy_plain(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.selected_range.is_empty() {

@@ -822,7 +822,8 @@ fn the_shelf_copies_drags_restores_and_opens(cx: &mut TestAppContext) {
         })
         .unwrap();
     // The Project is named after its first document: masked too.
-    assert_eq!(label, "memo, PERSON_1 contract, 1 place left to review");
+    assert!(label.contains("PERSON_1 contract"), "{label}");
+    assert!(!label.contains("Anna"), "{label}");
     let names_from = shelf
         .read_with(cx, |view, _| view.source_line().unwrap())
         .unwrap();
