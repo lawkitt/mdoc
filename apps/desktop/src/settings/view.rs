@@ -1001,7 +1001,10 @@ impl Panel {
                         .right_0()
                         .h(px(SCROLL_FADE))
                         .when(top, |v| v.top_0())
-                        .when(!top, |v| v.bottom_0())
+                        // The sheet's corner: a content mask is square.
+                        .when(!top, |v| {
+                            v.bottom_0().rounded_br(px(crate::ui::tokens::RADIUS_CARD))
+                        })
                         .bg(gpui::linear_gradient(
                             if top { 0. } else { 180. },
                             gpui::linear_color_stop(clear, 0.),

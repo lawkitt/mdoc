@@ -30,12 +30,12 @@ fn track(theme: Theme) -> gpui::Hsla {
     p.over(p.page, p.selected)
 }
 
-/// The chosen option's surface: the floating surface, a selected tint
+/// The chosen option's surface: the floating surface, two selected tints
 /// above it in Dark, where floating and track are close.
 fn raised(theme: Theme) -> gpui::Hsla {
     let p = theme.palette();
     match theme {
-        Theme::Dark => p.over(p.floating, p.selected),
+        Theme::Dark => p.over(p.over(p.floating, p.selected), p.selected),
         Theme::Light => p.floating,
     }
 }

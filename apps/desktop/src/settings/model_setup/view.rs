@@ -92,6 +92,9 @@ impl Panel {
                             .when(!selectable, |v| {
                                 v.opacity(crate::ui::tokens::DISABLED_OPACITY)
                             })
+                            // Leading, like a system radio list: the label
+                            // reads as the radio's.
+                            .child(crate::ui::radio(selected, theme))
                             .child(
                                 div()
                                     .flex()
@@ -134,7 +137,6 @@ impl Panel {
                                             )),
                                     ),
                             )
-                            .child(crate::ui::radio(selected, theme))
                             .when(cfg!(test) && model == Model::Pii(PiiModel::Fp32), |v| {
                                 v.debug_selector(|| "settings-select-fp32".into())
                             })

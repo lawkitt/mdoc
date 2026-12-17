@@ -134,7 +134,8 @@ impl Tone {
     fn colors(self, theme: Theme) -> (Hsla, Hsla) {
         let p = theme.palette();
         match self {
-            Tone::Neutral => (p.primary, p.on_primary),
+            // Grey, not ink: a label, never louder than the action beside it.
+            Tone::Neutral => (p.selected, p.text),
             Tone::Review => (p.review, p.on_review),
         }
     }
