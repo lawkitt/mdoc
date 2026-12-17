@@ -51,6 +51,12 @@ renders show the screens. Terms are in
   recent once its autosave is written. Close (`⌘W`) shows Home and keeps the
   window and the view.
 - The collapsed rail shows Search, Home and New; the tree is in its reveal.
+- Settings is a page, not a dialog (#1430): the sidebar swaps its tree for
+  Back and the categories, and the card shows one category in a centred
+  column of grouped cards. `⌘,` and the sidebar's Settings open and leave
+  it; Esc and Back leave it, restoring what had focus.
+- Detection sensitivity is three steps, Fewer matches · Default · More
+  matches, because a raw threshold is a number nobody can judge.
 
 ## Documents
 

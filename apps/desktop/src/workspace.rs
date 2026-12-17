@@ -578,6 +578,8 @@ impl Workspace {
             this.window.theme_choice,
             window.appearance(),
         ));
+        // The sidebar shows Settings' categories, so it redraws with them.
+        cx.observe(&panel, |_, _, cx| cx.notify()).detach();
         this.settings_subscription =
             Some(
                 cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {

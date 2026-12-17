@@ -20,7 +20,12 @@ impl Category {
 }
 
 pub(super) const SETTINGS: &str = "Settings";
-pub(super) const CLOSE_SETTINGS: &str = "Close Settings";
+pub(super) const BACK: &str = "Back";
+// Group labels on a category's page (#1430).
+pub(super) const GROUP_APP: &str = "App";
+pub(super) const GROUP_UPDATES: &str = "Updates";
+pub(super) const GROUP_MODEL: &str = "Model";
+pub(super) const GROUP_QUALITY: &str = "Quality";
 pub(super) const SETTINGS_CATEGORIES: &str = "Settings categories";
 pub(super) const RESET: &str = "Reset";
 pub(super) const RESET_DESCRIPTION: &str = "Restore this category's defaults.";
@@ -53,7 +58,7 @@ pub(super) const DARK: &str = "Dark";
 /// The description beside the shelf's "Show mdoc in the menu bar" switch.
 pub(super) const KEEP_RUNNING: &str = "mdoc keeps running after you close its windows.";
 /// Settings › General › the window's background (macOS).
-pub(super) const OPAQUE_WINDOW: &str = "Opaque window";
+pub(super) const OPAQUE_WINDOW: &str = "Reduce transparency";
 pub(super) const OPAQUE_WINDOW_DETAIL: &str = "The sidebar shows no blur of the desktop behind it.";
 pub(super) const SERIF_TEXT: &str = "Serif text";
 pub(super) const SERIF_TEXT_DETAIL: &str = "Documents read in a serif face.";
@@ -122,9 +127,12 @@ pub(super) fn dpi(dpi: impl Display) -> String {
     format!("{dpi} DPI")
 }
 
-pub(super) const DETECTION_THRESHOLD: &str = "Detection threshold";
-pub(super) const THRESHOLD_DESCRIPTION: &str =
-    "From 0 to 1. Higher values return fewer candidates.";
+pub(super) const DETECTION_SENSITIVITY: &str = "Detection sensitivity";
+pub(super) const SENSITIVITY_DESCRIPTION: &str =
+    "More matches can catch additional names but may flag ordinary text.";
+pub(super) const FEWER_MATCHES: &str = "Fewer matches";
+pub(super) const DEFAULT_MATCHES: &str = "Default";
+pub(super) const MORE_MATCHES: &str = "More matches";
 /// The confidence field, as a screen reader names it.
 pub(super) const OCR_MINIMUM_CONFIDENCE: &str = "OCR minimum confidence";
 pub(super) const MINIMUM_CONFIDENCE: &str = "Minimum confidence";
@@ -173,12 +181,9 @@ pub(super) fn download(megabytes: impl Display) -> String {
     format!("Download · {} MB", megabytes)
 }
 
-/// A page's note, with the shared runtime's size while it isn't downloaded.
-pub(super) fn with_runtime(text: &str, megabytes: impl Display) -> String {
-    format!(
-        "{text} The first download adds a {} MB shared runtime.",
-        megabytes
-    )
+/// Under the models while their shared runtime isn't downloaded.
+pub(super) fn runtime(megabytes: impl Display) -> String {
+    format!("The first download adds a {megabytes} MB shared runtime.")
 }
 
 /// A model row's second line: what it is, its size and status, and a note.

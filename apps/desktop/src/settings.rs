@@ -1,5 +1,6 @@
-//! Settings: the dialog with its pages (General, Detection, Recognition,
-//! Spelling, Vault, AI connector and About), and saving each change.
+//! Settings: a page in the shell, its categories (General, Detection,
+//! Recognition, Spelling, Vault, AI connector and About) in the sidebar,
+//! and saving each change.
 use crate::{app::models, ui::style::Theme, ui::text_field::SearchInput};
 #[cfg(all(
     debug_assertions,
@@ -28,6 +29,8 @@ mod text;
 mod vault;
 mod view;
 pub(crate) use state::Category;
+/// The page's title bar.
+pub(crate) const SETTINGS_TITLE: &str = text::SETTINGS;
 pub(crate) use view::block_document_commands;
 pub use view::control;
 
@@ -80,7 +83,6 @@ pub struct Panel {
     /// Bytes each model in `Model::ALL` still needs, measured cheaply by size.
     pub pending: Vec<Pending>,
     pub draft: Preferences,
-    pub threshold: Entity<SearchInput>,
     pub confidence: Entity<SearchInput>,
     pub error: Option<String>,
     save_error: Option<String>,
@@ -89,7 +91,9 @@ pub struct Panel {
     progress: Option<Progress>,
     category: Category,
     category_focus: FocusHandle,
-    number_errors: [Option<String>; 2],
+    /// The sidebar is collapsed, so the page lists the categories itself.
+    pub inline_list: bool,
+    number_error: Option<String>,
     number_subscriptions: Vec<gpui::Subscription>,
     save_pending: bool,
     /// "AI connector (preview)" as the save in flight writes it (#1273).
@@ -179,12 +183,6 @@ impl Panel {
             check_blocked: false,
             ocr_installations: Vec::new(),
             pending: Model::ALL.map(models::pending).to_vec(),
-            threshold: field(
-                text::DETECTION_THRESHOLD,
-                &draft.pseudonymization.threshold.to_string(),
-                theme.clone(),
-                cx,
-            ),
             confidence: field(
                 text::OCR_MINIMUM_CONFIDENCE,
                 &draft.ocr.minimum_confidence.to_string(),
@@ -199,7 +197,8 @@ impl Panel {
             progress: None,
             category: Category::General,
             category_focus: cx.focus_handle().tab_stop(true),
-            number_errors: [None, None],
+            inline_list: false,
+            number_error: None,
             number_subscriptions: Vec::new(),
             save_pending: false,
             saving_preview: None,

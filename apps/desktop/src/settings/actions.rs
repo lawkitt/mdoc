@@ -16,6 +16,11 @@ impl Panel {
     }
 
     /// A Resolution choice, saved at once.
+    pub(super) fn set_threshold(&mut self, value: f32, cx: &mut Context<Self>) {
+        self.draft.pseudonymization.threshold = value;
+        self.persist(cx);
+    }
+
     pub(super) fn set_dpi(&mut self, dpi: u16, cx: &mut Context<Self>) {
         self.draft.ocr.dpi = dpi;
         self.persist(cx);
@@ -71,7 +76,7 @@ impl Panel {
         self.dictionary = None;
         self.recovery.forget();
         self.ai.forget(cx);
-        self.number_errors = [None, None];
+        self.number_error = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         self.error = self
             .save_error
@@ -80,7 +85,9 @@ impl Panel {
         self.update_fields(cx);
         self.previous = window.focused(cx);
         self.open = true;
-        window.focus(&self.category_focus, cx);
+        // The page holds focus first, so ⌘, paints no ring; ↑/↓ step the
+        // categories from there (#1430).
+        window.focus(&self.focus, cx);
         self.refresh(cx);
         self.other_work = model_work::description();
         self.refresh_watch = Some(cx.spawn(async move |this, cx| {
@@ -151,53 +158,29 @@ impl Panel {
     }
 
     fn update_fields(&mut self, cx: &mut Context<Self>) {
-        self.threshold.update(cx, |i, cx| {
-            i.set_value(self.draft.pseudonymization.threshold.to_string(), cx)
-        });
         self.confidence.update(cx, |i, cx| {
             i.set_value(self.draft.ocr.minimum_confidence.to_string(), cx)
         });
     }
 
-    /// Commit just this category's numeric field, preserving the last good value.
+    /// Commit Recognition's confidence field, keeping the last good value.
     pub(super) fn commit_visible_number(&mut self, cx: &mut Context<Self>) {
-        match self.category {
-            Category::Detection => self.commit_number(0, cx),
-            Category::Recognition => self.commit_number(1, cx),
-            _ => {}
+        if self.category == Category::Recognition {
+            self.commit_number(cx)
         }
     }
 
-    pub(super) fn commit_number(&mut self, index: usize, cx: &mut Context<Self>) {
-        let input = if index == 0 {
-            &self.threshold
-        } else {
-            &self.confidence
-        };
-        let value = input
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<f32>()
-            .ok()
+    pub(super) fn commit_number(&mut self, cx: &mut Context<Self>) {
+        let value = (self.confidence.read(cx).value().trim().parse::<f32>().ok())
             .filter(|v| v.is_finite() && (0.0..=1.0).contains(v));
         let Some(value) = value else {
-            self.number_errors[index] = Some(text::NUMBER_OUT_OF_RANGE.into());
+            self.number_error = Some(text::NUMBER_OUT_OF_RANGE.into());
             cx.notify();
             return;
         };
-        self.number_errors[index] = None;
-        let previous = if index == 0 {
-            self.draft.pseudonymization.threshold
-        } else {
-            self.draft.ocr.minimum_confidence
-        };
-        if previous != value {
-            if index == 0 {
-                self.draft.pseudonymization.threshold = value;
-            } else {
-                self.draft.ocr.minimum_confidence = value;
-            }
+        self.number_error = None;
+        if self.draft.ocr.minimum_confidence != value {
+            self.draft.ocr.minimum_confidence = value;
             self.persist(cx);
         }
         cx.notify();
@@ -217,17 +200,13 @@ impl Panel {
             Category::Detection => {
                 self.draft.pseudonymization = defaults.pseudonymization;
                 self.draft.categories = defaults.categories;
-                self.threshold.update(cx, |i, cx| {
-                    i.set_value(self.draft.pseudonymization.threshold.to_string(), cx)
-                });
-                self.number_errors[0] = None;
             }
             Category::Recognition => {
                 self.draft.ocr = defaults.ocr;
                 self.confidence.update(cx, |i, cx| {
                     i.set_value(self.draft.ocr.minimum_confidence.to_string(), cx)
                 });
-                self.number_errors[1] = None;
+                self.number_error = None;
             }
             Category::Spelling => self.draft.spelling = defaults.spelling,
             Category::About | Category::Vault | Category::AiConnector => return,

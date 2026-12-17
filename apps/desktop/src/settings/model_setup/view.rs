@@ -7,10 +7,12 @@ use mdoc_import::{model_download, model_work, ocr};
 use mdoc_store::settings::{Model, PiiModel};
 
 impl Panel {
-    pub(in crate::settings) fn section_note(&self, text: &str, model: Model) -> String {
+    /// The shared runtime's size while it isn't downloaded, under the
+    /// models it serves.
+    pub(in crate::settings) fn runtime_note(&self, model: Model) -> Option<String> {
         match self.pending[Self::index(model)].runtime {
-            0 => text.to_owned(),
-            runtime => text::with_runtime(text, model_download::megabytes(runtime)),
+            0 => None,
+            runtime => Some(text::runtime(model_download::megabytes(runtime))),
         }
     }
 
@@ -62,14 +64,13 @@ impl Panel {
             .min_w_0()
             .border_b_1()
             .border_color(palette.border)
-            .when(selected, |v| v.bg(theme.palette().hover))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .p_2()
+                    .py(px(10.))
                     .child(
                         crate::ui::focus_ring(("select-model", index), theme)
                             .role(gpui::Role::RadioButton)

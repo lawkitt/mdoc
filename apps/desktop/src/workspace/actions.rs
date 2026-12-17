@@ -102,9 +102,16 @@ impl Workspace {
         })
         .detach();
     }
+    /// ⌘, and the sidebar's Settings: open the page, or leave it.
     pub(crate) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.activate_window();
-        self.settings.update(cx, |panel, cx| panel.show(window, cx));
+        self.settings.update(cx, |panel, cx| {
+            if panel.open {
+                panel.close(window, cx)
+            } else {
+                panel.show(window, cx)
+            }
+        });
     }
     pub(crate) fn open_comparison(
         &mut self,

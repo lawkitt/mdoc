@@ -12,7 +12,7 @@ use crate::{
     ui::style::Theme,
     workspace::{Close, Import, New, Open, SwitchDocument, SwitchDocumentBack},
 };
-use gpui::{AnyElement, App, Context, Focusable, MouseButton, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, Focusable, Window, div, prelude::*, px};
 use mdoc_store::session_store::ThemeChoice;
 use mdoc_store::settings::{Model, OcrModel, PiiModel, Preferences};
 
@@ -48,11 +48,28 @@ pub(super) fn quiet_control(
         .tab_index(0)
         .tab_stop(enabled)
         .text_size(px(crate::ui::tokens::TEXT_SMALL))
-        .text_color(theme.palette().secondary)
+        // A row's action reads as one: text colour on a faint fill (#1430).
+        .text_color(theme.palette().text)
+        .bg(theme.palette().hover)
+        .h(px(26.))
+        .px(px(8.))
 }
 
 /// Height of the fade where a page's rows continue past the viewport.
 const SCROLL_FADE: f32 = 20.;
+/// The page's column: centred, never wider than this.
+const PAGE_WIDTH: f32 = 640.;
+/// A category's title at the top of its page.
+const PAGE_TITLE: f32 = 20.;
+/// Detection's steps, fewest matches first: (label, threshold). The
+/// outer two values wait on the maintainer (recognition spec).
+const SENSITIVITY: [(&str, f32); 3] = [
+    (text::FEWER_MATCHES, 0.6),
+    (text::DEFAULT_MATCHES, 0.5),
+    (text::MORE_MATCHES, 0.4),
+];
+/// A group card's corners.
+const GROUP_RADIUS: f32 = 10.;
 
 impl Panel {
     pub(super) fn reveal(
@@ -375,6 +392,60 @@ impl Panel {
         (offset > px(0.5), max > px(1.) && offset < max - px(0.5))
     }
 
+    /// Rows on one card: a label above when the page has several groups,
+    /// hairlines between rows, none under the last (#1430).
+    pub(super) fn group(
+        &self,
+        label: Option<&'static str>,
+        rows: impl IntoIterator<Item = AnyElement>,
+        theme: Theme,
+    ) -> AnyElement {
+        self.group_with(label, rows, None, theme)
+    }
+
+    /// A group with a quiet line under its card.
+    pub(super) fn group_with(
+        &self,
+        label: Option<&'static str>,
+        rows: impl IntoIterator<Item = AnyElement>,
+        footer: Option<String>,
+        theme: Theme,
+    ) -> AnyElement {
+        let palette = theme.palette();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .pb(px(20.))
+            .when_some(label, |v, label| {
+                v.child(
+                    div()
+                        .px(px(14.))
+                        .text_size(px(crate::ui::tokens::TEXT_BODY))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(label),
+                )
+            })
+            .child(
+                div()
+                    .rounded(px(GROUP_RADIUS))
+                    .bg(palette.over(palette.page, palette.hover))
+                    .overflow_hidden()
+                    .px(px(14.))
+                    .child(div().mb(px(-1.)).children(rows)),
+            )
+            .when_some(footer, |v, footer| {
+                v.child(
+                    div()
+                        .px(px(14.))
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(theme.pdf_style().header_muted)
+                        .child(footer),
+                )
+            })
+            .into_any_element()
+    }
+
     pub(super) fn setting_row(
         &self,
         title: &'static str,
@@ -386,7 +457,7 @@ impl Panel {
             .flex()
             .items_center()
             .gap_3()
-            .py_3()
+            .py(px(10.))
             .border_b_1()
             .border_color(theme.pdf_style().border)
             .child(
@@ -403,7 +474,7 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
                             .text_color(theme.pdf_style().header_muted)
                             .child(description.into()),
                     ),
@@ -588,22 +659,50 @@ impl Panel {
             .into_any_element()
     }
 
-    fn number_row(&self, index: usize, theme: Theme, cx: &App) -> AnyElement {
-        let (id, title, description, input) = if index == 0 {
-            (
-                "settings-threshold-field",
-                text::DETECTION_THRESHOLD,
-                text::THRESHOLD_DESCRIPTION,
-                &self.threshold,
-            )
-        } else {
-            (
-                "settings-confidence-field",
-                text::MINIMUM_CONFIDENCE,
-                text::CONFIDENCE_DESCRIPTION,
-                &self.confidence,
-            )
-        };
+    /// Detection's threshold as three steps (#1430): fewer matches is a
+    /// higher threshold. A stored value between steps selects none.
+    fn sensitivity_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.draft.pseudonymization.threshold;
+        self.setting_row(
+            text::DETECTION_SENSITIVITY,
+            text::SENSITIVITY_DESCRIPTION,
+            div()
+                .id("settings-sensitivity")
+                .role(gpui::Role::RadioGroup)
+                .aria_label(text::DETECTION_SENSITIVITY)
+                .map(|v| ui::segmented_track(v, theme))
+                .children(
+                    SENSITIVITY
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (label, value))| {
+                            self.segment(
+                                ("sensitivity", i),
+                                label,
+                                (current - value).abs() < 1e-4,
+                                theme,
+                                cx,
+                            )
+                            .child(label)
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(move || format!("settings-sensitivity-{i}"))
+                            })
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.set_threshold(value, cx)),
+                            )
+                        }),
+                ),
+            theme,
+        )
+    }
+
+    fn confidence_row(&self, theme: Theme, cx: &App) -> AnyElement {
+        let (id, title, description, input) = (
+            "settings-confidence-field",
+            text::MINIMUM_CONFIDENCE,
+            text::CONFIDENCE_DESCRIPTION,
+            &self.confidence,
+        );
         div()
             .flex()
             .flex_col()
@@ -625,7 +724,7 @@ impl Panel {
                     theme,
                 ),
             )
-            .children(self.number_errors[index].clone().map(|error| {
+            .children(self.number_error.clone().map(|error| {
                 div()
                     .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(theme.palette().review)
@@ -697,26 +796,47 @@ impl Panel {
         .into_any_element()
     }
 
+    fn reset_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        self.setting_row(
+            text::RESET,
+            text::RESET_DESCRIPTION,
+            self.scrolled_quiet("reset-settings", text::RESET, theme, true, cx)
+                .when(cfg!(test), |v| v.debug_selector(|| "reset-settings".into()))
+                .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+            theme,
+        )
+    }
+
     fn category_body(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let note = |text: String| {
+            div()
+                .px(px(14.))
+                .pb(px(16.))
+                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_color(theme.pdf_style().header_muted)
+                .child(text)
+        };
         let body = match self.category() {
-            Category::General => div()
-                .child(self.appearance_section(theme, cx))
-                .child(self.setting_row(
-                    text::SERIF_TEXT,
-                    text::SERIF_TEXT_DETAIL,
-                    self.switch(
-                        "general-serif-text",
+            Category::General => {
+                let mut look = vec![
+                    self.appearance_section(theme, cx).into_any_element(),
+                    self.setting_row(
                         text::SERIF_TEXT,
-                        self.draft.general.serif_text,
-                        true,
-                        |p| p.general.serif_text = !p.general.serif_text,
+                        text::SERIF_TEXT_DETAIL,
+                        self.switch(
+                            "general-serif-text",
+                            text::SERIF_TEXT,
+                            self.draft.general.serif_text,
+                            true,
+                            |p| p.general.serif_text = !p.general.serif_text,
+                            theme,
+                            cx,
+                        ),
                         theme,
-                        cx,
                     ),
-                    theme,
-                ))
-                .when(cfg!(target_os = "macos"), |v| {
-                    v.child(self.setting_row(
+                ];
+                if cfg!(target_os = "macos") {
+                    look.push(self.setting_row(
                         text::OPAQUE_WINDOW,
                         text::OPAQUE_WINDOW_DETAIL,
                         self.switch(
@@ -729,30 +849,27 @@ impl Panel {
                             cx,
                         ),
                         theme,
-                    ))
-                })
+                    ));
+                }
+                let mut app = Vec::new();
                 // MacOS; Windows only while the preview is on (its tray).
-                .when(
-                    crate::shelf::tray::setting_shown(self.draft.ai_connector.preview),
-                    |v| {
-                        v.child(self.setting_row(
+                if crate::shelf::tray::setting_shown(self.draft.ai_connector.preview) {
+                    app.push(self.setting_row(
+                        crate::shelf::tray::SETTING,
+                        text::KEEP_RUNNING,
+                        self.switch(
+                            "general-menu-bar",
                             crate::shelf::tray::SETTING,
-                            text::KEEP_RUNNING,
-                            self.switch(
-                                "general-menu-bar",
-                                crate::shelf::tray::SETTING,
-                                self.draft.general.menu_bar,
-                                true,
-                                |p| p.general.menu_bar = !p.general.menu_bar,
-                                theme,
-                                cx,
-                            ),
+                            self.draft.general.menu_bar,
+                            true,
+                            |p| p.general.menu_bar = !p.general.menu_bar,
                             theme,
-                        ))
-                    },
-                )
-                .child(self.updates_section(theme, cx))
-                .child(
+                            cx,
+                        ),
+                        theme,
+                    ));
+                }
+                app.push(
                     self.setting_row(
                         text::KEYBOARD_SHORTCUTS,
                         text::KEYBOARD_SHORTCUTS_DESCRIPTION,
@@ -764,56 +881,64 @@ impl Panel {
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Shortcuts))),
                         theme,
                     ),
-                ),
+                );
+                div()
+                    .child(self.group(None, look, theme))
+                    .child(self.group(Some(text::GROUP_APP), app, theme))
+                    .child(self.group(
+                        Some(text::GROUP_UPDATES),
+                        [self.updates_section(theme, cx)],
+                        theme,
+                    ))
+                    .child(self.group(None, [self.reset_row(theme, cx)], theme))
+            }
             Category::Detection => div()
+                .child(note(text::DETECTION_NOTE.into()))
                 .child(
-                    div()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
-                        .text_color(theme.pdf_style().header_muted)
-                        .child(self.section_note(
-                            text::DETECTION_NOTE,
-                            Model::Pii(self.draft.pseudonymization.model),
-                        )),
+                    self.group_with(
+                        Some(text::GROUP_MODEL),
+                        [div()
+                            .id("pii-models")
+                            .role(gpui::Role::RadioGroup)
+                            .aria_label(text::PSEUDONYMIZATION)
+                            .children(
+                                PiiModel::ALL
+                                    .into_iter()
+                                    .map(|m| self.row(Model::Pii(m), cx)),
+                            )
+                            .into_any_element()],
+                        self.runtime_note(Model::Pii(self.draft.pseudonymization.model)),
+                        theme,
+                    ),
                 )
+                .child(self.group(None, [self.sensitivity_row(theme, cx)], theme))
+                .child(self.group(None, [self.categories_row(theme, cx)], theme))
+                .child(self.group(None, [self.user_lists_section(theme, cx)], theme))
                 .child(
-                    div()
-                        .id("pii-models")
-                        .role(gpui::Role::RadioGroup)
-                        .aria_label(text::PSEUDONYMIZATION)
-                        .children(
-                            PiiModel::ALL
-                                .into_iter()
-                                .map(|m| self.row(Model::Pii(m), cx)),
-                        ),
-                )
-                .child(self.number_row(0, theme, cx))
-                .child(self.categories_row(theme, cx))
-                .child(self.user_lists_section(theme, cx))
-                .child(
-                    self.setting_row(
-                        text::COMPARE_PSEUDONYMIZATION,
-                        text::COMPARE_DESCRIPTION,
-                        self.scrolled_quiet("compare-pii", text::COMPARE, theme, true, cx)
-                            .aria_label(text::COMPARE_PSEUDONYMIZATION)
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(Event::Compare(Model::Pii(PiiModel::Fp16)))
-                            })),
+                    self.group(
+                        None,
+                        [
+                            self.setting_row(
+                                text::COMPARE_PSEUDONYMIZATION,
+                                text::COMPARE_DESCRIPTION,
+                                self.scrolled_quiet("compare-pii", text::COMPARE, theme, true, cx)
+                                    .aria_label(text::COMPARE_PSEUDONYMIZATION)
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(Event::Compare(Model::Pii(PiiModel::Fp16)))
+                                    })),
+                                theme,
+                            ),
+                            self.reset_row(theme, cx),
+                        ],
                         theme,
                     ),
                 ),
-            Category::Recognition => {
-                let note =
-                    self.section_note(text::RECOGNITION_NOTE, Model::Ocr(self.draft.ocr.model));
-                div()
-                    .child(
-                        div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
-                            .text_color(theme.pdf_style().header_muted)
-                            .child(note.clone())
-                            .when(cfg!(test), |v| v.debug_selector(move || note.clone())),
-                    )
-                    .child(
-                        div()
+            Category::Recognition => div()
+                .child(note(text::RECOGNITION_NOTE.into()))
+                .child(
+                    self.group_with(
+                        Some(text::GROUP_MODEL),
+                        [div()
                             .id("ocr-models")
                             .role(gpui::Role::RadioGroup)
                             .aria_label(text::TEXT_RECOGNITION)
@@ -821,117 +946,97 @@ impl Panel {
                                 OcrModel::ALL
                                     .into_iter()
                                     .map(|m| self.row(Model::Ocr(m), cx)),
-                            ),
-                    )
-                    .child(
-                        self.setting_row(
-                            text::RESOLUTION,
-                            text::RESOLUTION_DESCRIPTION,
-                            div()
-                                .id("settings-dpi")
-                                .role(gpui::Role::RadioGroup)
-                                .aria_label(text::RESOLUTION)
-                                .map(|v| ui::segmented_track(v, theme))
-                                .children([150, 200, 300].map(|dpi| {
-                                    self.segment(
-                                        ("dpi", dpi as usize),
-                                        text::dpi(dpi),
-                                        self.draft.ocr.dpi == dpi,
-                                        theme,
-                                        cx,
-                                    )
-                                    .child(format!("{dpi}"))
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(move || format!("settings-dpi-{dpi}"))
-                                    })
-                                    .on_click(
-                                        cx.listener(move |this, _, _, cx| this.set_dpi(dpi, cx)),
-                                    )
-                                })),
-                            theme,
-                        ),
-                    )
-                    .child(self.number_row(1, theme, cx))
-                    .child(
-                        self.setting_row(
-                            text::COMPARE_TEXT_RECOGNITION,
-                            text::COMPARE_DESCRIPTION,
-                            self.scrolled_quiet("compare-ocr", text::COMPARE, theme, true, cx)
-                                .aria_label(text::COMPARE_TEXT_RECOGNITION)
-                                .on_click(cx.listener(|_, _, _, cx| {
-                                    cx.emit(Event::Compare(Model::Ocr(OcrModel::Cyrillic)))
-                                })),
-                            theme,
-                        ),
-                    )
-            }
-            Category::Spelling => div().child(self.spelling_section(theme, cx)),
-            Category::Vault => div().child(self.vault_section(theme, cx)),
-            Category::AiConnector => div().child(self.ai_connector_section(theme, cx)),
-            Category::About => div().child(self.about_section(theme, cx)),
-        };
-        // About and Vault have no preferences, so nothing to reset; the AI
-        // connector's one switch is its own reset.
-        body.when(
-            !matches!(
-                self.category,
-                Category::About | Category::Vault | Category::AiConnector
-            ),
-            |v| {
-                v.child(
-                    self.setting_row(
-                        text::RESET,
-                        text::RESET_DESCRIPTION,
-                        self.scrolled_quiet("reset-settings", text::RESET, theme, true, cx)
-                            .when(cfg!(test), |v| v.debug_selector(|| "reset-settings".into()))
-                            .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+                            )
+                            .into_any_element()],
+                        self.runtime_note(Model::Ocr(self.draft.ocr.model)),
                         theme,
                     ),
                 )
-            },
-        )
-        .into_any_element()
+                .child(
+                    self.group(
+                        Some(text::GROUP_QUALITY),
+                        [
+                            self.setting_row(
+                                text::RESOLUTION,
+                                text::RESOLUTION_DESCRIPTION,
+                                div()
+                                    .id("settings-dpi")
+                                    .role(gpui::Role::RadioGroup)
+                                    .aria_label(text::RESOLUTION)
+                                    .map(|v| ui::segmented_track(v, theme))
+                                    .children([150, 200, 300].map(|dpi| {
+                                        self.segment(
+                                            ("dpi", dpi as usize),
+                                            text::dpi(dpi),
+                                            self.draft.ocr.dpi == dpi,
+                                            theme,
+                                            cx,
+                                        )
+                                        .child(format!("{dpi}"))
+                                        .when(cfg!(test), |v| {
+                                            v.debug_selector(move || format!("settings-dpi-{dpi}"))
+                                        })
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.set_dpi(dpi, cx)
+                                            }),
+                                        )
+                                    })),
+                                theme,
+                            ),
+                            self.confidence_row(theme, cx),
+                        ],
+                        theme,
+                    ),
+                )
+                .child(
+                    self.group(
+                        None,
+                        [
+                            self.setting_row(
+                                text::COMPARE_TEXT_RECOGNITION,
+                                text::COMPARE_DESCRIPTION,
+                                self.scrolled_quiet("compare-ocr", text::COMPARE, theme, true, cx)
+                                    .aria_label(text::COMPARE_TEXT_RECOGNITION)
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(Event::Compare(Model::Ocr(OcrModel::Cyrillic)))
+                                    })),
+                                theme,
+                            ),
+                            self.reset_row(theme, cx),
+                        ],
+                        theme,
+                    ),
+                ),
+            Category::Spelling => div()
+                .child(self.group(None, [self.spelling_section(theme, cx)], theme))
+                .child(self.group(None, [self.reset_row(theme, cx)], theme)),
+            // Vault, About and the AI connector have no preferences to
+            // reset; the connector's one switch is its own reset.
+            Category::Vault => {
+                div().child(self.group(None, [self.vault_section(theme, cx)], theme))
+            }
+            Category::AiConnector => {
+                div().child(self.group(None, [self.ai_connector_section(theme, cx)], theme))
+            }
+            Category::About => {
+                div().child(self.group(None, [self.about_section(theme, cx)], theme))
+            }
+        };
+        body.into_any_element()
     }
 
-    pub(super) fn category_render(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        #[cfg(all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        ))]
-        self.appearance_bounds.set(None);
-        if self.number_subscriptions.is_empty() {
-            for (index, input) in [&self.threshold, &self.confidence].into_iter().enumerate() {
-                let focus = input.read(cx).focus_handle(cx);
-                self.number_subscriptions
-                    .push(cx.on_blur(&focus, window, move |this, _, cx| {
-                        this.commit_number(index, cx)
-                    }));
-            }
-        }
-        let theme = self.theme.get();
-        let p = theme.pdf_style();
-        let categories = div()
+    /// The categories as a vertical tab list: in the sidebar, or on the
+    /// page while the sidebar is collapsed.
+    fn category_list(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        div()
             .id("settings-categories")
             .role(gpui::Role::TabList)
             .aria_label(text::SETTINGS_CATEGORIES)
             .aria_orientation(gpui::accesskit::Orientation::Vertical)
             .flex()
             .flex_col()
-            .gap_1()
-            .p_2()
-            .w(px(if window.viewport_size().width < px(640.) {
-                140.
-            } else {
-                180.
-            }))
-            .flex_shrink_0()
-            .border_r_1()
-            .border_color(p.border)
+            .gap(px(2.))
             .children(Category::ALL.into_iter().map(|category| {
                 let selected = category == self.category;
                 ui::focus_ring(("settings-category", category as usize), theme)
@@ -945,7 +1050,6 @@ impl Panel {
                         v.debug_selector(move || format!("settings-category-{}", category.label()))
                     })
                     .map(|v| ui::list_row(v, selected, theme))
-                    .px_3()
                     .child(category.label())
                     .on_action(cx.listener(|this, _: &NextCategory, window, cx| {
                         this.step_category(false, window, cx);
@@ -958,120 +1062,155 @@ impl Panel {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.change_category(category, window, cx)
                     }))
-            }));
-        let content = div()
-            .id("settings-content")
-            .role(gpui::Role::TabPanel)
-            .aria_label(self.category.label())
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
+            }))
+    }
+
+    /// Back to what Settings opened over.
+    fn back_row(&self, theme: Theme, cx: &mut Context<Self>) -> ui::Control {
+        ui::focus_ring("settings-back", theme)
+            .when(cfg!(test), |v| v.debug_selector(|| "settings-back".into()))
+            .role(gpui::Role::Button)
+            .aria_label(text::BACK)
+            .key_context("UiControl")
+            .tab_index(0)
+            .map(|v| ui::list_row(v, false, theme))
+            .gap_2()
+            .text_color(theme.sidebar_palette().header_muted)
+            .child(div().w(px(crate::ui::tokens::ICON)).child("‹"))
+            .child(text::BACK)
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+    }
+
+    /// The sidebar while Settings shows: Back, the heading, the
+    /// categories. The workspace puts it where its library list was.
+    pub fn sidebar_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme.get();
+        let p = theme.sidebar_palette();
+        div()
+            .id("settings-sidebar")
+            .key_context("ModelSettings")
+            .on_action(cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)))
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h_0()
+            .px_2()
+            .child(self.back_row(theme, cx))
             .child(
                 div()
-                    .px_4()
-                    .pt_3()
-                    .pb_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_shrink_0()
-                    .when(self.dictionary.is_some(), |v| {
-                        v.child(
-                            quiet_control("close-dictionary", text::BACK_TO_SPELLING, theme, true)
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "close-dictionary".into())
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.close_dictionary(window, cx)
-                                })),
-                        )
-                    })
-                    .child(
-                        div()
-                            .text_size(px(crate::ui::tokens::TEXT_HEADING))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(if self.dictionary.is_some() {
-                                text::YOUR_DICTIONARY
-                            } else {
-                                self.category.label()
-                            }),
-                    ),
+                    .px_2()
+                    .pt(px(16.))
+                    .pb(px(8.))
+                    .text_size(px(crate::ui::tokens::TEXT_TITLE))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(p.header_fg)
+                    .child(text::SETTINGS),
             )
+            .child(self.category_list(theme, cx))
+            .into_any_element()
+    }
+
+    pub(super) fn category_render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !self.open {
+            return div().into_any_element();
+        }
+        #[cfg(all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        ))]
+        self.appearance_bounds.set(None);
+        if self.number_subscriptions.is_empty() {
+            let focus = self.confidence.read(cx).focus_handle(cx);
+            self.number_subscriptions
+                .push(cx.on_blur(&focus, window, |this, _, cx| this.commit_number(cx)));
+        }
+        let theme = self.theme.get();
+        let p = theme.pdf_style();
+        let narrow = window.viewport_size().width < px(900.);
+        let inline = self.inline_list.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(self.back_row(theme, cx))
+                .child(self.category_list(theme, cx))
+                .p_2()
+                .w(px(if narrow { 150. } else { 190. }))
+                .flex_shrink_0()
+                .border_r_1()
+                .border_color(p.border)
+        });
+        // A page taller than the window fades at an edge where rows continue.
+        let (above, below) = self.scroll_cues();
+        let fade = |top: bool| {
+            let surface = p.bg;
+            let clear = gpui::Hsla { a: 0., ..surface };
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(SCROLL_FADE))
+                .when(top, |v| v.top_0())
+                .when(!top, |v| v.bottom_0())
+                .bg(gpui::linear_gradient(
+                    if top { 0. } else { 180. },
+                    gpui::linear_color_stop(clear, 0.),
+                    gpui::linear_color_stop(surface, 1.),
+                ))
+        };
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .pb(px(16.))
             .when(self.dictionary.is_some(), |v| {
-                v.child(self.dictionary_body(theme, cx))
-            })
-            .when(self.dictionary.is_none(), |v| {
-                // A page taller than the overlay shows a scroll thumb, and
-                // fades at an edge where rows continue.
-                let (above, below) = self.scroll_cues();
-                let fade = |top: bool| {
-                    let surface = theme.palette().floating;
-                    let clear = gpui::Hsla { a: 0., ..surface };
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .h(px(SCROLL_FADE))
-                        .when(top, |v| v.top_0())
-                        // The sheet's corner: a content mask is square.
-                        .when(!top, |v| {
-                            v.bottom_0().rounded_br(px(crate::ui::tokens::RADIUS_CARD))
-                        })
-                        .bg(gpui::linear_gradient(
-                            if top { 0. } else { 180. },
-                            gpui::linear_color_stop(clear, 0.),
-                            gpui::linear_color_stop(surface, 1.),
-                        ))
-                };
                 v.child(
-                    div()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .min_h_0()
-                        .flex_1()
-                        .child(
-                            div()
-                                .id("settings-scroll")
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "settings-scroll".into())
-                                })
-                                .track_scroll(&self.scroll)
-                                .overflow_y_scroll()
-                                .min_h_0()
-                                .flex_1()
-                                .px_4()
-                                .pb_3()
-                                .child(self.category_body(theme, cx)),
-                        )
-                        .when(above, |v| {
-                            v.child(fade(true).when(cfg!(test), |v| {
-                                v.debug_selector(|| "settings-fade-top".into())
-                            }))
+                    quiet_control("close-dictionary", text::BACK_TO_SPELLING, theme, true)
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "close-dictionary".into())
                         })
-                        .when(below, |v| {
-                            v.child(fade(false).when(cfg!(test), |v| {
-                                v.debug_selector(|| "settings-fade-bottom".into())
-                            }))
-                        })
-                        .child(gpui_pdf::scrollbar::overlay_scrollbar(
-                            "settings-scrollbar",
-                            &self.scroll,
-                            false,
-                            p.header_muted,
-                            cx,
-                        )),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.close_dictionary(window, cx)),
+                        ),
                 )
+            })
+            .child(
+                div()
+                    .text_size(px(PAGE_TITLE))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(if self.dictionary.is_some() {
+                        text::YOUR_DICTIONARY
+                    } else {
+                        self.category.label()
+                    }),
+            );
+        let column = div()
+            .w_full()
+            .max_w(px(PAGE_WIDTH))
+            .px(px(if narrow { 16. } else { 28. }))
+            .pt(px(24.))
+            .pb(px(32.))
+            .flex()
+            .flex_col()
+            .child(title)
+            .map(|v| {
+                if self.dictionary.is_some() {
+                    v.child(self.dictionary_body(theme, cx))
+                } else {
+                    v.child(self.category_body(theme, cx))
+                }
             })
             .when_some(self.error.clone(), |v, e| {
                 v.child(
                     div()
                         .id("settings-error")
                         .when(cfg!(test), |v| v.debug_selector(|| "settings-error".into()))
-                        .px_4()
-                        .py_2()
+                        .pt_3()
                         .text_size(px(crate::ui::tokens::TEXT_SMALL))
                         .text_color(theme.palette().review)
                         .child(e),
@@ -1079,111 +1218,88 @@ impl Panel {
             })
             .when_some(
                 self.other_work
-                    .filter(|_| self.working.is_none() && !self.checking),
-                |v, work| {
-                    v.child(
-                        ui::activity("model-work-activity", work, theme)
-                            .px_4()
-                            .pb_2(),
-                    )
-                },
+                    .filter(|_| self.working.is_none() && !self.checking)
+                    .filter(|_| {
+                        matches!(self.category, Category::Detection | Category::Recognition)
+                    }),
+                |v, work| v.child(ui::activity("model-work-activity", work, theme).pt_3()),
             );
-        div()
-            .id("settings-overlay")
-            .absolute()
-            .inset_0()
-            .p_4()
+        let content = div()
+            .id("settings-content")
+            .role(gpui::Role::TabPanel)
+            .aria_label(self.category.label())
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
             .flex()
-            .items_center()
-            .justify_center()
-            .occlude()
-            .bg(theme.scrim())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close(window, cx);
-                }),
-            )
+            .flex_col()
             .child(
-                ui::panel("settings-dialog", theme)
+                div()
+                    .id("settings-scroll")
                     .when(cfg!(test), |v| {
-                        v.debug_selector(|| "settings-dialog".into())
+                        v.debug_selector(|| "settings-scroll".into())
                     })
-                    .role(gpui::Role::Dialog)
-                    .aria_label(text::SETTINGS)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .key_context("ModelSettings UiPanel")
-                    .track_focus(&self.focus)
-                    .tab_group()
-                    .tab_stop(false)
-                    .w(px(800.))
-                    .max_w_full()
-                    .h(px(600.))
-                    .max_h((window.viewport_size().height - px(32.)).max(px(160.)))
-                    .flex()
-                    .flex_col()
-                    .rounded(px(crate::ui::tokens::RADIUS_CARD))
-                    .shadow(crate::ui::tokens::floating_shadow(theme))
-                    .bg(theme.palette().floating)
-                    .text_color(p.header_fg)
-                    .text_size(px(crate::ui::tokens::TEXT_BODY))
-                    .on_action(
-                        cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)),
-                    )
-                    .map(block_document_commands)
-                    .on_action(
-                        cx.listener(|this, _: &CommitNumber, _, cx| this.commit_visible_number(cx)),
-                    )
-                    .on_action(cx.listener(|this, _: &NextSettingsField, window, cx| {
-                        ui::cycle(window, cx, Some(&this.focus), false);
-                    }))
-                    .on_action(cx.listener(|this, _: &PreviousSettingsField, window, cx| {
-                        ui::cycle(window, cx, Some(&this.focus), true);
-                    }))
-                    .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                        ui::cycle(window, cx, Some(&this.focus), false);
-                        cx.stop_propagation();
-                    }))
-                    .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                        ui::cycle(window, cx, Some(&this.focus), true);
-                        cx.stop_propagation();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .px_3()
-                            .py_2()
-                            .border_b_1()
-                            .border_color(p.border)
-                            .flex_shrink_0()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(text::SETTINGS),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .child(categories)
-                            .child(content),
-                    )
-                    // Last in Tab order, positioned in the header's corner.
-                    .child(
-                        quiet_control("close-settings", "×", theme, true)
-                            .aria_label(text::CLOSE_SETTINGS)
-                            .absolute()
-                            .top(px(4.))
-                            .right(px(8.))
-                            .when(cfg!(test), |v| v.debug_selector(|| "settings-close".into()))
-                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-                    ),
+                    .track_scroll(&self.scroll)
+                    .overflow_y_scroll()
+                    .min_h_0()
+                    .flex_1()
+                    .child(div().w_full().flex().justify_center().child(column)),
             )
+            .when(above, |v| {
+                v.child(fade(true).when(cfg!(test), |v| {
+                    v.debug_selector(|| "settings-fade-top".into())
+                }))
+            })
+            .when(below, |v| {
+                v.child(fade(false).when(cfg!(test), |v| {
+                    v.debug_selector(|| "settings-fade-bottom".into())
+                }))
+            })
+            .child(gpui_pdf::scrollbar::overlay_scrollbar(
+                "settings-scrollbar",
+                &self.scroll,
+                false,
+                p.header_muted,
+                cx,
+            ));
+        div()
+            .id("settings-page")
+            .when(cfg!(test), |v| v.debug_selector(|| "settings-page".into()))
+            .role(gpui::Role::Group)
+            .aria_label(text::SETTINGS)
+            .key_context("ModelSettings UiPanel")
+            .track_focus(&self.focus)
+            .tab_group()
+            .tab_stop(false)
+            .size_full()
+            .flex()
+            .bg(p.bg)
+            .text_color(p.header_fg)
+            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .on_action(cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)))
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                if !this.focus.is_focused(window) || k.modifiers.modified() {
+                    return;
+                }
+                match k.key.as_str() {
+                    "down" => this.step_category(false, window, cx),
+                    "up" => this.step_category(true, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .map(block_document_commands)
+            .on_action(cx.listener(|this, _: &CommitNumber, _, cx| this.commit_visible_number(cx)))
+            .on_action(cx.listener(|this, _: &NextSettingsField, window, cx| {
+                ui::cycle(window, cx, Some(&this.focus), false);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousSettingsField, window, cx| {
+                ui::cycle(window, cx, Some(&this.focus), true);
+            }))
+            .children(inline)
+            .child(content)
             .into_any_element()
     }
 }

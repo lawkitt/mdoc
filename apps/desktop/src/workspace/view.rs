@@ -314,14 +314,60 @@ impl Render for Workspace {
             )
             .children(self.notices_view(window, cx))
             .children(self.palette_view(cx))
-            .when(self.settings.read(cx).open, |v| {
-                v.child(self.settings.clone())
-            })
             .children(self.shortcuts_view(window, cx))
     }
 }
 
 impl Workspace {
+    /// Settings as a page: the title bar, then the Panel, which lists its
+    /// categories itself while the sidebar is collapsed (#1430).
+    fn settings_page_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.window.theme.get();
+        let p = theme.pdf_style();
+        let detached = self.window.title.detached.get();
+        let inline = !self.sidebar.visible();
+        self.settings
+            .update(cx, |panel, _| panel.inline_list = inline);
+        let bar = ui::title_drag(
+            div()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .h(px(style::HEADER_HEIGHT))
+                .pl(px(16. + self.window.title.inset.get()))
+                .pr_2()
+                .gap_2()
+                .when(detached, |v| {
+                    v.h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
+                        .pt(px(style::CARD_MARGIN))
+                })
+                .text_size(px(crate::ui::tokens::TEXT_BODY)),
+            self.window.title.armed.clone(),
+        )
+        // The sidebar's heading names the page; without it, the bar does.
+        .when(inline, |v| v.child(crate::settings::SETTINGS_TITLE))
+        .child(div().flex_1())
+        .children(
+            ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
+        );
+        let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
+        let body = div().flex_1().min_h_0().child(self.settings.clone());
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(if detached {
+                ui::card_surface(
+                    div().flex_1().min_h_0().flex().flex_col().child(body),
+                    theme,
+                )
+                .into_any_element()
+            } else {
+                body.into_any_element()
+            })
+            .into_any_element()
+    }
     /// The inset content card on the window ground: workspace bars,
     /// then Home or the active document.
     pub(super) fn card(
@@ -331,7 +377,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.window.theme.get();
-        let content = if self.reply_page.is_some() {
+        let content = if self.settings.read(cx).open {
+            self.settings_page_view(window, cx)
+        } else if self.reply_page.is_some() {
             self.reply_page_view(window, cx)
         } else if self.project_ui.page.is_some() {
             self.project_page(window, cx)
