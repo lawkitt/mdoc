@@ -783,13 +783,6 @@ fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
             "IBMCloud.md",
         ),
         (
-            "Anna Petrova sent the offer to IBM today, as both had planned.",
-            "IBM",
-            Organization,
-            "IBM",
-            "Offer < IBMCloud.md",
-        ),
-        (
             "Anna Petrova signed the agreement with Müller today, as both had planned.",
             "Müller",
             Organization,
@@ -1117,7 +1110,8 @@ fn another_handles_save_counts_when_the_shelf_opens(cx: &mut TestAppContext) {
 
 /// #1910 review 9: the picked source stays picked when its name stops
 /// showing. Project A is picked; once a member of it keeps a word, its
-/// name shows "Project", and the shelf still uses A, not the active B.
+/// name shows "Project", and Restore Clipboard still restores A's
+/// PERSON_1, Anna Petrova, not the active B's Clara Moss.
 #[gpui::test]
 fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
     use crate::workspace::ClipboardSource;
@@ -1140,7 +1134,7 @@ fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
         "Clara Moss read the memo yesterday.",
         &[("Clara Moss", Person)],
     );
-    let b = new_project(&tabs, cx, second);
+    new_project(&tabs, cx, second);
     written(cx);
     let shelf = open_shelf(cx);
     shelf
@@ -1171,17 +1165,88 @@ fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
         view.review_changed(cx);
     });
     written(cx);
-    assert_eq!(
-        project_of_tab(&tabs, cx, second).as_deref(),
-        Some(b.as_str())
-    );
+    // Restore Clipboard gives Project A's PERSON_1, not the active B's.
     let shelf = open_shelf(cx);
-    let source = shelf
-        .read_with(cx, |view, cx| view.content(cx).source)
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 signed.".into()));
+    shelf
+        .update(cx, |view, window, cx| {
+            view.clipboard(crate::shelf::shelf_ui::ClipboardRow::Restore, window, cx)
+        })
         .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "Anna Petrova signed."
+    );
+}
+
+/// #1910 review 9: a "<" in a title is text, not the start of a tag. A
+/// letter that keeps "IBM", retitled "Offer < IBMCloud" through the Vault
+/// as the iPhone app renames, never shows "IBM" in its row.
+#[gpui::test]
+fn a_title_with_a_less_than_sign_never_shows_a_kept_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Offer.md",
+        "Anna Petrova sent the offer to IBM today, as both had planned.",
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let start = source.find("IBM").unwrap();
+        let review = view.pii.review_mut();
+        let held = (review.add_manual(&source, start..start + 3, Organization)).unwrap();
+        let mentions = review.variant(held).unwrap().mentions.clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+        view.review_changed(cx);
+    });
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    close(&tabs, id, cx);
+    (vault(&tabs, cx).update_document(document.as_str(), |d| {
+        d.title = "Offer < IBMCloud".into();
+    }))
+    .unwrap();
+    let row = cx.update(|_, cx| {
+        (tabs.read(cx).shelf_documents(cx).into_iter())
+            .find(|row| row.key == ShelfKey::Document(document.clone()))
+            .unwrap()
+    });
+    assert!(!row.title.contains("IBM"), "{}", row.title);
+}
+
+/// #1910 review 10: a Project's name is masked with its table as stored
+/// now. Another handle names Anna Petrova after the shelf first read the
+/// table: the Project named after her shows no name.
+#[gpui::test]
+fn a_name_another_handle_adds_masks_the_project_name(cx: &mut TestAppContext) {
+    use mdoc_vault::NewProject;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let project = (vault.create_project(NewProject {
+        name: "Anna Petrova".into(),
+        ..NewProject::default()
+    }))
+    .unwrap();
+    drop(vault);
+    let (_, cx) = boot_on_vault(cx, Session::default(), &root);
+    let picker = picker_names(cx);
     assert!(
-        matches!(&source, Some(ClipboardSource::Project { id, .. }) if *id == a),
-        "{source:?}"
+        picker.iter().any(|name| name.contains("Petrova")),
+        "{picker:?}"
+    );
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    seed_name(&other, &project.id, Person, &["Anna Petrova"], "");
+    let picker = picker_names(cx);
+    assert!(
+        picker.iter().all(|name| !name.contains("Petrova")),
+        "{picker:?}"
     );
 }
 

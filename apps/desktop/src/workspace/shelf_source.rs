@@ -20,7 +20,7 @@ use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
 };
-use mdoc_vault::{DocumentSummary, ObjectKind, Vault, VaultError};
+use mdoc_vault::{DocumentSummary, ObjectKind, Owner, Vault, VaultError};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, SystemTime},
@@ -103,7 +103,8 @@ impl Workspace {
     /// what VoiceOver reads of it, the clipboard's picker and its "Names
     /// from" line. Masked with its table's names ([`shelf::shown_label`]),
     /// and only while the Vault is open, its manifest reads afresh, no
-    /// Document record is damaged, its table opens and no member's review
+    /// Document record is damaged, its table reads as stored now and no
+    /// member's review
     /// excuses a name written out (its summary's `excuses`, or an open
     /// member's review as it stands), as a member may keep a wording its
     /// table does not name. `None`, or a Project missing: no badge, or
@@ -131,9 +132,13 @@ impl Workspace {
         );
         (self.projects.summaries().into_iter())
             .map(|project| {
+                // Its table as stored now: another handle may have named
+                // someone since this one read it.
                 let table = (!hidden.contains(&project.id))
-                    .then(|| self.project_table(&project.id))
-                    .flatten();
+                    .then(|| vault.names(&Owner::Project(project.id.clone())).ok())
+                    .flatten()
+                    .filter(|door| door.reload().is_ok())
+                    .map(|door| door.table());
                 let label = table.and_then(|table| {
                     let names = Restorable {
                         names: table.views(),
