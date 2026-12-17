@@ -72,12 +72,10 @@ impl DocumentView {
             return None;
         };
         let source = editor.text();
-        let original = source[range.clone()].to_owned();
         let (guess, pickable) = self.manual_category(source, range);
         if !pickable {
             return None;
         }
-        let review = &self.pii.review;
         let enabled = !self.pii.scanning();
         let back = editor.focus_handle(cx);
         let menu = crate::ui::panel("selection-category-menu", self.theme.get())
@@ -97,22 +95,29 @@ impl DocumentView {
                 |this, window, cx| this.close_selection_menu(window, cx),
                 cx,
             )
-            .children(Category::ALL.into_iter().map(|category| {
-                self.menu_row(
-                    selection_row_id(category),
-                    category.label(),
-                    review.manual_alias(&original, category),
-                    Some(category == guess),
-                    enabled,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    // The popup returns focus to the text, not to this
-                    // menu, which closes now.
-                    let editor = this.editor.read(cx).focus_handle(cx);
-                    window.focus(&editor, cx);
-                    this.add_manual_candidate(Some(category), window, cx);
-                }))
+            .children(Category::ALL.into_iter().flat_map(|category| {
+                let row = self
+                    .category_choice_row(
+                        selection_row_id(category),
+                        category,
+                        category == guess,
+                        enabled,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        // The popup returns focus to the text, not to this
+                        // menu, which closes now.
+                        let editor = this.editor.read(cx).focus_handle(cx);
+                        window.focus(&editor, cx);
+                        this.add_manual_candidate(Some(category), window, cx);
+                    }));
+                [
+                    super::popup_render::starts_group(category)
+                        .then(|| self.menu_rule().into_any_element()),
+                    Some(row.into_any_element()),
+                ]
+                .into_iter()
+                .flatten()
             }));
         // Away from the selection, like the pill: below it, and over it
         // only when the window has no room below.

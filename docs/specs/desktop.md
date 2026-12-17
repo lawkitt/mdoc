@@ -126,6 +126,18 @@ renders show the screens. Terms are in
 - The responsibility line "Check for anything missed before sharing."
   stays beside Replace; no surface claims the text is safe to share.
 - Category colour never encodes state, and blue means only "replaced".
+- A name's line says its state: dotted for needs review, one blue hairline
+  for replaced (none in For AI, where the alias shows), none for kept. Its
+  tip says only the state.
+- The name card (336 pt, no tail) shows the whole wording, the category
+  and state, "Place n of N", the scope, and the alias as a button with
+  whose name it stands for. Its footer is Keep · Replace, Review again ·
+  Keep, or Review again · Replace; Replace is the only filled button and
+  carries no count. Keeping in several places asks first. Esc puts the
+  caret after the name.
+- Category menus show a dot per row in four groups and no alias numbers.
+  The alias menu lists New alias, the current name ticked, its category's
+  names by their fullest wording, then Other categories.
 
 ## Platform
 

@@ -38,7 +38,7 @@ pub(super) struct AliasTarget {
     pub suggested: bool,
 }
 impl DocumentView {
-    pub(super) fn alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
+    fn all_alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
         let review = &self.pii.review;
         let active = self.selected_entity();
         let original = self.active_original();
@@ -50,7 +50,11 @@ impl DocumentView {
         let mut representatives = std::collections::BTreeMap::<u64, (Arc<str>, bool)>::new();
         let mut add = |id, value: Arc<str>| {
             let matches = query.is_empty() || value.to_lowercase().contains(query);
-            let row = representatives.entry(id).or_insert((value, false));
+            let row = representatives.entry(id).or_insert((value.clone(), false));
+            // Its fullest wording stands for it: "Maya Bennett", not "Ms Bennett".
+            if value.chars().count() > row.0.chars().count() {
+                row.0 = value;
+            }
             row.1 |= matches;
         };
         for c in review.candidates() {
@@ -88,6 +92,31 @@ impl DocumentView {
             .map(|i| i.category);
         targets.sort_by_key(|t| (!t.suggested, Some(t.category) != category));
         targets
+    }
+    /// The alias menu's names: other categories wait behind one row,
+    /// unless searched for.
+    pub(super) fn alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
+        let mut targets = self.all_alias_targets(query, owner);
+        if !owner && query.is_empty() && !self.pii.mapping.pickers.others {
+            let category = self.own_category();
+            targets.retain(|t| t.suggested || Some(t.category) == category);
+        }
+        targets
+    }
+    /// How many names of other categories the alias menu holds back.
+    pub(super) fn other_category_targets(&self) -> usize {
+        if self.pii.mapping.pickers.others {
+            return 0;
+        }
+        let category = self.own_category();
+        (self.all_alias_targets("", false).iter())
+            .filter(|t| !t.suggested && Some(t.category) != category)
+            .count()
+    }
+    fn own_category(&self) -> Option<Category> {
+        (self.selected_entity())
+            .and_then(|id| self.pii.review.identity(id))
+            .map(|i| i.category)
     }
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
@@ -457,14 +486,6 @@ impl DocumentView {
     /// category choice recategorizes it rather than splitting them off.
     fn scope_is_whole_entity(&self, id: u64) -> bool {
         self.scoped_ranges(self.pii.mapping.scope).len() == self.pii.review.identity_count(id)
-    }
-    /// What the category menu's row for `category` shows: the alias choosing
-    /// it gives, or `None` when the alias stays (#179).
-    pub(super) fn category_choice_alias(&self, category: Category) -> Option<String> {
-        let id = self.selected_entity()?;
-        self.pii
-            .review
-            .category_choice_alias(id, category, self.scope_is_whole_entity(id))
     }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
         if let Some(id) = self.selected_entity() {
@@ -1084,6 +1105,62 @@ impl DocumentView {
             self.restore_active_replacement(active, &[], cx);
         }
     }
+    /// Renders work the card as clicks would: "alias" opens its alias
+    /// menu, "close" closes its menus, "ask-keep" asks to confirm a Keep,
+    /// "keep" keeps its name, "undo" takes the last step back.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn render_card_step(
+        &mut self,
+        step: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match step {
+            "alias" => self.pii.mapping.show_alias_choices(),
+            "close" => {
+                self.pii.mapping.close_pickers();
+            }
+            "keep" => self.toggle_replace(window, cx),
+            "ask-keep" => self.pii.mapping.confirm_keep = self.active_annotation(),
+            _ => self.undo_last_step(window, cx),
+        }
+        cx.notify();
+    }
+    /// Keep as written from the card: at once for one place; for several,
+    /// the card first says the original leaves in all of them, with
+    /// Cancel focused (#1432).
+    pub(in crate::review) fn keep_from_card(
+        &mut self,
+        annotation: u64,
+        places: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if places > 1 && self.pii.mapping.confirm_keep != Some(annotation) {
+            self.pii.mapping.confirm_keep = Some(annotation);
+            let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
+            window.focus(&cancel, cx);
+            cx.notify();
+            return;
+        }
+        self.pii.mapping.confirm_keep = None;
+        self.toggle_replace(window, cx);
+    }
+    /// A kept name's Replace: proposed again in scope, then replaced, as
+    /// two steps Undo takes back one at a time.
+    pub(in crate::review) fn replace_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.active_is_kept() {
+            return;
+        }
+        self.toggle_replace(window, cx);
+        if !self.active_is_kept() {
+            self.apply_scope(cx);
+        }
+    }
     pub(in crate::review) fn apply_replacements(&mut self, cx: &mut Context<Self>) {
         if self.pii.scanning() || !self.can_copy_markdown() {
             return;
@@ -1159,7 +1236,14 @@ impl DocumentView {
             self.pii.mapping.set_field_error(None);
             window.focus(&self.pii.focus, cx);
         } else {
+            // The caret goes back after the name the card showed, which
+            // stepping may have moved from the one clicked (#1432).
+            let name = self.active_replacement_range();
             self.close_pii_popup(&PiiClosePopup, window, cx);
+            if let Some(name) = name {
+                self.editor
+                    .update(cx, |editor, cx| editor.set_cursor(name.end, cx));
+            }
         }
         cx.notify();
     }

@@ -193,3 +193,7 @@ focus-narrow
 focus-outline
 focus-mode
 focus-name-card
+name-card-same-as
+name-card-narrow
+name-card-keep-confirm
+name-card-kept

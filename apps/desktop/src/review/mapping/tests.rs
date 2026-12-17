@@ -525,3 +525,50 @@ fn unticking_an_applied_mention_restores_only_its_original(cx: &mut gpui::TestAp
         });
     }
 }
+
+/// #1432: Escape closes the name card and leaves the caret after the name
+/// it showed, wherever the caret was when it opened.
+#[gpui::test]
+fn escape_puts_the_caret_after_the_card_s_name(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит.";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    let second = app.update_in(cx, |app, window, cx| {
+        app.editor.update(cx, |e, cx| e.set_cursor(0, cx));
+        let range = app.pii.review.variant(initials).unwrap().mentions[1].clone();
+        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
+        app.activate_annotation(annotation, window, cx);
+        window.focus(&app.pii.focus, cx);
+        range
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(app.pii.popup.is_none(), "Escape closed the card");
+        assert_eq!(app.editor.read(cx).selection(), second.end..second.end);
+    });
+}
+
+/// #1432: Keep as written on a name in several places keeps nothing until
+/// the card's confirmation; in one place it keeps at once.
+#[gpui::test]
+fn keeping_several_places_waits_for_the_confirmation(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let range = app.pii.review.variant(initials).unwrap().mentions[0].clone();
+        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
+        app.activate_annotation(annotation, window, cx);
+        app.keep_from_card(annotation, 2, window, cx);
+        assert!(!app.active_is_kept(), "the first press only asks");
+        assert_eq!(app.pii.mapping.confirm_keep, Some(annotation));
+        app.keep_from_card(annotation, 2, window, cx);
+        assert!(app.active_is_kept(), "the confirmation keeps");
+        assert_eq!(app.pii.mapping.confirm_keep, None);
+    });
+}

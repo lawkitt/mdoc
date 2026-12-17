@@ -184,6 +184,42 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         });
     })?;
     d.capture_with("focus-name-card", json!({}))?;
+    // Its alias menu: a new alias, then names of its category, the rest
+    // behind one row (#1432).
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("alias", window, cx));
+    })?;
+    d.capture_with("name-card-same-as", json!({}))?;
+    // The smallest window, the card open: its wording whole, its controls in.
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("close", window, cx));
+    })?;
+    d.resize(720., 480.)?;
+    d.capture_with("name-card-narrow", json!({"viewport": [720., 480.]}))?;
+    d.resize(1100., 760.)?;
+    // Keep in all places asks first: what leaves, Cancel or Keep.
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("ask-keep", window, cx));
+    })?;
+    d.capture_with("name-card-keep-confirm", json!({}))?;
+    // Kept as written: the state, the wording AI sees, the way back.
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("keep", window, cx));
+    })?;
+    d.capture_with("name-card-kept", json!({}))?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("undo", window, cx));
+    })?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)
