@@ -2076,7 +2076,7 @@ BT /F2 12 Tf 0 g 300 700 Td /Span << /ActualText (4321) >> BDC \
 /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def \
 /CMapName /Adobe-Identity-UCS def /CMapType 2 def \
 1 begincodespacerange <0000> <FFFF> endcodespacerange \
-1 beginbfrange <0000> <00FF> <0000> endbfrange \
+4 beginbfchar <0001> <0034> <0002> <0033> <0003> <0032> <0004> <0031> endbfchar \
 endcmap CMapName currentdict /CMap defineresource pop end end";
         let pdf = write_pdf(&[
             "<< /Type /Catalog /Pages 2 0 R >>".into(),
@@ -2112,6 +2112,8 @@ endcmap CMapName currentdict /CMap defineresource pop end end";
             assert!(imported.markdown.contains(kept), "{}", imported.markdown);
         }
         assert_eq!(imported.left_out.hidden_text, 1, "{}", imported.markdown);
+        let note = imported.note().unwrap_or_default();
+        assert!(note.contains("1 hidden passage not imported."), "{note}");
     }
 
     /// Invisible PDF text and form field names never reach the Markdown;
