@@ -12,7 +12,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
 pub(crate) const UNRESOLVED_ID: u64 = 1 << 62;
@@ -133,11 +133,21 @@ impl DocumentView {
     /// standing wholly inside a kept mention excused: what keeps an applied
     /// tab from being ready, as the shelf counts it.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
-        let kept: Vec<_> = (self.pii.review.kept_mentions().into_iter())
-            .map(|(range, ..)| range)
-            .collect();
         RestoreMap::from_restorable(self.known_identities())
-            .known_names_outside(self.editor.read(cx).text(), &kept)
+            .known_names_outside(self.editor.read(cx).text(), &self.kept_places())
+    }
+    /// Its mentions kept as written, each with the alias of the name it
+    /// keeps: the only name standing inside it that it excuses, as the
+    /// Vault's check excuses a Keep (names-saved.md). One of no name
+    /// excuses none.
+    pub(crate) fn kept_places(&self) -> Vec<(Range<usize>, Option<String>)> {
+        let review = &self.pii.review;
+        (review.kept_mentions().into_iter())
+            .filter_map(|(range, _, identity)| {
+                let alias = review.identity(identity?)?.alias.clone();
+                Some((range, Some(alias)))
+            })
+            .collect()
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

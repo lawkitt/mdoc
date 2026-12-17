@@ -153,6 +153,20 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
     (roots, primaries)
 }
 
+/// The leftmost and longest of `found`, non-overlapping, in order.
+fn leftmost_longest(mut found: Vec<(Range<usize>, usize)>) -> Vec<(Range<usize>, usize)> {
+    found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+    let mut last = 0;
+    found.retain(|(range, _)| {
+        let keep = range.start >= last;
+        if keep {
+            last = range.end;
+        }
+        keep
+    });
+    found
+}
+
 /// Alias lookup for one source document's identities.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {
@@ -773,20 +787,28 @@ impl RestoreMap {
         self.known_names_outside(text, &[])
     }
     /// [`Self::known_names`], but a name found wholly inside one of
-    /// `excused`, ranges of `text` (a document's Keep and Not a name
-    /// mentions), is not counted. Names are found in the whole text first,
-    /// so one reaching past an excused range still counts: a Keep of
-    /// "Northwind" does not excuse "Northwind Medical Center".
-    pub fn known_names_outside(&self, text: &str, excused: &[Range<usize>]) -> usize {
+    /// `excused`, ranges of `text`, is not counted: inside a Not a name
+    /// mention (no alias) any name, inside a Keep (the alias its name shows
+    /// as) only that name. Every name is found in the whole text, overlaps
+    /// included, before any is excused, so one reaching past an excused
+    /// range or another name inside it still counts: a Keep of "New York"
+    /// excuses neither "New York University" nor "York University".
+    pub fn known_names_outside(
+        &self,
+        text: &str,
+        excused: &[(Range<usize>, Option<String>)],
+    ) -> usize {
         let view = super::view::View::new(text);
         // Where a name found in the text as read stands in `text`: an
         // entity or a join it touches is taken whole, markup around it not.
-        let inside = |range: &Range<usize>| {
+        let inside = |range: &Range<usize>, alias: &str| {
             let (start, end) = (
                 view.source_offset(range.start, false),
                 view.source_offset(range.end, true),
             );
-            (excused.iter()).any(|e| e.start <= start && end <= e.end)
+            (excused.iter()).any(|(e, only)| {
+                e.start <= start && end <= e.end && only.as_deref().is_none_or(|a| a == alias)
+            })
         };
         let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
         let references = self
@@ -817,26 +839,33 @@ impl RestoreMap {
         Self::build(entries, self.retired.clone()).leftovers(&view.text, inside)
     }
     /// How many names `text` holds as written, but those `excused` says of
-    /// where they stand.
-    fn leftovers(&self, text: &str, excused: impl Fn(&Range<usize>) -> bool) -> usize {
-        let whole = self.originals_in(text);
+    /// where they stand and the alias they show as.
+    fn leftovers(&self, text: &str, excused: impl Fn(&Range<usize>, &str) -> bool) -> usize {
+        let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
+        // Excused before overlaps are settled: an excused name never hides
+        // another one over it.
+        let (passed, counted): (Vec<_>, Vec<_>) = (self.whole_originals(text).into_iter())
+            .partition(|(range, owner)| excused(range, alias(*owner)));
+        let whole = leftmost_longest(counted);
         // A word inside a whole original or an alias is no leftover of its
         // own: a custom alias may share a word with an original.
-        let taken: Vec<Range<usize>> = whole
-            .iter()
+        let taken: Vec<Range<usize>> = (whole.iter().chain(&passed))
             .map(|(range, _)| range.clone())
             .chain(self.tokens(text).into_iter().map(|token| token.range))
             .collect();
-        let words = self.name_words_in(text).into_iter().filter(|(range, _)| {
-            !taken
-                .iter()
-                .any(|t| t.start < range.end && range.start < t.end)
-        });
+        let words = self
+            .name_words_in(text)
+            .into_iter()
+            .filter(|(range, owner)| {
+                !taken
+                    .iter()
+                    .any(|t| t.start < range.end && range.start < t.end)
+                    && !excused(range, alias(*owner))
+            });
         whole
             .into_iter()
             .chain(words)
-            .filter(|(range, _)| !excused(range))
-            .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
+            .map(|(_, owner)| alias(owner))
             .collect::<HashSet<_>>()
             .len()
     }
@@ -888,6 +917,11 @@ impl RestoreMap {
     /// Known originals in `text` with their identity index: exact wording,
     /// whole words, then the leftmost and longest of those, non-overlapping.
     fn originals_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
+        leftmost_longest(self.whole_originals(text))
+    }
+    /// Known originals in `text` with their identity index: exact wording,
+    /// whole words, overlapping ones included.
+    fn whole_originals(&self, text: &str) -> Vec<(Range<usize>, usize)> {
         let mut patterns: Vec<Cow<'_, str>> = Vec::new();
         let mut owners = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
@@ -914,23 +948,13 @@ impl RestoreMap {
         else {
             return Vec::new();
         };
-        // Whole words first, then the leftmost and longest of those: a longer
-        // match that is not a whole word must not hide a shorter one that is.
-        let mut found: Vec<_> = matcher
+        // Whole words first: a longer match that is not a whole word must not
+        // hide a shorter one that is.
+        matcher
             .find_overlapping_iter(text)
             .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()]))
             .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
-            .collect();
-        found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
-        let mut last = 0;
-        found.retain(|(range, _)| {
-            let keep = range.start >= last;
-            if keep {
-                last = range.end;
-            }
-            keep
-        });
-        found
+            .collect()
     }
     /// Alias tokens of `text` written exactly as an identity's current or
     /// earlier alias, in source order: what a stored document's text

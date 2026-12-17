@@ -136,8 +136,9 @@ pub(super) struct Known {
     /// shows as in that table (Decision 54), in source order; `None` when
     /// its saved review does not open there.
     render: Option<Vec<(Range<usize>, String)>>,
-    /// Its Not a name and Keep occurrences in its stored text.
-    exempt: Vec<Range<usize>>,
+    /// Its Not a name and Keep occurrences in its stored text, a Keep's
+    /// with the alias its name shows as: what each excuses.
+    exempt: Vec<(Range<usize>, Option<String>)>,
     /// Its `left_off` wordings not counted now, by group and spelling: no
     /// other document of its owner refers to a name of that group and no
     /// reply of its own names one (Decision 55).
@@ -176,11 +177,11 @@ impl Known {
 
 /// `text` with `edits` made (in source order, apart) and `ranges`, none
 /// crossing an edit, moved with it.
-fn rendered(
+fn rendered<T: Clone>(
     text: &str,
     edits: &[(Range<usize>, String)],
-    ranges: &[Range<usize>],
-) -> (String, Vec<Range<usize>>) {
+    ranges: &[(Range<usize>, T)],
+) -> (String, Vec<(Range<usize>, T)>) {
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
     for (range, alias) in edits {
@@ -191,12 +192,12 @@ fn rendered(
     out.push_str(&text[from..]);
     let moved = |at: usize| moved(edits, at);
     let ranges = (ranges.iter())
-        .filter(|range| {
+        .filter(|(range, _)| {
             !edits
                 .iter()
                 .any(|(edit, _)| edit.start < range.end && range.start < edit.end)
         })
-        .map(|range| moved(range.start)..moved(range.end))
+        .map(|(range, what)| (moved(range.start)..moved(range.end), what.clone()))
         .collect();
     (out, ranges)
 }
@@ -436,16 +437,23 @@ impl Vault {
             };
             let excused = |group: &String| hidden.as_ref().is_some_and(|h| !h.contains(group));
             known.left_off = left_off.into_iter().filter(|(g, _)| excused(g)).collect();
-            known.exempt = (review.exclusions.iter())
+            // A Keep excuses only its own name, by the alias its group
+            // shows as; a Not a name mention any name inside it.
+            let alias = |group: &str| {
+                (known.names.iter())
+                    .find(|(name, _)| name.id == group)
+                    .map(|(name, _)| name.alias.clone())
+            };
+            let exempt = (review.exclusions.iter())
                 .filter(|exclusion| exclusion.silent)
-                .map(|exclusion| exclusion.range.clone())
+                .map(|exclusion| (exclusion.range.clone(), None))
                 .chain(
-                    keeps
-                        .into_iter()
+                    (keeps.into_iter())
                         .filter(|(g, _)| excused(g))
-                        .map(|(_, r)| r),
+                        .filter_map(|(g, r)| Some((r, Some(alias(&g)?)))),
                 )
                 .collect();
+            known.exempt = exempt;
             // How its names show in the table now (Decision 54).
             let door = names::MemoryNames::of(table);
             known.render =
@@ -524,7 +532,7 @@ pub(super) fn checked_for_ai(mut document: Document, known: &Known) -> Result<Ai
     // Its names as they show now; the stored text stays (Decision 54).
     // Ready, its review opened.
     let render = known.render.as_deref().unwrap_or_default();
-    document.markdown = rendered(&document.markdown, render, &[]).0;
+    document.markdown = rendered::<()>(&document.markdown, render, &[]).0;
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.
     let names = RestoreMap::from_names(known.views());

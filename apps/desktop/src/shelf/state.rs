@@ -137,11 +137,11 @@ pub(crate) struct OpenTab<'a> {
     /// the title and preview, and any left in the text keeps it from
     /// leaving, unless it stands wholly inside one of `kept`.
     pub names: Restorable,
-    /// Where its review keeps a mention as written: a name standing wholly
-    /// inside one is excused, as the Vault's check excuses a Keep while no
-    /// other document replaces its name (names-saved.md); that check still
-    /// decides as text leaves.
-    pub kept: Vec<Range<usize>>,
+    /// Where its review keeps a mention as written, with the alias of the
+    /// name kept there: that name, standing wholly inside it, is excused, as
+    /// the Vault's check excuses a Keep while no other document replaces its
+    /// name (names-saved.md); that check still decides as text leaves.
+    pub kept: Vec<(Range<usize>, Option<String>)>,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review

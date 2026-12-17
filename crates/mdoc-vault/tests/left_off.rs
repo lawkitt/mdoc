@@ -393,32 +393,25 @@ fn named(vault: &Vault, owner: &Owner, wording: &str) -> (NameRef, String) {
     (at, name.alias)
 }
 
-/// #1910 review: a Keep excuses only a name that stands wholly inside it.
-/// A letter keeping "Northwind" inside "Northwind Medical Center", closed,
-/// is not Ready once another document replaces the whole organization as a
-/// name of its own: that name reaches past the Keep (names-saved.md).
-#[test]
-fn a_keep_does_not_excuse_a_longer_name_around_it() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, _) = matter(&vault);
-    let owner = Owner::Project(project.clone());
+/// A letter of `project` reading `text`, saved Ready with its one
+/// mention of `kept` kept as written as a name of its own in `category`.
+fn keeper(vault: &Vault, project: &str, text: &str, kept: &str, category: Category) -> String {
+    let owner = Owner::Project(project.into());
     let door = vault.names(&owner).unwrap();
-    door.new_name(Category::Organization, &["Northwind"], None)
-        .unwrap();
-    let (northwind, _) = named(&vault, &owner, "Northwind");
-    let text = "Northwind Medical Center wrote.";
-    let letter = document(&vault, &project, "");
+    door.new_name(category, &[kept], None).unwrap();
+    let (name, _) = named(vault, &owner, kept);
+    let start = text.find(kept).unwrap();
     let review = SavedReview {
         exclusions: vec![SavedExclusion {
             id: 1,
-            range: 0.."Northwind".len(),
-            name: Some(northwind.name.clone()),
+            range: start..start + kept.len(),
+            name: Some(name.name),
             silent: false,
         }],
         next_id: 100,
         ..Default::default()
     };
+    let letter = document(vault, project, "");
     vault
         .update_document(&letter, |d| {
             d.markdown = text.into();
@@ -427,21 +420,26 @@ fn a_keep_does_not_excuse_a_longer_name_around_it() {
             d.set_ready(true);
         })
         .unwrap();
-    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+    letter
+}
 
-    door.new_name(Category::Organization, &["Northwind Medical Center"], None)
-        .unwrap();
-    let (center, alias) = named(&vault, &owner, "Northwind Medical Center");
-    let memo = document(&vault, &project, "");
+/// Another document of `project` replaces `wording`, a name of its own in
+/// `category`.
+fn replaced_elsewhere(vault: &Vault, project: &str, wording: &str, category: Category) {
+    let owner = Owner::Project(project.into());
+    let door = vault.names(&owner).unwrap();
+    door.new_name(category, &[wording], None).unwrap();
+    let (name, alias) = named(vault, &owner, wording);
     let review = SavedReview {
         applied: vec![SavedApplied {
             id: 1,
             range: 0..alias.len(),
-            name: center,
+            name,
         }],
         next_id: 100,
         ..Default::default()
     };
+    let memo = document(vault, project, "");
     vault
         .update_document(&memo, |d| {
             d.markdown = format!("{alias} replied.");
@@ -450,11 +448,52 @@ fn a_keep_does_not_excuse_a_longer_name_around_it() {
             d.set_ready(true);
         })
         .unwrap();
-    assert_eq!(
-        vault.readiness(&letter).unwrap(),
-        Readiness::NamesNotReplaced(1)
-    );
-    assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// #1910 reviews: a Keep excuses only its own name, standing wholly inside
+/// it. A closed letter is not Ready once another document replaces a name
+/// that reaches past the Keep, overlaps it, or stands inside it as another
+/// name (names-saved.md).
+#[test]
+fn a_keep_excuses_only_its_own_name() {
+    for (text, kept, other, category) in [
+        (
+            "Northwind Medical Center wrote.",
+            "Northwind",
+            "Northwind Medical Center",
+            Category::Organization,
+        ),
+        (
+            "New York University wrote.",
+            "New York",
+            "York University",
+            Category::Organization,
+        ),
+        (
+            "Jane Doe Consulting wrote.",
+            "Jane Doe Consulting",
+            "Jane Doe",
+            Category::Person,
+        ),
+    ] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let (project, _) = matter(&vault);
+        let letter = keeper(&vault, &project, text, kept, Category::Organization);
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::Ready,
+            "{kept}"
+        );
+
+        replaced_elsewhere(&vault, &project, other, category);
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "{kept} and {other}"
+        );
+        assert!(vault.text_for_ai(&letter).is_err(), "{kept} and {other}");
+    }
 }
 
 /// Two documents that both keep a name are both Ready: a Keep hides

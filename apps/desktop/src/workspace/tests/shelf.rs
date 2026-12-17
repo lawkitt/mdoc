@@ -743,6 +743,52 @@ fn kept_names_and_scans_in_flight_on_the_shelf(cx: &mut TestAppContext) {
     assert_eq!(row_of(&tabs, id, cx).readiness, Readiness::LeftToReview(1));
 }
 
+/// #1910 reviews: a name kept as written whose Markdown spells it with an
+/// entity ("AT&amp;T", "Northwind&#160;Medical") never shows in its ready
+/// row's preview: the preview reads it decoded and masks it so.
+#[gpui::test]
+fn a_kept_name_spelled_with_an_entity_never_shows_in_a_preview(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    for (n, (kept, shown)) in [
+        ("AT&amp;T", "AT&T"),
+        ("Northwind&#160;Medical", "Northwind"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text =
+            format!("Anna Petrova signed the agreement with {kept} today, as both had planned.");
+        let id = open_applied(
+            &tabs,
+            cx,
+            dir.path(),
+            &format!("{n}.md"),
+            &text,
+            &[("Anna Petrova", Person)],
+        );
+        let view = active(&tabs, cx);
+        view.update_in(cx, |view, _, cx| {
+            let source = view.editor.read(cx).text().to_owned();
+            let start = source.find(kept).unwrap();
+            let review = view.pii.review_mut();
+            let org =
+                (review.add_manual(&source, start..start + kept.len(), Organization)).unwrap();
+            let mentions = review.variant(org).unwrap().mentions.clone();
+            review.keep_mentions(mentions.into_iter().map(|range| (org, range)));
+            view.review_changed(cx);
+        });
+        written(cx);
+        let row = row_of(&tabs, id, cx);
+        assert_eq!(row.readiness, Readiness::Ready, "{kept}");
+        let preview = row.preview.expect("a ready row with prose has a preview");
+        assert!(preview.text.contains("PERSON_1"), "{}", preview.text);
+        for part in [kept, shown, "Anna"] {
+            assert!(!preview.text.contains(part), "{}", preview.text);
+        }
+    }
+}
+
 fn row_of(
     tabs: &Entity<Workspace>,
     id: u64,

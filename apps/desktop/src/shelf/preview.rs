@@ -484,13 +484,15 @@ fn block_content(mut line: &str) -> &str {
     }
 }
 
-/// `names` with each wording also in the wording a preview shows it in:
-/// runs of whitespace (non-breaking spaces too) as one space, so a stored
-/// "Anna  Petrova" is masked once the preview has collapsed it.
+/// `names` with each wording also in the wording a preview shows it in,
+/// read as a preview reads its text: entities decoded and runs of
+/// whitespace (non-breaking spaces too) as one space, so a stored
+/// "Anna  Petrova" or "Northwind&#160;Medical" is masked as it shows.
 fn preview_names(names: &Restorable) -> Restorable {
     let collapsed = |wording: &str| -> Option<Arc<str>> {
-        let one = wording.split_whitespace().collect::<Vec<_>>().join(" ");
-        (one != wording).then(|| one.into())
+        let one = plain_line(wording).text;
+        let one = one.trim_start();
+        (!one.is_empty() && one != wording).then(|| one.into())
     };
     let mut names = names.clone();
     for name in &mut names.names {

@@ -89,26 +89,6 @@ fn a_preview_never_shows_an_original_even_one_the_syntax_split() {
     }
 }
 
-/// #1910 review: a name its Markdown spells with an entity ("AT&amp;T"),
-/// as a document keeping it as written holds it, never shows in a preview,
-/// decoded or not.
-#[test]
-fn a_preview_never_shows_a_name_spelled_with_an_entity() {
-    let names = Restorable {
-        names: vec![
-            identity("PERSON_1", Category::Person, &["Anna Petrova"]),
-            identity("ORG_1", Category::Organization, &["AT&amp;T"]),
-        ],
-        pending: Vec::new(),
-    };
-    let text = "PERSON_1 signed the agreement with AT&amp;T today, as both had planned.";
-    if let Some(preview) = preview_lines(text, &names) {
-        for part in ["AT&T", "AT&amp;T"] {
-            assert!(!preview.text.contains(part), "{}", preview.text);
-        }
-    }
-}
-
 /// Review of #280: an original stored with a double space is masked once
 /// the preview has collapsed it.
 #[test]
