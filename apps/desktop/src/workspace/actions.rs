@@ -285,6 +285,7 @@ impl Workspace {
                 self.open_move_menu(id, *at, window, cx)
             }
             TabEvent::CopyForAi => self.copy_tab_for_ai(id, window, cx),
+            TabEvent::Menu(at) => self.toggle_tab_menu(id, *at, window, cx),
             TabEvent::Ask {
                 with,
                 move_to_new,

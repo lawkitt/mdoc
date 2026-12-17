@@ -93,7 +93,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         w.show_project_segment(Segment::Documents, cx);
         let width = window.viewport_size().width;
         let at = gpui::point(width / 2. + gpui::px(260.), gpui::px(118.));
-        w.open_project_menu(&id, at, window, cx);
+        let of = crate::workspace::object_menu::MenuOf::Project(id.clone());
+        w.open_object_menu(of, at, false, window, cx);
     })?;
     d.capture_with("project-page-menu", json!({"project_page": true}))?;
     d.key("escape")?;
@@ -215,20 +216,12 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
     // One Project.
     share(d, "share-project-one")?;
     menu(d, "share-move-menu", false)?;
-    d.change(|_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.more_open = true;
-            window.focus(&view.more_menu_focus, cx);
-            cx.notify();
-        })
+    d.change(|w, window, cx| {
+        let b = view.read(cx).more_bounds.get();
+        w.toggle_tab_menu(tab, gpui::point(b.right(), b.bottom()), window, cx);
     })?;
     d.capture("more-menu-move")?;
-    d.change(|_, _, cx| {
-        view.update(cx, |view, cx| {
-            view.more_open = false;
-            cx.notify();
-        })
-    })?;
+    d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
     menu(d, "more-move-menu", true)?;
     ask(d, "ask-unfiled-one")?;
     // The Project shared with AI apps.

@@ -19,15 +19,13 @@ pub(super) fn scenes(
     detections: &[mdoc_pii::Detection],
 ) -> Result<()> {
     // Nothing is pseudonymized yet: Copy for AI says why it is off.
-    d.change(|_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.more_open = true;
-            window.focus(&v.more_menu_focus, cx);
-            cx.notify();
-        })
+    d.change(|w, window, cx| {
+        let b = view.read(cx).more_bounds.get();
+        let tab = w.tabs.active();
+        w.toggle_tab_menu(tab, gpui::point(b.right(), b.bottom()), window, cx);
     })?;
     d.capture("more-menu")?;
-    d.change(|_, window, cx| view.update(cx, |v, cx| v.close_more(window, cx)))?;
+    d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             // A Tab in the editor edits text, which saves itself. Restore the

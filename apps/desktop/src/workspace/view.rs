@@ -273,13 +273,14 @@ impl Render for Workspace {
                                 })
                                 .menu_focus(
                                     &self.menus.menu_focus,
-                                    "UiPanel UiMenu",
+                                    "UiPanel UiMenu MenuList",
                                     cx,
                                     |this, window, cx| this.close_document_menu(window, cx),
                                 )
                                 .tab_group()
                                 .tab_stop(false)
                                 .p_1()
+                                .rounded(px(ui::tokens::RADIUS_CONTROL))
                                 .menu_dismiss(cx, |this, _, _, cx| {
                                     this.sidebar_controls.document_menu = None;
                                     this.sidebar_controls.move_menu = None;
@@ -295,7 +296,7 @@ impl Render for Workspace {
             .children(self.switcher_view(cx))
             .children(self.toasts_view(cx))
             .children(self.ai_prompt_view(window, cx))
-            .children(self.project_header_menu(cx))
+            .children(self.object_menu_view(cx))
             .children(self.alias_menu_view(cx))
             .children(self.project_ask_menu(cx))
             .children(self.folder_sheet_view(window, cx))

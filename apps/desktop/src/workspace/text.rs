@@ -3,6 +3,8 @@
 //! profile's window title and what a crash report says the window showed.
 use std::fmt::Display;
 
+/// A menu's row that opens what it is the menu of.
+pub(crate) const OPEN: &str = "Open";
 pub(crate) const OPEN_BEFORE_COMPARING: &str = "Open a document before comparing models.";
 pub(crate) const OCR_COMPARISON_NEEDS_PDF: &str =
     "OCR comparison requires an attached original PDF.";

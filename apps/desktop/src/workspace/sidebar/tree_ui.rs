@@ -1,6 +1,7 @@
 //! The Vault tree's view: its rows drawn from the Vault's summaries, a
 //! document row's menu and the move menu's items; what a click, a drag or a key
 //! on them carries out is in `actions.rs`.
+use crate::workspace::object_menu::MenuOf;
 use crate::workspace::{
     Workspace,
     sidebar::tree::{Row, RowKey},
@@ -172,20 +173,16 @@ impl Workspace {
                     .inset_0(),
             )
             .on_action(cx.listener(move |this, _: &ui::SidebarMenu, window, cx| {
-                this.menus.menu_return = window.focused(cx);
                 let at = bounds.get().bottom_left();
-                match &menu_key {
-                    RowKey::Document(id) => {
-                        if let Some(id) = VaultId::parse(id) {
-                            this.sidebar_controls.document_menu = Some((id, at));
-                            this.sidebar_controls.move_menu = None;
-                        }
-                    }
-                    RowKey::Project(id) => this.project_ui.header_menu = Some((id.clone(), at)),
+                let of = match &menu_key {
+                    RowKey::Document(id) => match VaultId::parse(id) {
+                        Some(id) => MenuOf::Document(id),
+                        None => return,
+                    },
+                    RowKey::Project(id) => MenuOf::Project(id.clone()),
                     RowKey::ShowAll => return,
-                }
-                window.focus(&this.menus.menu_focus, cx);
-                cx.notify();
+                };
+                this.open_object_menu(of, at, false, window, cx);
             }))
             .map(|v| ui::list_row(v, is_selected, theme))
             .min_w_0()
@@ -283,12 +280,10 @@ impl Workspace {
             cx.listener({
                 let id = id.clone();
                 move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.menus.menu_return = window.focused(cx);
                     // The row keeps no focus of its own from this press.
                     window.prevent_default();
-                    window.focus(&this.menus.menu_focus, cx);
-                    this.project_ui.header_menu = Some((id.clone(), event.position));
-                    cx.notify();
+                    let of = MenuOf::Project(id.clone());
+                    this.open_object_menu(of, event.position, false, window, cx);
                 }
             }),
         )
@@ -438,13 +433,10 @@ impl Workspace {
             cx.listener({
                 let id = id.clone();
                 move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.menus.menu_return = window.focused(cx);
                     // The row keeps no focus of its own from this press.
                     window.prevent_default();
-                    window.focus(&this.menus.menu_focus, cx);
-                    this.sidebar_controls.document_menu = Some((id.clone(), event.position));
-                    this.sidebar_controls.move_menu = None;
-                    cx.notify();
+                    let of = MenuOf::Document(id.clone());
+                    this.open_object_menu(of, event.position, false, window, cx);
                 }
             }),
         )
@@ -607,130 +599,219 @@ impl Workspace {
         }))
         .into_any_element()
     }
-    /// Move to each other Project (scrolling past eight), Move to New
-    /// Project, Move to Unfiled for a member, and Delete… on an Unfiled row
-    /// of the sidebar.
+    /// The move picker, from a document's Move to…: each other Project
+    /// (scrolling past eight), Move to New Project, and Move to Unfiled for
+    /// a member.
     pub(in crate::workspace) fn document_menu_items(
         &self,
         document: &VaultId,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        use ui::{Icon, MenuItem};
         let theme = self.window.theme.get();
-        let palette = theme.pdf_style();
-        let row = |id: String, label: String| {
-            let selector = id.clone();
-            ui::focus_ring(gpui::SharedString::from(id), theme)
-                .role(gpui::Role::MenuItem)
-                .aria_label(label.clone())
-                .key_context("UiControl")
-                .tab_index(0)
-                .when(cfg!(test), move |v| {
-                    let selector = selector.clone();
-                    v.debug_selector(move || selector.clone())
-                })
-                .px_3()
-                .py_1()
-                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                .cursor_pointer()
-                .hover(move |v| v.bg(palette.placeholder_bg))
-                .max_w(px(320.))
-                .truncate()
-                .child(label)
+        let workspace = cx.entity().downgrade();
+        let close: ui::MenuRun = {
+            let workspace = workspace.clone();
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                workspace
+                    .update(cx, |this, cx| this.close_document_menu(window, cx))
+                    .ok();
+            })
+        };
+        let to = |to: Option<String>| {
+            let (workspace, document) = (workspace.clone(), document.clone());
+            move |window: &mut Window, cx: &mut App| {
+                workspace
+                    .update(cx, |this, cx| {
+                        this.drop_document(document.clone(), to.clone(), window, cx)
+                    })
+                    .ok();
+            }
         };
         let project = self.project_of(document.as_str());
-        let movable = self.document_movable(document);
         let mut items = Vec::new();
-        if movable {
-            let mut others = Vec::new();
-            for p in
-                (self.projects.summaries().into_iter()).filter(|p| project.as_ref() != Some(&p.id))
-            {
-                let (to, document) = (p.id.clone(), document.clone());
-                // Tab reveals a row scrolled out of the list.
-                let focus = (self.sidebar_controls.move_row_focus.borrow_mut())
-                    .entry(p.id.clone())
-                    .or_insert_with(|| cx.focus_handle().tab_stop(true))
-                    .clone();
-                others.push(
-                    row(
-                        format!("context-move-{}", p.id),
-                        super::text::move_to(&p.name),
-                    )
-                    .map(|v| {
-                        ui::reveal_focus(
-                            v.track_focus(&focus),
-                            focus,
-                            self.sidebar_controls.move_menu_scroll.clone(),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.close_document_menu(window, cx);
-                        this.drop_document(document.clone(), Some(to.clone()), window, cx);
-                    }))
-                    .into_any_element(),
-                );
-            }
-            if !others.is_empty() {
-                // Eight rows show; the rest scroll.
-                items.push(
-                    div()
-                        .id("context-move-projects")
-                        .track_scroll(&self.sidebar_controls.move_menu_scroll)
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "context-move-projects".into())
-                        })
-                        .flex()
-                        .flex_col()
-                        .max_h(px(8. * 26.))
-                        .overflow_y_scroll()
-                        .children(others)
-                        .into_any_element(),
-                );
-            }
-            let new = document.clone();
-            items.push(
-                row(
-                    "context-new-project".into(),
-                    super::text::MOVE_TO_NEW_PROJECT.into(),
+        if !self.document_movable(document) {
+            return items;
+        }
+        let mut others = Vec::new();
+        for p in (self.projects.summaries().into_iter()).filter(|p| project.as_ref() != Some(&p.id))
+        {
+            // Tab reveals a row scrolled out of the list.
+            let focus = (self.sidebar_controls.move_row_focus.borrow_mut())
+                .entry(p.id.clone())
+                .or_insert_with(|| cx.focus_handle().tab_stop(true))
+                .clone();
+            let item = MenuItem::new(
+                format!("context-move-{}", p.id),
+                Icon::Folder,
+                super::text::move_to(&p.name),
+                0,
+                to(Some(p.id.clone())),
+            );
+            others.push(
+                ui::reveal_focus(
+                    ui::menu_item(item, theme, close.clone()).track_focus(&focus),
+                    focus,
+                    self.sidebar_controls.move_menu_scroll.clone(),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.close_document_menu(window, cx);
-                    this.move_document_to_new_project(new.clone(), window, cx);
-                }))
                 .into_any_element(),
             );
-            if project.is_some() {
-                let leave = document.clone();
-                items.push(
-                    row(
-                        "context-leave-project".into(),
-                        super::text::MOVE_TO_UNFILED.into(),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.close_document_menu(window, cx);
-                        this.drop_document(leave.clone(), None, window, cx);
-                    }))
-                    .into_any_element(),
-                );
-            }
         }
-        if project.is_none()
-            && !self.projects.moving.contains(document)
-            && self.sidebar_controls.move_menu.is_none()
+        if !others.is_empty() {
+            // Eight rows show; the rest scroll.
+            items.push(
+                div()
+                    .id("context-move-projects")
+                    .track_scroll(&self.sidebar_controls.move_menu_scroll)
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "context-move-projects".into())
+                    })
+                    .flex()
+                    .flex_col()
+                    .max_h(px(8. * ui::tokens::MENU_ROW_HEIGHT))
+                    .overflow_y_scroll()
+                    .children(others)
+                    .into_any_element(),
+            );
+            items.push(ui::menu_divider(theme).into_any_element());
+        }
+        let new = {
+            let (workspace, document) = (workspace.clone(), document.clone());
+            move |window: &mut Window, cx: &mut App| {
+                workspace
+                    .update(cx, |this, cx| {
+                        this.move_document_to_new_project(document.clone(), window, cx)
+                    })
+                    .ok();
+            }
+        };
+        let mut rest = vec![MenuItem::new(
+            "context-new-project",
+            Icon::FolderPlus,
+            super::text::MOVE_TO_NEW_PROJECT,
+            0,
+            new,
+        )];
+        if project.is_some() {
+            rest.push(MenuItem::new(
+                "context-leave-project",
+                Icon::Inbox,
+                super::text::MOVE_TO_UNFILED,
+                0,
+                to(None),
+            ));
+        }
+        items.extend(ui::menu(rest, theme, move |window, cx| close(window, cx)));
+        items
+    }
+
+    /// A document's menu (#1431), the same from its header's ⋯ and its
+    /// row's right-click: the shown document's own rows, or Open; then
+    /// Move to…, and Delete… while it is Unfiled. `document` is its Vault
+    /// id, or the tab of one the Vault doesn't hold yet.
+    pub(in crate::workspace) fn document_menu_list(
+        &self,
+        document: Result<&VaultId, u64>,
+        menu: &crate::workspace::object_menu::ObjectMenu,
+        cx: &mut Context<Self>,
+    ) -> Vec<ui::MenuItem> {
+        use ui::{Icon, MenuItem};
+        let workspace = cx.entity().downgrade();
+        let shown = match document {
+            Ok(document) => (self.reply_page.is_none() && self.project_ui.page.is_none())
+                .then(|| self.tabs.active())
+                .filter(|tab| self.tab_document(*tab, cx).as_ref() == Some(document)),
+            Err(tab) => Some(tab),
+        }
+        .and_then(|tab| Some((tab, self.tab_view(tab)?)))
+        .filter(|(_, view)| !view.read(cx).lifecycle.loading());
+        let document = match (document, &shown) {
+            (Ok(document), _) => document,
+            (Err(_), Some((_, view))) => {
+                // Only its own rows, and Move to…, which says why it can't.
+                let mut items = view.read(cx).menu_items(view.downgrade(), cx);
+                items.push(
+                    MenuItem::new(
+                        "more-move",
+                        Icon::FolderInput,
+                        crate::commands::table::MOVE_TO_PROJECT.label,
+                        1,
+                        |_, _| {},
+                    )
+                    .enabled(false, view.read(cx).move_reason()),
+                );
+                return items;
+            }
+            (Err(_), None) => return Vec::new(),
+        };
+        let mut items = match &shown {
+            Some((_, view)) => view.read(cx).menu_items(view.downgrade(), cx),
+            None => {
+                let (workspace, open) = (workspace.clone(), document.clone());
+                vec![MenuItem::new(
+                    "menu-open",
+                    Icon::Document,
+                    crate::workspace::text::OPEN,
+                    0,
+                    move |window, cx| {
+                        workspace
+                            .update(cx, |this, cx| this.open_from_tree(open.clone(), window, cx))
+                            .ok();
+                    },
+                )]
+            }
+        };
+        let (movable, reason) = match &shown {
+            Some((tab, view)) => (self.can_move(*tab, cx), view.read(cx).move_reason()),
+            None => (self.document_movable(document), None),
+        };
+        // The picker opens where the menu did: under the ⋯, from its left.
+        let at = match (&shown, menu.under_button) {
+            (Some((_, view)), true) => view.read(cx).more_bounds.get().bottom_left(),
+            _ => menu.at,
+        };
+        let (tab, moved) = (shown.as_ref().map(|(tab, _)| *tab), document.clone());
+        let move_to = workspace.clone();
+        items.push(
+            MenuItem::new(
+                "more-move",
+                Icon::FolderInput,
+                crate::commands::table::MOVE_TO_PROJECT.label,
+                1,
+                move |window, cx| {
+                    move_to
+                        .update(cx, |this, cx| {
+                            this.menus.menu_return = window.focused(cx);
+                            this.sidebar_controls.document_menu = Some((moved.clone(), at));
+                            this.sidebar_controls.move_menu = tab;
+                            window.focus(&this.menus.menu_focus, cx);
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            )
+            .enabled(movable, reason),
+        );
+        // Only Unfiled documents are deleted here; a Project's leave with it.
+        if self.project_of(document.as_str()).is_none() && !self.projects.moving.contains(document)
         {
             let chosen = self.tree.to_delete(document.as_str());
             let label = super::text::delete_documents(chosen.len());
-            if !items.is_empty() {
-                items.push(ui::menu_divider(theme).into_any_element());
-            }
             items.push(
-                row("context-delete-document".into(), label)
-                    .text_color(style::markdown_style(theme).alert_caution)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.close_document_menu(window, cx);
-                        this.delete_documents(chosen.clone(), window, cx);
-                    }))
-                    .into_any_element(),
+                MenuItem::new(
+                    "context-delete-document",
+                    Icon::Trash,
+                    label,
+                    9,
+                    move |window, cx| {
+                        workspace
+                            .update(cx, |this, cx| {
+                                this.delete_documents(chosen.clone(), window, cx)
+                            })
+                            .ok();
+                    },
+                )
+                .destructive(),
             );
         }
         items

@@ -943,7 +943,7 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
     let vault_id = mdoc_store::document_id::VaultId::parse(&document).unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_project(&project, window, cx);
-        tabs.remove_project_member(&project, vault_id, window, cx);
+        tabs.move_document(vault_id, None, window, cx);
     });
     cx.run_until_parked();
     assert_eq!(vault(&tabs, cx).document(&document).unwrap().project, None);

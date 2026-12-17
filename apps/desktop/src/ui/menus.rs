@@ -80,7 +80,7 @@ impl MenuItem {
 
 /// `items` in the order a menu shows them: by group, the destructive ones
 /// last.
-pub fn menu_order(mut items: Vec<MenuItem>) -> Vec<MenuItem> {
+fn menu_order(mut items: Vec<MenuItem>) -> Vec<MenuItem> {
     items.sort_by_key(|item| (item.destructive, item.group));
     items
 }
@@ -101,30 +101,36 @@ pub fn menu(
             rows.push(menu_divider(theme).into_any_element());
         }
         last = Some(place);
-        let (run, close, enabled) = (item.run.clone(), close.clone(), item.enabled);
-        let id = item.id.clone();
-        let row = menu_row_with(
-            item.id.clone(),
-            Some(item.icon),
-            item.label,
-            item.shortcut,
-            item.checked,
-            theme,
-            item.enabled,
-            item.reason,
-            item.destructive,
-        )
-        .when(cfg!(test), move |v| v.debug_selector(move || id.to_string()))
-        .on_click(move |_, window, cx| {
-            // Disabled rows stay visible but do nothing.
-            if enabled {
-                close(window, cx);
-                run(window, cx);
-            }
-        });
+        let row = menu_item(item, theme, close.clone());
         rows.push(row.into_any_element());
     }
     rows
+}
+
+/// The row of `item`: chosen, it runs `close`, then its action. Disabled,
+/// it stays visible and does nothing.
+pub fn menu_item(item: MenuItem, theme: Theme, close: MenuRun) -> Control {
+    let (run, enabled, id) = (item.run.clone(), item.enabled, item.id.clone());
+    menu_row_with(
+        item.id,
+        Some(item.icon),
+        item.label,
+        item.shortcut,
+        item.checked,
+        theme,
+        item.enabled,
+        item.reason,
+        item.destructive,
+    )
+    .when(cfg!(test), move |v| {
+        v.debug_selector(move || id.to_string())
+    })
+    .on_click(move |_, window, cx| {
+        if enabled {
+            close(window, cx);
+            run(window, cx);
+        }
+    })
 }
 
 /// One row of a popover menu: label, optional check and shortcut.
@@ -136,7 +142,9 @@ pub fn menu_row(
     theme: Theme,
     enabled: bool,
 ) -> Control {
-    menu_row_with(id, None, label, shortcut, checked, theme, enabled, None, false)
+    menu_row_with(
+        id, None, label, shortcut, checked, theme, enabled, None, false,
+    )
 }
 
 /// A menu row that, when disabled, says why under its label. Screen readers
@@ -150,7 +158,9 @@ pub fn menu_row_because(
     enabled: bool,
     reason: Option<gpui::SharedString>,
 ) -> Control {
-    menu_row_with(id, None, label, shortcut, checked, theme, enabled, reason, false)
+    menu_row_with(
+        id, None, label, shortcut, checked, theme, enabled, reason, false,
+    )
 }
 
 /// A menu row with its leading `icon`; a tick takes the icon's place. A

@@ -537,13 +537,68 @@ impl Workspace {
         let Some(page) = self.reply_page.as_ref() else {
             return;
         };
-        if page.loaded.is_err() || self.vault.vault().is_none() {
+        if page.loaded.is_err() {
             return;
         }
         let id = page.id.clone();
+        self.promote_reply(id, window, cx);
+    }
+
+    /// Promote to Document for saved reply `id`, from its menu or its page.
+    pub(in crate::workspace) fn promote_reply(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.vault.vault().is_none() {
+            return;
+        }
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Promote(id), window, cx);
+    }
+
+    /// A reply's menu (#1431), the same from its row's ⋯ and right-click.
+    pub(in crate::workspace) fn reply_menu_list(
+        &self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<crate::ui::MenuItem> {
+        use crate::ui::{Icon, MenuItem};
+        let workspace = cx.entity().downgrade();
+        let act = |f: fn(&mut Self, String, &mut Window, &mut Context<Self>)| {
+            let (workspace, id) = (workspace.clone(), id.to_string());
+            move |window: &mut Window, cx: &mut gpui::App| {
+                workspace
+                    .update(cx, |this, cx| f(this, id.clone(), window, cx))
+                    .ok();
+            }
+        };
+        vec![
+            MenuItem::new(
+                "reply-action-open",
+                Icon::Reply,
+                crate::workspace::text::OPEN,
+                0,
+                act(|this, id, window, cx| this.open_reply(&id, window, cx)),
+            ),
+            MenuItem::new(
+                "reply-action-promote",
+                Icon::FilePlus,
+                text::PROMOTE_TO_DOCUMENT,
+                0,
+                act(Self::promote_reply),
+            ),
+            MenuItem::new(
+                "reply-action-delete",
+                Icon::Trash,
+                text::DELETE_REPLY,
+                9,
+                act(|this, id, window, cx| this.confirm_delete_reply(&id, window, cx)),
+            )
+            .destructive(),
+        ]
     }
 
     /// Promote reply `id` at the head of the writer's queue and open the

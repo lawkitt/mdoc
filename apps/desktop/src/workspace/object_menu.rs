@@ -1,0 +1,183 @@
+//! The one menu of a document, a Project or a reply (#1431): its ⋯ and its
+//! row's right-click open the same list. Each kind builds its list beside
+//! its own actions; this module opens, draws and closes it.
+
+use super::Workspace;
+use crate::ui::{self, MenuPanel};
+use gpui::{AnyElement, Context, Pixels, Point, Window, prelude::*, px};
+use mdoc_store::document_id::VaultId;
+
+/// What the menu acts on.
+#[derive(Clone, PartialEq)]
+pub(in crate::workspace) enum MenuOf {
+    Document(VaultId),
+    /// An open document the Vault doesn't hold yet, by its tab.
+    Tab(u64),
+    Project(String),
+    Reply(String),
+}
+
+/// The open menu.
+pub(in crate::workspace) struct ObjectMenu {
+    pub(in crate::workspace) of: MenuOf,
+    /// Where it opens: the pointer, or the bottom right corner of the ⋯
+    /// it hangs under.
+    pub(in crate::workspace) at: Point<Pixels>,
+    pub(in crate::workspace) under_button: bool,
+    /// The tab whose header ⋯ opened it: that button shows pressed.
+    pub(in crate::workspace) tab: Option<u64>,
+}
+
+impl Workspace {
+    /// Open the menu of `of` at `at`, under a ⋯ when `under_button`.
+    pub(in crate::workspace) fn open_object_menu(
+        &mut self,
+        of: MenuOf,
+        at: Point<Pixels>,
+        under_button: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu_for_tab(of, at, under_button, None, window, cx);
+    }
+
+    pub(in crate::workspace) fn open_menu_for_tab(
+        &mut self,
+        of: MenuOf,
+        at: Point<Pixels>,
+        under_button: bool,
+        tab: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quit_flow.quitting() {
+            return;
+        }
+        self.close_object_menu(false, window, cx);
+        self.sidebar_controls.document_menu = None;
+        self.sidebar_controls.move_menu = None;
+        if let Some(view) = tab.and_then(|tab| self.tab_view(tab)) {
+            view.update(cx, |view, cx| {
+                view.more_open = true;
+                cx.notify();
+            });
+        }
+        self.menus.menu_return = window.focused(cx);
+        self.object_menu = Some(ObjectMenu {
+            of,
+            at,
+            under_button,
+            tab,
+        });
+        window.focus(&self.menus.menu_focus, cx);
+        cx.notify();
+    }
+
+    /// The header ⋯ of tab `tab`, its corner at `at`: its document's menu,
+    /// or, open already, closed.
+    pub(in crate::workspace) fn toggle_tab_menu(
+        &mut self,
+        tab: u64,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .object_menu
+            .as_ref()
+            .is_some_and(|menu| menu.tab == Some(tab))
+        {
+            self.close_object_menu(true, window, cx);
+            return;
+        }
+        let of = match self.tab_document(tab, cx) {
+            Some(document) => MenuOf::Document(document),
+            None => MenuOf::Tab(tab),
+        };
+        self.open_menu_for_tab(of, at, true, Some(tab), window, cx);
+    }
+
+    /// Close the menu; with `refocus`, focus goes back where it was.
+    pub(in crate::workspace) fn close_object_menu(
+        &mut self,
+        refocus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(menu) = self.object_menu.take() else {
+            return;
+        };
+        if let Some(view) = menu.tab.and_then(|tab| self.tab_view(tab)) {
+            view.update(cx, |view, cx| {
+                view.more_open = false;
+                cx.notify();
+            });
+        }
+        if let Some(focus) = self.menus.menu_return.take().filter(|_| refocus) {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The open menu, over the page it was opened on.
+    pub(in crate::workspace) fn object_menu_view(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let menu = self.object_menu.as_ref()?;
+        let items = match &menu.of {
+            MenuOf::Document(document) => self.document_menu_list(Ok(document), menu, cx),
+            MenuOf::Tab(tab) => self.document_menu_list(Err(*tab), menu, cx),
+            MenuOf::Project(project) => self.project_menu_list(project, cx),
+            MenuOf::Reply(reply) => self.reply_menu_list(reply, cx),
+        };
+        let theme = self.window.theme.get();
+        let workspace = cx.entity().downgrade();
+        let close = move |window: &mut Window, cx: &mut gpui::App| {
+            workspace
+                .update(cx, |this, cx| this.close_object_menu(true, window, cx))
+                .ok();
+        };
+        let tab = menu.tab;
+        let panel = ui::panel("object-menu", theme)
+            .when(cfg!(test), |v| v.debug_selector(|| "object-menu".into()))
+            .role(gpui::Role::Menu)
+            .menu_focus(
+                &self.menus.menu_focus,
+                "UiPanel UiMenu MenuList",
+                cx,
+                |this, window, cx| this.close_object_menu(true, window, cx),
+            )
+            .tab_group()
+            .tab_stop(false)
+            .p_1()
+            .rounded(px(ui::tokens::RADIUS_CONTROL))
+            .menu_dismiss(cx, move |this, event, window, cx| {
+                // A press on the ⋯ that opened it is that button's toggle.
+                let on_button = (tab.and_then(|tab| this.tab_view(tab)))
+                    .is_some_and(|view| view.read(cx).more_bounds.get().contains(&event.position));
+                if !on_button {
+                    this.close_object_menu(false, window, cx);
+                }
+            })
+            .children(ui::menu(items, theme, close));
+        Some(
+            ui::popover(
+                ui::Placement {
+                    // Under a ⋯ it hangs from the button's right edge.
+                    corner: menu.under_button.then_some(gpui::Anchor::TopRight),
+                    position: Some(if menu.under_button {
+                        menu.at + gpui::point(px(0.), px(4.))
+                    } else {
+                        menu.at
+                    }),
+                    margin: Some(px(8.)),
+                },
+                2,
+                panel,
+                cx,
+            )
+            .into_any_element(),
+        )
+    }
+}

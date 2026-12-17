@@ -6,7 +6,6 @@ use super::DocumentView;
 use crate::commands::table;
 use crate::document::ReadingView;
 use crate::document::text;
-use crate::ui::MenuPanel;
 use crate::{
     document::spelling::ToggleDocumentSpelling,
     review::PiiApplyAll,
@@ -487,17 +486,9 @@ impl DocumentView {
         )
     }
 
-    /// Close the More menu, focus back on its button.
-    pub(crate) fn close_more(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.more_open = false;
-        window.focus(&self.more_focus, cx);
-        cx.notify();
-    }
-
     fn more_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.theme.get();
         let open = self.more_open;
-        let menu = open.then(|| self.more_menu(cx));
         let bounds = self.more_bounds.clone();
         div()
             .relative()
@@ -516,19 +507,17 @@ impl DocumentView {
                 )
                 .track_focus(&self.more_focus)
                 .when(cfg!(test), |v| v.debug_selector(|| "header-more".into()))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.more_open = !this.more_open;
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.history.open = false;
                     this.ask.open = false;
                     this.ask.unfiled = None;
-                    // The menu takes focus, so Tab and Esc work in it.
-                    if this.more_open {
-                        window.focus(&this.more_menu_focus, cx);
-                    }
+                    // The window draws the menu, the same one the sidebar
+                    // row's right-click opens (#1431); a second press closes it.
+                    let bounds = this.more_bounds.get();
+                    cx.emit(TabEvent::Menu(gpui::point(bounds.right(), bounds.bottom())));
                     cx.notify();
                 })),
             )
-            .children(menu)
             .into_any_element()
     }
 
@@ -560,8 +549,11 @@ impl DocumentView {
         (self.lifecycle.source_only() || !self.can_copy_markdown() || !scanned).then_some(reason)
     }
 
-    fn more_menu(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let theme = self.theme.get();
+    /// The shown document's own rows of its menu (#1431): what acts on its
+    /// text. The window adds Move to… and Delete…, and draws the one menu
+    /// its ⋯ and its sidebar row's right-click both open.
+    pub(crate) fn menu_items(&self, view: gpui::WeakEntity<Self>, cx: &App) -> Vec<ui::MenuItem> {
+        use ui::{Icon, MenuItem};
         let copy = self.can_copy_markdown() && !self.lifecycle.source_only();
         let has_text = copy && !self.editor.read(cx).text().is_empty();
         let alias_reason = self.alias_actions_reason();
@@ -573,9 +565,128 @@ impl DocumentView {
         let for_ai = copy && (copy_reason.is_none() || self.copy_step(cx).is_some());
         // Notes live in the Inspector, beside the text.
         let notes = copy && self.notes_available();
-        // Only a loaded, converted Vault document moves, as the window's
-        // own check has it.
-        let move_reason = if self.session.document.vault.is_none() {
+        let spelling = !self.spelling_control_off();
+        let spelling_on = spelling && !self.spelling.off_here();
+        let misspelled = self.editor.read(cx).diagnostics().len();
+        let on = |f: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let view = view.clone();
+            move |window: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| f(this, window, cx)).ok();
+            }
+        };
+        // A menu choice hands focus back to the document first, so the
+        // action and the keys after it land there.
+        let dispatch = |make: fn() -> Box<dyn gpui::Action>| {
+            let view = view.clone();
+            move |window: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| {
+                    this.focus_text(window, cx);
+                    window.dispatch_action(make(), cx);
+                    cx.notify();
+                })
+                .ok();
+            }
+        };
+        vec![
+            MenuItem::new(
+                "more-copy-for-ai",
+                Icon::Anonymous,
+                table::COPY_FOR_AI.label,
+                0,
+                dispatch(table::COPY_FOR_AI.make),
+            )
+            .shortcut(table::COPY_FOR_AI.key())
+            .enabled(for_ai, copy_reason),
+            MenuItem::new(
+                "more-paste-reply",
+                Icon::Reply,
+                table::PASTE_AI_REPLY.label,
+                0,
+                dispatch(table::PASTE_AI_REPLY.make),
+            )
+            .shortcut(table::PASTE_AI_REPLY.key())
+            .enabled(aliases, alias_reason),
+            MenuItem::new(
+                "more-copy-markdown",
+                Icon::Copy,
+                table::COPY_MARKDOWN.label,
+                0,
+                dispatch(table::COPY_MARKDOWN.make),
+            )
+            .shortcut(table::COPY_MARKDOWN.key())
+            .enabled(has_text, None),
+            MenuItem::new(
+                "more-export",
+                Icon::Share,
+                table::EXPORT_MARKDOWN.label,
+                1,
+                dispatch(table::EXPORT_MARKDOWN.make),
+            )
+            .shortcut(table::EXPORT_MARKDOWN.key())
+            .enabled(copy, None),
+            MenuItem::new(
+                "more-notes",
+                Icon::StickyNote,
+                table::NOTES.label,
+                2,
+                on(|this, window, cx| this.show_notes(window, cx)),
+            )
+            .enabled(notes, None),
+            MenuItem::new(
+                "more-history",
+                Icon::Clock,
+                text::WHAT_YOU_DID,
+                2,
+                on(|this, window, cx| this.open_decision_history(window, cx)),
+            ),
+            MenuItem::new(
+                "more-spelling",
+                Icon::SpellCheck,
+                if spelling_on && misspelled > 0 {
+                    text::spelling_count(misspelled)
+                } else {
+                    text::SPELLING.into()
+                },
+                3,
+                dispatch(|| Box::new(ToggleDocumentSpelling)),
+            )
+            .checked(spelling_on)
+            .enabled(spelling, None),
+            MenuItem::new(
+                "more-rescan",
+                Icon::Refresh,
+                text::RESCAN,
+                3,
+                on(|this, window, cx| {
+                    this.focus_text(window, cx);
+                    this.start_pii_scan(cx);
+                    window.refresh();
+                }),
+            )
+            .enabled(copy && !self.pii.scanning(), None),
+            MenuItem::new(
+                "more-close",
+                Icon::Close,
+                table::CLOSE.label,
+                4,
+                dispatch(table::CLOSE.make),
+            )
+            .shortcut(table::CLOSE.key()),
+        ]
+    }
+
+    /// Focus on the text, or on the document while only its source shows.
+    fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lifecycle.source_only() {
+            window.focus(&self.focus, cx);
+        } else {
+            window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+        }
+    }
+
+    /// Why this document can't move now, if it can't: what Move to… says.
+    pub(crate) fn move_reason(&self) -> Option<&'static str> {
+        if self.session.document.vault.is_none() {
             Some(text::ONLY_VAULT_DOCUMENTS_MOVE)
         } else if self.lifecycle.source_only() {
             Some(text::CONVERT_FIRST)
@@ -583,236 +694,7 @@ impl DocumentView {
             Some(text::AVAILABLE_ONCE_LOADED)
         } else {
             None
-        };
-        let movable = move_reason.is_none();
-        let spelling_on = !self.spelling_control_off() && !self.spelling.off_here();
-        let misspelled = self.editor.read(cx).diagnostics().len();
-        // A menu choice hands focus back to the document first, so the action
-        // and the keys after it land there.
-        let run = |this: &mut Self,
-                   window: &mut Window,
-                   cx: &mut Context<Self>,
-                   action: Box<dyn gpui::Action>| {
-            this.more_open = false;
-            if this.lifecycle.source_only() {
-                window.focus(&this.focus, cx);
-            } else {
-                window.focus(&this.editor.read(cx).focus_handle(cx), cx);
-            }
-            window.dispatch_action(action, cx);
-            cx.notify();
-        };
-        // Disabled rows stay visible but do nothing.
-        let guard = |enabled: bool, action: fn() -> Box<dyn gpui::Action>| {
-            move |this: &mut Self,
-                  _: &gpui::ClickEvent,
-                  window: &mut Window,
-                  cx: &mut Context<Self>| {
-                if enabled {
-                    run(this, window, cx, action());
-                }
-            }
-        };
-        let row = |id: &'static str,
-                   label: String,
-                   shortcut: Option<gpui::SharedString>,
-                   checked: Option<bool>,
-                   enabled: bool| {
-            ui::menu_row(id, label, shortcut, checked, theme, enabled)
-                .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
-        };
-        ui::popover(
-            ui::Placement {
-                corner: Some(gpui::Anchor::TopRight),
-                position: None,
-                margin: Some(px(8.)),
-            },
-            1,
-            ui::panel("more-menu", theme)
-                .menu_focus(
-                    &self.more_menu_focus,
-                    "UiPanel UiMenu",
-                    cx,
-                    |this, window, cx| {
-                        this.close_more(window, cx);
-                        cx.stop_propagation();
-                    },
-                )
-                .mt(px(32.))
-                .p_1()
-                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
-                .menu_dismiss(cx, |this, event, window, cx| {
-                    // A press on the More button is its toggle's.
-                    if this.more_bounds.get().contains(&event.position) {
-                        return;
-                    }
-                    this.more_open = false;
-                    // Unless the click focused something, focus goes
-                    // back to the button rather than the closed menu.
-                    let menu = this.more_menu_focus.clone();
-                    let button = this.more_focus.clone();
-                    window.defer(cx, move |window, cx| {
-                        if menu.contains_focused(window, cx) {
-                            window.focus(&button, cx);
-                        }
-                    });
-                    cx.notify();
-                })
-                .child(
-                    row(
-                        "more-save",
-                        table::SAVE.label.into(),
-                        table::SAVE.key(),
-                        None,
-                        copy,
-                    )
-                    .on_click(cx.listener(guard(copy, table::SAVE.make))),
-                )
-                .child(
-                    row(
-                        "more-export",
-                        table::EXPORT_MARKDOWN.label.into(),
-                        table::EXPORT_MARKDOWN.key(),
-                        None,
-                        copy,
-                    )
-                    .on_click(cx.listener(guard(copy, table::EXPORT_MARKDOWN.make))),
-                )
-                .child(ui::menu_divider(theme))
-                .child(
-                    row(
-                        "more-copy-markdown",
-                        table::COPY_MARKDOWN.label.into(),
-                        table::COPY_MARKDOWN.key(),
-                        None,
-                        has_text,
-                    )
-                    .on_click(cx.listener(guard(has_text, table::COPY_MARKDOWN.make))),
-                )
-                .child(
-                    ui::menu_row_because(
-                        "more-copy-for-ai",
-                        table::COPY_FOR_AI.label,
-                        table::COPY_FOR_AI.key(),
-                        None,
-                        theme,
-                        for_ai,
-                        copy_reason.filter(|_| !for_ai).map(Into::into),
-                    )
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(|| "more-copy-for-ai".into())
-                    })
-                    .on_click(cx.listener(guard(for_ai, table::COPY_FOR_AI.make))),
-                )
-                .child(
-                    ui::menu_row_because(
-                        "more-paste-reply",
-                        table::PASTE_AI_REPLY.label,
-                        table::PASTE_AI_REPLY.key(),
-                        None,
-                        theme,
-                        aliases,
-                        alias_reason.map(Into::into),
-                    )
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(|| "more-paste-reply".into())
-                    })
-                    .on_click(cx.listener(guard(aliases, table::PASTE_AI_REPLY.make))),
-                )
-                .child(
-                    row("more-notes", table::NOTES.label.into(), None, None, notes).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            if notes {
-                                this.more_open = false;
-                                this.show_notes(window, cx);
-                            }
-                        }),
-                    ),
-                )
-                .child(
-                    row("more-history", text::WHAT_YOU_DID.into(), None, None, true).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.more_open = false;
-                            this.open_decision_history(window, cx);
-                        }),
-                    ),
-                )
-                .child(ui::menu_divider(theme))
-                .child(
-                    row(
-                        "more-spelling",
-                        if spelling_on && misspelled > 0 {
-                            text::spelling_count(misspelled)
-                        } else {
-                            text::SPELLING.into()
-                        },
-                        None,
-                        Some(spelling_on),
-                        !self.spelling_control_off(),
-                    )
-                    .on_click(
-                        cx.listener(guard(!self.spelling_control_off(), || {
-                            Box::new(ToggleDocumentSpelling)
-                        })),
-                    ),
-                )
-                .child(
-                    row(
-                        "more-rescan",
-                        text::RESCAN.into(),
-                        None,
-                        None,
-                        copy && !self.pii.scanning(),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        // Focus back to the document, as other rows do.
-                        this.more_open = false;
-                        if this.lifecycle.source_only() {
-                            window.focus(&this.focus, cx);
-                        } else {
-                            window.focus(&this.editor.read(cx).focus_handle(cx), cx);
-                        }
-                        this.start_pii_scan(cx);
-                        window.refresh();
-                    })),
-                )
-                .child(ui::menu_divider(theme))
-                // The move menu, under the ⋯ button (#1312).
-                .child(
-                    ui::menu_row_because(
-                        "more-move",
-                        table::MOVE_TO_PROJECT.label,
-                        None,
-                        None,
-                        theme,
-                        movable,
-                        move_reason.map(Into::into),
-                    )
-                    .when(cfg!(test), |v| v.debug_selector(|| "more-move".into()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if movable {
-                            this.more_open = false;
-                            window.focus(&this.more_focus, cx);
-                            let at = this.more_bounds.get().bottom_left();
-                            cx.emit(TabEvent::Project(ProjectEvent::MoveMenu(at)));
-                            cx.notify();
-                        }
-                    })),
-                )
-                .child(ui::menu_divider(theme))
-                .child(
-                    row(
-                        "more-close",
-                        table::CLOSE.label.into(),
-                        table::CLOSE.key(),
-                        None,
-                        true,
-                    )
-                    .on_click(cx.listener(guard(true, table::CLOSE.make))),
-                ),
-            cx,
-        )
-        .into_any_element()
+        }
     }
 }
 

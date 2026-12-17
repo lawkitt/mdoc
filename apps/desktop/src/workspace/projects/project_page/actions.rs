@@ -15,60 +15,6 @@ use mdoc_vault::{DocumentSummary, ReplySummary};
 use std::{cell::RefCell, collections::HashMap};
 
 impl Workspace {
-    /// Esc in the page's ⋯ menu: it closes, and focus goes back where it was.
-    pub(super) fn close_project_header_menu(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.project_ui.header_menu = None;
-        if let Some(focus) = self.menus.menu_return.take() {
-            window.focus(&focus, cx);
-        }
-        cx.notify();
-    }
-
-    /// A click outside the page's ⋯ menu closes it.
-    pub(super) fn dismiss_project_header_menu(&mut self, cx: &mut Context<Self>) {
-        self.project_ui.header_menu = None;
-        cx.notify();
-    }
-
-    /// The ⋯ menu's Rename, Colour and Categories: the menu closes, and the
-    /// page shows that place.
-    pub(super) fn project_menu_show(
-        &mut self,
-        id: &str,
-        place: Place,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.project_ui.header_menu = None;
-        self.show_project_page(id, place, window, cx);
-    }
-
-    /// The ⋯ menu's Export Project…: the menu closes, and the export starts.
-    pub(super) fn project_menu_export(
-        &mut self,
-        project: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.project_ui.header_menu = None;
-        self.export_project(project, window, cx);
-    }
-
-    /// The ⋯ menu's Delete Project…: the menu closes, and the delete starts.
-    pub(super) fn project_menu_delete(
-        &mut self,
-        project: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.project_ui.header_menu = None;
-        self.delete_project(project, window, cx);
-    }
-
     /// Files dropped anywhere on the page: Home's drop hint goes, and they
     /// are imported into the Project.
     pub(super) fn drop_on_project_page(
@@ -120,20 +66,6 @@ impl Workspace {
         }
         let document = tab.record().document.as_ref()?;
         self.projects.link(&self.project_of(document.as_str())?)
-    }
-
-    /// Open the Project ⋯ menu for Project `id` at `position`.
-    pub(in crate::workspace) fn open_project_menu(
-        &mut self,
-        id: &str,
-        position: gpui::Point<gpui::Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.menus.menu_return = window.focused(cx);
-        self.project_ui.header_menu = Some((id.to_string(), position));
-        window.focus(&self.menus.menu_focus, cx);
-        cx.notify();
     }
 
     pub(in crate::workspace) fn confirm_forget_project_name(
@@ -449,28 +381,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    /// The Project page's Move to Unfiled; its document may be closed.
-    pub(in crate::workspace) fn remove_project_member(
-        &mut self,
-        id: &str,
-        document: VaultId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.move_document(document, None, window, cx);
-        if let Some(page) = self.project_ui.page.as_ref().filter(|page| page.id == id) {
-            let focus = page
-                .controls
-                .borrow()
-                .get(Segment::Documents.control())
-                .cloned();
-            if let Some(focus) = focus {
-                window.focus(&focus, cx);
-            }
-        }
-        cx.notify();
     }
 
     /// Project `id`'s documents, by title, from the Vault's summaries.

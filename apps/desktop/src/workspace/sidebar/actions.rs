@@ -94,7 +94,7 @@ impl Workspace {
     /// slips off the menu onto a row. Rendering a control without its
     /// tooltip is GPUI's one way to dismiss it.
     pub(crate) fn context_menu_open(&self) -> bool {
-        self.sidebar_controls.document_menu.is_some() || self.project_ui.header_menu.is_some()
+        self.sidebar_controls.document_menu.is_some() || self.object_menu.is_some()
     }
     /// A context menu, drag, the pointer, or keyboard focus keeps the reveal open.
     pub(in crate::workspace) fn reveal_held(&self, window: &Window, cx: &App) -> bool {
@@ -835,7 +835,7 @@ impl Workspace {
         self.close_shortcuts(window, cx);
         // A menu belongs to the page it was opened over.
         self.sidebar_controls.document_menu = None;
-        self.project_ui.header_menu = None;
+        self.object_menu = None;
         self.project_ui.ask_menu = None;
         self.reply_menu = None;
         self.menus.menu_return = None;

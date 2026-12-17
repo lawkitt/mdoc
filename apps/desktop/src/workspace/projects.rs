@@ -41,7 +41,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) page: Option<crate::workspace::projects::project_page::ProjectPage>,
-    pub(in crate::workspace) header_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
     /// The Project page's Ask menu (Milestone 2 item 10).
     pub(in crate::workspace) ask_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
     pub(in crate::workspace) renaming: Option<(String, Entity<text_field::SearchInput>)>,
@@ -71,7 +70,6 @@ impl ProjectsState {
     pub(in crate::workspace) fn new(cx: &mut gpui::App) -> Self {
         Self {
             page: None,
-            header_menu: None,
             ask_menu: None,
             renaming: None,
             rename_blur: None,

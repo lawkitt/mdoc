@@ -188,6 +188,16 @@ pub(crate) const ADD_DOCUMENT: &str = "Add document";
 pub(crate) fn actions_for(name: &str) -> String {
     format!("Actions for Project {}", name)
 }
+
+/// A Project page row's ⋯, for its document.
+pub(crate) fn actions_for_document(title: &str) -> String {
+    format!("Actions for “{title}”")
+}
+
+/// A Project page row's ⋯, for its reply.
+pub(crate) fn actions_for_reply(title: &str) -> String {
+    format!("Actions for the reply “{title}”")
+}
 /// Add document's file picker button.
 pub(crate) fn add_to_curly(name: &str) -> String {
     format!("Add to \u{201c}{name}\u{201d}")
@@ -212,16 +222,10 @@ pub(crate) fn member_detail(needs_review: bool, updated: &str) -> String {
     )
 }
 pub(crate) const MOVE_TO_UNFILED: &str = "Move to Unfiled";
-pub(crate) fn move_to_unfiled(title: &str) -> String {
-    format!("Move “{}” to Unfiled", title)
-}
 /// The Replies segment.
 pub(crate) const NO_REPLIES: &str = "No saved replies. An AI reply pasted into one of this Project's documents is \
                  kept here.";
 pub(crate) const DELETE: &str = "Delete…";
-pub(crate) fn delete_named(title: &str) -> String {
-    format!("Delete “{}”", title)
-}
 /// The Names segment: the search field and the add field.
 pub(crate) const SEARCH_NAMES: &str = "Search names";
 pub(crate) const ADD_A_NAME: &str = "Add a name";

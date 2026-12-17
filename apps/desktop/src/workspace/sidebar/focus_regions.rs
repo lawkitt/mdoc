@@ -298,12 +298,6 @@ impl Workspace {
         {
             return;
         }
-        if let Some(view) = self.active_view().filter(|_| !self.showing_overview(cx))
-            && view.read(cx).more_open
-        {
-            view.update(cx, |view, cx| view.close_more(window, cx));
-            return;
-        }
         self.note_region_focus(window, cx);
         if !self.showing_overview(cx) {
             self.focus_active(window, cx);

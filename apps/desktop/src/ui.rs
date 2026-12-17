@@ -42,7 +42,7 @@ pub use controls::{
 };
 pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
-pub use menus::{MenuItem, menu, menu_divider, menu_order, menu_row, menu_row_because};
+pub use menus::{MenuItem, MenuRun, menu, menu_divider, menu_item, menu_row, menu_row_because};
 pub use motion::fade_in;
 pub use popover::{MenuFocus, MenuPanel, Placement, popover};
 pub use segmented::{segment, segment_look, segmented, segmented_track, text_tab, text_tabs};
@@ -227,6 +227,9 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", NextControl, Some("UiControl || UiPanel")),
         KeyBinding::new("shift-tab", PreviousControl, Some("UiControl || UiPanel")),
+        // A menu's rows, as the system's menus take them (#1431).
+        KeyBinding::new("down", NextControl, Some("MenuList")),
+        KeyBinding::new("up", PreviousControl, Some("MenuList")),
     ]);
     let bindings = crate::commands::shortcuts::bindings(crate::commands::shortcuts::Owner::Ui, cx);
     cx.bind_keys(bindings);

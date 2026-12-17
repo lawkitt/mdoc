@@ -39,6 +39,7 @@ pub(crate) use app_actions::bind as bind_app_actions;
 pub(crate) mod headless_renders;
 mod home;
 mod notices;
+mod object_menu;
 pub(crate) mod palette;
 mod projects;
 pub(crate) use projects::ProjectLink;
@@ -113,6 +114,9 @@ pub(super) enum TabEvent {
     /// Copy for AI, from the Share tab, the menu or its shortcut: the
     /// window checks it as the shelf does before anything is copied.
     CopyForAi,
+    /// The header's ⋯, its bottom right corner here: the window opens the
+    /// document's menu, or closes it (#1431).
+    Menu(gpui::Point<gpui::Pixels>),
     /// The header's Ask (Milestone 2 item 10): `with`, and for an Unfiled
     /// document, whether it moves to a new Project first, or `into` the
     /// shared Project (#1312).
@@ -282,6 +286,8 @@ pub(super) struct Workspace {
     sidebar_controls: sidebar::SidebarControls,
     /// The anchored menus' shared focus group, and where focus returns.
     menus: crate::ui::MenuFocus,
+    /// The open menu of a document, a Project or a reply (#1431).
+    object_menu: Option<object_menu::ObjectMenu>,
     /// The tree's expansion, Show all and Unfiled selection.
     tree: sidebar::tree::VaultTree,
     /// The recency switcher while ⌃Tab holds it open.
@@ -529,6 +535,7 @@ impl Workspace {
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
             menus: crate::ui::MenuFocus::new(cx),
+            object_menu: None,
             tree: Default::default(),
             switcher: None,
             settings: panel.clone(),

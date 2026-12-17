@@ -153,8 +153,6 @@ pub(crate) struct DocumentView {
     pub(crate) comments_region: gpui::FocusHandle,
     /// The toolbar's More button, which its menu returns focus to.
     pub(crate) more_focus: gpui::FocusHandle,
-    /// The open More menu, which holds focus and Tab.
-    pub(crate) more_menu_focus: gpui::FocusHandle,
     /// The More button's bounds, so a press on it is left to its toggle.
     pub(crate) more_bounds: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     /// Share's Move to Project… button, which its menu opens under.
@@ -185,7 +183,8 @@ pub(crate) struct DocumentView {
     pub(crate) scroll: ScrollHandle,
     pub(crate) error: Option<String>,
     pub(crate) copy_feedback: Option<gpui::Task<()>>,
-    /// The header's ⋯ menu.
+    /// The window shows this document's menu from its ⋯: the button
+    /// looks pressed.
     pub(crate) more_open: bool,
     /// The header's Ask menu and its Unfiled card (Milestone 2 item 10).
     pub(crate) ask: ask::AskHeader,
@@ -403,7 +402,6 @@ impl DocumentView {
             preview_region: cx.focus_handle(),
             comments_region: cx.focus_handle(),
             more_focus: cx.focus_handle().tab_stop(true),
-            more_menu_focus: cx.focus_handle(),
             more_bounds: Default::default(),
             share_move_bounds: Default::default(),
             panes_drawn: std::cell::Cell::new((true, false)),

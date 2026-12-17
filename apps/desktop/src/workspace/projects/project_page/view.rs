@@ -2,7 +2,7 @@
 //! segments, with the ⋯ menu. It reads the owner's methods, never the Vault.
 
 use super::state::{Place, Segment, created_date, kind_label, project_counts};
-use crate::ui::MenuPanel;
+use crate::workspace::object_menu::MenuOf;
 use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
@@ -44,79 +44,57 @@ pub(super) fn kind_badge(kind: SourceKind, p: gpui_pdf::PdfStyle) -> gpui::Div {
 }
 
 impl Workspace {
-    /// The Project ⋯ menu, from the page's header or the sidebar's.
-    pub(in crate::workspace) fn project_header_menu(
+    /// A Project's menu (#1431), the same from its page's ⋯ and its
+    /// sidebar row's right-click.
+    pub(in crate::workspace) fn project_menu_list(
         &self,
+        id: &str,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let (id, position) = self.project_ui.header_menu.as_ref()?;
-        let theme = self.window.theme.get();
-        let mut menu = ui::panel("project-header-actions", theme)
-            .menu_focus(
-                &self.menus.menu_focus,
-                "UiPanel UiMenu",
-                cx,
-                |this, window, cx| this.close_project_header_menu(window, cx),
-            )
-            .flex()
-            .flex_col()
-            .p_2()
-            .gap_1()
-            .menu_dismiss(cx, |this, _, _, cx| this.dismiss_project_header_menu(cx));
-        for (key, label, place) in [
-            ("project-action-rename", text::RENAME, Place::Rename),
-            (
-                "project-action-categories",
-                text::CATEGORIES_TO_DETECT,
-                Place::Categories,
+    ) -> Vec<ui::MenuItem> {
+        use ui::{Icon, MenuItem};
+        let workspace = cx.entity().downgrade();
+        let act = |f: fn(&mut Self, String, &mut Window, &mut Context<Self>)| {
+            let (workspace, id) = (workspace.clone(), id.to_string());
+            move |window: &mut Window, cx: &mut gpui::App| {
+                workspace
+                    .update(cx, |this, cx| f(this, id.clone(), window, cx))
+                    .ok();
+            }
+        };
+        vec![
+            MenuItem::new(
+                "project-action-rename",
+                Icon::Pencil,
+                text::RENAME,
+                0,
+                act(|this, id, window, cx| this.show_project_page(&id, Place::Rename, window, cx)),
             ),
-        ] {
-            let id = id.clone();
-            menu = menu.child(
-                ui::control(key, label, theme, true)
-                    .when(cfg!(test), move |v| v.debug_selector(move || key.into()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.project_menu_show(&id, place, window, cx)
-                    })),
-            );
-        }
-        // Its Markdown and originals as plain files (#1091 Decision 22).
-        let export = id.clone();
-        menu = menu.child(
-            ui::control("project-action-export", text::EXPORT_PROJECT, theme, true)
-                .when(cfg!(test), |v| {
-                    v.debug_selector(|| "project-action-export".into())
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.project_menu_export(export.clone(), window, cx)
-                })),
-        );
-        let delete = id.clone();
-        menu = menu.child(ui::menu_divider(theme)).child(
-            ui::destructive(
-                ui::control("project-action-delete", text::DELETE_PROJECT, theme, true),
-                theme,
+            MenuItem::new(
+                "project-action-categories",
+                Icon::Tags,
+                text::CATEGORIES_TO_DETECT,
+                0,
+                act(|this, id, window, cx| {
+                    this.show_project_page(&id, Place::Categories, window, cx)
+                }),
+            ),
+            // Its Markdown and originals as plain files (#1091 Decision 22).
+            MenuItem::new(
+                "project-action-export",
+                Icon::Share,
+                text::EXPORT_PROJECT,
+                1,
+                act(Self::export_project),
+            ),
+            MenuItem::new(
+                "project-action-delete",
+                Icon::Trash,
+                text::DELETE_PROJECT,
+                9,
+                act(Self::delete_project),
             )
-            .when(cfg!(test), |v| {
-                v.debug_selector(|| "project-action-delete".into())
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.project_menu_delete(delete.clone(), window, cx)
-            })),
-        );
-        Some(
-            ui::popover(
-                ui::Placement {
-                    corner: None,
-                    position: Some(*position),
-                    margin: None,
-                },
-                2,
-                menu,
-                cx,
-            )
-            .into_any_element(),
-        )
+            .destructive(),
+        ]
     }
 
     pub(in crate::workspace) fn project_page(
@@ -196,6 +174,69 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// A row of the page's lists: a right-click opens the menu of `of`,
+    /// whose ⋯ shows while the pointer is over the row.
+    fn page_row(
+        &self,
+        id: SharedString,
+        of: MenuOf,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let selector = id.clone();
+        div()
+            .id(id.clone())
+            .group(id)
+            .when(cfg!(test), move |v| {
+                v.debug_selector(move || selector.to_string())
+            })
+            .flex()
+            .items_center()
+            .gap_2()
+            .py_1()
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    this.open_object_menu(of.clone(), event.position, false, window, cx);
+                }),
+            )
+    }
+
+    /// The page's ⋯ for the menu of `of`, a focusable icon.
+    fn page_more(
+        &self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        of: MenuOf,
+        cx: &mut Context<Self>,
+    ) -> ui::Control {
+        let page = self.project_ui.page.as_ref().unwrap();
+        let id = id.into();
+        let focus = (page.controls.borrow_mut())
+            .entry(id.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+            .clone();
+        let open = self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
+        ui::reveal_focus(
+            ui::header_menu_icon(
+                id.clone(),
+                label,
+                ui::Icon::More,
+                self.window.theme.get(),
+                open,
+            )
+            .track_focus(&focus)
+            .when(cfg!(test), |v| v.debug_selector(move || id.to_string()))
+            .on_click(cx.listener(
+                move |this, event: &gpui::ClickEvent, window, cx| {
+                    this.open_object_menu(of.clone(), event.position(), false, window, cx)
+                },
+            )),
+            focus,
+            page.scroll.clone(),
+        )
+    }
+
     pub(in crate::workspace) fn page_control(
         &self,
         id: impl Into<SharedString>,
@@ -261,11 +302,11 @@ impl Workspace {
                     }),
             );
         let body = match page.segment {
-            Segment::Documents => self.documents_segment(project, &members, cx),
+            Segment::Documents => self.documents_segment(&members, cx),
             Segment::Replies => self.replies_segment(project, &replies, cx),
             Segment::Names => self.names_segment(project, &members, cx),
             Segment::Activity if self.ai_connector_on() => self.ai_activity_segment(project, cx),
-            Segment::Activity => self.documents_segment(project, &members, cx),
+            Segment::Activity => self.documents_segment(&members, cx),
         };
         div()
             .w_full()
@@ -354,14 +395,13 @@ impl Workspace {
                             })),
                     )
                     .child(
-                        self.page_control("project-page-menu", "⋯", cx)
-                            .aria_label(text::actions_for(&project.name))
-                            .flex_shrink_0()
-                            .on_click(cx.listener(
-                                move |this, event: &gpui::ClickEvent, window, cx| {
-                                    this.open_project_menu(&menu, event.position(), window, cx)
-                                },
-                            )),
+                        self.page_more(
+                            "project-page-menu",
+                            text::actions_for(&project.name),
+                            MenuOf::Project(menu),
+                            cx,
+                        )
+                        .flex_shrink_0(),
                     ),
             )
             .child(
@@ -378,10 +418,9 @@ impl Workspace {
     }
 
     /// The Project's documents by title, each opening on a click, with
-    /// Move to Unfiled.
+    /// its menu.
     pub(super) fn documents_segment(
         &self,
-        project: &Project,
         members: &[DocumentSummary],
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -405,14 +444,10 @@ impl Workspace {
                 self.member_needs_review(summary, cx),
                 &created_date(summary.updated),
             );
-            let (open_document, remove_document) = (document.clone(), document);
-            let id = project.id.clone();
+            let open_document = document.clone();
+            let row = SharedString::from(format!("project-document-row-{index}"));
             list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_1()
+                self.page_row(row.clone(), MenuOf::Document(document.clone()), cx)
                     .child(kind_badge(summary.source_kind, p))
                     .child(
                         self.page_control(
@@ -437,18 +472,16 @@ impl Workspace {
                             .child(detail),
                     )
                     .child(
-                        self.page_control(
-                            SharedString::from(format!("project-remove-{index}")),
-                            text::MOVE_TO_UNFILED,
+                        self.page_more(
+                            format!("project-document-menu-{index}"),
+                            text::actions_for_document(&summary.title),
+                            MenuOf::Document(document),
                             cx,
                         )
                         .flex_shrink_0()
-                        .aria_label(text::move_to_unfiled(&summary.title))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.remove_project_member(&id, remove_document.clone(), window, cx)
-                            },
-                        )),
+                        .opacity(0.)
+                        .group_hover(row, |v| v.opacity(1.))
+                        .focus(|v| v.opacity(1.)),
                     ),
             );
         }
@@ -456,7 +489,7 @@ impl Workspace {
     }
 
     /// The Project's AI Replies, newest first, each opening restored, with
-    /// Delete….
+    /// its menu.
     pub(super) fn replies_segment(
         &self,
         _project: &Project,
@@ -483,13 +516,10 @@ impl Workspace {
                 reply.created,
                 &titles,
             );
-            let (open, delete) = (reply.id.clone(), reply.id.clone());
+            let open = reply.id.clone();
+            let row = SharedString::from(format!("project-reply-row-{index}"));
             list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_1()
+                self.page_row(row.clone(), MenuOf::Reply(reply.id.clone()), cx)
                     .child(
                         div()
                             .flex_1()
@@ -517,21 +547,16 @@ impl Workspace {
                             ),
                     )
                     .child(
-                        ui::destructive(
-                            self.page_control(
-                                SharedString::from(format!("project-reply-delete-{index}")),
-                                text::DELETE,
-                                cx,
-                            ),
-                            self.window.theme.get(),
+                        self.page_more(
+                            format!("project-reply-menu-{index}"),
+                            text::actions_for_reply(&reply.title),
+                            MenuOf::Reply(reply.id.clone()),
+                            cx,
                         )
                         .flex_shrink_0()
-                        .aria_label(text::delete_named(&reply.title))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.confirm_delete_reply(&delete, window, cx)
-                            },
-                        )),
+                        .opacity(0.)
+                        .group_hover(row, |v| v.opacity(1.))
+                        .focus(|v| v.opacity(1.)),
                     ),
             );
         }

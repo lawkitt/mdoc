@@ -26,6 +26,7 @@ mod ai;
 mod document;
 mod exits;
 mod home;
+mod menus;
 mod notices;
 mod ordering;
 mod projects;
