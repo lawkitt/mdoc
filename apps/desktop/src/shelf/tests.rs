@@ -41,7 +41,7 @@ fn tab<'a>(id: u64, title: &'a str, text: &'a str, pending: usize) -> OpenTab<'a
         pending,
         checking: false,
         names: names(),
-        kept: Vec::new(),
+        excused: Vec::new(),
         project: None,
         edited: at(id),
         stored: None,

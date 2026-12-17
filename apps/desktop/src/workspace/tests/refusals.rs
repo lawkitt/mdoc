@@ -4,7 +4,7 @@
 //! (`workspace::tests::exits`).
 use super::*;
 use crate::{review::CopyForAi, review::refusal::Refusal};
-use mdoc_pii::Category::Person;
+use mdoc_pii::Category::{Other, Person};
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";
 
@@ -45,25 +45,37 @@ fn kept_claim(
     cx: &mut VisualTestContext,
     dir: &std::path::Path,
 ) -> Entity<DocumentView> {
+    kept_first_name(tabs, cx, dir, CLAIM, &["Павлова Марина Сергеевна"])
+}
+
+/// A new Unfiled document holding `text`, its `names` replaced and the
+/// lone first name "Марина" kept as written, as the popup's Keep does.
+fn kept_first_name(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    dir: &std::path::Path,
+    text: &str,
+    names: &[&str],
+) -> Entity<DocumentView> {
     let path = dir.join("claim.md");
-    std::fs::write(&path, CLAIM).unwrap();
+    std::fs::write(&path, text).unwrap();
     tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
     cx.run_until_parked();
     let view = active(tabs, cx);
     view.update_in(cx, |view, window, cx| {
-        let name = "Павлова Марина Сергеевна";
         view.pii.set_reviewing(true);
-        (view.pii.review_mut())
-            .ingest(
-                CLAIM,
-                vec![mdoc_pii::Detection {
-                    range: 0..name.len(),
+        let detections = (names.iter())
+            .map(|name| {
+                let start = text.find(name).unwrap();
+                mdoc_pii::Detection {
+                    range: start..start + name.len(),
                     category: Person,
                     score: 1.,
                     recognizer: mdoc_pii::Recognizer::Model,
-                }],
-            )
-            .unwrap();
+                }
+            })
+            .collect();
+        (view.pii.review_mut()).ingest(text, detections).unwrap();
         // Propagation proposes the lone first name.
         let lone = (view.pii.review().variants().iter())
             .find(|variant| variant.original.as_ref() == "Марина")
@@ -126,6 +138,74 @@ fn a_kept_name_a_reply_names_is_refused(cx: &mut TestAppContext) {
     });
     written(cx);
     assert_eq!(copied(&view, cx), "before");
+}
+
+/// Done when: a kept name still copies once the name it keeps is merged
+/// into another and the document is reopened: its Keep excuses the name
+/// its group shows as now.
+#[gpui::test]
+fn a_kept_name_merged_into_another_copies_once_reopened(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Павлова Марина Сергеевна встретила Boris Ivanov. Марина обратилась в суд.";
+    let names = ["Павлова Марина Сергеевна", "Boris Ivanov"];
+    let view = kept_first_name(&tabs, cx, dir.path(), text, &names);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let from = crate::names::identity_of(review, &key_of(review, "PERSON_1")).unwrap();
+        let into = crate::names::identity_of(review, &key_of(review, "PERSON_2")).unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    written(cx);
+    let id = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let view = reopened(&tabs, cx, id);
+    let text = copied(&view, cx);
+    assert!(text.ends_with(". Марина обратилась в суд."), "{text}");
+}
+
+/// The key of the identity of `review` called `alias`.
+fn key_of(review: &mdoc_pii::Review, alias: &str) -> String {
+    let id = crate::names::called(review, alias).unwrap();
+    review.identity(id).unwrap().key.clone()
+}
+
+/// Done when: a value kept in one place and marked Not a name in another
+/// copies: each mention excuses the value where it stands.
+#[gpui::test]
+fn a_value_kept_once_and_not_a_name_once_copies(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Anna Petrova paid 18,500 in May and 18,500 in June.";
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "paid.md",
+        text,
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let start = source.find("18,500").unwrap();
+        let review = view.pii.review_mut();
+        let value = (review.add_manual(&source, start..start + 6, Other)).unwrap();
+        let mentions = review.variant(value).unwrap().mentions.clone();
+        assert_eq!(mentions.len(), 2, "both places");
+        let second = mentions[1].clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (value, range)));
+        let silenced = std::iter::once((second.start, second.end)).collect();
+        review.not_a_name_mentions(Vec::new(), &silenced);
+        view.review_changed(cx);
+    });
+    written(cx);
+    let text = copied(&view, cx);
+    assert!(
+        text.ends_with("PERSON_1 paid 18,500 in May and 18,500 in June."),
+        "{text}"
+    );
 }
 
 /// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.

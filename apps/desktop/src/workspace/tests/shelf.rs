@@ -4,7 +4,7 @@
 pub(super) mod menu_bar;
 use super::*;
 use crate::shelf::{Readiness, ShelfExports, ShelfKey};
-use mdoc_pii::Category::{Organization, Person};
+use mdoc_pii::Category::{Organization, Other, Person};
 use mdoc_store::document_id::VaultId;
 
 const ORIGINALS: [&str; 5] = [
@@ -743,28 +743,43 @@ fn kept_names_and_scans_in_flight_on_the_shelf(cx: &mut TestAppContext) {
     assert_eq!(row_of(&tabs, id, cx).readiness, Readiness::LeftToReview(1));
 }
 
-/// #1910 reviews: a name kept as written whose Markdown spells it with an
-/// entity ("AT&amp;T", "Northwind&#160;Medical") never shows in its ready
-/// row's preview: the preview reads it decoded and masks it so.
+/// #1910 reviews: a name kept as written never shows in its ready row's
+/// preview, however its Markdown spells it: with an entity ("AT&amp;T",
+/// "Northwind&#160;Medical"), or run into the next word once its emphasis
+/// is hidden ("**18,500**USD"). The preview masks it, or shows none.
 #[gpui::test]
-fn a_kept_name_spelled_with_an_entity_never_shows_in_a_preview(cx: &mut TestAppContext) {
+fn a_kept_name_never_shows_in_a_preview(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
-    for (n, (kept, shown)) in [
-        ("AT&amp;T", "AT&T"),
-        ("Northwind&#160;Medical", "Northwind"),
+    for (n, (text, kept, category, shown)) in [
+        (
+            "Anna Petrova signed the agreement with AT&amp;T today, as both had planned.",
+            "AT&amp;T",
+            Organization,
+            "AT&T",
+        ),
+        (
+            "Anna Petrova signed the agreement with Northwind&#160;Medical today, as planned.",
+            "Northwind&#160;Medical",
+            Organization,
+            "Northwind",
+        ),
+        (
+            "Anna Petrova paid **18,500**USD for services today, as both had planned.",
+            "18,500",
+            Other,
+            "18,500",
+        ),
     ]
     .into_iter()
     .enumerate()
     {
-        let text =
-            format!("Anna Petrova signed the agreement with {kept} today, as both had planned.");
         let id = open_applied(
             &tabs,
             cx,
             dir.path(),
             &format!("{n}.md"),
-            &text,
+            text,
             &[("Anna Petrova", Person)],
         );
         let view = active(&tabs, cx);
@@ -772,19 +787,18 @@ fn a_kept_name_spelled_with_an_entity_never_shows_in_a_preview(cx: &mut TestAppC
             let source = view.editor.read(cx).text().to_owned();
             let start = source.find(kept).unwrap();
             let review = view.pii.review_mut();
-            let org =
-                (review.add_manual(&source, start..start + kept.len(), Organization)).unwrap();
-            let mentions = review.variant(org).unwrap().mentions.clone();
-            review.keep_mentions(mentions.into_iter().map(|range| (org, range)));
+            let held = (review.add_manual(&source, start..start + kept.len(), category)).unwrap();
+            let mentions = review.variant(held).unwrap().mentions.clone();
+            review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
             view.review_changed(cx);
         });
         written(cx);
         let row = row_of(&tabs, id, cx);
         assert_eq!(row.readiness, Readiness::Ready, "{kept}");
-        let preview = row.preview.expect("a ready row with prose has a preview");
-        assert!(preview.text.contains("PERSON_1"), "{}", preview.text);
-        for part in [kept, shown, "Anna"] {
-            assert!(!preview.text.contains(part), "{}", preview.text);
+        if let Some(preview) = row.preview {
+            for part in [kept, shown, "Anna"] {
+                assert!(!preview.text.contains(part), "{}", preview.text);
+            }
         }
     }
 }

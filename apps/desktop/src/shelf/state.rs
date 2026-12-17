@@ -135,13 +135,13 @@ pub(crate) struct OpenTab<'a> {
     pub checking: bool,
     /// Every name the tab knows, pending and kept ones included: they mask
     /// the title and preview, and any left in the text keeps it from
-    /// leaving, unless it stands wholly inside one of `kept`.
+    /// leaving, unless `excused` excuses it where it stands.
     pub names: Restorable,
-    /// Where its review keeps a mention as written, with the alias of the
-    /// name kept there: that name, standing wholly inside it, is excused, as
-    /// the Vault's check excuses a Keep while no other document replaces its
-    /// name (names-saved.md); that check still decides as text leaves.
-    pub kept: Vec<(Range<usize>, Option<String>)>,
+    /// Where its review excuses a name written out: a Not a name mention
+    /// any name inside it (`None`), a kept one only the name it keeps, by
+    /// alias. The Vault's check excuses a Keep so while no other document
+    /// replaces its name (names-saved.md), and still decides as text leaves.
+    pub excused: Vec<(Range<usize>, Option<String>)>,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review
@@ -179,7 +179,7 @@ impl OpenTab<'_> {
         } else if self.checking {
             Readiness::Checking
         } else {
-            match names.known_names_outside(self.text, &self.kept) {
+            match names.known_names_outside(self.text, &self.excused) {
                 0 => Readiness::Ready,
                 missed => Readiness::NamesNotReplaced(missed),
             }

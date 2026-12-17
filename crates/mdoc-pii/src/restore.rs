@@ -843,13 +843,14 @@ impl RestoreMap {
     fn leftovers(&self, text: &str, excused: impl Fn(&Range<usize>, &str) -> bool) -> usize {
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
         // Excused before overlaps are settled: an excused name never hides
-        // another one over it.
-        let (passed, counted): (Vec<_>, Vec<_>) = (self.whole_originals(text).into_iter())
-            .partition(|(range, owner)| excused(range, alias(*owner)));
+        // another one over it, a whole name or a word of one.
+        let counted: Vec<_> = (self.whole_originals(text).into_iter())
+            .filter(|(range, owner)| !excused(range, alias(*owner)))
+            .collect();
         let whole = leftmost_longest(counted);
         // A word inside a whole original or an alias is no leftover of its
         // own: a custom alias may share a word with an original.
-        let taken: Vec<Range<usize>> = (whole.iter().chain(&passed))
+        let taken: Vec<Range<usize>> = (whole.iter())
             .map(|(range, _)| range.clone())
             .chain(self.tokens(text).into_iter().map(|token| token.range))
             .collect();

@@ -134,19 +134,27 @@ impl DocumentView {
     /// tab from being ready, as the shelf counts it.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
         RestoreMap::from_restorable(self.known_identities())
-            .known_names_outside(self.editor.read(cx).text(), &self.kept_places())
+            .known_names_outside(self.editor.read(cx).text(), &self.excused_places())
     }
-    /// Its mentions kept as written, each with the alias of the name it
-    /// keeps: the only name standing inside it that it excuses, as the
-    /// Vault's check excuses a Keep (names-saved.md). One of no name
-    /// excuses none.
-    pub(crate) fn kept_places(&self) -> Vec<(Range<usize>, Option<String>)> {
+    /// Where its review excuses a name written out, as the Vault's check
+    /// does (names-saved.md): a mention marked Not a name, any name inside
+    /// it; a mention kept as written, only the name it keeps, by the alias
+    /// its group shows as now and its own. One kept of no name excuses none.
+    pub(crate) fn excused_places(&self) -> Vec<(Range<usize>, Option<String>)> {
         let review = &self.pii.review;
-        (review.kept_mentions().into_iter())
-            .filter_map(|(range, _, identity)| {
-                let alias = review.identity(identity?)?.alias.clone();
-                Some((range, Some(alias)))
-            })
+        let door = review.names();
+        let kept = (review.kept_mentions().into_iter()).flat_map(|(range, _, identity)| {
+            let identity = identity.and_then(|id| review.identity(id));
+            let own = identity.map(|identity| identity.alias.clone());
+            let shown = identity.and_then(|identity| door.shown(&identity.key));
+            let shown = shown
+                .map(|name| name.alias)
+                .filter(|alias| Some(alias) != own.as_ref());
+            (own.into_iter().chain(shown)).map(move |alias| (range.clone(), Some(alias)))
+        });
+        (review.not_a_name_ranges().into_iter())
+            .map(|range| (range, None))
+            .chain(kept)
             .collect()
     }
     /// The current text after the placeholder note: what Copy for AI, the

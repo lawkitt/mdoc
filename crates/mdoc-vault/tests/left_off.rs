@@ -453,33 +453,36 @@ fn replaced_elsewhere(vault: &Vault, project: &str, wording: &str, category: Cat
 /// #1910 reviews: a Keep excuses only its own name, standing wholly inside
 /// it. A closed letter is not Ready once another document replaces a name
 /// that reaches past the Keep, overlaps it, or stands inside it as another
-/// name (names-saved.md).
+/// name, or holds a word of a person's name past it (names-saved.md).
 #[test]
 fn a_keep_excuses_only_its_own_name() {
-    for (text, kept, other, category) in [
+    use Category::{Organization, Person};
+    for (text, (kept, held), (other, category)) in [
         (
             "Northwind Medical Center wrote.",
-            "Northwind",
-            "Northwind Medical Center",
-            Category::Organization,
+            ("Northwind", Organization),
+            ("Northwind Medical Center", Organization),
         ),
         (
             "New York University wrote.",
-            "New York",
-            "York University",
-            Category::Organization,
+            ("New York", Organization),
+            ("York University", Organization),
         ),
         (
             "Jane Doe Consulting wrote.",
-            "Jane Doe Consulting",
-            "Jane Doe",
-            Category::Person,
+            ("Jane Doe Consulting", Organization),
+            ("Jane Doe", Person),
+        ),
+        (
+            "Smith-Jones signed.",
+            ("Smith", Person),
+            ("Alice Smith-Jones", Person),
         ),
     ] {
         let folder = Folder::new();
         let vault = folder.open();
         let (project, _) = matter(&vault);
-        let letter = keeper(&vault, &project, text, kept, Category::Organization);
+        let letter = keeper(&vault, &project, text, kept, held);
         assert_eq!(
             vault.readiness(&letter).unwrap(),
             Readiness::Ready,

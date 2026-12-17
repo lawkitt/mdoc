@@ -408,7 +408,7 @@ fn open_tab<'a>(
         pending: view.pending(),
         checking: review.awaiting_discovery() || review.edits_unscanned(),
         names: names.clone(),
-        kept: view.kept_places(),
+        excused: view.excused_places(),
         project: view.project.link().cloned(),
         edited: view.lifecycle.edited_at().unwrap_or(SystemTime::UNIX_EPOCH),
         stored: None,

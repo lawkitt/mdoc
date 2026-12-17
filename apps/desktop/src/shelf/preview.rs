@@ -272,16 +272,18 @@ fn squeezed(text: &str) -> String {
     out
 }
 
-/// Whether `text` still spells out a known name of two words or more,
-/// ignoring the spaces, marks and tags between its letters. The preview's
-/// last line of defence against a split the masking did not see.
+/// Whether `text` still spells out a known name, ignoring the spaces,
+/// marks and tags around and between its letters and digits: one of four
+/// or more of them, as the preview shows it. The preview's last line of
+/// defence, read off what it shows whatever its syntax did: a split the
+/// masking did not see, or a name run into the next word once its
+/// emphasis is hidden ("**18,500**USD").
 fn spells_an_original(text: &str, names: &RestoreMap) -> bool {
     let text = squeezed(text);
     names
         .names()
         .iter()
         .flat_map(|identity| identity.originals.iter())
-        .filter(|original| original.split_whitespace().nth(1).is_some())
         .map(|original| squeezed(original))
         .any(|original| original.chars().count() >= 4 && text.contains(&original))
 }
