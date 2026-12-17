@@ -118,12 +118,10 @@ impl Document {
         // In a Project no Keep lets it leave, though its table may not hold
         // the name kept (#1429).
         let kept = (self.review.iter().flat_map(|review| &review.exclusions))
-            .filter(|exclusion| !exclusion.silent)
-            .count();
-        let missed = if self.project.is_some() {
-            missed.max(kept)
-        } else {
-            missed
+            .any(|exclusion| !exclusion.silent);
+        let missed = match self.project {
+            Some(_) if kept => missed.max(1),
+            _ => missed,
         };
         match missed {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,

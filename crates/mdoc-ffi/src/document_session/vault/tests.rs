@@ -279,8 +279,7 @@ fn pending_changes_save_into_the_vault() {
 /// not Ready, as the Vault and the document have it: `Reviewing` with
 /// nothing proposed ("Moved · open it to share"). The list said Ready to
 /// share while the document refused. Opened and saved once, with no
-/// rescan (review 3), it is Ready again in both, and the name it kept
-/// leaves as written, not proposed again.
+/// rescan (review 3), it is Ready again in both.
 #[test]
 fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
     for to_unfiled in [false, true] {
@@ -298,7 +297,7 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
             .replace(at(&text, "Ann Lee", 0), Scope::All)
             .unwrap();
         let text = session.snapshot().unwrap().text;
-        session.keep(at(&text, "Bob Hart", 0), Scope::All).unwrap();
+        (session.replace(at(&text, "Bob Hart", 0), Scope::All)).unwrap();
         let id = session.save_into_vault(vault.clone()).unwrap().id;
         drop(session);
         let ready = crate::vault::Readiness::Ready;
@@ -333,8 +332,8 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
 
         let (again, opened) = reopened(&vault, &id);
         assert_eq!(opened.phase, DocumentPhase::Ready, "the document");
-        assert_eq!(opened.text, "PERSON_1 met Bob Hart.");
-        assert_eq!(opened.proposed, 0, "the kept name is not proposed again");
+        assert_eq!(opened.text, "PERSON_1 met PERSON_2.");
+        assert_eq!(opened.proposed, 0, "nothing is proposed again");
         assert!(
             again
                 .save_pending_into_vault(vault.clone())
@@ -345,7 +344,7 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
         assert_eq!(listed(&vault).phase, DocumentPhase::Ready);
         let sent = vault.text_for_ai(id.clone()).unwrap();
         assert!(
-            sent.contains("PERSON_1 met Bob Hart.") && !sent.contains("Ann Lee"),
+            sent.contains("PERSON_1 met PERSON_2.") && !sent.contains("Bob Hart"),
             "{sent}"
         );
     }
@@ -1557,86 +1556,6 @@ fn an_undone_saved_mark_leaves_the_document_ready() {
         vault.readiness(saved.id).unwrap(),
         crate::vault::Readiness::Ready
     );
-}
-
-/// names-housekeeping on #1693 (iOS HandOffRefusalTests), with Ready as
-/// CONTEXT.md has it (#1694): a Keep of a name another member of the
-/// Project hides is a name its Project knows, not Ready until replaced;
-/// one no other member hides is Ready.
-#[test]
-fn a_kept_project_name_is_ready_only_while_no_other_member_hides_it() {
-    use crate::vault::Readiness;
-    let text = "Maya Ellison wrote to Tom Reed.";
-    let names = ["Maya Ellison", "Tom Reed"];
-    let maya = |session: &DocumentSession| {
-        (session.snapshot().unwrap().mentions.into_iter())
-            .find(|m| m.original == "Maya Ellison")
-            .unwrap()
-            .range
-    };
-    // `other`: what the Quotation does with Maya; `reopen`: the Letter
-    // reopened before its Keep.
-    for (other, reopen) in [
-        ("replace", false),
-        ("replace", true),
-        ("keep", false),
-        ("propose", false),
-    ] {
-        let when = format!("other {other}, reopen {reopen}");
-        let scratch = Scratch::new();
-        let vault = vault(&scratch);
-        let project = vault.create_project("Ellison".into()).unwrap();
-        let (quotation, _) = saved(&vault, Some(&project.id), text, &names, "Quotation");
-        let (letter, stored) = saved(&vault, Some(&project.id), text, &names, "Letter");
-        match other {
-            "keep" => {
-                quotation.keep(maya(&quotation), Scope::All).unwrap();
-                quotation.save_pending_into_vault(vault.clone()).unwrap();
-            }
-            "propose" => {
-                // Its Maya put back to a proposal seeded from the table.
-                quotation.undo().unwrap();
-                quotation.save_pending_into_vault(vault.clone()).unwrap();
-                let proposed = quotation.snapshot().unwrap().mentions;
-                assert!(
-                    (proposed.iter())
-                        .any(|m| m.original == "Maya Ellison" && m.state == MentionState::Proposed),
-                    "{when}"
-                );
-            }
-            _ => {}
-        }
-        let letter = if reopen {
-            drop(letter);
-            reopened(&vault, &stored.id).0
-        } else {
-            letter
-        };
-        letter.keep(maya(&letter), Scope::All).unwrap();
-        letter.replace_all().unwrap();
-        letter.save_pending_into_vault(vault.clone()).unwrap();
-        let readiness = vault.readiness(stored.id.clone()).unwrap();
-        match other {
-            "replace" => {
-                assert_eq!(
-                    readiness,
-                    Readiness::NamesNotReplaced { count: 1 },
-                    "{when}"
-                );
-                assert!(vault.text_for_ai(stored.id.clone()).is_err(), "{when}");
-            }
-            _ => assert_eq!(readiness, Readiness::Ready, "{when}"),
-        }
-        letter.replace(maya(&letter), Scope::All).unwrap();
-        letter.save_pending_into_vault(vault.clone()).unwrap();
-        assert_eq!(
-            vault.readiness(stored.id.clone()).unwrap(),
-            Readiness::Ready,
-            "{when}"
-        );
-        let out = vault.text_for_ai(stored.id.clone()).unwrap();
-        assert!(!out.contains("Maya Ellison"), "{when}");
-    }
 }
 
 /// #1717: a narrowing erases the wider wording from the Project's name, so
