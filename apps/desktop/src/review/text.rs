@@ -485,7 +485,11 @@ pub(super) const FOR_AI: &str = "For AI";
 pub(super) const VISIBLE_IN_AI_COPY: &str = "Visible in the AI copy";
 /// A Keep that reaches several places asks first.
 pub(super) fn keep_everywhere(places: usize) -> String {
-    format!("The original wording will appear in the AI copy in all {places} places.")
+    format!("All {places} places will show the original wording in the AI copy.")
+}
+/// The confirmation's Keep, saying how far it reaches.
+pub(super) fn keep_all(places: usize) -> String {
+    format!("Keep all {places}")
 }
 pub(super) fn same_as_name(name: impl Display) -> String {
     format!("Same as {name}")

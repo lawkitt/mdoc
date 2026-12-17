@@ -567,6 +567,13 @@ fn keeping_several_places_waits_for_the_confirmation(cx: &mut gpui::TestAppConte
         app.keep_from_card(annotation, 2, window, cx);
         assert!(!app.active_is_kept(), "the first press only asks");
         assert_eq!(app.pii.mapping.confirm_keep, Some(annotation));
+        app.escape_popup(window, cx);
+        assert_eq!(
+            app.pii.mapping.confirm_keep, None,
+            "Esc cancels the question"
+        );
+        assert!(app.pii.popup.is_some(), "and leaves the card open");
+        app.keep_from_card(annotation, 2, window, cx);
         app.keep_from_card(annotation, 2, window, cx);
         assert!(app.active_is_kept(), "the confirmation keeps");
         assert_eq!(app.pii.mapping.confirm_keep, None);

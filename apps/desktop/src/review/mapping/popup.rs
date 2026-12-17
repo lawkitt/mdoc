@@ -1125,9 +1125,21 @@ impl DocumentView {
                 self.pii.mapping.close_pickers();
             }
             "keep" => self.toggle_replace(window, cx),
-            "ask-keep" => self.pii.mapping.confirm_keep = self.active_annotation(),
+            "ask-keep" => {
+                self.pii.mapping.confirm_keep = self.active_annotation();
+                let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
+                window.focus(&cancel, cx);
+            }
             _ => self.undo_last_step(window, cx),
         }
+        cx.notify();
+    }
+    /// The Keep confirmation's Cancel, or Esc: back to the footer, focus on
+    /// the Keep that asked.
+    pub(in crate::review) fn cancel_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pii.mapping.confirm_keep = None;
+        let keep = self.pii.popup_control_focus("direct-keep", cx);
+        window.focus(&keep, cx);
         cx.notify();
     }
     /// Keep as written from the card: at once for one place; for several,
@@ -1215,7 +1227,9 @@ impl DocumentView {
         if self.close_panel_menu(window, cx) {
             return;
         }
-        if self.pii.mapping.close_pickers() {
+        if self.pii.mapping.confirm_keep.is_some() {
+            self.cancel_keep(window, cx);
+        } else if self.pii.mapping.close_pickers() {
             window.focus(&self.pii.focus, cx);
         } else if self
             .selected_entity()

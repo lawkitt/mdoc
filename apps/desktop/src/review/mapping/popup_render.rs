@@ -942,11 +942,7 @@ impl DocumentView {
                                         cx,
                                     ))
                                     .on_click(cx.listener(
-                                        |this, _, window, cx| {
-                                            this.pii.mapping.confirm_keep = None;
-                                            window.focus(&this.pii.focus, cx);
-                                            cx.notify();
-                                        },
+                                        |this, _, window, cx| this.cancel_keep(window, cx),
                                     )),
                                 )
                                 .child(div().flex_1())
@@ -954,7 +950,7 @@ impl DocumentView {
                                     secondary(
                                         self.popup_control(
                                             "direct-keep-confirm",
-                                            text::KEEP_AS_WRITTEN,
+                                            text::keep_all(places),
                                             enabled,
                                             cx,
                                         ),
@@ -1241,6 +1237,31 @@ impl DocumentView {
         enabled: bool,
         cx: &App,
     ) -> crate::ui::Control {
+        self.menu_row_in(id, label, detail, checked, checked.is_some(), enabled, cx)
+    }
+    /// An action row in a menu that ticks a row elsewhere: blank where the
+    /// tick goes, so every label starts on one line.
+    fn menu_action_row(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
+        self.menu_row_in(id, label, detail, None, true, enabled, cx)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn menu_row_in(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        checked: Option<bool>,
+        gutter: bool,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
         let palette = self.theme.get().pdf_style();
         let label = label.into();
         self.menu_control(id, enabled, cx)
@@ -1256,12 +1277,12 @@ impl DocumentView {
             .flex()
             .items_center()
             .gap_2()
-            .when_some(checked, |v, checked| {
+            .when(gutter, |v| {
                 v.child(
                     div()
                         .w(px(12.))
                         .flex_shrink_0()
-                        .child(if checked { "✓" } else { "" }),
+                        .child(if checked == Some(true) { "✓" } else { "" }),
                 )
             })
             .child(div().flex_1().min_w_0().text_ellipsis().child(label))
@@ -1529,11 +1550,10 @@ impl DocumentView {
         self.menu_surface("direct-alias-menu")
             .when(changed && !draft.is_empty(), |v| {
                 v.child(
-                    self.menu_row(
+                    self.menu_action_row(
                         "direct-use-alias",
                         text::rename_to(draft),
                         text::mentions(selected_count),
-                        None,
                         enabled,
                         cx,
                     )
@@ -1544,15 +1564,8 @@ impl DocumentView {
                 )
             })
             .child(
-                self.menu_row(
-                    "direct-new-alias",
-                    text::NEW_ALIAS,
-                    new_alias,
-                    None,
-                    enabled,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+                self.menu_action_row("direct-new-alias", text::NEW_ALIAS, new_alias, enabled, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
             )
             // The name it stands for now, ticked, before the others.
             .child(self.menu_rule())
@@ -1609,8 +1622,9 @@ impl DocumentView {
                                     .when(this.pii.mapping.target_index == Some(index), |v| {
                                         v.bg(palette.placeholder_bg)
                                     })
-                                    // The name first, as the reader knows it; its
-                                    // alias after.
+                                    // The name first, as the reader knows it, on
+                                    // the ticked row's line; its alias after.
+                                    .child(div().w(px(12.)).flex_shrink_0())
                                     .child(div().flex_1().min_w_0().text_ellipsis().child(original))
                                     .child(
                                         div()
@@ -1636,11 +1650,10 @@ impl DocumentView {
             })
             .when(others > 0, |v| {
                 v.child(
-                    self.menu_row(
+                    self.menu_action_row(
                         "direct-other-categories",
                         text::OTHER_CATEGORIES,
                         "›",
-                        None,
                         enabled,
                         cx,
                     )
