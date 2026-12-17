@@ -6,6 +6,5 @@
   of a name that wraps. A click just beside the name card closes it. The
   selection's Replace pill opens below the selection, not over the table
   row above it. An alias in a table cell is coloured in For AI like
-  anywhere else, and Text shows a replaced name in a table cell in its
-  real wording, as in a paragraph, and copies it so. A heading's `#`
-  shown while editing no longer sits on the drag handle (#1429).
+  anywhere else. A heading's `#` shown while editing no longer sits on the
+  drag handle (#1429).

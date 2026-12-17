@@ -3291,21 +3291,6 @@ fn line_pads(bg: Option<CodeBg>, table: Option<&TableRow>) -> (Pixels, Pixels) {
     (top, bot)
 }
 
-/// The drawn names wholly inside `line_start..line_end`, line-local.
-fn line_local_names(
-    substitutions: &[(Range<usize>, SharedString)],
-    line_start: usize,
-    line_end: usize,
-) -> Vec<(Range<usize>, SharedString)> {
-    let i = substitutions.partition_point(|(r, _)| r.end <= line_start);
-    substitutions[i..]
-        .iter()
-        .take_while(|(r, _)| r.start < line_end)
-        .filter(|(r, _)| r.start >= line_start && r.end <= line_end)
-        .map(|(r, w)| ((r.start - line_start)..(r.end - line_start), w.clone()))
-        .collect()
-}
-
 /// Recolour `runs` over `tints` (line-local source ranges). `map` takes a
 /// display byte to its source byte; `None` means display is source.
 pub(crate) fn tint_runs(
@@ -3916,8 +3901,6 @@ fn shape_document(
                     shade: md.map_or(hsla(0., 0., 0., 0.), |m| m.code_bg),
                     rtl: r.rtl,
                     tints: Vec::new(),
-                    // Its height and every cell path draw names as drawn.
-                    names: line_local_names(substitutions, line_start, line_end),
                 }
             });
 
@@ -4251,7 +4234,15 @@ fn shape_document(
             };
             // This line's drawn names, line-local; part of the key so a
             // height cached for one drawing never stands for the other.
-            let line_names = line_local_names(substitutions, line_start, line_end);
+            let line_names: Vec<(Range<usize>, SharedString)> = {
+                let i = substitutions.partition_point(|(r, _)| r.end <= line_start);
+                substitutions[i..]
+                    .iter()
+                    .take_while(|(r, _)| r.start < line_end)
+                    .filter(|(r, _)| r.start >= line_start && r.end <= line_end)
+                    .map(|(r, w)| ((r.start - line_start)..(r.end - line_start), w.clone()))
+                    .collect()
+            };
             let key = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -4683,7 +4674,6 @@ fn table_body_row_height(
             f32::from(*w).to_bits().hash(&mut h);
         }
         t.is_header.hash(&mut h);
-        t.names.hash(&mut h);
         run_epoch.hash(&mut h);
         h.finish()
     };
@@ -4691,7 +4681,14 @@ fn table_body_row_height(
     let rows = match hit {
         Some(r) => r,
         None => {
-            let r = table_row_wrap_rows(window, t, base_font, base_font_size);
+            let r = table_row_wrap_rows(
+                window,
+                &t.cells,
+                &t.col_widths,
+                t.is_header,
+                base_font,
+                base_font_size,
+            );
             caches.cell_rows.borrow_mut().insert(row_key, r);
             r
         }

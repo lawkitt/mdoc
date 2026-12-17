@@ -411,10 +411,9 @@ fn a_copy_from_a_table_holds_what_the_table_draws(cx: &mut gpui::TestAppContext)
     });
     cx.dispatch_action(mdoc_editor::Copy);
     cx.run_until_parked();
-    // Text draws the real wording in a cell, as in a paragraph.
     let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
     assert!(
-        copied.contains("Anna") && !copied.contains("PERSON_1"),
+        copied.contains("PERSON_1") && !copied.contains("Anna"),
         "{copied}"
     );
 }
