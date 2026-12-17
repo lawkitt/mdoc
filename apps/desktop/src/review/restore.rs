@@ -174,7 +174,8 @@ impl DocumentView {
     /// Where its review excuses a name written out, as the Vault's check
     /// does (names-saved.md): a mention marked Not a name, any name inside
     /// it; a mention kept as written, only the name it keeps, by the alias
-    /// its group shows as now and its own. One kept of no name excuses none.
+    /// its group shows as now and its own. One kept of no name excuses none
+    /// (an empty alias) but still parts nothing beside it.
     pub(crate) fn excused_places(&self) -> Vec<(Range<usize>, Option<String>)> {
         let review = &self.pii.review;
         let door = review.names();
@@ -185,7 +186,9 @@ impl DocumentView {
             let shown = shown
                 .map(|name| name.alias)
                 .filter(|alias| Some(alias) != own.as_ref());
-            (own.into_iter().chain(shown)).map(move |alias| (range.clone(), Some(alias)))
+            let none = own.is_none().then(String::new);
+            (own.into_iter().chain(shown).chain(none))
+                .map(move |alias| (range.clone(), Some(alias)))
         });
         (review.not_a_name_ranges().into_iter())
             .map(|range| (range, None))

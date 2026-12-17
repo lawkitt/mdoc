@@ -142,7 +142,8 @@ pub(super) struct Known {
     /// its saved review does not open there.
     render: Option<Vec<(Range<usize>, String)>>,
     /// Its Not a name and Keep occurrences in its stored text, a Keep's
-    /// with the alias its name shows as: what each excuses.
+    /// with the alias its name shows as: what each excuses. A Keep that
+    /// excuses nothing has an empty alias.
     exempt: Vec<(Range<usize>, Option<String>)>,
     /// The aliases of the names its Keeps keep that another document of
     /// its owner hides or a reply of its own names now: each counts as
@@ -457,11 +458,22 @@ impl Vault {
             let (kept, revoked): (Vec<_>, Vec<_>) =
                 keeps.into_iter().partition(|(g, _)| excused(g));
             known.revoked = (revoked.iter()).filter_map(|(g, _)| alias(g)).collect();
-            let exempt = (review.exclusions.iter())
-                .filter(|exclusion| exclusion.silent)
-                .map(|exclusion| (exclusion.range.clone(), None))
-                .chain((kept.into_iter()).filter_map(|(g, r)| Some((r, Some(alias(&g)?)))))
+            // A Keep that excuses no name (of no name here, revoked) still
+            // parts nothing beside it: an empty alias excuses none.
+            let kept: Vec<_> = (kept.into_iter())
+                .filter_map(|(g, r)| Some((r, Some(alias(&g)?))))
                 .collect();
+            let exempt: Vec<_> = (review.exclusions.iter())
+                .filter_map(|exclusion| {
+                    let range = exclusion.range.clone();
+                    match exclusion.silent {
+                        true => Some((range, None)),
+                        false => (!kept.iter().any(|(r, _)| *r == range))
+                            .then(|| (range, Some(String::new()))),
+                    }
+                })
+                .collect();
+            let exempt = exempt.into_iter().chain(kept).collect();
             known.exempt = exempt;
             // How its names show in the table now (Decision 54).
             let door = names::MemoryNames::of(table);

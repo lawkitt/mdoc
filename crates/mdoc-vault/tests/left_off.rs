@@ -617,6 +617,77 @@ fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
         Organization,
     );
     assert_eq!(vault.readiness(&beside).unwrap(), Readiness::Ready);
+
+    // #1910 review 9: "announced" starts with the kept "Ann" but is a word
+    // of its own.
+    let other = common::new_project(&vault, "Other", &[]);
+    let prose = keeper(
+        &vault,
+        &other.id,
+        "Ann announced the result.",
+        &["Ann"],
+        Person,
+    );
+    assert_eq!(vault.readiness(&prose).unwrap(), Readiness::Ready);
+}
+
+/// #1910 review 9: a name two exclusions spell together counts unless each
+/// of its letters stands where it is excused. The letter keeps "Northwind"
+/// and marks "Medical" Not a name, a note between "Medical" and "Center";
+/// once another document replaces Northwind Medical, it is not Ready.
+#[test]
+fn a_name_a_keep_and_a_not_a_name_spell_counts() {
+    use Category::Organization;
+    let text = "Northwind Medical[^1]Center wrote.\n\n[^1]: A note.\n";
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let letter = keeper(&vault, &project, text, &["Northwind"], Organization);
+    vault
+        .update_document(&letter, |d| {
+            let review = d.review.as_mut().unwrap();
+            review.exclusions.push(SavedExclusion {
+                id: 2,
+                range: 10..17,
+                name: None,
+                silent: true,
+            });
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    replaced_elsewhere(&vault, &project, "Northwind Medical", Organization);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
+/// #1910 review 9: a Keep moved to a Project that does not know its name
+/// keeps no name (names-moves.md) but still parts nothing: once another
+/// document there replaces Northwind Medical, which the kept "Northwind"
+/// and the word after it spell across a note, the letter is not Ready.
+#[test]
+fn a_keep_moved_without_its_name_still_counts_what_it_joins() {
+    use Category::Organization;
+    let text = "Northwind Medical[^1]Center wrote.\n\n[^1]: A note.\n";
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let letter = keeper(&vault, &project, text, &["Northwind"], Organization);
+    let other = common::new_project(&vault, "Other", &[]);
+    vault.move_document(&letter, Some(&other.id)).unwrap();
+    vault
+        .update_document(&letter, |d| d.set_ready(true))
+        .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    replaced_elsewhere(&vault, &other.id, "Northwind Medical", Organization);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
 }
 
 /// #1910 review 4: a surname two people share is excused only where it

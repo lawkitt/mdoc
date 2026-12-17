@@ -789,7 +789,8 @@ impl RestoreMap {
     /// [`Self::known_names`], but a name found wholly inside one of
     /// `excused`, ranges of `text`, is not counted: inside a Not a name
     /// mention (no alias) any name, inside a Keep (the alias its name shows
-    /// as) only that name. Every name is found in the whole text, overlaps
+    /// as) only that name; an empty alias, a Keep of no name, excuses none
+    /// but is read against as the others are. Every name is found in the whole text, overlaps
     /// included, before any is excused, so one reaching past an excused
     /// range or another name inside it still counts: a Keep of "New York"
     /// excuses neither "New York University" nor "York University".
@@ -847,11 +848,17 @@ impl RestoreMap {
     }
     /// The names whose letters and digits, folded (NFC, lowercase), stand
     /// in a row in `text` as detection reads it, touching or overlapping
-    /// one of `excused`: by alias, as `leftovers` counts them. Spaces,
-    /// punctuation, markup, entities, notes and format characters part
-    /// nothing here. Not counted: a name wholly inside a range that excuses
-    /// it, one only the excused ranges' own text spells when each of them
-    /// excuses it, and one wholly inside an alias.
+    /// one of `excused`: by alias, as `leftovers` counts them.
+    ///
+    /// Across an excused range spaces, punctuation, markup, entities, notes
+    /// and format characters part nothing. Beside one, wholly outside it,
+    /// a name counts only where detection's read lost a boundary the source
+    /// has (a note, a format character, a tag between it and the next
+    /// letter), never inside a word: "announced" beside a kept "Ann".
+    ///
+    /// Not counted: a name each of whose letters stands in a range that
+    /// excuses it ("2020 / 2020", both kept, spells no third one), and one
+    /// wholly inside an alias.
     fn near_excused(
         &self,
         text: &str,
@@ -878,9 +885,11 @@ impl RestoreMap {
         let source = |range: &Range<usize>| {
             view.source_offset(range.start, false)..view.source_offset(range.end, true)
         };
-        // Each folded character's byte in `folded` and its place in `text`:
-        // a character and the marks after it compose (NFC), as one place.
-        let (mut folded, mut starts, mut places) = (String::new(), Vec::new(), Vec::new());
+        // Each folded character's byte in `folded`, its place in the view
+        // and in `text`: a character and the marks after it compose (NFC),
+        // as one place.
+        let (mut folded, mut starts) = (String::new(), Vec::new());
+        let (mut shown, mut places) = (Vec::new(), Vec::new());
         let chars: Vec<(usize, char)> = view.text.char_indices().collect();
         let mut i = 0;
         while i < chars.len() {
@@ -896,6 +905,7 @@ impl RestoreMap {
             for c in view.text[at..end].nfc().filter(|c| c.is_alphanumeric()) {
                 for lower in c.to_lowercase() {
                     starts.push(folded.len());
+                    shown.push(at..end);
                     places.push(place.clone());
                     folded.push(lower);
                 }
@@ -935,48 +945,90 @@ impl RestoreMap {
         let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
             return found;
         };
-        // The excused ranges each folded character stands in.
-        let within = |place: &Range<usize>| -> Vec<usize> {
-            (excused.iter().enumerate())
-                .filter(|(_, (e, _))| e.start <= place.start && place.end <= e.end)
-                .map(|(at, _)| at)
-                .collect()
+        // The excused ranges merged, sorted: all of them, those that excuse
+        // any name, and those of each alias.
+        let merged = |ranges: &mut Vec<Range<usize>>| {
+            ranges.sort_by_key(|range| range.start);
+            let mut out: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+            for range in ranges.drain(..) {
+                match out.last_mut() {
+                    Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+                    _ => out.push(range),
+                }
+            }
+            out
         };
-        let held: Vec<Vec<usize>> = places.iter().map(within).collect();
+        let mut every: Vec<_> = excused.iter().map(|(range, _)| range.clone()).collect();
+        let every = merged(&mut every);
+        let mut by_alias: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
+        for (range, alias) in excused {
+            by_alias
+                .entry(alias.as_deref())
+                .or_default()
+                .push(range.clone());
+        }
+        let by_alias: HashMap<_, _> = (by_alias.into_iter())
+            .map(|(alias, mut ranges)| (alias, merged(&mut ranges)))
+            .collect();
+        let covered = |ranges: &[Range<usize>], place: &Range<usize>| {
+            let at = ranges.partition_point(|range| range.start <= place.start);
+            at > 0 && place.end <= ranges[at - 1].end
+        };
+        // How many folded characters before each stand in an excused range:
+        // one sweep, as both are sorted.
+        let mut held = Vec::with_capacity(places.len() + 1);
+        held.push(0usize);
+        let mut range = every.iter().peekable();
+        for place in &places {
+            while range.next_if(|range| range.end < place.end).is_some() {}
+            let inside = range.peek().is_some_and(|range| range.start <= place.start);
+            held.push(held[held.len() - 1] + usize::from(inside));
+        }
+        let held_in = |from: usize, to: usize| held[to] - held[from];
+        // What stands between folded characters `at` and `at + 1`: a
+        // separator detection reads, one its read lost (a note, a format
+        // character, a tag) or nothing, inside a word.
+        let parted = |at: usize| shown[at].end < shown[at + 1].start;
+        let lost = |at: usize| !parted(at) && places[at].end < places[at + 1].start;
+        let inside_word = |at: usize| !parted(at) && !lost(at);
         let aliases: Vec<Range<usize>> = (self.tokens(&view.text).iter())
             .map(|token| source(&token.range))
             .collect();
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
-        let excuses = |at: usize, alias: &str| excused[at].1.as_deref().is_none_or(|a| a == alias);
         for m in matcher.find_overlapping_iter(&folded) {
             let first = starts.partition_point(|s| *s < m.start());
             let last = starts.partition_point(|s| *s < m.end()) - 1;
-            let spanned: HashSet<usize> = held[first..=last].iter().flatten().copied().collect();
+            let inner = held_in(first, last + 1);
             // Against or across an excused range: one of its characters is
             // inside one, or next to one.
-            let touches = !spanned.is_empty()
-                || (first > 0 && !held[first - 1].is_empty())
-                || held.get(last + 1).is_some_and(|h| !h.is_empty());
+            let before = first > 0 && held_in(first - 1, first) > 0;
+            let after = last + 1 < places.len() && held_in(last + 1, last + 2) > 0;
             let range = places[first].start..places[last].end;
-            if !touches
-                || aliases
-                    .iter()
-                    .any(|a| a.start <= range.start && range.end <= a.end)
-            {
+            if (inner == 0 && !before && !after) || covered(&aliases, &range) {
                 continue;
             }
-            let outside = held[first..=last].iter().any(Vec::is_empty);
-            let counts = |owner: usize| {
-                let alias = alias(owner);
-                // Wholly inside one range that excuses it.
-                let inside = (excused.iter()).enumerate().any(|(at, (e, _))| {
-                    e.start <= range.start && range.end <= e.end && excuses(at, alias)
-                });
-                // Only excused text spells it: counted unless one of them
-                // excuses it.
-                !inside && (outside || !spanned.iter().any(|at| excuses(*at, alias)))
+            if inner == 0 {
+                // Wholly beside one: a word of its own, where detection's
+                // read lost a boundary.
+                let edges = [
+                    first.checked_sub(1),
+                    (last + 1 < places.len()).then_some(last),
+                ];
+                let edges = edges.into_iter().flatten();
+                if edges.clone().any(inside_word) || !edges.into_iter().any(lost) {
+                    continue;
+                }
+            }
+            let excuses = |owner: usize| {
+                let any = by_alias.get(&None).map_or(&[][..], Vec::as_slice);
+                let own = (by_alias.get(&Some(alias(owner)))).map_or(&[][..], Vec::as_slice);
+                (places[first..=last].iter())
+                    .all(|place| covered(any, place) || covered(own, place))
             };
-            if let Some(owner) = owners[m.pattern().as_usize()].iter().find(|o| counts(**o)) {
+            if let Some(owner) = owners[m.pattern().as_usize()]
+                .iter()
+                .find(|o| !excuses(**o))
+            {
                 found.insert(alias(*owner).to_owned());
             }
         }
