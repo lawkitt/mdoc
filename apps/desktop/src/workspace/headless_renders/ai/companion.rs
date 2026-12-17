@@ -96,7 +96,6 @@ fn project() -> CompanionProject {
     CompanionProject {
         id: "c".repeat(32),
         name: PROJECT.into(),
-        hue: 210,
     }
 }
 

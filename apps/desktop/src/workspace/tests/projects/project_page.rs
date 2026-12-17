@@ -117,7 +117,6 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
     let (tabs, cx, tab, id) = in_project(cx, dir.path());
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_project(&id, window, cx);
-        tabs.set_project_color(&id, Colour::Teal, window, cx);
     });
     cx.run_until_parked();
     tabs.update_in(cx, |tabs, window, cx| {
@@ -150,7 +149,6 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
     let saved = vault(&tabs, cx).project(&id).unwrap();
-    assert_eq!(saved.colour, Some(Colour::Teal));
     assert_eq!(saved.name, "Petrova v Northwind");
     assert!(
         !(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
@@ -190,9 +188,8 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
 }
 
 /// names-actions.md, Ordering: each change to a Project is its own write,
-/// made to the record the Vault holds when it runs. A colour picked here
-/// and a rename made through another handle at once both stay, as does a
-/// rename here after a colour picked there.
+/// made to the record the Vault holds when it runs. A rename here keeps a
+/// change another handle made meanwhile.
 #[gpui::test]
 fn changes_from_two_handles_at_once_both_stay(cx: &mut TestAppContext) {
     use crate::workspace::projects::ProjectChange;
@@ -211,19 +208,7 @@ fn changes_from_two_handles_at_once_both_stay(cx: &mut TestAppContext) {
         (project.name, project.colour)
     };
 
-    // The colour's write waits its turn while the other handle renames.
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.set_project_color(&project, Colour::Teal, window, cx)
-    });
-    (other.update_project(&project, |p| p.name = "Renamed there".into())).unwrap();
-    cx.run_until_parked();
-    assert_eq!(
-        stored(cx),
-        ("Renamed there".to_string(), Some(Colour::Teal))
-    );
-
-    // The window still shows the old name; its rename keeps the colour
-    // the other handle picked since.
+    // The window has not seen the other handle's change; its rename keeps it.
     (other.update_project(&project, |p| p.colour = Some(Colour::Pink))).unwrap();
     tabs.update(cx, |tabs, cx| {
         let change = ProjectChange::Name("Renamed here".into());
@@ -231,12 +216,16 @@ fn changes_from_two_handles_at_once_both_stay(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(stored(cx), ("Renamed here".to_string(), Some(Colour::Pink)));
-    // The window takes the record back as written: the colour from there.
+    // The window takes the record back as written.
     let shown = cx.update(|_, cx| {
-        let project = tabs.read(cx).projects.project(&project).unwrap();
-        (project.name.clone(), project.colour)
+        tabs.read(cx)
+            .projects
+            .project(&project)
+            .unwrap()
+            .name
+            .clone()
     });
-    assert_eq!(shown, ("Renamed here".to_string(), Some(Colour::Pink)));
+    assert_eq!(shown, "Renamed here");
 }
 
 /// A change of a Project the Vault could not write is left out of the
@@ -257,26 +246,26 @@ fn a_project_change_that_failed_can_be_made_again(cx: &mut TestAppContext) {
     let records = root.join("projects");
     let mode = |mode| std::fs::set_permissions(&records, std::fs::Permissions::from_mode(mode));
 
+    let rename = |cx: &mut VisualTestContext| {
+        tabs.update(cx, |tabs, cx| {
+            let change = crate::workspace::projects::ProjectChange::Name("Renamed".into());
+            tabs.change_project(&project, change, cx)
+        })
+    };
+
     mode(0o555).unwrap();
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.set_project_color(&project, Colour::Teal, window, cx)
-    });
+    rename(cx);
     cx.run_until_parked();
     mode(0o755).unwrap();
     let (notice, shown) = cx.update(|_, cx| {
         let tabs = tabs.read(cx);
-        let shown = tabs.projects.project(&project).unwrap().colour;
+        let shown = tabs.projects.project(&project).unwrap().name.clone();
         (tabs.notices.message().map(str::to_owned), shown)
     });
     assert!(notice.is_some(), "the failed save is reported");
-    assert_ne!(shown, Some(Colour::Teal));
+    assert_ne!(shown, "Renamed");
 
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.set_project_color(&project, Colour::Teal, window, cx)
-    });
+    rename(cx);
     cx.run_until_parked();
-    assert_eq!(
-        vault(&tabs, cx).project(&project).unwrap().colour,
-        Some(Colour::Teal)
-    );
+    assert_eq!(vault(&tabs, cx).project(&project).unwrap().name, "Renamed");
 }

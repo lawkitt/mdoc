@@ -127,10 +127,6 @@ pub(crate) const ADD_DOCUMENT_TO_PROJECT: Command =
     .menu(text::ADD_DOCUMENT_MENU);
 pub(crate) const RENAME_PROJECT: Command =
     Command::new(text::RENAME_PROJECT, || Box::new(workspace::RenameProject));
-pub(crate) const PROJECT_COLOUR: Command = Command::new(text::PROJECT_COLOUR, || {
-    Box::new(workspace::ChangeProjectColour)
-})
-.menu(text::PROJECT_COLOUR_MENU);
 pub(crate) const PROJECT_CATEGORIES: Command = Command::new(text::PROJECT_CATEGORIES, || {
     Box::new(workspace::ProjectCategories)
 })

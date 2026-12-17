@@ -92,7 +92,6 @@ actions!(
         CheckForUpdates,
         AddDocumentToProject,
         RenameProject,
-        ChangeProjectColour,
         ProjectCategories,
         ExportProject,
         DeleteProject,

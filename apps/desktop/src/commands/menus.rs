@@ -146,7 +146,6 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             MenuItem::separator(),
             item(&table::ADD_DOCUMENT_TO_PROJECT),
             item(&table::RENAME_PROJECT),
-            item(&table::PROJECT_COLOUR),
             item(&table::PROJECT_CATEGORIES),
             MenuItem::separator(),
             item(&table::EXPORT_PROJECT),

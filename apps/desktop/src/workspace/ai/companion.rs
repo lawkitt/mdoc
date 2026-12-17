@@ -55,7 +55,6 @@ pub(crate) struct CompanionContent {
 pub(crate) struct CompanionProject {
     pub(crate) id: String,
     pub(crate) name: String,
-    pub(crate) hue: u32,
 }
 
 /// A document of the AI project, as AI apps are told it.
@@ -194,7 +193,6 @@ impl Workspace {
             .map(|project| CompanionProject {
                 id: project.id.clone(),
                 name: project.name.clone(),
-                hue: crate::workspace::ProjectLink::of(project).hue(),
             });
         let documents = match (running, &shared) {
             (Some(running), Some(_)) => running

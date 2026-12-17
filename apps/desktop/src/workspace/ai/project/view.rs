@@ -52,8 +52,7 @@ impl Workspace {
         let card = match shared {
             Some(project) => {
                 let id = project.id.clone();
-                let color =
-                    style::project_color(crate::workspace::ProjectLink::of(&project).hue(), theme);
+                let color = style::project_mark(theme);
                 card.child(
                     div()
                         .flex()
@@ -134,7 +133,7 @@ impl Workspace {
                         })),
                 )
                 .children(badge)
-                .when_some(shared.filter(|_| !counts), |v, project| {
+                .when_some(shared.filter(|_| !counts), |v, _| {
                     v.child(
                         div()
                             .absolute()
@@ -142,10 +141,7 @@ impl Workspace {
                             .right(px(6.))
                             .size(px(7.))
                             .rounded_full()
-                            .bg(style::project_color(
-                                crate::workspace::ProjectLink::of(&project).hue(),
-                                theme,
-                            )),
+                            .bg(style::project_mark(theme)),
                     )
                 })
                 .into_any_element(),
@@ -173,8 +169,7 @@ impl Workspace {
         let rows = (prompt.choices.iter().enumerate()).filter_map(|(index, id)| {
             let project = self.projects.project(id)?;
             let selected = index == prompt.chosen;
-            let color =
-                style::project_color(crate::workspace::ProjectLink::of(project).hue(), theme);
+            let color = style::project_mark(theme);
             Some(
                 ui::control(
                     SharedString::from(format!("ai-share-choice-{index}")),

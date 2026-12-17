@@ -69,14 +69,10 @@ pub fn app_appearance(choice: ThemeChoice) -> Option<gpui::WindowAppearance> {
     }
 }
 
-/// The sidebar dot of a Project with this hue (degrees).
-pub fn project_color(hue: u32, theme: Theme) -> Hsla {
-    hsla(
-        hue as f32 / 360.,
-        0.65,
-        if theme == Theme::Light { 0.32 } else { 0.70 },
-        1.,
-    )
+/// A Project's mark: neutral, like the rest of the chrome. Colour belongs
+/// to names (decision 36).
+pub fn project_mark(theme: Theme) -> Hsla {
+    theme.palette().secondary
 }
 
 pub fn theme_label(choice: ThemeChoice) -> &'static str {
@@ -304,12 +300,8 @@ impl Theme {
         }
     }
 
-    pub fn sidebar_dot(self, hue: u32) -> Hsla {
-        let mut dot = project_color(hue, self);
-        if frosted() {
-            dot.l = self.frost().dot_lightness;
-        }
-        dot
+    pub fn sidebar_dot(self) -> Hsla {
+        self.sidebar_palette().header_muted
     }
 
     pub fn sidebar_caution(self) -> Hsla {

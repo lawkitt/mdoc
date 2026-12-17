@@ -99,7 +99,8 @@ in [CONTEXT.md](../../CONTEXT.md).
 - Promote to Document copies a saved reply, restored with its place's mapping
   as it is then, into a new unreviewed Document with no original; the reply
   stays.
-- A Project colour marks the Project, never a state.
+- A Project colour marks the Project, never a state. The desktop draws
+  it grey, with no picker (decision 36).
 
 ## Vault key access
 

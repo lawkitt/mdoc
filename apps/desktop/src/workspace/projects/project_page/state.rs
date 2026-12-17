@@ -1,23 +1,9 @@
 //! The Project page's state: its segments, where a request to show it
-//! lands, and the words its rows are built from (colours, kinds, counts,
+//! lands, and the words its rows are built from (kinds, counts,
 //! dates). No GPUI.
 
 use crate::workspace::projects::text;
-use mdoc_vault::{Colour, SourceKind};
-
-/// A swatch's name, as the page reads it out.
-pub(crate) fn colour_name(colour: Colour) -> &'static str {
-    match colour {
-        Colour::Red => text::RED,
-        Colour::Orange => text::ORANGE,
-        Colour::Amber => text::AMBER,
-        Colour::Green => text::GREEN,
-        Colour::Teal => text::TEAL,
-        Colour::Blue => text::BLUE,
-        Colour::Violet => text::VIOLET,
-        Colour::Pink => text::PINK,
-    }
-}
+use mdoc_vault::SourceKind;
 
 /// One of the page's three views of its Project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,11 +45,9 @@ impl Segment {
 /// Where a request to show the page lands.
 #[derive(Clone, Copy)]
 pub(in crate::workspace) enum Place {
-    /// Documents, focus on the colour.
+    /// Documents, focus on the title.
     Header,
     Rename,
-    /// The swatches open.
-    Colour,
     /// Names, at Categories to detect.
     Categories,
     /// The page, then the delete question.

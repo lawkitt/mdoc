@@ -138,7 +138,6 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
     let link = ProjectLink {
         id: "c".repeat(32),
         name: "Petrova v Northwind".into(),
-        colour: None,
     };
     // Page furniture and a heading come first; the preview starts at the
     // prose, with its Markdown hidden.
@@ -229,7 +228,6 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
     let link = ProjectLink {
         id: "c".repeat(32),
         name: "Petrova v Northwind".into(),
-        colour: None,
     };
     let mut documents: Vec<ShelfDocument> = ShelfDocument::of_tab(OpenTab {
         id: 2,

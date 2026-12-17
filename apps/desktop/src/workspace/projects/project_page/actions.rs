@@ -11,7 +11,7 @@ use crate::workspace::Workspace;
 use crate::workspace::projects::{ProjectChange, text};
 use gpui::{Context, Focusable, PathPromptOptions, Window, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{Colour, DocumentSummary, ReplySummary};
+use mdoc_vault::{DocumentSummary, ReplySummary};
 use std::{cell::RefCell, collections::HashMap};
 
 impl Workspace {
@@ -80,14 +80,6 @@ impl Workspace {
     ) {
         self.home.drop = None;
         self.drop_on_project(paths, project, window, cx);
-    }
-
-    /// The colour button shows the swatches, or hides them.
-    pub(super) fn toggle_project_swatches(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.project_ui.page.as_mut() {
-            page.swatches = !page.swatches;
-        }
-        cx.notify();
     }
 
     /// Esc in the Add name field empties it.
@@ -342,12 +334,11 @@ impl Workspace {
         let changes = cx.subscribe(&filter, |_, _, _: &SearchInputEvent, cx| cx.notify());
         let segment = match place {
             Place::Categories => Segment::Names,
-            Place::Header | Place::Rename | Place::Colour | Place::Delete => Segment::Documents,
+            Place::Header | Place::Rename | Place::Delete => Segment::Documents,
         };
         let page = ProjectPage {
             id: id.into(),
             segment,
-            swatches: matches!(place, Place::Colour),
             #[cfg(all(
                 debug_assertions,
                 feature = "headless-renders",
@@ -357,7 +348,7 @@ impl Workspace {
             filter,
             add,
             scroll: gpui::ScrollHandle::new(),
-            color_focus: cx.focus_handle().tab_index(0).tab_stop(true),
+            title_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             category_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             controls: RefCell::new(HashMap::new()),
             renaming: None,
@@ -366,7 +357,7 @@ impl Workspace {
         };
         let focus = match place {
             Place::Categories => page.category_focus.clone(),
-            _ => page.color_focus.clone(),
+            _ => page.title_focus.clone(),
         };
         self.project_ui.page = Some(page);
         self.note_destination(crate::workspace::sidebar::navigation::Arrival::Visit, cx);
@@ -404,33 +395,6 @@ impl Workspace {
             .borrow_mut()
             .retain(|id, _| header_control(id));
         page.scroll.set_offset(gpui::point(px(0.), px(0.)));
-        cx.notify();
-    }
-
-    pub(in crate::workspace) fn set_project_color(
-        &mut self,
-        id: &str,
-        colour: Colour,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.change_project(id, ProjectChange::Colour(colour), cx)
-            && let Some(link) = self.projects.project(id).map(ProjectLink::of)
-        {
-            for view in self.tabs.iter().filter_map(|tab| tab.view()) {
-                view.update(cx, |view, cx| {
-                    if view.project.is(id) {
-                        view.project.attach(Some(link.clone()));
-                        cx.notify();
-                    }
-                });
-            }
-            self.checkpoint(window, cx);
-        }
-        if let Some(page) = self.project_ui.page.as_mut() {
-            page.swatches = false;
-            window.focus(&page.color_focus, cx);
-        }
         cx.notify();
     }
 

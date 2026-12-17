@@ -260,49 +260,54 @@ impl DocumentView {
         let name = self.display_name();
         // Right after Move to New Project the Project's name is ready to
         // edit here (#1313): Enter, Tab or a click away saves, Esc keeps it.
-        let project = self.project.link().cloned().map(|link| {
-            let name = match self.project_name_field.clone() {
-                Some(input) => ui::no_drag(
-                    div()
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "header-project-name".into())
-                        })
-                        .flex()
-                        .flex_shrink(1.)
-                        .min_w(px(80.))
-                        .w(px(200.))
-                        .px_1()
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                        .bg(p.bg)
-                        .text_color(p.header_fg)
-                        .on_action(cx.listener(|_, _: &ConfirmProjectName, _, cx| {
-                            cx.emit(TabEvent::Project(ProjectEvent::FinishRename { save: true }));
-                            cx.stop_propagation();
-                        }))
-                        .on_action(cx.listener(|_, _: &CancelProjectName, _, cx| {
-                            cx.emit(TabEvent::Project(ProjectEvent::FinishRename {
-                                save: false,
-                            }));
-                            cx.stop_propagation();
-                        }))
-                        .on_mouse_down_out(cx.listener(|_, _, _, cx| {
-                            cx.emit(TabEvent::Project(ProjectEvent::FinishRename { save: true }));
-                        }))
-                        .child(input),
-                )
-                .into_any_element(),
-                None => div()
-                    .flex_shrink(1.)
-                    .min_w(px(24.))
-                    .truncate()
-                    .text_color(p.header_muted)
-                    .child(link.name.clone())
+        let project =
+            self.project
+                .link()
+                .cloned()
+                .map(|link| match self.project_name_field.clone() {
+                    Some(input) => ui::no_drag(
+                        div()
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "header-project-name".into())
+                            })
+                            .flex()
+                            .flex_shrink(1.)
+                            .min_w(px(80.))
+                            .w(px(200.))
+                            .px_1()
+                            .border_1()
+                            .border_color(p.border)
+                            .rounded(px(crate::ui::tokens::RADIUS_SMALL))
+                            .bg(p.bg)
+                            .text_color(p.header_fg)
+                            .on_action(cx.listener(|_, _: &ConfirmProjectName, _, cx| {
+                                cx.emit(TabEvent::Project(ProjectEvent::FinishRename {
+                                    save: true,
+                                }));
+                                cx.stop_propagation();
+                            }))
+                            .on_action(cx.listener(|_, _: &CancelProjectName, _, cx| {
+                                cx.emit(TabEvent::Project(ProjectEvent::FinishRename {
+                                    save: false,
+                                }));
+                                cx.stop_propagation();
+                            }))
+                            .on_mouse_down_out(cx.listener(|_, _, _, cx| {
+                                cx.emit(TabEvent::Project(ProjectEvent::FinishRename {
+                                    save: true,
+                                }));
+                            }))
+                            .child(input),
+                    )
                     .into_any_element(),
-            };
-            (name, link)
-        });
+                    None => div()
+                        .flex_shrink(1.)
+                        .min_w(px(24.))
+                        .truncate()
+                        .text_color(p.header_muted)
+                        .child(link.name.clone())
+                        .into_any_element(),
+                });
         let crumb = div()
             .flex()
             .items_center()
@@ -310,16 +315,8 @@ impl DocumentView {
             .min_w_0()
             .flex_shrink(1.)
             .text_size(px(crate::ui::tokens::TEXT_BODY))
-            .when_some(project, |v, (project_name, link)| {
-                v.child(
-                    div()
-                        .size(px(7.))
-                        .rounded_full()
-                        .flex_shrink_0()
-                        .bg(style::project_color(link.hue(), theme)),
-                )
-                .child(project_name)
-                .child(
+            .when_some(project, |v, project_name| {
+                v.child(project_name).child(
                     gpui::svg()
                         .data(ui::Icon::ChevronRight.data())
                         .size(px(12.))

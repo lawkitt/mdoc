@@ -351,8 +351,6 @@ pub struct Frost {
     /// Row states, as tints over the ground.
     pub hover: Hsla,
     pub selected: Hsla,
-    /// A Project dot's lightness (3:1).
-    pub dot_lightness: f32,
 }
 
 /// How much of the tint covers the blur: more glass fails the worst case.
@@ -372,7 +370,6 @@ pub fn frost(theme: Theme) -> Frost {
             review: grey(0x6b4a00),
             hover: tint(0., 0.04),
             selected: tint(0., 0.06),
-            dot_lightness: 0.28,
         },
         Theme::Dark => Frost {
             tint: cover(grey(0x111113)),
@@ -382,7 +379,6 @@ pub fn frost(theme: Theme) -> Frost {
             review: gpui::hsla(43. / 360., 0.75, 0.55, 1.),
             hover: tint(1., 0.04),
             selected: tint(1., 0.06),
-            dot_lightness: 0.72,
         },
     }
 }
@@ -608,7 +604,7 @@ mod contrast_tests {
         let mut failed = Vec::new();
         for theme in [Theme::Light, Theme::Dark] {
             let (f, p) = (frost(theme), palette(theme));
-            let mut rows = vec![
+            let rows = vec![
                 ("text", f.text, 4.5),
                 ("secondary", f.secondary, 4.5),
                 ("destructive", f.destructive, 4.5),
@@ -618,11 +614,6 @@ mod contrast_tests {
                 ("header", p.text, 4.5),
                 ("header secondary", p.secondary, 4.5),
             ];
-            for swatch in mdoc_vault::Colour::ALL {
-                let mut dot = crate::ui::style::project_color(swatch.hue(), theme);
-                dot.l = f.dot_lightness;
-                rows.push(("dot", dot, 3.));
-            }
             let mut side = std::collections::HashMap::new();
             for (desktop, l) in [("black", 0.), ("white", 1.)] {
                 let ground = blend(tint(l, 1.), f.tint);

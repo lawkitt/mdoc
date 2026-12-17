@@ -1,7 +1,7 @@
 //! Projects' view: the Open Project list.
 
 use super::text;
-use crate::workspace::{Workspace, projects::ProjectLink};
+use crate::workspace::Workspace;
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, div, prelude::*, px};
 use std::collections::HashSet;
@@ -24,11 +24,6 @@ impl Workspace {
             .summaries()
             .into_iter()
             .map(|summary| {
-                let link = ProjectLink {
-                    id: summary.id.clone(),
-                    name: summary.name.clone(),
-                    colour: summary.colour,
-                };
                 let open_id = summary.id.clone();
                 let delete_id = summary.id.clone();
                 let documents = self.project_document_count(&summary.id);
@@ -50,7 +45,7 @@ impl Workspace {
                             .size(px(8.))
                             .flex_shrink_0()
                             .rounded_full()
-                            .bg(style::project_color(link.hue(), theme)),
+                            .bg(style::project_mark(theme)),
                     )
                     .child(
                         crate::ui::focus_ring(

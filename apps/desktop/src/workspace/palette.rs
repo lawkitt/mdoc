@@ -90,7 +90,6 @@ enum Command {
 #[derive(Clone, Copy)]
 pub(super) enum PageAction {
     RenameProject,
-    ProjectColour,
     ProjectCategories,
     AddDocument,
     ExportProject,

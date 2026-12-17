@@ -205,10 +205,6 @@ impl Workspace {
         let palette = theme.sidebar_palette();
         let id = project.id.clone();
         let key = RowKey::Project(id.clone());
-        let hue = project
-            .colour
-            .unwrap_or_else(|| mdoc_vault::Colour::for_id(&project.id))
-            .hue();
         let menu_open = self.context_menu_open();
         self.tree_row(
             &key,
@@ -251,7 +247,7 @@ impl Workspace {
                 .size(px(crate::ui::tokens::DOT))
                 .flex_shrink_0()
                 .rounded_full()
-                .bg(theme.sidebar_dot(hue)),
+                .bg(theme.sidebar_dot()),
         )
         .child(
             div()

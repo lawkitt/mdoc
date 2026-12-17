@@ -4,9 +4,9 @@
 //! focused control can hide them.
 use super::Workspace;
 use crate::workspace::{
-    AddDocumentToProject, ChangeProjectColour, CheckForUpdates, DeleteProject, ExportProject,
-    MoveToNewProject, MoveToProject, New, NewProject, Open, OpenProject, ProjectCategories, Quit,
-    RenameProject, Settings, ToggleFocus, ToggleSidebar, ToggleTheme, palette::PageAction,
+    AddDocumentToProject, CheckForUpdates, DeleteProject, ExportProject, MoveToNewProject,
+    MoveToProject, New, NewProject, Open, OpenProject, ProjectCategories, Quit, RenameProject,
+    Settings, ToggleFocus, ToggleSidebar, ToggleTheme, palette::PageAction,
     palette::shortcuts_ui::ShowShortcuts,
 };
 use gpui::{App, Context, Window};
@@ -50,9 +50,6 @@ pub(crate) fn bind(cx: &mut App) {
     });
     app_action::<RenameProject>(cx, |this, window, cx| {
         this.run_page_action(PageAction::RenameProject, window, cx)
-    });
-    app_action::<ChangeProjectColour>(cx, |this, window, cx| {
-        this.run_page_action(PageAction::ProjectColour, window, cx)
     });
     app_action::<ProjectCategories>(cx, |this, window, cx| {
         this.run_page_action(PageAction::ProjectCategories, window, cx)

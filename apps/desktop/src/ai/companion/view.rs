@@ -112,7 +112,7 @@ impl CompanionView {
                         .flex_shrink_0()
                         .size(px(8.))
                         .rounded_full()
-                        .bg(style::project_color(project.hue, theme)),
+                        .bg(style::project_mark(theme)),
                 )
                 .child(
                     div()

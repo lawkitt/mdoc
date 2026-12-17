@@ -452,17 +452,7 @@ impl Workspace {
         // A document's place: its Project's dot and name, or Unfiled.
         let place = |project: Option<&str>| -> (Option<Hsla>, String) {
             match project.and_then(|id| projects.get(id)) {
-                Some(project) => {
-                    let link = crate::workspace::ProjectLink {
-                        id: project.id.clone(),
-                        name: project.name.clone(),
-                        colour: project.colour,
-                    };
-                    (
-                        Some(style::project_color(link.hue(), theme)),
-                        project.name.clone(),
-                    )
-                }
+                Some(project) => (Some(style::project_mark(theme)), project.name.clone()),
                 None => (None, text::UNFILED.to_string()),
             }
         };

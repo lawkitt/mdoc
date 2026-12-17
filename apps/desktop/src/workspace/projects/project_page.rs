@@ -17,7 +17,6 @@ use std::{cell::RefCell, collections::HashMap};
 pub(in crate::workspace) struct ProjectPage {
     id: String,
     segment: Segment,
-    swatches: bool,
     #[cfg(all(
         debug_assertions,
         feature = "headless-renders",
@@ -27,7 +26,8 @@ pub(in crate::workspace) struct ProjectPage {
     filter: Entity<SearchInput>,
     add: Entity<SearchInput>,
     scroll: gpui::ScrollHandle,
-    color_focus: FocusHandle,
+    /// The title: where the page's focus starts.
+    title_focus: FocusHandle,
     category_focus: FocusHandle,
     controls: RefCell<HashMap<String, FocusHandle>>,
     /// The names list's Rename, while its field shows.
@@ -40,7 +40,6 @@ pub(in crate::workspace) struct ProjectPage {
 /// Controls of the header and the segment row, kept across segments.
 fn header_control(id: &str) -> bool {
     id.starts_with("project-segment-")
-        || id.starts_with("project-swatch-")
         || matches!(
             id,
             "project-page-rename"

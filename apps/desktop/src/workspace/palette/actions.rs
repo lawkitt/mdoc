@@ -508,7 +508,6 @@ impl Workspace {
                 PageAction::AddDocument,
             ),
             row(table::RENAME_PROJECT.label, PageAction::RenameProject),
-            row(table::PROJECT_COLOUR.label, PageAction::ProjectColour),
             row(
                 table::PROJECT_CATEGORIES.label,
                 PageAction::ProjectCategories,
@@ -540,9 +539,6 @@ impl Workspace {
             (PageAction::AddDocument, _, Some(id)) => self.add_document_to_project(id, window, cx),
             (PageAction::RenameProject, _, Some(id)) => {
                 self.show_project_page(&id, Place::Rename, window, cx)
-            }
-            (PageAction::ProjectColour, _, Some(id)) => {
-                self.show_project_page(&id, Place::Colour, window, cx)
             }
             (PageAction::ProjectCategories, _, Some(id)) => {
                 self.show_project_page(&id, Place::Categories, window, cx)

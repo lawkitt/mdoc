@@ -313,11 +313,11 @@ impl ShelfRows {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .when_some(document.project.as_ref(), |header, project| {
+            .when_some(document.project.as_ref(), |header, _| {
                 header.child(
                     label(
                         document.project_label.clone().unwrap_or_default(),
-                        style::project_color(project.hue(), theme),
+                        style::project_mark(theme),
                     )
                     .flex_shrink(1.)
                     .min_w_0()

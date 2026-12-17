@@ -166,15 +166,6 @@ pub(crate) fn numbered(name: &str, n: usize) -> String {
 
 // ---- The Project page -----------------------------------------------------
 
-/// A swatch's name, as the page reads it out.
-pub(crate) const RED: &str = "Red";
-pub(crate) const ORANGE: &str = "Orange";
-pub(crate) const AMBER: &str = "Amber";
-pub(crate) const GREEN: &str = "Green";
-pub(crate) const TEAL: &str = "Teal";
-pub(crate) const BLUE: &str = "Blue";
-pub(crate) const VIOLET: &str = "Violet";
-pub(crate) const PINK: &str = "Pink";
 /// The segments.
 pub(crate) const DOCUMENTS: &str = "Documents";
 pub(crate) const REPLIES: &str = "Replies";
@@ -186,7 +177,6 @@ pub(crate) const PROJECT_VIEW: &str = "Project view";
 pub(crate) const PROJECT: &str = "Project";
 /// The ⋯ menu.
 pub(crate) const RENAME: &str = "Rename";
-pub(crate) const COLOUR: &str = "Colour";
 pub(crate) const CATEGORIES_TO_DETECT: &str = "Categories to detect";
 pub(crate) const EXPORT_PROJECT: &str = crate::commands::table::EXPORT_PROJECT.label;
 pub(crate) const DELETE_PROJECT: &str = crate::commands::table::DELETE_PROJECT.label;
@@ -194,7 +184,6 @@ pub(crate) const DELETE_PROJECT: &str = crate::commands::table::DELETE_PROJECT.l
 pub(crate) fn rename(name: &str) -> String {
     format!("Rename {}", name)
 }
-pub(crate) const PROJECT_COLOUR: &str = "Project colour";
 pub(crate) const ADD_DOCUMENT: &str = "Add document";
 pub(crate) fn actions_for(name: &str) -> String {
     format!("Actions for Project {}", name)

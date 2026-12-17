@@ -1,9 +1,8 @@
 //! The Project page's view: the header, the segment row and the three
 //! segments, with the ⋯ menu. It reads the owner's methods, never the Vault.
 
-use super::state::{Place, Segment, colour_name, created_date, kind_label, project_counts};
+use super::state::{Place, Segment, created_date, kind_label, project_counts};
 use crate::ui::MenuPanel;
-use crate::workspace::ProjectLink;
 use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
@@ -12,7 +11,7 @@ use crate::workspace::{
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, Focusable, SharedString, Window, div, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{Colour, DocumentSummary, Project, ReplySummary, SourceKind};
+use mdoc_vault::{DocumentSummary, Project, ReplySummary, SourceKind};
 
 pub(super) fn section(label: &'static str) -> gpui::Div {
     div()
@@ -66,7 +65,6 @@ impl Workspace {
             .menu_dismiss(cx, |this, _, _, cx| this.dismiss_project_header_menu(cx));
         for (key, label, place) in [
             ("project-action-rename", text::RENAME, Place::Rename),
-            ("project-action-colour", text::COLOUR, Place::Colour),
             (
                 "project-action-categories",
                 text::CATEGORIES_TO_DETECT,
@@ -153,12 +151,6 @@ impl Workspace {
                 .text_size(px(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
-        .child(
-            div()
-                .size(px(8.))
-                .rounded_full()
-                .bg(style::project_color(ProjectLink::of(&project).hue(), theme)),
-        )
         .child(text::PROJECT)
         .child(div().flex_1())
         .children(
@@ -212,7 +204,7 @@ impl Workspace {
         let page = self.project_ui.page.as_ref().unwrap();
         let id = id.into();
         let focus = match id.as_ref() {
-            "project-page-color" => page.color_focus.clone(),
+            "project-page-rename" => page.title_focus.clone(),
             "page-category-PERSON" => page.category_focus.clone(),
             _ => page
                 .controls
@@ -287,7 +279,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Colour, title, counts, Add document and ⋯.
+    /// Title, counts, Add document and ⋯.
     pub(super) fn project_heading(
         &self,
         project: &Project,
@@ -295,7 +287,6 @@ impl Workspace {
         replies: usize,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let page = self.project_ui.page.as_ref().unwrap();
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let id = project.id.clone();
@@ -340,7 +331,6 @@ impl Workspace {
                 }))
                 .into_any_element(),
         };
-        let color = style::project_color(ProjectLink::of(project).hue(), theme);
         let (add, menu) = (id.clone(), id.clone());
         div()
             .flex()
@@ -351,15 +341,6 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(
-                        self.page_control("project-page-color", "", cx)
-                            .aria_label(text::PROJECT_COLOUR)
-                            .p_2()
-                            .child(div().size(px(16.)).rounded_full().bg(color))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.toggle_project_swatches(cx)),
-                            ),
-                    )
                     .child(name)
                     .children(self.project_ask_button(&project.id, cx))
                     .child(
@@ -393,43 +374,6 @@ impl Workspace {
                     .child(project_counts(documents, replies, names, project.created)),
             )
             .children(self.ai_project_chip(project, cx))
-            .when(page.swatches, |v| {
-                v.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .children(Colour::ALL.into_iter().map(|swatch| {
-                            let id = id.clone();
-                            let name = colour_name(swatch);
-                            self.page_control(
-                                SharedString::from(format!("project-swatch-{name}")),
-                                name,
-                                cx,
-                            )
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .size(px(12.))
-                                    .rounded_full()
-                                    .bg(style::project_color(swatch.hue(), theme)),
-                            )
-                            .aria_selected(
-                                project
-                                    .colour
-                                    .unwrap_or_else(|| Colour::for_id(&project.id))
-                                    == swatch,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.set_project_color(&id, swatch, window, cx)
-                                },
-                            ))
-                        })),
-                )
-            })
     }
 
     /// The Project's documents by title, each opening on a click, with

@@ -4,7 +4,7 @@
 
 use crate::app::clock;
 use mdoc_store::lists::ListChanges;
-use mdoc_vault::{Colour, Project, ProjectSummary};
+use mdoc_vault::{Project, ProjectSummary};
 use std::collections::HashSet;
 
 /// What a tab, a reply and the shelf know of a Project.
@@ -12,7 +12,6 @@ use std::collections::HashSet;
 pub(crate) struct ProjectLink {
     pub(crate) id: String,
     pub(crate) name: String,
-    pub(crate) colour: Option<Colour>,
 }
 
 impl ProjectLink {
@@ -20,15 +19,7 @@ impl ProjectLink {
         Self {
             id: project.id.clone(),
             name: project.name.clone(),
-            colour: project.colour,
         }
-    }
-
-    /// Its colour's hue: the one picked, else the one its id gives.
-    pub(crate) fn hue(&self) -> u32 {
-        self.colour
-            .unwrap_or_else(|| Colour::for_id(&self.id))
-            .hue()
     }
 }
 
@@ -146,7 +137,6 @@ impl Projects {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) enum ProjectChange {
     Name(String),
-    Colour(Colour),
     /// A member's Keeps and marks since its last save.
     Lists(ListChanges),
     /// The Project page's Remove on an Always (`always`) or Never entry.
@@ -175,7 +165,6 @@ impl ProjectChange {
                 project.name.clone_from(name);
                 changed
             }
-            Self::Colour(colour) => project.colour.replace(*colour) != Some(*colour),
             Self::Lists(changes) => project.lists.apply(changes),
             Self::Unlist {
                 always: true,

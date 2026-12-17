@@ -316,7 +316,6 @@ fn a_stored_document_is_ready_only_when_the_outbound_check_passes() {
     ready.project = Some(ProjectLink {
         id: "p".repeat(32),
         name: "Anna Petrova v Northwind Ltd".into(),
-        colour: None,
     });
     let mut row = ShelfDocument::of_stored(ready).unwrap();
     row.set_share_name(Some("Document 5 \u{2013} 2026-11-25".into()));

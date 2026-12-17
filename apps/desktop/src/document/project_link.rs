@@ -132,7 +132,6 @@ mod tests {
     fn link(id: &str) -> ProjectLink {
         ProjectLink {
             id: id.into(),
-            colour: None,
             name: "Acme".into(),
         }
     }
