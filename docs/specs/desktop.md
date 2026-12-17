@@ -35,8 +35,6 @@ renders show the screens. Terms are in
 - Every header and ⋯ action is also in the palette and the menu bar.
 - Nothing rests over the text: floating controls hide or move clear of it.
 - Expected limitations are not notices.
-- The collapsed sidebar's reveal and its close show no hitch over one frame
-  in a native release build with a real document and preview open.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -50,7 +48,10 @@ renders show the screens. Terms are in
 - The 8 most recently viewed documents stay live; a ninth evicts the least
   recent once its autosave is written. Close (`⌘W`) shows Home and keeps the
   window and the view.
-- The collapsed rail shows Search, Home and New; the tree is in its reveal.
+- The hidden sidebar leaves no rail; its toggle and ‹ › keep their places.
+- The Original's one bar holds page, zoom and find; the rest is in ⋯, and
+  zoom joins it first when room runs short.
+- For AI's line leads with Ready to copy or what is left to decide.
 
 ## Documents
 

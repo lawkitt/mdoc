@@ -147,9 +147,10 @@ impl DocumentView {
             .collect()
     }
 
-    /// For AI's label, pinned above the text so it never scrolls away:
-    /// what this is, and either the decision still to make or a reminder
-    /// that only reviewed names are replaced (detection is never proof).
+    /// For AI's line, pinned above the text so it never scrolls away: the
+    /// decision still to make, as a way back to it, or that the text is
+    /// ready to copy; then what was replaced and kept, and a reminder that
+    /// only reviewed names are replaced (detection is never proof).
     pub(crate) fn for_ai_label(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         if !self.pii.for_ai {
             return None;
@@ -157,7 +158,54 @@ impl DocumentView {
         let theme = self.theme.get();
         let p = theme.pdf_style();
         let pending = self.pending_decision_count(cx);
+        let applied = self.pii.review.applied().len();
+        let kept = self.kept_mention_count(cx);
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
+        let mut counts: Vec<String> = [
+            (applied > 0).then(|| crate::document::text::places_replaced(applied)),
+            (kept > 0).then(|| crate::document::text::kept_count(kept)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let lead = if pending > 0 {
+            // A way forward, not only a warning: back to Text, on the first
+            // undecided name, its card open.
+            div()
+                .id("for-ai-pending")
+                .role(gpui::Role::Link)
+                .cursor_pointer()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(caution)
+                .hover(|s| s.underline())
+                .child(format!(
+                    "{} · {} →",
+                    crate::document::text::still_to_decide(pending),
+                    crate::document::text::REVIEW_LINK
+                ))
+                .on_click(cx.listener(|this, _, window, cx| this.review_first_pending(window, cx)))
+                .into_any_element()
+        } else {
+            let state = if applied > 0 {
+                crate::document::text::READY_TO_COPY
+            } else {
+                crate::document::text::NOTHING_REPLACED
+            };
+            div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(p.header_fg)
+                .child(if counts.is_empty() {
+                    format!("{state}.")
+                } else {
+                    state.to_string()
+                })
+                .into_any_element()
+        };
+        // The counts end a sentence, so the reminder follows without a
+        // separator a wrapped line could strand.
+        if let Some(last) = counts.last_mut() {
+            last.push('.');
+        }
         Some(
             div()
                 .id("for-ai-label")
@@ -170,42 +218,13 @@ impl DocumentView {
                 .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .line_height(px(16.))
                 .text_color(p.header_muted)
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(p.header_fg)
-                        .child(crate::document::text::WHAT_WILL_BE_COPIED),
+                .child(lead)
+                .children(
+                    counts
+                        .into_iter()
+                        .flat_map(|part| [div().child("·"), div().child(part)]),
                 )
-                .child("·")
-                .child(crate::document::text::READ_ONLY)
-                .child("·")
-                .child(if pending > 0 {
-                    // A way forward, not only a warning: back to Text, on
-                    // the first undecided name, its card open.
-                    div()
-                        .id("for-ai-pending")
-                        .role(gpui::Role::Link)
-                        .cursor_pointer()
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(caution)
-                        .hover(|s| s.underline())
-                        .child(format!(
-                            "{} · {} →",
-                            crate::document::text::still_to_decide(pending),
-                            crate::document::text::REVIEW_LINK
-                        ))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.review_first_pending(window, cx)
-                            }),
-                        )
-                        .into_any_element()
-                } else {
-                    div()
-                        .text_color(p.header_fg)
-                        .child(crate::document::text::CHECK_FOR_MISSED)
-                        .into_any_element()
-                })
+                .child(div().child(crate::document::text::CHECK_FOR_MISSED))
                 .into_any_element(),
         )
     }

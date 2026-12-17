@@ -225,6 +225,21 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             .update(cx, |v, cx| v.render_card_step("keep", window, cx));
     })?;
     d.capture_with("name-card-kept", json!({}))?;
+    // For AI at the smallest window with a name kept: its line leads with
+    // the state, then what was replaced and kept, and wraps (#1436).
+    d.resize(720., 480.)?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.show_for_ai(true, window, cx));
+    })?;
+    d.capture_with("for-ai-kept-narrow", json!({"viewport": [720., 480.]}))?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.show_for_ai(false, window, cx));
+    })?;
+    d.resize(1100., 760.)?;
     d.change(|w, window, cx| {
         w.active_view()
             .unwrap()

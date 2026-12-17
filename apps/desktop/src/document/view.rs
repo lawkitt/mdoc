@@ -367,6 +367,12 @@ impl Render for DocumentView {
         let show_original = self.preview.visible() && (!narrow_preview || self.original_selected);
         let show_markdown = !narrow_preview || !self.original_selected;
         self.panes_drawn.set((show_markdown, show_original));
+        // Original as the whole view: the switch leaves it, so its bar
+        // shows the file alone and no close (#1436).
+        if let Some(pdf) = self.preview.pdf() {
+            let whole = show_original && !show_markdown;
+            pdf.update(cx, |pdf, cx| pdf.set_whole_view(whole, cx));
+        }
         // The conversion card states a conversion error itself, and the OCR
         // card its recognition error; a notice would only repeat it.
         let card_shows_error = self.lifecycle.source_only()
