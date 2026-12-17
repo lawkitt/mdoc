@@ -491,4 +491,22 @@ fn a_known_name_joined_to_other_letters_is_masked_in_a_title() {
     short.aliases.push("PERSON_2");
     let row = ShelfDocument::of_tab(short).unwrap();
     assert_eq!(row.title, "Annual report, PERSON_2.md");
+
+    // Case beyond ASCII, an invisible character or a no-break space
+    // written as a reference, and separators that differ word to word.
+    for (title, name, shown) in [
+        ("ИВАН_ПЕТРОВ2026.md", "Иван Петров", "PERSON_22026.md"),
+        ("JOSÉ_GARCÍA.md", "José García", "PERSON_2.md"),
+        ("Anna_Maria-Petrova.md", "Anna Maria Petrova", "PERSON_2.md"),
+        ("Anna&#8203;Petrova.md", "Anna Petrova", "PERSON_1.md"),
+        ("Anna&nbsp;Petrova.md", "Anna Petrova", "PERSON_1.md"),
+    ] {
+        let mut tab = tab(3, title, "PERSON_2 signed.", 0);
+        tab.names
+            .names
+            .push(identity("PERSON_2", Category::Person, &[name]));
+        tab.aliases.push("PERSON_2");
+        let row = ShelfDocument::of_tab(tab).unwrap();
+        assert_eq!(row.title, shown, "{title}");
+    }
 }
