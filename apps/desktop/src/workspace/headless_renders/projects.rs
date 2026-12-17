@@ -350,6 +350,29 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
         "project-page-narrow",
         json!({"project_page": true, "viewport": [720., height]}),
     )?;
+    // The list at its narrowest: the sidebar at its widest beside it.
+    let sidebar = d.change(|w, window, cx| {
+        let before = w.sidebar.width();
+        // Expanded by hand in the narrow window, at its widest.
+        let _ = w.sidebar.toggle(std::time::Instant::now());
+        w.sidebar.begin_resize();
+        w.sidebar
+            .resize_to(crate::workspace::sidebar::state::MAX_WIDTH);
+        let _ = w.sidebar.end_resize();
+        w.set_project_layout(true, window, cx);
+        before
+    })?;
+    d.capture_with(
+        "project-page-narrow-list",
+        json!({"project_page": true, "viewport": [720., height]}),
+    )?;
+    d.change(|w, window, cx| {
+        w.sidebar.begin_resize();
+        w.sidebar.resize_to(sidebar);
+        let _ = w.sidebar.end_resize();
+        let _ = w.sidebar.toggle(std::time::Instant::now());
+        w.set_project_layout(false, window, cx);
+    })?;
     d.resize(width, height)?;
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;

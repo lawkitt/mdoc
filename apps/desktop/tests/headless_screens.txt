@@ -65,6 +65,7 @@ project-page-list
 project-page-many
 project-page-many-list
 project-page-narrow
+project-page-narrow-list
 project-page-replies
 project-reply-menu
 project-page-names

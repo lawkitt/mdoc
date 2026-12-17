@@ -77,7 +77,9 @@ renders show the screens. Terms are in
   Names search is always shown. Segments have no shortcuts.
 - `Documents` shows cards or a list, one choice for every Project, saved
   with the session. Both show title, type, review status and the day last
-  changed; Move to Unfiled is in a member's menu. Text previews wait for
+  changed; a narrow list puts them under the title. The status says
+  "Reviewed", not "Ready": whether a document may leave is checked when it
+  leaves. Move to Unfiled is in a member's menu. Text previews wait for
   their opt-in (#1879).
 - Notes are an Inspector tab beside Review and Share, saved when typing
   pauses and before a close or quit.

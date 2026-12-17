@@ -48,6 +48,13 @@ pub(super) fn grid_columns(width: f32) -> u16 {
     (((width + 12.) / 260.).floor() as u16).clamp(1, 3)
 }
 
+/// Whether the list's rows at `width` points put type, status and day
+/// under the title: its columns and controls take about 380, and a title
+/// needs room beside them.
+pub(super) fn compact_list(width: f32) -> bool {
+    width < 560.
+}
+
 /// Where a request to show the page lands.
 #[derive(Clone, Copy)]
 pub(in crate::workspace) enum Place {

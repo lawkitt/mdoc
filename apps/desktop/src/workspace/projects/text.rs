@@ -215,14 +215,14 @@ pub(crate) const DOCUMENTS_VIEW: &str = "Show documents as";
 pub(crate) const GRID_VIEW: &str = "Grid view";
 pub(crate) const LIST_VIEW: &str = "List view";
 pub(crate) const NEEDS_REVIEW: &str = "Needs review";
-pub(crate) const READY: &str = "Ready";
+pub(crate) const REVIEWED: &str = "Reviewed";
 /// What a card says to a screen reader: "Services Agreement, PDF, needs
 /// review, changed 27 Nov".
 pub(crate) fn card_label(title: &str, kind: &str, needs_review: bool, day: &str) -> String {
     let status = if needs_review {
         "needs review"
     } else {
-        "ready"
+        "reviewed"
     };
     format!("{title}, {kind}, {status}, changed {day}")
 }

@@ -549,23 +549,9 @@ impl Workspace {
                 })
             })
             .collect();
-        if self.project_ui.as_list {
-            let mut list = div()
-                .id("project-documents")
-                .when(cfg!(test), |v| {
-                    v.debug_selector(|| "project-documents".into())
-                })
-                .flex()
-                .flex_col()
-                .gap_1();
-            for member in &shown {
-                list = list.child(self.document_row(member, cx));
-            }
-            return list.into_any_element();
-        }
         let page = self.project_ui.page.as_ref().unwrap();
-        // Columns from the grid's width at its last frame; before its first,
-        // from the window's.
+        // The layout follows the segment's width at its last frame; before
+        // its first, the window's.
         let measured = page.grid_width.get();
         let width = if measured > 0. {
             measured
@@ -577,28 +563,44 @@ impl Workspace {
             };
             (window.viewport_size().width / px(1.) - sidebar - 48.).min(PAGE_WIDTH)
         };
-        let columns = super::state::grid_columns(width);
+        let as_list = self.project_ui.as_list;
+        let shape = move |width: f32| {
+            if as_list {
+                u16::from(super::state::compact_list(width))
+            } else {
+                super::state::grid_columns(width)
+            }
+        };
+        let drawn_shape = shape(width);
+        let documents = div().id("project-documents").when(cfg!(test), |v| {
+            v.debug_selector(|| "project-documents".into())
+        });
+        let documents = if as_list {
+            let compact = super::state::compact_list(width);
+            documents.flex().flex_col().gap_1().children(
+                shown
+                    .iter()
+                    .map(|member| self.document_row(member, compact, cx)),
+            )
+        } else {
+            documents
+                .grid()
+                .grid_cols(drawn_shape)
+                .gap_3()
+                .children(shown.iter().map(|member| self.document_card(member, cx)))
+        };
         let drawn = page.grid_width.clone();
-        let grid = div()
-            .id("project-documents")
-            .when(cfg!(test), |v| {
-                v.debug_selector(|| "project-documents".into())
-            })
-            .grid()
-            .grid_cols(columns)
-            .gap_3()
-            .children(shown.iter().map(|member| self.document_card(member, cx)));
         div()
             .relative()
-            .child(grid)
+            .child(documents)
             .child(
                 gpui::canvas(
                     move |bounds, window, _| {
                         let width = bounds.size.width / px(1.);
                         if (width - drawn.get()).abs() > 0.5 {
                             drawn.set(width);
-                            // Another column count draws again.
-                            if super::state::grid_columns(width) != columns {
+                            // Another shape draws again.
+                            if shape(width) != drawn_shape {
                                 window.on_next_frame(|window, _| window.refresh());
                             }
                         }
@@ -642,7 +644,7 @@ impl Workspace {
         } else {
             row.text_color(p.header_muted)
                 .when(slot, |v| v.child(dot))
-                .child(text::READY)
+                .child(text::REVIEWED)
         }
     }
 
@@ -763,7 +765,7 @@ impl Workspace {
     }
 
     /// A member as a row: the same facts as its card, in columns.
-    fn document_row(&self, member: &Member, cx: &mut Context<Self>) -> AnyElement {
+    fn document_row(&self, member: &Member, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let index = member.index;
@@ -780,28 +782,71 @@ impl Workspace {
                 .text_color(p.header_muted)
                 .child(child)
         };
-        self.page_row(row.clone(), of.clone(), cx)
-            .child(crate::workspace::sidebar::tree_ui::kind_icon(
-                SharedString::from(format!("project-document-kind-{index}")),
-                ui::Icon::Document,
-                crate::workspace::sidebar::tree_ui::kind_label(member.summary),
-                theme,
-            ))
-            .child(
-                self.page_control(
-                    SharedString::from(format!("project-document-{index}")),
-                    title.clone(),
-                    cx,
-                )
-                .flex_shrink(1.)
-                .min_w_0()
-                .truncate()
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .tooltip(ui::style::tooltip(title.to_string(), theme))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_project_member(open.clone(), window, cx)
-                })),
+        let name = self
+            .page_control(
+                SharedString::from(format!("project-document-{index}")),
+                title.clone(),
+                cx,
             )
+            .flex_shrink(1.)
+            .min_w_0()
+            .truncate()
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .tooltip(ui::style::tooltip(title.to_string(), theme))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_project_member(open.clone(), window, cx)
+            }));
+        let more = self
+            .page_more(
+                format!("project-document-menu-{index}"),
+                text::actions_for_document(&title),
+                of.clone(),
+                Some(row.clone()),
+                cx,
+            )
+            .flex_shrink_0();
+        let icon = crate::workspace::sidebar::tree_ui::kind_icon(
+            SharedString::from(format!("project-document-kind-{index}")),
+            ui::Icon::Document,
+            crate::workspace::sidebar::tree_ui::kind_label(member.summary),
+            theme,
+        );
+        if compact {
+            // Narrow: the facts go under the title, which keeps the width.
+            let dot = || div().flex_shrink_0().child("·");
+            return self
+                .page_row(row, of, cx)
+                .child(icon)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().flex().min_w_0().child(name))
+                        .child(
+                            div()
+                                .px_2()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                .text_color(p.header_muted)
+                                .child(div().flex_shrink_0().child(kind_word(member.summary)))
+                                .child(dot())
+                                .child(self.member_status(member, false))
+                                .child(dot())
+                                .child(div().flex_shrink_0().child(member.day.clone())),
+                        ),
+                )
+                .child(more)
+                .into_any_element();
+        }
+        self.page_row(row, of, cx)
+            .child(icon)
+            .child(name)
             .when(member.twin, |v| {
                 v.child(
                     div()
@@ -821,16 +866,7 @@ impl Workspace {
                 self.member_status(member, true).into_any_element(),
             ))
             .child(caption(LIST_DAY_WIDTH, member.day.clone().into_any_element()).justify_end())
-            .child(
-                self.page_more(
-                    format!("project-document-menu-{index}"),
-                    text::actions_for_document(&title),
-                    of,
-                    Some(row),
-                    cx,
-                )
-                .flex_shrink_0(),
-            )
+            .child(more)
             .into_any_element()
     }
 

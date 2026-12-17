@@ -847,7 +847,14 @@ impl Workspace {
                 )]
             }
         };
-        let (movable, reason) = match &shown {
+        // Whether it moves is its tab's to say when it is open, shown or
+        // not: one awaiting conversion or loading refuses the move.
+        let open = shown.clone().or_else(|| {
+            let id = mdoc_store::document_id::DocumentId::Vault(document.clone());
+            let tab = self.find_document(&id, None, cx)?;
+            Some((tab, self.tab_view(tab)?))
+        });
+        let (movable, reason) = match &open {
             Some((tab, view)) => (self.can_move(*tab, cx), view.read(cx).move_reason()),
             None => (self.document_movable(document), None),
         };

@@ -290,10 +290,17 @@ fn a_member_opens_and_leaves(cx: &mut TestAppContext, as_list: bool) {
         assert!(w.project_ui.page.is_none(), "the click left the page");
         assert_eq!(w.tabs.active(), tab, "and showed the member");
     });
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
+    let before = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert_eq!(before.project.as_deref(), Some(id.as_str()));
     show_page(&tabs, cx);
     click_toolbar(cx, "project-document-menu-0");
     click_toolbar(cx, "menu-move-to-unfiled");
     cx.run_until_parked();
+    // The Vault holds the same document, Unfiled, its text untouched.
+    let after = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert_eq!(after.project, None);
+    assert_eq!(after.markdown, before.markdown);
     assert_eq!(project_of_tab(&tabs, cx, tab), None);
     let saved = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
     assert_eq!(saved.project_list, as_list);
