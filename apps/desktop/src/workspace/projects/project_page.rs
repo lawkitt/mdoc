@@ -31,6 +31,8 @@ pub(in crate::workspace) struct ProjectPage {
     title_focus: FocusHandle,
     category_focus: FocusHandle,
     controls: RefCell<HashMap<String, FocusHandle>>,
+    /// The documents grid's width at its last frame, for its columns.
+    grid_width: std::rc::Rc<std::cell::Cell<f32>>,
     /// The names list's Rename, while its field shows.
     renaming: Option<(crate::names::NameId, Entity<SearchInput>)>,
     /// What the last action on a names row refused, under that row.

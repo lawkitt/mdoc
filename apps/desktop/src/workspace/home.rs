@@ -9,7 +9,7 @@ mod text;
 mod view;
 
 pub(super) use state::{
-    Card, STRIP_CARDS, Strip, age, needs_review, now, proposals, search, strip,
+    Card, STRIP_CARDS, Strip, age, day_of, needs_review, now, proposals, search, strip,
 };
 
 use gpui::actions;

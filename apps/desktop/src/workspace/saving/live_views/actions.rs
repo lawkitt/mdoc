@@ -133,6 +133,7 @@ impl Workspace {
         self.sync_app_appearance(cx);
         self.apply_theme(window, cx);
         self.tree.restore(session.expanded_projects);
+        self.project_ui.as_list = session.project_list;
         self.load_projects(cx);
         let selected = session.active;
         // Session paths were normalized when opened/saved. Do not stat every file

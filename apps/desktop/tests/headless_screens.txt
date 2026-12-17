@@ -60,6 +60,11 @@ share-move-menu-shared
 ask-unfiled-shared
 project-move-toast
 project-page
+project-document-menu
+project-page-list
+project-page-many
+project-page-many-list
+project-page-narrow
 project-page-replies
 project-reply-menu
 project-page-names

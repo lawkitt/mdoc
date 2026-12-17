@@ -134,6 +134,33 @@ pub(in crate::workspace) fn age(at: u64, now: u64) -> String {
     }
 }
 
+/// The local day `at` falls on, seen at `now`: "Today", "Yesterday", "27
+/// Nov", or "27 Nov 2025" in another year. A card's date (#1434).
+pub(in crate::workspace) fn day_of(at: u64, now: u64) -> String {
+    use chrono::Datelike;
+    let local = |s: u64| {
+        chrono::DateTime::from_timestamp(s as i64, 0).map(|d| d.with_timezone(&chrono::Local))
+    };
+    let (Some(date), Some(today)) = (local(at), local(now)) else {
+        return String::new();
+    };
+    let days = today
+        .date_naive()
+        .signed_duration_since(date.date_naive())
+        .num_days();
+    match days {
+        0 => text::TODAY.into(),
+        1 => text::YESTERDAY_DAY.into(),
+        _ => date
+            .format(if date.year() == today.year() {
+                text::DATE_THIS_YEAR
+            } else {
+                text::DATE_OTHER_YEAR
+            })
+            .to_string(),
+    }
+}
+
 /// What a palette query finds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::workspace) struct Found {

@@ -75,6 +75,10 @@ renders show the screens. Terms are in
   to Unfiled and Delete Documents.
 - The Project page opens on `Documents`; Replies list newest first, and the
   Names search is always shown. Segments have no shortcuts.
+- `Documents` shows cards or a list, one choice for every Project, saved
+  with the session. Both show title, type, review status and the day last
+  changed; Move to Unfiled is in a member's menu. Text previews wait for
+  their opt-in (#1879).
 - Notes are an Inspector tab beside Review and Share, saved when typing
   pauses and before a close or quit.
 

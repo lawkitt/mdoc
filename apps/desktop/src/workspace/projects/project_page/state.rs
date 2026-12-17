@@ -42,6 +42,12 @@ impl Segment {
     }
 }
 
+/// How many card columns fit `width` points: cards at least 248 wide with
+/// 12 between, one to three, so two-line titles stay readable.
+pub(super) fn grid_columns(width: f32) -> u16 {
+    (((width + 12.) / 260.).floor() as u16).clamp(1, 3)
+}
+
 /// Where a request to show the page lands.
 #[derive(Clone, Copy)]
 pub(in crate::workspace) enum Place {

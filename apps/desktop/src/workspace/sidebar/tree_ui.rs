@@ -855,6 +855,26 @@ impl Workspace {
         // pointer.
         let (at, under_button) = (menu.at, menu.under_button);
         let (tab, moved) = (shown.as_ref().map(|(tab, _)| *tab), document.clone());
+        // A Project's document leaves it in one step (#1434).
+        if self.project_of(document.as_str()).is_some() {
+            let (workspace, unfiled) = (workspace.clone(), document.clone());
+            items.push(
+                MenuItem::new(
+                    "menu-move-to-unfiled",
+                    Icon::Inbox,
+                    crate::workspace::projects::MOVE_TO_UNFILED,
+                    1,
+                    move |window, cx| {
+                        workspace
+                            .update(cx, |this, cx| {
+                                this.move_document(unfiled.clone(), None, window, cx)
+                            })
+                            .ok();
+                    },
+                )
+                .enabled(movable, reason),
+            );
+        }
         let move_to = workspace.clone();
         items.push(
             MenuItem::new(
