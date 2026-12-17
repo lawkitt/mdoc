@@ -12,6 +12,7 @@ use crate::workspace::PasteAiResponse;
 use crate::workspace::PseudonymizeClipboard;
 use crate::workspace::Workspace;
 use crate::workspace::home;
+use crate::workspace::object_menu::MenuOf;
 use crate::workspace::palette::key;
 use gpui::Animation;
 use gpui::AnimationExt;
@@ -491,69 +492,89 @@ impl Workspace {
                 .entry(card.id().to_string())
                 .or_insert_with(|| cx.focus_handle().tab_stop(true))
                 .clone();
-            let view =
-                crate::ui::focus_ring(("home-card", i), theme)
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(move || format!("home-card-{i}"))
-                    })
-                    .role(gpui::Role::Button)
-                    .aria_label(label)
-                    .key_context("UiControl")
-                    .tab_index(0)
-                    .track_focus(&focus)
-                    .flex_1()
-                    .flex_basis(px(0.))
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_3()
-                    .rounded(px(crate::ui::tokens::RADIUS_CARD))
-                    .border_1()
-                    .border_color(p.border)
-                    .text_size(px(crate::ui::tokens::TEXT_BODY))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.placeholder_bg))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_size(px(crate::ui::tokens::TEXT_BADGE))
-                                    .text_color(p.header_muted)
-                                    .child(badge),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child(title),
-                            ),
+            let of = match &card {
+                home::Card::Document { summary, .. } => {
+                    VaultId::parse(&summary.id).map(MenuOf::Document)
+                }
+                home::Card::Reply(reply) => Some(MenuOf::Reply(reply.id.clone())),
+            };
+            // The card a menu acts on stays marked while it is open.
+            let target =
+                (self.object_menu.as_ref()).is_some_and(|menu| Some(&menu.of) == of.as_ref());
+            let view = crate::ui::focus_ring(("home-card", i), theme)
+                .when(cfg!(test), |v| {
+                    v.debug_selector(move || format!("home-card-{i}"))
+                })
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .key_context("UiControl")
+                .tab_index(0)
+                .track_focus(&focus)
+                .flex_1()
+                .flex_basis(px(0.))
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded(px(crate::ui::tokens::RADIUS_CARD))
+                .border_1()
+                .border_color(p.border)
+                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.placeholder_bg))
+                .when(target, |v| v.bg(p.placeholder_bg))
+                .when_some(of, |v, of| {
+                    v.on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            this.open_object_menu(of.clone(), event.position, false, window, cx);
+                        }),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(p.header_muted)
-                            .children(dot.map(|dot| {
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(crate::ui::tokens::TEXT_BADGE))
+                                .text_color(p.header_muted)
+                                .child(badge),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .child(title),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(p.header_muted)
+                        .children(
+                            dot.map(|dot| {
                                 div().size(px(8.)).rounded_full().bg(dot).flex_shrink_0()
-                            }))
-                            .child(div().min_w_0().truncate().child(place)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(p.header_muted)
-                            .truncate()
-                            .child(text::card_status(&status, &age)),
-                    );
+                            }),
+                        )
+                        .child(div().min_w_0().truncate().child(place)),
+                )
+                .child(
+                    div()
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(p.header_muted)
+                        .truncate()
+                        .child(text::card_status(&status, &age)),
+                );
             let view = match card {
                 home::Card::Document { summary, .. } => {
                     let id = VaultId::parse(&summary.id);

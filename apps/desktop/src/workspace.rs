@@ -376,6 +376,13 @@ impl Workspace {
                 crate::shelf::menu_bar::window_activated(cx);
                 // What another handle changed in its tables shows now.
                 this.window_activated(cx);
+            } else if this.context_menu_open() {
+                // A menu closes when its window does not have the user, as
+                // the system's own do.
+                this.close_object_menu(false, window, cx);
+                this.sidebar_controls.document_menu = None;
+                this.sidebar_controls.move_menu = None;
+                cx.notify();
             }
         })
         .detach();
