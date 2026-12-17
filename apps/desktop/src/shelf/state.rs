@@ -282,7 +282,7 @@ impl ShelfDocument {
         let (mentions, replaced) = replaced(text, names);
         Self {
             key,
-            title: names.pseudonymize(title).0,
+            title: names.mask_title(title),
             project_label: (project.as_ref()).map(|project| names.pseudonymize(&project.name).0),
             project,
             readiness,

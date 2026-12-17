@@ -462,3 +462,33 @@ const TITLES: [&str; 5] = [
     "Иван Петров договор",
     "Brief/notes: v2?.docx",
 ];
+
+/// Done when (#1913, the maintainer's decision): a known wording joined to
+/// letters or digits, written with a character reference or a zero-width
+/// space, or in another case, is masked in a row's title; a wording under
+/// 4 letters still needs whole-word bounds, so "Ann" leaves "Annual" be.
+#[test]
+fn a_known_name_joined_to_other_letters_is_masked_in_a_title() {
+    for (title, shown) in [
+        ("Northwind Ltd notes.md", "ORG_1 notes.md"),
+        ("Northwind Ltdnotes.md", "ORG_1notes.md"),
+        ("Anna Petrova2026.md", "PERSON_12026.md"),
+        ("Anna&#32;Petrova.md", "PERSON_1.md"),
+        ("Anna\u{200B}Petrova.md", "PERSON_1.md"),
+        ("ANNA PETROVA.md", "PERSON_1.md"),
+        ("Anna_Petrova contract.md", "PERSON_1 contract.md"),
+        ("annapetrova-2026.md", "PERSON_1-2026.md"),
+    ] {
+        let row = ShelfDocument::of_tab(tab(1, title, "PERSON_1 signed.", 0)).unwrap();
+        assert_eq!(row.title, shown, "{title}");
+    }
+
+    let mut short = tab(2, "Annual report, Ann.md", "PERSON_2 signed.", 0);
+    short
+        .names
+        .names
+        .push(identity("PERSON_2", Category::Person, &["Ann"]));
+    short.aliases.push("PERSON_2");
+    let row = ShelfDocument::of_tab(short).unwrap();
+    assert_eq!(row.title, "Annual report, PERSON_2.md");
+}

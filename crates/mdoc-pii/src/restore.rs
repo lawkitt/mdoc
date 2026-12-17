@@ -762,6 +762,76 @@ impl RestoreMap {
         out.push_str(&text[last..]);
         (out, found.len())
     }
+    /// A title as a window over any app shows it (#1913): each known wording
+    /// replaced by its name's alias wherever it stands, joined to letters or
+    /// digits too, in any Latin case, its words joined or set apart by `_`,
+    /// `-` or `.`, the title read as detection reads it (a character
+    /// reference decoded, a zero-width space dropped). A
+    /// wording of fewer than 4 letters or digits is replaced only as a whole
+    /// word, so "Ann" leaves "Annual" be. Text, unlike a title, keeps
+    /// [`Self::pseudonymize`]'s whole words.
+    pub fn mask_title(&self, title: &str) -> String {
+        let read = super::view::decoded(title);
+        let text = read.as_ref();
+        let mut patterns: Vec<String> = Vec::new();
+        let mut owners = Vec::new();
+        for (index, identity) in self.identities.iter().enumerate() {
+            let raw = matches!(identity.category, Category::Url | Category::Email);
+            for original in &identity.originals {
+                let decoded = super::view::decoded(original);
+                let mut wordings = vec![decoded.trim().to_string()];
+                if !raw && let Cow::Owned(read) = super::view::wording(original) {
+                    wordings.push(read.trim().to_string());
+                }
+                for wording in wordings {
+                    if wording.is_empty() {
+                        continue;
+                    }
+                    // A file name joins a name's words or sets them apart
+                    // with a mark: "AnnaPetrova", "Anna_Petrova".
+                    let words: Vec<&str> = wording.split_whitespace().collect();
+                    if words.len() > 1 {
+                        for mark in ["", "_", "-", "."] {
+                            patterns.push(words.join(mark));
+                            owners.push(index);
+                        }
+                    }
+                    patterns.push(wording);
+                    owners.push(index);
+                }
+            }
+        }
+        let short = |pattern: &str| pattern.chars().filter(|c| c.is_alphanumeric()).count() < 4;
+        let Ok(matcher) = aho_corasick::AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build(&patterns)
+        else {
+            return text.to_string();
+        };
+        let mut found: Vec<(Range<usize>, usize)> = matcher
+            .find_overlapping_iter(text)
+            .filter(|m| {
+                let range = m.start()..m.end();
+                !short(&patterns[m.pattern().as_usize()])
+                    || super::exact_boundary(text, &range, &text[range.clone()])
+            })
+            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()]))
+            .collect();
+        // The leftmost, then the longest, of overlapping matches.
+        found.sort_by_key(|(range, _)| (range.start, std::cmp::Reverse(range.end)));
+        let mut out = String::with_capacity(text.len());
+        let mut last = 0;
+        for (range, owner) in found {
+            if range.start < last {
+                continue;
+            }
+            out.push_str(&text[last..range.start]);
+            out.push_str(&self.identities[self.shown[owner]].alias);
+            last = range.end;
+        }
+        out.push_str(&text[last..]);
+        out
+    }
     /// How many names of this map still appear in `text`: by an original
     /// wording (exact, whole words), or by a lone word of a multi-word
     /// person original ("Марина" of "Марина Сергеевна"): names a
