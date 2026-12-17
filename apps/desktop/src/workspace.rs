@@ -345,13 +345,14 @@ impl Workspace {
     }
     /// Settings › General › "Opaque window" off, on macOS: the window is
     /// frosted (#1357 decision 19). Windows stays opaque for now.
-    pub(crate) fn apply_window_background(&self, window: &mut Window) {
+    /// Returns whether the interface size changed, so documents restyle.
+    pub(crate) fn apply_window_background(&self, window: &mut Window) -> bool {
         let opaque = (self.window.preferences.borrow().current.as_ref())
             .is_some_and(|preferences| preferences.general.opaque_window);
         let frosted = cfg!(target_os = "macos") && !opaque;
         style::set_frosted(frosted);
         // Interface size is the app's, like the frost: every window redraws.
-        crate::ui::tokens::set_interface_size(
+        let resized = crate::ui::tokens::set_interface_size(
             (self.window.preferences.borrow().current.as_ref())
                 .map(|preferences| preferences.general.interface_size)
                 .unwrap_or_default(),
@@ -362,6 +363,7 @@ impl Workspace {
         } else {
             gpui::WindowBackgroundAppearance::Opaque
         });
+        resized
     }
     /// Every prompt in the app is mdoc's own confirm dialog.
     pub(crate) fn install_prompts(&self, cx: &mut App) {
@@ -596,8 +598,8 @@ impl Workspace {
                     crate::settings::Event::Applied | crate::settings::Event::Checked => {
                         this.refresh_model_settings(cx);
                         crate::shelf::menu_bar::set_enabled(this.menu_bar_setting(), cx);
-                        if !cfg!(test) {
-                            this.apply_window_background(window);
+                        if !cfg!(test) && this.apply_window_background(window) {
+                            this.restyle_documents(cx);
                             cx.refresh_windows();
                         }
                         // "AI connector (preview)" starts or stops at once; a

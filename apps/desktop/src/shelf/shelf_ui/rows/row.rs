@@ -372,7 +372,8 @@ impl ShelfRows {
             div()
                 .id(("shelf-preview", index))
                 .h(px(2. * PREVIEW_LINE))
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                // A fitted thumbnail, measured at this size: never scaled.
+                .text_size(px(PREVIEW_SIZE))
                 .line_height(px(PREVIEW_LINE))
                 .text_color(p.header_fg.opacity(0.82))
                 .line_clamp(2)

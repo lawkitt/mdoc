@@ -103,14 +103,15 @@ pub const TEXT_DISPLAY: f32 = 26.;
 /// frame; document text keeps its own zoom.
 static INTERFACE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 
-pub fn set_interface_size(size: mdoc_store::settings::InterfaceSize) {
+/// Whether it changed.
+pub fn set_interface_size(size: mdoc_store::settings::InterfaceSize) -> bool {
     use mdoc_store::settings::InterfaceSize::*;
     let index = match size {
         Small => 0,
         Default => 1,
         Large => 2,
     };
-    INTERFACE.store(index, std::sync::atomic::Ordering::Relaxed);
+    INTERFACE.swap(index, std::sync::atomic::Ordering::Relaxed) != index
 }
 
 /// One of the `TEXT_*` sizes at the interface size.

@@ -257,7 +257,10 @@ fn main() {
                     });
                 }
                 let _ = handle.update(cx, |workspace, window, cx| {
-                    workspace.apply_window_background(window);
+                    // A stored interface size restyles what the session opened.
+                    if workspace.apply_window_background(window) {
+                        workspace.restyle_documents(cx);
+                    }
                     workspace.check_for_updates_at_launch(cx)
                 });
                 let (menu_bar, note_shown, companion) = handle

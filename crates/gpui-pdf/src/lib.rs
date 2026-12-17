@@ -783,6 +783,9 @@ pub struct PdfStyle {
     /// Dark page colors. `Some` paints pages themed by default and shows a header
     /// toggle back to the original paper; `None` always shows the original paper.
     pub themed_pages: Option<ThemedPages>,
+    /// The toolbar's, find bar's and menus' text size, from the host's
+    /// interface size; the pages keep their own zoom.
+    pub chrome_text: f32,
 }
 
 impl Default for PdfStyle {
@@ -797,6 +800,7 @@ impl Default for PdfStyle {
             focus_accent: hsla(0.43, 0.28, 0.62, 1.),
             overlays: PageOverlays::default(),
             themed_pages: None,
+            chrome_text: 12.,
         }
     }
 }
@@ -2373,7 +2377,7 @@ impl PdfView {
                 .border_color(style.border)
                 .bg(style.bg)
                 .shadow_md()
-                .text_size(px(12.))
+                .text_size(px(style.chrome_text))
                 .text_color(style.header_fg)
                 .on_mouse_down_out(cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     // A press on More itself toggles the menu there.
@@ -2873,7 +2877,7 @@ impl Render for PdfView {
             .py(px(6.))
             .border_b_1()
             .border_color(style.border)
-            .text_size(px(12.))
+            .text_size(px(style.chrome_text))
             .text_color(style.header_fg)
             .child(
                 gpui::canvas(
@@ -3122,7 +3126,7 @@ impl Render for PdfView {
                     .border_1()
                     .border_color(style.border)
                     .bg(style.bg)
-                    .text_size(px(12.0))
+                    .text_size(px(style.chrome_text))
                     .child(field)
                     .child(if searching && let Some(render) = &self.loading_indicator {
                         render("Searching…".into())
@@ -3171,7 +3175,7 @@ impl Render for PdfView {
                         .border_color(style.border)
                         .bg(style.bg)
                         .shadow_md()
-                        .text_size(px(12.))
+                        .text_size(px(style.chrome_text))
                         .text_color(style.header_fg)
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.select.menu = None;
@@ -3309,7 +3313,7 @@ impl Render for PdfView {
                     .pl(px(10.0 + item.level as f32 * 14.0))
                     .pr(px(10.0))
                     .py(px(3.0))
-                    .text_size(px(12.0))
+                    .text_size(px(style.chrome_text))
                     .text_color(if muted {
                         style.header_muted
                     } else {
@@ -3508,7 +3512,7 @@ fn load_failed(style: PdfStyle, err: SharedString) -> impl IntoElement {
         )
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(px(style.chrome_text))
                 .text_color(style.placeholder_fg)
                 .max_w(px(520.))
                 .child(err),

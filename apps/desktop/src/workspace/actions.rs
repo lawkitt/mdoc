@@ -360,17 +360,9 @@ impl Workspace {
 impl Workspace {
     // ---- Theme ------------------------------------------------------------
 
-    /// Resolve the theme choice against the OS appearance and repaint every
-    /// open document when the result changes.
-    pub(super) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let theme = style::resolve(self.window.theme_choice, window.appearance());
-        self.settings.update(cx, |panel, cx| {
-            panel.sync_theme(self.window.theme_choice, cx)
-        });
-        if theme == self.window.theme.get() {
-            return;
-        }
-        self.window.theme.set(theme);
+    /// Every open document takes the current theme and interface size.
+    pub(crate) fn restyle_documents(&mut self, cx: &mut Context<Self>) {
+        let theme = self.window.theme.get();
         for tab in &self.tabs {
             if let Some(view) = tab.view() {
                 view.update(cx, |view, cx| {
@@ -382,6 +374,20 @@ impl Workspace {
                 });
             }
         }
+    }
+
+    /// Resolve the theme choice against the OS appearance and repaint every
+    /// open document when the result changes.
+    pub(super) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = style::resolve(self.window.theme_choice, window.appearance());
+        self.settings.update(cx, |panel, cx| {
+            panel.sync_theme(self.window.theme_choice, cx)
+        });
+        if theme == self.window.theme.get() {
+            return;
+        }
+        self.window.theme.set(theme);
+        self.restyle_documents(cx);
         cx.notify();
     }
     /// macOS: the Save panel, its alerts and the menus follow the choice

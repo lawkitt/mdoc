@@ -72,6 +72,9 @@ pub struct SyntaxStyle {
     pub popover_border: Hsla,
     /// Popover/menu foreground text.
     pub popover_fg: Hsla,
+    /// Popover/menu text size, from the host's interface size; the
+    /// document's text keeps its own.
+    pub popover_text: f32,
     /// Popover/menu hovered-row background (a soft accent tint).
     pub popover_hover: Hsla,
     /// Popover/menu group divider.
@@ -387,6 +390,7 @@ pub(crate) fn search_style() -> SyntaxStyle {
         popover_bg: Hsla::default(),
         popover_border: Hsla::default(),
         popover_fg: Hsla::default(),
+        popover_text: 13.,
         popover_hover: Hsla::default(),
         popover_divider: Hsla::default(),
         popover_danger: Hsla::default(),
