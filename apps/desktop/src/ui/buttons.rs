@@ -39,7 +39,7 @@ pub fn small_button(control: Control, theme: Theme) -> Control {
     let p = theme.palette();
     control
         .flex_shrink_0()
-        .h(px(super::tokens::ROW_BUTTON))
+        .h(px(super::tokens::SMALL_BUTTON))
         .px_2()
         .flex()
         .items_center()

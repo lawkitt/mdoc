@@ -48,6 +48,9 @@ pub const NOTICE_DOT: f32 = 6.;
 /// section label.
 pub const RAIL_BUTTON: f32 = 32.;
 pub const ROW_BUTTON: f32 = 22.;
+/// A small labelled button in a row (shelf Copy, companion steps): tall
+/// enough to hit on Windows, lower than a control.
+pub const SMALL_BUTTON: f32 = 26.;
 /// A rule between groups, and a progress bar's track.
 pub const RULE: f32 = 1.;
 pub const PROGRESS_HEIGHT: f32 = 3.;
