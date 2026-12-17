@@ -517,6 +517,18 @@ fn a_keep_excuses_only_its_own_name() {
             (&["Northwind"], Organization),
             ("Northwind Müller", Organization),
         ),
+        // #1910 review 13: an invisible character written as an entity
+        // joins as a written one does, and parts as one too.
+        (
+            "Northwind Me&#8203;dical wrote.",
+            (&["Northwind"], Organization),
+            ("Northwind Medical", Organization),
+        ),
+        (
+            "Northwind&#8203;Medical wrote.",
+            (&["Medical"], Organization),
+            ("Northwind", Organization),
+        ),
         // #1910 review 12: and one standing beside it, its mark an entity.
         (
             "Northwind Mu&#776;ller wrote.",
@@ -650,6 +662,19 @@ fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
     );
     assert_eq!(vault.readiness(&witness).unwrap(), Readiness::Ready);
 
+    // #1910 review 13: "Newark" lends no space to the kept "New Ark".
+    let fifth = common::new_project(&vault, "Fifth", &[]);
+    let newark = vault.names(&Owner::Project(fifth.id.clone())).unwrap();
+    newark.new_name(Organization, &["Newark"], None).unwrap();
+    let ark = keeper(
+        &vault,
+        &fifth.id,
+        "New Ark wrote.",
+        &["New Ark"],
+        Organization,
+    );
+    assert_eq!(vault.readiness(&ark).unwrap(), Readiness::Ready);
+
     // #1910 review 11: "50/50, 50/50", both kept, spells no third 50/50
     // from the second half of one and the first of the other.
     let halves = keeper(
@@ -770,6 +795,33 @@ fn an_alias_over_part_of_a_word_hides_none_of_it() {
         Organization,
     );
     replaced_elsewhere(&vault, &project, "Alice Smith-Jones", Person);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
+/// #1910 review 13: an alias is one only as the text sends it. "Sm&#105;th"
+/// reads "Smith", another name's custom alias, but is sent as written:
+/// once another document replaces Alice Smith, the letter keeping "Acme"
+/// beside it is not Ready.
+#[test]
+fn a_spelling_that_only_reads_as_an_alias_hides_nothing() {
+    use Category::{Organization, Person};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let door = vault.names(&Owner::Project(project.clone())).unwrap();
+    door.new_name(Organization, &["Big Corp"], Some("Smith"))
+        .unwrap();
+    let letter = keeper(
+        &vault,
+        &project,
+        "Acme Sm&#105;th signed.",
+        &["Acme"],
+        Organization,
+    );
+    replaced_elsewhere(&vault, &project, "Alice Smith", Person);
     assert_eq!(
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
