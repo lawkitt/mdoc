@@ -32,7 +32,8 @@ pub(super) fn cancel_pseudonymization(stage: impl Display) -> String {
 }
 
 /// An edit cancelled the running scan.
-pub(super) const SCAN_CANCELLED: &str = "Document changed; scan cancelled. Rescan when ready.";
+pub(super) const SCAN_CANCELLED: &str =
+    "The document changed, so finding names stopped. Find names again when ready.";
 /// The model's setup waits for another model job.
 pub(super) const ANOTHER_MODEL_JOB: &str = "Another model job is running. Retry when it finishes.";
 
@@ -186,7 +187,7 @@ pub(super) const DROP_FOR_A_NEW_ALIAS: &str = "Drop to give it a new alias";
 pub(super) const NO_MATCHING_REPLACEMENTS: &str = "No matching replacements.";
 pub(super) const NOTHING_FOUND: &str = "Nothing found. Select text to add it by hand.";
 pub(super) const UPDATE_ALIASES: &str = "Update aliases";
-pub(super) const RESCAN: &str = "↻ Rescan";
+pub(super) const RESCAN: &str = "↻ Find names again";
 pub(super) const REVIEW_FOR_MISSED_IDENTIFIERS: &str = "Check for anything missed before sharing.";
 
 /// The Replacements footer's summary. A running scan has no counts to give

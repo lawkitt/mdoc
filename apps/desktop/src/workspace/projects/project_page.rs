@@ -11,6 +11,7 @@ use crate::ui::text_field::SearchInput;
 use gpui::{Entity, FocusHandle, Subscription};
 pub(crate) use state::Segment;
 pub(in crate::workspace) use state::{Place, created_date, kind_label};
+pub(in crate::workspace) const SCAN_LABEL: &str = super::text::SCAN;
 use std::{cell::RefCell, collections::HashMap};
 
 /// View state only: never serialized and cleared on any tab activation.

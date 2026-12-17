@@ -12,7 +12,8 @@ impl Readiness {
     pub(crate) fn label(self) -> String {
         match self {
             Self::Ready => "ready".into(),
-            Self::LeftToReview(n) => format!("{n} left to review"),
+            Self::LeftToReview(1) => "1 name left to review".into(),
+            Self::LeftToReview(n) => format!("{n} names left to review"),
             Self::Checking => "Checking names".into(),
             Self::ChangedSinceReview => "Changed since review".into(),
             Self::NotReviewed => "Not reviewed".into(),

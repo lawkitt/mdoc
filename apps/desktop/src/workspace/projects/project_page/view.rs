@@ -445,6 +445,7 @@ impl Workspace {
         if members.is_empty() {
             list = list.child(empty_line(text::NO_DOCUMENTS, p));
         }
+        let shared = crate::workspace::sidebar::tree_ui::shared_titles(members.iter());
         for (index, summary) in members.iter().enumerate() {
             let Some(document) = VaultId::parse(&summary.id) else {
                 continue;
@@ -453,6 +454,9 @@ impl Workspace {
                 self.member_needs_review(summary, cx),
                 &created_date(summary.updated),
             );
+            // Beside a title another member has too.
+            let twin = (shared.contains(summary.title.as_str()))
+                .then(|| crate::workspace::sidebar::tree_ui::kind_word(summary));
             let open_document = document.clone();
             let row = SharedString::from(format!("project-document-row-{index}"));
             list = list.child(
@@ -464,19 +468,35 @@ impl Workspace {
                         self.window.theme.get(),
                     ))
                     .child(
-                        self.page_control(
-                            SharedString::from(format!("project-document-{index}")),
-                            summary.title.clone(),
-                            cx,
-                        )
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.open_project_member(open_document.clone(), window, cx)
-                            },
-                        )),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                self.page_control(
+                                    SharedString::from(format!("project-document-{index}")),
+                                    summary.title.clone(),
+                                    cx,
+                                )
+                                .min_w_0()
+                                .truncate()
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.open_project_member(open_document.clone(), window, cx)
+                                    },
+                                )),
+                            )
+                            .when_some(twin, |v, word| {
+                                v.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                        .text_color(p.header_muted)
+                                        .child(word),
+                                )
+                            }),
                     )
                     .child(
                         div()

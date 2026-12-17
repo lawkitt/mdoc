@@ -316,6 +316,8 @@ impl Workspace {
         };
         let detail = text::local_detail(machine);
         let intake = self.home_unavailable().is_none();
+        let clipboard_from = (self.active_clipboard_source(cx))
+            .map(|source| crate::shelf::text::names_from(source.name()));
         div()
             .flex()
             .flex_wrap()
@@ -341,6 +343,10 @@ impl Workspace {
             .child(
                 ui::primary_button("home-clipboard", text::PSEUDONYMIZE_CLIPBOARD, theme, true)
                     .when(cfg!(test), |v| v.debug_selector(|| "home-clipboard".into()))
+                    // Whose names it uses, as the shelf says it.
+                    .when_some(clipboard_from, |v, from| {
+                        v.tooltip(crate::ui::style::tooltip(from, theme))
+                    })
                     .on_click(|_, window, cx| {
                         window.dispatch_action(Box::new(PseudonymizeClipboard), cx)
                     }),
@@ -460,6 +466,17 @@ impl Workspace {
         let now = home::now();
         let shown = strip.cards.len();
         let mut row = div().flex().gap_3();
+        // Two cards with one title: each says its format, as one icon can't.
+        let twins: std::collections::HashSet<String> =
+            crate::workspace::sidebar::tree_ui::shared_titles(strip.cards.iter().filter_map(
+                |card| match card {
+                    home::Card::Document { summary, .. } => Some(summary),
+                    home::Card::Reply(_) => None,
+                },
+            ))
+            .into_iter()
+            .map(str::to_string)
+            .collect();
         for (i, card) in strip.cards.into_iter().enumerate() {
             let age = home::age(card.at(), now);
             let (badge, title, (dot, place), status) = match &card {
@@ -467,6 +484,8 @@ impl Workspace {
                     (
                         ui::Icon::Document,
                         crate::workspace::sidebar::tree_ui::kind_label(summary),
+                        (twins.contains(&summary.title))
+                            .then(|| crate::workspace::sidebar::tree_ui::kind_word(summary)),
                     ),
                     summary.title.clone(),
                     place(summary.project.as_deref()),
@@ -483,7 +502,7 @@ impl Workspace {
                             .and_then(|summary| summary.project.as_deref()),
                     };
                     (
-                        (ui::Icon::Reply, text::REPLY),
+                        (ui::Icon::Reply, text::REPLY, None),
                         reply.title.clone(),
                         place(project),
                         text::SAVED_REPLY.to_string(),
@@ -549,12 +568,21 @@ impl Workspace {
                         ))
                         .child(
                             div()
-                                .flex_1()
                                 .min_w_0()
                                 .truncate()
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(title),
-                        ),
+                        )
+                        // Beside a title another card has too.
+                        .when_some(badge.2, |v, word| {
+                            v.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                    .text_color(p.header_muted)
+                                    .child(word),
+                            )
+                        }),
                 )
                 .child(
                     div()

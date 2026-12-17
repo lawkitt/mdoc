@@ -79,8 +79,8 @@ pub(crate) const UNFILED: &str = "Unfiled";
 /// A document card's status: how many proposals wait.
 pub(crate) fn to_review(n: usize) -> String {
     match n {
-        1 => "1 to review".to_string(),
-        n => format!("{n} to review"),
+        1 => "1 name to review".to_string(),
+        n => format!("{n} names to review"),
     }
 }
 /// A document card's status before its first review.

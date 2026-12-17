@@ -115,7 +115,7 @@ pub(crate) const ONLY_VAULT_DOCUMENTS_MOVE: &str = "Only a document in the Vault
 pub(crate) const NOTES: &str = "Notes";
 /// The ⋯ menu's own rows; its commands are named by the command table.
 pub(crate) const SPELLING: &str = "Spelling";
-pub(crate) const RESCAN: &str = "Rescan";
+pub(crate) const RESCAN: &str = "Find names again";
 /// The Markdown and Source switch.
 pub(crate) const VIEW: &str = "View";
 pub(crate) const SOURCE: &str = "Original";

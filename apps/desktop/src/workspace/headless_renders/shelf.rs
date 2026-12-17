@@ -506,7 +506,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     let states = json!([
         {"state": "ready"},
         {"state": "ready"},
-        {"state": "2 left to review"},
+        {"state": "2 names left to review"},
         {"state": "Changed since review"},
     ]);
     let (rows, source) = documents(false);
