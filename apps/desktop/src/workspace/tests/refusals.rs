@@ -219,7 +219,7 @@ fn mark_by_hand(view: &Entity<DocumentView>, cx: &mut VisualTestContext, word: &
     draw(cx);
 }
 
-fn cancel_mark(cx: &mut VisualTestContext) {
+pub(super) fn cancel_mark(cx: &mut VisualTestContext) {
     click_toolbar(cx, "direct-cancel-addition");
 }
 
@@ -353,7 +353,7 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
 }
 
 /// Mark `word` by hand in `category`, as a pick in the pill's menu does.
-fn mark_as(
+pub(super) fn mark_as(
     view: &Entity<DocumentView>,
     cx: &mut VisualTestContext,
     word: &str,

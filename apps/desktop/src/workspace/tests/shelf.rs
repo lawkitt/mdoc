@@ -801,6 +801,50 @@ fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
     }
 }
 
+/// #1910 review 5: an open tab's row hides what its stored row hides. A
+/// name whose mark an Undo took back, or marked Not a name here, is left
+/// written out in a Ready document: its row shows no preview, and its
+/// title, the file's name, never shows the name.
+#[gpui::test]
+fn a_name_left_written_out_never_shows_in_a_tab_row(cx: &mut TestAppContext) {
+    use super::refusals::{cancel_mark, mark_as};
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let text = "Anna Petrova wrote to Northwind Medical about the lease, as both had planned.";
+    for not_a_name in [false, true] {
+        let id = open_applied(
+            &tabs,
+            cx,
+            dir.path(),
+            &format!("Northwind Medical {not_a_name}.md"),
+            text,
+            &[("Anna Petrova", Person)],
+        );
+        let view = active(&tabs, cx);
+        if not_a_name {
+            view.update_in(cx, |view, _, cx| {
+                let source = view.editor.read(cx).text().to_owned();
+                let start = source.find("Northwind Medical").unwrap();
+                let range = start..start + "Northwind Medical".len();
+                let review = view.pii.review_mut();
+                let held = (review.add_manual(&source, range, Organization)).unwrap();
+                let mentions = review.variant(held).unwrap().mentions.clone();
+                let mentions = mentions.into_iter().map(|range| (held, range));
+                review.not_a_name_mentions(mentions, &Default::default());
+                view.review_changed(cx);
+            });
+        } else {
+            mark_as(&view, cx, "Northwind Medical", Organization);
+            cancel_mark(cx);
+        }
+        written(cx);
+        let row = row_of(&tabs, id, cx);
+        assert_eq!(row.readiness, Readiness::Ready, "Not a name: {not_a_name}");
+        assert!(row.preview.is_none(), "Not a name: {not_a_name}");
+        assert!(!row.title.contains("Northwind"), "{}", row.title);
+    }
+}
+
 fn row_of(
     tabs: &Entity<Workspace>,
     id: u64,

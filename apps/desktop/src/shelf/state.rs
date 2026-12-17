@@ -135,15 +135,22 @@ pub(crate) struct OpenTab<'a> {
     /// An edit's proposals are still being found again, so `pending` may
     /// undercount.
     pub checking: bool,
-    /// Every name the tab knows, pending and kept ones included: they mask
-    /// the title and preview, and any left in the text keeps it from
-    /// leaving, unless `excused` excuses it where it stands.
+    /// Every name the tab knows, its table's and its review's, a wording
+    /// left off or marked Not a name here included: they mask the title,
+    /// the Project's name and the preview, as a stored row's table does.
     pub names: Restorable,
+    /// The names its readiness counts: `names` but a wording left off or
+    /// marked Not a name here. Any left in the text keeps it from leaving,
+    /// unless `excused` excuses it where it stands.
+    pub counted: Restorable,
     /// Where its review excuses a name written out: a Not a name mention
     /// any name inside it (`None`), a kept one only the name it keeps, by
     /// alias. The Vault's check excuses a Keep so while no other document
     /// replaces its name (names-saved.md), and still decides as text leaves.
     pub excused: Vec<(Range<usize>, Option<String>)>,
+    /// Its review keeps a name, marks one Not a name or left one as
+    /// written by an Undo: what [`StoredDocument::excuses`] says once saved.
+    pub excuses: bool,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review
@@ -156,7 +163,17 @@ impl OpenTab<'_> {
     /// assumed, nothing pending or still being found, and no known name
     /// left as written. The Vault is not asked.
     pub(crate) fn review_readiness(&self) -> Readiness {
-        self.review_readiness_with(&RestoreMap::from_restorable(self.names.clone()))
+        let names = RestoreMap::from_restorable(self.counted.clone());
+        if self.pending > 0 {
+            Readiness::LeftToReview(self.pending)
+        } else if self.checking {
+            Readiness::Checking
+        } else {
+            match names.known_names_outside(self.text, &self.excused) {
+                0 => Readiness::Ready,
+                missed => Readiness::NamesNotReplaced(missed),
+            }
+        }
     }
 
     /// As if what it shows was written and the outbound check passed with
@@ -173,19 +190,6 @@ impl OpenTab<'_> {
         let text = mdoc_pii::handoff::for_ai(self.text, self.aliases.iter().copied());
         self.stored = Some(Ok(text));
         self
-    }
-
-    fn review_readiness_with(&self, names: &RestoreMap) -> Readiness {
-        if self.pending > 0 {
-            Readiness::LeftToReview(self.pending)
-        } else if self.checking {
-            Readiness::Checking
-        } else {
-            match names.known_names_outside(self.text, &self.excused) {
-                0 => Readiness::Ready,
-                missed => Readiness::NamesNotReplaced(missed),
-            }
-        }
     }
 }
 
@@ -230,7 +234,7 @@ impl ShelfDocument {
     /// the editor's Copy for AI of a document scanned with nothing found.
     pub(crate) fn of_any_tab(tab: OpenTab<'_>) -> Self {
         let names = RestoreMap::from_restorable(tab.names.clone());
-        let (readiness, for_ai) = match (tab.review_readiness_with(&names), tab.stored) {
+        let (readiness, for_ai) = match (tab.review_readiness(), tab.stored) {
             (Readiness::Ready, Some(Ok(text))) => (Readiness::Ready, Some(text)),
             (Readiness::Ready, Some(Err(readiness))) => (refused(readiness), None),
             // Its last edit is still on its way to the Vault.
@@ -245,7 +249,7 @@ impl ShelfDocument {
             tab.project,
             // An open tab with an applied alias has a review to open.
             (readiness, true, false),
-            (tab.edited, !tab.excused.is_empty()),
+            (tab.edited, tab.excuses),
             for_ai,
         )
     }

@@ -53,8 +53,8 @@ impl Workspace {
                     return None;
                 }
                 // Only its title is shown: the Vault is not asked.
-                let (names, title) = (view.known_identities(), view.display_name());
-                let row = ShelfDocument::of_tab(open_tab(tab.id(), view, &title, &names, cx)?)?;
+                let title = view.display_name();
+                let row = ShelfDocument::of_tab(open_tab(tab.id(), view, &title, cx)?)?;
                 Some(ClipboardSource::Tab {
                     id: tab.id(),
                     title: row.display_title().to_string(),

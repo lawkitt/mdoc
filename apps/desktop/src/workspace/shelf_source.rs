@@ -102,9 +102,8 @@ impl Workspace {
         {
             return None;
         }
-        let names = view.known_identities();
         let title = view.display_name();
-        let mut tab = open_tab(id, view, &title, &names, cx)?;
+        let mut tab = open_tab(id, view, &title, cx)?;
         if tab.review_readiness().is_ready() {
             tab.stored = self.outbound(id, view, cx);
         }
@@ -119,9 +118,8 @@ impl Workspace {
         if !view.pii.review().applied().is_empty() {
             return None;
         }
-        let names = view.known_identities();
         let title = view.display_name();
-        let mut tab = open_tab(id, view, &title, &names, cx)?;
+        let mut tab = open_tab(id, view, &title, cx)?;
         if tab.review_readiness().is_ready() {
             tab.stored = self.outbound(id, view, cx);
         }
@@ -380,8 +378,7 @@ fn clipboard_text(cx: &App) -> Option<String> {
 /// A tab's review is ready as a write records it: scanned, nothing
 /// pending or still being found, and no known name left as written. The Vault's own check is the shelf's, as text leaves.
 pub(super) fn ready(view: &DocumentView, cx: &App) -> bool {
-    let names = view.known_identities();
-    open_tab(0, view, "", &names, cx).is_some_and(|tab| tab.review_readiness().is_ready())
+    open_tab(0, view, "", cx).is_some_and(|tab| tab.review_readiness().is_ready())
 }
 
 /// An open tab as the shelf reads it, the Vault not asked yet; `None`
@@ -390,7 +387,6 @@ fn open_tab<'a>(
     id: u64,
     view: &'a DocumentView,
     title: &'a str,
-    names: &Restorable,
     cx: &'a App,
 ) -> Option<OpenTab<'a>> {
     let review = view.pii.review();
@@ -409,8 +405,10 @@ fn open_tab<'a>(
             .collect(),
         pending: view.pending(),
         checking: review.awaiting_discovery() || review.edits_unscanned(),
-        names: names.clone(),
+        names: view.every_identity(),
+        counted: view.known_identities(),
         excused: view.excused_places(),
+        excuses: view.excuses(),
         project: view.project.link().cloned(),
         edited: view.lifecycle.edited_at().unwrap_or(SystemTime::UNIX_EPOCH),
         stored: None,

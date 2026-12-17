@@ -47,11 +47,6 @@ impl DocumentView {
         let review = &self.pii.review;
         (review.applied().iter()).any(|applied| review.identity(applied.step.identity).is_some())
     }
-    /// Every name the tab knows: its mapping, its Project's names and every
-    /// variant, pending and kept ones included, but not a mark taken back
-    /// (#1451), nor a wording an Undo left off here, by group and wording
-    /// (#1527 Decision 55). Any of them left in the text, but in a mention
-    /// kept as written, keeps the tab from being ready.
     /// Its door's names, the tab's Project's or its own: what Restore and
     /// Pseudonymize Clipboard use.
     pub(crate) fn door_names(&self) -> Restorable {
@@ -60,9 +55,24 @@ impl DocumentView {
             pending: Vec::new(),
         }
     }
+    /// The names its readiness counts: its mapping, its Project's names and
+    /// every variant, pending and kept ones included, but not a mark taken
+    /// back (#1451), nor a wording an Undo left off or marked Not a name
+    /// here, by group and wording (#1527 Decision 55). Any of them left in
+    /// the text, but where its review excuses it, keeps the tab from being
+    /// ready.
     pub(crate) fn known_identities(&self) -> Restorable {
+        self.identities(self.left_off())
+    }
+    /// Every name the tab knows, a wording left off or marked Not a name
+    /// here included: what masks its shelf row, as a stored row's table
+    /// does. Readiness counts [`Self::known_identities`].
+    pub(crate) fn every_identity(&self) -> Restorable {
+        self.identities(|_: &str, _: &str| false)
+    }
+    /// Its door's names and its variants, but the wordings `off` says.
+    fn identities(&self, off: impl Fn(&str, &str) -> bool) -> Restorable {
         let review = &self.pii.review;
-        let off = self.left_off();
         let mut names = review.names().names();
         for name in &mut names {
             let id = name.id.clone();
@@ -80,6 +90,18 @@ impl DocumentView {
             })
             .collect();
         Restorable { names, pending }
+    }
+    /// Whether its review excuses a name written out, as its saved review
+    /// would say: a Keep, a Not a name mention, or a wording an Undo left
+    /// off here and not marked again. Its shelf row shows no preview then,
+    /// as a stored one does not.
+    pub(crate) fn excuses(&self) -> bool {
+        let review = &self.pii.review;
+        let marks = review.marks();
+        let held = review.marks_hold(&marks);
+        !review.kept_mentions().is_empty()
+            || !review.not_a_name_ranges().is_empty()
+            || review.left_off().iter().any(|left| !held(left))
     }
     /// Pending mentions as readiness counts them: a wording an Undo left
     /// off here is proposed but excused (#1527 Decision 55).
