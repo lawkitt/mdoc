@@ -60,9 +60,9 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     Ok(())
 }
 
-/// #301: after Apply, a lone first name of a replaced full name is left
-/// (its proposal kept), and Share counts it instead of saying the names are
-/// aliases now.
+/// #301, #1429: after Apply, a lone first name of a replaced full name is
+/// left, its mention kept as written, and Share does not count it: a Keep
+/// excuses its own name.
 pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> Result<()> {
     let text = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
     d.change(|w, window, cx| {
@@ -87,16 +87,18 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
                     }],
                 )
                 .expect("leftover fixture");
-            // Propagation proposes "Марина" under her alias; keep it.
+            // Propagation proposes "Марина" under her alias; keep its
+            // mention as written.
             let lone = v
                 .pii
                 .review()
                 .variants()
                 .iter()
                 .find(|variant| variant.original.as_ref() == "Марина")
-                .expect("propagated first name")
-                .id;
-            v.pii.review_mut().keep(lone, None);
+                .expect("propagated first name");
+            let kept = (lone.mentions.iter()).map(|range| (lone.id, range.clone()));
+            let kept: Vec<_> = kept.collect();
+            v.pii.review_mut().keep_mentions(kept);
             v.review_changed(cx);
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
@@ -116,7 +118,7 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
             text.contains("Марина обратилась") && !text.contains("Павлова"),
             "{text}"
         );
-        assert_eq!(view.names_not_replaced(cx), 1, "{text}");
+        assert_eq!(view.names_not_replaced(cx), 0, "{text}");
     })?;
     d.capture("share-leftover")
 }

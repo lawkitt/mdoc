@@ -65,6 +65,20 @@ impl ShelfView {
     pub(super) fn used(&mut self, index: usize, cx: &mut Context<Self>) {
         // What it handed out changes how open boxes read a reply (#1781).
         let _ = (self.workspace).update(cx, |workspace, _, cx| workspace.refresh_box_origins(cx));
+        // The sources as they show now, as the row was checked again: a
+        // Project's name may have hidden since the shelf opened. The pick
+        // stays by its id.
+        if let Ok(workspace) = self.workspace.read(cx) {
+            let sources = workspace.clipboard_sources(&workspace.project_labels(cx), cx);
+            self.source = (self.source.take())
+                .and_then(|source| sources.iter().find(|now| now.is(&source)).cloned());
+            if sources.len() != self.picker_rows.len() {
+                self.picker_rows = (sources.iter())
+                    .map(|_| cx.focus_handle().tab_stop(true))
+                    .collect();
+            }
+            self.sources = sources;
+        }
         let Some(document) = self.rows.read(cx).documents().get(index) else {
             return;
         };

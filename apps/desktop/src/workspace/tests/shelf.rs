@@ -1211,7 +1211,7 @@ fn hidden_projects_show_apart_in_the_picker(cx: &mut TestAppContext) {
         "Anna Petrova signed the lease with Northwind today.",
         &[("Anna Petrova", Person)],
     );
-    new_project(&tabs, cx, first);
+    let a = new_project(&tabs, cx, first);
     keep_in_tab(&tabs, cx, first, "Northwind");
     let second = open_applied(
         &tabs,
@@ -1224,17 +1224,21 @@ fn hidden_projects_show_apart_in_the_picker(cx: &mut TestAppContext) {
     let b = new_project(&tabs, cx, second);
     keep_in_tab(&tabs, cx, second, "Acme");
     written(cx);
-    let picker = picker_names(cx);
-    assert_eq!(picker.len(), 2, "{picker:?}");
-    assert_ne!(picker[0], picker[1]);
-    assert!(
-        picker
-            .iter()
-            .all(|name| !name.contains("Lease") && !name.contains("Memo")),
-        "{picker:?}"
-    );
-
     let shelf = open_shelf(cx);
+    let named = |id: &str, view: &crate::shelf::shelf_ui::ShelfView, cx: &gpui::App| {
+        (view.content(cx).sources.into_iter())
+            .find(|source| matches!(source, ClipboardSource::Project { id: at, .. } if at == id))
+            .map(|source| source.name().to_string())
+            .unwrap()
+    };
+    let (first_name, second_name) = shelf
+        .read_with(cx, |view, cx| (named(&a, view, cx), named(&b, view, cx)))
+        .unwrap();
+    assert_ne!(first_name, second_name);
+    for name in [&first_name, &second_name] {
+        assert!(!name.contains("Lease") && !name.contains("Memo"), "{name}");
+    }
+
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 signed.".into()));
     shelf
         .update(cx, |view, window, cx| {
@@ -1248,6 +1252,150 @@ fn hidden_projects_show_apart_in_the_picker(cx: &mut TestAppContext) {
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "Clara Moss signed."
+    );
+}
+
+/// #1910 review 14: Unfiled documents whose titles may not show are told
+/// apart. Two open on the same day, each titled after a kept name, show
+/// apart in the picker, and Restore Clipboard with the second picked
+/// restores its own PERSON_1.
+#[gpui::test]
+fn hidden_titles_show_apart_in_the_picker(cx: &mut TestAppContext) {
+    use crate::workspace::ClipboardSource;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Northwind.md",
+        "Anna Petrova signed the lease with Northwind today.",
+        &[("Anna Petrova", Person)],
+    );
+    keep_in_tab(&tabs, cx, first, "Northwind");
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Acme.md",
+        "Clara Moss read the memo from Acme yesterday.",
+        &[("Clara Moss", Person)],
+    );
+    keep_in_tab(&tabs, cx, second, "Acme");
+    written(cx);
+    let shelf = open_shelf(cx);
+    let titled = |id: u64, view: &crate::shelf::shelf_ui::ShelfView, cx: &gpui::App| {
+        (view.content(cx).sources.into_iter())
+            .find(|source| matches!(source, ClipboardSource::Tab { id: at, .. } if *at == id))
+            .unwrap()
+    };
+    let (one, two) = shelf
+        .read_with(cx, |view, cx| {
+            (titled(first, view, cx), titled(second, view, cx))
+        })
+        .unwrap();
+    assert_ne!(one.name(), two.name());
+    for name in [one.name(), two.name()] {
+        assert!(
+            !name.contains("Northwind") && !name.contains("Acme"),
+            "{name}"
+        );
+    }
+
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 signed.".into()));
+    shelf
+        .update(cx, |view, window, cx| {
+            view.choose(two, window, cx);
+            view.clipboard(crate::shelf::shelf_ui::ClipboardRow::Restore, window, cx)
+        })
+        .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "Clara Moss signed."
+    );
+}
+
+/// #1910 review 14: a row used from the shelf picks its Project as it
+/// shows now. The shelf opens with Project A named; another handle marks a
+/// word Not a name in A's other member, which hides A's name; Copy for AI
+/// on A's open row leaves the old name nowhere in the picker or the
+/// "Names from" line.
+#[gpui::test]
+fn a_row_used_after_its_project_hides_shows_no_name(cx: &mut TestAppContext) {
+    use crate::workspace::ClipboardSource;
+    use mdoc_pii::saved::v3::SavedExclusion;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Lease.md",
+        "Anna Petrova signed the lease today.",
+        &[("Anna Petrova", Person)],
+    );
+    let a = new_project(&tabs, cx, lease);
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Memo.md",
+        "Clara Moss read the memo yesterday.",
+        &[("Clara Moss", Person)],
+    );
+    move_tab(&tabs, cx, memo, Some(&a));
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(memo, cx).unwrap());
+    close(&tabs, memo, cx);
+    let shelf = open_shelf(cx);
+    let shown = shelf
+        .read_with(cx, |view, cx| {
+            (view.content(cx).sources.into_iter())
+                .find(|source| matches!(source, ClipboardSource::Project { id, .. } if *id == a))
+                .map(|source| source.name().to_string())
+                .unwrap()
+        })
+        .unwrap();
+    assert!(!shown.starts_with("Project"), "{shown}");
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    (other.update_document(document.as_str(), |d| {
+        let start = d.markdown.find("memo").unwrap();
+        let review = d.review.as_mut().unwrap();
+        review.exclusions.push(SavedExclusion {
+            id: review.next_id,
+            range: start..start + 4,
+            name: None,
+            silent: true,
+        });
+        review.next_id += 1;
+    }))
+    .unwrap();
+    let row = shelf
+        .read_with(cx, |view, cx| {
+            (view.content(cx).documents.iter())
+                .position(|row| row.key == ShelfKey::Tab(lease))
+                .unwrap()
+        })
+        .unwrap();
+    shelf
+        .update(cx, |view, window, cx| view.copy(row, window, cx))
+        .unwrap();
+    let (names_from, picker, copied) = shelf
+        .read_with(cx, |view, cx| {
+            let content = view.content(cx);
+            let picker: Vec<String> = (content.sources.iter())
+                .map(|source| source.name().to_string())
+                .collect();
+            (view.source_line().unwrap(), picker, view.copied(cx))
+        })
+        .unwrap();
+    assert_eq!(copied, Some(row));
+    assert!(!names_from.contains(&shown), "{names_from}");
+    assert!(
+        picker.iter().all(|name| !name.contains(&shown)),
+        "{picker:?}"
     );
 }
 

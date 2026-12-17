@@ -61,7 +61,9 @@ pub(crate) enum ClipboardNames {
 impl Workspace {
     /// Every source the picker offers: open tabs outside a Project that
     /// have a mapping, then every Project.
-    /// Each Project named as `labels` shows it.
+    /// Each Project named as `labels` shows it; tabs whose titles read the
+    /// same, as neutral ones of a day do, " (2)" on and so on, in the
+    /// order they opened.
     pub(crate) fn clipboard_sources(
         &self,
         labels: &ProjectLabels,
@@ -90,6 +92,22 @@ impl Workspace {
                 })
             })
             .collect();
+        let titles: Vec<_> = (sources.iter())
+            .filter_map(|source| match source {
+                ClipboardSource::Tab { id, title } => Some((*id, title.clone())),
+                ClipboardSource::Project { .. } => None,
+            })
+            .collect();
+        for source in &mut sources {
+            if let ClipboardSource::Tab { id, title } = source {
+                let nth = (titles.iter())
+                    .filter(|(at, same)| same == title && at <= id)
+                    .count();
+                if nth > 1 {
+                    title.push_str(&format!(" ({nth})"));
+                }
+            }
+        }
         let mut projects = self.projects.summaries();
         projects.sort_by_key(|project| project.name.to_lowercase());
         sources.extend(
