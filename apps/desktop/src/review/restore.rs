@@ -50,8 +50,8 @@ impl DocumentView {
     /// Every name the tab knows: its mapping, its Project's names and every
     /// variant, pending and kept ones included, but not a mark taken back
     /// (#1451), nor a wording an Undo left off here, by group and wording
-    /// (#1527 Decision 55). Any of them left in the text keeps the tab from
-    /// being ready.
+    /// (#1527 Decision 55). Any of them left in the text, but in a mention
+    /// kept as written, keeps the tab from being ready.
     /// Its door's names, the tab's Project's or its own: what Restore and
     /// Pseudonymize Clipboard use.
     pub(crate) fn door_names(&self) -> Restorable {
@@ -129,11 +129,16 @@ impl DocumentView {
                 })
         }
     }
-    /// How many known names the text still holds as written: what keeps an
-    /// applied tab from being ready, as the shelf counts it.
+    /// How many known names the text still holds as written outside its
+    /// kept mentions: what keeps an applied tab from being ready, as the
+    /// shelf counts it.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
-        RestoreMap::from_restorable(self.known_identities())
-            .known_names(self.editor.read(cx).text())
+        let kept: Vec<_> = (self.pii.review.kept_mentions().into_iter())
+            .map(|(range, ..)| range)
+            .collect();
+        RestoreMap::from_restorable(self.known_identities()).known_names(
+            &crate::shelf::without_kept(self.editor.read(cx).text(), &kept),
+        )
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

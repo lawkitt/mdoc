@@ -20,7 +20,7 @@ use mdoc_pii::{
     restore::{Restorable, RestoreMap},
 };
 use mdoc_store::document_id::VaultId;
-use std::time::SystemTime;
+use std::{ops::Range, time::SystemTime};
 
 /// The shelf lists at most this many documents.
 pub(crate) const MAX_DOCUMENTS: usize = 8;
@@ -37,8 +37,8 @@ pub(crate) enum Readiness {
     /// Vault yet.
     Checking,
     /// A document whose text still holds this many known names by an
-    /// original wording: a kept mention, or a name another document added
-    /// to its Project since.
+    /// original wording: a name another document added to its Project
+    /// since, or a kept one another document or a reply now names.
     NamesNotReplaced(usize),
     /// A document whose stored text is not the text it saved while ready.
     ChangedSinceReview,
@@ -134,9 +134,13 @@ pub(crate) struct OpenTab<'a> {
     /// undercount.
     pub checking: bool,
     /// Every name the tab knows, pending and kept ones included: they mask
-    /// the title and preview, and any left in the text keeps it from
-    /// leaving.
+    /// the title and preview, and any left in the text outside `kept`
+    /// keeps it from leaving.
     pub names: Restorable,
+    /// Where its review keeps a mention as written: excused by place, as
+    /// the Vault's check excuses a Keep while no other document replaces
+    /// its name (names-saved.md); that check still decides as text leaves.
+    pub kept: Vec<Range<usize>>,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review
@@ -174,12 +178,25 @@ impl OpenTab<'_> {
         } else if self.checking {
             Readiness::Checking
         } else {
-            match names.known_names(self.text) {
+            match names.known_names(&without_kept(self.text, &self.kept)) {
                 0 => Readiness::Ready,
                 missed => Readiness::NamesNotReplaced(missed),
             }
         }
     }
+}
+
+/// `text` with each of its `kept` mentions blanked, so no known name is
+/// counted there: by place, never by spelling, as the Vault's check blanks
+/// a Keep.
+pub(crate) fn without_kept(text: &str, kept: &[Range<usize>]) -> String {
+    let mut text = text.to_owned();
+    for range in kept {
+        if let Some(blank) = text.get(range.clone()).map(|kept| " ".repeat(kept.len())) {
+            text.replace_range(range.clone(), &blank);
+        }
+    }
+    text
 }
 
 /// A Vault document no open tab shows, as stored.

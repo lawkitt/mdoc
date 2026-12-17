@@ -8,7 +8,7 @@
 //! check (`Vault::text_for_ai`) decides what leaves.
 
 use super::text::{self, reason};
-use crate::shelf::Readiness;
+use crate::shelf::{Readiness, ShelfDocument};
 
 /// The one step that resolves a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,11 +47,22 @@ pub(crate) struct Refusal {
 }
 
 impl Refusal {
-    /// The refusal of a document in `readiness`. `failed`: its last write
-    /// failed, so the check can't see its text.
+    /// The refusal of a document in `readiness`, as one outside a Project
+    /// ([`Self::of_row`] tells). `failed`: its last write failed, so the
+    /// check can't see its text.
     pub(crate) fn of(readiness: Readiness, scanned: bool, failed: bool) -> Self {
+        Self::of_document(readiness, scanned, failed, false)
+    }
+
+    /// The refusal of a shelf row's document: in a Project, a name written
+    /// out may be one another document of it added.
+    pub(crate) fn of_row(row: &ShelfDocument, failed: bool) -> Self {
+        Self::of_document(row.readiness, row.scanned, failed, row.project.is_some())
+    }
+
+    fn of_document(readiness: Readiness, scanned: bool, failed: bool, in_project: bool) -> Self {
         Self {
-            reason: reason(readiness, scanned, failed),
+            reason: reason(readiness, scanned, failed, in_project),
             step: Step::of(readiness, scanned),
         }
     }

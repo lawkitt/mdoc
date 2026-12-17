@@ -666,11 +666,12 @@ fn a_write_of_new_text_takes_back_a_phones_names_check(cx: &mut TestAppContext) 
     assert!(!checked(), "new text was never checked");
 }
 
-/// Review findings on #263: a kept original and a scan still finding
-/// proposals after an edit each keep an open tab from leaving the shelf,
-/// and a kept name stays masked in the title.
+/// Review findings on #263: a scan still finding proposals after an edit
+/// keeps an open tab from leaving the shelf, and a kept name stays masked
+/// in the title. The kept original itself leaves as written: no other
+/// document replaces it (names-saved.md).
 #[gpui::test]
-fn kept_names_and_scans_in_flight_keep_an_open_tab_on_the_shelf(cx: &mut TestAppContext) {
+fn kept_names_and_scans_in_flight_on_the_shelf(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     let path = dir.path().join("Clara Moss.md");
@@ -695,17 +696,20 @@ fn kept_names_and_scans_in_flight_keep_an_open_tab_on_the_shelf(cx: &mut TestApp
             .review_mut()
             .add_manual(source, 17..27, Person)
             .unwrap();
-        view.pii.review_mut().keep(clara, None);
+        // As the popup's Keep does: each mention, kept as written.
+        let mentions = view.pii.review().variant(clara).unwrap().mentions.clone();
+        (view.pii.review_mut()).keep_mentions(mentions.into_iter().map(|range| (clara, range)));
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
-    cx.run_until_parked();
+    written(cx);
     let kept = row_of(&tabs, id, cx);
     assert_eq!(
         cx.update(|_, cx| view.read(cx).editor.read(cx).text().to_owned()),
         "PERSON_1 met Clara Moss."
     );
-    assert_eq!(kept.readiness, Readiness::NamesNotReplaced(1));
-    assert_eq!(kept.text_for_ai(), None);
+    assert_eq!(kept.readiness, Readiness::Ready);
+    let copied = kept.text_for_ai().unwrap();
+    assert!(copied.ends_with("PERSON_1 met Clara Moss."), "{copied}");
     assert!(!kept.title.contains("Clara Moss"), "{}", kept.title);
 
     // A ready document gets a new proposal, then an unrelated edit: until

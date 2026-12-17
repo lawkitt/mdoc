@@ -277,7 +277,7 @@ impl Workspace {
                     match row.text_for_ai() {
                         Some(text) => Ok(text.to_owned()),
                         None if unrecorded => Err(Refusal::unrecorded()),
-                        None => Err(Refusal::of(row.readiness, row.scanned, false)),
+                        None => Err(Refusal::of_row(&row, false)),
                     }
                 }
                 (None, shelf::Readiness::Checking)
@@ -286,11 +286,7 @@ impl Workspace {
                     self.shelf_source.copy_for_ai_waiting = Some((id, clipboard));
                     return;
                 }
-                (None, readiness) => Err(Refusal::of(
-                    readiness,
-                    row.scanned,
-                    self.tabs.unsaved.contains(&id),
-                )),
+                (None, _) => Err(Refusal::of_row(&row, self.tabs.unsaved.contains(&id))),
             },
             None => Err(self.no_row_refusal(&view, cx)),
         };
@@ -412,6 +408,9 @@ fn open_tab<'a>(
         pending: view.pending(),
         checking: review.awaiting_discovery() || review.edits_unscanned(),
         names: names.clone(),
+        kept: (review.kept_mentions().into_iter())
+            .map(|(range, ..)| range)
+            .collect(),
         project: view.project.link().cloned(),
         edited: view.lifecycle.edited_at().unwrap_or(SystemTime::UNIX_EPOCH),
         stored: None,
