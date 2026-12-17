@@ -39,8 +39,12 @@ renders show the screens. Terms are in
   in a native release build with a real document and preview open.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
-- Only Unfiled rows offer Delete, and it always asks first; a Project's
-  document leaves with Move to Unfiled.
+- A document, a Project and a reply each have one menu, the same from its
+  ⋯ and its row's right-click (#1431): an icon on every row, the
+  destructive row last and red. Text actions list only for the shown
+  document; another offers Open. The row stays marked while it is open.
+- Only Unfiled documents offer Delete, and it always asks first; a
+  Project's document leaves with Move to… Unfiled.
 - Dragging a document row onto a Project or Unfiled moves it; files dropped
   on a Project row import into it, anywhere else into Unfiled.
 - The 8 most recently viewed documents stay live; a ninth evicts the least
@@ -61,10 +65,10 @@ renders show the screens. Terms are in
   so the moved document scans again, and its toast offers Undo for 10 s.
   The new Project's name is then ready to edit, selected, in the header's
   breadcrumb, or on its page when the document is not in view; Esc keeps it.
-- A row's menu, Share's Move to Project…, the ⋯ menu and the Project menu
-  open one move menu: every other Project (eight show, the rest scroll), New
-  Project and Unfiled; Delete only on a sidebar row. Ask on an Unfiled
-  document offers the shared Project first, then a new one.
+- A document menu's Move to…, Share's Move to Project… and the Project
+  menu open one move menu: every Project (eight show, the rest scroll) and
+  Unfiled, where it is now ticked and off, then New Project. Ask on an
+  Unfiled document offers the shared Project first, then a new one.
 - New Project asks for a name, trimmed and numbered when taken, as on the
   phones, and opens the empty Project's page once it is written.
 - An empty Project's delete asks Delete or Cancel; a non-empty one adds Move
