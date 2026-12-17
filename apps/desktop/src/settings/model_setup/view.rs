@@ -131,7 +131,8 @@ impl Panel {
                                             .text_color(palette.header_muted)
                                             .child(text::model_line(
                                                 model.summary(),
-                                                model_download::megabytes(bytes),
+                                                (!(missing && !working))
+                                                    .then(|| model_download::megabytes(bytes)),
                                                 &status_label,
                                                 note,
                                             )),
@@ -245,11 +246,6 @@ impl Panel {
                             ),
                     ),
             )
-            .child(div().px_2().pb_2().child(ui::model_attribution(
-                ("model-attribution", index),
-                model,
-                theme,
-            )))
             .when_some(self.progress_of(model), |v, state| {
                 v.child(div().px_2().pb_3().child(ui::setup_progress(
                     ("model-progress", index),

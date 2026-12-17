@@ -46,6 +46,12 @@ impl Workspace {
     ) -> AnyElement {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
+        let recovery = self.home_needs_recovery_key();
+        let (heading, lead) = if recovery {
+            (text::VAULT_NEEDS_A_RECOVERY_KEY, text::RECOVERY_WHY)
+        } else {
+            (text::HELLO, text::PREPARE_FOR_AI)
+        };
         let detached = self.window.title.detached.get();
         let bar = ui::title_drag(
             div()
@@ -112,19 +118,22 @@ impl Workspace {
                                                 div()
                                                     .text_size(px(crate::ui::tokens::TEXT_DISPLAY))
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                    .child(text::HELLO),
+                                                    .child(heading),
                                             )
                                             .child(
                                                 div()
                                                     .text_size(px(crate::ui::tokens::TEXT_LEAD))
                                                     .text_color(p.header_muted)
-                                                    .child(text::PREPARE_FOR_AI),
+                                                    .child(lead),
                                             ),
                                     )
                                     .children(self.locked_line(cx))
                                     .child(self.drop_zone(cx))
-                                    .child(self.home_actions(cx))
-                                    .children(self.home_strip(cx)),
+                                    // Locked by another key, nothing else can
+                                    // run: the key is the one thing to do.
+                                    .when(!recovery, |v| {
+                                        v.child(self.home_actions(cx)).children(self.home_strip(cx))
+                                    }),
                             ),
                     ),
             );

@@ -218,7 +218,7 @@ impl DocumentView {
                 let label = if self.only_uncertain_left() {
                     text::review_names_label(self.pii.review().uncertain_mentions().len())
                 } else {
-                    text::replace_names_label(n)
+                    text::replace_names_label(n, self.pending_place_count(cx))
                 };
                 ui::filled_button("primary-action", label, theme, true)
                     .when(cfg!(test), |v| v.debug_selector(|| "primary-apply".into()))

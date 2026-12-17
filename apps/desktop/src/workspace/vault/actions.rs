@@ -498,7 +498,7 @@ impl Workspace {
         self.recovery.error = None;
     }
 
-    /// Open Documents: read the typed key, open the Vault with it off the
+    /// Unlock Vault: read the typed key, open the Vault with it off the
     /// main thread and, once it opens, keep it as the Vault key.
     pub(in crate::workspace) fn open_with_recovery_key(
         &mut self,

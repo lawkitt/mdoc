@@ -15,8 +15,7 @@ is extracted.
 from native text, OCR or both.
 
 **Source preview**: the visual reference to the retained original. UI label:
-**Source**.
-"Original" names the view switcher's pre-pseudonymization view.
+**Original**, with the file name.
 
 **Page tone**: how Original pages are painted: *original* paper or *themed*
 (paper and ink remapped to the dark theme). Avoid "invert".
@@ -182,8 +181,8 @@ hand) and holds no known name, Unfiled Keeps aside.
 **Side by side view**: the read-only, line-paired view of original wording
 beside pseudonymized text. Avoid "diff".
 
-**View switcher**: the floating Edit · Original · Pseudonymized · Side by side
-(· Reply) control.
+**View switcher**: the Text · Original · For AI segments (· Side by side,
+· Reply).
 
 **Crash report**: a local, masked panic record the user may preview and send.
 

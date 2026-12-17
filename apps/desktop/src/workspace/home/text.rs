@@ -79,8 +79,8 @@ pub(crate) const UNFILED: &str = "Unfiled";
 /// A document card's status: how many proposals wait.
 pub(crate) fn to_review(n: usize) -> String {
     match n {
-        1 => "1 name to review".to_string(),
-        n => format!("{n} names to review"),
+        1 => "1 place to review".to_string(),
+        n => format!("{n} places to review"),
     }
 }
 /// A document card's status before its first review.
@@ -120,3 +120,8 @@ pub(crate) const NO_TEXT_TO_PASTE: &str = "The clipboard has no text to paste.";
 pub(crate) fn needs_a_document(action: &str) -> String {
     format!("{action} works from a pseudonymized document. Open one, or open a Project, first.")
 }
+/// Home's heading while the Vault is sealed with another key.
+pub(crate) const VAULT_NEEDS_A_RECOVERY_KEY: &str = "Your Vault needs a recovery key";
+/// The one line under it.
+pub(crate) const RECOVERY_WHY: &str =
+    "This computer's key is not the one your Vault was saved with.";

@@ -283,7 +283,7 @@ impl Workspace {
     }
 
     /// Home's drop zone while the Vault was sealed with another key: the
-    /// recovery key field and Open Documents.
+    /// recovery key field and Unlock Vault.
     pub(in crate::workspace) fn recovery_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
@@ -301,13 +301,6 @@ impl Workspace {
             .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .shadow(crate::ui::tokens::frame_shadow(theme))
             .bg(theme.palette().page)
-            .child(
-                div()
-                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(p.header_fg)
-                    .child(text::ENTER_RECOVERY_KEY),
-            )
             .child(
                 div()
                     .max_w(px(460.))
@@ -342,7 +335,7 @@ impl Workspace {
                     .child(
                         ui::filled_button(
                             "home-recovery-open",
-                            text::OPEN_DOCUMENTS,
+                            text::UNLOCK_VAULT,
                             theme,
                             !self.recovery.opening,
                         )

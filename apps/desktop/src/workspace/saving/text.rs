@@ -91,13 +91,13 @@ pub(crate) fn could_not_open(error: impl std::fmt::Display) -> String {
 pub(crate) fn source_not_opened(error: impl std::fmt::Display) -> String {
     format!("Could not open the document's source. {error}")
 }
-/// Where the Source would be when the original can't be shown.
+/// Where the Original would be when the original can't be shown.
 pub(crate) const ORIGINAL_MISSING: &str = "The original file is missing from the Vault, so it can't be shown. \
-                         The Markdown is not affected.";
+                         The text is not affected.";
 pub(crate) fn original_not_opened(error: impl std::fmt::Display) -> String {
     format!(
         "The original file could not be opened, so it can't be shown. The \
-                         Markdown is not affected. {error}"
+                         text is not affected. {error}"
     )
 }
 /// A tab that waited for the Vault, when it can't be had.

@@ -123,9 +123,9 @@ renders show the screens. Terms are in
 
 ## Review
 
-- The responsibility line "Review for missed identifiers before sharing."
-  stays beside Apply; no surface claims the text is safe to share.
-- Category colour never encodes state, and blue means only "applied".
+- The responsibility line "Check for anything missed before sharing."
+  stays beside Replace; no surface claims the text is safe to share.
+- Category colour never encodes state, and blue means only "replaced".
 
 ## Platform
 

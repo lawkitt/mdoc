@@ -32,7 +32,7 @@ should stay and add anything detection missed.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
-    <img alt="The Review panel listing 14 identities in a fictional letter before claim, each with its alias, and the matching mentions underlined in the text" width="100%" src="docs/images/review-light.png">
+    <img alt="The Names tab listing 14 names in a fictional letter before claim, each with its alias, and the matching mentions underlined in the text" width="100%" src="docs/images/review-light.png">
   </picture>
 </p>
 

@@ -435,15 +435,18 @@ pub(crate) const DELETE_EMPTY_DETAIL: &str = "Its names and its AI replies are d
 pub(crate) const DELETE_BUTTON: &str = "Delete";
 /// The question's detail with `count` documents.
 pub(crate) fn delete_detail(count: usize) -> String {
-    let documents = if count == 1 {
-        "Its document".to_string()
+    let choice = if count == 1 {
+        "Move its document to Unfiled, keeping its name replacements, or delete it with the \
+         Project."
+            .to_string()
     } else {
-        format!("Its {count} documents")
+        format!(
+            "Move its {count} documents to Unfiled, keeping their name replacements, or delete \
+             them with the Project."
+        )
     };
     format!(
-        "{documents} can move to Unfiled, keeping the names their text uses, or be \
-                     deleted with it. The Project's own AI replies are deleted either way. This \
-                     cannot be undone."
+        "{choice}\n\nThe Project's own AI replies are deleted either way. This cannot be undone."
     )
 }
 /// The question's buttons with documents.

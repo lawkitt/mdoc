@@ -445,7 +445,7 @@ pub(super) fn share_status(
     if pending > 0 {
         let them = if names == 1 { "it" } else { "them" };
         return format!(
-            "{} still to replace — apply {them} first.",
+            "{} still to replace — replace {them} first.",
             names_in_places(names, pending)
         );
     }
@@ -627,7 +627,7 @@ pub(super) const CLIPBOARD_HAS_NO_REPLY: &str =
 pub(super) fn needs_aliases(action: &str) -> String {
     format!(
         "{action} needs a document whose names were replaced with aliases. \
-         Apply replacements, copy the text for the AI, then paste its reply here."
+         Replace the names, copy the text for the AI, then paste its reply here."
     )
 }
 

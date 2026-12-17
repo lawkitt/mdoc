@@ -69,12 +69,9 @@ pub(crate) const NUDGE: &str = "Save your recovery key. It's the only way to ope
 pub(crate) const NOT_NOW: &str = "Not Now";
 pub(crate) use crate::ui::text::SHOW_RECOVERY_KEY;
 /// The recovery panel on Home.
-pub(crate) const ENTER_RECOVERY_KEY: &str = "Enter your recovery key";
-pub(crate) const RECOVERY_DETAIL: &str = "Your documents were saved with a different key, as after reinstalling \
-                         the system or copying them from another computer. The recovery key \
-                         from Settings › Vault on that computer opens them, and this computer \
-                         keeps it.";
-pub(crate) const OPEN_DOCUMENTS: &str = "Open Documents";
+pub(crate) const RECOVERY_DETAIL: &str = "On a computer that opens this Vault, find your recovery key in \
+                         Settings › Vault. Enter it here, and this computer remembers it.";
+pub(crate) const UNLOCK_VAULT: &str = "Unlock Vault";
 /// The recovery field's placeholder and label.
 pub(crate) const RECOVERY_PLACEHOLDER: &str = "ABCD EFGH IJKL …";
 pub(crate) const RECOVERY_KEY: &str = "Recovery key";

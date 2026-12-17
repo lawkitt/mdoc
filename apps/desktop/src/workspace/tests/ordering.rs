@@ -192,7 +192,7 @@ impl Run<'_> {
                 .collect()
         });
         let project = message.starts_with("Delete the Project");
-        let answers: &[&str] = if detail.contains("can move to Unfiled") {
+        let answers: &[&str] = if detail.contains("to Unfiled") {
             &["Move to Unfiled", "Delete Documents", "Cancel"]
         } else {
             &["Delete", "Cancel"]

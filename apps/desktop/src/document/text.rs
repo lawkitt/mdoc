@@ -63,10 +63,13 @@ pub(crate) fn recognized_by(
 // ---- The header and its ⋯ menu ------------------------------------------------
 
 /// The header's next action while names wait for a decision.
-pub(crate) fn replace_names_label(names: usize) -> String {
-    match names {
-        1 => "Replace 1 name".into(),
-        n => format!("Replace {n} names"),
+/// "Replace 5 names in 6 places"; "Replace 5 names" when each is in one.
+pub(crate) fn replace_names_label(names: usize, places: usize) -> String {
+    let unit = if names == 1 { "name" } else { "names" };
+    if places > names {
+        format!("Replace {names} {unit} in {places} places")
+    } else {
+        format!("Replace {names} {unit}")
     }
 }
 /// The header's next action while only uncertain mentions wait: their

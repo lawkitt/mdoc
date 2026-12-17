@@ -221,7 +221,7 @@ pub(crate) const CLOSE_THE_POPUP: &str = "Close the popup";
 pub(crate) const CLOSE_A_MENU: &str = "Close a menu";
 pub(crate) const NOTES_CLOSE_THE_INSPECTOR: &str = "Notes: close the Inspector";
 pub(crate) const OPEN_DOCUMENTS_WITH_THE_RECOVERY_KEY: &str =
-    "Open documents with the recovery key";
+    "Unlock the Vault with the recovery key";
 pub(crate) const CLOSE_THE_COMMAND_PALETTE: &str = "Close the command palette";
 pub(crate) const CLOSE_KEYBOARD_SHORTCUTS: &str = "Close keyboard shortcuts";
 pub(crate) const DONT_SAVE_IN_A_SAVE_PROMPT: &str = "Don't Save, in a save prompt";

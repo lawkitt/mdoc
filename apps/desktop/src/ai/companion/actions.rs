@@ -1,7 +1,7 @@
 //! What the companion carries out: reading the window again when what it
 //! shares or asks to review changes, the shelf's rows and their use, Hide
 //! and Quit, Stop sharing, the reply's Copy and Save as document, the review
-//! request's Open in mdoc and Replace all, and files dropped on it.
+//! request's Review in mdoc and Replace all, and files dropped on it.
 use super::{CompanionView, proposals};
 use crate::{
     shelf::{
@@ -190,7 +190,7 @@ impl CompanionView {
         cx.notify();
     }
 
-    /// Open in mdoc on the review request: its review in mdoc's window,
+    /// Review in mdoc on the review request: its review in mdoc's window,
     /// brought forward, for whatever the companion does not decide.
     pub(crate) fn open_in_mdoc(&mut self, cx: &mut Context<Self>) {
         let Some(review) = &self.content.review else {

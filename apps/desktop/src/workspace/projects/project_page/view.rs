@@ -1,7 +1,7 @@
 //! The Project page's view: the header, the segment row and the three
 //! segments, with the ⋯ menu. It reads the owner's methods, never the Vault.
 
-use super::state::{Place, Segment, created_date, kind_label, project_counts};
+use super::state::{Place, Segment, created_date, project_counts};
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -464,7 +464,7 @@ impl Workspace {
                     .child(crate::workspace::sidebar::tree_ui::kind_icon(
                         SharedString::from(format!("project-document-kind-{index}")),
                         ui::Icon::Document,
-                        kind_label(summary.source_kind),
+                        crate::workspace::sidebar::tree_ui::kind_label(summary),
                         self.window.theme.get(),
                     ))
                     .child(
@@ -480,6 +480,7 @@ impl Workspace {
                                     summary.title.clone(),
                                     cx,
                                 )
+                                .flex_shrink(1.)
                                 .min_w_0()
                                 .truncate()
                                 .on_click(cx.listener(

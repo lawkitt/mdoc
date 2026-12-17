@@ -149,7 +149,7 @@ impl PiiModel {
     }
     pub fn summary(self) -> &'static str {
         match self {
-            Self::Fp16 => "About 2 GB of memory while scanning",
+            Self::Fp16 => "About 2 GB while scanning",
             Self::Fp32 => "Slower, more memory; not shown to be more accurate",
         }
     }

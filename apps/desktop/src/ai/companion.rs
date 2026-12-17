@@ -15,7 +15,7 @@
 //!
 //! It opens by itself only for a delivery or a review request, and never
 //! takes focus: a click on it leaves the app the user is in active and
-//! keeps its keyboard, and only what opens mdoc (a row, Open in mdoc,
+//! keeps its keyboard, and only what opens mdoc (a row, Review in mdoc,
 //! Open mdoc, Settings, a drop) brings mdoc forward; Replace all runs in
 //! mdoc's window behind other apps. It asks to be left out
 //! of screen capture (`NSWindowSharingNone`, which not every capture path

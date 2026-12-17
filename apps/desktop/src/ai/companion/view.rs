@@ -147,7 +147,7 @@ impl CompanionView {
     }
 
     /// The latest review request: who asked for which document, then its
-    /// proposals with Replace all, that it is Ready, or Open in mdoc for
+    /// proposals with Replace all, that it is Ready, or Review in mdoc for
     /// what only mdoc decides.
     fn review_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let review = self.content.review.as_ref()?;
@@ -162,18 +162,14 @@ impl CompanionView {
                 text::asked_for(&review.from, &review.label),
                 text::finish_in_mdoc(state.strip_prefix(text::NEEDS_REVIEW)),
             ),
-            ReviewStep::Proposals(_) | ReviewStep::Replacing(_) => (
+            ReviewStep::Proposals(listed) | ReviewStep::Replacing(listed) => (
                 text::asked_for(&review.from, &review.label),
-                text::NEEDS_REVIEW_BEFORE.to_string(),
+                text::replacing_lets(&review.from, review.opens, listed.len()),
             ),
         };
-        let open = |primary: bool, cx: &mut Context<Self>| {
-            let id = "companion-review-open";
-            let button = match primary {
-                true => ui::primary_button(id, text::OPEN_IN_MDOC, theme, true),
-                false => ui::action_control(id, text::OPEN_IN_MDOC, theme, true, false),
-            };
-            button
+        // Review in mdoc leads; Replace all is the shortcut beside it.
+        let open = |cx: &mut Context<Self>| {
+            ui::filled_button("companion-review-open", text::REVIEW_IN_MDOC, theme, true)
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "companion-review-open".into())
                 })
@@ -184,25 +180,36 @@ impl CompanionView {
             ReviewStep::Proposals(proposals) => (
                 Some(self.proposals(proposals, cx)),
                 Some(
-                    buttons.child(open(false, cx)).child(
-                        ui::primary_button("companion-replace-all", text::REPLACE_ALL, theme, true)
+                    buttons
+                        .child(
+                            ui::primary_button(
+                                "companion-replace-all",
+                                text::replace_all(proposals.len()),
+                                theme,
+                                true,
+                            )
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "companion-replace-all".into())
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.replace_all(cx))),
-                    ),
+                        )
+                        .child(open(cx)),
                 ),
             ),
             ReviewStep::Replacing(proposals) => (
                 Some(self.proposals(proposals, cx)),
-                Some(buttons.child(open(false, cx)).child(ui::primary_button(
-                    "companion-replace-all",
-                    text::REPLACING,
-                    theme,
-                    false,
-                ))),
+                Some(
+                    buttons
+                        .child(ui::primary_button(
+                            "companion-replace-all",
+                            text::REPLACING,
+                            theme,
+                            false,
+                        ))
+                        .child(open(cx)),
+                ),
             ),
-            ReviewStep::InMdoc(_) => (None, Some(buttons.child(open(true, cx)))),
+            ReviewStep::InMdoc(_) => (None, Some(buttons.child(open(cx)))),
             ReviewStep::Ready => (None, None),
         };
         Some(
@@ -362,6 +369,13 @@ impl CompanionView {
             Err(error) => list.child(line(text::documents_not_listed(error))),
             Ok(documents) if documents.is_empty() => list.child(line(text::NO_DOCUMENTS.into())),
             Ok(documents) => list.children(documents.iter().enumerate().map(|(i, document)| {
+                // The review card above holds this document's count.
+                let state = match &self.content.review {
+                    Some(review) if review.document == document.id && !document.ready => {
+                        text::NEEDS_REVIEW_ONLY.to_string()
+                    }
+                    _ => document.state.clone(),
+                };
                 div()
                     .id(("companion-document", i))
                     .h(px(DOCUMENT_ROW))
@@ -371,7 +385,7 @@ impl CompanionView {
                     .gap_2()
                     .text_size(px(crate::ui::tokens::TEXT_SMALL))
                     .role(gpui::Role::ListItem)
-                    .aria_label(format!("{}, {}", document.label, document.state))
+                    .aria_label(format!("{}, {state}", document.label))
                     .child(
                         div()
                             .flex_1()
@@ -387,7 +401,7 @@ impl CompanionView {
                             } else {
                                 p.header_muted
                             })
-                            .child(document.state.clone()),
+                            .child(state),
                     )
             })),
         };

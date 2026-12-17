@@ -107,10 +107,22 @@ pub(crate) fn finish_in_mdoc(why: Option<&str>) -> String {
         None => "Finish its review in mdoc.".to_string(),
     }
 }
-/// The review card's line while it lists proposals.
-pub(crate) const NEEDS_REVIEW_BEFORE: &str = "It needs review before AI apps can read it.";
-pub(crate) const OPEN_IN_MDOC: &str = "Open in mdoc";
-pub(crate) const REPLACE_ALL: &str = "Replace all";
+/// The review card's line while it lists proposals: what replacing does
+/// for the app that asked, as far as these names are all that is left.
+pub(crate) fn replacing_lets(from: impl Display, opens: bool, count: usize) -> String {
+    match opens {
+        true => format!("Replace all {count} and {from} can read it straight away."),
+        false => format!("{from} can read it once you finish its review in mdoc."),
+    }
+}
+pub(crate) const REVIEW_IN_MDOC: &str = "Review in mdoc";
+/// The review card's second button: every name it lists.
+pub(crate) fn replace_all(count: usize) -> String {
+    format!("Replace all {count}")
+}
+/// A row's state while the review card above covers its document: the
+/// card holds the count.
+pub(crate) const NEEDS_REVIEW_ONLY: &str = "Needs review";
 pub(crate) const REPLACING: &str = "Replacing…";
 /// How many names a review's proposals replace.
 pub(crate) fn names_to_replace(count: usize) -> String {

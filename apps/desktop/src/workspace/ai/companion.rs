@@ -66,6 +66,8 @@ pub(crate) struct CompanionDocument {
     pub(crate) ready: bool,
     /// "Ready", or why it needs review.
     pub(crate) state: String,
+    /// Only names it has not replaced keep it from AI apps.
+    pub(crate) only_names: bool,
 }
 
 /// The latest delivered reply, restored.
@@ -91,6 +93,8 @@ pub(crate) struct CompanionReview {
     pub(crate) from: String,
     pub(crate) label: String,
     pub(crate) step: ReviewStep,
+    /// Replace all leaves nothing else to check: the app can read it then.
+    pub(crate) opens: bool,
 }
 
 /// What the companion can do with a requested document now.
@@ -201,12 +205,19 @@ impl Workspace {
                 .map(|listed| {
                     (listed.into_iter())
                         .map(|listed| {
+                            let only_names = matches!(
+                                listed.state,
+                                mdoc_connector::State::NeedsReview(
+                                    mdoc_connector::Readiness::NamesNotReplaced(_)
+                                )
+                            );
                             let (ready, state) = state(listed.state);
                             CompanionDocument {
                                 id: listed.doc_id,
                                 label: listed.label,
                                 ready,
                                 state,
+                                only_names,
                             }
                         })
                         .collect()
@@ -237,6 +248,7 @@ impl Workspace {
                 from: crate::ai::connector::display_name(&ask.app),
                 label: ask.label.clone(),
                 step,
+                opens: listed.only_names,
             })
         });
         CompanionContent {
@@ -370,7 +382,7 @@ impl Workspace {
         }
     }
 
-    /// The companion's Open in mdoc on a review request: mdoc comes
+    /// The companion's Review in mdoc on a review request: mdoc comes
     /// forward with the document open for review, as the notification's
     /// click opens it.
     pub(crate) fn companion_review(

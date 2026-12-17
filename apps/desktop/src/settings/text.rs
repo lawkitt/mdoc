@@ -182,16 +182,18 @@ pub(super) fn with_runtime(text: &str, megabytes: impl Display) -> String {
 }
 
 /// A model row's second line: what it is, its size and status, and a note.
+/// A model's line: the size only when no Download button carries it.
 pub(super) fn model_line(
     summary: impl Display,
-    megabytes: impl Display,
+    megabytes: Option<impl Display>,
     status_label: &str,
     note: Option<&str>,
 ) -> String {
-    match note {
-        Some(note) => format!("{} · {} MB · {status_label} · {note}", summary, megabytes),
-        None => format!("{} · {} MB · {status_label}", summary, megabytes),
-    }
+    let mut parts = vec![summary.to_string()];
+    parts.extend(megabytes.map(|mb| format!("{mb} MB")));
+    // "Downloads on first use" already says it is not here yet.
+    parts.push(note.unwrap_or(status_label).to_string());
+    parts.join(" · ")
 }
 
 pub(super) fn model_size(name: impl Display, megabytes: impl Display) -> String {
