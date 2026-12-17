@@ -513,6 +513,129 @@ fn a_project_delete_never_reads_a_members_box_against_its_new_table(cx: &mut Tes
     }
 }
 
+/// The box's reply saved in one Project, its document moved on to
+/// another with the box unedited, and that one deleted with Move to
+/// Unfiled: the reply is the first Project's, not the document's own, so
+/// the box is emptied all the same; an edit would read it in Unfiled
+/// (Codex on #1909, P1).
+#[gpui::test]
+fn a_project_delete_empties_a_box_holding_an_earlier_projects_reply(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let (tab, first, _) = anna_reply_and_boris_project(cx, &tabs, dir.path(), false);
+    move_tab(&tabs, cx, tab, Some(&first));
+    settle(cx);
+    let view = active(&tabs, cx);
+    let anna = cx.update(|_, cx| view.read(cx).editor.read(cx).text().to_string());
+    let boris = if anna.starts_with("PERSON_1") {
+        "PERSON_2"
+    } else {
+        "PERSON_1"
+    };
+    let pasted = format!("{boris} replied.");
+    view.update_in(cx, |view, window, cx| view.fill_reply(&pasted, window, cx));
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    let owner = vault(&tabs, cx).reply(&id).unwrap().owner;
+    assert_eq!(owner, mdoc_vault::ReplyOwner::Project(first.clone()));
+    let second = new_project(&tabs, cx, tab);
+    settle(cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        let members = tabs.project_members(&second);
+        let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
+        tabs.forget_project(&second, unfiled, members, window, cx);
+    });
+    settle(cx);
+    let view = active(&tabs, cx);
+    let held = view.read_with(cx, |view, _| {
+        (view.reply.text().to_owned(), view.reply.saved_id())
+    });
+    assert_eq!(held, (String::new(), None), "the box is empty");
+    let vault = vault(&tabs, cx);
+    assert!(
+        vault.reply(&id).is_ok(),
+        "the first Project keeps its reply"
+    );
+    for reply in vault.replies() {
+        let restored = vault.restore_reply(&reply.id).unwrap().text;
+        assert!(!restored.contains("Anna"), "{restored:?}");
+    }
+}
+
+/// A Project delete that fails only once its record and replies went,
+/// removing its table of names: its members' boxes empty as on success,
+/// never saving a draft in Unfiled (Codex on #1909, P2).
+#[gpui::test]
+fn a_project_delete_failing_after_it_went_empties_the_boxes(cx: &mut TestAppContext) {
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    // Armed with a Project's id, the Vault fails removing its table once
+    // its record is gone.
+    let armed: Arc<Mutex<Option<String>>> = Arc::default();
+    let hook: mdoc_vault::FaultHook = {
+        let (armed, root) = (armed.clone(), root.clone());
+        Arc::new(move |step| {
+            let target = armed.lock().unwrap().clone();
+            let gone = |id: &str| !root.join("projects").join(format!("{id}.enc")).exists();
+            if step.kind == mdoc_vault::ObjectKind::Names
+                && step.stage == mdoc_vault::Stage::BeforeRename
+                && target.as_deref() == Some(step.id)
+                && gone(step.id)
+            {
+                mdoc_vault::Fault::Crash
+            } else {
+                mdoc_vault::Fault::Continue
+            }
+        })
+    };
+    let (tabs, cx) = boot_home_with(cx, Session::default(), move |tabs, _, _| {
+        tabs.use_vault(mdoc_vault::Vault::open_with_hook(root, &[3; 32], hook).unwrap())
+    });
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova wrote.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied.", window, cx)
+    });
+    settle(cx);
+    assert!(
+        view.read_with(cx, |view, _| view.reply.saved_id())
+            .is_some()
+    );
+    *armed.lock().unwrap() = Some(project.clone());
+    tabs.update_in(cx, |tabs, window, cx| {
+        let members = tabs.project_members(&project);
+        let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
+        tabs.forget_project(&project, unfiled, members, window, cx);
+    });
+    settle(cx);
+    let vault = vault(&tabs, cx);
+    assert!(
+        matches!(
+            vault.project(&project),
+            Err(mdoc_vault::VaultError::NotFound { .. })
+        ),
+        "the delete went through"
+    );
+    assert!(vault.replies().is_empty(), "its replies went with it");
+    let view = active(&tabs, cx);
+    let held = view.read_with(cx, |view, _| {
+        (view.reply.text().to_owned(), view.reply.saved_id())
+    });
+    assert_eq!(held, (String::new(), None), "the box is empty");
+}
+
 /// A reply saved in Unfiled, then its document moved back into a Project
 /// that forgot its name meanwhile: the move gives the name a new id and
 /// translates the reply's token, which the box reads (#1527 Decision 59).

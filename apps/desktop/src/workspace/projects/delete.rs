@@ -192,20 +192,7 @@ impl Workspace {
                 for (tab, member) in tabs {
                     match documents {
                         ProjectDocuments::MoveToUnfiled => {
-                            // Its box's draft goes as the Project's replies
-                            // did: read in Unfiled, an alias it was pasted
-                            // with could name someone else (#1892). Only
-                            // its document's own reply, unedited, stays.
-                            if let Some(view) = self.tab_view(tab) {
-                                let reply = &view.read(cx).reply;
-                                let kept = (reply.unsaved().is_none())
-                                    .then(|| reply.saved_id())
-                                    .flatten()
-                                    .is_some_and(|id| vault.reply(&id).is_ok());
-                                if !kept {
-                                    view.update(cx, |view, cx| view.empty_reply(window, cx));
-                                }
-                            }
+                            self.empty_member_box(tab, &member, &vault, window, cx);
                             self.reload_tab(tab, member, window, cx);
                         }
                         ProjectDocuments::Delete => {
@@ -226,13 +213,22 @@ impl Workspace {
             Err(error) => {
                 // What it moved or deleted before the failure is as the
                 // Vault holds it now.
-                if let Ok(project) = vault.project(&project_id) {
+                let project = vault.project(&project_id);
+                // Gone, it failed after its replies went (its table's
+                // removal): its members' boxes empty as on success.
+                let gone = matches!(project, Err(VaultError::NotFound { .. }));
+                if let Ok(project) = project {
                     self.projects.put(project);
                 }
                 for (tab, member) in tabs {
                     match documents {
                         // Written at the head: the Vault holds what it showed.
-                        ProjectDocuments::MoveToUnfiled => self.reload_tab(tab, member, window, cx),
+                        ProjectDocuments::MoveToUnfiled => {
+                            if gone {
+                                self.empty_member_box(tab, &member, &vault, window, cx);
+                            }
+                            self.reload_tab(tab, member, window, cx);
+                        }
                         // Not written first: one still there keeps its view
                         // and its edits; one gone closes.
                         ProjectDocuments::Delete => {
@@ -264,6 +260,33 @@ impl Workspace {
         self.checkpoint(window, cx);
         cx.notify();
         self.hold_for_reloads()
+    }
+
+    /// Member `member`'s box in tab `tab`, its Project deleted: its draft
+    /// goes as the Project's replies did, since read in Unfiled an alias
+    /// it was pasted with could name someone else (#1892). Only its
+    /// document's own reply, unedited, stays.
+    fn empty_member_box(
+        &mut self,
+        tab: u64,
+        member: &VaultId,
+        vault: &mdoc_vault::Vault,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.tab_view(tab) else {
+            return;
+        };
+        let reply = &view.read(cx).reply;
+        let own = mdoc_vault::ReplyOwner::Document(member.as_str().to_string());
+        let kept = (reply.unsaved().is_none())
+            .then(|| reply.saved_id())
+            .flatten()
+            .and_then(|id| vault.reply(&id).ok())
+            .is_some_and(|saved| saved.owner == own);
+        if !kept {
+            view.update(cx, |view, cx| view.empty_reply(window, cx));
+        }
     }
 
     /// A Project delete found other documents than its question named:
