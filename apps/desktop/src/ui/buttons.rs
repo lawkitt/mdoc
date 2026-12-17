@@ -299,7 +299,7 @@ pub fn close_control(id: impl Into<gpui::ElementId>, theme: Theme) -> Control {
 }
 
 /// The height of a [`floating_button`]; labels floating beside one center on it.
-pub const FLOATING_BUTTON_HEIGHT: f32 = super::tokens::MENU_ROW_HEIGHT;
+pub const FLOATING_BUTTON_HEIGHT: f32 = 32.;
 
 /// An outlined icon-and-text control that floats over content; `label` is its
 /// tooltip and accessible name, `text` what it shows.

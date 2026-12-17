@@ -22,7 +22,7 @@ pub const RADIUS_SMALL: f32 = RADIUS / 3.;
 /// A button, field or segmented control.
 pub const CONTROL_HEIGHT: f32 = 30.;
 /// A row in a menu.
-pub const MENU_ROW_HEIGHT: f32 = 32.;
+pub const MENU_ROW_HEIGHT: f32 = 28.;
 /// A row in the sidebar.
 pub const SIDEBAR_ROW_HEIGHT: f32 = 30.;
 /// An icon button in a header or a toolbar.
