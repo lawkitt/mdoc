@@ -847,36 +847,63 @@ impl RestoreMap {
     }
     /// The names whose letters and digits, folded (NFC, lowercase), stand
     /// in a row in `text` as detection reads it, touching or overlapping
-    /// one of `excused`: by alias, as `leftovers` counts them, but those
-    /// wholly inside a range that excuses them. Spaces, punctuation,
-    /// markup, entities, notes and format characters part nothing here.
+    /// one of `excused`: by alias, as `leftovers` counts them. Spaces,
+    /// punctuation, markup, entities, notes and format characters part
+    /// nothing here. Not counted: a name wholly inside a range that excuses
+    /// it, one only the excused ranges' own text spells when each of them
+    /// excuses it, and one wholly inside an alias.
     fn near_excused(
         &self,
         text: &str,
         excused: &[(Range<usize>, Option<String>)],
     ) -> HashSet<String> {
-        let mut found = HashSet::new();
         if excused.is_empty() {
-            return found;
+            return HashSet::new();
         }
+        // Its originals, and so their words, as detection reads them.
+        let decoded = self.decoded_originals();
+        decoded
+            .as_ref()
+            .unwrap_or(self)
+            .near_excused_in(text, excused)
+    }
+    fn near_excused_in(
+        &self,
+        text: &str,
+        excused: &[(Range<usize>, Option<String>)],
+    ) -> HashSet<String> {
+        use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+        let mut found = HashSet::new();
         let view = super::view::View::new(text);
-        // Each folded character's byte in `folded` and its place in `text`.
+        let source = |range: &Range<usize>| {
+            view.source_offset(range.start, false)..view.source_offset(range.end, true)
+        };
+        // Each folded character's byte in `folded` and its place in `text`:
+        // a character and the marks after it compose (NFC), as one place.
         let (mut folded, mut starts, mut places) = (String::new(), Vec::new(), Vec::new());
-        for (at, c) in view
-            .text
-            .char_indices()
-            .filter(|(_, c)| c.is_alphanumeric())
-        {
-            let place = view.source_offset(at, false)..view.source_offset(at + c.len_utf8(), true);
-            for lower in c.to_lowercase() {
-                starts.push(folded.len());
-                places.push(place.clone());
-                folded.push(lower);
+        let chars: Vec<(usize, char)> = view.text.char_indices().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let mut j = i + 1;
+            while chars.get(j).is_some_and(|(_, c)| is_combining_mark(*c)) {
+                j += 1;
             }
+            let (at, end) = (
+                chars[i].0,
+                chars.get(j).map_or(view.text.len(), |(at, _)| *at),
+            );
+            let place = source(&(at..end));
+            for c in view.text[at..end].nfc().filter(|c| c.is_alphanumeric()) {
+                for lower in c.to_lowercase() {
+                    starts.push(folded.len());
+                    places.push(place.clone());
+                    folded.push(lower);
+                }
+            }
+            i = j;
         }
         let fold = |text: &str| -> String {
-            use unicode_normalization::UnicodeNormalization;
-            (super::view::decoded(text).nfc())
+            (text.nfc())
                 .filter(|c| c.is_alphanumeric())
                 .flat_map(char::to_lowercase)
                 .collect()
@@ -908,39 +935,81 @@ impl RestoreMap {
         let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
             return found;
         };
-        // Each range's folded characters, first and last.
-        let spans: Vec<(usize, usize)> = (excused.iter())
-            .filter_map(|(range, _)| {
-                let first = places.iter().position(|p| range.start <= p.start)?;
-                let last = places.iter().rposition(|p| p.end <= range.end)?;
-                (first <= last).then_some((first, last))
-            })
+        // The excused ranges each folded character stands in.
+        let within = |place: &Range<usize>| -> Vec<usize> {
+            (excused.iter().enumerate())
+                .filter(|(_, (e, _))| e.start <= place.start && place.end <= e.end)
+                .map(|(at, _)| at)
+                .collect()
+        };
+        let held: Vec<Vec<usize>> = places.iter().map(within).collect();
+        let aliases: Vec<Range<usize>> = (self.tokens(&view.text).iter())
+            .map(|token| source(&token.range))
             .collect();
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
-        let inside = |range: &Range<usize>, alias: &str| {
-            (excused.iter()).any(|(e, only)| {
-                e.start <= range.start
-                    && range.end <= e.end
-                    && only.as_deref().is_none_or(|a| a == alias)
-            })
-        };
+        let excuses = |at: usize, alias: &str| excused[at].1.as_deref().is_none_or(|a| a == alias);
         for m in matcher.find_overlapping_iter(&folded) {
             let first = starts.partition_point(|s| *s < m.start());
             let last = starts.partition_point(|s| *s < m.end()) - 1;
-            if !spans
-                .iter()
-                .any(|(lo, hi)| first <= hi + 1 && *lo <= last + 1)
+            let spanned: HashSet<usize> = held[first..=last].iter().flatten().copied().collect();
+            // Against or across an excused range: one of its characters is
+            // inside one, or next to one.
+            let touches = !spanned.is_empty()
+                || (first > 0 && !held[first - 1].is_empty())
+                || held.get(last + 1).is_some_and(|h| !h.is_empty());
+            let range = places[first].start..places[last].end;
+            if !touches
+                || aliases
+                    .iter()
+                    .any(|a| a.start <= range.start && range.end <= a.end)
             {
                 continue;
             }
-            let range = places[first].start..places[last].end;
-            let owner =
-                (owners[m.pattern().as_usize()].iter()).find(|o| !inside(&range, alias(**o)));
-            if let Some(owner) = owner {
+            let outside = held[first..=last].iter().any(Vec::is_empty);
+            let counts = |owner: usize| {
+                let alias = alias(owner);
+                // Wholly inside one range that excuses it.
+                let inside = (excused.iter()).enumerate().any(|(at, (e, _))| {
+                    e.start <= range.start && range.end <= e.end && excuses(at, alias)
+                });
+                // Only excused text spells it: counted unless one of them
+                // excuses it.
+                !inside && (outside || !spanned.iter().any(|at| excuses(*at, alias)))
+            };
+            if let Some(owner) = owners[m.pattern().as_usize()].iter().find(|o| counts(**o)) {
                 found.insert(alias(*owner).to_owned());
             }
         }
         found
+    }
+    /// This map with each original as detection reads it ("Ann&#97;" is
+    /// "Anna"); `None` when none reads otherwise.
+    fn decoded_originals(&self) -> Option<Self> {
+        let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
+        let references = (self.identities.iter())
+            .flat_map(|identity| &identity.originals)
+            .any(|original| changed(original));
+        if !references {
+            return None;
+        }
+        let entries = (self
+            .identities
+            .iter()
+            .zip(&self.earlier)
+            .zip(&self.merged_into))
+        .map(|((name, earlier), merged_into)| {
+            let mut name = name.clone();
+            for original in &mut name.originals {
+                *original = Arc::from(super::view::decoded(original).as_ref());
+            }
+            Entry {
+                name,
+                earlier: earlier.clone(),
+                merged_into: merged_into.clone(),
+            }
+        })
+        .collect();
+        Some(Self::build(entries, self.retired.clone()))
     }
     /// The aliases [`Self::known_names_outside`] finds in `text` itself.
     fn leftovers_outside(
@@ -960,33 +1029,14 @@ impl RestoreMap {
                 e.start <= start && end <= e.end && only.as_deref().is_none_or(|a| a == alias)
             })
         };
-        let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
-        let references = self
-            .identities
-            .iter()
-            .flat_map(|identity| &identity.originals)
-            .any(|original| changed(original));
-        if !references && view.is_source() {
+        let decoded = self.decoded_originals();
+        if decoded.is_none() && view.is_source() {
             return self.leftovers(text, inside);
         }
-        let entries = (self
-            .identities
-            .iter()
-            .zip(&self.earlier)
-            .zip(&self.merged_into))
-        .map(|((name, earlier), merged_into)| {
-            let mut name = name.clone();
-            for original in &mut name.originals {
-                *original = Arc::from(super::view::decoded(original).as_ref());
-            }
-            Entry {
-                name,
-                earlier: earlier.clone(),
-                merged_into: merged_into.clone(),
-            }
-        })
-        .collect();
-        Self::build(entries, self.retired.clone()).leftovers(&view.text, inside)
+        decoded
+            .as_ref()
+            .unwrap_or(self)
+            .leftovers(&view.text, inside)
     }
     /// The aliases of the names `text` holds as written, but those
     /// `excused` says of where they stand and the alias they show as.

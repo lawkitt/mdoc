@@ -861,88 +861,107 @@ fn a_name_left_written_out_never_shows_in_a_tab_row(cx: &mut TestAppContext) {
 }
 
 /// #1910 review 7: a Keep of a name a scan found brings no name into the
-/// Project a closed document moves to (names-moves.md), yet its wording
-/// never shows in its row's title or Project label, nor, as the Project
-/// is named after it, in another member's label, the clipboard's picker or
-/// its "Names from" line.
+/// Project a closed document moves to (names-moves.md), yet its wording,
+/// as written or as it shows ("AT&amp;T" is "AT&T"), never shows in its
+/// row's title or Project label, nor, as the Project is named after it,
+/// in another member's label, the clipboard's picker or its "Names from"
+/// line.
 #[gpui::test]
 fn a_kept_name_never_shows_after_a_move(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
-    let id = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "Northwind.md",
-        "Anna Petrova wrote to Northwind today, as both had planned.",
-        &[("Anna Petrova", Person)],
-    );
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, _, cx| {
-        let source = view.editor.read(cx).text().to_owned();
-        let start = source.find("Northwind").unwrap();
-        let review = view.pii.review_mut();
-        let found = mdoc_pii::Detection {
-            range: start..start + 9,
-            category: Organization,
-            score: 0.9,
-            recognizer: mdoc_pii::Recognizer::Model,
-        };
-        review.ingest(&source, vec![found]).unwrap();
-        let held = (review.variants().iter())
-            .find(|variant| &*variant.original == "Northwind")
-            .unwrap()
-            .id;
-        let mentions = review.variant(held).unwrap().mentions.clone();
-        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
-        view.review_changed(cx);
-    });
-    written(cx);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
-    close(&tabs, id, cx);
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.move_document_to_new_project(document.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    written(cx);
-    let row = cx.update(|_, cx| {
-        (tabs.read(cx).shelf_documents(cx).into_iter())
-            .find(|row| row.key == ShelfKey::Document(document.clone()))
-            .unwrap()
-    });
-    assert!(!row.title.contains("Northwind"), "{}", row.title);
-    let label = row.project_label.unwrap_or_default();
-    assert!(!label.contains("Northwind"), "{label}");
+    for (n, (file, text, kept, shown)) in [
+        (
+            "Northwind.md",
+            "Anna Petrova wrote to Northwind today, as both had planned.",
+            "Northwind",
+            "Northwind",
+        ),
+        (
+            "AT&T.md",
+            "Anna Petrova wrote to AT&amp;T today, as both had planned.",
+            "AT&amp;T",
+            "AT&T",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = open_applied(
+            &tabs,
+            cx,
+            dir.path(),
+            file,
+            text,
+            &[("Anna Petrova", Person)],
+        );
+        let view = active(&tabs, cx);
+        view.update_in(cx, |view, _, cx| {
+            let source = view.editor.read(cx).text().to_owned();
+            let start = source.find(kept).unwrap();
+            let review = view.pii.review_mut();
+            let found = mdoc_pii::Detection {
+                range: start..start + kept.len(),
+                category: Organization,
+                score: 0.9,
+                recognizer: mdoc_pii::Recognizer::Model,
+            };
+            review.ingest(&source, vec![found]).unwrap();
+            let held = (review.variants().iter())
+                .find(|variant| &*variant.original == kept)
+                .unwrap()
+                .id;
+            let mentions = review.variant(held).unwrap().mentions.clone();
+            review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+            view.review_changed(cx);
+        });
+        written(cx);
+        let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+        close(&tabs, id, cx);
+        tabs.update_in(cx, |tabs, window, cx| {
+            tabs.move_document_to_new_project(document.clone(), window, cx)
+        });
+        cx.run_until_parked();
+        written(cx);
+        let row = cx.update(|_, cx| {
+            (tabs.read(cx).shelf_documents(cx).into_iter())
+                .find(|row| row.key == ShelfKey::Document(document.clone()))
+                .unwrap()
+        });
+        assert!(!row.title.contains(shown), "{}", row.title);
+        let label = row.project_label.unwrap_or_default();
+        assert!(!label.contains(shown), "{label}");
 
-    // The Project is named after it: another member's row, the picker and
-    // the "Names from" line hide that name too.
-    let project = row.project.unwrap().id;
-    let memo = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "memo.md",
-        "Clara Moss read the lease.",
-        &[("Clara Moss", Person)],
-    );
-    move_tab(&tabs, cx, memo, Some(&project));
-    written(cx);
-    let label = row_of(&tabs, memo, cx).project_label.unwrap_or_default();
-    assert!(!label.contains("Northwind"), "{label}");
-    let shelf = open_shelf(cx);
-    let (names_from, picker) = shelf
-        .read_with(cx, |view, cx| {
-            let picker: Vec<String> = (view.content(cx).sources.iter())
-                .map(|source| source.name().to_string())
-                .collect();
-            (view.source_line().unwrap(), picker)
-        })
-        .unwrap();
-    assert!(!names_from.contains("Northwind"), "{names_from}");
-    assert!(
-        picker.iter().all(|name| !name.contains("Northwind")),
-        "{picker:?}"
-    );
+        // The Project is named after it: another member's row, the picker
+        // and the "Names from" line hide that name too.
+        let project = row.project.unwrap().id;
+        let memo = open_applied(
+            &tabs,
+            cx,
+            dir.path(),
+            &format!("memo {n}.md"),
+            "Clara Moss read the lease.",
+            &[("Clara Moss", Person)],
+        );
+        move_tab(&tabs, cx, memo, Some(&project));
+        written(cx);
+        let label = row_of(&tabs, memo, cx).project_label.unwrap_or_default();
+        assert!(!label.contains(shown), "{label}");
+        let shelf = open_shelf(cx);
+        let (names_from, picker) = shelf
+            .read_with(cx, |view, cx| {
+                let picker: Vec<String> = (view.content(cx).sources.iter())
+                    .map(|source| source.name().to_string())
+                    .collect();
+                (view.source_line().unwrap(), picker)
+            })
+            .unwrap();
+        assert!(!names_from.contains(shown), "{names_from}");
+        assert!(
+            picker.iter().all(|name| !name.contains(shown)),
+            "{picker:?}"
+        );
+    }
 }
 
 /// #1910 review 6: the clipboard's "Names from" line and its picker show

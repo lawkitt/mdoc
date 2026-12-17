@@ -512,6 +512,11 @@ fn a_keep_excuses_only_its_own_name() {
             (&["Northwind"], Organization),
             ("Northwind Medical", Organization),
         ),
+        (
+            "Northwind Mu&#776;ller wrote.",
+            (&["Northwind"], Organization),
+            ("Northwind Müller", Organization),
+        ),
     ] {
         let folder = Folder::new();
         let vault = folder.open();
@@ -567,6 +572,51 @@ fn a_revoked_keep_counts_where_it_stands() {
         Readiness::NamesNotReplaced(1)
     );
     assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// #1910 review 8: beside its Keeps a letter is not refused for what only
+/// their own text, or an alias, spells. "2020 / 2020" keeps both mentions
+/// of one name, which read together spell it a third time across them;
+/// "Acme AnnaCase" keeps Acme beside the custom alias AnnaCase, which
+/// spells "Anna" of another name. Both letters are Ready.
+#[test]
+fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
+    use Category::{Organization, Other, Person};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let owner = Owner::Project(project.clone());
+    let twice = keeper(
+        &vault,
+        &project,
+        "Paid 2020 / 2020 today.",
+        &["2020"],
+        Other,
+    );
+    vault
+        .update_document(&twice, |d| {
+            let review = d.review.as_mut().unwrap();
+            let mut second = review.exclusions[0].clone();
+            second.id = 2;
+            second.range = 12..16;
+            review.exclusions.push(second);
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(vault.readiness(&twice).unwrap(), Readiness::Ready);
+
+    let door = vault.names(&owner).unwrap();
+    door.new_name(Organization, &["Big Corp"], Some("AnnaCase"))
+        .unwrap();
+    door.new_name(Person, &["Anna Smith"], None).unwrap();
+    let beside = keeper(
+        &vault,
+        &project,
+        "Acme AnnaCase wrote.",
+        &["Acme"],
+        Organization,
+    );
+    assert_eq!(vault.readiness(&beside).unwrap(), Readiness::Ready);
 }
 
 /// #1910 review 4: a surname two people share is excused only where it

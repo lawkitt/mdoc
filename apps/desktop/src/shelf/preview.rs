@@ -300,13 +300,20 @@ fn spells_an_original(text: &str, names: &RestoreMap, words: usize, chars: usize
 /// caller shows a neutral title, or no label. An alias it shows never
 /// counts as spelling one. `excluded` are wordings kept or marked Not a
 /// name, which may have no name in `names`: one spelled out in `text` the
-/// same way gives `None` too.
+/// same way, as written or as it shows, gives `None` too.
 pub(crate) fn shown_label(text: &str, names: &Restorable, excluded: &[String]) -> Option<String> {
+    // Each wording as its Markdown writes it and as it shows ("AT&amp;T"
+    // shows "AT&T").
     let folded = squeezed(text);
-    if (excluded.iter()).any(|wording| {
-        let wording = squeezed(wording);
-        !wording.is_empty() && folded.contains(&wording)
-    }) {
+    if (excluded.iter())
+        .flat_map(|wording| {
+            [
+                squeezed(wording),
+                squeezed(&mdoc_pii::view::decoded(wording)),
+            ]
+        })
+        .any(|wording| !wording.is_empty() && folded.contains(&wording))
+    {
         return None;
     }
     let names = RestoreMap::from_restorable(preview_names(names));
