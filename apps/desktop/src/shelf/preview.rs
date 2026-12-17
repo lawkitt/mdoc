@@ -330,7 +330,8 @@ pub(crate) fn shown_label(text: &str, names: &Restorable, excluded: &[String]) -
     let (masked, _) = names.pseudonymize(text);
     let mut parts = Vec::new();
     let mut at = 0;
-    for token in names.tokens(&masked) {
+    // Only an alias of a name as written: text shaped like one stays.
+    for token in names.aliases(&masked) {
         parts.push(&masked[at..token.range.start]);
         at = token.range.end;
     }

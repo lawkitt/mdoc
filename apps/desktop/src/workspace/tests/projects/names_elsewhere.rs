@@ -102,6 +102,21 @@ fn a_rename_elsewhere_shows_when_the_window_is_active_again(cx: &mut TestAppCont
     assert_eq!(text_of(&view, cx), "CLIENT met Bob.");
 }
 
+/// #1910 review 11: opening the shelf takes nothing from the window's
+/// own follow of its table: a rename elsewhere still shows once the
+/// window is active again.
+#[gpui::test]
+fn a_rename_elsewhere_shows_after_the_shelf_opens(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, project, root) = letter(cx, dir.path());
+    let view = view_of(&tabs, cx, tab);
+    rename_elsewhere(&root, &project, "PERSON_1", "CLIENT");
+    open_shelf(cx);
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    cx.run_until_parked();
+    assert_eq!(text_of(&view, cx), "CLIENT met Bob.");
+}
+
 /// A merge, then a Forget of the merged name alone, made elsewhere: each
 /// occurrence shows its own name's alias again and no wording comes back;
 /// a Forget of a name in no group leaves the text as it is (#1696).

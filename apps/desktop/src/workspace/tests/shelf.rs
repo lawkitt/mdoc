@@ -1179,6 +1179,25 @@ fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
     );
 }
 
+/// #1910 review 11: text shaped like an alias that names nobody is
+/// masked as any other text. "CASE-2025" is no alias here, and spells the
+/// replaced "CASE2025": the row never shows it.
+#[gpui::test]
+fn an_alias_shaped_title_naming_nobody_never_shows_a_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "CASE-2025.md",
+        "Anna Petrova filed CASE2025 today, as both had planned.",
+        &[("Anna Petrova", Person), ("CASE2025", Other)],
+    );
+    let row = row_of(&tabs, id, cx);
+    assert!(!row.title.contains("2025"), "{}", row.title);
+}
+
 /// #1910 review 9: a "<" in a title is text, not the start of a tag. A
 /// letter that keeps "IBM", retitled "Offer < IBMCloud" through the Vault
 /// as the iPhone app renames, never shows "IBM" in its row.
@@ -1217,6 +1236,64 @@ fn a_title_with_a_less_than_sign_never_shows_a_kept_name(cx: &mut TestAppContext
             .unwrap()
     });
     assert!(!row.title.contains("IBM"), "{}", row.title);
+}
+
+/// #1910 review 11: a stored row's title is masked with its table as
+/// stored now, its Project's name shown or not. Another handle names Anna
+/// Petrova after the shelf first read the table: the member titled after
+/// her never shows her name.
+#[gpui::test]
+fn a_name_another_handle_adds_masks_a_stored_title(cx: &mut TestAppContext) {
+    use mdoc_pii::saved::v3::{SavedExclusion, SavedReview};
+    use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let project = (vault.create_project(NewProject {
+        name: "Matter".into(),
+        ..NewProject::default()
+    }))
+    .unwrap();
+    seed_name(&vault, &project.id, Person, &["Boris Ivanov"], "");
+    let letter = (vault.create_document(NewDocument {
+        project: Some(project.id.clone()),
+        title: "Anna Petrova".into(),
+        source_kind: SourceKind::Text,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "PERSON_1 wrote to Acme.".into(),
+    }))
+    .unwrap();
+    // A word marked Not a name: the Project's name does not show.
+    (vault.update_document(&letter.id, |d| {
+        d.review = Some(SavedReview {
+            exclusions: vec![SavedExclusion {
+                id: 1,
+                range: 18..22,
+                name: None,
+                silent: true,
+            }],
+            next_id: 100,
+            ..Default::default()
+        });
+    }))
+    .unwrap();
+    drop(vault);
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let key = ShelfKey::Document(VaultId::parse(&letter.id).unwrap());
+    let title = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            (tabs.read(cx).shelf_documents(cx).into_iter())
+                .find(|row| row.key == key)
+                .unwrap()
+                .title
+        })
+    };
+    title(&tabs, cx);
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    seed_name(&other, &project.id, Person, &["Anna Petrova"], "");
+    let shown = title(&tabs, cx);
+    assert!(!shown.contains("Petrova"), "{shown}");
 }
 
 /// #1910 review 10: a Project's name is masked with its table as stored

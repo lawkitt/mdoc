@@ -20,7 +20,7 @@ use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
 };
-use mdoc_vault::{DocumentSummary, ObjectKind, Owner, Vault, VaultError};
+use mdoc_vault::{DocumentSummary, ObjectKind, ReplyOwner, Vault, VaultError};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, SystemTime},
@@ -133,12 +133,15 @@ impl Workspace {
         (self.projects.summaries().into_iter())
             .map(|project| {
                 // Its table as stored now: another handle may have named
-                // someone since this one read it.
+                // someone since this one read it. Read aside, so the
+                // window's own door still sees that change when it follows.
                 let table = (!hidden.contains(&project.id))
-                    .then(|| vault.names(&Owner::Project(project.id.clone())).ok())
-                    .flatten()
-                    .filter(|door| door.reload().is_ok())
-                    .map(|door| door.table());
+                    .then(|| {
+                        vault
+                            .names_table(&ReplyOwner::Project(project.id.clone()))
+                            .ok()
+                    })
+                    .flatten();
                 let label = table.and_then(|table| {
                     let names = Restorable {
                         names: table.views(),
@@ -276,12 +279,14 @@ impl Workspace {
                 let stored = vault.project(project).ok()?;
                 let link =
                     (self.projects.link(project)).unwrap_or_else(|| ProjectLink::of(&stored));
-                (mdoc_vault::Owner::Project(project.clone()), Some(link))
+                (ReplyOwner::Project(project.clone()), Some(link))
             }
-            None => (mdoc_vault::Owner::Document(summary.id.clone()), None),
+            None => (ReplyOwner::Document(summary.id.clone()), None),
         };
+        // Its table as stored now, read aside: a title is masked with a
+        // name another handle added since, whatever its Project shows.
         let names = Restorable {
-            names: vault.names(&owner).ok()?.table().views(),
+            names: vault.names_table(&owner).ok()?.views(),
             pending: Vec::new(),
         };
         // Checked against names the Vault doesn't hold yet, it could leave
