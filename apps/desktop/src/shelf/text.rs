@@ -156,6 +156,8 @@ pub(crate) const NAMES_APPEAR: &str = "Names appear once a document is pseudonym
 pub(crate) const CHOOSE_WHOSE_NAMES: &str = "Choose whose names to use";
 /// The picker's heading.
 pub(crate) const CLIPBOARD_NAMES_FROM: &str = "Clipboard names from";
+/// A Project's name while it would still show a name (`shown_label`).
+pub(crate) const NEUTRAL_PROJECT: &str = "Project";
 /// The source line: whose names the buttons use.
 pub(crate) fn names_from(source: impl Display) -> String {
     format!("Names from {}", source)

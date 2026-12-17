@@ -2,9 +2,9 @@
 //! picker offers (open tabs outside a Project, then every Project), the one
 //! used last, and the names each holds, as the window has them.
 use super::{Workspace, open_tab};
-use crate::shelf::ShelfDocument;
+use crate::shelf::{ShelfDocument, shown_label, text::NEUTRAL_PROJECT};
 use gpui::App;
-use mdoc_pii::restore::{Restorable, RestoreMap};
+use mdoc_pii::restore::Restorable;
 
 /// Whose names the shelf's clipboard rows use: a Project, or an open tab
 /// outside one through its live mapping. Never mixed.
@@ -71,21 +71,18 @@ impl Workspace {
         sources
     }
 
-    /// A Project as a clipboard source, named as the shelf may show it:
-    /// with its own names pseudonymized, as a Project is often named after
-    /// a person.
+    /// A Project as a clipboard source, named as the shelf shows a Project
+    /// ([`shown_label`]) with its own names, as a Project is often named
+    /// after a person: "Project" while that would still show one. Its
+    /// name as written while the Vault is locked and its names unknown.
     fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
-        let name = match self.projects.project(id) {
-            Some(_) => {
-                RestoreMap::from_names(self.project_known(id))
-                    .pseudonymize(name)
-                    .0
-            }
-            None => name.to_string(),
+        let names = Restorable {
+            names: self.project_known(id),
+            pending: Vec::new(),
         };
         ClipboardSource::Project {
             id: id.to_string(),
-            name,
+            name: shown_label(name, &names).unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
         }
     }
 

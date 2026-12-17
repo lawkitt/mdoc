@@ -12,7 +12,7 @@
 //! of the title; no document text goes to app data, and exports
 //! live in a private temporary folder until quit.
 
-use super::preview::{Preview, preview_lines, shown_names, still_shows_a_name};
+use super::preview::{Preview, preview_lines, shown_label};
 use super::text::neutral_name;
 use crate::workspace::ProjectLink;
 use mdoc_pii::{
@@ -90,13 +90,13 @@ fn refused(readiness: mdoc_vault::Readiness) -> Readiness {
 #[derive(Clone, Debug)]
 pub(crate) struct ShelfDocument {
     pub key: ShelfKey,
-    /// The title with known originals pseudonymized; beside a name its
-    /// review excuses, a neutral one while that still shows one.
+    /// The title as [`shown_label`] shows it, or a neutral one while that
+    /// would still show a name.
     pub title: String,
     pub project: Option<ProjectLink>,
-    /// The Project's name as the row shows it, pseudonymized with the
-    /// names the document knows: a Project is often named after a person.
-    /// Beside an excused name, none while that still shows one.
+    /// The Project's name as [`shown_label`] shows it with the names the
+    /// document knows, as a Project is often named after a person; none
+    /// while that would still show a name.
     pub project_label: Option<String>,
     pub readiness: Readiness,
     /// Names were looked for: a document never saved ready has a review to
@@ -303,17 +303,11 @@ impl ShelfDocument {
             .then(|| preview_lines(text, restorable))
             .flatten();
         let (mentions, replaced) = replaced(text, names);
-        // Masked as the preview is, every wording also as it shows; beside
-        // an excused name, not shown at all while that still shows one.
-        let shown = shown_names(restorable);
-        let masked = |text: &str| {
-            Some(shown.pseudonymize(text).0)
-                .filter(|masked| !(excuses && still_shows_a_name(masked, &shown)))
-        };
         Self {
             key,
-            title: masked(title).unwrap_or_else(|| neutral_name(edited)),
-            project_label: (project.as_ref()).and_then(|project| masked(&project.name)),
+            title: shown_label(title, restorable).unwrap_or_else(|| neutral_name(edited)),
+            project_label: (project.as_ref())
+                .and_then(|project| shown_label(&project.name, restorable)),
             project,
             readiness,
             scanned,

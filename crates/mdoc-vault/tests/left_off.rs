@@ -393,33 +393,40 @@ fn named(vault: &Vault, owner: &Owner, wording: &str) -> (NameRef, String) {
     (at, name.alias)
 }
 
-/// A letter of `project` reading `text`, saved Ready with its one
-/// mention of `kept` kept as written as a name of its own in `category`.
-fn keeper(vault: &Vault, project: &str, text: &str, kept: &str, category: Category) -> String {
-    keeper_of(vault, project, text, kept, &[kept], category)
+/// A letter of `project` reading `text`, saved Ready with the one
+/// mention of each `kept` wording kept as written, each a name of its own
+/// in `category`.
+fn keeper(vault: &Vault, project: &str, text: &str, kept: &[&str], category: Category) -> String {
+    let names: Vec<_> = (kept.iter())
+        .map(|kept| (*kept, std::slice::from_ref(kept)))
+        .collect();
+    keeper_of(vault, project, text, &names, category)
 }
 
-/// [`keeper`], the kept wording one of a new name's `wordings`.
+/// [`keeper`], each kept wording one of a new name's wordings.
 fn keeper_of(
     vault: &Vault,
     project: &str,
     text: &str,
-    kept: &str,
-    wordings: &[&str],
+    names: &[(&str, &[&str])],
     category: Category,
 ) -> String {
     let owner = Owner::Project(project.into());
     let door = vault.names(&owner).unwrap();
-    door.new_name(category, wordings, None).unwrap();
-    let (name, _) = named(vault, &owner, kept);
-    let start = text.find(kept).unwrap();
-    let review = SavedReview {
-        exclusions: vec![SavedExclusion {
-            id: 1,
+    let mut exclusions = Vec::new();
+    for (id, (kept, wordings)) in (1..).zip(names) {
+        door.new_name(category, wordings, None).unwrap();
+        let (name, _) = named(vault, &owner, kept);
+        let start = text.find(kept).unwrap();
+        exclusions.push(SavedExclusion {
+            id,
             range: start..start + kept.len(),
             name: Some(name.name),
             silent: false,
-        }],
+        });
+    }
+    let review = SavedReview {
+        exclusions,
         next_id: 100,
         ..Default::default()
     };
@@ -472,28 +479,33 @@ fn a_keep_excuses_only_its_own_name() {
     for (text, (kept, held), (other, category)) in [
         (
             "Northwind Medical Center wrote.",
-            ("Northwind", Organization),
+            (&["Northwind"][..], Organization),
             ("Northwind Medical Center", Organization),
         ),
         (
             "New York University wrote.",
-            ("New York", Organization),
+            (&["New York"], Organization),
             ("York University", Organization),
         ),
         (
             "Jane Doe Consulting wrote.",
-            ("Jane Doe Consulting", Organization),
+            (&["Jane Doe Consulting"], Organization),
             ("Jane Doe", Person),
         ),
         (
             "Smith-Jones signed.",
-            ("Smith", Person),
+            (&["Smith"], Person),
             ("Alice Smith-Jones", Person),
         ),
         (
             "Northwind\u{200B}Medical wrote.",
-            ("Medical", Organization),
+            (&["Medical"], Organization),
             ("Northwind", Organization),
+        ),
+        (
+            "Northwind Medical\u{200B}Center wrote.",
+            (&["Northwind", "Center"], Organization),
+            ("Northwind Medical", Organization),
         ),
     ] {
         let folder = Folder::new();
@@ -503,16 +515,16 @@ fn a_keep_excuses_only_its_own_name() {
         assert_eq!(
             vault.readiness(&letter).unwrap(),
             Readiness::Ready,
-            "{kept}"
+            "{kept:?}"
         );
 
         replaced_elsewhere(&vault, &project, other, category);
         assert_eq!(
             vault.readiness(&letter).unwrap(),
             Readiness::NamesNotReplaced(1),
-            "{kept} and {other}"
+            "{kept:?} and {other}"
         );
-        assert!(vault.text_for_ai(&letter).is_err(), "{kept} and {other}");
+        assert!(vault.text_for_ai(&letter).is_err(), "{kept:?} and {other}");
     }
 }
 
@@ -533,8 +545,7 @@ fn a_kept_surname_another_person_shares_counts() {
                 &vault,
                 &project,
                 text,
-                "Bennett",
-                &["Maya Bennett", "Bennett"],
+                &[("Bennett", &["Maya Bennett", "Bennett"])],
                 Person,
             );
             replaced_elsewhere(&vault, &project, "Daniel Bennett", Person);
@@ -545,8 +556,7 @@ fn a_kept_surname_another_person_shares_counts() {
                 &vault,
                 &project,
                 text,
-                "Bennett",
-                &["Maya Bennett", "Bennett"],
+                &[("Bennett", &["Maya Bennett", "Bennett"])],
                 Person,
             )
         };

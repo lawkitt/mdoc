@@ -747,7 +747,8 @@ fn kept_names_and_scans_in_flight_on_the_shelf(cx: &mut TestAppContext) {
 /// however its Markdown spells it: with an entity ("AT&amp;T",
 /// "Northwind&#160;Medical"), or run into the next word once its emphasis
 /// is hidden ("**18,500**USD"). The row shows no preview, and its title,
-/// the file's name, shows the name masked or not at all.
+/// the file's name, shows the name masked or not at all, also run into
+/// another word ("IBMCloud.md").
 #[gpui::test]
 fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -773,6 +774,13 @@ fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
             Other,
             "18,500",
             "18,500.md",
+        ),
+        (
+            "Anna Petrova signed the agreement with IBM today, as both had planned.",
+            "IBM",
+            Organization,
+            "IBM",
+            "IBMCloud.md",
         ),
     ] {
         let id = open_applied(
@@ -843,6 +851,40 @@ fn a_name_left_written_out_never_shows_in_a_tab_row(cx: &mut TestAppContext) {
         assert!(row.preview.is_none(), "Not a name: {not_a_name}");
         assert!(!row.title.contains("Northwind"), "{}", row.title);
     }
+}
+
+/// #1910 review 6: the clipboard's "Names from" line and its picker show
+/// a Project's name as a row does. A Project named after its first
+/// document, "AT&T contract", whose text spells the name "AT&amp;T",
+/// never shows "AT&T".
+#[gpui::test]
+fn the_clipboard_source_never_shows_a_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "AT&T contract.md",
+        "Anna Petrova signed with AT&amp;T today.",
+        &[("Anna Petrova", Person), ("AT&amp;T", Organization)],
+    );
+    new_project(&tabs, cx, id);
+    written(cx);
+    let shelf = open_shelf(cx);
+    let names_from = shelf
+        .read_with(cx, |view, _| view.source_line().unwrap())
+        .unwrap();
+    assert!(!names_from.contains("AT&T"), "{names_from}");
+    let picker: Vec<String> = cx.update(|_, cx| {
+        (tabs.read(cx).clipboard_sources(cx).iter())
+            .map(|source| source.name().to_string())
+            .collect()
+    });
+    assert!(
+        picker.iter().all(|name| !name.contains("AT&T")),
+        "{picker:?}"
+    );
 }
 
 fn row_of(

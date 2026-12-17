@@ -795,22 +795,39 @@ impl RestoreMap {
     /// excuses neither "New York University" nor "York University".
     ///
     /// The text with each excused range blanked is read too, as a boundary
-    /// there: a name any character joins to an excused one (a zero-width
-    /// space, say) is found one way or the other, and either counts.
+    /// there, and, where a format character stands (a zero-width space, a
+    /// soft hyphen), the text with each one a space, both ways: read as
+    /// detection reads it a format character joins its neighbours, read so
+    /// it parts them. A name any of those reads finds counts.
     pub fn known_names_outside(
         &self,
         text: &str,
         excused: &[(Range<usize>, Option<String>)],
     ) -> usize {
-        let mut found = self.leftovers_outside(text, excused);
-        if !excused.is_empty() {
-            let mut blanked = text.to_owned();
-            for (range, _) in excused {
-                if let Some(blank) = blanked.get(range.clone()).map(|b| " ".repeat(b.len())) {
-                    blanked.replace_range(range.clone(), &blank);
+        // Same lengths, so `excused` stands where it did.
+        let spaced = text.contains(super::view::format_character).then(|| {
+            text.chars()
+                .map(|c| {
+                    if super::view::format_character(c) {
+                        " ".repeat(c.len_utf8())
+                    } else {
+                        c.to_string()
+                    }
+                })
+                .collect::<String>()
+        });
+        let mut found = HashSet::new();
+        for text in std::iter::once(text).chain(spaced.as_deref()) {
+            found.extend(self.leftovers_outside(text, excused));
+            if !excused.is_empty() {
+                let mut blanked = text.to_owned();
+                for (range, _) in excused {
+                    if let Some(blank) = blanked.get(range.clone()).map(|b| " ".repeat(b.len())) {
+                        blanked.replace_range(range.clone(), &blank);
+                    }
                 }
+                found.extend(self.leftovers_outside(&blanked, &[]));
             }
-            found.extend(self.leftovers_outside(&blanked, &[]));
         }
         found.len()
     }

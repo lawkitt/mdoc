@@ -13,7 +13,7 @@ pub(crate) mod text;
 pub(crate) mod tray;
 
 pub(crate) use exports::ShelfExports;
-pub(crate) use preview::Preview;
+pub(crate) use preview::{Preview, shown_label};
 pub(crate) use state::{
     ClipboardRestore, MAX_DOCUMENTS, OpenTab, Outbound, Readiness, ShelfDocument, ShelfKey,
     StoredDocument, Withheld, list, restore_clipboard,
