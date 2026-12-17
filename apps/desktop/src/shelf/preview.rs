@@ -256,23 +256,25 @@ fn breaks_as_spaces(line: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-/// Lowercase letters and digits of `text` as NFC writes it, its HTML tags
-/// left out when it is rendered Markdown (`markup`): how a name reads
-/// however it was split or composed. A title or a Project's name shows as
-/// written, "<" and all.
+/// `text` folded as readiness compares names ([`mdoc_pii::view::folded`]),
+/// its HTML tags left out when it is rendered Markdown (`markup`): how a
+/// name reads however it was split, joined or composed. A title or a
+/// Project's name shows as written, "<" and all.
 fn squeezed(text: &str, markup: bool) -> String {
-    use unicode_normalization::UnicodeNormalization;
+    if !markup {
+        return mdoc_pii::view::folded(text);
+    }
     let mut out = String::new();
     let mut in_tag = false;
-    for c in text.nfc() {
+    for c in text.chars() {
         match c {
-            '<' if markup => in_tag = true,
+            '<' => in_tag = true,
             '>' if in_tag => in_tag = false,
-            c if !in_tag && c.is_alphanumeric() => out.extend(c.to_lowercase()),
+            c if !in_tag => out.push(c),
             _ => {}
         }
     }
-    out
+    mdoc_pii::view::folded(&out)
 }
 
 /// Whether `text` still spells out a known name of `words` words and

@@ -193,11 +193,74 @@ fn composed(text: &str, format: Option<&str>) -> Option<(String, Vec<(usize, usi
     let mut out = String::with_capacity(text.len());
     let mut starts = Vec::new();
     for (at, character) in pre.grapheme_indices(true) {
-        starts.push((out.len(), from[from.partition_point(|(p, _)| *p < at)].1));
+        // Its first character kept: a format character it joins past
+        // is no part of it.
+        starts.push((
+            out.len(),
+            from[from.partition_point(|(p, _)| *p <= at) - 1].1,
+        ));
         out.extend(character.nfc());
     }
     starts.push((out.len(), text.len()));
     (out != text).then_some((out, starts))
+}
+
+/// One way a text reads ([`readings`]): what it reads, and where a range
+/// of that stands in the text.
+struct Reading<'a> {
+    text: String,
+    /// The pieces' starts in its base, when it composes otherwise.
+    composed: Option<Vec<(usize, usize)>>,
+    /// Its base's pieces' starts in the text, for the text as sent; `None`
+    /// for detection's view.
+    sent: Option<&'a [(usize, usize)]>,
+    view: &'a super::view::View,
+}
+
+impl Reading<'_> {
+    /// Where `range` of it stands in the text: an entity or a join it
+    /// touches is taken whole, markup around it not.
+    fn source(&self, range: &Range<usize>) -> Range<usize> {
+        let range = (self.composed.as_ref()).map_or_else(|| range.clone(), |c| mapped(c, range));
+        match self.sent {
+            Some(starts) => mapped(starts, &range),
+            None => {
+                self.view.source_offset(range.start, false)
+                    ..self.view.source_offset(range.end, true)
+            }
+        }
+    }
+}
+
+/// Every reading of a text, once each: as detection reads it (`view`) and
+/// as it is sent, its references decoded only (`sent`, which keeps what
+/// detection reads past, as a footnote's label), each with its format
+/// characters as written, joining their neighbours and parting them, and
+/// each character in NFC ([`composed`]).
+fn readings<'a>(
+    view: &'a super::view::View,
+    sent: &'a (String, Vec<(usize, usize)>),
+) -> Vec<Reading<'a>> {
+    let mut out: Vec<Reading<'a>> = Vec::new();
+    for (base, starts) in [
+        (view.text.as_ref(), None),
+        (sent.0.as_str(), Some(&sent.1[..])),
+    ] {
+        for format in [None, Some(""), Some(" ")] {
+            let composed = composed(base, format);
+            let text = (composed.as_ref()).map_or(base, |(text, _)| text.as_str());
+            if out.iter().any(|seen| seen.text == text) {
+                continue;
+            }
+            out.push(Reading {
+                text: text.to_owned(),
+                composed: composed.map(|(_, starts)| starts),
+                sent: starts,
+                view,
+            });
+        }
+    }
+    out
 }
 
 /// The leftmost and longest of `found`, non-overlapping, in order.
@@ -877,82 +940,70 @@ impl RestoreMap {
         text: &str,
         excused: &[(Range<usize>, Option<String>)],
     ) -> HashSet<String> {
-        // Same lengths, so `excused` stands where it did.
-        let spaced = text.contains(super::view::format_character).then(|| {
-            text.chars()
-                .map(|c| {
-                    if super::view::format_character(c) {
-                        " ".repeat(c.len_utf8())
-                    } else {
-                        c.to_string()
-                    }
-                })
-                .collect::<String>()
-        });
-        let mut found = HashSet::new();
-        for text in std::iter::once(text).chain(spaced.as_deref()) {
-            found.extend(self.leftovers_outside(text, excused));
-            if !excused.is_empty() {
-                let mut blanked = text.to_owned();
-                for (range, _) in excused {
-                    if let Some(blank) = blanked.get(range.clone()).map(|b| " ".repeat(b.len())) {
-                        blanked.replace_range(range.clone(), &blank);
-                    }
-                }
-                found.extend(self.leftovers_outside(&blanked, &[]));
+        let mut blanked = text.to_owned();
+        for (range, _) in excused {
+            if let Some(blank) = blanked.get(range.clone()).map(|b| " ".repeat(b.len())) {
+                blanked.replace_range(range.clone(), &blank);
             }
         }
-        found.extend(self.near_excused(text, excused));
+        // The text, and with each excused range blanked, a boundary there
+        // (same lengths, so `excused` stands where it did): every reading
+        // of each against every reading of the names.
+        let names = self.name_readings();
+        let mut found = HashSet::new();
+        let passes = [(text, excused), (&blanked, &[][..])];
+        for (text, excused) in passes
+            .into_iter()
+            .take(if excused.is_empty() { 1 } else { 2 })
+        {
+            // An alias as the text sends it ("Sm&#105;th" is none), but
+            // over a kept wording: what a word inside it is part of.
+            let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
+                .map(|token| token.range)
+                .filter(|a| {
+                    (excused.iter())
+                        .all(|(e, only)| only.is_none() || e.end <= a.start || a.end <= e.start)
+                })
+                .collect();
+            let view = super::view::View::new(text);
+            let sent = super::view::references_decoded(text);
+            for reading in readings(&view, &sent) {
+                for names in &names {
+                    found.extend(names.leftovers_outside(&reading, excused, &aliases));
+                    if !excused.is_empty() {
+                        found.extend(names.near_excused(&reading, excused, &aliases));
+                    }
+                }
+            }
+        }
         found
     }
-    /// The names whose letters and digits, folded (NFC, lowercase), stand
-    /// in a row in `text` as detection reads it, overlapping one of
-    /// `excused` or next to one: by alias, as `leftovers` counts them.
-    /// Whatever stands between letters parts nothing.
+    /// The names whose letters and digits, folded ([`view::folded`]),
+    /// stand in a row in `reading`, overlapping one of `excused` or next
+    /// to one: by alias, as `leftovers` counts them. Whatever stands
+    /// between letters parts nothing.
     ///
     /// Not counted: a name one range that excuses it holds whole, all its
     /// letters (two Not a name marks never excuse one together), and one
-    /// wholly inside an alias of a name as the text sends it.
+    /// wholly inside one of `aliases`.
+    ///
+    /// [`view::folded`]: super::view::folded
     fn near_excused(
         &self,
-        text: &str,
+        reading: &Reading<'_>,
         excused: &[(Range<usize>, Option<String>)],
+        aliases: &[Range<usize>],
     ) -> HashSet<String> {
-        if excused.is_empty() {
-            return HashSet::new();
-        }
-        // Its originals, and so their words, as detection reads them.
-        let decoded = self.decoded_originals(None);
-        decoded
-            .as_ref()
-            .unwrap_or(self)
-            .near_excused_in(text, excused)
-    }
-    fn near_excused_in(
-        &self,
-        text: &str,
-        excused: &[(Range<usize>, Option<String>)],
-    ) -> HashSet<String> {
-        use unicode_normalization::UnicodeNormalization;
+        use super::view::{fold_character, folded as fold};
         use unicode_segmentation::UnicodeSegmentation;
-        let view = super::view::View::new(text);
-        // Each character (extended grapheme cluster) in NFC, its letters
-        // and digits lowercased, as `view::occurrences` reads a wording.
-        let folds = |character: &str| -> String {
-            (character.nfc())
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect()
-        };
         // Each folded character's byte in `folded`, and where its
-        // character stands in `text`.
-        // Format characters go first: a mark past one is its letter's.
-        let (pre, from) = joined(&view.text, Some(""));
+        // character stands in the text. Format characters go first: a
+        // mark past one is its letter's.
+        let (pre, from) = joined(&reading.text, Some(""));
         let (mut folded, mut starts, mut places) = (String::new(), Vec::new(), Vec::new());
         for (at, character) in pre.grapheme_indices(true) {
-            let shown = mapped(&from, &(at..at + character.len()));
-            let place = view.source_offset(shown.start, false)..view.source_offset(shown.end, true);
-            for lower in folds(character).chars() {
+            let place = reading.source(&mapped(&from, &(at..at + character.len())));
+            for lower in fold_character(character).chars() {
                 starts.push(folded.len());
                 places.push(place.clone());
                 folded.push(lower);
@@ -965,11 +1016,7 @@ impl RestoreMap {
             (identity.originals.iter()).map(move |original| (&**original, vec![index]))
         });
         for (name, indexes) in originals.chain(words.into_iter().zip(word_owners)) {
-            let pattern: String = joined(name, Some(""))
-                .0
-                .graphemes(true)
-                .map(folds)
-                .collect();
+            let pattern = fold(name);
             if pattern.is_empty() {
                 continue;
             }
@@ -983,15 +1030,6 @@ impl RestoreMap {
         let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
             return HashSet::new();
         };
-        // Aliases as the text sends them ("Sm&#105;th" is none), but over
-        // a Keep.
-        let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
-            .map(|token| token.range)
-            .filter(|a| {
-                (excused.iter())
-                    .all(|(e, only)| only.is_none() || e.end <= a.start || a.end <= e.start)
-            })
-            .collect();
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
         let mut found = HashSet::new();
         for m in matcher.find_overlapping_iter(&folded) {
@@ -1017,6 +1055,26 @@ impl RestoreMap {
             }
         }
         found
+    }
+    /// Every reading of the names: each original as detection reads it
+    /// ("Ann&#97;" is "Anna"), [`composed`] with each format handling,
+    /// once each.
+    fn name_readings(&self) -> Vec<Cow<'_, Self>> {
+        let mut out: Vec<Cow<'_, Self>> = Vec::new();
+        for format in [None, Some(""), Some(" ")] {
+            let names = self
+                .decoded_originals(format)
+                .map_or(Cow::Borrowed(self), Cow::Owned);
+            let originals = |names: &Self| -> Vec<Arc<str>> {
+                (names.identities.iter())
+                    .flat_map(|identity| identity.originals.iter().cloned())
+                    .collect()
+            };
+            if !out.iter().any(|seen| originals(seen) == originals(&names)) {
+                out.push(names);
+            }
+        }
+        out
     }
     /// This map with each original as detection reads it ("Ann&#97;" is
     /// "Anna"), [`composed`] with `format`; `None` when none reads
@@ -1052,78 +1110,28 @@ impl RestoreMap {
         .collect();
         Some(Self::build(entries, self.retired.clone()))
     }
-    /// The aliases [`Self::known_names_outside`] finds in `text` itself.
+    /// The aliases the whole-word read finds in `reading`, but those
+    /// `excused` says of where they stand; a word wholly inside one of
+    /// `aliases` is the alias's.
     fn leftovers_outside(
         &self,
-        text: &str,
+        reading: &Reading<'_>,
         excused: &[(Range<usize>, Option<String>)],
+        aliases: &[Range<usize>],
     ) -> HashSet<String> {
-        let view = super::view::View::new(text);
-        // An alias as the text sends it, but over a kept wording: what a
-        // word inside it is part of.
-        let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
-            .map(|token| token.range)
-            .filter(|range| {
-                (excused.iter())
-                    .all(|(e, only)| only.is_none() || e.end <= range.start || range.end <= e.start)
+        let inside = |range: &Range<usize>, alias: &str| {
+            let range = reading.source(range);
+            (excused.iter()).any(|(e, only)| {
+                e.start <= range.start
+                    && range.end <= e.end
+                    && only.as_deref().is_none_or(|a| a == alias)
             })
-            .collect();
-        // The text as detection reads it, and as sent, its references
-        // decoded only: what detection reads past (a footnote's label)
-        // still leaves.
-        // Each with where its pieces stand in `text`, the view's own way
-        // when none.
-        let sent = super::view::references_decoded(text);
-        let mut bases = vec![(view.text.as_ref(), None)];
-        if !view.is_source() {
-            bases.push((sent.0.as_str(), Some(sent.1.as_slice())));
-        }
-        let to_source = |starts: Option<&[(usize, usize)]>, range: Range<usize>| match starts {
-            Some(starts) => mapped(starts, &range),
-            None => view.source_offset(range.start, false)..view.source_offset(range.end, true),
         };
-        // Each character (extended grapheme cluster) in NFC as the names
-        // are: a mark an entity left composes with its letter
-        // ("Mu&#776;ller" reads "Müller"). A format character stays, as a
-        // name may spell it too, and is read joining its neighbours and
-        // parting them.
-        let formats = match bases
-            .iter()
-            .any(|(base, _)| base.contains(super::view::format_character))
-        {
-            true => &[None, Some(""), Some(" ")][..],
-            false => &[None],
+        let in_alias = |range: &Range<usize>| {
+            let range = reading.source(range);
+            (aliases.iter()).any(|a| a.start <= range.start && range.end <= a.end)
         };
-        let mut found = HashSet::new();
-        for &format in formats {
-            let decoded = self.decoded_originals(format);
-            let names = decoded.as_ref().unwrap_or(self);
-            for &(base, starts) in &bases {
-                let composed = composed(base, format);
-                let read = (composed.as_ref()).map_or(base, |(text, _)| text.as_str());
-                // Where a name found in the text as read stands in `text`:
-                // an entity or a join it touches is taken whole, markup
-                // around it not.
-                let source = |range: &Range<usize>| match &composed {
-                    None => to_source(starts, range.clone()),
-                    Some((_, composed)) => to_source(starts, mapped(composed, range)),
-                };
-                let inside = |range: &Range<usize>, alias: &str| {
-                    let range = source(range);
-                    (excused.iter()).any(|(e, only)| {
-                        e.start <= range.start
-                            && range.end <= e.end
-                            && only.as_deref().is_none_or(|a| a == alias)
-                    })
-                };
-                let in_alias = |range: &Range<usize>| {
-                    let range = source(range);
-                    (aliases.iter()).any(|a| a.start <= range.start && range.end <= a.end)
-                };
-                found.extend(names.leftovers(read, inside, in_alias));
-            }
-        }
-        found
+        self.leftovers(&reading.text, inside, in_alias)
     }
     /// The aliases of the names `text` holds as written, but those
     /// `excused` says of where they stand and the alias they show as. A

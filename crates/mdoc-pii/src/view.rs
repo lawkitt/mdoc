@@ -1452,6 +1452,26 @@ fn invisible(c: char) -> bool {
     )
 }
 
+/// One character (extended grapheme cluster) as names compare: in NFC,
+/// its letters and digits lowercased, the rest left out.
+pub fn fold_character(character: &str) -> String {
+    (character.nfc())
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// `text` as names compare however it is split, joined or composed: its
+/// format characters out first, so a mark past one composes with its
+/// letter ("Mu\u{200b}\u{308}ller" is "müller"), then each character
+/// folded ([`fold_character`]). Readiness's boundary-free read and the
+/// shelf's labels compare so.
+pub fn folded(text: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let joined: String = text.chars().filter(|c| !format_character(*c)).collect();
+    joined.graphemes(true).map(fold_character).collect()
+}
+
 /// `source` with only its character references decoded ("Sm&#105;th"
 /// is "Smith"), as an app reading the Markdown may: each piece's start
 /// there and in `source`, the end last. A footnote's label, which

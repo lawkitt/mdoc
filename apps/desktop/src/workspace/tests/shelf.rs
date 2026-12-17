@@ -982,6 +982,67 @@ fn a_kept_name_never_shows_after_a_move(cx: &mut TestAppContext) {
     }
 }
 
+/// #1910 review 16: a title compares as readiness does, a mark past an
+/// invisible character its letter's. "Müller.md" keeps
+/// "Mu&#8203;&#776;ller" and moves into another document's Project, which
+/// knows no Müller: its row never shows the name.
+#[gpui::test]
+fn a_kept_name_with_a_joined_mark_never_shows_after_a_move(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Lease.md",
+        "Clara Moss signed the lease.",
+        &[("Clara Moss", Person)],
+    );
+    let project = new_project(&tabs, cx, lease);
+    let kept = "Mu&#8203;&#776;ller";
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Müller.md",
+        "Anna Petrova wrote to Mu&#8203;&#776;ller today, as both had planned.",
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let start = source.find(kept).unwrap();
+        let review = view.pii.review_mut();
+        let found = mdoc_pii::Detection {
+            range: start..start + kept.len(),
+            category: Organization,
+            score: 0.9,
+            recognizer: mdoc_pii::Recognizer::Model,
+        };
+        review.ingest(&source, vec![found]).unwrap();
+        let held = (review.variants().iter())
+            .find(|variant| &*variant.original == kept)
+            .unwrap()
+            .id;
+        let mentions = review.variant(held).unwrap().mentions.clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+        view.review_changed(cx);
+    });
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    move_tab(&tabs, cx, id, Some(&project));
+    written(cx);
+    close(&tabs, id, cx);
+    let row = cx.update(|_, cx| {
+        (tabs.read(cx).shelf_documents(cx).into_iter())
+            .find(|row| row.key == ShelfKey::Document(document.clone()))
+            .unwrap()
+    });
+    for shown in [&row.title, &row.project_label.unwrap_or_default()] {
+        assert!(!mdoc_pii::view::folded(shown).contains("müller"), "{shown}");
+    }
+}
+
 /// #1910 review 8: a Document record that does not open may be any
 /// Project's, with a Keep its table does not name: while one is damaged
 /// the shelf shows no Project's name.

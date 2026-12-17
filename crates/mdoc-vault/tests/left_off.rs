@@ -517,6 +517,12 @@ fn a_keep_excuses_only_its_own_name() {
             (&["Northwind"], Organization),
             ("Northwind Müller", Organization),
         ),
+        // #1910 review 16: a footnote's label spelling a name run together.
+        (
+            "Acme[^DanielBennett] signed.",
+            (&["Acme"], Organization),
+            ("Daniel Bennett", Person),
+        ),
         // #1910 review 15: a footnote's label is sent, though detection
         // reads past it; and a mark beyond an invisible character still
         // composes with its letter.
@@ -763,11 +769,18 @@ fn a_name_spelled_with_an_invisible_character_counts() {
         &ann,
     );
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+    // #1910 review 16: and where the text spells it plainly.
+    let plain = document(&vault, &project, "");
+    save(&vault, &plain, "PERSON_1 and Northwind signed.", &ann);
     replaced_elsewhere(&vault, &project, "North&#8203;wind", Category::Organization);
-    assert_eq!(
-        vault.readiness(&letter).unwrap(),
-        Readiness::NamesNotReplaced(1)
-    );
+    for letter in [&letter, &plain] {
+        assert_eq!(
+            vault.readiness(letter).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "{}",
+            vault.document(letter).unwrap().markdown
+        );
+    }
 }
 
 /// #1910 review 15: a footnote's label is sent as written, though
