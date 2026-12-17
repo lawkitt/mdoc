@@ -152,7 +152,7 @@ impl Global for PickedSource {}
 impl ShelfContent {
     pub(crate) fn of(workspace: &Workspace, cx: &App) -> Self {
         let documents = workspace.shelf_documents(cx);
-        let sources = workspace.clipboard_sources(cx);
+        let sources = workspace.clipboard_sources(&documents, cx);
         let picked = cx
             .try_global::<PickedSource>()
             .and_then(|picked| picked.0.clone())
@@ -160,7 +160,7 @@ impl ShelfContent {
         // The document used last: a pick on the shelf, the active tab, or
         // the Project of the most recent row.
         let source = picked
-            .or_else(|| workspace.active_clipboard_source(cx))
+            .or_else(|| workspace.active_clipboard_source(&documents, cx))
             .or_else(|| {
                 documents
                     .iter()

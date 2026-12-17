@@ -862,7 +862,9 @@ fn a_name_left_written_out_never_shows_in_a_tab_row(cx: &mut TestAppContext) {
 
 /// #1910 review 7: a Keep of a name a scan found brings no name into the
 /// Project a closed document moves to (names-moves.md), yet its wording
-/// never shows in its row's title or Project label.
+/// never shows in its row's title or Project label, nor, as the Project
+/// is named after it, in another member's label, the clipboard's picker or
+/// its "Names from" line.
 #[gpui::test]
 fn a_kept_name_never_shows_after_a_move(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -908,10 +910,39 @@ fn a_kept_name_never_shows_after_a_move(cx: &mut TestAppContext) {
             .find(|row| row.key == ShelfKey::Document(document.clone()))
             .unwrap()
     });
-    assert!(row.project.is_some());
     assert!(!row.title.contains("Northwind"), "{}", row.title);
     let label = row.project_label.unwrap_or_default();
     assert!(!label.contains("Northwind"), "{label}");
+
+    // The Project is named after it: another member's row, the picker and
+    // the "Names from" line hide that name too.
+    let project = row.project.unwrap().id;
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "memo.md",
+        "Clara Moss read the lease.",
+        &[("Clara Moss", Person)],
+    );
+    move_tab(&tabs, cx, memo, Some(&project));
+    written(cx);
+    let label = row_of(&tabs, memo, cx).project_label.unwrap_or_default();
+    assert!(!label.contains("Northwind"), "{label}");
+    let shelf = open_shelf(cx);
+    let (names_from, picker) = shelf
+        .read_with(cx, |view, cx| {
+            let picker: Vec<String> = (view.content(cx).sources.iter())
+                .map(|source| source.name().to_string())
+                .collect();
+            (view.source_line().unwrap(), picker)
+        })
+        .unwrap();
+    assert!(!names_from.contains("Northwind"), "{names_from}");
+    assert!(
+        picker.iter().all(|name| !name.contains("Northwind")),
+        "{picker:?}"
+    );
 }
 
 /// #1910 review 6: the clipboard's "Names from" line and its picker show
@@ -938,7 +969,7 @@ fn the_clipboard_source_never_shows_a_name(cx: &mut TestAppContext) {
         .unwrap();
     assert!(!names_from.contains("AT&T"), "{names_from}");
     let picker: Vec<String> = cx.update(|_, cx| {
-        (tabs.read(cx).clipboard_sources(cx).iter())
+        (tabs.read(cx).clipboard_sources(&[], cx).iter())
             .map(|source| source.name().to_string())
             .collect()
     });

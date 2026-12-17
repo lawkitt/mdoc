@@ -119,6 +119,10 @@ pub(crate) struct ShelfDocument {
     /// Its document's `Vault::share_name`, asked only as a drag leaves
     /// ([`Self::set_share_name`]): see [`Self::file_name`].
     share_name: Option<String>,
+    /// The text of each mention its review keeps or marks Not a name, as
+    /// read for the row: what its Project's name may not show either
+    /// (`Workspace::members_excluded`).
+    pub excluded: Vec<String>,
 }
 
 /// An open tab as the shelf needs it. The window builds this only for tabs
@@ -328,6 +332,7 @@ impl ShelfDocument {
             mentions,
             for_ai,
             share_name: None,
+            excluded: excluded.to_vec(),
         }
     }
 

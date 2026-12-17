@@ -22,7 +22,7 @@ use mdoc_store::{
 };
 use mdoc_vault::{DocumentSummary, Vault, VaultError};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     time::{Duration, SystemTime},
 };
 
@@ -72,7 +72,78 @@ impl Workspace {
             }
             _ => Vec::new(),
         };
-        shelf::list(tabs, stored)
+        let mut rows = shelf::list(tabs, stored);
+        // A Project named after a member may spell a wording another member
+        // keeps, which its table may not name: no label then.
+        let mut clear: HashMap<String, bool> = HashMap::new();
+        for row in &rows {
+            if let Some(project) = &row.project
+                && !clear.contains_key(&project.id)
+            {
+                let name_clear = self.project_name_clear(project, &rows, cx);
+                clear.insert(project.id.clone(), name_clear);
+            }
+        }
+        for row in &mut rows {
+            if row
+                .project
+                .as_ref()
+                .is_some_and(|project| !clear[&project.id])
+            {
+                row.project_label = None;
+            }
+        }
+        rows
+    }
+
+    /// Whether Project `project`'s name spells none of the wordings its
+    /// members keep or mark Not a name; `false` while one does not read.
+    pub(super) fn project_name_clear(
+        &self,
+        project: &ProjectLink,
+        loaded: &[ShelfDocument],
+        cx: &App,
+    ) -> bool {
+        (self.members_excluded(&project.id, loaded, cx)).is_some_and(|excluded| {
+            shelf::shown_label(&project.name, &Restorable::default(), &excluded).is_some()
+        })
+    }
+
+    /// The text of every mention the members of Project `project` keep or
+    /// mark Not a name: an open tab's as it stands, a row of `loaded` as it
+    /// was read, any other read from the Vault now (one document each).
+    /// `None` without the Vault or while a member does not read.
+    fn members_excluded(
+        &self,
+        project: &str,
+        loaded: &[ShelfDocument],
+        cx: &App,
+    ) -> Option<Vec<String>> {
+        let vault = self.vault.vault()?;
+        let mut excluded = Vec::new();
+        for summary in vault.documents_in(Some(project)) {
+            let id = VaultId::parse(&summary.id)?;
+            let open = (self.tabs.iter())
+                .filter_map(|tab| tab.view())
+                .map(|view| view.read(cx))
+                .find(|view| matches!(view.session.document.id(), Some(DocumentId::Vault(open)) if open == id));
+            if let Some(view) = open {
+                excluded.extend(view.excluded(cx));
+            } else if let Some(row) =
+                (loaded.iter()).find(|row| row.key == ShelfKey::Document(id.clone()))
+            {
+                excluded.extend(row.excluded.iter().cloned());
+            } else {
+                let document = vault.document(&summary.id).ok()?;
+                excluded.extend(
+                    (document.review.iter())
+                        .flat_map(|review| &review.exclusions)
+                        .filter_map(|exclusion| document.markdown.get(exclusion.range.clone()))
+                        .map(str::to_string),
+                );
+            }
+        }
+        Some(excluded)
     }
 
     /// Row `key` as it stands now, checked again as its text is about to

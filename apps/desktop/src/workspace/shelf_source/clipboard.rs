@@ -1,7 +1,7 @@
 //! Whose names the shelf's Pseudonymize and Restore use: the sources its
 //! picker offers (open tabs outside a Project, then every Project), the one
 //! used last, and the names each holds, as the window has them.
-use super::{Workspace, open_tab};
+use super::{ProjectLink, Workspace, open_tab};
 use crate::shelf::{ShelfDocument, shown_label, text::NEUTRAL_PROJECT};
 use gpui::App;
 use mdoc_pii::restore::Restorable;
@@ -43,7 +43,13 @@ pub(crate) enum ClipboardNames {
 impl Workspace {
     /// Every source the picker offers: open tabs outside a Project that
     /// have a mapping, then every Project.
-    pub(crate) fn clipboard_sources(&self, cx: &App) -> Vec<ClipboardSource> {
+    /// `loaded`, the shelf's rows, are read already: a Project's name is
+    /// checked against its members' Keeps without reading them again.
+    pub(crate) fn clipboard_sources(
+        &self,
+        loaded: &[ShelfDocument],
+        cx: &App,
+    ) -> Vec<ClipboardSource> {
         let mut sources: Vec<_> = self
             .tabs
             .iter()
@@ -66,36 +72,54 @@ impl Workspace {
         sources.extend(
             projects
                 .into_iter()
-                .map(|project| self.project_source(&project.id, &project.name)),
+                .map(|project| self.project_source(&project.id, &project.name, loaded, cx)),
         );
         sources
     }
 
     /// A Project as a clipboard source, named as the shelf shows a Project
     /// ([`shown_label`]) with its own names, as a Project is often named
-    /// after a person: "Project" while that would still show one. Its
-    /// name as written while the Vault is locked and its names unknown.
-    fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
+    /// after a person: "Project" while that would still show one, or spell
+    /// a wording a member keeps or marks Not a name, which its table may
+    /// not name (`project_name_clear`), or while a member does not read.
+    fn project_source(
+        &self,
+        id: &str,
+        name: &str,
+        loaded: &[ShelfDocument],
+        cx: &App,
+    ) -> ClipboardSource {
         let names = Restorable {
             names: self.project_known(id),
             pending: Vec::new(),
         };
+        let link = ProjectLink {
+            id: id.to_string(),
+            name: name.to_string(),
+        };
         ClipboardSource::Project {
             id: id.to_string(),
-            name: (shown_label(name, &names, &[])).unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
+            name: (self.project_name_clear(&link, loaded, cx))
+                .then(|| shown_label(name, &names, &[]))
+                .flatten()
+                .unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
         }
     }
 
     /// The document used last: the active tab's Project, or its own
     /// mapping.
-    pub(crate) fn active_clipboard_source(&self, cx: &App) -> Option<ClipboardSource> {
+    pub(crate) fn active_clipboard_source(
+        &self,
+        loaded: &[ShelfDocument],
+        cx: &App,
+    ) -> Option<ClipboardSource> {
         let view = self.active_view()?;
         let view = view.read(cx);
         if let Some(link) = view.project.link() {
-            return Some(self.project_source(&link.id, &link.name));
+            return Some(self.project_source(&link.id, &link.name, loaded, cx));
         }
         let id = self.tabs.active();
-        self.clipboard_sources(cx)
+        self.clipboard_sources(loaded, cx)
             .into_iter()
             .find(|source| matches!(source, ClipboardSource::Tab { id: tab, .. } if *tab == id))
     }
