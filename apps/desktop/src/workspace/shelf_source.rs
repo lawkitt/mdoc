@@ -277,7 +277,7 @@ impl Workspace {
                     match row.text_for_ai() {
                         Some(text) => Ok(text.to_owned()),
                         None if unrecorded => Err(Refusal::unrecorded()),
-                        None => Err(Refusal::of(row.readiness, row.scanned, false)),
+                        None => Err(Refusal::of_row(&row, false)),
                     }
                 }
                 (None, shelf::Readiness::Checking)
@@ -286,11 +286,7 @@ impl Workspace {
                     self.shelf_source.copy_for_ai_waiting = Some((id, clipboard));
                     return;
                 }
-                (None, readiness) => Err(Refusal::of(
-                    readiness,
-                    row.scanned,
-                    self.tabs.unsaved.contains(&id),
-                )),
+                (None, _) => Err(Refusal::of_row(&row, self.tabs.unsaved.contains(&id))),
             },
             None => Err(self.no_row_refusal(&view, cx)),
         };
@@ -380,7 +376,8 @@ fn clipboard_text(cx: &App) -> Option<String> {
 }
 
 /// A tab's review is ready as a write records it: scanned, nothing
-/// pending or still being found, and no known name left as written. The Vault's own check is the shelf's, as text leaves.
+/// pending or still being found. The Vault's own check is the shelf's, as
+/// text leaves.
 pub(super) fn ready(view: &DocumentView, cx: &App) -> bool {
     let names = view.known_identities();
     open_tab(0, view, "", &names, cx).is_some_and(|tab| tab.review_readiness().is_ready())

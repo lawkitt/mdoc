@@ -139,7 +139,7 @@ impl DocumentView {
         // A refusal with a step is offered, as in the ⋯ menu: its notice
         // carries the step.
         with != AskWith::CopyForAi
-            || self.alias_actions_reason().is_none()
+            || self.copy_for_ai_reason().is_none()
             || self.copy_step(cx).is_some()
     }
 
@@ -250,7 +250,7 @@ impl DocumentView {
     /// Ask Claude, Ask in a ChatGPT thread and Copy for AI, the last choice ticked.
     fn ask_menu(&self, last: AskWith, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.theme.get();
-        let reason = self.alias_actions_reason();
+        let reason = self.copy_for_ai_reason();
         let mut menu = self.ask_panel("ask-menu", cx);
         for with in crate::ai::ask::CHOICES {
             let id = match with {

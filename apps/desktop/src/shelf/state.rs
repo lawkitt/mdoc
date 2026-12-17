@@ -134,8 +134,7 @@ pub(crate) struct OpenTab<'a> {
     /// undercount.
     pub checking: bool,
     /// Every name the tab knows, pending and kept ones included: they mask
-    /// the title and preview, and any left in the text keeps it from
-    /// leaving.
+    /// the title and preview.
     pub names: Restorable,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
@@ -146,10 +145,17 @@ pub(crate) struct OpenTab<'a> {
 
 impl OpenTab<'_> {
     /// Its review's readiness, as a write records it: an applied alias
-    /// assumed, nothing pending or still being found, and no known name
-    /// left as written. The Vault is not asked.
+    /// assumed, nothing pending or still being found. Which names its text
+    /// may hold written out is the Vault's outbound check's to say, its
+    /// Keeps and Not a name counted there alone (#1429).
     pub(crate) fn review_readiness(&self) -> Readiness {
-        self.review_readiness_with(&RestoreMap::from_restorable(self.names.clone()))
+        if self.pending > 0 {
+            Readiness::LeftToReview(self.pending)
+        } else if self.checking {
+            Readiness::Checking
+        } else {
+            Readiness::Ready
+        }
     }
 
     /// As if what it shows was written and the outbound check passed with
@@ -168,18 +174,6 @@ impl OpenTab<'_> {
         self
     }
 
-    fn review_readiness_with(&self, names: &RestoreMap) -> Readiness {
-        if self.pending > 0 {
-            Readiness::LeftToReview(self.pending)
-        } else if self.checking {
-            Readiness::Checking
-        } else {
-            match names.known_names(self.text) {
-                0 => Readiness::Ready,
-                missed => Readiness::NamesNotReplaced(missed),
-            }
-        }
-    }
 }
 
 /// A Vault document no open tab shows, as stored.
@@ -220,7 +214,7 @@ impl ShelfDocument {
     /// the editor's Copy for AI of a document scanned with nothing found.
     pub(crate) fn of_any_tab(tab: OpenTab<'_>) -> Self {
         let names = RestoreMap::from_restorable(tab.names.clone());
-        let (readiness, for_ai) = match (tab.review_readiness_with(&names), tab.stored) {
+        let (readiness, for_ai) = match (tab.review_readiness(), tab.stored) {
             (Readiness::Ready, Some(Ok(text))) => (Readiness::Ready, Some(text)),
             (Readiness::Ready, Some(Err(readiness))) => (refused(readiness), None),
             // Its last edit is still on its way to the Vault.

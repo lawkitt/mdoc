@@ -129,11 +129,18 @@ impl DocumentView {
                 })
         }
     }
-    /// How many known names the text still holds as written: what keeps an
-    /// applied tab from being ready, as the shelf counts it.
+    /// How many known names the text still holds as written, less its
+    /// Keeps while Unfiled (#1429): what the Share tab's step and status
+    /// say before the Vault's outbound check, which decides.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
+        let kept: Vec<_> = match self.project.link() {
+            Some(_) => Vec::new(),
+            None => (self.pii.review.kept_mentions().into_iter())
+                .map(|(range, ..)| range)
+                .collect(),
+        };
         RestoreMap::from_restorable(self.known_identities())
-            .known_names(self.editor.read(cx).text())
+            .known_names_except(self.editor.read(cx).text(), &kept)
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.
