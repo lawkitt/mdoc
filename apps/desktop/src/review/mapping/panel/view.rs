@@ -268,6 +268,10 @@ impl DocumentView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // Re-recorded below when the Review panel paints. A rect left from
+        // a panel no longer shown would keep the name card open on clicks
+        // where it used to be.
+        self.pii.mapping.bounds.set(None);
         if !self.pii.mapping.open || !self.can_copy_markdown() {
             return None;
         }

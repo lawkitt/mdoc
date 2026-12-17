@@ -1,6 +1,7 @@
 //! Table machinery: WYSIWYG table geometry, hit-testing, editing commands, and
 //! painting — split from `lib.rs`.
 
+use crate::element::tint_runs;
 use crate::markdown_syntax;
 use crate::{CellAlign, EditorState, LINE_HEIGHT_RATIO, TableRow};
 use gpui::{
@@ -1100,13 +1101,9 @@ fn shape_cell(
     font_size: Pixels,
     wrap: Option<Pixels>,
     color: Hsla,
+    tints: &[(Range<usize>, Hsla)],
 ) -> Option<(WrappedLine, Vec<usize>)> {
-    let mut style = markdown_syntax::search_style();
-    style.code = color;
-    style.link = color;
-    style.mono = font.clone();
-    let (display, runs, map) =
-        markdown_syntax::hidden_runs(content, font, color, &[], None, 0, 0, false, &style);
+    let (display, runs, map) = cell_runs(content, font, color, tints);
     let line = window
         .text_system()
         .shape_text(display.into(), font_size, &runs, wrap, None)
@@ -1145,9 +1142,43 @@ pub(crate) fn shape_cell_lines(
     wrap: Option<Pixels>,
     color: Hsla,
 ) -> Vec<CellLine> {
+    shape_tinted_cell_lines(window, content, font, font_size, wrap, color, &[])
+}
+
+/// A cell's styled display, runs and display-to-source map, each run
+/// recoloured over `tints` (cell-local source ranges: a name's colour).
+fn cell_runs(
+    content: &str,
+    font: &Font,
+    color: Hsla,
+    tints: &[(Range<usize>, Hsla)],
+) -> (String, Vec<TextRun>, Vec<usize>) {
+    let mut style = markdown_syntax::search_style();
+    style.code = color;
+    style.link = color;
+    style.mono = font.clone();
+    let (display, runs, map) =
+        markdown_syntax::hidden_runs(content, font, color, &[], None, 0, 0, false, &style);
+    if tints.is_empty() {
+        return (display, runs, map);
+    }
+    let runs = tint_runs(&display, &runs, Some(&map), tints);
+    (display, runs, map)
+}
+
+/// [`shape_cell_lines`], with `tints` recolouring the cell's runs.
+pub(crate) fn shape_tinted_cell_lines(
+    window: &mut Window,
+    content: &str,
+    font: &Font,
+    font_size: Pixels,
+    wrap: Option<Pixels>,
+    color: Hsla,
+    tints: &[(Range<usize>, Hsla)],
+) -> Vec<CellLine> {
     let breaks = cell_breaks(content);
     if breaks.is_empty() {
-        return shape_cell(window, content, font, font_size, wrap, color)
+        return shape_cell(window, content, font, font_size, wrap, color, tints)
             .map(|(line, map)| {
                 let rows = line.wrap_boundaries().len() + 1;
                 vec![CellLine {
@@ -1159,12 +1190,7 @@ pub(crate) fn shape_cell_lines(
             })
             .unwrap_or_default();
     }
-    let mut style = markdown_syntax::search_style();
-    style.code = color;
-    style.link = color;
-    style.mono = font.clone();
-    let (display, runs, map) =
-        markdown_syntax::hidden_runs(content, font, color, &[], None, 0, 0, false, &style);
+    let (display, runs, map) = cell_runs(content, font, color, tints);
     // Each line: its display bytes and its source range between tags.
     let mut lines = Vec::new();
     let (mut from, mut source_from) = (0, 0);
@@ -1636,7 +1662,31 @@ pub(crate) fn paint_table_row(
                 size(avail, (row_h - px(12.)).max(line_h)),
             );
             let mut y = origin.y + px(6.);
-            for line in shape_cell_lines(window, cell, &cell_font, font_size, Some(avail), color) {
+            // A name's colour (For AI's alias) on this cell's part of the
+            // line's tints, made cell-local.
+            let tints: Vec<(Range<usize>, Hsla)> = t
+                .cell_ranges
+                .get(c)
+                .filter(|r| r.len() == cell.len())
+                .map(|cr| {
+                    t.tints
+                        .iter()
+                        .filter_map(|(r, tint)| {
+                            let (s, e) = (r.start.max(cr.start), r.end.min(cr.end));
+                            (s < e).then(|| ((s - cr.start)..(e - cr.start), *tint))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            for line in shape_tinted_cell_lines(
+                window,
+                cell,
+                &cell_font,
+                font_size,
+                Some(avail),
+                color,
+                &tints,
+            ) {
                 let _ = line
                     .line
                     .paint(point(x + pad, y), line_h, align, Some(clip), window, cx);
@@ -1663,9 +1713,12 @@ pub(crate) fn paint_table_outline(bounds: Bounds<Pixels>, accent: Hsla, window: 
     });
 }
 
-/// The hovered row/column's border pill: an accent-filled capsule holding "+"
-/// and "−" halves (white glyphs; the hovered half full-strength). `sep_h` =
-/// true when the two halves sit side-by-side (a column's top-border pill).
+/// The hovered row/column's border pill: a capsule in the style's control
+/// colour holding "+" and "−" halves in its glyph colour (the hovered half
+/// full-strength). A ring of the page colour 2 px wide sits under it, so
+/// the outline and the table border stop at the pill instead of crossing
+/// it. `sep_h` = true when the two halves sit side-by-side (a column's
+/// top-border pill).
 pub(crate) fn paint_table_pill(
     a: &TableAffordance,
     sep_h: bool,
@@ -1673,13 +1726,23 @@ pub(crate) fn paint_table_pill(
     window: &mut Window,
 ) {
     let pill = a.plus.union(&a.minus);
-    window.paint_quad(fill(pill, a.accent).corner_radii(Corners::all(px(6.))));
-    let white = hsla(0., 0., 1., 1.);
+    let ring = px(2.);
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                pill.origin - point(ring, ring),
+                pill.size + size(ring * 2., ring * 2.),
+            ),
+            a.on_fill,
+        )
+        .corner_radii(Corners::all(px(6.) + ring)),
+    );
+    window.paint_quad(fill(pill, a.fill).corner_radii(Corners::all(px(6.))));
     let arm = px(4.);
     let th = px(1.5);
     let glyph = |b: &Bounds<Pixels>, plus: bool, window: &mut Window| {
-        let mut c = white;
-        c.a = if b.contains(&mouse) { 1.0 } else { 0.75 };
+        let mut c = a.on_fill;
+        c.a *= if b.contains(&mouse) { 1.0 } else { 0.75 };
         let cx = b.origin.x + b.size.width / 2.;
         let cy = b.origin.y + b.size.height / 2.;
         window.paint_quad(fill(
@@ -1696,8 +1759,8 @@ pub(crate) fn paint_table_pill(
     glyph(&a.plus, true, window);
     glyph(&a.minus, false, window);
     // A hairline between the halves so the two targets read separately.
-    let mut div_c = white;
-    div_c.a = 0.35;
+    let mut div_c = a.on_fill;
+    div_c.a *= 0.35;
     if sep_h {
         window.paint_quad(fill(
             Bounds::new(
@@ -1805,4 +1868,7 @@ pub(crate) struct TableAffordance {
     pub(crate) row: usize,
     pub(crate) col: usize,
     pub(crate) accent: Hsla,
+    /// The pill's fill and its glyphs (also the ring around it).
+    pub(crate) fill: Hsla,
+    pub(crate) on_fill: Hsla,
 }

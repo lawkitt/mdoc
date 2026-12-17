@@ -1357,8 +1357,8 @@ impl EditorState {
     }
 
     /// Where annotation `id` sits relative to the editor's own top-left after
-    /// the last paint: the union of its painted rows, or the text at `offset`
-    /// when it was not painted. Unlike window positions this stays valid while
+    /// the last paint: its first painted row (where a wrapped mention
+    /// starts), or the text at `offset` when it was not painted. Unlike window positions this stays valid while
     /// a host scrolls the editor, so the host can anchor to it inside the
     /// scrolled content. `None` once the text changed since that paint.
     pub fn local_annotation_bounds(&self, id: u64, offset: usize) -> Option<Bounds<Pixels>> {
@@ -1370,9 +1370,8 @@ impl EditorState {
             .then(|| {
                 self.annotation_bounds
                     .iter()
-                    .filter(|(key, _)| *key == id)
+                    .find(|(key, _)| *key == id)
                     .map(|(_, bounds)| *bounds)
-                    .reduce(|a, b| a.union(&b))
             })
             .flatten();
         let bounds = painted.or_else(|| self.bounds_for_offset(offset))?;
@@ -2856,9 +2855,8 @@ impl EditorState {
         )
     }
 
-    /// A compact pill just above the settled selection's end (below it near
-    /// the window top) offering the host's selection action. It lives only
-    /// while the selection is held, so it may cover the line above.
+    /// A compact pill just below the settled selection's end (above it near
+    /// the window bottom) offering the host's selection action.
     /// An action the selection cannot take shows no pill; the right-click
     /// menu keeps the item and its reason. A [`SelectionChoice`] splits it:
     /// "Replace · Person ▾".
@@ -2894,17 +2892,20 @@ impl EditorState {
         let border = st.map_or(rgb(0x45454c).into(), |s| s.popover_border);
         let fg = st.map_or(rgb(0xe6e6e6).into(), |s| s.popover_fg);
         let accent = action.accent;
-        let (corner, at) = if end.top() > px(44.) {
-            (
-                gpui::Anchor::BottomRight,
-                point(end.right(), end.top() - px(3.)),
-            )
-        } else {
-            (
-                gpui::Anchor::TopRight,
-                point(end.right(), end.bottom() + px(3.)),
-            )
-        };
+        // Below the selection, so it never covers the line (or table row)
+        // above; over it only when the window has no room below.
+        let (corner, at) =
+            if end.bottom() + px(4. + SELECTION_PILL_HEIGHT) <= window.viewport_size().height {
+                (
+                    gpui::Anchor::TopRight,
+                    point(end.right(), end.bottom() + px(4.)),
+                )
+            } else {
+                (
+                    gpui::Anchor::BottomRight,
+                    point(end.right(), end.top() - px(4.)),
+                )
+            };
         let muted = Hsla {
             a: fg.a * 0.55,
             ..fg
@@ -2985,7 +2986,7 @@ impl EditorState {
             .id("selection-action-pill")
             .occlude()
             .cursor(CursorStyle::PointingHand)
-            .h(px(22.))
+            .h(px(SELECTION_PILL_HEIGHT))
             .flex()
             .items_center()
             .rounded(px(6.))
@@ -5029,6 +5030,9 @@ struct TableRow {
     /// The table reads right-to-left (#66) — from its region's
     /// [`markdown_syntax::TableRegion::rtl`], so every row of one table agrees.
     rtl: bool,
+    /// The line's text colours (line-local source ranges): a name's colour,
+    /// which each cell's runs take.
+    tints: Vec<(Range<usize>, Hsla)>,
 }
 
 /// A per-line "gutter" decoration: a left-margin treatment that hides its source
@@ -5469,6 +5473,9 @@ pub(crate) fn paint_doc_icon(
         }
     }
 }
+
+/// The selection action pill's height.
+const SELECTION_PILL_HEIGHT: f32 = 22.;
 
 /// The gutter grip's left edge for an editor whose content starts at
 /// `bounds_left` — THE grip x formula, shared by prepaint (fresh geometry)

@@ -4,7 +4,7 @@ use crate::{document::DocumentView, review::PiiAddCandidateAs};
 use gpui::{AnyElement, Context, Focusable, SharedString, Window, point, prelude::*, px};
 use mdoc_pii::Category;
 
-/// Room the menu needs above the pill to open upward.
+/// Room the menu needs below the pill to open downward.
 const MENU_HEIGHT: f32 = 340.;
 
 impl DocumentView {
@@ -53,7 +53,7 @@ impl DocumentView {
     fn selection_menu_row(&self, category: Category, cx: &gpui::App) -> gpui::FocusHandle {
         self.pii.popup_control_focus(selection_row_id(category), cx)
     }
-    /// The open menu under (or, with room, over) the pill's "Person ▾" part:
+    /// The open menu under (or, without room, over) the pill's "Person ▾" part:
     /// each category with the alias it would give, the guess ticked. It holds
     /// focus like the mention bar's category menu.
     pub(in crate::review) fn selection_menu(
@@ -114,17 +114,20 @@ impl DocumentView {
                     this.add_manual_candidate(Some(category), window, cx);
                 }))
             }));
-        let (corner, at) = if anchor.top() > px(MENU_HEIGHT) {
-            (
-                gpui::Anchor::BottomLeft,
-                point(anchor.left(), anchor.top() - px(4.)),
-            )
-        } else {
-            (
-                gpui::Anchor::TopLeft,
-                point(anchor.left(), anchor.bottom() + px(4.)),
-            )
-        };
+        // Away from the selection, like the pill: below it, and over it
+        // only when the window has no room below.
+        let (corner, at) =
+            if anchor.bottom() + px(4. + MENU_HEIGHT) <= window.viewport_size().height {
+                (
+                    gpui::Anchor::TopLeft,
+                    point(anchor.left(), anchor.bottom() + px(4.)),
+                )
+            } else {
+                (
+                    gpui::Anchor::BottomLeft,
+                    point(anchor.left(), anchor.top() - px(4.)),
+                )
+            };
         Some(
             crate::ui::popover(
                 crate::ui::Placement {

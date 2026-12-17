@@ -135,7 +135,7 @@ pub fn filled_button(
         .text_color(theme.palette().on_primary)
         .text_size(px(super::tokens::TEXT_BODY))
         .font_weight(gpui::FontWeight::MEDIUM)
-        .child(label)
+        .when(!label.is_empty(), |v| v.child(label))
         .when(enabled, |v| v.cursor_pointer().hover(|s| s.opacity(0.88)))
         .when(!enabled, |v| v.opacity(super::tokens::DISABLED_OPACITY))
 }

@@ -640,10 +640,9 @@ pub(super) fn kept_as_written(original: &str) -> String {
         short_name(original)
     )
 }
-/// Keep: names what stays, since keeping it shares it.
-pub(super) fn keep_original(original: &str) -> String {
-    format!("Keep “{}”", short_name(original))
-}
+/// Keep: the card's buttons never carry the name, which the card's title
+/// already shows.
+pub(super) const KEEP_AS_WRITTEN: &str = "Keep as written";
 pub(super) const RETURN_TO_REVIEW: &str = "Undo replacement";
 /// A kept name back to a proposal, to decide again.
 pub(super) const DONT_KEEP: &str = "Don't keep";
