@@ -153,16 +153,17 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
     (roots, primaries)
 }
 
-/// The leftmost and longest of `found`, non-overlapping, in order.
 /// `text` with each character (extended grapheme cluster) in NFC and
-/// each format character `format` (nothing: it joins; a space: it parts),
-/// and where each character starts there and in `text`, the end last;
-/// `None` when it reads the same.
-fn composed(text: &str, format: &str) -> Option<(String, Vec<(usize, usize)>)> {
+/// each format character `format` (nothing: it joins; a space: it parts;
+/// `None`: as written), and where each character starts there and in
+/// `text`, the end last; `None` when it reads the same.
+fn composed(text: &str, format: Option<&str>) -> Option<(String, Vec<(usize, usize)>)> {
     use super::view::format_character;
     use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
     use unicode_segmentation::UnicodeSegmentation;
-    if is_nfc_quick(text.chars()) == IsNormalized::Yes && !text.contains(format_character) {
+    if is_nfc_quick(text.chars()) == IsNormalized::Yes
+        && (format.is_none() || !text.contains(format_character))
+    {
         return None;
     }
     let mut out = String::with_capacity(text.len());
@@ -170,9 +171,9 @@ fn composed(text: &str, format: &str) -> Option<(String, Vec<(usize, usize)>)> {
     for (at, character) in text.grapheme_indices(true) {
         starts.push((out.len(), at));
         for c in character.nfc() {
-            match format_character(c) {
-                true => out.push_str(format),
-                false => out.push(c),
+            match format.filter(|_| format_character(c)) {
+                Some(format) => out.push_str(format),
+                None => out.push(c),
             }
         }
     }
@@ -180,6 +181,7 @@ fn composed(text: &str, format: &str) -> Option<(String, Vec<(usize, usize)>)> {
     (out != text).then_some((out, starts))
 }
 
+/// The leftmost and longest of `found`, non-overlapping, in order.
 fn leftmost_longest(mut found: Vec<(Range<usize>, usize)>) -> Vec<(Range<usize>, usize)> {
     found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
     let mut last = 0;
@@ -834,14 +836,15 @@ impl RestoreMap {
     ///
     /// The text with each excused range blanked is read too, as a boundary
     /// there, and, where a format character stands (a zero-width space, a
-    /// soft hyphen), the text with each one a space, both ways: read as
-    /// detection reads it a format character joins its neighbours, read so
-    /// it parts them. A name any of those reads finds counts.
+    /// soft hyphen), written or as an entity, the text read with it as
+    /// written, joining its neighbours and parting them. A name any of
+    /// those reads finds counts.
     ///
     /// Against an excused range no boundary is trusted: a name, or a word
     /// of a person's, whose letters and digits stand in a row there
     /// (`near_excused`), whatever joins or parts them, counts unless the
-    /// range excuses it.
+    /// range excuses it. Text that only spells a name across a word's edge
+    /// ("Ann announced", "Ann" kept) is refused too: the accepted limit.
     pub fn known_names_outside(
         &self,
         text: &str,
@@ -884,20 +887,13 @@ impl RestoreMap {
         found
     }
     /// The names whose letters and digits, folded (NFC, lowercase), stand
-    /// in a row in `text` as detection reads it, touching or overlapping
-    /// one of `excused`: by alias, as `leftovers` counts them.
-    ///
-    /// Spaces, punctuation, markup, entities, notes and format characters
-    /// inside it part nothing, but a name starts and ends as a word does:
-    /// at a separator, the text's edge, or a boundary detection's read lost
-    /// (a note, a format character, a tag), never inside a word ("bob" in
-    /// "Bob objected", "ann" in "announced"). Wholly beside an excused
-    /// range, it counts only at such a lost boundary: the other reads find
-    /// the rest.
+    /// in a row in `text` as detection reads it, overlapping one of
+    /// `excused` or next to one: by alias, as `leftovers` counts them.
+    /// Whatever stands between letters parts nothing.
     ///
     /// Not counted: a name one range that excuses it holds whole, all its
     /// letters (two Not a name marks never excuse one together), and one
-    /// wholly inside an alias of a name.
+    /// wholly inside an alias of a name as the text sends it.
     fn near_excused(
         &self,
         text: &str,
@@ -920,232 +916,78 @@ impl RestoreMap {
     ) -> HashSet<String> {
         use unicode_normalization::UnicodeNormalization;
         use unicode_segmentation::UnicodeSegmentation;
-        let mut found = HashSet::new();
         let view = super::view::View::new(text);
-        let source = |range: &Range<usize>| {
-            view.source_offset(range.start, false)..view.source_offset(range.end, true)
-        };
         // Each character (extended grapheme cluster) in NFC, its letters
-        // and digits lowercased, as `view::occurrences` reads a wording:
-        // marks, vowel signs and Hangul jamo compose within it.
-        let folds = |character: &str| -> Vec<char> {
+        // and digits lowercased, as `view::occurrences` reads a wording.
+        let folds = |character: &str| -> String {
             (character.nfc())
                 .filter(|c| c.is_alphanumeric())
                 .flat_map(char::to_lowercase)
                 .collect()
         };
-        // A name folded, and where its own words part (a space, a hyphen,
-        // a comma): the only places a separator may stand inside a match.
-        let fold = |text: &str| -> (String, Vec<usize>) {
-            let (mut out, mut parts, mut apart) = (String::new(), Vec::new(), false);
-            for character in text.graphemes(true) {
-                let letters = folds(character);
-                if letters.is_empty() {
-                    apart |= !out.is_empty();
-                    continue;
-                }
-                if std::mem::take(&mut apart) {
-                    parts.push(out.len());
-                }
-                out.extend(letters);
-            }
-            (out, parts)
-        };
-        // Each folded character's byte in `folded`, and the place of its
-        // character in the view and in `text`.
-        let (mut folded, mut starts) = (String::new(), Vec::new());
-        let (mut shown, mut places) = (Vec::new(), Vec::new());
+        // Each folded character's byte in `folded`, and where its
+        // character stands in `text`.
+        let (mut folded, mut starts, mut places) = (String::new(), Vec::new(), Vec::new());
         for (at, character) in view.text.grapheme_indices(true) {
             let end = at + character.len();
-            let place = source(&(at..end));
-            for lower in folds(character) {
+            let place = view.source_offset(at, false)..view.source_offset(end, true);
+            for lower in folds(character).chars() {
                 starts.push(folded.len());
-                shown.push(at..end);
                 places.push(place.clone());
                 folded.push(lower);
             }
         }
-        // Each folded name, the identities that have it, in order, and
-        // each identity's spellings of it by where they part.
-        let mut patterns: Vec<String> = Vec::new();
-        let mut owners: Vec<Vec<usize>> = Vec::new();
-        let mut spelled: Vec<Vec<(usize, Vec<usize>)>> = Vec::new();
-        let mut add = |(pattern, parts): (String, Vec<usize>), index: usize| {
-            if pattern.is_empty() {
-                return;
-            }
-            let at = patterns
-                .iter()
-                .position(|p| *p == pattern)
-                .unwrap_or_else(|| {
-                    patterns.push(pattern);
-                    owners.push(Vec::new());
-                    spelled.push(Vec::new());
-                    patterns.len() - 1
-                });
-            if !owners[at].contains(&index) {
-                owners[at].push(index);
-            }
-            spelled[at].push((index, parts));
-        };
-        for (index, identity) in self.identities.iter().enumerate() {
-            for original in &identity.originals {
-                add(fold(original), index);
-            }
-        }
+        // Each name and word of a person's, folded, with who has it.
+        let (mut patterns, mut owners) = (Vec::<String>::new(), Vec::<Vec<usize>>::new());
         let (words, word_owners) = self.name_words();
-        for (word, indexes) in words.into_iter().zip(word_owners) {
-            for index in indexes {
-                add(fold(word), index);
+        let originals = (self.identities.iter().enumerate()).flat_map(|(index, identity)| {
+            (identity.originals.iter()).map(move |original| (&**original, vec![index]))
+        });
+        for (name, indexes) in originals.chain(words.into_iter().zip(word_owners)) {
+            let pattern: String = name.graphemes(true).map(folds).collect();
+            if pattern.is_empty() {
+                continue;
             }
+            let at = (patterns.iter().position(|p| *p == pattern)).unwrap_or_else(|| {
+                patterns.push(pattern);
+                owners.push(Vec::new());
+                patterns.len() - 1
+            });
+            owners[at].extend(indexes);
         }
         let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
-            return found;
+            return HashSet::new();
         };
-        // The excused ranges, merged and sorted.
-        let mut every: Vec<_> = excused.iter().map(|(range, _)| range.clone()).collect();
-        every.sort_by_key(|range| range.start);
-        let every = every
-            .into_iter()
-            .fold(Vec::<Range<usize>>::new(), |mut out, range| {
-                match out.last_mut() {
-                    Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-                    _ => out.push(range),
-                }
-                out
-            });
-        // Those that excuse any name, and those of each alias: each sorted
-        // by start, with the furthest end so far, so one binary search says
-        // whether a single one holds a place whole.
-        let mut by_alias: HashMap<Option<&str>, Vec<(usize, usize)>> = HashMap::new();
-        for (range, alias) in excused {
-            (by_alias.entry(alias.as_deref()).or_default()).push((range.start, range.end));
-        }
-        for ranges in by_alias.values_mut() {
-            ranges.sort_unstable();
-            let mut furthest = 0;
-            for (_, end) in ranges.iter_mut() {
-                furthest = furthest.max(*end);
-                *end = furthest;
-            }
-        }
-        let held_whole = |ranges: Option<&Vec<(usize, usize)>>, place: &Range<usize>| {
-            ranges.is_some_and(|ranges| {
-                let at = ranges.partition_point(|(start, _)| *start <= place.start);
-                at > 0 && place.end <= ranges[at - 1].1
-            })
-        };
-        // How many folded characters before each stand in an excused range:
-        // one sweep, as both are sorted.
-        let mut held = Vec::with_capacity(places.len() + 1);
-        held.push(0usize);
-        let mut range = every.iter().peekable();
-        for place in &places {
-            while range.next_if(|range| range.end < place.end).is_some() {}
-            let inside = range.peek().is_some_and(|range| range.start <= place.start);
-            held.push(held[held.len() - 1] + usize::from(inside));
-        }
-        let held_in = |from: usize, to: usize| held[to] - held[from];
-        // What stands between folded characters `at` and `at + 1`: a
-        // separator detection reads, one its read lost (a note, a format
-        // character, written or as an entity, a tag) or nothing, inside a
-        // word.
-        let between = |at: usize| &view.text[shown[at].end..shown[at + 1].start];
-        let parted = |at: usize| (between(at).chars()).any(|c| !super::view::format_character(c));
-        let lost = |at: usize| {
-            !parted(at) && (!between(at).is_empty() || places[at].end < places[at + 1].start)
-        };
-        let inside_word = |at: usize| !parted(at) && !lost(at);
-        // Aliases of names as written, in order, but over a Keep: text
-        // shaped like one, a loose spelling, one only its reading spells,
-        // or one over a kept wording hides nothing.
-        let kept = |range: &Range<usize>| {
-            (excused.iter())
-                .any(|(e, only)| only.is_some() && e.start < range.end && range.start < e.end)
-        };
-        // As the text sends them: "Sm&#105;th" reads "Smith" but is no
-        // alias.
+        // Aliases as the text sends them ("Sm&#105;th" is none), but over
+        // a Keep.
         let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
             .map(|token| token.range)
-            .filter(|range| !kept(range))
+            .filter(|a| {
+                (excused.iter())
+                    .all(|(e, only)| only.is_none() || e.end <= a.start || a.end <= e.start)
+            })
             .collect();
-        // The letters and digits of excused range `e`, folded.
-        let folded_in = |e: &Range<usize>| {
-            let from = places.partition_point(|p| p.start < e.start);
-            let to = places.partition_point(|p| p.end <= e.end);
-            match from < to {
-                true => &folded[starts[from]..starts.get(to).copied().unwrap_or(folded.len())],
-                false => "",
-            }
-        };
-        let in_alias = |place: &Range<usize>| {
-            let at = aliases.partition_point(|alias| alias.start <= place.start);
-            at > 0 && place.end <= aliases[at - 1].end
-        };
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
+        let mut found = HashSet::new();
         for m in matcher.find_overlapping_iter(&folded) {
             let first = starts.partition_point(|s| *s < m.start());
             let last = starts.partition_point(|s| *s < m.end()) - 1;
-            let inner = held_in(first, last + 1);
-            // Against or across an excused range: one of its characters is
-            // inside one, or next to one.
-            let before = first > 0 && held_in(first - 1, first) > 0;
-            let after = last + 1 < places.len() && held_in(last + 1, last + 2) > 0;
             let range = places[first].start..places[last].end;
-            if (inner == 0 && !before && !after) || in_alias(&range) {
+            // With the folded characters on either side.
+            let near =
+                places[first.saturating_sub(1)].start..places[(last + 1).min(places.len() - 1)].end;
+            let touches = (excused.iter()).any(|(e, _)| e.start < near.end && near.start < e.end);
+            if !touches || (aliases.iter()).any(|a| a.start <= range.start && range.end <= a.end) {
                 continue;
             }
-            // It starts and ends as a word does; wholly beside an excused
-            // range, at a boundary detection's read lost.
-            let edges = [
-                first.checked_sub(1),
-                (last + 1 < places.len()).then_some(last),
-            ];
-            let edges = edges.into_iter().flatten();
-            if edges.clone().any(inside_word) || (inner == 0 && !edges.into_iter().any(lost)) {
-                continue;
-            }
-            // A separator still in the text parts it only where one of an
-            // identity's own spellings parts: "Ann, a" is no "Anna", and
-            // the kept "New Ark" no "Newark".
-            let crossed: Vec<usize> = (first..last)
-                .filter(|at| parted(*at))
-                .map(|at| starts[at + 1] - m.start())
-                .collect();
-            let spellings = &spelled[m.pattern().as_usize()];
-            let spells = |owner: usize| {
-                (spellings.iter()).any(|(index, parts)| {
-                    *index == owner && crossed.iter().all(|at| parts.contains(at))
+            let excuses = |owner: usize| {
+                (excused.iter()).any(|(e, only)| {
+                    e.start <= range.start
+                        && range.end <= e.end
+                        && only.as_deref().is_none_or(|a| a == alias(owner))
                 })
             };
-            // Only the halves of two occurrences of its own wording, each
-            // kept or marked whole: "50/50, 50/50" holds no third 50/50.
-            let pattern = &folded[m.start()..m.end()];
-            let halves = |owner: usize| {
-                let mut spanned = 0;
-                for (e, only) in excused {
-                    let holds =
-                        (places[first..=last].iter()).any(|p| e.start <= p.start && p.end <= e.end);
-                    if !holds {
-                        continue;
-                    }
-                    if !only.as_deref().is_none_or(|a| a == alias(owner)) || folded_in(e) != pattern
-                    {
-                        return false;
-                    }
-                    spanned += 1;
-                }
-                spanned >= 2
-            };
-            let excuses = |owner: usize| {
-                held_whole(by_alias.get(&None), &range)
-                    || held_whole(by_alias.get(&Some(alias(owner))), &range)
-                    || (inner == last + 1 - first && halves(owner))
-            };
-            if let Some(owner) = owners[m.pattern().as_usize()]
-                .iter()
-                .find(|o| spells(**o) && !excuses(**o))
-            {
+            if let Some(owner) = (owners[m.pattern().as_usize()].iter()).find(|o| !excuses(**o)) {
                 found.insert(alias(*owner).to_owned());
             }
         }
@@ -1203,10 +1045,14 @@ impl RestoreMap {
         // The text as read, each character (extended grapheme cluster) in
         // NFC as the names are: a mark an entity left composes with its
         // letter ("Mu&#776;ller" reads "Müller"). A format character an
-        // entity left joins its neighbours, and is read as a space too.
-        let parting = view.text.contains(super::view::format_character);
+        // entity left stays, as a name may spell it too, and is read
+        // joining its neighbours and parting them.
+        let formats = match view.text.contains(super::view::format_character) {
+            true => &[None, Some(""), Some(" ")][..],
+            false => &[None],
+        };
         let mut found = HashSet::new();
-        for format in ["", " "].into_iter().take(1 + usize::from(parting)) {
+        for &format in formats {
             // Each character's start there and in the view, while any
             // differs.
             let composed = composed(&view.text, format);

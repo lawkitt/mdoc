@@ -592,38 +592,16 @@ fn a_revoked_keep_counts_where_it_stands() {
     assert!(vault.text_for_ai(&letter).is_err());
 }
 
-/// #1910 review 8: beside its Keeps a letter is not refused for what only
-/// their own text, or an alias, spells. "2020 / 2020" keeps both mentions
-/// of one name, which read together spell it a third time across them;
-/// "Acme AnnaCase" keeps Acme beside the custom alias AnnaCase, which
-/// spells "Anna" of another name. Both letters are Ready.
+/// #1910 review 8: beside its Keep a letter is not refused for what an
+/// alias spells: "Acme AnnaCase" keeps Acme beside the custom alias
+/// AnnaCase, which spells "Anna" of another name. The letter is Ready.
 #[test]
-fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
-    use Category::{Organization, Other, Person};
+fn a_keep_beside_an_alias_is_ready() {
+    use Category::{Organization, Person};
     let folder = Folder::new();
     let vault = folder.open();
     let (project, _) = matter(&vault);
-    let owner = Owner::Project(project.clone());
-    let twice = keeper(
-        &vault,
-        &project,
-        "Paid 2020 / 2020 today.",
-        &["2020"],
-        Other,
-    );
-    vault
-        .update_document(&twice, |d| {
-            let review = d.review.as_mut().unwrap();
-            let mut second = review.exclusions[0].clone();
-            second.id = 2;
-            second.range = 12..16;
-            review.exclusions.push(second);
-            d.set_ready(true);
-        })
-        .unwrap();
-    assert_eq!(vault.readiness(&twice).unwrap(), Readiness::Ready);
-
-    let door = vault.names(&owner).unwrap();
+    let door = vault.names(&Owner::Project(project.clone())).unwrap();
     door.new_name(Organization, &["Big Corp"], Some("AnnaCase"))
         .unwrap();
     door.new_name(Person, &["Anna Smith"], None).unwrap();
@@ -635,72 +613,28 @@ fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
         Organization,
     );
     assert_eq!(vault.readiness(&beside).unwrap(), Readiness::Ready);
+}
 
-    // #1910 review 9: "announced" starts with the kept "Ann" but is a word
-    // of its own.
-    let other = common::new_project(&vault, "Other", &[]);
+/// #1910 review 14, the accepted limit (names-saved.md): beside a kept
+/// wording, text that spells a known name, whatever its spacing, keeps the
+/// document from copying. "Ann announced", "Ann" kept, spells Ann again
+/// across the space, so it is not Ready, though nothing would leak.
+#[test]
+fn text_beside_a_keep_spelling_a_name_is_refused() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = common::new_project(&vault, "Other", &[]).id;
     let prose = keeper(
         &vault,
-        &other.id,
+        &project,
         "Ann announced the result.",
         &["Ann"],
-        Person,
+        Category::Person,
     );
-    assert_eq!(vault.readiness(&prose).unwrap(), Readiness::Ready);
-
-    // #1910 review 12: "Ann, a" spells no Anna: the comma and the space
-    // still stand.
-    let fourth = common::new_project(&vault, "Fourth", &[]);
-    let anna = vault.names(&Owner::Project(fourth.id.clone())).unwrap();
-    anna.new_name(Person, &["Anna Petrova"], None).unwrap();
-    let witness = keeper(
-        &vault,
-        &fourth.id,
-        "Ann, a witness, testified.",
-        &["Ann"],
-        Person,
+    assert_eq!(
+        vault.readiness(&prose).unwrap(),
+        Readiness::NamesNotReplaced(1)
     );
-    assert_eq!(vault.readiness(&witness).unwrap(), Readiness::Ready);
-
-    // #1910 review 13: "Newark" lends no space to the kept "New Ark".
-    let fifth = common::new_project(&vault, "Fifth", &[]);
-    let newark = vault.names(&Owner::Project(fifth.id.clone())).unwrap();
-    newark.new_name(Organization, &["Newark"], None).unwrap();
-    let ark = keeper(
-        &vault,
-        &fifth.id,
-        "New Ark wrote.",
-        &["New Ark"],
-        Organization,
-    );
-    assert_eq!(vault.readiness(&ark).unwrap(), Readiness::Ready);
-
-    // #1910 review 11: "50/50, 50/50", both kept, spells no third 50/50
-    // from the second half of one and the first of the other.
-    let halves = keeper(
-        &vault,
-        &third_project(&vault),
-        "Split 50/50, 50/50.",
-        &["50/50"],
-        Other,
-    );
-    vault
-        .update_document(&halves, |d| {
-            let review = d.review.as_mut().unwrap();
-            let mut second = review.exclusions[0].clone();
-            second.id = 2;
-            second.range = 13..18;
-            review.exclusions.push(second);
-            d.set_ready(true);
-        })
-        .unwrap();
-    assert_eq!(vault.readiness(&halves).unwrap(), Readiness::Ready);
-
-    // #1910 review 10: the last letter of the kept "Bob" and the first of
-    // "objected" spell no second Bob.
-    let third = common::new_project(&vault, "Third", &[]);
-    let objected = keeper(&vault, &third.id, "Bob objected.", &["Bob"], Person);
-    assert_eq!(vault.readiness(&objected).unwrap(), Readiness::Ready);
 }
 
 /// #1910 review 10: two Not a name marks never excuse together a name
@@ -801,6 +735,39 @@ fn an_alias_over_part_of_a_word_hides_none_of_it() {
     );
 }
 
+/// #1910 review 14: a name stored with an invisible character counts
+/// where the text spells it the same way, as it did before Keeps.
+#[test]
+fn a_name_spelled_with_an_invisible_character_counts() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    save(
+        &vault,
+        &letter,
+        "PERSON_1 and North&#8203;wind signed.",
+        &ann,
+    );
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+    replaced_elsewhere(&vault, &project, "North&#8203;wind", Category::Organization);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
+/// #1910 review 14: a kept name whose letters lowercase to more than one
+/// character ("İ" is "i" and a dot) is read, not a crash.
+#[test]
+fn a_kept_turkish_name_is_read() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let letter = keeper(&vault, &project, "İpek wrote.", &["İpek"], Category::Person);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+}
+
 /// #1910 review 13: an alias is one only as the text sends it. "Sm&#105;th"
 /// reads "Smith", another name's custom alias, but is sent as written:
 /// once another document replaces Alice Smith, the letter keeping "Acme"
@@ -846,11 +813,6 @@ fn a_name_written_in_jamo_beside_a_keep_counts() {
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
     );
-}
-
-/// A Project of its own, its table empty.
-fn third_project(vault: &Vault) -> String {
-    common::new_project(vault, "Halves", &[]).id
 }
 
 /// #1910 review 9: a name two exclusions spell together counts unless each
