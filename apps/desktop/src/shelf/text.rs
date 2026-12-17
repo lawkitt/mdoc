@@ -165,7 +165,7 @@ pub(crate) fn names_from(source: impl Display) -> String {
 }
 /// A clipboard action with no text to act on.
 pub(crate) const NO_TEXT: &str = "The clipboard has no text";
-/// What Pseudonymize did: how many names it replaced.
+/// What Replace names did: how many names it replaced.
 pub(crate) fn names_replaced(count: usize) -> String {
     match count {
         0 => "No known names found".to_string(),

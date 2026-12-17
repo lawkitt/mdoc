@@ -105,6 +105,16 @@ impl Workspace {
         let names = view.known_identities();
         let title = view.display_name();
         let mut tab = open_tab(id, view, &title, &names, cx)?;
+        // Not edited in this session: when the Vault last wrote it, as its
+        // stored row says, not 1 Jan 1970.
+        if view.lifecycle.edited_at().is_none()
+            && let (Some(vault), Some(DocumentId::Vault(document))) =
+                (self.vault.vault(), view.session.document.id())
+            && let Some(summary) =
+                (vault.documents().into_iter()).find(|summary| summary.id == document.as_str())
+        {
+            tab.edited = SystemTime::UNIX_EPOCH + Duration::from_secs(summary.updated);
+        }
         if tab.review_readiness().is_ready() {
             tab.stored = self.outbound(id, view, cx);
         }

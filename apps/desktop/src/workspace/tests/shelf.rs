@@ -919,3 +919,41 @@ fn assert_first_proposal_shown(tabs: &Entity<Workspace>, cx: &mut VisualTestCont
         assert_eq!(view.editor.read(cx).cursor(), first);
     });
 }
+
+/// A stored document reopened and not edited lists with when the Vault
+/// last wrote it, as its stored row did, not 1 Jan 1970 (#1433 native
+/// check).
+#[gpui::test]
+fn a_reopened_unedited_document_keeps_its_stored_time(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        "Anna Petrova wrote about the lease.",
+        &[("Anna Petrova", Person)],
+    );
+    new_project(&tabs, cx, letter);
+    apply_all(&tabs, cx);
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(letter, cx).unwrap());
+    close(&tabs, letter, cx);
+    let edited = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| tabs.read(cx).shelf_documents(cx))
+            .into_iter()
+            .map(|row| row.edited)
+            .collect::<Vec<_>>()
+    };
+    let stored = edited(cx);
+    assert_eq!(stored.len(), 1);
+
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    let listed = edited(cx);
+    assert_eq!(listed.len(), 1, "the tab's row, in place of the stored one");
+    assert_eq!(listed, stored);
+}
