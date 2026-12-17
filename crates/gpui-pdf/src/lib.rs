@@ -1218,7 +1218,8 @@ impl PdfView {
             outline: Vec::new(),
             toc_open: false,
             tool_widths: Default::default(),
-            toolbar_width: Default::default(),
+            // Unmeasured until the first frame draws the tools.
+            toolbar_width: Rc::new(std::cell::Cell::new(-1.)),
             more_open: false,
             zoom_floor: MIN_ZOOM,
             more_focus: cx.focus_handle().tab_stop(true),
@@ -1865,13 +1866,13 @@ impl PdfView {
     }
 
     /// Toggle the table-of-contents (outline) panel.
-    pub(crate) fn toggle_toc(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_toc(&mut self, cx: &mut Context<Self>) {
         self.toc_open = !self.toc_open;
         cx.notify();
     }
 
     /// Whether the document has an outline (bookmarks) to show.
-    pub(crate) fn has_outline(&self) -> bool {
+    pub fn has_outline(&self) -> bool {
         !self.outline.is_empty()
     }
 
@@ -2098,8 +2099,9 @@ impl PdfView {
         };
         let all = row.iter().map(|t| width(*t)).sum::<f32>()
             + TOOL_GAP * row.len().saturating_sub(1) as f32;
-        // Before the first layout the whole row is drawn, and measured.
-        if room <= 0. || all + more <= room + 0.5 {
+        // Before the first layout the whole row is drawn, and measured; a
+        // measured zero is a bar the title and toggles fill.
+        if room < 0. || all + more <= room + 0.5 {
             return (row, menu);
         }
         let mut left = room - width(Tool::More);
@@ -2536,6 +2538,11 @@ impl PdfView {
         }
     }
 
+    /// Whether the pages show on their original paper, not themed dark.
+    pub fn original_paper(&self) -> bool {
+        self.original_paper
+    }
+
     pub fn display_name(&self) -> Option<&str> {
         self.display_name.as_deref()
     }
@@ -2854,7 +2861,13 @@ impl Render for PdfView {
         // One row of tools at any width: what does not fit moves into the
         // More menu, least needed first (see `Tool::PRIORITY`).
         let available = self.available_tools(&style);
-        let (shown, overflow) = self.toolbar_layout(&available);
+        let (mut shown, mut overflow) = self.toolbar_layout(&available);
+        // Go to page from the menu edits the field in the row: it shows
+        // while it is typed into, whatever the room.
+        if self.page_input.is_some() && overflow.contains(&Tool::Page) {
+            overflow.retain(|tool| *tool != Tool::Page);
+            shown.insert(0, Tool::Page);
+        }
         if overflow.is_empty() {
             self.more_open = false;
         }
@@ -2897,7 +2910,8 @@ impl Render for PdfView {
         let tools = div()
             .relative()
             .flex_1()
-            .min_w_0()
+            // ⋯ always fits: the title gives way first.
+            .min_w(px(Tool::More.default_width()))
             .flex()
             .justify_end()
             .child(

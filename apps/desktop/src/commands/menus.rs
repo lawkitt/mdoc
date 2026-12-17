@@ -187,6 +187,11 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::ZOOM_IN),
             item(&table::ZOOM_OUT),
             item(&table::ACTUAL_SIZE),
+            MenuItem::separator(),
+            item(&table::ORIGINAL_OUTLINE),
+            item(&table::ORIGINAL_FIT_WIDTH),
+            item(&table::ORIGINAL_FIT_PAGE),
+            item(&table::ORIGINAL_PAPER),
         ]),
         // GPUI registers the menu named "Window" as the app's Windows menu,
         // so macOS lists the open windows there, after the live views.

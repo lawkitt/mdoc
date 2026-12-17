@@ -88,14 +88,17 @@ pub(crate) const VIEW_ORIGINAL: &str = crate::commands::table::SHOW_ORIGINAL_VIE
 pub(crate) const VIEW_FOR_AI: &str = crate::commands::table::SHOW_PSEUDONYMIZED_VIEW.label;
 /// For AI's line above the outgoing text: its state first, then counts.
 pub(crate) const READY_TO_COPY: &str = "Ready to copy";
+pub(crate) const NOT_READY_TO_COPY: &str = "Not ready to copy";
 pub(crate) const NOTHING_REPLACED: &str = "Nothing replaced";
 pub(crate) fn places_replaced(n: usize) -> String {
     let unit = if n == 1 { "place" } else { "places" };
     format!("{n} {unit} replaced")
 }
 pub(crate) fn kept_count(n: usize) -> String {
-    format!("{n} kept")
+    format!("{n} kept as written")
 }
+/// For AI's reminder when names were kept as written.
+pub(crate) const KEPT_STAY_VISIBLE: &str = "Kept details remain visible. Check before sharing.";
 /// Find and Replace in For AI: replacing happens in Text.
 pub(crate) const REPLACE_IN_TEXT: &str = "For AI is read-only. Replace in Text.";
 pub(crate) const CHECK_FOR_MISSED: &str = "Only reviewed names are replaced. Check before sharing.";

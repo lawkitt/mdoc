@@ -18,7 +18,7 @@ mod project_names;
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::{CompareState, SwitcherRest};
 mod discovery;
-mod drawing;
+pub(crate) mod drawing;
 mod edit_scan;
 mod hand_copy;
 mod highlights;

@@ -204,6 +204,17 @@ pub(crate) const OPEN_SOURCE_REPLY: Command = Command::new(text::OPEN_SOURCE_REP
     Box::new(document::OpenSourceReply)
 })
 .menu(text::OPEN_SOURCE_REPLY_MENU);
+pub(crate) const ORIGINAL_OUTLINE: Command = Command::new(text::ORIGINAL_OUTLINE, || {
+    Box::new(document::OriginalOutline)
+});
+pub(crate) const ORIGINAL_FIT_WIDTH: Command = Command::new(text::ORIGINAL_FIT_WIDTH, || {
+    Box::new(document::OriginalFitWidth)
+});
+pub(crate) const ORIGINAL_FIT_PAGE: Command = Command::new(text::ORIGINAL_FIT_PAGE, || {
+    Box::new(document::OriginalFitPage)
+});
+pub(crate) const ORIGINAL_PAPER: Command =
+    Command::new(text::ORIGINAL_PAPER, || Box::new(document::OriginalPaper));
 pub(crate) const ZOOM_IN: Command =
     Command::new(text::ZOOM_IN, || Box::new(document::ZoomIn)).menu(text::ZOOM_IN_MENU);
 pub(crate) const ZOOM_OUT: Command =

@@ -165,6 +165,34 @@ impl Workspace {
                     command: Command::SourceReply,
                 });
             }
+            // The Original's ⋯ tools, where the document has an Original.
+            let original = self.active_view().and_then(|view| {
+                let view = view.read(cx);
+                (view.preview.pdf().is_some() || view.preview.source().is_some()).then(|| {
+                    view.preview
+                        .pdf()
+                        .is_some_and(|pdf| pdf.read(cx).has_outline())
+                })
+            });
+            if let Some(outline) = original {
+                use crate::document::OriginalTool;
+                for (tool, command) in [
+                    (OriginalTool::Outline, &table::ORIGINAL_OUTLINE),
+                    (OriginalTool::FitWidth, &table::ORIGINAL_FIT_WIDTH),
+                    (OriginalTool::FitPage, &table::ORIGINAL_FIT_PAGE),
+                    (OriginalTool::Paper, &table::ORIGINAL_PAPER),
+                ] {
+                    if tool == OriginalTool::Outline && !outline {
+                        continue;
+                    }
+                    rows.push(Row {
+                        section: text::ACTIONS,
+                        label: command.label.into(),
+                        detail: None,
+                        command: Command::Original(tool),
+                    });
+                }
+            }
             let panel = self.active_view().is_some_and(|view| {
                 let view = view.read(cx);
                 view.replacements_open() && view.can_copy_markdown()
@@ -425,6 +453,11 @@ impl Workspace {
             Command::SourceReply => {
                 if let Some(view) = self.active_view() {
                     view.update(cx, |view, cx| view.open_source_reply(cx));
+                }
+            }
+            Command::Original(tool) => {
+                if let Some(view) = self.active_view() {
+                    view.update(cx, |view, cx| view.original_tool(tool, window, cx));
                 }
             }
             Command::CancelConversion => {
