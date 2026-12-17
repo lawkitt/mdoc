@@ -129,16 +129,15 @@ impl DocumentView {
                 })
         }
     }
-    /// How many known names the text still holds as written outside its
-    /// kept mentions: what keeps an applied tab from being ready, as the
-    /// shelf counts it.
+    /// How many known names the text still holds as written, a name
+    /// standing wholly inside a kept mention excused: what keeps an applied
+    /// tab from being ready, as the shelf counts it.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
         let kept: Vec<_> = (self.pii.review.kept_mentions().into_iter())
             .map(|(range, ..)| range)
             .collect();
-        RestoreMap::from_restorable(self.known_identities()).known_names(
-            &crate::shelf::without_kept(self.editor.read(cx).text(), &kept),
-        )
+        RestoreMap::from_restorable(self.known_identities())
+            .known_names_outside(self.editor.read(cx).text(), &kept)
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

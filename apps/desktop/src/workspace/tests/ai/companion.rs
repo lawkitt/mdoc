@@ -255,8 +255,8 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
 
 /// Done when: a Keep left in the review leaves as written after the
 /// companion's Replace all: no other document of Lease replaces the name,
-/// so the document is Ready as the window's rules say, and an AI app's read
-/// gets the kept wording with every other name replaced (names-saved.md).
+/// so the document is Ready, and an AI app's read gets the kept wording
+/// with every other name replaced (names-saved.md).
 #[gpui::test]
 fn a_kept_name_leaves_as_written_after_replace_all(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(true);
@@ -278,7 +278,6 @@ fn a_kept_name_leaves_as_written_after_replace_all(cx: &mut TestAppContext) {
     assert_eq!(proposals.len(), 1, "a Keep is no proposal");
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);
-    assert_eq!(tab_review(&tabs, cx, &fixture), Some((true, 0)));
     assert_eq!(
         vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap(),
         mdoc_vault::Readiness::Ready

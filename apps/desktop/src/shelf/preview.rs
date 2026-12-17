@@ -549,8 +549,8 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     // name, so it shows only when its text runs well past the preview's
     // length, which keeps that end out of sight; either way it is the last.
     //
-    // A paragraph that still spells out a known name once masked, whole
-    // and before any cut, gives no preview at all (`refused`).
+    // A paragraph that still holds or spells out a known name once masked,
+    // whole and before any cut, gives no preview at all (`refused`).
     let refused = std::cell::Cell::new(false);
     let finish = |paragraph: &mut String, styled: &mut Styled, capped: bool| -> bool {
         let source = std::mem::take(paragraph);
@@ -565,7 +565,9 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
                 ..Styled::default()
             };
         }
-        if spells_an_original(&done.text, names) {
+        // As it shows, entities decoded ("AT&amp;T" reads "AT&T"): masking
+        // matched the Markdown's spelling, so a name it missed is caught here.
+        if spells_an_original(&done.text, names) || names.known_names(&done.text) > 0 {
             refused.set(true);
             return true;
         }

@@ -108,16 +108,12 @@ impl Document {
         let Some(render) = &known.render else {
             return Readiness::NotReviewed;
         };
-        // The text as it leaves, each name as it shows now (Decision 54),
-        // with its Not a name and Keep occurrences blanked: the document's
-        // own marks (Decision 49), by place, never by spelling.
-        let (mut sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        for range in exempt {
-            if let Some(blank) = sent.get(range.clone()).map(|text| " ".repeat(text.len())) {
-                sent.replace_range(range, &blank);
-            }
-        }
-        match RestoreMap::from_names(known.counted()).known_names(&sent) {
+        // The text as it leaves, each name as it shows now (Decision 54).
+        // A name standing wholly inside one of its Not a name and Keep
+        // occurrences is excused: the document's own marks (Decision 49),
+        // by place, never by spelling. One reaching past them still counts.
+        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
+        match RestoreMap::from_names(known.counted()).known_names_outside(&sent, &exempt) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),

@@ -124,14 +124,14 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   read every wording of the owner's table, through `RestoreMap` built
   from `Names::names()`. A document that holds one is
   `NamesNotReplaced`, with three exceptions.
-- Not a name is the document's own mark: a wording inside one of its
+- Not a name is the document's own mark: a name wholly inside one of its
   Not a name exclusions is not counted, also when another document
-  replaces it, as today (`not_names_of`). It is the only wording of its
+  replaces it (`not_names_of`). It is the only wording of its
   table a document sends written out whatever other documents do.
-- A Keep wording (a non-silent exclusion with its name) is excused as a
-  `left_off` one is, below: a Keep gives the wording a table name at
-  once, which the Project knows only through this document. Two keepers
-  are both Ready; once another replaces it, the keeper is not.
+- A name wholly inside a Keep (a non-silent exclusion with its name) is
+  excused as a `left_off` one is, below: a Keep gives the wording a table
+  name at once, which the Project knows only through this document. Two
+  keepers are both Ready; once another replaces it, the keeper is not.
 - `left_off` lists the wordings whose mark here Undo took back, until the
   document names one again, as references (Decision 55). The review keeps
   it outside its undo history: the host hands `Review::marks()`, read

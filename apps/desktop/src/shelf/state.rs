@@ -134,12 +134,13 @@ pub(crate) struct OpenTab<'a> {
     /// undercount.
     pub checking: bool,
     /// Every name the tab knows, pending and kept ones included: they mask
-    /// the title and preview, and any left in the text outside `kept`
-    /// keeps it from leaving.
+    /// the title and preview, and any left in the text keeps it from
+    /// leaving, unless it stands wholly inside one of `kept`.
     pub names: Restorable,
-    /// Where its review keeps a mention as written: excused by place, as
-    /// the Vault's check excuses a Keep while no other document replaces
-    /// its name (names-saved.md); that check still decides as text leaves.
+    /// Where its review keeps a mention as written: a name standing wholly
+    /// inside one is excused, as the Vault's check excuses a Keep while no
+    /// other document replaces its name (names-saved.md); that check still
+    /// decides as text leaves.
     pub kept: Vec<Range<usize>>,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
@@ -178,25 +179,12 @@ impl OpenTab<'_> {
         } else if self.checking {
             Readiness::Checking
         } else {
-            match names.known_names(&without_kept(self.text, &self.kept)) {
+            match names.known_names_outside(self.text, &self.kept) {
                 0 => Readiness::Ready,
                 missed => Readiness::NamesNotReplaced(missed),
             }
         }
     }
-}
-
-/// `text` with each of its `kept` mentions blanked, so no known name is
-/// counted there: by place, never by spelling, as the Vault's check blanks
-/// a Keep.
-pub(crate) fn without_kept(text: &str, kept: &[Range<usize>]) -> String {
-    let mut text = text.to_owned();
-    for range in kept {
-        if let Some(blank) = text.get(range.clone()).map(|kept| " ".repeat(kept.len())) {
-            text.replace_range(range.clone(), &blank);
-        }
-    }
-    text
 }
 
 /// A Vault document no open tab shows, as stored.

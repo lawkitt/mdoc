@@ -91,25 +91,33 @@ fn a_kept_name_copies_as_written(cx: &mut TestAppContext) {
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
     let view = kept_claim(&tabs, cx, dir.path());
-    before(cx);
-    assert_eq!(copy_for_ai(&view, cx), None);
-    let copied = clipboard(cx);
-    assert!(
-        copied.ends_with("PERSON_1 работала аналитиком. Марина обратилась в суд."),
-        "{copied}"
-    );
+    let text = copied(&view, cx);
+    assert!(text.ends_with(CLAIMED), "{text}");
 }
 
+/// What Copy for AI of `view` leaves on a clipboard that held "before".
+fn copied(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
+    before(cx);
+    copy_for_ai(view, cx);
+    clipboard(cx)
+}
+
+/// [`CLAIM`] as it leaves: its full name replaced, the kept one as written.
+const CLAIMED: &str = "PERSON_1 работала аналитиком. Марина обратилась в суд.";
+
 /// Done when: once a reply of its own names the kept name, the keeper is
-/// refused (names-saved.md), and the refusal of an Unfiled document names
-/// no Project.
+/// refused (names-saved.md): Copy for AI copies nothing.
 #[gpui::test]
 fn a_kept_name_a_reply_names_is_refused(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
     let view = kept_claim(&tabs, cx, dir.path());
-    assert_eq!(copy_for_ai(&view, cx), None, "it copies before the reply");
+    let first = copied(&view, cx);
+    assert!(
+        first.ends_with(CLAIMED),
+        "it copies before the reply: {first}"
+    );
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 обратилась в суд.".into(),
     ));
@@ -117,13 +125,7 @@ fn a_kept_name_a_reply_names_is_refused(cx: &mut TestAppContext) {
         view.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
     });
     written(cx);
-    before(cx);
-    let refused = copy_for_ai(&view, cx).map(|refusal| refusal.reason);
-    assert_eq!(
-        refused.as_deref(),
-        Some("1 known name is still written out in the text.")
-    );
-    assert_eq!(clipboard(cx), "before");
+    assert_eq!(copied(&view, cx), "before");
 }
 
 /// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.

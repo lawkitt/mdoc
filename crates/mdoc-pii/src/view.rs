@@ -163,7 +163,7 @@ impl View {
         }
     }
 
-    fn source_offset(&self, at: usize, end: bool) -> usize {
+    pub(crate) fn source_offset(&self, at: usize, end: bool) -> usize {
         // The last edit starting before `at` (an end) or at it (a start).
         let index = self
             .edits

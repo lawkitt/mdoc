@@ -376,6 +376,87 @@ fn a_keep_is_read_again_under_the_lock() {
     );
 }
 
+/// The name `wording` stands for in `owner`'s table: its id, and the
+/// alias it shows as.
+fn named(vault: &Vault, owner: &Owner, wording: &str) -> (NameRef, String) {
+    let door = vault.names(owner).unwrap();
+    let name = (door.names().into_iter())
+        .find(|name| name.wordings.iter().any(|(_, w)| &**w == wording))
+        .unwrap();
+    let (number, _) = (name.wordings.iter())
+        .find(|(_, w)| &**w == wording)
+        .unwrap();
+    let at = NameRef {
+        name: name.id.clone(),
+        wording: *number,
+    };
+    (at, name.alias)
+}
+
+/// #1910 review: a Keep excuses only a name that stands wholly inside it.
+/// A letter keeping "Northwind" inside "Northwind Medical Center", closed,
+/// is not Ready once another document replaces the whole organization as a
+/// name of its own: that name reaches past the Keep (names-saved.md).
+#[test]
+fn a_keep_does_not_excuse_a_longer_name_around_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let owner = Owner::Project(project.clone());
+    let door = vault.names(&owner).unwrap();
+    door.new_name(Category::Organization, &["Northwind"], None)
+        .unwrap();
+    let (northwind, _) = named(&vault, &owner, "Northwind");
+    let text = "Northwind Medical Center wrote.";
+    let letter = document(&vault, &project, "");
+    let review = SavedReview {
+        exclusions: vec![SavedExclusion {
+            id: 1,
+            range: 0.."Northwind".len(),
+            name: Some(northwind.name.clone()),
+            silent: false,
+        }],
+        next_id: 100,
+        ..Default::default()
+    };
+    vault
+        .update_document(&letter, |d| {
+            d.markdown = text.into();
+            d.review = Some(review);
+            d.scanned = true;
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    door.new_name(Category::Organization, &["Northwind Medical Center"], None)
+        .unwrap();
+    let (center, alias) = named(&vault, &owner, "Northwind Medical Center");
+    let memo = document(&vault, &project, "");
+    let review = SavedReview {
+        applied: vec![SavedApplied {
+            id: 1,
+            range: 0..alias.len(),
+            name: center,
+        }],
+        next_id: 100,
+        ..Default::default()
+    };
+    vault
+        .update_document(&memo, |d| {
+            d.markdown = format!("{alias} replied.");
+            d.review = Some(review);
+            d.scanned = true;
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    assert!(vault.text_for_ai(&letter).is_err());
+}
+
 /// Two documents that both keep a name are both Ready: a Keep hides
 /// nothing.
 #[test]

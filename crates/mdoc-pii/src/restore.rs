@@ -770,15 +770,32 @@ impl RestoreMap {
     /// originals are read as detection reads them (`view`): "Ann&#97;
     /// Petrova" is "Anna Petrova".
     pub fn known_names(&self, text: &str) -> usize {
-        let decoded = super::view::decoded(text);
+        self.known_names_outside(text, &[])
+    }
+    /// [`Self::known_names`], but a name found wholly inside one of
+    /// `excused`, ranges of `text` (a document's Keep and Not a name
+    /// mentions), is not counted. Names are found in the whole text first,
+    /// so one reaching past an excused range still counts: a Keep of
+    /// "Northwind" does not excuse "Northwind Medical Center".
+    pub fn known_names_outside(&self, text: &str, excused: &[Range<usize>]) -> usize {
+        let view = super::view::View::new(text);
+        // Where a name found in the text as read stands in `text`: an
+        // entity or a join it touches is taken whole, markup around it not.
+        let inside = |range: &Range<usize>| {
+            let (start, end) = (
+                view.source_offset(range.start, false),
+                view.source_offset(range.end, true),
+            );
+            (excused.iter()).any(|e| e.start <= start && end <= e.end)
+        };
         let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
         let references = self
             .identities
             .iter()
             .flat_map(|identity| &identity.originals)
             .any(|original| changed(original));
-        if !references && matches!(decoded, Cow::Borrowed(_)) {
-            return self.leftovers(text);
+        if !references && view.is_source() {
+            return self.leftovers(text, inside);
         }
         let entries = (self
             .identities
@@ -797,9 +814,11 @@ impl RestoreMap {
             }
         })
         .collect();
-        Self::build(entries, self.retired.clone()).leftovers(&decoded)
+        Self::build(entries, self.retired.clone()).leftovers(&view.text, inside)
     }
-    fn leftovers(&self, text: &str) -> usize {
+    /// How many names `text` holds as written, but those `excused` says of
+    /// where they stand.
+    fn leftovers(&self, text: &str, excused: impl Fn(&Range<usize>) -> bool) -> usize {
         let whole = self.originals_in(text);
         // A word inside a whole original or an alias is no leftover of its
         // own: a custom alias may share a word with an original.
@@ -816,6 +835,7 @@ impl RestoreMap {
         whole
             .into_iter()
             .chain(words)
+            .filter(|(range, _)| !excused(range))
             .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
             .collect::<HashSet<_>>()
             .len()
