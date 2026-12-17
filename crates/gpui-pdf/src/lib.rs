@@ -2106,7 +2106,17 @@ impl PdfView {
         }
         let mut left = room - width(Tool::More);
         let mut kept = Vec::new();
-        for tool in Tool::PRIORITY.into_iter().filter(|t| row.contains(t)) {
+        // Go to page from the menu edits the field in the row: it keeps its
+        // place while typed into, and the rest fit around it.
+        if self.page_input.is_some() && row.contains(&Tool::Page) {
+            left -= width(Tool::Page) + TOOL_GAP;
+            kept.push(Tool::Page);
+        }
+        let editing = self.page_input.is_some();
+        for tool in Tool::PRIORITY
+            .into_iter()
+            .filter(|t| row.contains(t) && !(editing && *t == Tool::Page))
+        {
             let need = width(tool) + TOOL_GAP;
             if need <= left + 0.5 {
                 left -= need;
@@ -2538,6 +2548,11 @@ impl PdfView {
         }
     }
 
+    /// Whether the pages can be themed dark: the paper toggle applies.
+    pub fn has_dark_pages(&self) -> bool {
+        (self.style)().themed_pages.is_some()
+    }
+
     /// Whether the pages show on their original paper, not themed dark.
     pub fn original_paper(&self) -> bool {
         self.original_paper
@@ -2861,13 +2876,7 @@ impl Render for PdfView {
         // One row of tools at any width: what does not fit moves into the
         // More menu, least needed first (see `Tool::PRIORITY`).
         let available = self.available_tools(&style);
-        let (mut shown, mut overflow) = self.toolbar_layout(&available);
-        // Go to page from the menu edits the field in the row: it shows
-        // while it is typed into, whatever the room.
-        if self.page_input.is_some() && overflow.contains(&Tool::Page) {
-            overflow.retain(|tool| *tool != Tool::Page);
-            shown.insert(0, Tool::Page);
-        }
+        let (shown, overflow) = self.toolbar_layout(&available);
         if overflow.is_empty() {
             self.more_open = false;
         }

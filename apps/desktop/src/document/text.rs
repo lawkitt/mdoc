@@ -89,6 +89,7 @@ pub(crate) const VIEW_FOR_AI: &str = crate::commands::table::SHOW_PSEUDONYMIZED_
 /// For AI's line above the outgoing text: its state first, then counts.
 pub(crate) const READY_TO_COPY: &str = "Ready to copy";
 pub(crate) const NOT_READY_TO_COPY: &str = "Not ready to copy";
+pub(crate) const CHECKING_NAMES: &str = "Checking names…";
 pub(crate) const NOTHING_REPLACED: &str = "Nothing replaced";
 pub(crate) fn places_replaced(n: usize) -> String {
     let unit = if n == 1 { "place" } else { "places" };

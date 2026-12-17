@@ -81,6 +81,10 @@ actions!(
     ]
 );
 
+/// Below this content width the Original replaces the text rather than
+/// sitting beside it.
+pub(crate) const SIDE_BY_SIDE_WIDTH: f32 = 760.;
+
 /// The Original's tools that live in its ⋯ menu (#1436); View and the
 /// palette reach them too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

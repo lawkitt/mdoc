@@ -13,6 +13,8 @@ pub(crate) enum ForAiState {
     Pending(usize),
     /// Copy for AI needs this step first, such as finding names.
     Step(crate::review::refusal::Step),
+    /// Names are being looked for; Copy for AI waits.
+    Checking,
     Ready,
     NothingReplaced,
 }
@@ -76,20 +78,42 @@ impl DocumentView {
         if !self.preview.visible() {
             self.toggle_preview(window, cx);
         }
-        let Some(pdf) = self.preview.pdf().cloned() else {
-            return;
-        };
-        pdf.update(cx, |pdf, cx| match tool {
-            crate::document::OriginalTool::Outline => pdf.toggle_toc(cx),
-            crate::document::OriginalTool::FitWidth => pdf.fit_width(cx),
-            crate::document::OriginalTool::FitPage => pdf.fit_page(cx),
-            crate::document::OriginalTool::Paper => {
+        // Too narrow for both panes, as the view lays them out: the Original
+        // takes the view.
+        let content = self.chrome_width(window) - f32::from(self.replacements_panel_width(window));
+        if content < crate::document::SIDE_BY_SIDE_WIDTH && !self.original_selected {
+            self.show_reading_view(ReadingView::Original, window, cx);
+        }
+        match self.preview.pdf().cloned() {
+            Some(pdf) if pdf.read(cx).is_loaded() => apply_original_tool(&pdf, tool, cx),
+            // Still loading: the tool waits for its pages.
+            _ => self.preview.pending_tool = Some(tool),
+        }
+        cx.notify();
+    }
+}
+
+/// Run `tool` on a loaded Original. Paper or dark pages applies only where
+/// pages can be themed dark, as the pane's own ⋯ shows it.
+pub(crate) fn apply_original_tool(
+    pdf: &gpui::Entity<gpui_pdf::PdfView>,
+    tool: crate::document::OriginalTool,
+    cx: &mut App,
+) {
+    pdf.update(cx, |pdf, cx| match tool {
+        crate::document::OriginalTool::Outline => pdf.toggle_toc(cx),
+        crate::document::OriginalTool::FitWidth => pdf.fit_width(cx),
+        crate::document::OriginalTool::FitPage => pdf.fit_page(cx),
+        crate::document::OriginalTool::Paper => {
+            if pdf.has_dark_pages() {
                 let paper = pdf.original_paper();
                 pdf.set_original_paper(!paper, cx)
             }
-        });
-    }
+        }
+    });
+}
 
+impl DocumentView {
     /// For AI's pending link: Text, on the first name still to decide,
     /// with its card open.
     pub(crate) fn review_first_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,7 +214,10 @@ impl DocumentView {
     /// Copy for AI needs first, or that the text is ready to copy.
     pub(crate) fn for_ai_state(&self, cx: &App) -> ForAiState {
         let pending = self.pending_decision_count(cx);
-        if pending > 0 {
+        if self.pii.scanning() {
+            // Copy for AI waits for the scan; so does the line.
+            ForAiState::Checking
+        } else if pending > 0 {
             ForAiState::Pending(pending)
         } else if let Some(step) = self.copy_step(cx) {
             ForAiState::Step(step)
@@ -222,10 +249,13 @@ impl DocumentView {
         .flatten()
         .collect();
         let link = |id: &'static str, label: String| {
-            // A way forward, not only a warning.
-            div()
-                .id(id)
+            // A way forward, not only a warning, reached by Tab too.
+            crate::ui::focus_ring(id, theme)
                 .role(gpui::Role::Link)
+                .aria_label(label.clone())
+                .key_context("UiControl")
+                .tab_index(0)
+                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
                 .cursor_pointer()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(caution)
@@ -262,6 +292,11 @@ impl DocumentView {
                 this.run_copy_step(step, window, cx);
             }))
             .into_any_element(),
+            ForAiState::Checking => div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(p.header_fg)
+                .child(crate::document::text::CHECKING_NAMES)
+                .into_any_element(),
             state @ (ForAiState::Ready | ForAiState::NothingReplaced) => {
                 let state = if state == ForAiState::Ready {
                     crate::document::text::READY_TO_COPY

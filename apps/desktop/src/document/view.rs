@@ -362,8 +362,8 @@ impl Render for DocumentView {
         };
         // Side by side wants about 380 pt a column; narrower, the text
         // reads alone and Original is a click away.
-        let narrow_preview =
-            self.preview.visible() && (content_width < 760. || self.original_selected);
+        let narrow_preview = self.preview.visible()
+            && (content_width < crate::document::SIDE_BY_SIDE_WIDTH || self.original_selected);
         let show_original = self.preview.visible() && (!narrow_preview || self.original_selected);
         let show_markdown = !narrow_preview || !self.original_selected;
         self.panes_drawn.set((show_markdown, show_original));
@@ -375,7 +375,13 @@ impl Render for DocumentView {
                 || self.lifecycle.unavailable()
                 || self.lifecycle.source_only());
             let whole = switch && show_original && !show_markdown;
+            let pdf = pdf.clone();
             pdf.update(cx, |pdf, cx| pdf.set_whole_view(whole, cx));
+            if pdf.read(cx).is_loaded()
+                && let Some(tool) = self.preview.pending_tool.take()
+            {
+                crate::review::drawing::apply_original_tool(&pdf, tool, cx);
+            }
         }
         // The conversion card states a conversion error itself, and the OCR
         // card its recognition error; a notice would only repeat it.

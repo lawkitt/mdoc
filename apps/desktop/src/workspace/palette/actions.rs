@@ -168,13 +168,15 @@ impl Workspace {
             // The Original's ⋯ tools, where the document has an Original.
             let original = self.active_view().and_then(|view| {
                 let view = view.read(cx);
-                (view.preview.pdf().is_some() || view.preview.source().is_some()).then(|| {
-                    view.preview
-                        .pdf()
-                        .is_some_and(|pdf| pdf.read(cx).has_outline())
+                let pdf = view.preview.pdf().map(|pdf| pdf.read(cx));
+                (pdf.is_some() || view.preview.source().is_some()).then(|| {
+                    (
+                        pdf.is_some_and(|pdf| pdf.has_outline()),
+                        pdf.is_some_and(|pdf| pdf.has_dark_pages()),
+                    )
                 })
             });
-            if let Some(outline) = original {
+            if let Some((outline, dark)) = original {
                 use crate::document::OriginalTool;
                 for (tool, command) in [
                     (OriginalTool::Outline, &table::ORIGINAL_OUTLINE),
@@ -182,7 +184,9 @@ impl Workspace {
                     (OriginalTool::FitPage, &table::ORIGINAL_FIT_PAGE),
                     (OriginalTool::Paper, &table::ORIGINAL_PAPER),
                 ] {
-                    if tool == OriginalTool::Outline && !outline {
+                    if (tool == OriginalTool::Outline && !outline)
+                        || (tool == OriginalTool::Paper && !dark)
+                    {
                         continue;
                     }
                     rows.push(Row {
