@@ -1241,15 +1241,8 @@ impl EditorState {
         let range = self.widen_to_names(range);
         let mut out = String::with_capacity(range.len());
         let mut at = range.start;
-        // A table cell draws its source as written, so a name there copies
-        // as drawn too.
-        let tables = markdown_syntax::table_regions(&self.content);
-        let in_table = |offset: usize| {
-            let row = self.content[..offset].matches('\n').count();
-            tables.iter().any(|t| t.lines.contains(&row))
-        };
         for (r, text) in self.display_substitutions() {
-            if r.end <= range.start || r.start >= range.end || in_table(r.start) {
+            if r.end <= range.start || r.start >= range.end {
                 continue;
             }
             out.push_str(&self.content[at..r.start]);
@@ -5033,6 +5026,9 @@ struct TableRow {
     /// The line's text colours (line-local source ranges): a name's colour,
     /// which each cell's runs take.
     tints: Vec<(Range<usize>, Hsla)>,
+    /// The line's drawn names (line-local source range, wording): the Text
+    /// view's real wording over a stored alias, drawn in its cell.
+    names: Vec<(Range<usize>, SharedString)>,
 }
 
 /// A per-line "gutter" decoration: a left-margin treatment that hides its source

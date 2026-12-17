@@ -2788,10 +2788,14 @@ impl Element for EditorElement {
             paint_table_outline(rect, c, window);
         }
         // Hovered row/column: accent outline + a border pill with "+" / "−"
-        // (Cditor-style — no fill highlight). Rects are committed for
+        // (Cditor-style — no fill highlight). Both outlines go down before
+        // either pill, so no outline crosses a pill (the first column's left
+        // edge is the row pill's border). Rects are committed for
         // on_mouse_down's hit-tests.
-        if let Some(a) = &prepaint.row_aff {
+        for a in [&prepaint.row_aff, &prepaint.col_aff].into_iter().flatten() {
             paint_table_outline(a.outline, a.accent, window);
+        }
+        if let Some(a) = &prepaint.row_aff {
             paint_table_pill(a, false, mouse, window);
             window.set_cursor_style(CursorStyle::PointingHand, &a.plus_hit);
             window.set_cursor_style(CursorStyle::PointingHand, &a.minus_hit);
@@ -2799,7 +2803,6 @@ impl Element for EditorElement {
             table_row_del = Some((a.minus, a.row));
         }
         if let Some(a) = &prepaint.col_aff {
-            paint_table_outline(a.outline, a.accent, window);
             paint_table_pill(a, true, mouse, window);
             window.set_cursor_style(CursorStyle::PointingHand, &a.plus_hit);
             window.set_cursor_style(CursorStyle::PointingHand, &a.minus_hit);
@@ -3286,6 +3289,21 @@ fn line_pads(bg: Option<CodeBg>, table: Option<&TableRow>) -> (Pixels, Pixels) {
         }
     }
     (top, bot)
+}
+
+/// The drawn names wholly inside `line_start..line_end`, line-local.
+fn line_local_names(
+    substitutions: &[(Range<usize>, SharedString)],
+    line_start: usize,
+    line_end: usize,
+) -> Vec<(Range<usize>, SharedString)> {
+    let i = substitutions.partition_point(|(r, _)| r.end <= line_start);
+    substitutions[i..]
+        .iter()
+        .take_while(|(r, _)| r.start < line_end)
+        .filter(|(r, _)| r.start >= line_start && r.end <= line_end)
+        .map(|(r, w)| ((r.start - line_start)..(r.end - line_start), w.clone()))
+        .collect()
 }
 
 /// Recolour `runs` over `tints` (line-local source ranges). `map` takes a
@@ -3898,6 +3916,8 @@ fn shape_document(
                     shade: md.map_or(hsla(0., 0., 0., 0.), |m| m.code_bg),
                     rtl: r.rtl,
                     tints: Vec::new(),
+                    // Its height and every cell path draw names as drawn.
+                    names: line_local_names(substitutions, line_start, line_end),
                 }
             });
 
@@ -4231,15 +4251,7 @@ fn shape_document(
             };
             // This line's drawn names, line-local; part of the key so a
             // height cached for one drawing never stands for the other.
-            let line_names: Vec<(Range<usize>, SharedString)> = {
-                let i = substitutions.partition_point(|(r, _)| r.end <= line_start);
-                substitutions[i..]
-                    .iter()
-                    .take_while(|(r, _)| r.start < line_end)
-                    .filter(|(r, _)| r.start >= line_start && r.end <= line_end)
-                    .map(|(r, w)| ((r.start - line_start)..(r.end - line_start), w.clone()))
-                    .collect()
-            };
+            let line_names = line_local_names(substitutions, line_start, line_end);
             let key = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -4671,6 +4683,7 @@ fn table_body_row_height(
             f32::from(*w).to_bits().hash(&mut h);
         }
         t.is_header.hash(&mut h);
+        t.names.hash(&mut h);
         run_epoch.hash(&mut h);
         h.finish()
     };
@@ -4678,14 +4691,7 @@ fn table_body_row_height(
     let rows = match hit {
         Some(r) => r,
         None => {
-            let r = table_row_wrap_rows(
-                window,
-                &t.cells,
-                &t.col_widths,
-                t.is_header,
-                base_font,
-                base_font_size,
-            );
+            let r = table_row_wrap_rows(window, t, base_font, base_font_size);
             caches.cell_rows.borrow_mut().insert(row_key, r);
             r
         }

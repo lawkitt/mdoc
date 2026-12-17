@@ -263,7 +263,7 @@ impl EditorState {
         // A click in a spanned trailing column lands in the short row's last cell.
         let cell = cell.min(t.cells.len().saturating_sub(1));
         let cx = col_offset(&t.col_widths, t.cells.len(), cell, t.rtl);
-        let content = t.cells.get(cell)?;
+        t.cells.get(cell)?;
         let (cf, avail, align_off) = cell_layout(t, cell, &font);
         // In-cell y: from the row's top, minus the cell's constant 6px top pad
         // (`table_row_h` = line height + 12, text centered → 6 above).
@@ -273,7 +273,7 @@ impl EditorState {
             rel.y - self.line_tops[row] - pad_y,
         );
         let (in_cell, upstream) =
-            cell_offset_for_point(content, target, avail, align_off, &cf, font_size, window);
+            cell_offset_for_point(t, cell, target, avail, align_off, &cf, font_size, window);
         Some((
             self.line_starts()[row] + t.cell_ranges.get(cell)?.start + in_cell,
             upstream,
@@ -308,9 +308,10 @@ impl EditorState {
             .unwrap_or_else(|| window.text_style().font());
         let line_h = self.font_size * LINE_HEIGHT_RATIO;
         let (cf, avail, align_off) = cell_layout(t, cell, &font);
-        let lines = shape_cell_lines(
+        let lines = row_cell_lines(
             window,
-            content,
+            t,
+            cell,
             &cf,
             self.font_size,
             Some(avail),
@@ -406,16 +407,17 @@ impl EditorState {
     ) -> Option<(usize, bool)> {
         let t = self.table_rows.get(row).and_then(Option::as_ref)?;
         let cell = cell.min(t.cell_ranges.len().checked_sub(1)?);
-        let content = t.cells.get(cell)?;
+        t.cells.get(cell)?;
         let font = self
             .paint_font
             .clone()
             .unwrap_or_else(|| window.text_style().font());
         let line_h = self.font_size * LINE_HEIGHT_RATIO;
         let (cf, avail, align_off) = cell_layout(t, cell, &font);
-        let rows: usize = shape_cell_lines(
+        let rows: usize = row_cell_lines(
             window,
-            content,
+            t,
+            cell,
             &cf,
             self.font_size,
             Some(avail),
@@ -428,7 +430,8 @@ impl EditorState {
         let target_row = row_in_cell.unwrap_or(0).min(rows - 1);
         let target = point(x, line_h * (target_row as f32 + 0.5));
         let (offset, upstream) = cell_offset_for_point(
-            content,
+            t,
+            cell,
             target,
             avail,
             align_off,
@@ -1094,6 +1097,7 @@ fn cell_font(font: &Font, is_header: bool) -> Font {
 /// Shape a table cell's `content` into a single (unwrapped) line, for exact
 /// caret / hit-test geometry that matches the kerned glyphs `paint_table_row`
 /// renders (measuring prefixes in isolation drifts by their kerning).
+#[allow(clippy::too_many_arguments)]
 fn shape_cell(
     window: &mut Window,
     content: &str,
@@ -1102,8 +1106,9 @@ fn shape_cell(
     wrap: Option<Pixels>,
     color: Hsla,
     tints: &[(Range<usize>, Hsla)],
+    names: &[(Range<usize>, SharedString)],
 ) -> Option<(WrappedLine, Vec<usize>)> {
-    let (display, runs, map) = cell_runs(content, font, color, tints);
+    let (display, runs, map) = cell_runs(content, font, color, tints, names);
     let line = window
         .text_system()
         .shape_text(display.into(), font_size, &runs, wrap, None)
@@ -1134,24 +1139,52 @@ pub(crate) struct CellLine {
 /// so bold or a link spanning a `<br>` keeps its formatting on both lines; the
 /// styled text is then cut at the tags. A cell without `<br>` is one line,
 /// exactly as [`shape_cell`] shapes it.
-pub(crate) fn shape_cell_lines(
+/// Row `t`'s cell `c` as its `<br>`-separated lines, as drawn: each name in
+/// its drawn wording and colour (the line's names and tints, made
+/// cell-local). Every table path shapes a cell through this, so the caret,
+/// clicks, row heights and paint agree.
+pub(crate) fn row_cell_lines(
     window: &mut Window,
-    content: &str,
+    t: &TableRow,
+    c: usize,
     font: &Font,
     font_size: Pixels,
     wrap: Option<Pixels>,
     color: Hsla,
 ) -> Vec<CellLine> {
-    shape_tinted_cell_lines(window, content, font, font_size, wrap, color, &[])
+    let Some(content) = t.cells.get(c) else {
+        return Vec::new();
+    };
+    // Line-local spans made cell-local; none if the cell's range and text
+    // disagree (a row without its closing pipe).
+    let range = t.cell_ranges.get(c).filter(|r| r.len() == content.len());
+    let local = |r: &Range<usize>| {
+        let cr = range?;
+        let (s, e) = (r.start.max(cr.start), r.end.min(cr.end));
+        (s < e).then(|| (s - cr.start)..(e - cr.start))
+    };
+    let tints: Vec<(Range<usize>, Hsla)> = (t.tints.iter())
+        .filter_map(|(r, tint)| Some((local(r)?, *tint)))
+        .collect();
+    // A name is drawn only whole inside its cell.
+    let names: Vec<(Range<usize>, SharedString)> = (t.names.iter())
+        .filter(|(r, _)| range.is_some_and(|cr| cr.start <= r.start && r.end <= cr.end))
+        .filter_map(|(r, w)| Some((local(r)?, w.clone())))
+        .collect();
+    shape_tinted_cell_lines(
+        window, content, font, font_size, wrap, color, &tints, &names,
+    )
 }
 
-/// A cell's styled display, runs and display-to-source map, each run
-/// recoloured over `tints` (cell-local source ranges: a name's colour).
+/// A cell's styled display, runs and display-to-source map: each name
+/// spliced in its drawn wording, then each run recoloured over `tints`
+/// (both in cell-local source ranges).
 fn cell_runs(
     content: &str,
     font: &Font,
     color: Hsla,
     tints: &[(Range<usize>, Hsla)],
+    names: &[(Range<usize>, SharedString)],
 ) -> (String, Vec<TextRun>, Vec<usize>) {
     let mut style = markdown_syntax::search_style();
     style.code = color;
@@ -1159,6 +1192,11 @@ fn cell_runs(
     style.mono = font.clone();
     let (display, runs, map) =
         markdown_syntax::hidden_runs(content, font, color, &[], None, 0, 0, false, &style);
+    let (display, runs, map) = if names.is_empty() {
+        (display, runs, map)
+    } else {
+        markdown_syntax::splice_names(&display, &runs, &map, names)
+    };
     if tints.is_empty() {
         return (display, runs, map);
     }
@@ -1166,8 +1204,10 @@ fn cell_runs(
     (display, runs, map)
 }
 
-/// [`shape_cell_lines`], with `tints` recolouring the cell's runs.
-pub(crate) fn shape_tinted_cell_lines(
+/// A cell's text as its `<br>`-separated lines, with `names` drawn and
+/// `tints` recolouring its runs (cell-local source ranges).
+#[allow(clippy::too_many_arguments)]
+fn shape_tinted_cell_lines(
     window: &mut Window,
     content: &str,
     font: &Font,
@@ -1175,10 +1215,11 @@ pub(crate) fn shape_tinted_cell_lines(
     wrap: Option<Pixels>,
     color: Hsla,
     tints: &[(Range<usize>, Hsla)],
+    names: &[(Range<usize>, SharedString)],
 ) -> Vec<CellLine> {
     let breaks = cell_breaks(content);
     if breaks.is_empty() {
-        return shape_cell(window, content, font, font_size, wrap, color, tints)
+        return shape_cell(window, content, font, font_size, wrap, color, tints, names)
             .map(|(line, map)| {
                 let rows = line.wrap_boundaries().len() + 1;
                 vec![CellLine {
@@ -1190,7 +1231,7 @@ pub(crate) fn shape_tinted_cell_lines(
             })
             .unwrap_or_default();
     }
-    let (display, runs, map) = cell_runs(content, font, color, tints);
+    let (display, runs, map) = cell_runs(content, font, color, tints, names);
     // Each line: its display bytes and its source range between tags.
     let mut lines = Vec::new();
     let (mut from, mut source_from) = (0, 0);
@@ -1354,25 +1395,23 @@ pub(crate) fn cell_span_width(col_widths: &[Pixels], cells_len: usize, c: usize)
 
 pub(crate) fn table_row_wrap_rows(
     window: &mut Window,
-    cells: &[SharedString],
-    col_widths: &[Pixels],
-    is_header: bool,
+    t: &TableRow,
     font: &Font,
     font_size: Pixels,
 ) -> usize {
     let pad = px(TABLE_CELL_PAD);
-    let cf = cell_font(font, is_header);
+    let cf = cell_font(font, t.is_header);
     let mut rows = 1;
-    for (c, cell) in cells.iter().enumerate() {
+    for (c, cell) in t.cells.iter().enumerate() {
         if cell.is_empty() {
             continue;
         }
-        let cw = cell_span_width(col_widths, cells.len(), c);
+        let cw = cell_span_width(&t.col_widths, t.cells.len(), c);
         if cw == px(0.) {
             continue;
         }
         let avail = (cw - pad * 2.).max(px(8.));
-        let lines = shape_cell_lines(window, cell, &cf, font_size, Some(avail), Hsla::default());
+        let lines = row_cell_lines(window, t, c, &cf, font_size, Some(avail), Hsla::default());
         rows = rows.max(lines.iter().map(|line| line.rows).sum());
     }
     rows
@@ -1464,9 +1503,10 @@ pub(crate) fn table_caret_pos(
     let cf = cell_font(font, t.is_header);
     let line_h = font_size * LINE_HEIGHT_RATIO;
     let avail = (cw - pad * 2.).max(px(8.));
-    let lines = shape_cell_lines(
+    let lines = row_cell_lines(
         window,
-        content,
+        t,
+        cell,
         &cf,
         font_size,
         Some(avail),
@@ -1512,8 +1552,10 @@ pub(crate) fn table_caret_pos(
 /// The byte offset within `content` whose rendered x (from the text's left edge)
 /// is closest to `target` — hit-tests a click inside a table cell, using the
 /// shaped line so it matches the kerned glyphs.
+#[allow(clippy::too_many_arguments)]
 fn cell_offset_for_point(
-    content: &str,
+    t: &TableRow,
+    cell: usize,
     target: Point<Pixels>,
     wrap: Pixels,
     align: impl Fn(Pixels) -> Pixels,
@@ -1522,9 +1564,11 @@ fn cell_offset_for_point(
     window: &mut Window,
 ) -> (usize, bool) {
     let line_h = font_size * LINE_HEIGHT_RATIO;
-    let lines = shape_cell_lines(
+    let content = t.cells.get(cell).map_or("", |c| c.as_ref());
+    let lines = row_cell_lines(
         window,
-        content,
+        t,
+        cell,
         font,
         font_size,
         Some(wrap),
@@ -1642,7 +1686,7 @@ pub(crate) fn paint_table_row(
                 t.border,
             ));
         }
-        if let Some(cell) = t.cells.get(c).filter(|s| !s.is_empty()) {
+        if t.cells.get(c).is_some_and(|s| !s.is_empty()) {
             // Shaped at the cell's width so a drag-narrowed column word-wraps
             // (the row height already reserves the wrap rows). Top-anchored at
             // the single-line pad, not centered — wraps grow downward. A short
@@ -1662,31 +1706,7 @@ pub(crate) fn paint_table_row(
                 size(avail, (row_h - px(12.)).max(line_h)),
             );
             let mut y = origin.y + px(6.);
-            // A name's colour (For AI's alias) on this cell's part of the
-            // line's tints, made cell-local.
-            let tints: Vec<(Range<usize>, Hsla)> = t
-                .cell_ranges
-                .get(c)
-                .filter(|r| r.len() == cell.len())
-                .map(|cr| {
-                    t.tints
-                        .iter()
-                        .filter_map(|(r, tint)| {
-                            let (s, e) = (r.start.max(cr.start), r.end.min(cr.end));
-                            (s < e).then(|| ((s - cr.start)..(e - cr.start), *tint))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            for line in shape_tinted_cell_lines(
-                window,
-                cell,
-                &cell_font,
-                font_size,
-                Some(avail),
-                color,
-                &tints,
-            ) {
+            for line in row_cell_lines(window, t, c, &cell_font, font_size, Some(avail), color) {
                 let _ = line
                     .line
                     .paint(point(x + pad, y), line_h, align, Some(clip), window, cx);
