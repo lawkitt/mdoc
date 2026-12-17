@@ -629,6 +629,70 @@ fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
         Person,
     );
     assert_eq!(vault.readiness(&prose).unwrap(), Readiness::Ready);
+
+    // #1910 review 10: the last letter of the kept "Bob" and the first of
+    // "objected" spell no second Bob.
+    let third = common::new_project(&vault, "Third", &[]);
+    let objected = keeper(&vault, &third.id, "Bob objected.", &["Bob"], Person);
+    assert_eq!(vault.readiness(&objected).unwrap(), Readiness::Ready);
+}
+
+/// #1910 review 10: two Not a name marks never excuse together a name
+/// neither holds whole. "Northwind" and "Medical" are each marked, a note
+/// between "Medical" and "Center"; once another document replaces
+/// Northwind Medical, the letter is not Ready.
+#[test]
+fn two_not_a_name_marks_never_excuse_a_name_together() {
+    use Category::Organization;
+    let text = "Northwind Medical[^1]Center wrote.\n\n[^1]: A note.\n";
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let letter = keeper(&vault, &project, text, &[], Organization);
+    vault
+        .update_document(&letter, |d| {
+            let review = d.review.as_mut().unwrap();
+            for (id, range) in [(1, 0..9), (2, 10..17)] {
+                review.exclusions.push(SavedExclusion {
+                    id,
+                    range,
+                    name: None,
+                    silent: true,
+                });
+            }
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    replaced_elsewhere(&vault, &project, "Northwind Medical", Organization);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
+/// #1910 review 10: text shaped like an alias that names nobody hides
+/// nothing. Maya Case's letter keeps "CASE" in "CASE-2025", which no alias
+/// is; once another document replaces Jordan Case, it is not Ready.
+#[test]
+fn an_alias_shaped_word_of_no_name_hides_nothing() {
+    use Category::Person;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let letter = keeper_of(
+        &vault,
+        &project,
+        "CASE-2025 was filed.",
+        &[("CASE", &["MAYA CASE", "CASE"])],
+        Person,
+    );
+    replaced_elsewhere(&vault, &project, "JORDAN CASE", Person);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
 }
 
 /// #1910 review 9: a name two exclusions spell together counts unless each
