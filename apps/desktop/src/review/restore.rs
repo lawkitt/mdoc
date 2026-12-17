@@ -130,17 +130,17 @@ impl DocumentView {
         }
     }
     /// How many known names the text still holds as written, less its
-    /// Keeps while Unfiled (#1429): what the Share tab's step and status
-    /// say before the Vault's outbound check, which decides.
+    /// Not a name marks and, while Unfiled, its Keeps (#1429), as the Vault
+    /// excuses them: what the Share tab's step and status say before the
+    /// Vault's outbound check, which decides.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
-        let kept: Vec<_> = match self.project.link() {
-            Some(_) => Vec::new(),
-            None => (self.pii.review.kept_mentions().into_iter())
-                .map(|(range, ..)| range)
-                .collect(),
-        };
+        let review = &self.pii.review;
+        let mut excused = review.not_a_name_ranges();
+        if self.project.link().is_none() {
+            excused.extend(review.kept_mentions().into_iter().map(|(range, ..)| range));
+        }
         RestoreMap::from_restorable(self.known_identities())
-            .known_names_except(self.editor.read(cx).text(), &kept)
+            .known_names_except(self.editor.read(cx).text(), &excused)
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

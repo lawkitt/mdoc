@@ -535,6 +535,13 @@ impl Review {
             .map(|e| (e.range.clone(), e.original.clone(), e.identity))
             .collect()
     }
+    /// Where mentions were marked Not a name.
+    pub fn not_a_name_ranges(&self) -> Vec<Range<usize>> {
+        (self.tracking.exclusions.iter())
+            .filter(|e| e.silent)
+            .map(|e| e.range.clone())
+            .collect()
+    }
     /// Wordings taken off as Not a name, each with the identity
     /// it was taken from, where no mention of that identity shows the
     /// wording any more (proposed, replaced or kept): what a save takes

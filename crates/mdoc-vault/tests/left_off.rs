@@ -415,6 +415,24 @@ fn a_keep_does_not_excuse_a_longer_name_around_it() {
         );
         assert!(vault.text_for_ai(&letter).is_err());
     }
+
+    // #1910 review: a kept name never hides one it only overlaps.
+    let york = [
+        (Category::Organization, "New York"),
+        (Category::Organization, "York Medical"),
+    ];
+    let (letter, ann) = unfiled(&vault, &york);
+    decided(
+        &vault,
+        &letter,
+        "New York Medical paid.",
+        &ann,
+        &[("New York", false)],
+    );
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
 }
 
 /// #1429: in a Project no Keep lets a document leave, one of a name its

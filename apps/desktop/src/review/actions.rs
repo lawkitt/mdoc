@@ -637,10 +637,14 @@ impl DocumentView {
             found
         };
         let was = outside(&self.pii.review);
+        let in_project = self.project.link().is_some();
         let Some(marked) = self.checkpoint_review(cx, |review| {
             let id = review.add_manual(&source, range.clone(), category)?;
             match &spread {
+                // A Project has no Keep (#1429): what this mark newly
+                // proposed elsewhere stays proposed, for review.
                 Spread::Repeats => {}
+                Spread::Only if in_project => {}
                 Spread::Only => {
                     // What this mark newly proposed elsewhere, its name's
                     // other forms included, stays as written; proposals
