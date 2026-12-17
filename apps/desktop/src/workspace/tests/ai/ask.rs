@@ -228,3 +228,42 @@ fn copy_for_ai_from_ask_copies_and_shares_nothing(cx: &mut TestAppContext) {
 fn last(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> AskWith {
     cx.update(|_, cx| tabs.read(cx).ask_last())
 }
+
+/// #1910 review 15: Ask's Copy for AI is on where the ⋯ menu's is. A
+/// document scanned with its one name kept as written, no alias applied,
+/// copies from Ask as it does from the menu and Share.
+#[gpui::test]
+fn copy_for_ai_from_ask_copies_a_document_that_keeps_its_names(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    open_applied(
+        &tabs,
+        cx,
+        fixture.dir.path(),
+        "Supplier note.md",
+        "Northwind called about the delivery.",
+        &[],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let review = view.pii.review_mut();
+        let held = (review.add_manual(&source, 0..9, mdoc_pii::Category::Organization)).unwrap();
+        let mentions = review.variant(held).unwrap().mentions.clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+        view.review_changed(cx);
+    });
+    wait(cx, 800);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+    click_toolbar(cx, "header-ask-more");
+    click_toolbar(cx, "ask-copy-for-ai");
+    wait(cx, 800);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(
+        copied
+            .as_deref()
+            .is_some_and(|text| text.contains("Northwind called about the delivery.")),
+        "{copied:?}"
+    );
+}

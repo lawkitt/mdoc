@@ -258,6 +258,7 @@ impl ShelfView {
             cx.subscribe_in(&rows, window, |this, _, event, window, cx| match *event {
                 ShelfRowsEvent::Copied(index) => this.after_copy(index, window, cx),
                 ShelfRowsEvent::Dragged(index) => this.used(index, cx),
+                ShelfRowsEvent::Rechecked => this.rechecked(cx),
                 ShelfRowsEvent::Open(index) => this.open(index, window, cx),
                 ShelfRowsEvent::Step(index, step) => this.run_step(index, step, window, cx),
             });

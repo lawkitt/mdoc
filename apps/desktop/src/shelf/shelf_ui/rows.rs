@@ -74,6 +74,9 @@ pub(crate) fn height(documents: &[ShelfDocument], drag_hint: bool) -> f32 {
 /// What a row's use asks of its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ShelfRowsEvent {
+    /// A row was checked again as its text was about to leave, copied or
+    /// refused: every row's badge is relabelled; the sources follow.
+    Rechecked,
     /// Copy for AI put the row's text on the clipboard; "Copied" shows.
     Copied(usize),
     /// A drag of the row started.

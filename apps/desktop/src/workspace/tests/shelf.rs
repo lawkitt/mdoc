@@ -1399,6 +1399,173 @@ fn a_row_used_after_its_project_hides_shows_no_name(cx: &mut TestAppContext) {
     );
 }
 
+/// #1910 review 15: every source the picker offers shows apart, whatever
+/// the names it starts from. Two Projects, "Acme contract" and "Beta
+/// contract", each naming its organization ORG_1, both mask to "ORG_1
+/// contract"; tabs read "Memo", "Memo" and "Memo (2)". All show apart, and
+/// Restore Clipboard with the second Project picked restores its own
+/// PERSON_1.
+#[gpui::test]
+fn every_source_shows_apart(cx: &mut TestAppContext) {
+    use crate::workspace::ClipboardSource;
+    use mdoc_vault::NewProject;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let mut projects = Vec::new();
+    for (name, organization, person) in [
+        ("Acme contract", "Acme", "Anna Petrova"),
+        ("Beta contract", "Beta", "Clara Moss"),
+    ] {
+        let project = (vault.create_project(NewProject {
+            name: name.into(),
+            ..NewProject::default()
+        }))
+        .unwrap();
+        seed_name(&vault, &project.id, Organization, &[organization], "");
+        seed_name(&vault, &project.id, Person, &[person], "");
+        projects.push(project.id);
+    }
+    drop(vault);
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    for (n, (folder, file)) in [
+        ("one", "Memo.md"),
+        ("two", "Memo.md"),
+        ("one", "Memo (2).md"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let folder = dir.path().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        open_applied(
+            &tabs,
+            cx,
+            &folder,
+            file,
+            &format!("Dana Reyes wrote memo {n} today."),
+            &[("Dana Reyes", Person)],
+        );
+    }
+    written(cx);
+    let names = picker_names(cx);
+    let distinct: std::collections::HashSet<&String> = names.iter().collect();
+    assert_eq!(distinct.len(), names.len(), "{names:?}");
+    assert!(
+        names
+            .iter()
+            .all(|name| !name.contains("Acme") && !name.contains("Beta")),
+        "{names:?}"
+    );
+
+    let shelf = open_shelf(cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 signed.".into()));
+    shelf
+        .update(cx, |view, window, cx| {
+            let picked = (view.content(cx).sources.into_iter())
+                .find(|source| matches!(source, ClipboardSource::Project { id, .. } if *id == projects[1]))
+                .unwrap();
+            view.choose(picked, window, cx);
+            view.clipboard(crate::shelf::shelf_ui::ClipboardRow::Restore, window, cx)
+        })
+        .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "Clara Moss signed."
+    );
+}
+
+/// #1910 review 15: one row checked again relabels every row. The shelf
+/// opens with two rows of Project A, named; another handle marks a word
+/// Not a name in the closed one, which hides A's name, and writes a name
+/// into it; Copy for AI on that row is refused, and leaves the old name in
+/// no row's badge or VoiceOver label, the picker or the "Names from" line.
+#[gpui::test]
+fn a_row_checked_again_relabels_every_row(cx: &mut TestAppContext) {
+    use crate::workspace::ClipboardSource;
+    use mdoc_pii::saved::v3::SavedExclusion;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Lease.md",
+        "Anna Petrova signed the lease today.",
+        &[("Anna Petrova", Person)],
+    );
+    let a = new_project(&tabs, cx, lease);
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Memo.md",
+        "Clara Moss read the memo yesterday.",
+        &[("Clara Moss", Person)],
+    );
+    move_tab(&tabs, cx, memo, Some(&a));
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(memo, cx).unwrap());
+    close(&tabs, memo, cx);
+    let shelf = open_shelf(cx);
+    let shown = shelf
+        .read_with(cx, |view, cx| {
+            (view.content(cx).sources.into_iter())
+                .find(|source| matches!(source, ClipboardSource::Project { id, .. } if *id == a))
+                .map(|source| source.name().to_string())
+                .unwrap()
+        })
+        .unwrap();
+    assert!(!shown.starts_with("Project"), "{shown}");
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    (other.update_document(document.as_str(), |d| {
+        let start = d.markdown.find("memo").unwrap();
+        let review = d.review.as_mut().unwrap();
+        review.exclusions.push(SavedExclusion {
+            id: review.next_id,
+            range: start..start + 4,
+            name: None,
+            silent: true,
+        });
+        review.next_id += 1;
+        d.markdown.push_str(" Clara Moss agreed.");
+    }))
+    .unwrap();
+    let row = shelf
+        .read_with(cx, |view, cx| {
+            (view.content(cx).documents.iter())
+                .position(|row| row.key == ShelfKey::Document(document.clone()))
+                .unwrap()
+        })
+        .unwrap();
+    shelf
+        .update(cx, |view, window, cx| view.copy(row, window, cx))
+        .unwrap();
+    let (copied, rows, names_from, picker) = shelf
+        .read_with(cx, |view, cx| {
+            let content = view.content(cx);
+            let rows: Vec<String> = (content.documents.iter())
+                .map(crate::shelf::shelf_ui::row_label)
+                .collect();
+            let picker: Vec<String> = (content.sources.iter())
+                .map(|source| source.name().to_string())
+                .collect();
+            (view.copied(cx), rows, view.source_line().unwrap(), picker)
+        })
+        .unwrap();
+    assert_eq!(copied, None);
+    // "<title>, <Project>, <state>": the Lease row's title may show.
+    let badge = format!(", {shown}, ");
+    assert!(rows.iter().all(|row| !row.contains(&badge)), "{rows:?}");
+    assert!(!names_from.contains(&shown), "{names_from}");
+    assert!(
+        picker.iter().all(|name| !name.contains(&shown)),
+        "{picker:?}"
+    );
+}
+
 /// #1910 review 13: an open tab's row hides what another handle marked
 /// in its stored review. Another app marks "Northwind" Not a name in
 /// "Northwind memo": the open tab's row never shows it, before the tab

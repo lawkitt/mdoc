@@ -169,6 +169,14 @@ impl Workspace {
             .collect()
     }
 
+    /// Every row's Project badge as it shows now ([`Self::project_labels`]).
+    pub(crate) fn relabel(&self, rows: &mut [ShelfDocument], cx: &App) {
+        let labels = self.project_labels(cx);
+        for row in rows {
+            label(row, &labels);
+        }
+    }
+
     /// Row `key` as it stands now, checked again as its text is about to
     /// leave; `None` when it is gone.
     pub(crate) fn shelf_row(&self, key: &ShelfKey, cx: &App) -> Option<ShelfDocument> {

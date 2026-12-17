@@ -5,6 +5,7 @@ use super::{ProjectLabels, Workspace, open_tab};
 use crate::shelf::{ShelfDocument, text::NEUTRAL_PROJECT};
 use gpui::App;
 use mdoc_pii::restore::Restorable;
+use std::collections::{HashMap, HashSet};
 
 /// Whose names the shelf's clipboard rows use: a Project, or an open tab
 /// outside one through its live mapping. Never mixed.
@@ -61,9 +62,10 @@ pub(crate) enum ClipboardNames {
 impl Workspace {
     /// Every source the picker offers: open tabs outside a Project that
     /// have a mapping, then every Project.
-    /// Each Project named as `labels` shows it; tabs whose titles read the
-    /// same, as neutral ones of a day do, " (2)" on and so on, in the
-    /// order they opened.
+    /// Each Project named as `labels` shows it. Each shows apart: a name
+    /// the picker would show twice gets " (2)" and on, past any name
+    /// another shows, tabs first as they opened, then Projects as they
+    /// were made.
     pub(crate) fn clipboard_sources(
         &self,
         labels: &ProjectLabels,
@@ -92,29 +94,47 @@ impl Workspace {
                 })
             })
             .collect();
-        let titles: Vec<_> = (sources.iter())
-            .filter_map(|source| match source {
-                ClipboardSource::Tab { id, title } => Some((*id, title.clone())),
-                ClipboardSource::Project { .. } => None,
-            })
-            .collect();
-        for source in &mut sources {
-            if let ClipboardSource::Tab { id, title } = source {
-                let nth = (titles.iter())
-                    .filter(|(at, same)| same == title && at <= id)
-                    .count();
-                if nth > 1 {
-                    title.push_str(&format!(" ({nth})"));
-                }
-            }
-        }
         let mut projects = self.projects.summaries();
         projects.sort_by_key(|project| project.name.to_lowercase());
+        let made: HashMap<String, u64> = (projects.iter())
+            .map(|project| (project.id.clone(), project.created))
+            .collect();
         sources.extend(
             projects
                 .into_iter()
                 .map(|project| project_source(&project.id, labels)),
         );
+        let mut order: Vec<usize> = (0..sources.len()).collect();
+        order.sort_by_key(|at| match &sources[*at] {
+            ClipboardSource::Tab { id, .. } => (0, *id, String::new()),
+            ClipboardSource::Project { id, .. } => (1, made[id], id.clone()),
+        });
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for source in &sources {
+            *count.entry(source.name().to_string()).or_default() += 1;
+        }
+        let mut taken: HashSet<String> = (count.iter())
+            .filter(|(_, n)| **n == 1)
+            .map(|(name, _)| name.clone())
+            .collect();
+        for at in order {
+            let name = sources[at].name().to_string();
+            if count[&name] == 1 {
+                continue;
+            }
+            let shown = (1..)
+                .map(|n| match n {
+                    1 => name.clone(),
+                    n => format!("{name} ({n})"),
+                })
+                .find(|shown| !taken.contains(shown))
+                .unwrap_or_default();
+            taken.insert(shown.clone());
+            match &mut sources[at] {
+                ClipboardSource::Project { name, .. }
+                | ClipboardSource::Tab { title: name, .. } => *name = shown,
+            }
+        }
         sources
     }
 
@@ -126,14 +146,17 @@ impl Workspace {
         cx: &App,
     ) -> Option<ClipboardSource> {
         let view = self.active_view()?;
-        let view = view.read(cx);
-        if let Some(link) = view.project.link() {
-            return Some(project_source(&link.id, labels));
-        }
-        let id = self.tabs.active();
+        // As the picker shows it.
+        let wanted = match view.read(cx).project.link() {
+            Some(link) => project_source(&link.id, labels),
+            None => ClipboardSource::Tab {
+                id: self.tabs.active(),
+                title: String::new(),
+            },
+        };
         self.clipboard_sources(labels, cx)
             .into_iter()
-            .find(|source| matches!(source, ClipboardSource::Tab { id: tab, .. } if *tab == id))
+            .find(|source| source.is(&wanted))
     }
 
     /// The names `source` restores or pseudonymizes with. Never reads the
