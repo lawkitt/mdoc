@@ -283,6 +283,7 @@ impl Workspace {
             title_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             category_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             controls: RefCell::new(HashMap::new()),
+            grid_width: Default::default(),
             renaming: None,
             refusal: None,
             _filter_changes: changes,
@@ -300,6 +301,22 @@ impl Workspace {
             // Controls are mounted on the next frame; GPUI reveals a focused descendant.
             _ => window.defer(cx, move |window, cx| window.focus(&focus, cx)),
         }
+        cx.notify();
+    }
+
+    /// The Project page shows documents as a list, or as cards; the choice
+    /// is saved with the session (#1434).
+    pub(in crate::workspace) fn set_project_layout(
+        &mut self,
+        as_list: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_ui.as_list == as_list {
+            return;
+        }
+        self.project_ui.as_list = as_list;
+        self.checkpoint(window, cx);
         cx.notify();
     }
 
@@ -396,7 +413,7 @@ impl Workspace {
     }
 
     /// Project `id`'s documents' summaries, by title.
-    pub(super) fn member_summaries(&self, id: &str) -> Vec<DocumentSummary> {
+    pub(in crate::workspace) fn member_summaries(&self, id: &str) -> Vec<DocumentSummary> {
         let Some(vault) = self.vault.vault() else {
             return Vec::new();
         };

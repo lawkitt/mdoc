@@ -296,7 +296,7 @@ impl DocumentView {
             .filter(|row| row.applied > 0)
             .count()
     }
-    pub(super) fn kept_mention_count(&self, cx: &App) -> usize {
+    pub(in crate::review) fn kept_mention_count(&self, cx: &App) -> usize {
         self.replacement_projection(cx).kept
     }
     pub(in crate::review) fn project_alias_is_present(&self, alias: &str, cx: &App) -> bool {

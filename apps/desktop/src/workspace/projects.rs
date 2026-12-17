@@ -22,6 +22,7 @@ use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 pub(crate) use state::ProjectLink;
 pub(super) use state::{ProjectChange, Projects};
+pub(in crate::workspace) use text::MOVE_TO_UNFILED;
 
 gpui::actions!(
     projects,
@@ -50,6 +51,8 @@ pub(in crate::workspace) struct ProjectsState {
     /// its name is ready to edit once the document's tab has loaded again.
     naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
+    /// The Project page shows documents as a list, not cards (#1434).
+    pub(in crate::workspace) as_list: bool,
     /// Member loader invocations, including attempts that would fail to read.
     #[cfg(test)]
     pub(in crate::workspace) member_reads: usize,
@@ -75,6 +78,7 @@ impl ProjectsState {
             rename_blur: None,
             naming: Default::default(),
             list_open: false,
+            as_list: false,
             #[cfg(test)]
             member_reads: 0,
             project_list_focus: cx.focus_handle(),

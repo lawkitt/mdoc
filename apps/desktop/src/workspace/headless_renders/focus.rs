@@ -184,6 +184,67 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         });
     })?;
     d.capture_with("focus-name-card", json!({}))?;
+    // Its alias menu: a new alias, then names of its category, the rest
+    // behind one row (#1432).
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("alias", window, cx));
+    })?;
+    d.capture_with("name-card-same-as", json!({}))?;
+    // The smallest window, the card open on a long wording: it wraps
+    // whole, its controls in.
+    let open = |d: &mut Driver, wording: &'static str| {
+        d.change(move |w, window, cx| {
+            w.active_view().unwrap().update(cx, |v, cx| {
+                v.render_card_step("close", window, cx);
+                let id = (v.pii.review().applied().iter())
+                    .find(|a| a.step.original() == wording)
+                    .unwrap_or_else(|| panic!("{wording}"))
+                    .id;
+                v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+            });
+        })
+    };
+    open(d, "Flat 3, 41 Larch Road, Bristol BS6 9ZY")?;
+    d.resize(720., 480.)?;
+    d.capture_with("name-card-narrow", json!({"viewport": [720., 480.]}))?;
+    d.resize(1100., 760.)?;
+    open(d, "Ms Bennett")?;
+    // Keep in all places asks first: what leaves, Cancel or Keep.
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("ask-keep", window, cx));
+    })?;
+    d.capture_with("name-card-keep-confirm", json!({}))?;
+    // Kept as written: the state, the wording AI sees, the way back.
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("keep", window, cx));
+    })?;
+    d.capture_with("name-card-kept", json!({}))?;
+    // For AI at the smallest window with a name kept: its line leads with
+    // the state, then what was replaced and kept, and wraps (#1436).
+    d.resize(720., 480.)?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.show_for_ai(true, window, cx));
+    })?;
+    d.capture_with("for-ai-kept-narrow", json!({"viewport": [720., 480.]}))?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.show_for_ai(false, window, cx));
+    })?;
+    d.resize(1100., 760.)?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_card_step("undo", window, cx));
+    })?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)

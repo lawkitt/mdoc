@@ -100,6 +100,9 @@ pub struct Session {
     /// The sidebar's System / Light / Dark pick.
     #[serde(default)]
     pub theme_choice: ThemeChoice,
+    /// The Project page shows its documents as a list, not cards.
+    #[serde(default)]
+    pub project_list: bool,
 }
 /// The session format: 2 names Vault documents by id.
 pub const VERSION: u32 = 2;
@@ -114,6 +117,7 @@ impl Default for Session {
             sidebar_choice: None,
             expanded_projects: Vec::new(),
             theme_choice: Default::default(),
+            project_list: false,
         }
     }
 }

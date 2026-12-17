@@ -14,7 +14,6 @@ pub(crate) const LIBRARY: &str = "Library";
 pub(crate) const OUTLINE: &str = "Outline";
 pub(crate) const LIBRARY_OR_OUTLINE: &str = "Library or outline";
 pub(crate) const NO_HEADINGS: &str = "This document has no headings.";
-pub(crate) const SETTINGS_UPDATE_AVAILABLE: &str = "Settings — update available";
 pub(crate) const RECENT_DOCUMENTS: &str = "Recent documents";
 pub(crate) const MOVED_BEFORE_DELETED: &str = "A document moved into a Project before it was deleted, so nothing was \
      deleted. Choose again.";

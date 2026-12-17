@@ -493,6 +493,11 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     let (_, refused, copied) = leaves(&view, cx);
     assert!(refused.is_some());
     assert_eq!(copied, "before");
+    // For AI's line says so too, not Ready to copy (#1922 review).
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.for_ai_state(cx)),
+        crate::review::drawing::ForAiState::Step(crate::review::refusal::Step::FindNames)
+    );
 
     // A scan that finds no other name.
     view.update(cx, |view, cx| view.scan_finding(Vec::new(), cx));

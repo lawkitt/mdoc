@@ -362,11 +362,27 @@ impl Render for DocumentView {
         };
         // Side by side wants about 380 pt a column; narrower, the text
         // reads alone and Original is a click away.
-        let narrow_preview =
-            self.preview.visible() && (content_width < 760. || self.original_selected);
+        let narrow_preview = self.preview.visible()
+            && (content_width < crate::document::SIDE_BY_SIDE_WIDTH || self.original_selected);
         let show_original = self.preview.visible() && (!narrow_preview || self.original_selected);
         let show_markdown = !narrow_preview || !self.original_selected;
         self.panes_drawn.set((show_markdown, show_original));
+        // Original as the whole view: the switch leaves it, so its bar
+        // shows the file alone and no close (#1436). With no switch shown,
+        // close stays the way out.
+        if let Some(pdf) = self.preview.pdf() {
+            let switch = !(self.lifecycle.loading()
+                || self.lifecycle.unavailable()
+                || self.lifecycle.source_only());
+            let whole = switch && show_original && !show_markdown;
+            let pdf = pdf.clone();
+            pdf.update(cx, |pdf, cx| pdf.set_whole_view(whole, cx));
+            if pdf.read(cx).is_loaded()
+                && let Some(tool) = self.preview.pending_tool.take()
+            {
+                crate::review::drawing::apply_original_tool(&pdf, tool, cx);
+            }
+        }
         // The conversion card states a conversion error itself, and the OCR
         // card its recognition error; a notice would only repeat it.
         let card_shows_error = self.lifecycle.source_only()
@@ -639,6 +655,26 @@ impl Render for DocumentView {
                 cx.listener(|this, _: &ZoomOut, _, cx| this.set_zoom(this.zoom - ZOOM_STEP, cx)),
             )
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.set_zoom(1., cx)))
+            .on_action(
+                cx.listener(|this, _: &crate::document::OriginalOutline, window, cx| {
+                    this.original_tool(crate::document::OriginalTool::Outline, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::document::OriginalFitWidth, window, cx| {
+                    this.original_tool(crate::document::OriginalTool::FitWidth, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::document::OriginalFitPage, window, cx| {
+                    this.original_tool(crate::document::OriginalTool::FitPage, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::document::OriginalPaper, window, cx| {
+                    this.original_tool(crate::document::OriginalTool::Paper, window, cx)
+                }),
+            )
             .child(content)
     }
 }

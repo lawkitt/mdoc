@@ -561,33 +561,24 @@ impl DocumentView {
                             .text_color(p.text)
                             .shadow(crate::ui::tokens::floating_shadow(theme))
                             .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            // The state alone (#1432): what the click opens
+                            // tells the rest.
                             .flex()
-                            .flex_col()
+                            .items_center()
+                            .gap(px(6.))
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        div()
-                                            .size(px(7.))
-                                            .rounded_full()
-                                            .bg(theme.category(category)),
-                                    )
-                                    .child(div().font_weight(gpui::FontWeight::MEDIUM).child(alias))
-                                    .child(div().opacity(0.7).child(format!(
-                                        "· {}{}",
-                                        category.label(),
-                                        if applied { text::DOT_APPLIED } else { "" }
-                                    ))),
+                                    .size(px(7.))
+                                    .rounded_full()
+                                    .bg(theme.category(category)),
                             )
-                            .child(div().opacity(0.7).child(if kept {
-                                text::KEPT_CLICK_TO_EDIT
+                            .child(if kept {
+                                text::KEPT_AS_WRITTEN.to_string()
                             } else if applied {
-                                text::CLICK_TO_UNDO
+                                text::replaced_with(&alias)
                             } else {
-                                text::CLICK_TO_EDIT
-                            })),
+                                text::NEEDS_REVIEW.to_string()
+                            }),
                         cx,
                     )),
             )

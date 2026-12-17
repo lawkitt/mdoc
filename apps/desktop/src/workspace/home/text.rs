@@ -107,6 +107,9 @@ pub(crate) fn hours_ago(hours: u64) -> String {
     format!("{hours} h ago")
 }
 pub(crate) const YESTERDAY: &str = "yesterday";
+/// A card's date, by day.
+pub(crate) const TODAY: &str = "Today";
+pub(crate) const YESTERDAY_DAY: &str = "Yesterday";
 pub(crate) fn days_ago(days: u64) -> String {
     format!("{days} days ago")
 }

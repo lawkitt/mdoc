@@ -674,25 +674,24 @@ impl Tool {
         Tool::Tone,
         Tool::Find,
     ];
-    /// Kept in the row first: where you are, fitting the page, paging.
-    const PRIORITY: [Tool; 11] = [
+    /// The row holds page, zoom and find; these live in the More menu at
+    /// any width.
+    const MENU: [Tool; 4] = [Tool::Outline, Tool::FitWidth, Tool::FitPage, Tool::Tone];
+    /// Kept in the row first: where you are, paging, find, then zoom.
+    const PRIORITY: [Tool; 7] = [
         Tool::Page,
-        Tool::FitWidth,
         Tool::Prev,
         Tool::Next,
+        Tool::Find,
         Tool::ZoomReset,
         Tool::ZoomOut,
         Tool::ZoomIn,
-        Tool::Find,
-        Tool::FitPage,
-        Tool::Tone,
-        Tool::Outline,
     ];
 
     /// A width to plan with before the tool has been drawn once.
     fn default_width(self) -> f32 {
         match self {
-            Tool::Page => 78.,
+            Tool::Page => 56.,
             Tool::ZoomReset => 44.,
             Tool::Find => 30.,
             _ => 24.,
@@ -720,6 +719,8 @@ impl Tool {
 /// Toolbar spacing, shared by the layout and its width plan.
 const TOOL_GAP: f32 = 4.;
 const TOOLBAR_PAD_X: f32 = 8.;
+/// The one bar over the pages: title, tools and close.
+const BAR_HEIGHT: f32 = 38.;
 
 /// Automatic zoom-to-fit modes — see [`PdfView::fit_width`] / [`PdfView::fit_page`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -981,6 +982,8 @@ struct SearchField {
 /// free the atlas textures gpui won't free on plain drop.
 pub struct PdfView {
     display_name: Option<String>,
+    /// See [`PdfView::set_whole_view`].
+    whole_view: bool,
     /// A standing remark about the source, shown as an info mark by its name.
     source_note: Option<SharedString>,
     #[cfg(test)]
@@ -1184,6 +1187,7 @@ impl PdfView {
             #[cfg(test)]
             render_requests: 0,
             display_name: None,
+            whole_view: false,
             source_note: None,
             path,
             style,
@@ -1214,7 +1218,8 @@ impl PdfView {
             outline: Vec::new(),
             toc_open: false,
             tool_widths: Default::default(),
-            toolbar_width: Default::default(),
+            // Unmeasured until the first frame draws the tools.
+            toolbar_width: Rc::new(std::cell::Cell::new(-1.)),
             more_open: false,
             zoom_floor: MIN_ZOOM,
             more_focus: cx.focus_handle().tab_stop(true),
@@ -1861,13 +1866,13 @@ impl PdfView {
     }
 
     /// Toggle the table-of-contents (outline) panel.
-    pub(crate) fn toggle_toc(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_toc(&mut self, cx: &mut Context<Self>) {
         self.toc_open = !self.toc_open;
         cx.notify();
     }
 
     /// Whether the document has an outline (bookmarks) to show.
-    pub(crate) fn has_outline(&self) -> bool {
+    pub fn has_outline(&self) -> bool {
         !self.outline.is_empty()
     }
 
@@ -2077,30 +2082,57 @@ impl PdfView {
 
     /// Split `available` into the tools drawn in the row and those in the
     /// More menu, from the widths drawn last frame. Drawn order is kept;
-    /// `Tool::PRIORITY` decides which stay.
+    /// `Tool::MENU` is always in the menu, and `Tool::PRIORITY` decides
+    /// which of the rest stay when the row is short of room.
     fn toolbar_layout(&self, available: &[Tool]) -> (Vec<Tool>, Vec<Tool>) {
-        let room = self.toolbar_width.get() - 2. * TOOLBAR_PAD_X;
+        let (row, menu): (Vec<Tool>, Vec<Tool>) = available
+            .iter()
+            .copied()
+            .partition(|tool| !Tool::MENU.contains(tool));
+        let room = self.toolbar_width.get();
         let widths = self.tool_widths.borrow();
         let width = |tool: Tool| widths.get(&tool).copied().unwrap_or(tool.default_width());
-        let all = available.iter().map(|t| width(*t)).sum::<f32>()
-            + TOOL_GAP * available.len().saturating_sub(1) as f32;
-        // Before the first layout everything is drawn, and measured.
-        if room <= 0. || all <= room + 0.5 {
-            return (available.to_vec(), Vec::new());
+        let more = if menu.is_empty() {
+            0.
+        } else {
+            width(Tool::More) + TOOL_GAP
+        };
+        let all = row.iter().map(|t| width(*t)).sum::<f32>()
+            + TOOL_GAP * row.len().saturating_sub(1) as f32;
+        // Before the first layout the whole row is drawn, and measured; a
+        // measured zero is a bar the title and toggles fill.
+        if room < 0. || all + more <= room + 0.5 {
+            return (row, menu);
         }
         let mut left = room - width(Tool::More);
         let mut kept = Vec::new();
-        for tool in Tool::PRIORITY.into_iter().filter(|t| available.contains(t)) {
+        // Go to page from the menu edits the field in the row: it keeps its
+        // place while typed into, and the rest fit around it.
+        if self.page_input.is_some() && row.contains(&Tool::Page) {
+            left -= width(Tool::Page) + TOOL_GAP;
+            kept.push(Tool::Page);
+        }
+        let editing = self.page_input.is_some();
+        for tool in Tool::PRIORITY
+            .into_iter()
+            .filter(|t| row.contains(t) && !(editing && *t == Tool::Page))
+        {
             let need = width(tool) + TOOL_GAP;
             if need <= left + 0.5 {
                 left -= need;
                 kept.push(tool);
             }
         }
-        available
-            .iter()
-            .copied()
-            .partition(|tool| kept.contains(tool))
+        // Zoom stays whole: − and + without the percentage, or the
+        // percentage alone, read as broken.
+        const ZOOM: [Tool; 3] = [Tool::ZoomOut, Tool::ZoomReset, Tool::ZoomIn];
+        if !ZOOM.iter().all(|tool| kept.contains(tool)) {
+            kept.retain(|tool| !ZOOM.contains(tool));
+        }
+        let (shown, mut overflow): (Vec<Tool>, Vec<Tool>) =
+            row.into_iter().partition(|tool| kept.contains(tool));
+        overflow.extend(menu);
+        (shown, overflow)
     }
 
     /// A tool's menu label: its name, with the zoom where it helps.
@@ -2293,7 +2325,8 @@ impl PdfView {
             .aria_label("Go to page")
             .key_context("PdfControl")
             .tab_index(0)
-            .min_w(px(78.0))
+            // Short counts keep it small; longer ones grow it.
+            .min_w(px(56.0))
             .flex()
             .items_center()
             .justify_center()
@@ -2504,6 +2537,25 @@ impl PdfView {
     pub fn set_display_name(&mut self, name: String, cx: &mut Context<Self>) {
         self.display_name = Some(name);
         cx.notify();
+    }
+
+    /// The pages are the host's whole view, not a pane beside it: the bar
+    /// drops the display name's heading and the close button.
+    pub fn set_whole_view(&mut self, whole: bool, cx: &mut Context<Self>) {
+        if self.whole_view != whole {
+            self.whole_view = whole;
+            cx.notify();
+        }
+    }
+
+    /// Whether the pages can be themed dark: the paper toggle applies.
+    pub fn has_dark_pages(&self) -> bool {
+        (self.style)().themed_pages.is_some()
+    }
+
+    /// Whether the pages show on their original paper, not themed dark.
+    pub fn original_paper(&self) -> bool {
+        self.original_paper
     }
 
     pub fn display_name(&self) -> Option<&str> {
@@ -2863,18 +2915,14 @@ impl Render for PdfView {
             row = row.child(self.more_control(&overflow, &style, cx));
         }
         let toolbar_width = self.toolbar_width.clone();
-        let header = div()
-            .id("pdf-toolbar")
-            .when(cfg!(test), |v| v.debug_selector(|| "pdf-toolbar".into()))
+        // The room the tools have: what the title leaves in the one bar.
+        let tools = div()
             .relative()
-            .flex_shrink_0()
-            .min_w_0()
-            .px(px(TOOLBAR_PAD_X))
-            .py(px(6.))
-            .border_b_1()
-            .border_color(style.border)
-            .text_size(px(12.))
-            .text_color(style.header_fg)
+            .flex_1()
+            // ⋯ always fits: the title gives way first.
+            .min_w(px(Tool::More.default_width()))
+            .flex()
+            .justify_end()
             .child(
                 gpui::canvas(
                     move |bounds, _, cx| {
@@ -3334,18 +3382,31 @@ impl Render for PdfView {
             col
         });
 
-        let on_close = self.on_close.clone();
+        let on_close = self.on_close.clone().filter(|_| !self.whole_view);
+        // One bar: the pane's title, then page, zoom and find, then close.
+        // A display name "Heading · file" draws its heading stronger.
+        let (heading, file) = match name.split_once(" · ") {
+            Some((heading, file)) => (
+                (!self.whole_view).then(|| heading.to_string()),
+                file.to_string(),
+            ),
+            None => (None, name.clone()),
+        };
         root.child(
             div()
-                .px_2()
-                .py_1()
-                .min_w_0()
+                .id("pdf-toolbar")
+                .when(cfg!(test), |v| v.debug_selector(|| "pdf-toolbar".into()))
+                .h(px(BAR_HEIGHT))
                 .flex_shrink_0()
+                .min_w_0()
                 .flex()
                 .items_center()
-                .gap_1()
-                .text_size(px(11.))
-                .text_color(style.header_muted)
+                .gap(px(8.))
+                .px(px(TOOLBAR_PAD_X))
+                .border_b_1()
+                .border_color(style.border)
+                .text_size(px(12.))
+                .text_color(style.header_fg)
                 .child(
                     div()
                         .id("pdf-source-name")
@@ -3353,8 +3414,24 @@ impl Render for PdfView {
                             v.debug_selector(|| "pdf-source-name".into())
                         })
                         .min_w_0()
-                        .truncate()
-                        .child(name.clone())
+                        .max_w(gpui::relative(0.4))
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .overflow_hidden()
+                        .children(heading.map(|heading| {
+                            div()
+                                .flex_shrink_0()
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .child(heading)
+                        }))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(style.header_muted)
+                                .child(file),
+                        )
                         .tooltip(self.tip(name)),
                 )
                 .when_some(self.source_note.clone(), |row, note| {
@@ -3365,14 +3442,14 @@ impl Render for PdfView {
                                 v.debug_selector(|| "pdf-source-note".into())
                             })
                             .flex_shrink_0()
-                            .px_1()
                             .cursor_default()
+                            .text_color(style.header_muted)
                             .aria_label(note.clone())
                             .child("ⓘ")
                             .tooltip(self.tip(note)),
                     )
                 })
-                .child(div().flex_1())
+                .child(tools)
                 .children(self.header_toggles.iter().map(|toggle| {
                     let action = toggle.action.clone();
                     header_control(toggle.id, toggle.label.clone(), &style)
@@ -3391,13 +3468,12 @@ impl Render for PdfView {
                     row.child(
                         close_control("pdf-close", &(self.style)())
                             .when(cfg!(test), |v| v.debug_selector(|| "pdf-close".into()))
-                            .aria_label("Close source")
-                            .tooltip(self.tip("Close source"))
+                            .aria_label("Close Original")
+                            .tooltip(self.tip("Close Original"))
                             .on_click(move |_, window, cx| on_close(window, cx)),
                     )
                 }),
         )
-        .child(header)
         .child(
             // Content row: the optional TOC panel beside the scrollable page column.
             div()

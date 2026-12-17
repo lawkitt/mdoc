@@ -12,8 +12,8 @@ use crate::{
     ui::style,
 };
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Context, Focusable, Hsla, Pixels, SharedString,
-    Window, anchored, deferred, div, prelude::*, px, uniform_list,
+    Animation, AnimationExt, AnyElement, App, Context, Focusable, Hsla, SharedString, Window,
+    anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use mdoc_pii::Category;
 use std::{ops::Range, sync::Arc, time::Duration};
@@ -118,12 +118,14 @@ impl DocumentView {
     /// their mentions has, else their alias.
     fn known_person_name(&self, identity: u64) -> String {
         let review = &self.pii.review;
-        let proposed = (review.variants().iter())
-            .filter(|v| review.variant_identity(v.id) == Some(identity))
-            .map(|v| v.original.to_string());
+        // Live wording only: a narrowed or erased earlier wording never
+        // comes back as the name (#1432 review).
+        let proposed = (review.candidates().iter())
+            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity))
+            .filter_map(|c| review.variant(c.variant).map(|v| v.original.to_string()));
         let applied = (review.applied().iter())
             .filter(|a| a.step.identity == identity)
-            .map(|a| a.step.original().to_string());
+            .map(|a| review.applied_wording(a).to_string());
         proposed
             .chain(applied)
             .max_by_key(|w| w.chars().count())
@@ -171,44 +173,6 @@ fn sentence_excerpt(
     (format!("{before}{name}{after}"), start..start + name.len())
 }
 
-/// A 12 × 6 px notch centred at `at` on the card's top edge (`up`) or bottom
-/// edge, filled like the card and outlined like its border.
-fn notch(up: bool, fill: Hsla, border: Hsla, at: Pixels) -> gpui::Canvas<()> {
-    const W: f32 = 12.;
-    const H: f32 = 6.;
-    let canvas = gpui::canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let o = bounds.origin;
-            let (tip, base) = if up { (0., H + 1.) } else { (H + 1., 0.) };
-            let p = |x: f32, y: f32| o + gpui::point(px(x), px(y));
-            let mut shape = gpui::PathBuilder::fill();
-            shape.move_to(p(0., base));
-            shape.line_to(p(W / 2., tip));
-            shape.line_to(p(W, base));
-            shape.close();
-            if let Ok(path) = shape.build() {
-                window.paint_path(path, fill);
-            }
-            let mut edge = gpui::PathBuilder::stroke(px(1.));
-            edge.move_to(p(0., if up { H } else { 1. }));
-            edge.line_to(p(W / 2., tip));
-            edge.line_to(p(W, if up { H } else { 1. }));
-            if let Ok(path) = edge.build() {
-                window.paint_path(path, border);
-            }
-        },
-    )
-    .absolute()
-    .left(at - px(W / 2.))
-    .w(px(W))
-    .h(px(H + 1.));
-    if up {
-        canvas.top(px(-H))
-    } else {
-        canvas.bottom(px(-H))
-    }
-}
 /// The alias cue: one soft accent glow, `delay` ms after the popup opens.
 fn cue_glow(delta: f32, delay: f32, accent: Hsla) -> Hsla {
     const TOTAL: f32 = 850.;
@@ -352,7 +316,10 @@ impl DocumentView {
         let draft = mapping.alias.read(cx).value().trim().to_string();
         let changed = draft != alias;
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
-        let choices = identity.is_some() && (mapping.pickers.alias || input_focused);
+        let choices = identity.is_some()
+            && (mapping.pickers.alias
+                || input_focused
+                || mapping.alias_menu_focus.contains_focused(window, cx));
         let query = if changed {
             draft.to_lowercase()
         } else {
@@ -381,6 +348,11 @@ impl DocumentView {
             .and_then(|i| i.owner)
             .and_then(|owner| review.identity(owner))
             .map(|owner| owner.alias.clone());
+        // The alias stands for another wording too: say whose, by its
+        // fullest wording.
+        let same_as = identity
+            .map(|_| self.known_person_name(id))
+            .filter(|name| *name != original.as_ref() && *name != alias);
 
         // Geometry, in the editor's own coordinates. The card keeps its
         // mention's line visible, flips above when there is more room there,
@@ -445,7 +417,7 @@ impl DocumentView {
             .track_focus(&self.pii.focus)
             .map(|v| self.popup_decision_actions(v, cx))
             // A card a name's decision fits in, narrower in a narrow view.
-            .w(px(352.).min(max_width))
+            .w(px(336.).min(max_width))
             // The floating surface: in Dark a step above the page, so the
             // card doesn't sink into it.
             .bg(theme.palette().floating)
@@ -453,7 +425,7 @@ impl DocumentView {
             .overflow_y_scroll()
             .track_scroll(&self.pii.popup_scroll)
             .px(px(14.))
-            .pt(px(10.))
+            .pt(px(12.))
             .pb(px(12.))
             .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .border_color(theme.popup_border())
@@ -545,15 +517,15 @@ impl DocumentView {
                     this.close_pii_popup(&PiiClosePopup, window, cx);
                 }),
             )
-            // The name card, top to bottom: the name with its category, ‹ n/N ›
-            // and ×; what it becomes; where (all places or only here); then
-            // the decision in words that say how many places it touches.
+            // The name card, top to bottom (#1432): the wording, whole, and
+            // ×; its category and state; where it is among its places; what
+            // AI sees; where a decision applies; the decision.
             .child(
                 div()
                     .flex_shrink_0()
                     .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .items_start()
+                    .gap(px(8.))
                     .child(
                         div()
                             .id("direct-original")
@@ -562,16 +534,32 @@ impl DocumentView {
                             })
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .pt(px(2.))
                             .text_size(px(crate::ui::tokens::TEXT_TITLE))
+                            .line_height(px(21.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(palette.header_fg)
-                            .child(title.clone())
-                            .tooltip(crate::ui::style::tooltip(title, theme)),
+                            // Wrapped, never cut: the wording is what is decided.
+                            .child(title),
                     )
-                    // A doubt is a question about who this is: no category.
-                    .when(doubt.is_none(), |v| {
-                        v.child(
+                    .child(
+                        self.popup_control("direct-close", "×", true, cx)
+                            .flex_shrink_0()
+                            .aria_label(text::CLOSE_REPLACEMENT_POPUP)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_pii_popup(&PiiClosePopup, window, cx)
+                            })),
+                    ),
+            )
+            // A doubt is a question about who this is: no category or state.
+            .when(doubt.is_none(), |v| {
+                v.child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
                             self.with_dropdown(
                                 self.popup_control(
                                     "direct-category",
@@ -583,7 +571,8 @@ impl DocumentView {
                                 .items_center()
                                 .gap(px(5.))
                                 .px(px(6.))
-                                .text_color(palette.header_muted)
+                                .ml(px(-6.))
+                                .text_color(palette.header_fg)
                                 .child(
                                     div()
                                         .size(px(7.))
@@ -639,130 +628,211 @@ impl DocumentView {
                                 cx,
                             ),
                         )
-                    })
-                    .when(mentions.len() > 1 && doubt.is_none(), |v| {
-                        v.child(
+                        .child(div().flex_1())
+                        .child(
                             div()
-                                .flex()
-                                .items_center()
+                                .id("direct-state")
+                                .when(cfg!(test), |v| v.debug_selector(|| "direct-state".into()))
                                 .flex_shrink_0()
-                                .child(
-                                    self.popup_control("direct-prev", "‹", true, cx)
-                                        .aria_label(text::PREVIOUS_MENTION)
-                                        .tooltip(crate::ui::style::tooltip(
-                                            text::previous_mention_of(&alias),
-                                            theme,
-                                        ))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.step_identity_occurrence(
-                                                Step::Previous,
-                                                window,
-                                                cx,
-                                            )
-                                        })),
-                                )
-                                .child(
-                                    crate::ui::live_text(
-                                        "direct-position",
-                                        crate::ui::position_announcement(
-                                            text::MENTION,
-                                            index + 1,
-                                            mentions.len(),
-                                        ),
-                                    )
-                                    .flex_shrink_0()
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "direct-position".into())
-                                    })
-                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                                    .text_color(palette.header_muted)
-                                    .child(format!(
-                                        "{}/{}",
-                                        index + 1,
-                                        mentions.len()
-                                    )),
-                                )
-                                .child(
-                                    self.popup_control("direct-next", "›", true, cx)
-                                        .aria_label(text::NEXT_MENTION)
-                                        .tooltip(crate::ui::style::tooltip(
-                                            text::next_mention_of(&alias),
-                                            theme,
-                                        ))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.step_identity_occurrence(Step::Next, window, cx)
-                                        })),
-                                ),
-                        )
-                    })
-                    .child(
-                        self.popup_control("direct-close", "×", true, cx)
-                            .aria_label(text::CLOSE_REPLACEMENT_POPUP)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.close_pii_popup(&PiiClosePopup, window, cx)
-                            })),
-                    ),
-            )
-            // What it becomes: the alias, editable while it is a name; a kept
-            // name says so instead.
-            .when(doubt.is_none(), |v| {
-                v.child(
-                    self.with_dropdown(
-                        div()
-                            .min_h(px(26.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(crate::ui::tokens::TEXT_BODY))
-                            .map(|v| {
-                                if identity.is_some() {
-                                    v.child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_color(palette.header_muted)
-                                            .child(if applied {
-                                                text::REPLACED_WITH
-                                            } else {
-                                                text::REPLACE_WITH
-                                            }),
-                                    )
-                                    .child(self.alias_field(accent, cx))
+                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(palette.header_muted)
+                                .child(if kept {
+                                    text::KEPT_AS_WRITTEN
+                                } else if applied {
+                                    text::REPLACED
                                 } else {
-                                    v.child(
-                                        div()
-                                            .id("direct-alias-kept")
-                                            .when(cfg!(test), |v| {
-                                                v.debug_selector(|| "direct-alias-kept".into())
-                                            })
-                                            .min_w_0()
-                                            .text_color(palette.header_muted)
-                                            .child(text::kept_as_written(&original))
-                                            .tooltip(crate::ui::style::tooltip(
-                                                text::kept_as_original(&alias),
-                                                theme,
-                                            )),
-                                    )
-                                }
-                            }),
-                        identity.filter(|_| choices).map(|identity| {
-                            self.alias_menu(
-                                identity,
-                                &draft,
-                                changed,
-                                selected_count,
-                                targets,
-                                enabled,
-                                cx,
-                            )
-                        }),
-                        cx,
-                    ),
+                                    text::NEEDS_REVIEW
+                                }),
+                        ),
                 )
             })
-            // A fresh addition keeps its scope: Only here is as much a
-            // choice for it as for a found name.
+            // Its place among this name's places, to step through them.
+            .when(mentions.len() > 1 && doubt.is_none(), |v| {
+                v.child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .h(px(28.))
+                        .gap(px(8.))
+                        .ml(px(-6.))
+                        .child(
+                            self.popup_control("direct-prev", "‹", true, cx)
+                                .size(px(24.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .aria_label(text::PREVIOUS_MENTION)
+                                .tooltip(crate::ui::style::tooltip(
+                                    text::previous_mention_of(&alias),
+                                    theme,
+                                ))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.step_identity_occurrence(Step::Previous, window, cx)
+                                })),
+                        )
+                        .child(
+                            crate::ui::live_text(
+                                "direct-position",
+                                crate::ui::position_announcement(
+                                    text::MENTION,
+                                    index + 1,
+                                    mentions.len(),
+                                ),
+                            )
+                            .flex_shrink_0()
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "direct-position".into())
+                            })
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_color(palette.header_muted)
+                            .child(text::place_of(index + 1, mentions.len())),
+                        )
+                        .child(
+                            self.popup_control("direct-next", "›", true, cx)
+                                .size(px(24.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .aria_label(text::NEXT_MENTION)
+                                .tooltip(crate::ui::style::tooltip(
+                                    text::next_mention_of(&alias),
+                                    theme,
+                                ))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.step_identity_occurrence(Step::Next, window, cx)
+                                })),
+                        ),
+                )
+            })
+            // Where a decision applies, beside where it is, and above the
+            // alias so its menu never hides it. A fresh addition keeps its
+            // scope too.
             .when(mentions.len() > 1 && doubt.is_none(), |v| {
                 v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
+            })
+            // What AI sees: the alias, a button to rename or choose another,
+            // and whose name it already stands for; a kept name says so.
+            .when(doubt.is_none(), |v| {
+                v.child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .w(px(68.))
+                                .h(px(28.))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .text_color(palette.header_muted)
+                                .child(if identity.is_some() && !applied {
+                                    text::SUGGESTED
+                                } else {
+                                    text::FOR_AI
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    self.with_dropdown(
+                                        div()
+                                            .min_h(px(28.))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                                            .map(|v| {
+                                                if identity.is_some() {
+                                                    // Tab from the field steps into its
+                                                    // menu, which then holds focus.
+                                                    let first = if changed && !draft.is_empty() {
+                                                        "direct-use-alias"
+                                                    } else {
+                                                        "direct-new-alias"
+                                                    };
+                                                    v.child(
+                                                        div()
+                                                            .when(choices, |v| {
+                                                                v.on_action(cx.listener(
+                                                                    move |this,
+                                                                          _: &crate::ui::NextControl,
+                                                                          window,
+                                                                          cx| {
+                                                                        let row = this
+                                                                            .pii
+                                                                            .popup_control_focus(first, cx);
+                                                                        window.focus(&row, cx);
+                                                                        cx.stop_propagation();
+                                                                    },
+                                                                ))
+                                                            })
+                                                            .child(self.alias_field(accent, cx)),
+                                                    )
+                                                } else {
+                                                    v.child(
+                                                        div()
+                                                            .id("direct-alias-kept")
+                                                            .when(cfg!(test), |v| {
+                                                                v.debug_selector(|| {
+                                                                    "direct-alias-kept".into()
+                                                                })
+                                                            })
+                                                            .min_w_0()
+                                                            .text_color(palette.header_fg)
+                                                            .child(original.to_string())
+                                                            .tooltip(crate::ui::style::tooltip(
+                                                                text::kept_as_written(&original),
+                                                                theme,
+                                                            )),
+                                                    )
+                                                }
+                                            }),
+                                        identity.filter(|_| choices).map(|identity| {
+                                            self.alias_menu(
+                                                identity,
+                                                &draft,
+                                                changed,
+                                                selected_count,
+                                                targets,
+                                                enabled,
+                                                cx,
+                                            )
+                                        }),
+                                        cx,
+                                    ),
+                                )
+                                .when(kept, |v| {
+                                    v.child(
+                                        div()
+                                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                            .text_color(palette.header_muted)
+                                            .child(text::VISIBLE_IN_AI_COPY),
+                                    )
+                                })
+                                .when_some(same_as, |v, name| {
+                                    v.child(
+                                        div()
+                                            .id("direct-same-as")
+                                            .when(cfg!(test), |v| {
+                                                v.debug_selector(|| "direct-same-as".into())
+                                            })
+                                            .px(px(7.))
+                                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                            .text_color(palette.header_muted)
+                                            .child(text::same_as_name(&name)),
+                                    )
+                                }),
+                        ),
+                )
             })
             .when_some(
                 doubts
@@ -796,9 +866,10 @@ impl DocumentView {
             })
             .when(doubt.is_none(), |v| {
                 v.child({
-                    // The decision, sized by the places in scope: replacing on
-                    // the right, filled; keeping the original outlined; a quiet
-                    // way back to review.
+                    // The decision, one per state (#1432): to decide, Keep or
+                    // Replace; replaced, Review again or Keep; kept, Review
+                    // again or Replace. Replace, filled, is always on the
+                    // right; the places a choice reaches are the radios'.
                     let (scoped_candidates, scoped_applied) = self.scoped_mentions();
                     let pending = scoped_candidates.len();
                     let replaced = scoped_applied.len();
@@ -813,15 +884,23 @@ impl DocumentView {
                         self.pii.reveal_popup_control(
                             id,
                             crate::ui::filled_button(id, "", theme, on)
-                                .aria_label(label.clone())
+                                .aria_label(label)
                                 .min_w_0()
-                                .child(div().min_w_0().truncate().child(label))
+                                .child(div().min_w_0().truncate().child(text::REPLACE))
                                 .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
                             cx,
                         )
                     };
+                    // A way back: plain text in the ink, a button by its
+                    // height and the control's own hover fill.
                     let quiet = |control: crate::ui::Control| {
-                        control.px_1().text_color(palette.header_muted)
+                        control
+                            .h(px(30.))
+                            .px_2()
+                            .ml(px(-8.))
+                            .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(palette.header_fg)
                     };
                     // Unfiled, Keep lets the text leave as written; a
                     // Project has no Keep, and Not a name takes its place
@@ -850,15 +929,20 @@ impl DocumentView {
                             theme,
                         )
                         .flex_shrink_0()
-                        .aria_label(text::untick_to_keep(pending + replaced))
+                        .aria_label(text::keep_in(pending + replaced))
                         .tooltip(crate::ui::style::tooltip(
                             text::KEEP_SHARES_AS_WRITTEN.to_string(),
                             theme,
                         ))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)),
-                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.keep_asking(this.pii.mapping.scope, window, cx)
+                        }))
                     };
+                    let asked = mapping
+                        .confirm_keep
+                        .filter(|ask| ask.annotation == annotation);
+                    let confirming = asked.is_some();
+                    let places = asked.map_or(pending + replaced, |ask| ask.places);
                     div()
                         .flex_shrink_0()
                         .mt(px(4.))
@@ -866,10 +950,49 @@ impl DocumentView {
                         .border_t_1()
                         .border_color(palette.border)
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(8.))
                         .map(|v| {
-                            if cancel {
+                            if confirming {
+                                // Keeping in several places: what leaves, then
+                                // Cancel (focused) or Keep, never filled.
+                                v.child(
+                                    div()
+                                        .w_full()
+                                        .pb(px(4.))
+                                        .text_color(palette.header_fg)
+                                        .child(text::keep_everywhere(places)),
+                                )
+                                .child(
+                                    quiet(self.popup_control(
+                                        "direct-keep-cancel",
+                                        crate::ui::text::CANCEL,
+                                        true,
+                                        cx,
+                                    ))
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.cancel_keep(window, cx),
+                                    )),
+                                )
+                                .child(div().flex_1())
+                                .child(
+                                    secondary(
+                                        self.popup_control(
+                                            "direct-keep-confirm",
+                                            text::keep_all(places),
+                                            enabled,
+                                            cx,
+                                        ),
+                                        theme,
+                                    )
+                                    .flex_shrink_0()
+                                    .aria_label(text::keep_in(places))
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.confirm_keep(window, cx),
+                                    )),
+                                )
+                            } else if cancel {
                                 // A just-made selection is backed out, not kept.
                                 v.child(
                                     quiet(self.popup_control(
@@ -887,27 +1010,34 @@ impl DocumentView {
                                 // Replaced already: nothing to offer but Cancel.
                                 .when(pending > 0, |v| {
                                     v.child(
-                                        primary("direct-apply", text::replace_in(pending), enabled)
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| this.apply_scope(cx)),
-                                            ),
+                                        primary("direct-apply", text::replace_in(self.replace_count(pending)), enabled)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.replace_in_scope(cx)
+                                            })),
                                     )
                                 })
                             } else if kept {
                                 v.child(
                                     quiet(self.popup_control(
                                         "direct-keep",
-                                        text::DONT_KEEP,
+                                        text::REVIEW_AGAIN,
                                         enabled && kept_here > 0,
                                         cx,
                                     ))
-                                    .aria_label(text::tick_to_propose(kept_here))
-                                    .tooltip(crate::ui::style::tooltip(
-                                        text::TICK_TO_REPLACE_AGAIN.to_string(),
-                                        theme,
-                                    ))
+                                    .aria_label(text::review_again_in(kept_here))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.toggle_replace(window, cx),
+                                    )),
+                                )
+                                .child(div().flex_1())
+                                .child(
+                                    primary(
+                                        "direct-replace-kept",
+                                        text::replace_in(kept_here),
+                                        enabled && kept_here > 0,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.replace_kept(window, cx),
                                     )),
                                 )
                             } else if replaced > 0 && pending == 0 {
@@ -916,7 +1046,7 @@ impl DocumentView {
                                 v.child(
                                     quiet(self.popup_control(
                                         "direct-undo",
-                                        text::RETURN_TO_REVIEW,
+                                        text::REVIEW_AGAIN,
                                         enabled,
                                         cx,
                                     ))
@@ -934,9 +1064,9 @@ impl DocumentView {
                                 .when(!in_project, |v| v.child(keep))
                             } else {
                                 v.child(keep).child(div().flex_1()).child(
-                                    primary("direct-apply", text::replace_in(pending), enabled)
+                                    primary("direct-apply", text::replace_in(self.replace_count(pending)), enabled)
                                         .on_click(
-                                            cx.listener(|this, _, _, cx| this.apply_scope(cx)),
+                                            cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
                                         ),
                                 )
                             }
@@ -1003,18 +1133,8 @@ impl DocumentView {
                     .position_mode(gpui::AnchoredPositionMode::Local)
                     // Kept inside the window, except when parked off it.
                     .when(!offscreen, |v| v.snap_to_window_with_margin(px(4.)))
-                    .child(crate::ui::fade_in(
-                        "menu-fade",
-                        div().relative().child(panel).when(!offscreen, |v| {
-                            // A notch on the edge facing the mention ties the card
-                            // to its word across the cleared line.
-                            let at = anchor.left() + (anchor.size.width / 2.).min(px(14.)) - x;
-                            let at = at.clamp(px(14.), (width - px(14.)).max(px(14.)));
-                            let fill = theme.palette().floating;
-                            v.child(notch(below, fill, theme.popup_border(), at))
-                        }),
-                        cx,
-                    )),
+                    // No tail: the highlight on the word ties the card to it.
+                    .child(crate::ui::fade_in("menu-fade", div().child(panel), cx)),
             )
             .with_priority(2)
             .into_any_element(),
@@ -1144,6 +1264,31 @@ impl DocumentView {
         enabled: bool,
         cx: &App,
     ) -> crate::ui::Control {
+        self.menu_row_in(id, label, detail, checked, checked.is_some(), enabled, cx)
+    }
+    /// An action row in a menu that ticks a row elsewhere: blank where the
+    /// tick goes, so every label starts on one line.
+    fn menu_action_row(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
+        self.menu_row_in(id, label, detail, None, true, enabled, cx)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn menu_row_in(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        checked: Option<bool>,
+        gutter: bool,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
         let palette = self.theme.get().pdf_style();
         let label = label.into();
         self.menu_control(id, enabled, cx)
@@ -1159,12 +1304,12 @@ impl DocumentView {
             .flex()
             .items_center()
             .gap_2()
-            .when_some(checked, |v, checked| {
+            .when(gutter, |v| {
                 v.child(
                     div()
                         .w(px(12.))
                         .flex_shrink_0()
-                        .child(if checked { "✓" } else { "" }),
+                        .child(if checked == Some(true) { "✓" } else { "" }),
                 )
             })
             .child(div().flex_1().min_w_0().text_ellipsis().child(label))
@@ -1175,6 +1320,55 @@ impl DocumentView {
                     .text_color(palette.header_muted)
                     .child(detail.into()),
             )
+    }
+    /// A category menu's row: a tick for the current one, the category's
+    /// dot and its name; no alias, so choosing reads as naming a kind,
+    /// not an identity (#1432).
+    pub(super) fn category_choice_row(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        category: Category,
+        checked: bool,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
+        let theme = self.theme.get();
+        self.menu_control(id, enabled, cx)
+            .aria_label(category.label())
+            .aria_toggled(if checked {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .w_full()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .w(px(12.))
+                    .flex_shrink_0()
+                    .child(if checked { "✓" } else { "" }),
+            )
+            .child(
+                div()
+                    .size(px(7.))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(theme.category(category)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .child(category.label()),
+            )
+    }
+    /// The hairline between a menu's groups.
+    pub(super) fn menu_rule(&self) -> gpui::Div {
+        let palette = self.theme.get().pdf_style();
+        div().h(px(1.)).my_1().mx_2().bg(palette.border)
     }
     fn menu_heading(&self, text: &'static str) -> gpui::Div {
         div()
@@ -1218,21 +1412,27 @@ impl DocumentView {
                         .into_iter()
                         .map(move |category| (identity, category))
                 })
-                .map(|(identity, category)| {
+                .flat_map(|(identity, category)| {
                     let current = identity.category == category;
-                    self.menu_row(
-                        SharedString::from(format!("direct-category-{}", category.token())),
-                        category.label(),
-                        self.category_choice_alias(category).unwrap_or_default(),
-                        Some(current),
-                        enabled,
-                        cx,
-                    )
-                    // A choice hands focus back to the popup, where its keys work.
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.correct_category(category, cx);
-                        window.focus(&this.pii.focus, cx);
-                    }))
+                    let row = self
+                        .category_choice_row(
+                            SharedString::from(format!("direct-category-{}", category.token())),
+                            category,
+                            current,
+                            enabled,
+                            cx,
+                        )
+                        // A choice hands focus back to the popup, where its keys work.
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.correct_category(category, cx);
+                            window.focus(&this.pii.focus, cx);
+                        }));
+                    [
+                        starts_group(category).then(|| self.menu_rule().into_any_element()),
+                        Some(row.into_any_element()),
+                    ]
+                    .into_iter()
+                    .flatten()
                 }),
         )
         // Ownership opens in the menu's place.
@@ -1279,7 +1479,7 @@ impl DocumentView {
         let mapping = &self.pii.mapping;
         // Sized to the alias, with room for the pencil.
         let chars = mapping.alias.read(cx).value().chars().count() as f32;
-        let width = px((chars * 8.2 + 22.).clamp(60., 220.));
+        let width = px((chars * 8.2 + 34.).clamp(128., 232.));
         div()
             .id("direct-alias")
             .when(cfg!(test), |v| v.debug_selector(|| "direct-alias".into()))
@@ -1288,30 +1488,29 @@ impl DocumentView {
             .relative()
             .group("direct-alias")
             .cursor(gpui::CursorStyle::IBeam)
-            .px(px(6.))
-            .py(px(2.))
+            .pl(px(7.))
+            .pr(px(20.))
+            .py(px(3.))
             .rounded(px(crate::ui::tokens::RADIUS_ROW))
+            // A button at rest: a hairline and a chevron say it opens.
             .border_1()
-            .border_color(gpui::transparent_black())
+            .border_color(palette.border)
             .text_color(accent)
             .font_weight(gpui::FontWeight::MEDIUM)
-            .hover(move |s| s.border_color(palette.border))
+            .hover(move |s| s.bg(palette.placeholder_bg))
             .tooltip(crate::ui::style::tooltip(text::RENAME_ALIAS.into(), theme))
             .child(mapping.alias.clone())
-            // A pencil on hover marks the alias as editable.
             .child(
                 div()
                     .absolute()
-                    .right(px(6.))
+                    .right(px(7.))
                     .top_0()
                     .bottom_0()
                     .flex()
                     .items_center()
                     .text_size(px(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(palette.header_muted)
-                    .opacity(0.)
-                    .group_hover("direct-alias", |s| s.opacity(1.))
-                    .child("✎"),
+                    .child("▾"),
             )
             .map(|v| {
                 if mapping.target_index.is_none() {
@@ -1370,102 +1569,151 @@ impl DocumentView {
     ) -> AnyElement {
         let new_alias = self.pii.review.next_alias(identity.category);
         let count = targets.len();
-        self.menu_surface("direct-alias-menu")
-            .when(changed && !draft.is_empty(), |v| {
-                v.child(
-                    self.menu_row(
-                        "direct-use-alias",
-                        text::rename_to(draft),
-                        text::mentions(selected_count),
-                        None,
-                        enabled,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.confirm_alias(false, Applying::Nothing, cx);
-                        window.focus(&this.pii.focus, cx);
-                    })),
-                )
-            })
-            .when(count > 0, |v| {
-                v.child(self.menu_heading(text::SAME_AS)).child(
-                    uniform_list(
-                        "direct-alias-targets",
-                        count,
-                        cx.processor(move |this, indices: Range<usize>, _, cx| {
-                            indices
-                                .map(|index| {
-                                    let popup::AliasTarget {
-                                        id: target,
-                                        alias,
-                                        original,
-                                        category,
-                                        ..
-                                    } = targets[index].clone();
-                                    let palette = this.theme.get().pdf_style();
-                                    this.menu_control(
-                                        SharedString::from(format!("direct-target-{target}")),
-                                        !this.pii.scanning(),
-                                        cx,
-                                    )
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(move || format!("target-{target}"))
-                                    })
-                                    .aria_label(text::use_alias(
-                                        &alias,
-                                        &original,
-                                        category.label(),
-                                    ))
-                                    .w_full()
-                                    .h(px(30.))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .when(this.pii.mapping.target_index == Some(index), |v| {
-                                        v.bg(palette.placeholder_bg)
-                                    })
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .child(alias),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_ellipsis()
-                                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                                            .text_color(palette.header_muted)
-                                            .child(original),
-                                    )
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.link_to_entity(target, cx);
-                                            window.focus(&this.pii.focus, cx);
-                                        },
-                                    ))
-                                })
-                                .collect()
-                        }),
-                    )
-                    .h(px((count as f32 * 30.).clamp(0., 180.)))
-                    .flex_shrink_0()
-                    .track_scroll(&self.pii.mapping.target_scroll),
-                )
-            })
-            .child(
-                self.menu_row(
-                    "direct-new-alias",
-                    text::NEW_ALIAS,
-                    new_alias,
-                    None,
+        let others = if draft.is_empty() || !changed {
+            self.other_category_targets()
+        } else {
+            0
+        };
+        let field = self.pii.mapping.alias.read(cx).focus_handle(cx);
+        self.focus_menu(
+            self.menu_surface("direct-alias-menu"),
+            &self.pii.mapping.alias_menu_focus,
+            &field,
+            // A panel menu opened over the popup closes first (#92).
+            |this, window, cx| {
+                !this.close_panel_menu(window, cx) && {
+                    this.pii.mapping.close_pickers();
+                    true
+                }
+            },
+            cx,
+        )
+        .when(changed && !draft.is_empty(), |v| {
+            v.child(
+                self.menu_action_row(
+                    "direct-use-alias",
+                    text::rename_to(draft),
+                    text::mentions(selected_count),
                     enabled,
                     cx,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.confirm_alias(false, Applying::Nothing, cx);
+                    window.focus(&this.pii.focus, cx);
+                })),
             )
-            .into_any_element()
+        })
+        .child(
+            self.menu_action_row("direct-new-alias", text::NEW_ALIAS, new_alias, enabled, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+        )
+        // The name it stands for now, ticked, before the others.
+        .child(self.menu_rule())
+        .child(self.menu_heading(text::SAME_AS))
+        .children(self.selected_entity().map(|current| {
+            self.menu_row(
+                "direct-current-alias",
+                self.known_person_name(current),
+                identity.alias.clone(),
+                Some(true),
+                enabled,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Its own alias back in the field: a search typed there
+                // must not become the alias (#1432 review).
+                if let Some(alias) = this.pii.review.identity(current).map(|i| i.alias.clone()) {
+                    this.pii
+                        .mapping
+                        .alias
+                        .update(cx, |input, cx| input.set_value(alias, cx));
+                }
+                this.pii.mapping.set_field_error(None);
+                this.pii.mapping.close_pickers();
+                window.focus(&this.pii.focus, cx);
+                cx.notify();
+            }))
+        }))
+        .when(count > 0, |v| {
+            v.child(
+                uniform_list(
+                    "direct-alias-targets",
+                    count,
+                    cx.processor(move |this, indices: Range<usize>, _, cx| {
+                        indices
+                            .map(|index| {
+                                let popup::AliasTarget {
+                                    id: target,
+                                    alias,
+                                    original,
+                                    category,
+                                    ..
+                                } = targets[index].clone();
+                                let palette = this.theme.get().pdf_style();
+                                this.menu_control(
+                                    SharedString::from(format!("direct-target-{target}")),
+                                    !this.pii.scanning(),
+                                    cx,
+                                )
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(move || format!("target-{target}"))
+                                })
+                                .aria_label(text::use_alias(&alias, &original, category.label()))
+                                .w_full()
+                                .h(px(30.))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .when(this.pii.mapping.target_index == Some(index), |v| {
+                                    v.bg(palette.placeholder_bg)
+                                })
+                                // The name first, as the reader knows it, on
+                                // the ticked row's line; its alias after.
+                                .child(div().w(px(12.)).flex_shrink_0())
+                                .child(div().flex_1().min_w_0().text_ellipsis().child(original))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_color(palette.header_muted)
+                                        .child(alias),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.link_to_entity(target, cx);
+                                        window.focus(&this.pii.focus, cx);
+                                    },
+                                ))
+                            })
+                            .collect()
+                    }),
+                )
+                .h(px((count as f32 * 30.).clamp(0., 180.)))
+                .flex_shrink_0()
+                .track_scroll(&self.pii.mapping.target_scroll),
+            )
+        })
+        .when(others > 0, |v| {
+            v.child(
+                self.menu_action_row(
+                    "direct-other-categories",
+                    text::OTHER_CATEGORIES,
+                    "›",
+                    enabled,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    // The row goes as the names it held back show: focus
+                    // goes back to the field, the menu stays open.
+                    this.pii.mapping.pickers.others = true;
+                    this.pii.mapping.pickers.alias = true;
+                    let field = this.pii.mapping.alias.read(cx).focus_handle(cx);
+                    window.focus(&field, cx);
+                    cx.notify();
+                })),
+            )
+        })
+        .into_any_element()
     }
     /// `Belongs to PERSON_1 ▾` for contacts and identifiers, or whenever an
     /// owner is set.
@@ -1657,6 +1905,13 @@ impl DocumentView {
 /// The context shown around a mention: about 30 characters before it and 45
 /// after. A cut that would split a word moves to the nearest space inside
 /// that span instead, so a snippet never starts or ends mid-word.
+/// Whether a hairline comes before `category` in a category menu, whose
+/// groups are people and organizations; contact and address; dates and
+/// identifiers; other (#1357, decision 32).
+pub(super) fn starts_group(category: Category) -> bool {
+    matches!(category, Category::Email | Category::Date | Category::Other)
+}
+
 pub(super) fn snippet_bounds(source: &str, range: &Range<usize>) -> (usize, usize) {
     // Inside an unclosed HTML tag such as `<span style=…>`: the cleanup
     // can't remove half a tag. Looks back at most 256 bytes.

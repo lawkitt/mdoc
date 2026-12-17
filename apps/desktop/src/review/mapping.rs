@@ -38,11 +38,22 @@ pub(super) enum Selection {
 }
 
 /// Inline popup pickers. Several may be open at once.
+/// A Keep waiting for its confirmation: the card's mention, the scope the
+/// key or button named, and how many places it reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct KeepAsk {
+    pub(super) annotation: u64,
+    pub(super) scope: Scope,
+    pub(super) places: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Pickers {
     pub alias: bool,
     pub owner: bool,
     pub category: bool,
+    /// The alias menu shows every category's names, not only its own.
+    pub others: bool,
 }
 impl Pickers {
     fn any(&self) -> bool {
@@ -140,6 +151,12 @@ pub(super) struct MappingUi {
     pub(super) target_index: Option<usize>,
     pub(super) target_scroll: gpui::UniformListScrollHandle,
     pub(in crate::review) field_error: Option<String>,
+    /// Keep as written asked to confirm, for this card's mention: a Keep
+    /// that reaches several places says what leaves first (#1432).
+    pub(super) confirm_keep: Option<KeepAsk>,
+    /// Inside the alias menu: it stays open while focus is in it, so Tab
+    /// reaches its rows from the field.
+    pub(super) alias_menu_focus: FocusHandle,
     remembered: std::collections::HashMap<u64, usize>,
     /// The popup's mention as (entity, index among its live and kept
     /// mentions): undo and redo flip kept and live without reordering them.
@@ -215,6 +232,7 @@ impl MappingUi {
         self.remembered.clear();
         self.pickers.alias = false;
         self.field_error = None;
+        self.confirm_keep = None;
         self.alias
             .update(cx, |input, cx| input.set_value(String::new(), cx));
     }
@@ -249,9 +267,11 @@ impl MappingUi {
         self.pickers = Pickers::default();
         self.target_index = None;
         self.field_error = None;
+        self.confirm_keep = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
     pub(super) fn set_scope(&mut self, scope: Scope) {
+        self.confirm_keep = None;
         self.scope = scope;
     }
     // Pickers float over the popup, so only one is open at a time.
@@ -439,6 +459,7 @@ impl MappingUi {
             entries_cache: Default::default(),
             scope: Scope::Entity,
             pickers: Pickers::default(),
+            confirm_keep: None,
             target_index: None,
             target_scroll: gpui::UniformListScrollHandle::new(),
             field_error: None,
@@ -478,6 +499,7 @@ impl MappingUi {
             focus: cx.focus_handle(),
             expand_all_focus: cx.focus_handle().tab_stop(true),
             popup_menu_focus: cx.focus_handle(),
+            alias_menu_focus: cx.focus_handle(),
             filter_focus: cx.focus_handle().tab_stop(true),
             filter_menu_focus: cx.focus_handle(),
             dismissed_hints: Default::default(),

@@ -138,6 +138,9 @@ enum DocxJob {
 pub(crate) struct PreviewState {
     split_ratio: Option<f32>,
     visible: bool,
+    /// An Original tool chosen from View or the palette before the pages
+    /// loaded; it runs once they have (#1436).
+    pub(crate) pending_tool: Option<crate::document::OriginalTool>,
     queued: bool,
     /// Committed attachment; source is the current request/retry target.
     attachment: Option<PathBuf>,

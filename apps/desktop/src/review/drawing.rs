@@ -3,8 +3,21 @@
 //! aliases as they leave, read-only. Either way a name is one unit the caret
 //! steps over, and a switch keeps the caret and its line where they were.
 use crate::document::{DocumentView, ReadingView};
-use gpui::{Context, Window, div, prelude::*, px};
+use gpui::{App, Context, Window, div, prelude::*, px};
 use mdoc_editor::NameSpan;
+
+/// What For AI's line leads with ([`DocumentView::for_ai_state`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ForAiState {
+    /// Names still to decide: a way back to the first.
+    Pending(usize),
+    /// Copy for AI needs this step first, such as finding names.
+    Step(crate::review::refusal::Step),
+    /// Names are being looked for; Copy for AI waits.
+    Checking,
+    Ready,
+    NothingReplaced,
+}
 
 impl DocumentView {
     /// The view the header's switch shows as chosen.
@@ -51,6 +64,56 @@ impl DocumentView {
         cx.notify();
     }
 
+    /// One of the Original's ⋯ tools, from View or the palette: the
+    /// Original shows first if it is closed.
+    pub(crate) fn original_tool(
+        &mut self,
+        tool: crate::document::OriginalTool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.preview.pdf().is_none() && self.preview.source().is_none() {
+            return;
+        }
+        if !self.preview.visible() {
+            self.toggle_preview(window, cx);
+        }
+        // Too narrow for both panes, as the view lays them out: the Original
+        // takes the view.
+        let content = self.chrome_width(window) - f32::from(self.replacements_panel_width(window));
+        if content < crate::document::SIDE_BY_SIDE_WIDTH && !self.original_selected {
+            self.show_reading_view(ReadingView::Original, window, cx);
+        }
+        match self.preview.pdf().cloned() {
+            Some(pdf) if pdf.read(cx).is_loaded() => apply_original_tool(&pdf, tool, cx),
+            // Still loading: the tool waits for its pages.
+            _ => self.preview.pending_tool = Some(tool),
+        }
+        cx.notify();
+    }
+}
+
+/// Run `tool` on a loaded Original. Paper or dark pages applies only where
+/// pages can be themed dark, as the pane's own ⋯ shows it.
+pub(crate) fn apply_original_tool(
+    pdf: &gpui::Entity<gpui_pdf::PdfView>,
+    tool: crate::document::OriginalTool,
+    cx: &mut App,
+) {
+    pdf.update(cx, |pdf, cx| match tool {
+        crate::document::OriginalTool::Outline => pdf.toggle_toc(cx),
+        crate::document::OriginalTool::FitWidth => pdf.fit_width(cx),
+        crate::document::OriginalTool::FitPage => pdf.fit_page(cx),
+        crate::document::OriginalTool::Paper => {
+            if pdf.has_dark_pages() {
+                let paper = pdf.original_paper();
+                pdf.set_original_paper(!paper, cx)
+            }
+        }
+    });
+}
+
+impl DocumentView {
     /// For AI's pending link: Text, on the first name still to decide,
     /// with its card open.
     pub(crate) fn review_first_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -147,17 +210,115 @@ impl DocumentView {
             .collect()
     }
 
-    /// For AI's label, pinned above the text so it never scrolls away:
-    /// what this is, and either the decision still to make or a reminder
-    /// that only reviewed names are replaced (detection is never proof).
+    /// What For AI's line leads with: the decision still to make, the step
+    /// Copy for AI needs first, or that the text is ready to copy.
+    pub(crate) fn for_ai_state(&self, cx: &App) -> ForAiState {
+        let pending = self.pending_decision_count(cx);
+        if self.pii.scanning() {
+            // Copy for AI waits for the scan; so does the line.
+            ForAiState::Checking
+        } else if pending > 0 {
+            ForAiState::Pending(pending)
+        } else if let Some(step) = self.copy_step(cx) {
+            ForAiState::Step(step)
+        } else if self.pii.review.applied().is_empty() {
+            ForAiState::NothingReplaced
+        } else {
+            ForAiState::Ready
+        }
+    }
+
+    /// For AI's line, pinned above the text so it never scrolls away: the
+    /// decision still to make, as a way back to it, or that the text is
+    /// ready to copy; then what was replaced and kept, and a reminder that
+    /// only reviewed names are replaced (detection is never proof).
     pub(crate) fn for_ai_label(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         if !self.pii.for_ai {
             return None;
         }
         let theme = self.theme.get();
         let p = theme.pdf_style();
-        let pending = self.pending_decision_count(cx);
+        let applied = self.pii.review.applied().len();
+        let kept = self.kept_mention_count(cx);
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
+        let mut counts: Vec<String> = [
+            (applied > 0).then(|| crate::document::text::places_replaced(applied)),
+            (kept > 0).then(|| crate::document::text::kept_count(kept)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let link = |id: &'static str, label: String| {
+            // A way forward, not only a warning, reached by Tab too.
+            crate::ui::focus_ring(id, theme)
+                .role(gpui::Role::Link)
+                .aria_label(label.clone())
+                .key_context("UiControl")
+                .tab_index(0)
+                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
+                .cursor_pointer()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(caution)
+                .hover(|s| s.underline())
+                .child(label)
+        };
+        let lead = match self.for_ai_state(cx) {
+            // Back to Text, on the first undecided name, its card open.
+            ForAiState::Pending(pending) => link(
+                "for-ai-pending",
+                format!(
+                    "{} · {} →",
+                    crate::document::text::still_to_decide(pending),
+                    crate::document::text::REVIEW_LINK
+                ),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.review_first_pending(window, cx)))
+            .into_any_element(),
+            // What Copy for AI would ask first, as its button runs it.
+            ForAiState::Step(step) => link(
+                "for-ai-step",
+                format!(
+                    "{} · {} →",
+                    crate::document::text::NOT_READY_TO_COPY,
+                    match step {
+                        crate::review::refusal::Step::FindNames => {
+                            crate::document::text::FIND_NAMES
+                        }
+                        _ => crate::document::text::REVIEW_LINK,
+                    }
+                ),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.run_copy_step(step, window, cx);
+            }))
+            .into_any_element(),
+            ForAiState::Checking => div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(p.header_fg)
+                .child(crate::document::text::CHECKING_NAMES)
+                .into_any_element(),
+            state @ (ForAiState::Ready | ForAiState::NothingReplaced) => {
+                let state = if state == ForAiState::Ready {
+                    crate::document::text::READY_TO_COPY
+                } else {
+                    crate::document::text::NOTHING_REPLACED
+                };
+                div()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(p.header_fg)
+                    .child(if counts.is_empty() {
+                        format!("{state}.")
+                    } else {
+                        state.to_string()
+                    })
+                    .into_any_element()
+            }
+        };
+        // The counts end a sentence, so the reminder follows without a
+        // separator a wrapped line could strand.
+        if let Some(last) = counts.last_mut() {
+            last.push('.');
+        }
         Some(
             div()
                 .id("for-ai-label")
@@ -170,42 +331,17 @@ impl DocumentView {
                 .text_size(px(crate::ui::tokens::TEXT_SMALL))
                 .line_height(px(16.))
                 .text_color(p.header_muted)
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(p.header_fg)
-                        .child(crate::document::text::WHAT_WILL_BE_COPIED),
+                .child(lead)
+                .children(
+                    counts
+                        .into_iter()
+                        .flat_map(|part| [div().child("·"), div().child(part)]),
                 )
-                .child("·")
-                .child(crate::document::text::READ_ONLY)
-                .child("·")
-                .child(if pending > 0 {
-                    // A way forward, not only a warning: back to Text, on
-                    // the first undecided name, its card open.
-                    div()
-                        .id("for-ai-pending")
-                        .role(gpui::Role::Link)
-                        .cursor_pointer()
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(caution)
-                        .hover(|s| s.underline())
-                        .child(format!(
-                            "{} · {} →",
-                            crate::document::text::still_to_decide(pending),
-                            crate::document::text::REVIEW_LINK
-                        ))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.review_first_pending(window, cx)
-                            }),
-                        )
-                        .into_any_element()
+                .child(div().child(if kept > 0 {
+                    crate::document::text::KEPT_STAY_VISIBLE
                 } else {
-                    div()
-                        .text_color(p.header_fg)
-                        .child(crate::document::text::CHECK_FOR_MISSED)
-                        .into_any_element()
-                })
+                    crate::document::text::CHECK_FOR_MISSED
+                }))
                 .into_any_element(),
         )
     }

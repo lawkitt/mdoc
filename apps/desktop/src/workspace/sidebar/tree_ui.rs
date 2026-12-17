@@ -847,7 +847,14 @@ impl Workspace {
                 )]
             }
         };
-        let (movable, reason) = match &shown {
+        // Whether it moves is its tab's to say when it is open, shown or
+        // not: one awaiting conversion or loading refuses the move.
+        let open = shown.clone().or_else(|| {
+            let id = mdoc_store::document_id::DocumentId::Vault(document.clone());
+            let tab = self.find_document(&id, None, cx)?;
+            Some((tab, self.tab_view(tab)?))
+        });
+        let (movable, reason) = match &open {
             Some((tab, view)) => (self.can_move(*tab, cx), view.read(cx).move_reason()),
             None => (self.document_movable(document), None),
         };
@@ -855,6 +862,26 @@ impl Workspace {
         // pointer.
         let (at, under_button) = (menu.at, menu.under_button);
         let (tab, moved) = (shown.as_ref().map(|(tab, _)| *tab), document.clone());
+        // A Project's document leaves it in one step (#1434).
+        if self.project_of(document.as_str()).is_some() {
+            let (workspace, unfiled) = (workspace.clone(), document.clone());
+            items.push(
+                MenuItem::new(
+                    "menu-move-to-unfiled",
+                    Icon::Inbox,
+                    crate::workspace::projects::MOVE_TO_UNFILED,
+                    1,
+                    move |window, cx| {
+                        workspace
+                            .update(cx, |this, cx| {
+                                this.move_document(unfiled.clone(), None, window, cx)
+                            })
+                            .ok();
+                    },
+                )
+                .enabled(movable, reason),
+            );
+        }
         let move_to = workspace.clone();
         items.push(
             MenuItem::new(

@@ -220,7 +220,7 @@ alias, category, Apply, Undo or Keep action.
 **Other category**: the manual-only neutral category with `REDACTED_n`
 aliases.
 
-**Undo replacement**: restoring applied text as a proposal keeping its alias.
+**Undo replacement**: applied text back to a proposal, alias kept; UI label **Review again**.
 **Keep original**: an Unfiled Keep restoring the original.
 
 **Close review**: hiding candidate highlights while keeping edits; it does not

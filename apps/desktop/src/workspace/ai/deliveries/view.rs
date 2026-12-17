@@ -3,7 +3,7 @@
 use crate::ui;
 use crate::workspace::Workspace;
 use crate::workspace::ai::text;
-use gpui::{AnyElement, Context, SharedString, prelude::*, px};
+use gpui::{AnyElement, Context, prelude::*};
 
 impl Workspace {
     /// The AI card's badge: how many things arrived and are not opened
@@ -30,27 +30,6 @@ impl Workspace {
                 .child(ui::badge(text::new_count(count), ui::Tone::Neutral, theme))
                 .on_click(cx.listener(|this, _, window, cx| this.open_newest(window, cx)))
                 .into_any_element(),
-        )
-    }
-
-    /// The collapsed rail's count of what arrived, over the AI icon.
-    pub(in crate::workspace) fn ai_rail_badge(&self) -> Option<AnyElement> {
-        let count = self.ai.project.unseen().len();
-        if count == 0 {
-            return None;
-        }
-        let theme = self.window.theme.get();
-        Some(
-            ui::count_badge(
-                SharedString::from(text::badge_count(count)),
-                ui::Tone::Neutral,
-                theme,
-            )
-            .when(cfg!(test), |v| v.debug_selector(|| "rail-ai-badge".into()))
-            .absolute()
-            .top(px(1.))
-            .right(px(0.))
-            .into_any_element(),
         )
     }
 }

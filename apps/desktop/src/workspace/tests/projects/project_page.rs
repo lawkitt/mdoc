@@ -269,3 +269,49 @@ fn a_project_change_that_failed_can_be_made_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(vault(&tabs, cx).project(&project).unwrap().name, "Renamed");
 }
+
+/// #1434: from its card or its row, a member opens on a click and leaves for
+/// Unfiled from its menu, and the layout chosen is saved with the session.
+fn a_member_opens_and_leaves(cx: &mut TestAppContext, as_list: bool) {
+    cx.update(crate::bind_all_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, id) = in_project(cx, dir.path());
+    let show_page = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        tabs.update_in(cx, |tabs, window, cx| {
+            tabs.open_project(&id, window, cx);
+            tabs.set_project_layout(as_list, window, cx);
+        });
+        cx.run_until_parked();
+    };
+    show_page(&tabs, cx);
+    click_toolbar(cx, "project-document-0");
+    cx.update(|_, cx| {
+        let w = tabs.read(cx);
+        assert!(w.project_ui.page.is_none(), "the click left the page");
+        assert_eq!(w.tabs.active(), tab, "and showed the member");
+    });
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
+    let before = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert_eq!(before.project.as_deref(), Some(id.as_str()));
+    show_page(&tabs, cx);
+    click_toolbar(cx, "project-document-menu-0");
+    click_toolbar(cx, "menu-move-to-unfiled");
+    cx.run_until_parked();
+    // The Vault holds the same document, Unfiled, its text untouched.
+    let after = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert_eq!(after.project, None);
+    assert_eq!(after.markdown, before.markdown);
+    assert_eq!(project_of_tab(&tabs, cx, tab), None);
+    let saved = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
+    assert_eq!(saved.project_list, as_list);
+}
+
+#[gpui::test]
+fn a_member_opens_and_leaves_from_its_card(cx: &mut TestAppContext) {
+    a_member_opens_and_leaves(cx, false);
+}
+
+#[gpui::test]
+fn a_member_opens_and_leaves_from_its_row(cx: &mut TestAppContext) {
+    a_member_opens_and_leaves(cx, true);
+}

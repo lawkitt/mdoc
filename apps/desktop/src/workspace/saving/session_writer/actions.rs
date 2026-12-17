@@ -14,6 +14,7 @@ impl Workspace {
             sidebar_choice: self.sidebar.choice(),
             theme_choice: self.window.theme_choice,
             expanded_projects: self.tree.expanded_ids(),
+            project_list: self.project_ui.as_list,
             ..Session::default()
         };
         for tab in &self.tabs {
