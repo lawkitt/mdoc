@@ -129,8 +129,8 @@ fn document_menu(d: &mut Driver) -> Result<()> {
             .first()
             .and_then(|summary| mdoc_store::document_id::VaultId::parse(&summary.id))
             .ok_or("no document row")?;
-        // Under the first Unfiled row's label.
-        let position = gpui::point(px(48.), px(230.));
+        // A right-click on the first Unfiled row's name.
+        let position = gpui::point(px(150.), px(296.));
         let of = crate::workspace::object_menu::MenuOf::Document(document);
         w.open_object_menu(of, position, false, window, cx);
         Ok::<_, String>(())

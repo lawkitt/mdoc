@@ -20,6 +20,7 @@ impl Render for Workspace {
             self.sidebar
                 .escape_to(self.sidebar_controls.rail_toggle_focus.clone());
         }
+        self.sync_more_pressed(cx);
         // The move menu goes with the document it was opened for.
         if let Some(tab) = self.sidebar_controls.move_menu
             && (tab != self.tabs.active() || self.showing_overview(cx))

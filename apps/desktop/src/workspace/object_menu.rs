@@ -56,12 +56,6 @@ impl Workspace {
         self.close_object_menu(false, window, cx);
         self.sidebar_controls.document_menu = None;
         self.sidebar_controls.move_menu = None;
-        if let Some(view) = tab.and_then(|tab| self.tab_view(tab)) {
-            view.update(cx, |view, cx| {
-                view.more_open = true;
-                cx.notify();
-            });
-        }
         self.menus.menu_return = window.focused(cx);
         self.object_menu = Some(ObjectMenu {
             of,
@@ -104,19 +98,35 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(menu) = self.object_menu.take() else {
+        if self.object_menu.take().is_none() {
             return;
-        };
-        if let Some(view) = menu.tab.and_then(|tab| self.tab_view(tab)) {
-            view.update(cx, |view, cx| {
-                view.more_open = false;
-                cx.notify();
-            });
         }
         if let Some(focus) = self.menus.menu_return.take().filter(|_| refocus) {
             window.focus(&focus, cx);
         }
         cx.notify();
+    }
+
+    /// The shown document's ⋯ looks pressed while its menu, or the move
+    /// menu that menu opened under it, is open.
+    pub(in crate::workspace) fn sync_more_pressed(&self, cx: &mut Context<Self>) {
+        let Some(view) = self.active_view() else {
+            return;
+        };
+        let tab = self.tabs.active();
+        let pressed = self
+            .object_menu
+            .as_ref()
+            .is_some_and(|menu| menu.tab == Some(tab))
+            || (self.sidebar_controls.move_menu_right
+                && self.sidebar_controls.move_menu == Some(tab)
+                && self.sidebar_controls.document_menu.is_some());
+        if view.read(cx).more_open != pressed {
+            view.update(cx, |view, cx| {
+                view.more_open = pressed;
+                cx.notify();
+            });
+        }
     }
 
     /// The open menu, over the page it was opened on.

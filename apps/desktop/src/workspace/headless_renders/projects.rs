@@ -110,9 +110,10 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.change(|w, window, cx| {
         w.show_project_segment(Segment::Documents, cx);
         let width = window.viewport_size().width;
-        let at = gpui::point(width / 2. + gpui::px(260.), gpui::px(118.));
+        // The ⋯'s bottom right corner, as its click passes it.
+        let at = gpui::point(width / 2. + gpui::px(460.), gpui::px(114.));
         let of = crate::workspace::object_menu::MenuOf::Project(id.clone());
-        w.open_object_menu(of, at, false, window, cx);
+        w.open_object_menu(of, at, true, window, cx);
     })?;
     d.capture_with("project-page-menu", json!({"project_page": true}))?;
     d.key("escape")?;

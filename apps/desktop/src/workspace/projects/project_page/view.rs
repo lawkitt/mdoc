@@ -224,6 +224,9 @@ impl Workspace {
             .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
             .clone();
         let open = self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
+        // Its menu hangs from its right edge, as the document's ⋯ does.
+        let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
+        let drawn = bounds.clone();
         ui::reveal_focus(
             ui::header_menu_icon(
                 id.clone(),
@@ -239,11 +242,16 @@ impl Workspace {
                     .group_hover(row, |v| v.opacity(1.))
                     .focus(|v| v.opacity(1.))
             })
-            .on_click(cx.listener(
-                move |this, event: &gpui::ClickEvent, window, cx| {
-                    this.open_object_menu(of.clone(), event.position(), false, window, cx)
-                },
-            )),
+            .child(
+                gpui::canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0(),
+            )
+            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                let b = bounds.get();
+                let at = gpui::point(b.right(), b.bottom());
+                this.open_object_menu(of.clone(), at, true, window, cx)
+            })),
             focus,
             page.scroll.clone(),
         )
