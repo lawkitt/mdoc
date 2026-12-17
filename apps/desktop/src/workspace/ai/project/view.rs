@@ -100,54 +100,6 @@ impl Workspace {
         Some(card.into_any_element())
     }
 
-    /// The collapsed rail's mark of the AI project: its colour, its name
-    /// in the tooltip, its page on a click.
-    pub(in crate::workspace) fn ai_rail_icon(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.ai.connector.as_ref()?;
-        let theme = self.window.theme.get();
-        let shared = self
-            .ai_shared()
-            .and_then(|id| self.projects.project(&id).cloned());
-        let label = match &shared {
-            Some(project) => text::shared_with_ai_apps(&project.name),
-            None => text::NO_PROJECT_SHARED_WITH_AI_APPS.to_string(),
-        };
-        let open = shared.as_ref().map(|project| project.id.clone());
-        let badge = self.ai_rail_badge();
-        let label = match self.ai.project.unseen().len() {
-            0 => label,
-            count => text::with_new(label, count),
-        };
-        let counts = badge.is_some();
-        Some(
-            div()
-                .relative()
-                .child(
-                    ui::header_icon("rail-ai-project", label, ui::Icon::Reply, theme, false)
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "rail-ai-project".into())
-                        })
-                        .size(px(32.))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.ai_rail_clicked(counts, open.as_deref(), window, cx)
-                        })),
-                )
-                .children(badge)
-                .when_some(shared.filter(|_| !counts), |v, _| {
-                    v.child(
-                        div()
-                            .absolute()
-                            .top(px(6.))
-                            .right(px(6.))
-                            .size(px(7.))
-                            .rounded_full()
-                            .bg(style::project_mark(theme)),
-                    )
-                })
-                .into_any_element(),
-        )
-    }
-
     /// The share prompt: a card at the window's bottom left, over the
     /// sidebar's foot. It takes no focus. While a dialog or sheet is up it
     /// waits, and shows once that closes: it is drawn above the window's

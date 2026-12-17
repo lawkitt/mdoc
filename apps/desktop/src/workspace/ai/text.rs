@@ -18,16 +18,6 @@ pub(crate) fn open_project(name: impl Display) -> String {
 pub(crate) const STOP_SHARING: &str = "Stop sharing";
 /// The indicator with nothing shared.
 pub(crate) const NO_PROJECT_SHARED: &str = "No Project shared";
-/// The rail icon's label while Project `name` is shared.
-pub(crate) fn shared_with_ai_apps(name: impl Display) -> String {
-    format!("Shared with AI apps: {name}")
-}
-/// The rail icon's label with nothing shared.
-pub(crate) const NO_PROJECT_SHARED_WITH_AI_APPS: &str = "No Project shared with AI apps";
-/// The rail icon's label, `label`, with `count` arrivals not opened yet.
-pub(crate) fn with_new(label: impl Display, count: usize) -> String {
-    format!("{label}. {count} new, open the newest")
-}
 /// The notice when AI app `app` asked and there is no Project to share.
 pub(crate) fn asked_with_no_project(app: impl Display) -> String {
     format!("{app} asked for documents. Make a Project to share it with AI apps.")
@@ -137,10 +127,6 @@ pub(crate) fn new_from_ai_apps(count: usize) -> String {
 /// The badge's text.
 pub(crate) fn new_count(count: usize) -> String {
     format!("{count} new")
-}
-/// The collapsed rail's badge: the count alone.
-pub(crate) fn badge_count(count: usize) -> String {
-    count.to_string()
 }
 
 // Ask.

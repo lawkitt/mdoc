@@ -59,6 +59,7 @@ impl Workspace {
                 Command::DecisionHistory => ui::Icon::Clock,
                 Command::Notes => ui::Icon::PanelRight,
                 Command::SourceReply => ui::Icon::Reply,
+                Command::Original(_) => ui::Icon::PanelRight,
                 Command::ExpandIdentities => ui::Icon::ExpandAll,
                 Command::CollapseIdentities => ui::Icon::CollapseAll,
                 Command::ToggleSidebar => ui::Icon::Sidebar,

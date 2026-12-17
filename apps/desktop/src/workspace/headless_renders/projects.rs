@@ -67,6 +67,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         }),
         live_mentions,
     )?;
+    documents_layouts(d, &id)?;
     // Its saved replies: one of the Project's, from ChatGPT.
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
@@ -111,7 +112,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         w.show_project_segment(Segment::Documents, cx);
         let width = window.viewport_size().width;
         // The ⋯'s bottom right corner, as its click passes it.
-        let at = gpui::point(width / 2. + gpui::px(460.), gpui::px(114.));
+        let at = gpui::point(width / 2. + gpui::px(560.), gpui::px(114.));
         let of = crate::workspace::object_menu::MenuOf::Project(id.clone());
         w.open_object_menu(of, at, true, window, cx);
     })?;
@@ -276,4 +277,110 @@ pub(super) fn delete(d: &mut Driver, id: String) -> Result<()> {
     d.change(|w, window, cx| w.delete_project(id, window, cx))?;
     d.capture("confirm-delete-project")?;
     d.key("escape")
+}
+
+/// The Documents segment's cards and rows (#1434): a card's menu with Move
+/// to Unfiled, the list, seven members with near-identical long titles in
+/// both layouts and a narrow window, then the two members again.
+fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
+    d.change(|w, window, cx| {
+        let member = (w.member_summaries(id).first())
+            .and_then(|summary| mdoc_store::document_id::VaultId::parse(&summary.id))
+            .ok_or("a member")?;
+        // A right-click inside the first card.
+        let _ = window;
+        let at = gpui::point(gpui::px(330.), gpui::px(300.));
+        let of = crate::workspace::object_menu::MenuOf::Document(member);
+        w.open_object_menu(of, at, false, window, cx);
+        Ok::<_, String>(())
+    })??;
+    d.capture_with("project-document-menu", json!({"project_page": true}))?;
+    d.key("escape")?;
+    d.change(|w, window, cx| w.set_project_layout(true, window, cx))?;
+    d.capture_with("project-page-list", json!({"project_page": true}))?;
+    d.change(|w, window, cx| w.set_project_layout(false, window, cx))?;
+    let added = d.change(|w, _, _| -> Result<Vec<String>> {
+        use mdoc_vault::SourceKind;
+        let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
+        let mut added = Vec::new();
+        for (title, kind, ready) in [
+            (
+                "Services Agreement — executed version signed by both parties",
+                SourceKind::Pdf,
+                true,
+            ),
+            (
+                "Services Agreement — draft 3 with comments from counsel",
+                SourceKind::Word,
+                false,
+            ),
+            ("Services Agreement — draft 2", SourceKind::Word, true),
+            ("Disclosure list", SourceKind::Spreadsheet, false),
+            ("Hearing bundle index", SourceKind::Scan, false),
+        ] {
+            let created = vault
+                .create_document(mdoc_vault::NewDocument {
+                    project: Some(id.to_string()),
+                    title: title.into(),
+                    source_kind: kind,
+                    origin: mdoc_vault::DocumentOrigin::Ordinary,
+                    markdown: "# Public fixture text\n".into(),
+                })
+                .map_err(|e| e.to_string())?
+                .id;
+            if ready {
+                vault
+                    .update_document(&created, |document| document.scanned = true)
+                    .map_err(|e| e.to_string())?;
+            }
+            added.push(created);
+        }
+        Ok(added)
+    })??;
+    d.capture_with("project-page-many", json!({"project_page": true}))?;
+    d.change(|w, window, cx| w.set_project_layout(true, window, cx))?;
+    d.capture_with("project-page-many-list", json!({"project_page": true}))?;
+    d.change(|w, window, cx| w.set_project_layout(false, window, cx))?;
+    let (width, height) = d.change(|_, window, _| {
+        let size = window.viewport_size();
+        (f32::from(size.width), f32::from(size.height))
+    })?;
+    d.resize(720., height)?;
+    d.capture_with(
+        "project-page-narrow",
+        json!({"project_page": true, "viewport": [720., height]}),
+    )?;
+    // The list at its narrowest: the sidebar at its widest beside it.
+    let sidebar = d.change(|w, window, cx| {
+        let before = w.sidebar.width();
+        // Expanded by hand in the narrow window, at its widest.
+        let _ = w.sidebar.toggle(std::time::Instant::now());
+        w.sidebar.begin_resize();
+        w.sidebar
+            .resize_to(crate::workspace::sidebar::state::MAX_WIDTH);
+        let _ = w.sidebar.end_resize();
+        w.set_project_layout(true, window, cx);
+        before
+    })?;
+    d.capture_with(
+        "project-page-narrow-list",
+        json!({"project_page": true, "viewport": [720., height]}),
+    )?;
+    d.change(|w, window, cx| {
+        w.sidebar.begin_resize();
+        w.sidebar.resize_to(sidebar);
+        let _ = w.sidebar.end_resize();
+        let _ = w.sidebar.toggle(std::time::Instant::now());
+        w.set_project_layout(false, window, cx);
+    })?;
+    d.resize(width, height)?;
+    d.change(|w, _, cx| -> Result<()> {
+        let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
+        for document in &added {
+            vault.delete_document(document).map_err(|e| e.to_string())?;
+        }
+        cx.notify();
+        Ok(())
+    })??;
+    Ok(())
 }

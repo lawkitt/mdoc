@@ -10,6 +10,7 @@ const DOCUMENT: &[&str] = &[
     "more-paste-reply",
     "more-copy-markdown",
     "more-export",
+    "menu-move-to-unfiled",
     "more-move",
     "more-notes",
     "more-history",

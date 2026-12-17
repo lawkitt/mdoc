@@ -132,7 +132,7 @@ impl DocumentView {
         } else if keep {
             self.keep_originals(window, cx);
         } else {
-            self.apply_scope(cx);
+            self.replace_in_scope(cx);
         }
         // The key names its own scope; the segment keeps showing the chosen
         // one.
@@ -140,6 +140,18 @@ impl DocumentView {
         true
     }
 
+    /// A Keep key in the card: a replaced name goes back to review as
+    /// before; a proposal keeps through the card's question (#1432 review).
+    fn popup_keep_key(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .active_annotation()
+            .is_some_and(|a| a & APPLIED_ID != 0)
+        {
+            self.decide(scope, true, window, cx);
+        } else {
+            self.keep_asking(scope, window, cx);
+        }
+    }
     /// A decision on the panel's keyboard row. The selection stays on the
     /// mention acted on; a kept mention leaves the list, so its group header
     /// takes the cursor.
@@ -394,24 +406,30 @@ impl DocumentView {
             )
             .on_action(
                 cx.listener(|this, _: &crate::review::KeepThis, window, cx| {
-                    this.decide(Scope::Mention, true, window, cx);
+                    this.popup_keep_key(Scope::Mention, window, cx);
                     cx.stop_propagation();
                 }),
             )
             .on_action(
                 cx.listener(|this, _: &crate::review::KeepSame, window, cx| {
-                    this.decide(Scope::Wording, true, window, cx);
+                    this.popup_keep_key(Scope::Wording, window, cx);
                     cx.stop_propagation();
                 }),
             )
             .on_action(cx.listener(|this, _: &crate::review::KeepAll, window, cx| {
-                this.decide(Scope::Entity, true, window, cx);
+                this.popup_keep_key(Scope::Entity, window, cx);
                 cx.stop_propagation();
             }))
             // Space toggles the bar's ☑ Replace, in the selected scope.
             .on_action(
                 cx.listener(|this, _: &crate::review::PanelKeep, window, cx| {
-                    this.toggle_replace(window, cx);
+                    // Space keeps through the same question as the button;
+                    // on a kept name it reviews again.
+                    if this.active_is_kept() {
+                        this.toggle_replace(window, cx);
+                    } else {
+                        this.keep_asking(this.pii.mapping.scope, window, cx);
+                    }
                     cx.stop_propagation();
                 }),
             )
@@ -537,10 +555,18 @@ impl DocumentView {
         if panel {
             self.panel_select_mention(annotation, cx);
             self.panel_decide(scope, true, window, cx);
-        } else {
+        } else if annotation & APPLIED_ID != 0 || scope == Scope::Mention {
             self.pii.dismiss_popup();
             self.sync_replacement_annotation(annotation, cx);
             self.decide(scope, true, window, cx);
+        } else {
+            // A Keep beyond one place asks on the name's card first, as the
+            // card's own Keep does (#1432 review).
+            self.activate_annotation(annotation, window, cx);
+            self.keep_asking(scope, window, cx);
+            if self.pii.mapping.confirm_keep.is_none() {
+                self.pii.dismiss_popup();
+            }
         }
     }
 

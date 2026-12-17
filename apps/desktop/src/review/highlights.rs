@@ -1,6 +1,6 @@
-//! The review's highlights in the editor: proposals in their category's
-//! colour, replacements in the alias blue and kept originals dotted, and
-//! how they flash, roll and fade as a decision lands.
+//! The review's highlights in the editor: a dotted line for what needs
+//! review, one blue hairline for a replacement, nothing for a kept
+//! original, and how they flash, roll and fade as a decision lands.
 use super::{APPLIED_ID, KEPT_ID};
 use crate::document::DocumentView;
 use gpui::{Context, Hsla};
@@ -42,8 +42,10 @@ impl DocumentView {
             };
             annotations.push(if candidate_first {
                 let occurrence = candidates.next().unwrap();
-                // A proposal: its category's solid underline, no fill (a fill
-                // only while hovered or chosen); the glyphs keep their colour.
+                // Needs review: dotted, in the one proposal colour (#1432);
+                // the category's colour is the card's and the menu's dots. A
+                // fill only while hovered or chosen; the glyphs keep their
+                // colour.
                 let category = review
                     .occurrence_identity(occurrence.variant, &occurrence.range)
                     .and_then(|id| review.identity(id))
@@ -57,13 +59,13 @@ impl DocumentView {
                     active_color: Hsla { a: 0.2, ..tint },
                     border: gpui::transparent_black(),
                     text_color: None,
-                    underline: Some(Hsla { a: 0.9, ..tint }),
-                    line: mdoc_editor::UnderlineLine::Solid,
+                    underline: Some(accent),
+                    line: mdoc_editor::UnderlineLine::Dotted,
                 }
             } else {
                 let occurrence = applied.next().unwrap();
-                // Text: the real wording over a blue double underline. For
-                // AI: the alias itself in blue, as it leaves.
+                // Text: the real wording over one quiet blue hairline. For
+                // AI: the alias itself in blue, as it leaves, no line.
                 let for_ai = self.pii.for_ai;
                 mdoc_editor::SourceAnnotation {
                     id: APPLIED_ID | occurrence.id,
@@ -76,12 +78,12 @@ impl DocumentView {
                     border: gpui::transparent_black(),
                     text_color: for_ai.then(|| theme.applied_text()),
                     underline: (!for_ai).then_some(applied_accent),
-                    line: mdoc_editor::UnderlineLine::Double,
+                    line: mdoc_editor::UnderlineLine::Hairline,
                 }
             });
         }
-        // Kept originals keep a quiet dotted underline while reviewing; a
-        // click reopens their controls.
+        // Kept originals carry no line: they read as plain text. Hovered
+        // or chosen they tint, and a click reopens their card.
         if show_candidates {
             let muted = theme.pdf_style().header_muted;
             annotations.extend(self.kept_entries().into_iter().map(|(range, _, _)| {
@@ -92,7 +94,7 @@ impl DocumentView {
                     active_color: Hsla { a: 0.14, ..muted },
                     border: gpui::transparent_black(),
                     text_color: None,
-                    underline: Some(Hsla { a: 0.75, ..muted }),
+                    underline: None,
                     line: mdoc_editor::UnderlineLine::Dotted,
                 }
             }));

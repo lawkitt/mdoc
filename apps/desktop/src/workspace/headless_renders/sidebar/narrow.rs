@@ -87,6 +87,14 @@ pub(in crate::workspace::headless_renders) fn scenes(
         json!({"viewport": [720., 480.], "sidebar_expanded": true, "sidebar_width": 240.}),
     )?;
     d.resize(WIDTH, HEIGHT)?;
+    // Hidden by the user at full width: nothing stays at the window's edge,
+    // and the toggle and ‹ › keep their places in the title row (#1436).
+    d.change(|w, _, cx| {
+        w.sidebar.restore(false, Some(false));
+        cx.notify();
+    })?;
+    d.settle()?;
+    d.capture_with("sidebar-hidden", json!({"sidebar_expanded": false}))?;
     d.change(|w, _, cx| {
         w.sidebar.restore(true, Some(true));
         cx.notify();

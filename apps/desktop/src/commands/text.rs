@@ -88,6 +88,11 @@ pub(crate) const TOGGLE_SIDEBAR_MENU: &str = "Toggle Sidebar";
 pub(crate) const FOCUS: &str = "Focus";
 pub(crate) const EDIT: &str = "Text";
 pub(crate) const ORIGINAL: &str = "Original";
+/// The Original's tools that live in its ⋯ menu, also in View and the palette.
+pub(crate) const ORIGINAL_OUTLINE: &str = "Original outline";
+pub(crate) const ORIGINAL_FIT_WIDTH: &str = "Fit Original to width";
+pub(crate) const ORIGINAL_FIT_PAGE: &str = "Fit Original page";
+pub(crate) const ORIGINAL_PAPER: &str = "Original paper or dark pages";
 pub(crate) const PSEUDONYMIZED: &str = "For AI";
 pub(crate) const SIDE_BY_SIDE: &str = "Side by side";
 pub(crate) const SIDE_BY_SIDE_MENU: &str = "Side by Side";

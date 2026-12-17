@@ -304,19 +304,22 @@ pub(super) const COULD_NOT_PROPOSE_AGAIN: &str =
 // ---- The replacement popup ------------------------------------------------------------------
 
 pub(super) const CANCEL_ADDITION: &str = "Cancel addition";
-pub(super) fn tick_to_propose(in_scope: impl Display) -> String {
-    format!("Replace · tick to propose {in_scope} again")
+/// What Keep and Review again do, for a screen reader: how many places.
+pub(super) fn keep_in(places: usize) -> String {
+    match places {
+        1 => "Keep as written here".into(),
+        n => format!("Keep as written in {n} places"),
+    }
 }
-pub(super) fn untick_to_keep(in_scope: impl Display) -> String {
-    format!("Replace · untick to keep {in_scope} originals")
+pub(super) fn review_again_in(places: usize) -> String {
+    match places {
+        1 => "Review again here".into(),
+        n => format!("Review again in {n} places"),
+    }
 }
-pub(super) const TICK_TO_REPLACE_AGAIN: &str = "Tick to replace again (Space)";
 /// Keep's tooltip, in Unfiled alone (#1429): what keeping lets leave.
 pub(super) const KEEP_SHARES_AS_WRITTEN: &str =
     "This text will be included as written when sharing with AI.";
-pub(super) fn kept_as_original(alias: impl Display) -> String {
-    format!("Kept as the original; tick Replace to use {alias}")
-}
 pub(super) const CORRECT_CATEGORY: &str = "Correct category for selected scope";
 pub(super) const PREVIOUS_MENTION: &str = "Previous mention";
 pub(super) fn previous_mention_of(alias: impl Display) -> String {
@@ -343,6 +346,8 @@ pub(super) fn mentions(selected_count: usize) -> String {
     format!("{selected_count} mentions")
 }
 pub(super) const SAME_AS: &str = "Same as…";
+/// The alias menu's row for names of other categories.
+pub(super) const OTHER_CATEGORIES: &str = "Other categories";
 pub(super) fn use_alias(
     alias: impl Display,
     original: impl Display,
@@ -469,11 +474,33 @@ pub(super) fn share_status(
 }
 
 /// The replacement tip: an applied identity's suffix, and how to edit it.
-pub(super) const DOT_APPLIED: &str = " · replaced";
-pub(super) const KEPT_CLICK_TO_EDIT: &str = "Kept as written · click to review";
-pub(super) const CLICK_TO_EDIT: &str = "Click to review";
-/// An applied name's hover: what the click offers.
-pub(super) const CLICK_TO_UNDO: &str = "Click to review or undo";
+/// A name's state, as its tip and its card say it.
+pub(super) const NEEDS_REVIEW: &str = "Needs review";
+pub(super) const KEPT_AS_WRITTEN: &str = "Kept as written";
+pub(super) const REPLACED: &str = "Replaced";
+/// The card's alias row: what the alias is while a proposal, and once it
+/// is what AI sees; a kept name's is its own wording.
+pub(super) const SUGGESTED: &str = "Suggested";
+pub(super) const FOR_AI: &str = "For AI";
+pub(super) const VISIBLE_IN_AI_COPY: &str = "Visible in the AI copy";
+/// A Keep that reaches several places asks first.
+pub(super) fn keep_everywhere(places: usize) -> String {
+    format!("All {places} places will show the original wording in the AI copy.")
+}
+/// The confirmation's Keep, saying how far it reaches.
+pub(super) fn keep_all(places: usize) -> String {
+    format!("Keep all {places}")
+}
+pub(super) fn same_as_name(name: impl Display) -> String {
+    format!("Same as {name}")
+}
+/// "Place 2 of 9": where the card's mention is among its name's.
+pub(super) fn place_of(at: usize, of: usize) -> String {
+    format!("Place {at} of {of}")
+}
+pub(super) fn replaced_with(alias: impl Display) -> String {
+    format!("Replaced with {alias}")
+}
 
 // ---- The AI reply ------------------------------------------------------------------------------
 
@@ -643,8 +670,6 @@ pub(crate) const REVIEW_DID_NOT_OPEN: &str =
 
 // ---- The name card ------------------------------------------------------------------------------
 
-pub(super) const REPLACE_WITH: &str = "Replace with";
-pub(super) const REPLACED_WITH: &str = "AI copy uses";
 /// A kept name's consequence, said where the choice is made.
 pub(super) fn kept_as_written(original: &str) -> String {
     format!(
@@ -655,9 +680,8 @@ pub(super) fn kept_as_written(original: &str) -> String {
 /// Keep: the card's buttons never carry the name, which the card's title
 /// already shows.
 pub(super) const KEEP_AS_WRITTEN: &str = "Keep as written";
-pub(super) const RETURN_TO_REVIEW: &str = "Undo replacement";
-/// A kept name back to a proposal, to decide again.
-pub(super) const DONT_KEEP: &str = "Don't keep";
+/// Back to Needs review, from Replaced or Kept.
+pub(super) const REVIEW_AGAIN: &str = "Review again";
 /// The restored reply's label over its text.
 pub(super) const RESTORED_AI_REPLY: &str = "Restored AI reply";
 

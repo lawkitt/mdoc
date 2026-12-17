@@ -12,13 +12,11 @@ use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Collapsed by a narrowing window, the list's focus moves to the
-        // rail's toggle, as a collapse by the toggle does.
+        // title row's toggle, as a collapse by the toggle does.
         if self.sidebar.settle(window.viewport_size().width / px(1.))
             && self.focus_regions.sidebar().contains_focused(window, cx)
         {
-            window.focus(&self.sidebar_controls.rail_toggle_focus, cx);
-            self.sidebar
-                .escape_to(self.sidebar_controls.rail_toggle_focus.clone());
+            window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
         }
         self.sync_more_pressed(cx);
         // The move menu goes with the document it was opened for.
@@ -33,11 +31,9 @@ impl Render for Workspace {
             self.end_sidebar_resize(cx);
         }
         self.note_region_focus(window, cx);
-        self.reveal_for_keyboard(window, cx);
-        self.end_reveal_slide_later(cx);
-        // A finished or abandoned OS drag leaves no insertion line or reveal.
+        // A finished or abandoned OS drag leaves no insertion line.
         if !cx.has_active_drag() && self.sidebar.dragging() {
-            self.clear_file_drag(window, cx);
+            self.clear_file_drag(cx);
         }
         let theme = self.window.theme.get();
         let palette = theme.pdf_style();
@@ -90,10 +86,7 @@ impl Render for Workspace {
         self.window.title.inset.set(if self.sidebar.visible() {
             0.
         } else {
-            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12.
-                - self.sidebar.rail_width()
-                - 16.)
-                .max(0.)
+            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - 16.).max(0.)
         });
         div()
             .track_focus(&self.window.focus)

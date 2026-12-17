@@ -306,6 +306,8 @@ pub enum Icon {
     Inbox,
     History,
     Document,
+    LayoutGrid,
+    List,
 }
 
 impl Icon {
@@ -353,6 +355,8 @@ impl Icon {
             Self::Inbox => include_bytes!("../resources/ui/inbox.svg"),
             Self::History => include_bytes!("../resources/ui/history.svg"),
             Self::Document => include_bytes!("../resources/ui/document.svg"),
+            Self::LayoutGrid => include_bytes!("../resources/ui/layout-grid.svg"),
+            Self::List => include_bytes!("../resources/ui/list.svg"),
         }
     }
 }

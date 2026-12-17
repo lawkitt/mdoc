@@ -525,3 +525,143 @@ fn unticking_an_applied_mention_restores_only_its_original(cx: &mut gpui::TestAp
         });
     }
 }
+
+/// #1432: Escape closes the name card and leaves the caret after the name
+/// it showed, wherever the caret was when it opened.
+#[gpui::test]
+fn escape_puts_the_caret_after_the_card_s_name(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит.";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    let second = app.update_in(cx, |app, window, cx| {
+        app.editor.update(cx, |e, cx| e.set_cursor(0, cx));
+        let range = app.pii.review.variant(initials).unwrap().mentions[1].clone();
+        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
+        app.activate_annotation(annotation, window, cx);
+        window.focus(&app.pii.focus, cx);
+        range
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(app.pii.popup.is_none(), "Escape closed the card");
+        assert_eq!(app.editor.read(cx).selection(), second.end..second.end);
+    });
+}
+
+/// #1432 review: Space on a card whose name is in several places keeps
+/// nothing until the card's Keep all is pressed; Esc backs out of the
+/// question and leaves the card.
+#[gpui::test]
+fn keeping_several_places_by_key_waits_for_the_confirmation(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let range = app.pii.review.variant(initials).unwrap().mentions[0].clone();
+        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
+        app.activate_annotation(annotation, window, cx);
+        window.focus(&app.pii.focus, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    app.update(cx, |app, _| {
+        assert!(!app.active_is_kept(), "Space only asks")
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    app.update(cx, |app, _| {
+        assert!(
+            app.pii.popup.is_some(),
+            "Esc backs out of the question only"
+        );
+        assert!(!app.active_is_kept());
+    });
+    app.update_in(cx, |app, window, cx| window.focus(&app.pii.focus, cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let keep = cx
+        .debug_bounds("direct-keep-confirm")
+        .expect("the question offers Keep all");
+    cx.simulate_click(keep.center(), Default::default());
+    cx.run_until_parked();
+    app.update(cx, |app, _| assert!(app.active_is_kept(), "Keep all keeps"));
+}
+
+/// #1432 review: with one place kept Only here, Replace in All places
+/// replaces that one too, so the AI copy holds no original.
+#[gpui::test]
+fn replace_in_all_places_covers_a_kept_place(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let mentions = app.pii.review.variant(initials).unwrap().mentions.clone();
+        let first = app
+            .pii
+            .review
+            .annotation_id(initials, &mentions[0])
+            .unwrap();
+        app.activate_annotation(first, window, cx);
+        app.keep_asking(Scope::Mention, window, cx);
+        assert!(app.active_is_kept());
+        let second = app
+            .pii
+            .review
+            .annotation_id(initials, &mentions[1])
+            .unwrap();
+        app.activate_annotation(second, window, cx);
+        app.pii.mapping.set_scope(Scope::Entity);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let replace = cx
+        .debug_bounds("direct-apply")
+        .expect("the card offers Replace");
+    cx.simulate_click(replace.center(), Default::default());
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(
+            !app.text_for_ai(cx).contains("Павлова"),
+            "{}",
+            app.text_for_ai(cx)
+        );
+    });
+}
+
+/// #1432 review: ⇧⌘-middle-click keeping a name in several places asks
+/// on its card first, as the card's Keep does.
+#[gpui::test]
+fn middle_click_keep_of_all_places_asks_first(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let range = app.pii.review.variant(initials).unwrap().mentions[0].clone();
+        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
+        let all = gpui::Modifiers {
+            platform: cfg!(target_os = "macos"),
+            control: !cfg!(target_os = "macos"),
+            shift: true,
+            ..Default::default()
+        };
+        app.middle_click_mention(annotation, all, false, window, cx);
+        assert!(
+            app.pii.review.kept_mentions().is_empty(),
+            "nothing kept yet"
+        );
+        assert!(app.pii.popup.is_some(), "its card asks");
+    });
+}

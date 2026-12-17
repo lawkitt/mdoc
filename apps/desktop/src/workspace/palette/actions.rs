@@ -165,6 +165,38 @@ impl Workspace {
                     command: Command::SourceReply,
                 });
             }
+            // The Original's ⋯ tools, where the document has an Original.
+            let original = self.active_view().and_then(|view| {
+                let view = view.read(cx);
+                let pdf = view.preview.pdf().map(|pdf| pdf.read(cx));
+                (pdf.is_some() || view.preview.source().is_some()).then(|| {
+                    (
+                        pdf.is_some_and(|pdf| pdf.has_outline()),
+                        pdf.is_some_and(|pdf| pdf.has_dark_pages()),
+                    )
+                })
+            });
+            if let Some((outline, dark)) = original {
+                use crate::document::OriginalTool;
+                for (tool, command) in [
+                    (OriginalTool::Outline, &table::ORIGINAL_OUTLINE),
+                    (OriginalTool::FitWidth, &table::ORIGINAL_FIT_WIDTH),
+                    (OriginalTool::FitPage, &table::ORIGINAL_FIT_PAGE),
+                    (OriginalTool::Paper, &table::ORIGINAL_PAPER),
+                ] {
+                    if (tool == OriginalTool::Outline && !outline)
+                        || (tool == OriginalTool::Paper && !dark)
+                    {
+                        continue;
+                    }
+                    rows.push(Row {
+                        section: text::ACTIONS,
+                        label: command.label.into(),
+                        detail: None,
+                        command: Command::Original(tool),
+                    });
+                }
+            }
             let panel = self.active_view().is_some_and(|view| {
                 let view = view.read(cx);
                 view.replacements_open() && view.can_copy_markdown()
@@ -425,6 +457,11 @@ impl Workspace {
             Command::SourceReply => {
                 if let Some(view) = self.active_view() {
                     view.update(cx, |view, cx| view.open_source_reply(cx));
+                }
+            }
+            Command::Original(tool) => {
+                if let Some(view) = self.active_view() {
+                    view.update(cx, |view, cx| view.original_tool(tool, window, cx));
                 }
             }
             Command::CancelConversion => {

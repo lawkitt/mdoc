@@ -1,7 +1,7 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{Applying, MappingAction, Selection};
+use super::{Applying, KeepAsk, MappingAction, Selection};
 use crate::review::text;
 use crate::{
     document::DocumentView,
@@ -38,7 +38,7 @@ pub(super) struct AliasTarget {
     pub suggested: bool,
 }
 impl DocumentView {
-    pub(super) fn alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
+    fn all_alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
         let review = &self.pii.review;
         let active = self.selected_entity();
         let original = self.active_original();
@@ -50,7 +50,11 @@ impl DocumentView {
         let mut representatives = std::collections::BTreeMap::<u64, (Arc<str>, bool)>::new();
         let mut add = |id, value: Arc<str>| {
             let matches = query.is_empty() || value.to_lowercase().contains(query);
-            let row = representatives.entry(id).or_insert((value, false));
+            let row = representatives.entry(id).or_insert((value.clone(), false));
+            // Its fullest wording stands for it: "Maya Bennett", not "Ms Bennett".
+            if value.chars().count() > row.0.chars().count() {
+                row.0 = value;
+            }
             row.1 |= matches;
         };
         for c in review.candidates() {
@@ -89,6 +93,31 @@ impl DocumentView {
         targets.sort_by_key(|t| (!t.suggested, Some(t.category) != category));
         targets
     }
+    /// The alias menu's names: other categories wait behind one row,
+    /// unless searched for.
+    pub(super) fn alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
+        let mut targets = self.all_alias_targets(query, owner);
+        if !owner && query.is_empty() && !self.pii.mapping.pickers.others {
+            let category = self.own_category();
+            targets.retain(|t| Some(t.category) == category);
+        }
+        targets
+    }
+    /// How many names of other categories the alias menu holds back.
+    pub(super) fn other_category_targets(&self) -> usize {
+        if self.pii.mapping.pickers.others {
+            return 0;
+        }
+        let category = self.own_category();
+        (self.all_alias_targets("", false).iter())
+            .filter(|t| Some(t.category) != category)
+            .count()
+    }
+    fn own_category(&self) -> Option<Category> {
+        (self.selected_entity())
+            .and_then(|id| self.pii.review.identity(id))
+            .map(|i| i.category)
+    }
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
         let count = self.alias_targets(&query, false).len();
@@ -121,10 +150,8 @@ impl DocumentView {
         }
     }
     pub(super) fn open_alias_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = self.alias_targets(&self.alias_query(cx), false);
-        if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
-            self.link_to_entity(target.id, cx);
-        } else if self
+        // Only the field's Enter: a highlight never links from elsewhere.
+        if !self
             .pii
             .mapping
             .alias
@@ -132,6 +159,12 @@ impl DocumentView {
             .focus_handle(cx)
             .is_focused(window)
         {
+            return;
+        }
+        let targets = self.alias_targets(&self.alias_query(cx), false);
+        if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
+            self.link_to_entity(target.id, cx);
+        } else {
             self.confirm_alias(false, Applying::Nothing, cx);
         }
         window.focus(&self.pii.focus, cx);
@@ -458,14 +491,6 @@ impl DocumentView {
     fn scope_is_whole_entity(&self, id: u64) -> bool {
         self.scoped_ranges(self.pii.mapping.scope).len() == self.pii.review.identity_count(id)
     }
-    /// What the category menu's row for `category` shows: the alias choosing
-    /// it gives, or `None` when the alias stays (#179).
-    pub(super) fn category_choice_alias(&self, category: Category) -> Option<String> {
-        let id = self.selected_entity()?;
-        self.pii
-            .review
-            .category_choice_alias(id, category, self.scope_is_whole_entity(id))
-    }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
         if let Some(id) = self.selected_entity() {
             if self.scope_is_whole_entity(id) {
@@ -639,7 +664,7 @@ impl DocumentView {
         let scope = self.pii.mapping.scope;
         let manual = self.pii.enter_applies;
         let before = self.editor.read(cx).history_id();
-        self.apply_scope(cx);
+        self.replace_in_scope(cx);
         if self.editor.read(cx).history_id() == before || self.pii.popup.is_none() {
             return;
         }
@@ -1084,6 +1109,121 @@ impl DocumentView {
             self.restore_active_replacement(active, &[], cx);
         }
     }
+    /// Renders work the card as clicks would: "alias" opens its alias
+    /// menu, "close" closes its menus, "ask-keep" asks to confirm a Keep,
+    /// "keep" keeps its name, "undo" takes the last step back.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn render_card_step(
+        &mut self,
+        step: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match step {
+            "alias" => self.pii.mapping.show_alias_choices(),
+            "close" => {
+                self.pii.mapping.close_pickers();
+            }
+            "keep" => self.toggle_replace(window, cx),
+            "ask-keep" => self.keep_asking(self.pii.mapping.scope, window, cx),
+            _ => self.undo_last_step(window, cx),
+        }
+        cx.notify();
+    }
+    /// The Keep confirmation's Cancel, or Esc: back to the footer, focus on
+    /// the Keep that asked.
+    pub(in crate::review) fn cancel_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pii.mapping.confirm_keep = None;
+        let keep = self.pii.popup_control_focus("direct-keep", cx);
+        window.focus(&keep, cx);
+        cx.notify();
+    }
+    /// Every Keep from the card, by button or key, in `scope`: at once for
+    /// one place; for several, the card first says the original shows in
+    /// all of them, with Cancel focused (#1432).
+    pub(in crate::review) fn keep_asking(
+        &mut self,
+        scope: Scope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(annotation) = self.active_annotation() else {
+            return;
+        };
+        // A Project has no Keep (#1429): nothing to ask about.
+        if self.active_is_kept() || self.active_doubt().is_some() || self.project.link().is_some() {
+            return;
+        }
+        // Counting in `scope` moves the scope, which drops a question:
+        // read the one asked first.
+        let asked = self.pii.mapping.confirm_keep;
+        let shown = self.pii.mapping.scope;
+        self.pii.mapping.set_scope(scope);
+        let (pending, applied) = self.scoped_mentions();
+        let places = pending.len() + applied.len();
+        self.pii.mapping.set_scope(shown);
+        let ask = KeepAsk {
+            annotation,
+            scope,
+            places,
+        };
+        if places > 1 && asked != Some(ask) {
+            self.pii.mapping.confirm_keep = Some(ask);
+            let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
+            window.focus(&cancel, cx);
+            cx.notify();
+            return;
+        }
+        self.pii.mapping.confirm_keep = None;
+        self.pii.mapping.set_scope(scope);
+        self.toggle_replace(window, cx);
+        self.pii.mapping.set_scope(shown);
+    }
+    /// How many places Replace changes in the shown scope: its proposals
+    /// and the kept places it proposes again.
+    pub(in crate::review) fn replace_count(&self, pending: usize) -> usize {
+        pending + self.scoped_kept(self.pii.mapping.scope).len()
+    }
+    /// The confirmation's Keep: the Keep it asked about, in its scope.
+    pub(in crate::review) fn confirm_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ask) = self.pii.mapping.confirm_keep {
+            self.keep_asking(ask.scope, window, cx);
+        }
+    }
+    /// Replace in the shown scope, kept places too: "All N places" counts
+    /// them, so none keeps its original in the AI copy (#1432 review).
+    pub(in crate::review) fn replace_in_scope(&mut self, cx: &mut Context<Self>) {
+        let kept = self.scoped_kept(self.pii.mapping.scope);
+        if !kept.is_empty() {
+            // Proposing again reselects the mention, which resets the
+            // field: a typed alias must survive into the apply.
+            let draft = self.pii.mapping.alias.read(cx).value().to_string();
+            let active = self.active_replacement_range();
+            if self.propose_kept(kept, cx) && self.pii.popup.is_some() {
+                self.restore_active_replacement(active, &[], cx);
+            }
+            self.pii
+                .mapping
+                .alias
+                .update(cx, |input, cx| input.set_value(draft, cx));
+        }
+        self.apply_scope(cx);
+    }
+    /// A kept name's Replace: proposed again in scope, then replaced, as
+    /// two steps Undo takes back one at a time.
+    pub(in crate::review) fn replace_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.active_is_kept() {
+            return;
+        }
+        self.toggle_replace(window, cx);
+        if !self.active_is_kept() {
+            self.apply_scope(cx);
+        }
+    }
     pub(in crate::review) fn apply_replacements(&mut self, cx: &mut Context<Self>) {
         if self.pii.scanning() || !self.can_copy_markdown() {
             return;
@@ -1138,6 +1278,9 @@ impl DocumentView {
         if self.close_panel_menu(window, cx) {
             return;
         }
+        // The top layer first: an open menu, a changed alias, the alias
+        // menu its field shows, the Keep question, then the card.
+        let alias_field = self.pii.mapping.alias.read(cx).focus_handle(cx);
         if self.pii.mapping.close_pickers() {
             window.focus(&self.pii.focus, cx);
         } else if self
@@ -1158,8 +1301,25 @@ impl DocumentView {
                 .update(cx, |input, cx| input.set_value(alias, cx));
             self.pii.mapping.set_field_error(None);
             window.focus(&self.pii.focus, cx);
+        } else if alias_field.is_focused(window)
+            || self
+                .pii
+                .mapping
+                .alias_menu_focus
+                .contains_focused(window, cx)
+        {
+            window.focus(&self.pii.focus, cx);
+        } else if self.pii.mapping.confirm_keep.is_some() {
+            self.cancel_keep(window, cx);
         } else {
+            // The caret goes back after the name the card showed, which
+            // stepping may have moved from the one clicked (#1432).
+            let name = self.active_replacement_range();
             self.close_pii_popup(&PiiClosePopup, window, cx);
+            if let Some(name) = name {
+                self.editor
+                    .update(cx, |editor, cx| editor.set_cursor(name.end, cx));
+            }
         }
         cx.notify();
     }
@@ -1182,7 +1342,7 @@ impl DocumentView {
                 .is_some_and(|a| a & (APPLIED_ID | KEPT_ID) == 0)
         {
             // After a manual addition, Apply is the default action.
-            self.apply_scope(cx);
+            self.replace_in_scope(cx);
         }
         cx.stop_propagation();
     }

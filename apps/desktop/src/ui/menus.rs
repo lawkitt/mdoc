@@ -183,7 +183,8 @@ fn menu_row_with(
     destructive: bool,
 ) -> Control {
     let p = theme.pdf_style();
-    let ink = if destructive {
+    // Red only for a destructive row that can run: a disabled one is grey.
+    let ink = if destructive && enabled {
         theme.palette().destructive
     } else {
         p.header_fg

@@ -1,10 +1,9 @@
-//! The sidebar's actions: the reveal, dropped files, the resize, and what the
+//! The sidebar's actions: dropped files, the resize, and what the
 //! tree, navigation and the switcher carry out.
-use super::state::{REVEAL_SLIDE, SLIDE, SidebarEffect};
+use super::state::{SLIDE, SidebarEffect};
 use super::tree_ui::TreeNow;
 use crate::workspace::projects::project_page::Place;
 use crate::workspace::sidebar::switcher::Switcher;
-use crate::workspace::{REVEAL_DELAY, REVEAL_GRACE, Workspace, activate_for_drop};
 use crate::workspace::{
     Tab,
     saving::autosave::{Op, Write},
@@ -13,27 +12,16 @@ use crate::workspace::{
     sidebar::navigation::{Arrival, Stop},
     sidebar::tree::{Row, RowKey, Shown, TreeEffect},
 };
+use crate::workspace::{Workspace, activate_for_drop};
 use gpui::PromptLevel;
 use gpui::{App, Context, Window};
 use mdoc_store::document_id::{DocumentId, VaultId};
 use std::time::Duration;
 
 impl Workspace {
-    /// Track the pointer over the collapsed rail or its reveal.
-    pub(in crate::workspace) fn hover_sidebar(
-        &mut self,
-        panel: bool,
-        hovered: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.sidebar.hover(panel, hovered);
-        self.carry_out_sidebar(effect, window, cx);
-    }
     pub(in crate::workspace) fn carry_out_sidebar(
         &mut self,
         effect: Option<SidebarEffect>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match effect {
@@ -48,44 +36,6 @@ impl Workspace {
                 })
                 .detach();
             }
-            Some(SidebarEffect::Schedule { open, ticket }) => {
-                let delay = if open { REVEAL_DELAY } else { REVEAL_GRACE };
-                cx.spawn_in(window, async move |this, cx| {
-                    cx.background_executor().timer(delay).await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        if !this.sidebar.fire(open, ticket) {
-                            return;
-                        }
-                        if open {
-                            this.show_reveal(false, cx);
-                        } else if this.reveal_held(window, cx) {
-                            let effect = this.sidebar.schedule(false);
-                            this.carry_out_sidebar(Some(effect), window, cx);
-                        } else {
-                            let focused = this
-                                .sidebar_controls
-                                .reveal_focus
-                                .contains_focused(window, cx);
-                            this.dismiss_reveal(window, cx);
-                            if focused {
-                                this.focus_active(window, cx);
-                            }
-                        }
-                    });
-                })
-                .detach();
-            }
-            Some(SidebarEffect::FinishHiding(generation)) => {
-                cx.spawn_in(window, async move |this, cx| {
-                    cx.background_executor().timer(REVEAL_SLIDE).await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        let effect = this.sidebar.finish_hiding(generation);
-                        this.carry_out_sidebar(effect, window, cx);
-                    });
-                })
-                .detach();
-                cx.notify();
-            }
         }
     }
     /// A tab's or a Project's context menu is open. The sidebar then shows no
@@ -96,104 +46,18 @@ impl Workspace {
     pub(crate) fn context_menu_open(&self) -> bool {
         self.sidebar_controls.document_menu.is_some() || self.object_menu.is_some()
     }
-    /// A context menu, drag, the pointer, or keyboard focus keeps the reveal open.
-    pub(in crate::workspace) fn reveal_held(&self, window: &Window, cx: &App) -> bool {
-        self.context_menu_open()
-            || cx.has_active_drag()
-            || self.sidebar.holds(|| {
-                self.sidebar_controls
-                    .reveal_focus
-                    .contains_focused(window, cx)
-            })
-    }
-    pub(in crate::workspace) fn show_reveal(&mut self, keyboard: bool, cx: &mut Context<Self>) {
-        self.sidebar.show(keyboard);
+    pub(in crate::workspace) fn clear_file_drag(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.clear_drag();
         cx.notify();
     }
-    /// A reveal slide that started ends after `REVEAL_SLIDE` with a repaint,
-    /// so the document beside it is drawn afresh, uncached.
-    pub(in crate::workspace) fn end_reveal_slide_later(&mut self, cx: &mut Context<Self>) {
-        let Some(generation) = self.sidebar.reveal_slide_to_schedule() else {
-            return;
-        };
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(REVEAL_SLIDE).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.sidebar.end_reveal_slide(generation) {
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-    /// Slide the reveal back; it unmounts once the animation has finished.
-    pub(in crate::workspace) fn dismiss_reveal(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.sidebar.dismiss(cx.reduce_motion());
-        self.carry_out_sidebar(effect, window, cx);
-    }
-    /// Keyboard focus on a rail control reveals the full list at once and moves
-    /// focus to the matching control there; focus leaving the reveal closes it.
-    pub(in crate::workspace) fn reveal_for_keyboard(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.sidebar.visible() {
-            return;
-        }
-        let may_open = self
-            .sidebar
-            .keyboard_may_open(|focus| focus.is_focused(window));
-        let focused = [
-            (
-                &self.sidebar_controls.rail_toggle_focus,
-                &self.sidebar_controls.panel_toggle_focus,
-            ),
-            (
-                &self.sidebar_controls.rail_new_focus,
-                &self.sidebar_controls.panel_new_focus,
-            ),
-            (
-                &self.sidebar_controls.rail_home_focus,
-                &self.sidebar_controls.panel_home_focus,
-            ),
-        ]
-        .into_iter()
-        .find(|(rail, _)| rail.is_focused(window))
-        .map(|(rail, panel)| (rail.clone(), panel.clone()));
-        match focused {
-            Some((rail, panel)) if may_open && window.last_input_was_keyboard() => {
-                self.sidebar.open_for_keyboard(rail);
-                cx.notify();
-                window.defer(cx, move |window, cx| window.focus(&panel, cx));
-            }
-            None if self.sidebar.keyboard_reveal() && !self.reveal_held(window, cx) => {
-                self.dismiss_reveal(window, cx);
-            }
-            _ => {}
-        }
-    }
-    pub(in crate::workspace) fn clear_file_drag(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let effect = self.sidebar.clear_drag();
-        self.carry_out_sidebar(effect, window, cx);
-        cx.notify();
-    }
-    /// Import OS files dropped on the tree or the rail into Unfiled.
+    /// Import OS files dropped on the tree into Unfiled.
     pub(in crate::workspace) fn drop_files(
         &mut self,
         paths: &gpui::ExternalPaths,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.clear_file_drag(window, cx);
+        self.clear_file_drag(cx);
         // A drop from Finder leaves mdoc in the background; what it opens
         // (a dialog among them) needs the keyboard.
         activate_for_drop(window, cx);
@@ -210,7 +74,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.clear_file_drag(window, cx);
+        self.clear_file_drag(cx);
         activate_for_drop(window, cx);
         if !self.quit_flow.quitting() {
             let paths = paths.paths().to_vec();

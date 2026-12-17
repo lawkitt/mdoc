@@ -209,19 +209,23 @@ pub(crate) fn chooser_did_not_show(error: impl std::fmt::Display) -> String {
 /// The Documents segment.
 pub(crate) const NO_DOCUMENTS: &str =
     "No documents yet. Add a document, or drop files on this page.";
-/// A member row's detail: whether it needs review, and when it changed.
-pub(crate) fn member_detail(needs_review: bool, updated: &str) -> String {
-    format!(
-        "{}{}",
-        if !needs_review {
-            ""
-        } else {
-            "Needs review · "
-        },
-        format_args!("updated {}", updated)
-    )
-}
 pub(crate) const MOVE_TO_UNFILED: &str = "Move to Unfiled";
+/// The Documents segment's grid or list (#1434).
+pub(crate) const DOCUMENTS_VIEW: &str = "Show documents as";
+pub(crate) const GRID_VIEW: &str = "Grid view";
+pub(crate) const LIST_VIEW: &str = "List view";
+pub(crate) const NEEDS_REVIEW: &str = "Needs review";
+pub(crate) const REVIEWED: &str = "Reviewed";
+/// What a card says to a screen reader: "Services Agreement, PDF, needs
+/// review, changed 27 Nov".
+pub(crate) fn card_label(title: &str, kind: &str, needs_review: bool, day: &str) -> String {
+    let status = if needs_review {
+        "needs review"
+    } else {
+        "reviewed"
+    };
+    format!("{title}, {kind}, {status}, changed {day}")
+}
 /// The Replies segment.
 pub(crate) const NO_REPLIES: &str = "No saved replies. An AI reply pasted into one of this Project's documents is \
                  kept here.";

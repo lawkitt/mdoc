@@ -61,6 +61,12 @@ share-move-menu-shared
 ask-unfiled-shared
 project-move-toast
 project-page
+project-document-menu
+project-page-list
+project-page-many
+project-page-many-list
+project-page-narrow
+project-page-narrow-list
 project-page-replies
 project-reply-menu
 project-page-names
@@ -144,6 +150,7 @@ narrow-sidebar-names
 sidebar-wide
 narrow-minimum
 narrow-minimum-sidebar
+sidebar-hidden
 home-strip
 palette-search-title
 palette-search-project
@@ -194,3 +201,8 @@ focus-narrow
 focus-outline
 focus-mode
 focus-name-card
+name-card-same-as
+name-card-narrow
+name-card-keep-confirm
+name-card-kept
+for-ai-kept-narrow

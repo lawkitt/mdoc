@@ -66,6 +66,8 @@ enum Command {
     Notes,
     /// The AI reply the active document was promoted from.
     SourceReply,
+    /// One of the active document's Original tools from its ⋯ menu.
+    Original(crate::document::OriginalTool),
     ExpandIdentities,
     CollapseIdentities,
     /// Stop the active tab's running conversion (#950); no key of its own.
@@ -123,6 +125,7 @@ impl Command {
             Command::Shortcuts => table::KEYBOARD_SHORTCUTS.action(),
             Command::Notes => table::NOTES.action(),
             Command::SourceReply => table::OPEN_SOURCE_REPLY.action(),
+            Command::Original(_) => return None,
             Command::PasteText
             | Command::DecisionHistory
             | Command::ExpandIdentities

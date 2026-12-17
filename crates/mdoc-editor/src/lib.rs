@@ -418,6 +418,8 @@ pub enum UnderlineLine {
     Dotted,
     /// Two 1 px lines, no fill.
     Double,
+    /// One 1 px line where Double's first runs, no fill.
+    Hairline,
 }
 
 /// Host-owned source annotation, independent of Markdown find. Byte ranges

@@ -1645,12 +1645,14 @@ impl Element for EditorElement {
                             quad.border_widths = Edges::all(px(1.));
                             quad.border_color = border;
                         }
-                    } else if let (Some(underline), crate::UnderlineLine::Double) =
-                        (annotation.underline, annotation.line)
+                    } else if let (
+                        Some(underline),
+                        line @ (crate::UnderlineLine::Double | crate::UnderlineLine::Hairline),
+                    ) = (annotation.underline, annotation.line)
                     {
-                        // Two hairlines under the baseline, the same for every
-                        // weight and row height: 1 pt, a 1 pt gap, 1 pt,
-                        // starting 2 pt below the baseline, on device pixels.
+                        // Hairlines under the baseline, the same for every
+                        // weight and row height: 1 pt (and for Double a 1 pt
+                        // gap, 1 pt), 2 pt below the baseline, on device pixels.
                         let style = window.text_style();
                         let fs = style.font_size.to_pixels(window.rem_size());
                         let font = window.text_system().resolve_font(&style.font());
@@ -1663,7 +1665,11 @@ impl Element for EditorElement {
                             let baseline =
                                 b.top() + (b.size.height - ascent - descent) / 2. + ascent;
                             let y = snap(baseline + px(2.));
-                            for dy in [px(0.), px(2.)] {
+                            let lines: &[Pixels] = match line {
+                                crate::UnderlineLine::Double => &[px(0.), px(2.)],
+                                _ => &[px(0.)],
+                            };
+                            for &dy in lines {
                                 annotations.push(gpui::fill(
                                     Bounds::new(
                                         point(b.left(), y + dy),

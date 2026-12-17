@@ -35,8 +35,6 @@ renders show the screens. Terms are in
 - Every header and ⋯ action is also in the palette and the menu bar.
 - Nothing rests over the text: floating controls hide or move clear of it.
 - Expected limitations are not notices.
-- The collapsed sidebar's reveal and its close show no hitch over one frame
-  in a native release build with a real document and preview open.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -50,16 +48,12 @@ renders show the screens. Terms are in
 - The 8 most recently viewed documents stay live; a ninth evicts the least
   recent once its autosave is written. Close (`⌘W`) shows Home and keeps the
   window and the view.
-- The collapsed rail shows Search, Home and New; the tree is in its reveal.
-- Settings is a page, not a dialog (#1430): the sidebar swaps its tree for
-  Back and the categories, and the card shows one category in a centred
-  column of grouped cards. `⌘,` and the sidebar's Settings open and leave
-  it; Esc and Back leave it, restoring what had focus.
-- Detection sensitivity is three steps, Fewer matches · Default · More
-  matches, because a raw threshold is a number nobody can judge.
-- Interface text size (Small · Default · Large, body 12, 13 or 15) scales the
-  app's text in every window and never the document's, which has its own
-  zoom.
+- Settings is a page (#1430); Esc and Back restore focus.
+- Detection sensitivity has three steps.
+- A hidden sidebar leaves no rail.
+- The Original's one bar holds page, zoom and find; the rest is in ⋯.
+- For AI's line leads with its state.
+- Interface text size scales the app's text, not the document's.
 
 ## Documents
 
@@ -84,6 +78,12 @@ renders show the screens. Terms are in
   to Unfiled and Delete Documents.
 - The Project page opens on `Documents`; Replies list newest first, and the
   Names search is always shown. Segments have no shortcuts.
+- `Documents` shows cards or a list, one choice for every Project, saved
+  with the session. Both show title, type, review status and the day last
+  changed; a narrow list puts them under the title. The status says
+  "Reviewed", not "Ready": whether a document may leave is checked when it
+  leaves. Move to Unfiled is in a member's menu. Text previews wait for
+  their opt-in (#1879).
 - Notes are an Inspector tab beside Review and Share, saved when typing
   pauses and before a close or quit.
 
@@ -135,6 +135,18 @@ renders show the screens. Terms are in
 - The responsibility line "Check for anything missed before sharing."
   stays beside Replace; no surface claims the text is safe to share.
 - Category colour never encodes state, and blue means only "replaced".
+- A name's line says its state: dotted for needs review, one blue hairline
+  for replaced (none in For AI, where the alias shows), none for kept. Its
+  tip says only the state.
+- The name card (336 pt, no tail) shows the whole wording, the category
+  and state, "Place n of N", the scope, and the alias as a button with
+  whose name it stands for. Its footer is Keep · Replace, Review again ·
+  Keep, or Review again · Replace; Replace is the only filled button and
+  carries no count. Keeping in several places asks first. Esc puts the
+  caret after the name.
+- Category menus show a dot per row in four groups and no alias numbers.
+  The alias menu lists New alias, the current name ticked, its category's
+  names by their fullest wording, then Other categories.
 
 ## Platform
 
