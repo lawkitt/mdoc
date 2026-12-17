@@ -828,9 +828,20 @@ impl Workspace {
             )
             .enabled(movable, reason),
         );
-        // Only Unfiled documents are deleted here; a Project's leave with it.
-        if self.project_of(document.as_str()).is_none() && !self.projects.moving.contains(document)
-        {
+        // Only Unfiled documents are deleted; a Project's shows why not.
+        if self.project_of(document.as_str()).is_some() {
+            items.push(
+                MenuItem::new(
+                    "context-delete-document",
+                    Icon::Trash,
+                    super::text::delete_documents(1),
+                    9,
+                    |_, _| {},
+                )
+                .destructive()
+                .enabled(false, Some(super::text::DELETE_FROM_UNFILED)),
+            );
+        } else if !self.projects.moving.contains(document) {
             // The sidebar's chosen rows go together; a header ⋯ deletes its
             // own document only.
             let chosen = if menu.under_button {

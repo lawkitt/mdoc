@@ -43,8 +43,8 @@ renders show the screens. Terms are in
   ⋯ and its row's right-click (#1431): an icon on every row, the
   destructive row last and red. Text actions list only for the shown
   document; another offers Open. The row stays marked while it is open.
-- Only Unfiled documents offer Delete, and it always asks first; a
-  Project's document leaves with Move to… Unfiled.
+- Only Unfiled documents delete, and Delete always asks first; a
+  Project's document shows it dimmed, with Move it to Unfiled first.
 - Dragging a document row onto a Project or Unfiled moves it; files dropped
   on a Project row import into it, anywhere else into Unfiled.
 - The 8 most recently viewed documents stay live; a ninth evicts the least

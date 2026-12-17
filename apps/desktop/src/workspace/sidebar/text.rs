@@ -119,6 +119,9 @@ pub(crate) fn show_all(hidden: impl Display) -> String {
 }
 
 /// A sidebar row's Delete, for the `count` documents it deletes.
+/// Why a Project's document offers no Delete.
+pub(crate) const DELETE_FROM_UNFILED: &str = "Move it to Unfiled first.";
+
 pub(crate) fn delete_documents(count: usize) -> String {
     if count > 1 {
         format!("Delete {count} Documents…")
