@@ -166,7 +166,7 @@ impl ShelfView {
     }
 
     /// A picker entry: use its names, and close the picker.
-    pub(super) fn choose(
+    pub(crate) fn choose(
         &mut self,
         source: ClipboardSource,
         window: &mut Window,

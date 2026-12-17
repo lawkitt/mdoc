@@ -783,6 +783,13 @@ fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
             "IBMCloud.md",
         ),
         (
+            "Anna Petrova sent the offer to IBM today, as both had planned.",
+            "IBM",
+            Organization,
+            "IBM",
+            "Offer < IBMCloud.md",
+        ),
+        (
             "Anna Petrova signed the agreement with Müller today, as both had planned.",
             "Müller",
             Organization,
@@ -1010,13 +1017,172 @@ fn a_damaged_document_hides_every_project_name(cx: &mut TestAppContext) {
     drop(vault);
     let record = root.join("docs").join(&other.id).join("doc.enc");
     std::fs::write(&record, b"damaged").unwrap();
-    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
-    let picker: Vec<String> = cx.update(|_, cx| {
-        (tabs.read(cx).clipboard_sources(&[], cx).iter())
-            .map(|source| source.name().to_string())
-            .collect()
+    let (_, cx) = boot_on_vault(cx, Session::default(), &root);
+    let picker = picker_names(cx);
+    assert!(
+        picker.iter().all(|name| !name.contains("Matter")),
+        "{picker:?}"
+    );
+}
+
+/// The names the shelf's picker offers, as it opens now.
+fn picker_names(cx: &mut VisualTestContext) -> Vec<String> {
+    let shelf = open_shelf(cx);
+    shelf
+        .read_with(cx, |view, cx| {
+            (view.content(cx).sources.iter())
+                .map(|source| source.name().to_string())
+                .collect()
+        })
+        .unwrap()
+}
+
+/// #1910 review 9: a Project named after a person whose table does not
+/// open shows no name: nothing could mask it.
+#[gpui::test]
+fn an_unreadable_names_table_hides_the_project_name(cx: &mut TestAppContext) {
+    use mdoc_vault::NewProject;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let project = (vault.create_project(NewProject {
+        name: "Anna Petrova".into(),
+        ..NewProject::default()
+    }))
+    .unwrap();
+    seed_name(&vault, &project.id, Person, &["Anna Petrova"], "");
+    drop(vault);
+    let table = root.join("names").join(format!("{}.enc", project.id));
+    assert!(table.exists());
+    std::fs::write(&table, b"damaged").unwrap();
+    let (_, cx) = boot_on_vault(cx, Session::default(), &root);
+    let picker = picker_names(cx);
+    assert!(
+        picker.iter().all(|name| !name.contains("Petrova")),
+        "{picker:?}"
+    );
+}
+
+/// #1910 review 9: what another handle saved counts the moment the shelf
+/// opens. Another app's save marks a member's word Not a name: the Project's
+/// name no longer shows.
+#[gpui::test]
+fn another_handles_save_counts_when_the_shelf_opens(cx: &mut TestAppContext) {
+    use mdoc_pii::saved::v3::{SavedExclusion, SavedReview};
+    use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let project = (vault.create_project(NewProject {
+        name: "Matter".into(),
+        ..NewProject::default()
+    }))
+    .unwrap();
+    let letter = (vault.create_document(NewDocument {
+        project: Some(project.id.clone()),
+        title: "Letter".into(),
+        source_kind: SourceKind::Text,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "Matter closed.".into(),
+    }))
+    .unwrap();
+    drop(vault);
+    let (_, cx) = boot_on_vault(cx, Session::default(), &root);
+    let picker = picker_names(cx);
+    assert!(
+        picker.iter().any(|name| name.contains("Matter")),
+        "{picker:?}"
+    );
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    (other.update_document(&letter.id, |d| {
+        d.review = Some(SavedReview {
+            exclusions: vec![SavedExclusion {
+                id: 1,
+                range: 0..6,
+                name: None,
+                silent: true,
+            }],
+            next_id: 100,
+            ..Default::default()
+        });
+    }))
+    .unwrap();
+    let picker = picker_names(cx);
+    assert!(
+        picker.iter().all(|name| !name.contains("Matter")),
+        "{picker:?}"
+    );
+}
+
+/// #1910 review 9: the picked source stays picked when its name stops
+/// showing. Project A is picked; once a member of it keeps a word, its
+/// name shows "Project", and the shelf still uses A, not the active B.
+#[gpui::test]
+fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
+    use crate::workspace::ClipboardSource;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Lease.md",
+        "Anna Petrova signed the lease with Northwind today.",
+        &[("Anna Petrova", Person)],
+    );
+    let a = new_project(&tabs, cx, first);
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Memo.md",
+        "Clara Moss read the memo yesterday.",
+        &[("Clara Moss", Person)],
+    );
+    let b = new_project(&tabs, cx, second);
+    written(cx);
+    let shelf = open_shelf(cx);
+    shelf
+        .update(cx, |view, window, cx| {
+            let picked = (view.content(cx).sources.into_iter())
+                .find(|source| matches!(source, ClipboardSource::Project { id, .. } if *id == a))
+                .unwrap();
+            view.choose(picked, window, cx);
+        })
+        .unwrap();
+
+    let view = cx.update(|_, cx| {
+        tabs.read(cx)
+            .tabs
+            .get(first)
+            .unwrap()
+            .view()
+            .unwrap()
+            .clone()
     });
-    assert_eq!(picker, ["Project"]);
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let start = source.find("Northwind").unwrap();
+        let review = view.pii.review_mut();
+        let held = (review.add_manual(&source, start..start + 9, Organization)).unwrap();
+        let mentions = review.variant(held).unwrap().mentions.clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+        view.review_changed(cx);
+    });
+    written(cx);
+    assert_eq!(
+        project_of_tab(&tabs, cx, second).as_deref(),
+        Some(b.as_str())
+    );
+    let shelf = open_shelf(cx);
+    let source = shelf
+        .read_with(cx, |view, cx| view.content(cx).source)
+        .unwrap();
+    assert!(
+        matches!(&source, Some(ClipboardSource::Project { id, .. }) if *id == a),
+        "{source:?}"
+    );
 }
 
 /// #1910 review 6: the clipboard's "Names from" line and its picker show
@@ -1042,11 +1208,7 @@ fn the_clipboard_source_never_shows_a_name(cx: &mut TestAppContext) {
         .read_with(cx, |view, _| view.source_line().unwrap())
         .unwrap();
     assert!(!names_from.contains("AT&T"), "{names_from}");
-    let picker: Vec<String> = cx.update(|_, cx| {
-        (tabs.read(cx).clipboard_sources(&[], cx).iter())
-            .map(|source| source.name().to_string())
-            .collect()
-    });
+    let picker = picker_names(cx);
     assert!(
         picker.iter().all(|name| !name.contains("AT&T")),
         "{picker:?}"

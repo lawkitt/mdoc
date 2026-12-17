@@ -257,14 +257,16 @@ fn breaks_as_spaces(line: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Lowercase letters and digits of `text` as NFC writes it, its HTML tags
-/// left out: how a name reads however it was split or composed.
-fn squeezed(text: &str) -> String {
+/// left out when it is rendered Markdown (`markup`): how a name reads
+/// however it was split or composed. A title or a Project's name shows as
+/// written, "<" and all.
+fn squeezed(text: &str, markup: bool) -> String {
     use unicode_normalization::UnicodeNormalization;
     let mut out = String::new();
     let mut in_tag = false;
     for c in text.nfc() {
         match c {
-            '<' => in_tag = true,
+            '<' if markup => in_tag = true,
             '>' if in_tag => in_tag = false,
             c if !in_tag && c.is_alphanumeric() => out.extend(c.to_lowercase()),
             _ => {}
@@ -274,18 +276,25 @@ fn squeezed(text: &str) -> String {
 }
 
 /// Whether `text` still spells out a known name of `words` words and
-/// `chars` letters and digits or more, ignoring the spaces, marks and tags
-/// around and between them. The preview's last line of defence against a
-/// split the masking did not see (two words, four of them); a title's or
-/// a Project name's against any name run into another word (any).
-fn spells_an_original(text: &str, names: &RestoreMap, words: usize, chars: usize) -> bool {
-    let text = squeezed(text);
+/// `chars` letters and digits or more, ignoring the spaces, marks and, in
+/// rendered Markdown (`markup`), tags around and between them. The
+/// preview's last line of defence against a split the masking did not see
+/// (two words, four of them); a title's or a Project name's against any
+/// name run into another word (any).
+fn spells_an_original(
+    text: &str,
+    names: &RestoreMap,
+    words: usize,
+    chars: usize,
+    markup: bool,
+) -> bool {
+    let text = squeezed(text, markup);
     names
         .names()
         .iter()
         .flat_map(|identity| identity.originals.iter())
         .filter(|original| original.split_whitespace().count() >= words)
-        .map(|original| squeezed(original))
+        .map(|original| squeezed(original, markup))
         .any(|original| {
             let count = original.chars().count();
             count > 0 && count >= chars && text.contains(&original)
@@ -304,12 +313,13 @@ fn spells_an_original(text: &str, names: &RestoreMap, words: usize, chars: usize
 pub(crate) fn shown_label(text: &str, names: &Restorable, excluded: &[String]) -> Option<String> {
     // Each wording as its Markdown writes it and as it shows ("AT&amp;T"
     // shows "AT&T").
-    let folded = squeezed(text);
+    let folded = squeezed(text, false);
     if (excluded.iter())
         .flat_map(|wording| {
             [
-                squeezed(wording),
-                squeezed(&mdoc_pii::view::decoded(wording)),
+                squeezed(wording, false),
+                squeezed(wording, true),
+                squeezed(&mdoc_pii::view::decoded(wording), false),
             ]
         })
         .any(|wording| !wording.is_empty() && folded.contains(&wording))
@@ -326,7 +336,7 @@ pub(crate) fn shown_label(text: &str, names: &Restorable, excluded: &[String]) -
     }
     parts.push(&masked[at..]);
     let shows = names.known_names(&masked) > 0
-        || (parts.into_iter()).any(|part| spells_an_original(part, &names, 1, 1));
+        || (parts.into_iter()).any(|part| spells_an_original(part, &names, 1, 1, false));
     (!shows).then_some(masked)
 }
 /// `line` without its leading blockquote markers (each with one space
@@ -612,7 +622,7 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
         }
         // As it shows, entities decoded ("AT&amp;T" reads "AT&T"): a known
         // name the masking missed is caught here.
-        if spells_an_original(&done.text, names, 2, 4) || names.known_names(&done.text) > 0 {
+        if spells_an_original(&done.text, names, 2, 4, true) || names.known_names(&done.text) > 0 {
             refused.set(true);
             return true;
         }
@@ -765,7 +775,7 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     if more {
         text.push('…');
     }
-    if spells_an_original(&text, names, 2, 4) {
+    if spells_an_original(&text, names, 2, 4, true) {
         return None;
     }
     let aliases = names

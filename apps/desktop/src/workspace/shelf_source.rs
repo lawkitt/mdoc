@@ -26,6 +26,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// Each Project's name as the shelf shows it, by id
+/// ([`Workspace::project_labels`]).
+pub(crate) type ProjectLabels = HashMap<String, Option<String>>;
+
+/// `row`'s Project badge as `labels` has it.
+fn label(row: &mut ShelfDocument, labels: &ProjectLabels) {
+    row.project_label =
+        (row.project.as_ref()).and_then(|project| labels.get(&project.id).cloned().flatten());
+}
+
 /// What the window keeps for the shelf and its Copy for AI; everything
 /// else the shelf shows is read fresh from the tabs and the Vault.
 #[derive(Default)]
@@ -46,6 +56,16 @@ impl Workspace {
     /// Opens up to [`STORED_READS`] stored documents; nothing about them is
     /// kept.
     pub(crate) fn shelf_documents(&self, cx: &App) -> Vec<ShelfDocument> {
+        self.shelf_documents_named(&self.project_labels(cx), cx)
+    }
+
+    /// [`Self::shelf_documents`], each Project's name as `labels` shows it
+    /// ([`Self::project_labels`]).
+    pub(crate) fn shelf_documents_named(
+        &self,
+        labels: &ProjectLabels,
+        cx: &App,
+    ) -> Vec<ShelfDocument> {
         let mut shown = HashSet::new();
         let mut tabs = Vec::new();
         for tab in &self.tabs {
@@ -73,46 +93,57 @@ impl Workspace {
             _ => Vec::new(),
         };
         let mut rows = shelf::list(tabs, stored);
-        self.label_projects(&mut rows, cx);
+        for row in &mut rows {
+            label(row, labels);
+        }
         rows
     }
 
-    /// Each row's Project badge: [`Self::project_label`], once a Project.
-    fn label_projects(&self, rows: &mut [ShelfDocument], cx: &App) {
-        let mut labels: HashMap<String, Option<String>> = HashMap::new();
-        for row in rows {
-            if let Some(project) = &row.project {
-                let label = (labels.entry(project.id.clone()))
-                    .or_insert_with(|| self.project_label(project, cx));
-                row.project_label = label.clone();
-            }
-        }
-    }
-
-    /// How the shelf shows Project `project`'s name, in a row's badge and
+    /// How the shelf shows each Project's name, by id: in a row's badge and
     /// what VoiceOver reads of it, the clipboard's picker and its "Names
-    /// from" line: masked with its table's names ([`shelf::shown_label`]),
-    /// and only while the Vault is open, no Document record is damaged and
-    /// no member's review excuses a name written out (its summary's
-    /// `excuses`, or an open member's review as it stands), as a member
-    /// may keep a wording its table does not name. `None` otherwise: no
-    /// badge, or "Project". Reads the manifest, never a record.
-    pub(super) fn project_label(&self, project: &ProjectLink, cx: &App) -> Option<String> {
-        let vault = self.vault.vault()?;
-        if (vault.damaged().iter()).any(|(kind, _)| *kind == ObjectKind::Document)
-            || (vault.documents_in(Some(&project.id)).iter()).any(|member| member.excuses)
-            || (self.tabs.iter())
+    /// from" line. Masked with its table's names ([`shelf::shown_label`]),
+    /// and only while the Vault is open, its manifest reads afresh, no
+    /// Document record is damaged, its table opens and no member's review
+    /// excuses a name written out (its summary's `excuses`, or an open
+    /// member's review as it stands), as a member may keep a wording its
+    /// table does not name. `None`, or a Project missing: no badge, or
+    /// "Project". Reads the manifest and the tables, never a record.
+    pub(crate) fn project_labels(&self, cx: &App) -> ProjectLabels {
+        let Some(vault) = self.vault.vault() else {
+            return ProjectLabels::new();
+        };
+        // What other handles saved, checked against the files' stamps.
+        if vault.refresh().is_err()
+            || (vault.damaged().iter()).any(|(kind, _)| *kind == ObjectKind::Document)
+        {
+            return ProjectLabels::new();
+        }
+        let mut hidden: HashSet<String> = (vault.documents().into_iter())
+            .filter(|member| member.excuses)
+            .filter_map(|member| member.project)
+            .collect();
+        hidden.extend(
+            (self.tabs.iter())
                 .filter_map(|tab| tab.view())
                 .map(|view| view.read(cx))
-                .any(|view| view.project.is(&project.id) && view.excuses())
-        {
-            return None;
-        }
-        let names = Restorable {
-            names: self.project_known(&project.id),
-            pending: Vec::new(),
-        };
-        shelf::shown_label(&project.name, &names, &[])
+                .filter(|view| view.excuses())
+                .filter_map(|view| view.project.link().map(|link| link.id.clone())),
+        );
+        (self.projects.summaries().into_iter())
+            .map(|project| {
+                let table = (!hidden.contains(&project.id))
+                    .then(|| self.project_table(&project.id))
+                    .flatten();
+                let label = table.and_then(|table| {
+                    let names = Restorable {
+                        names: table.views(),
+                        pending: Vec::new(),
+                    };
+                    shelf::shown_label(&project.name, &names, &[])
+                });
+                (project.id, label)
+            })
+            .collect()
     }
 
     /// Row `key` as it stands now, checked again as its text is about to
@@ -130,7 +161,7 @@ impl Workspace {
                 self.stored_row(vault, &summary, cx)?
             }
         };
-        self.label_projects(std::slice::from_mut(&mut row), cx);
+        label(&mut row, &self.project_labels(cx));
         Some(row)
     }
 
