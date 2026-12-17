@@ -555,10 +555,18 @@ impl DocumentView {
         if panel {
             self.panel_select_mention(annotation, cx);
             self.panel_decide(scope, true, window, cx);
-        } else {
+        } else if annotation & APPLIED_ID != 0 || scope == Scope::Mention {
             self.pii.dismiss_popup();
             self.sync_replacement_annotation(annotation, cx);
             self.decide(scope, true, window, cx);
+        } else {
+            // A Keep beyond one place asks on the name's card first, as the
+            // card's own Keep does (#1432 review).
+            self.activate_annotation(annotation, window, cx);
+            self.keep_asking(scope, window, cx);
+            if self.pii.mapping.confirm_keep.is_none() {
+                self.pii.dismiss_popup();
+            }
         }
     }
 

@@ -99,7 +99,7 @@ impl DocumentView {
         let mut targets = self.all_alias_targets(query, owner);
         if !owner && query.is_empty() && !self.pii.mapping.pickers.others {
             let category = self.own_category();
-            targets.retain(|t| t.suggested || Some(t.category) == category);
+            targets.retain(|t| Some(t.category) == category);
         }
         targets
     }
@@ -110,7 +110,7 @@ impl DocumentView {
         }
         let category = self.own_category();
         (self.all_alias_targets("", false).iter())
-            .filter(|t| !t.suggested && Some(t.category) != category)
+            .filter(|t| Some(t.category) != category)
             .count()
     }
     fn own_category(&self) -> Option<Category> {
@@ -150,10 +150,8 @@ impl DocumentView {
         }
     }
     pub(super) fn open_alias_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = self.alias_targets(&self.alias_query(cx), false);
-        if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
-            self.link_to_entity(target.id, cx);
-        } else if self
+        // Only the field's Enter: a highlight never links from elsewhere.
+        if !self
             .pii
             .mapping
             .alias
@@ -161,6 +159,12 @@ impl DocumentView {
             .focus_handle(cx)
             .is_focused(window)
         {
+            return;
+        }
+        let targets = self.alias_targets(&self.alias_query(cx), false);
+        if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
+            self.link_to_entity(target.id, cx);
+        } else {
             self.confirm_alias(false, Applying::Nothing, cx);
         }
         window.focus(&self.pii.focus, cx);
@@ -1150,7 +1154,8 @@ impl DocumentView {
         let Some(annotation) = self.active_annotation() else {
             return;
         };
-        if self.active_is_kept() || self.active_doubt().is_some() {
+        // A Project has no Keep (#1429): nothing to ask about.
+        if self.active_is_kept() || self.active_doubt().is_some() || self.project.link().is_some() {
             return;
         }
         // Counting in `scope` moves the scope, which drops a question:
@@ -1178,6 +1183,11 @@ impl DocumentView {
         self.toggle_replace(window, cx);
         self.pii.mapping.set_scope(shown);
     }
+    /// How many places Replace changes in the shown scope: its proposals
+    /// and the kept places it proposes again.
+    pub(in crate::review) fn replace_count(&self, pending: usize) -> usize {
+        pending + self.scoped_kept(self.pii.mapping.scope).len()
+    }
     /// The confirmation's Keep: the Keep it asked about, in its scope.
     pub(in crate::review) fn confirm_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ask) = self.pii.mapping.confirm_keep {
@@ -1189,10 +1199,17 @@ impl DocumentView {
     pub(in crate::review) fn replace_in_scope(&mut self, cx: &mut Context<Self>) {
         let kept = self.scoped_kept(self.pii.mapping.scope);
         if !kept.is_empty() {
+            // Proposing again reselects the mention, which resets the
+            // field: a typed alias must survive into the apply.
+            let draft = self.pii.mapping.alias.read(cx).value().to_string();
             let active = self.active_replacement_range();
             if self.propose_kept(kept, cx) && self.pii.popup.is_some() {
                 self.restore_active_replacement(active, &[], cx);
             }
+            self.pii
+                .mapping
+                .alias
+                .update(cx, |input, cx| input.set_value(draft, cx));
         }
         self.apply_scope(cx);
     }

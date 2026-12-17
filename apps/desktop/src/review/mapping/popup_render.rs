@@ -1010,7 +1010,7 @@ impl DocumentView {
                                 // Replaced already: nothing to offer but Cancel.
                                 .when(pending > 0, |v| {
                                     v.child(
-                                        primary("direct-apply", text::replace_in(pending), enabled)
+                                        primary("direct-apply", text::replace_in(self.replace_count(pending)), enabled)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.replace_in_scope(cx)
                                             })),
@@ -1064,7 +1064,7 @@ impl DocumentView {
                                 .when(!in_project, |v| v.child(keep))
                             } else {
                                 v.child(keep).child(div().flex_1()).child(
-                                    primary("direct-apply", text::replace_in(pending), enabled)
+                                    primary("direct-apply", text::replace_in(self.replace_count(pending)), enabled)
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
                                         ),
@@ -1702,8 +1702,13 @@ impl DocumentView {
                     enabled,
                     cx,
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
+                    // The row goes as the names it held back show: focus
+                    // goes back to the field, the menu stays open.
                     this.pii.mapping.pickers.others = true;
+                    this.pii.mapping.pickers.alias = true;
+                    let field = this.pii.mapping.alias.read(cx).focus_handle(cx);
+                    window.focus(&field, cx);
                     cx.notify();
                 })),
             )

@@ -192,15 +192,25 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             .update(cx, |v, cx| v.render_card_step("alias", window, cx));
     })?;
     d.capture_with("name-card-same-as", json!({}))?;
-    // The smallest window, the card open: its wording whole, its controls in.
-    d.change(|w, window, cx| {
-        w.active_view()
-            .unwrap()
-            .update(cx, |v, cx| v.render_card_step("close", window, cx));
-    })?;
+    // The smallest window, the card open on a long wording: it wraps
+    // whole, its controls in.
+    let open = |d: &mut Driver, wording: &'static str| {
+        d.change(move |w, window, cx| {
+            w.active_view().unwrap().update(cx, |v, cx| {
+                v.render_card_step("close", window, cx);
+                let id = (v.pii.review().applied().iter())
+                    .find(|a| a.step.original() == wording)
+                    .unwrap_or_else(|| panic!("{wording}"))
+                    .id;
+                v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+            });
+        })
+    };
+    open(d, "Flat 3, 41 Larch Road, Bristol BS6 9ZY")?;
     d.resize(720., 480.)?;
     d.capture_with("name-card-narrow", json!({"viewport": [720., 480.]}))?;
     d.resize(1100., 760.)?;
+    open(d, "Ms Bennett")?;
     // Keep in all places asks first: what leaves, Cancel or Keep.
     d.change(|w, window, cx| {
         w.active_view()

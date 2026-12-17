@@ -639,3 +639,29 @@ fn replace_in_all_places_covers_a_kept_place(cx: &mut gpui::TestAppContext) {
         );
     });
 }
+
+/// #1432 review: ⇧⌘-middle-click keeping a name in several places asks
+/// on its card first, as the card's Keep does.
+#[gpui::test]
+fn middle_click_keep_of_all_places_asks_first(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let range = app.pii.review.variant(initials).unwrap().mentions[0].clone();
+        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
+        let all = gpui::Modifiers {
+            platform: cfg!(target_os = "macos"),
+            control: !cfg!(target_os = "macos"),
+            shift: true,
+            ..Default::default()
+        };
+        app.middle_click_mention(annotation, all, false, window, cx);
+        assert!(
+            app.pii.review.kept_mentions().is_empty(),
+            "nothing kept yet"
+        );
+        assert!(app.pii.popup.is_some(), "its card asks");
+    });
+}
