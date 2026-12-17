@@ -196,10 +196,10 @@ fn menu_row_with(
     } else {
         super::tokens::DISABLED_OPACITY
     };
+    // A tick takes the icon's place; a row with neither keeps the space.
     let lead = match checked {
         Some(true) => Some(Icon::Check),
-        Some(false) => None,
-        None => icon,
+        _ => icon,
     };
     focus_ring(id, theme)
         .role(gpui::Role::MenuItem)

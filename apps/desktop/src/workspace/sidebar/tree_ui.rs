@@ -723,9 +723,8 @@ impl Workspace {
     /// Whether row `key`'s menu, or a document's move menu from it, is open.
     fn menu_target(&self, key: &RowKey) -> bool {
         let of = self.object_menu.as_ref().map(|menu| &menu.of);
-        let moving = (self.sidebar_controls.document_menu.as_ref())
-            .filter(|_| self.sidebar_controls.move_menu.is_none())
-            .map(|(document, _)| document.as_str());
+        let moving =
+            (self.sidebar_controls.document_menu.as_ref()).map(|(document, _)| document.as_str());
         match key {
             RowKey::Document(id) => {
                 matches!(of, Some(MenuOf::Document(d)) if d.as_str() == id.as_str())
@@ -749,9 +748,11 @@ impl Workspace {
         use ui::{Icon, MenuItem};
         let workspace = cx.entity().downgrade();
         let shown = match document {
-            Ok(document) => (self.reply_page.is_none() && self.project_ui.page.is_none())
-                .then(|| self.tabs.active())
-                .filter(|tab| self.tab_document(*tab, cx).as_ref() == Some(document)),
+            Ok(document) => (self.reply_page.is_none()
+                && self.project_ui.page.is_none()
+                && !self.showing_overview(cx))
+            .then(|| self.tabs.active())
+            .filter(|tab| self.tab_document(*tab, cx).as_ref() == Some(document)),
             Err(tab) => Some(tab),
         }
         .and_then(|tab| Some((tab, self.tab_view(tab)?)))
@@ -830,7 +831,13 @@ impl Workspace {
         // Only Unfiled documents are deleted here; a Project's leave with it.
         if self.project_of(document.as_str()).is_none() && !self.projects.moving.contains(document)
         {
-            let chosen = self.tree.to_delete(document.as_str());
+            // The sidebar's chosen rows go together; a header ⋯ deletes its
+            // own document only.
+            let chosen = if menu.under_button {
+                vec![document.as_str().to_string()]
+            } else {
+                self.tree.to_delete(document.as_str())
+            };
             let label = super::text::delete_documents(chosen.len());
             items.push(
                 MenuItem::new(

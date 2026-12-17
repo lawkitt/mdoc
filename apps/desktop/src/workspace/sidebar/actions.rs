@@ -98,7 +98,7 @@ impl Workspace {
     }
     /// A context menu, drag, the pointer, or keyboard focus keeps the reveal open.
     pub(in crate::workspace) fn reveal_held(&self, window: &Window, cx: &App) -> bool {
-        self.sidebar_controls.document_menu.is_some()
+        self.context_menu_open()
             || cx.has_active_drag()
             || self.sidebar.holds(|| {
                 self.sidebar_controls

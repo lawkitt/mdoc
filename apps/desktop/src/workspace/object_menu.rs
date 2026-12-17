@@ -109,23 +109,30 @@ impl Workspace {
 
     /// The shown document's ⋯ looks pressed while its menu, or the move
     /// menu that menu opened under it, is open.
-    pub(in crate::workspace) fn sync_more_pressed(&self, cx: &mut Context<Self>) {
-        let Some(view) = self.active_view() else {
-            return;
-        };
-        let tab = self.tabs.active();
-        let pressed = self
-            .object_menu
-            .as_ref()
-            .is_some_and(|menu| menu.tab == Some(tab))
-            || (self.sidebar_controls.move_menu_right
-                && self.sidebar_controls.move_menu == Some(tab)
-                && self.sidebar_controls.document_menu.is_some());
-        if view.read(cx).more_open != pressed {
-            view.update(cx, |view, cx| {
-                view.more_open = pressed;
-                cx.notify();
-            });
+    pub(in crate::workspace) fn sync_more_pressed(&mut self, cx: &mut Context<Self>) {
+        // A header ⋯'s menu goes with its document: once another shows, or
+        // Home, it closes.
+        let active = (!self.showing_overview(cx)).then(|| self.tabs.active());
+        if (self.object_menu.as_ref()).is_some_and(|menu| menu.tab.is_some() && menu.tab != active)
+        {
+            self.object_menu = None;
+        }
+        let under_more =
+            self.sidebar_controls.move_menu_right && self.sidebar_controls.document_menu.is_some();
+        let pressed = (self.object_menu.as_ref().and_then(|menu| menu.tab)).or(under_more
+            .then_some(self.sidebar_controls.move_menu)
+            .flatten());
+        let views: Vec<_> = (self.tabs.iter())
+            .filter_map(|tab| Some((tab.id(), tab.view()?.clone())))
+            .collect();
+        for (tab, view) in views {
+            let on = pressed == Some(tab);
+            if view.read(cx).more_open != on {
+                view.update(cx, |view, cx| {
+                    view.more_open = on;
+                    cx.notify();
+                });
+            }
         }
     }
 

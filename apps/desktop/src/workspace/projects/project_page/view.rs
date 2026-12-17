@@ -183,7 +183,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let selector = id.clone();
-        let target = self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
+        // Its menu, or the move menu its menu opened, is open.
+        let moving = (self.sidebar_controls.document_menu.as_ref())
+            .is_some_and(|(document, _)| of == MenuOf::Document(document.clone()));
+        let target = moving || self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
         let p = self.window.theme.get().pdf_style();
         div()
             .id(id.clone())
