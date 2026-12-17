@@ -118,12 +118,14 @@ impl DocumentView {
     /// their mentions has, else their alias.
     fn known_person_name(&self, identity: u64) -> String {
         let review = &self.pii.review;
-        let proposed = (review.variants().iter())
-            .filter(|v| review.variant_identity(v.id) == Some(identity))
-            .map(|v| v.original.to_string());
+        // Live wording only: a narrowed or erased earlier wording never
+        // comes back as the name (#1432 review).
+        let proposed = (review.candidates().iter())
+            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity))
+            .filter_map(|c| review.variant(c.variant).map(|v| v.original.to_string()));
         let applied = (review.applied().iter())
             .filter(|a| a.step.identity == identity)
-            .map(|a| a.step.original().to_string());
+            .map(|a| review.applied_wording(a).to_string());
         proposed
             .chain(applied)
             .max_by_key(|w| w.chars().count())
@@ -314,7 +316,10 @@ impl DocumentView {
         let draft = mapping.alias.read(cx).value().trim().to_string();
         let changed = draft != alias;
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
-        let choices = identity.is_some() && (mapping.pickers.alias || input_focused);
+        let choices = identity.is_some()
+            && (mapping.pickers.alias
+                || input_focused
+                || mapping.alias_menu_focus.contains_focused(window, cx));
         let query = if changed {
             draft.to_lowercase()
         } else {
@@ -747,7 +752,31 @@ impl DocumentView {
                                             .text_size(px(crate::ui::tokens::TEXT_BODY))
                                             .map(|v| {
                                                 if identity.is_some() {
-                                                    v.child(self.alias_field(accent, cx))
+                                                    // Tab from the field steps into its
+                                                    // menu, which then holds focus.
+                                                    let first = if changed && !draft.is_empty() {
+                                                        "direct-use-alias"
+                                                    } else {
+                                                        "direct-new-alias"
+                                                    };
+                                                    v.child(
+                                                        div()
+                                                            .when(choices, |v| {
+                                                                v.on_action(cx.listener(
+                                                                    move |this,
+                                                                          _: &crate::ui::NextControl,
+                                                                          window,
+                                                                          cx| {
+                                                                        let row = this
+                                                                            .pii
+                                                                            .popup_control_focus(first, cx);
+                                                                        window.focus(&row, cx);
+                                                                        cx.stop_propagation();
+                                                                    },
+                                                                ))
+                                                            })
+                                                            .child(self.alias_field(accent, cx)),
+                                                    )
                                                 } else {
                                                     v.child(
                                                         div()
@@ -905,14 +934,15 @@ impl DocumentView {
                             text::KEEP_SHARES_AS_WRITTEN.to_string(),
                             theme,
                         ))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.keep_from_card(annotation, pending + replaced, window, cx)
-                            },
-                        ))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.keep_asking(this.pii.mapping.scope, window, cx)
+                        }))
                     };
-                    let confirming = mapping.confirm_keep == Some(annotation);
-                    let places = pending + replaced;
+                    let asked = mapping
+                        .confirm_keep
+                        .filter(|ask| ask.annotation == annotation);
+                    let confirming = asked.is_some();
+                    let places = asked.map_or(pending + replaced, |ask| ask.places);
                     div()
                         .flex_shrink_0()
                         .mt(px(4.))
@@ -959,10 +989,7 @@ impl DocumentView {
                                     .flex_shrink_0()
                                     .aria_label(text::keep_in(places))
                                     .on_click(cx.listener(
-                                        |this, _, window, cx| {
-                                            this.pii.mapping.confirm_keep = None;
-                                            this.toggle_replace(window, cx)
-                                        },
+                                        |this, _, window, cx| this.confirm_keep(window, cx),
                                     )),
                                 )
                             } else if cancel {
@@ -984,9 +1011,9 @@ impl DocumentView {
                                 .when(pending > 0, |v| {
                                     v.child(
                                         primary("direct-apply", text::replace_in(pending), enabled)
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| this.apply_scope(cx)),
-                                            ),
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.replace_in_scope(cx)
+                                            })),
                                     )
                                 })
                             } else if kept {
@@ -1039,7 +1066,7 @@ impl DocumentView {
                                 v.child(keep).child(div().flex_1()).child(
                                     primary("direct-apply", text::replace_in(pending), enabled)
                                         .on_click(
-                                            cx.listener(|this, _, _, cx| this.apply_scope(cx)),
+                                            cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
                                         ),
                                 )
                             }
@@ -1547,123 +1574,141 @@ impl DocumentView {
         } else {
             0
         };
-        self.menu_surface("direct-alias-menu")
-            .when(changed && !draft.is_empty(), |v| {
-                v.child(
-                    self.menu_action_row(
-                        "direct-use-alias",
-                        text::rename_to(draft),
-                        text::mentions(selected_count),
-                        enabled,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.confirm_alias(false, Applying::Nothing, cx);
-                        window.focus(&this.pii.focus, cx);
-                    })),
-                )
-            })
-            .child(
-                self.menu_action_row("direct-new-alias", text::NEW_ALIAS, new_alias, enabled, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
-            )
-            // The name it stands for now, ticked, before the others.
-            .child(self.menu_rule())
-            .child(self.menu_heading(text::SAME_AS))
-            .children(self.selected_entity().map(|current| {
-                self.menu_row(
-                    "direct-current-alias",
-                    self.known_person_name(current),
-                    identity.alias.clone(),
-                    Some(true),
+        let field = self.pii.mapping.alias.read(cx).focus_handle(cx);
+        self.focus_menu(
+            self.menu_surface("direct-alias-menu"),
+            &self.pii.mapping.alias_menu_focus,
+            &field,
+            // A panel menu opened over the popup closes first (#92).
+            |this, window, cx| {
+                !this.close_panel_menu(window, cx) && {
+                    this.pii.mapping.close_pickers();
+                    true
+                }
+            },
+            cx,
+        )
+        .when(changed && !draft.is_empty(), |v| {
+            v.child(
+                self.menu_action_row(
+                    "direct-use-alias",
+                    text::rename_to(draft),
+                    text::mentions(selected_count),
                     enabled,
                     cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.pii.mapping.close_pickers();
+                    this.confirm_alias(false, Applying::Nothing, cx);
                     window.focus(&this.pii.focus, cx);
-                    cx.notify();
-                }))
+                })),
+            )
+        })
+        .child(
+            self.menu_action_row("direct-new-alias", text::NEW_ALIAS, new_alias, enabled, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+        )
+        // The name it stands for now, ticked, before the others.
+        .child(self.menu_rule())
+        .child(self.menu_heading(text::SAME_AS))
+        .children(self.selected_entity().map(|current| {
+            self.menu_row(
+                "direct-current-alias",
+                self.known_person_name(current),
+                identity.alias.clone(),
+                Some(true),
+                enabled,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Its own alias back in the field: a search typed there
+                // must not become the alias (#1432 review).
+                if let Some(alias) = this.pii.review.identity(current).map(|i| i.alias.clone()) {
+                    this.pii
+                        .mapping
+                        .alias
+                        .update(cx, |input, cx| input.set_value(alias, cx));
+                }
+                this.pii.mapping.set_field_error(None);
+                this.pii.mapping.close_pickers();
+                window.focus(&this.pii.focus, cx);
+                cx.notify();
             }))
-            .when(count > 0, |v| {
-                v.child(
-                    uniform_list(
-                        "direct-alias-targets",
-                        count,
-                        cx.processor(move |this, indices: Range<usize>, _, cx| {
-                            indices
-                                .map(|index| {
-                                    let popup::AliasTarget {
-                                        id: target,
-                                        alias,
-                                        original,
-                                        category,
-                                        ..
-                                    } = targets[index].clone();
-                                    let palette = this.theme.get().pdf_style();
-                                    this.menu_control(
-                                        SharedString::from(format!("direct-target-{target}")),
-                                        !this.pii.scanning(),
-                                        cx,
-                                    )
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(move || format!("target-{target}"))
-                                    })
-                                    .aria_label(text::use_alias(
-                                        &alias,
-                                        &original,
-                                        category.label(),
-                                    ))
-                                    .w_full()
-                                    .h(px(30.))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .when(this.pii.mapping.target_index == Some(index), |v| {
-                                        v.bg(palette.placeholder_bg)
-                                    })
-                                    // The name first, as the reader knows it, on
-                                    // the ticked row's line; its alias after.
-                                    .child(div().w(px(12.)).flex_shrink_0())
-                                    .child(div().flex_1().min_w_0().text_ellipsis().child(original))
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                                            .text_color(palette.header_muted)
-                                            .child(alias),
-                                    )
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.link_to_entity(target, cx);
-                                            window.focus(&this.pii.focus, cx);
-                                        },
-                                    ))
+        }))
+        .when(count > 0, |v| {
+            v.child(
+                uniform_list(
+                    "direct-alias-targets",
+                    count,
+                    cx.processor(move |this, indices: Range<usize>, _, cx| {
+                        indices
+                            .map(|index| {
+                                let popup::AliasTarget {
+                                    id: target,
+                                    alias,
+                                    original,
+                                    category,
+                                    ..
+                                } = targets[index].clone();
+                                let palette = this.theme.get().pdf_style();
+                                this.menu_control(
+                                    SharedString::from(format!("direct-target-{target}")),
+                                    !this.pii.scanning(),
+                                    cx,
+                                )
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(move || format!("target-{target}"))
                                 })
-                                .collect()
-                        }),
-                    )
-                    .h(px((count as f32 * 30.).clamp(0., 180.)))
-                    .flex_shrink_0()
-                    .track_scroll(&self.pii.mapping.target_scroll),
+                                .aria_label(text::use_alias(&alias, &original, category.label()))
+                                .w_full()
+                                .h(px(30.))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .when(this.pii.mapping.target_index == Some(index), |v| {
+                                    v.bg(palette.placeholder_bg)
+                                })
+                                // The name first, as the reader knows it, on
+                                // the ticked row's line; its alias after.
+                                .child(div().w(px(12.)).flex_shrink_0())
+                                .child(div().flex_1().min_w_0().text_ellipsis().child(original))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_color(palette.header_muted)
+                                        .child(alias),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.link_to_entity(target, cx);
+                                        window.focus(&this.pii.focus, cx);
+                                    },
+                                ))
+                            })
+                            .collect()
+                    }),
                 )
-            })
-            .when(others > 0, |v| {
-                v.child(
-                    self.menu_action_row(
-                        "direct-other-categories",
-                        text::OTHER_CATEGORIES,
-                        "›",
-                        enabled,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.pii.mapping.pickers.others = true;
-                        cx.notify();
-                    })),
+                .h(px((count as f32 * 30.).clamp(0., 180.)))
+                .flex_shrink_0()
+                .track_scroll(&self.pii.mapping.target_scroll),
+            )
+        })
+        .when(others > 0, |v| {
+            v.child(
+                self.menu_action_row(
+                    "direct-other-categories",
+                    text::OTHER_CATEGORIES,
+                    "›",
+                    enabled,
+                    cx,
                 )
-            })
-            .into_any_element()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pii.mapping.pickers.others = true;
+                    cx.notify();
+                })),
+            )
+        })
+        .into_any_element()
     }
     /// `Belongs to PERSON_1 ▾` for contacts and identifiers, or whenever an
     /// owner is set.

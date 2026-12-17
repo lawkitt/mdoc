@@ -38,6 +38,15 @@ pub(super) enum Selection {
 }
 
 /// Inline popup pickers. Several may be open at once.
+/// A Keep waiting for its confirmation: the card's mention, the scope the
+/// key or button named, and how many places it reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct KeepAsk {
+    pub(super) annotation: u64,
+    pub(super) scope: Scope,
+    pub(super) places: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Pickers {
     pub alias: bool,
@@ -144,7 +153,10 @@ pub(super) struct MappingUi {
     pub(in crate::review) field_error: Option<String>,
     /// Keep as written asked to confirm, for this card's mention: a Keep
     /// that reaches several places says what leaves first (#1432).
-    pub(super) confirm_keep: Option<u64>,
+    pub(super) confirm_keep: Option<KeepAsk>,
+    /// Inside the alias menu: it stays open while focus is in it, so Tab
+    /// reaches its rows from the field.
+    pub(super) alias_menu_focus: FocusHandle,
     remembered: std::collections::HashMap<u64, usize>,
     /// The popup's mention as (entity, index among its live and kept
     /// mentions): undo and redo flip kept and live without reordering them.
@@ -487,6 +499,7 @@ impl MappingUi {
             focus: cx.focus_handle(),
             expand_all_focus: cx.focus_handle().tab_stop(true),
             popup_menu_focus: cx.focus_handle(),
+            alias_menu_focus: cx.focus_handle(),
             filter_focus: cx.focus_handle().tab_stop(true),
             filter_menu_focus: cx.focus_handle(),
             dismissed_hints: Default::default(),

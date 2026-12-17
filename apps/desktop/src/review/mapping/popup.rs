@@ -1,7 +1,7 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{Applying, MappingAction, Selection};
+use super::{Applying, KeepAsk, MappingAction, Selection};
 use crate::review::text;
 use crate::{
     document::DocumentView,
@@ -660,7 +660,7 @@ impl DocumentView {
         let scope = self.pii.mapping.scope;
         let manual = self.pii.enter_applies;
         let before = self.editor.read(cx).history_id();
-        self.apply_scope(cx);
+        self.replace_in_scope(cx);
         if self.editor.read(cx).history_id() == before || self.pii.popup.is_none() {
             return;
         }
@@ -1125,11 +1125,7 @@ impl DocumentView {
                 self.pii.mapping.close_pickers();
             }
             "keep" => self.toggle_replace(window, cx),
-            "ask-keep" => {
-                self.pii.mapping.confirm_keep = self.active_annotation();
-                let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
-                window.focus(&cancel, cx);
-            }
+            "ask-keep" => self.keep_asking(self.pii.mapping.scope, window, cx),
             _ => self.undo_last_step(window, cx),
         }
         cx.notify();
@@ -1142,25 +1138,63 @@ impl DocumentView {
         window.focus(&keep, cx);
         cx.notify();
     }
-    /// Keep as written from the card: at once for one place; for several,
-    /// the card first says the original leaves in all of them, with
-    /// Cancel focused (#1432).
-    pub(in crate::review) fn keep_from_card(
+    /// Every Keep from the card, by button or key, in `scope`: at once for
+    /// one place; for several, the card first says the original shows in
+    /// all of them, with Cancel focused (#1432).
+    pub(in crate::review) fn keep_asking(
         &mut self,
-        annotation: u64,
-        places: usize,
+        scope: Scope,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if places > 1 && self.pii.mapping.confirm_keep != Some(annotation) {
-            self.pii.mapping.confirm_keep = Some(annotation);
+        let Some(annotation) = self.active_annotation() else {
+            return;
+        };
+        if self.active_is_kept() || self.active_doubt().is_some() {
+            return;
+        }
+        // Counting in `scope` moves the scope, which drops a question:
+        // read the one asked first.
+        let asked = self.pii.mapping.confirm_keep;
+        let shown = self.pii.mapping.scope;
+        self.pii.mapping.set_scope(scope);
+        let (pending, applied) = self.scoped_mentions();
+        let places = pending.len() + applied.len();
+        self.pii.mapping.set_scope(shown);
+        let ask = KeepAsk {
+            annotation,
+            scope,
+            places,
+        };
+        if places > 1 && asked != Some(ask) {
+            self.pii.mapping.confirm_keep = Some(ask);
             let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
             window.focus(&cancel, cx);
             cx.notify();
             return;
         }
         self.pii.mapping.confirm_keep = None;
+        self.pii.mapping.set_scope(scope);
         self.toggle_replace(window, cx);
+        self.pii.mapping.set_scope(shown);
+    }
+    /// The confirmation's Keep: the Keep it asked about, in its scope.
+    pub(in crate::review) fn confirm_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ask) = self.pii.mapping.confirm_keep {
+            self.keep_asking(ask.scope, window, cx);
+        }
+    }
+    /// Replace in the shown scope, kept places too: "All N places" counts
+    /// them, so none keeps its original in the AI copy (#1432 review).
+    pub(in crate::review) fn replace_in_scope(&mut self, cx: &mut Context<Self>) {
+        let kept = self.scoped_kept(self.pii.mapping.scope);
+        if !kept.is_empty() {
+            let active = self.active_replacement_range();
+            if self.propose_kept(kept, cx) && self.pii.popup.is_some() {
+                self.restore_active_replacement(active, &[], cx);
+            }
+        }
+        self.apply_scope(cx);
     }
     /// A kept name's Replace: proposed again in scope, then replaced, as
     /// two steps Undo takes back one at a time.
@@ -1227,9 +1261,10 @@ impl DocumentView {
         if self.close_panel_menu(window, cx) {
             return;
         }
-        if self.pii.mapping.confirm_keep.is_some() {
-            self.cancel_keep(window, cx);
-        } else if self.pii.mapping.close_pickers() {
+        // The top layer first: an open menu, a changed alias, the alias
+        // menu its field shows, the Keep question, then the card.
+        let alias_field = self.pii.mapping.alias.read(cx).focus_handle(cx);
+        if self.pii.mapping.close_pickers() {
             window.focus(&self.pii.focus, cx);
         } else if self
             .selected_entity()
@@ -1249,6 +1284,16 @@ impl DocumentView {
                 .update(cx, |input, cx| input.set_value(alias, cx));
             self.pii.mapping.set_field_error(None);
             window.focus(&self.pii.focus, cx);
+        } else if alias_field.is_focused(window)
+            || self
+                .pii
+                .mapping
+                .alias_menu_focus
+                .contains_focused(window, cx)
+        {
+            window.focus(&self.pii.focus, cx);
+        } else if self.pii.mapping.confirm_keep.is_some() {
+            self.cancel_keep(window, cx);
         } else {
             // The caret goes back after the name the card showed, which
             // stepping may have moved from the one clicked (#1432).
@@ -1280,7 +1325,7 @@ impl DocumentView {
                 .is_some_and(|a| a & (APPLIED_ID | KEPT_ID) == 0)
         {
             // After a manual addition, Apply is the default action.
-            self.apply_scope(cx);
+            self.replace_in_scope(cx);
         }
         cx.stop_propagation();
     }

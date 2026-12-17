@@ -552,11 +552,13 @@ fn escape_puts_the_caret_after_the_card_s_name(cx: &mut gpui::TestAppContext) {
     });
 }
 
-/// #1432: Keep as written on a name in several places keeps nothing until
-/// the card's confirmation; in one place it keeps at once.
+/// #1432 review: Space on a card whose name is in several places keeps
+/// nothing until the card's Keep all is pressed; Esc backs out of the
+/// question and leaves the card.
 #[gpui::test]
-fn keeping_several_places_waits_for_the_confirmation(cx: &mut gpui::TestAppContext) {
+fn keeping_several_places_by_key_waits_for_the_confirmation(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
     let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
     cx.run_until_parked();
@@ -564,18 +566,76 @@ fn keeping_several_places_waits_for_the_confirmation(cx: &mut gpui::TestAppConte
         let range = app.pii.review.variant(initials).unwrap().mentions[0].clone();
         let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
         app.activate_annotation(annotation, window, cx);
-        app.keep_from_card(annotation, 2, window, cx);
-        assert!(!app.active_is_kept(), "the first press only asks");
-        assert_eq!(app.pii.mapping.confirm_keep, Some(annotation));
-        app.escape_popup(window, cx);
-        assert_eq!(
-            app.pii.mapping.confirm_keep, None,
-            "Esc cancels the question"
+        window.focus(&app.pii.focus, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    app.update(cx, |app, _| {
+        assert!(!app.active_is_kept(), "Space only asks")
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    app.update(cx, |app, _| {
+        assert!(
+            app.pii.popup.is_some(),
+            "Esc backs out of the question only"
         );
-        assert!(app.pii.popup.is_some(), "and leaves the card open");
-        app.keep_from_card(annotation, 2, window, cx);
-        app.keep_from_card(annotation, 2, window, cx);
-        assert!(app.active_is_kept(), "the confirmation keeps");
-        assert_eq!(app.pii.mapping.confirm_keep, None);
+        assert!(!app.active_is_kept());
+    });
+    app.update_in(cx, |app, window, cx| window.focus(&app.pii.focus, cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let keep = cx
+        .debug_bounds("direct-keep-confirm")
+        .expect("the question offers Keep all");
+    cx.simulate_click(keep.center(), Default::default());
+    cx.run_until_parked();
+    app.update(cx, |app, _| assert!(app.active_is_kept(), "Keep all keeps"));
+}
+
+/// #1432 review: with one place kept Only here, Replace in All places
+/// replaces that one too, so the AI copy holds no original.
+#[gpui::test]
+fn replace_in_all_places_covers_a_kept_place(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let mentions = app.pii.review.variant(initials).unwrap().mentions.clone();
+        let first = app
+            .pii
+            .review
+            .annotation_id(initials, &mentions[0])
+            .unwrap();
+        app.activate_annotation(first, window, cx);
+        app.keep_asking(Scope::Mention, window, cx);
+        assert!(app.active_is_kept());
+        let second = app
+            .pii
+            .review
+            .annotation_id(initials, &mentions[1])
+            .unwrap();
+        app.activate_annotation(second, window, cx);
+        app.pii.mapping.set_scope(Scope::Entity);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let replace = cx
+        .debug_bounds("direct-apply")
+        .expect("the card offers Replace");
+    cx.simulate_click(replace.center(), Default::default());
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(
+            !app.text_for_ai(cx).contains("Павлова"),
+            "{}",
+            app.text_for_ai(cx)
+        );
     });
 }
