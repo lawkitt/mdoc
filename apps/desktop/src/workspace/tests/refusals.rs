@@ -1,4 +1,4 @@
-//! Refusals in the editor: a kept name refuses Copy for AI, and marks by
+//! Refusals in the editor: a kept name leaves as written, and marks by
 //! hand taken back, undone or redone leave no name behind and bring none
 //! back. What may leave is still the readiness check's
 //! (`workspace::tests::exits`).
@@ -36,25 +36,26 @@ fn copy_for_ai(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Optio
     view.read_with(cx, |view, _| view.copy_refusal.clone())
 }
 
-/// Done when: a name the review kept as written (a Keep of a name the
-/// Project knows) is refused: Copy for AI copies nothing.
-#[gpui::test]
-fn a_kept_name_is_refused(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let text = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
-    let path = dir.path().join("claim.md");
-    std::fs::write(&path, text).unwrap();
+const CLAIM: &str = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
+
+/// A new Unfiled document holding [`CLAIM`], its full name replaced and the
+/// lone first name kept as written, as the popup's Keep does.
+fn kept_claim(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    dir: &std::path::Path,
+) -> Entity<DocumentView> {
+    let path = dir.join("claim.md");
+    std::fs::write(&path, CLAIM).unwrap();
     tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
     cx.run_until_parked();
-    let view = active(&tabs, cx);
+    let view = active(tabs, cx);
     view.update_in(cx, |view, window, cx| {
         let name = "Павлова Марина Сергеевна";
         view.pii.set_reviewing(true);
         (view.pii.review_mut())
             .ingest(
-                text,
+                CLAIM,
                 vec![mdoc_pii::Detection {
                     range: 0..name.len(),
                     category: Person,
@@ -63,8 +64,7 @@ fn a_kept_name_is_refused(cx: &mut TestAppContext) {
                 }],
             )
             .unwrap();
-        // Propagation proposes the lone first name; keep it as written, as
-        // the popup's Keep does.
+        // Propagation proposes the lone first name.
         let lone = (view.pii.review().variants().iter())
             .find(|variant| variant.original.as_ref() == "Марина")
             .expect("propagated first name");
@@ -78,9 +78,46 @@ fn a_kept_name_is_refused(cx: &mut TestAppContext) {
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     written(cx);
+    view
+}
+
+/// Done when: a name the review kept as written leaves as written: an
+/// Unfiled document with a Keep is Ready, and Copy for AI copies the kept
+/// wording with every name replaced (names-saved.md; the maintainer,
+/// 2026-12-17).
+#[gpui::test]
+fn a_kept_name_copies_as_written(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = kept_claim(&tabs, cx, dir.path());
     before(cx);
-    copy_for_ai(&view, cx).expect("refused");
-    assert_eq!(clipboard(cx), "before");
+    assert_eq!(copy_for_ai(&view, cx), None);
+    let copied = clipboard(cx);
+    assert!(
+        copied.ends_with("PERSON_1 работала аналитиком. Марина обратилась в суд."),
+        "{copied}"
+    );
+}
+
+/// Done when: a reply naming the kept name since takes the Keep back no
+/// more (#1429): the Unfiled keeper still copies as written.
+#[gpui::test]
+fn a_kept_name_still_copies_after_a_reply_names_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = kept_claim(&tabs, cx, dir.path());
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "PERSON_1 обратилась в суд.".into(),
+    ));
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
+    });
+    written(cx);
+    before(cx);
+    assert_eq!(copy_for_ai(&view, cx), None);
+    assert!(clipboard(cx).ends_with("Марина обратилась в суд."));
 }
 
 /// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.
