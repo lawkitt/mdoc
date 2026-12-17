@@ -73,6 +73,10 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   summaries are; the host adds its open reviews' ids. An exclusion, a
   `left_off` reference, an `owners` pair and a wording with no mention
   use no name.
+- `DocumentSummary.excuses` (manifest format 4) records that the saved
+  review keeps, marks Not a name or leaves off a wording. The shelf shows
+  a Project's name only while no member has it, no Document record is
+  damaged and the Vault is open.
 - A reply's tokens do not count (Decision 34).
 - The Project page's Add a name is `name_wordings` with a guessed
   category: unused until a document names it, and proposed meanwhile.

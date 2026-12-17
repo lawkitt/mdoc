@@ -2,7 +2,7 @@
 //! picker offers (open tabs outside a Project, then every Project), the one
 //! used last, and the names each holds, as the window has them.
 use super::{ProjectLink, Workspace, open_tab};
-use crate::shelf::{ShelfDocument, shown_label, text::NEUTRAL_PROJECT};
+use crate::shelf::{ShelfDocument, text::NEUTRAL_PROJECT};
 use gpui::App;
 use mdoc_pii::restore::Restorable;
 
@@ -43,8 +43,7 @@ pub(crate) enum ClipboardNames {
 impl Workspace {
     /// Every source the picker offers: open tabs outside a Project that
     /// have a mapping, then every Project.
-    /// `loaded`, the shelf's rows, are read already: a Project's name is
-    /// checked against its members' Keeps without reading them again.
+    /// `loaded`, the shelf's rows, name their Projects already.
     pub(crate) fn clipboard_sources(
         &self,
         loaded: &[ShelfDocument],
@@ -77,11 +76,9 @@ impl Workspace {
         sources
     }
 
-    /// A Project as a clipboard source, named as the shelf shows a Project
-    /// ([`shown_label`]) with its own names, as a Project is often named
-    /// after a person: "Project" while that would still show one, or spell
-    /// a wording a member keeps or marks Not a name, which its table may
-    /// not name (`project_name_clear`), or while a member does not read.
+    /// A Project as a clipboard source, named as the shelf shows a
+    /// Project ([`Workspace::project_label`]), as a row of `loaded` has it
+    /// already: "Project" while it may not show.
     fn project_source(
         &self,
         id: &str,
@@ -89,19 +86,16 @@ impl Workspace {
         loaded: &[ShelfDocument],
         cx: &App,
     ) -> ClipboardSource {
-        let names = Restorable {
-            names: self.project_known(id),
-            pending: Vec::new(),
-        };
+        let listed = (loaded.iter())
+            .find(|row| row.project.as_ref().is_some_and(|project| project.id == id))
+            .map(|row| row.project_label.clone());
         let link = ProjectLink {
             id: id.to_string(),
             name: name.to_string(),
         };
         ClipboardSource::Project {
             id: id.to_string(),
-            name: (self.project_name_clear(&link, loaded, cx))
-                .then(|| shown_label(name, &names, &[]))
-                .flatten()
+            name: (listed.unwrap_or_else(|| self.project_label(&link, cx)))
                 .unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
         }
     }

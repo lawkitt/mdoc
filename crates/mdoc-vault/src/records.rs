@@ -352,6 +352,10 @@ pub struct DocumentSummary {
     /// off (#1527 Decision 55).
     #[serde(default)]
     pub hidden: Vec<NameId>,
+    /// Its saved review keeps a name, marks one Not a name, or leaves one
+    /// off (`left_off`): a known wording may stand written out in it. Lists
+    /// read it without opening the record (the shelf's Project names).
+    pub excuses: bool,
 }
 
 impl DocumentSummary {
@@ -370,6 +374,8 @@ impl DocumentSummary {
             counts: document.counts,
             names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
             hidden: (document.review.as_ref()).map_or_else(Vec::new, names_hidden),
+            excuses: (document.review.as_ref())
+                .is_some_and(|review| !review.exclusions.is_empty() || !review.left_off.is_empty()),
         }
     }
 }

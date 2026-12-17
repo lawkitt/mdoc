@@ -961,7 +961,62 @@ fn a_kept_name_never_shows_after_a_move(cx: &mut TestAppContext) {
             picker.iter().all(|name| !name.contains(shown)),
             "{picker:?}"
         );
+        // Checked again as Copy for AI leaves, its row keeps no badge.
+        let row = shelf
+            .read_with(cx, |view, cx| {
+                (view.content(cx).documents.iter())
+                    .position(|row| row.key == ShelfKey::Tab(memo))
+                    .unwrap()
+            })
+            .unwrap();
+        shelf
+            .update(cx, |view, window, cx| view.copy(row, window, cx))
+            .unwrap();
+        let label = shelf
+            .read_with(cx, |view, cx| {
+                view.rows().read(cx).documents()[row].project_label.clone()
+            })
+            .unwrap()
+            .unwrap_or_default();
+        assert!(!label.contains(shown), "{label}");
     }
+}
+
+/// #1910 review 8: a Document record that does not open may be any
+/// Project's, with a Keep its table does not name: while one is damaged
+/// the shelf shows no Project's name.
+#[gpui::test]
+fn a_damaged_document_hides_every_project_name(cx: &mut TestAppContext) {
+    use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let project = (vault.create_project(NewProject {
+        name: "Matter".into(),
+        ..NewProject::default()
+    }))
+    .unwrap();
+    let document = |project: Option<String>, title: &str| NewDocument {
+        project,
+        title: title.into(),
+        source_kind: SourceKind::Text,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "A letter.".into(),
+    };
+    vault
+        .create_document(document(Some(project.id.clone()), "Letter"))
+        .unwrap();
+    let other = vault.create_document(document(None, "Other")).unwrap();
+    drop(vault);
+    let record = root.join("docs").join(&other.id).join("doc.enc");
+    std::fs::write(&record, b"damaged").unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let picker: Vec<String> = cx.update(|_, cx| {
+        (tabs.read(cx).clipboard_sources(&[], cx).iter())
+            .map(|source| source.name().to_string())
+            .collect()
+    });
+    assert_eq!(picker, ["Project"]);
 }
 
 /// #1910 review 6: the clipboard's "Names from" line and its picker show

@@ -17,8 +17,9 @@ use std::{
 
 /// The manifest's format; another one is rebuilt. 2: Document summaries
 /// carry the source hash. 3: Document and Reply summaries list the names
-/// they refer to.
-const FORMAT: u32 = 3;
+/// they refer to. 4: Document summaries say whether their review excuses
+/// a name (`excuses`).
+const FORMAT: u32 = 4;
 
 /// A sealed file's header (magic, kind, nonce) and tag: the nonce is new on
 /// every write, so a stamp tells two writes apart even within one tick of

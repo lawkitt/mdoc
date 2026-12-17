@@ -94,9 +94,8 @@ pub(crate) struct ShelfDocument {
     /// would still show a name.
     pub title: String,
     pub project: Option<ProjectLink>,
-    /// The Project's name as [`shown_label`] shows it with the names the
-    /// document knows, as a Project is often named after a person; none
-    /// while that would still show a name.
+    /// Its Project's name as the window shows it
+    /// (`Workspace::project_label`); none while it may not show.
     pub project_label: Option<String>,
     pub readiness: Readiness,
     /// Names were looked for: a document never saved ready has a review to
@@ -119,10 +118,6 @@ pub(crate) struct ShelfDocument {
     /// Its document's `Vault::share_name`, asked only as a drag leaves
     /// ([`Self::set_share_name`]): see [`Self::file_name`].
     share_name: Option<String>,
-    /// The text of each mention its review keeps or marks Not a name, as
-    /// read for the row: what its Project's name may not show either
-    /// (`Workspace::members_excluded`).
-    pub excluded: Vec<String>,
 }
 
 /// An open tab as the shelf needs it. The window builds this only for tabs
@@ -316,8 +311,8 @@ impl ShelfDocument {
             key,
             title: (shown_label(title, restorable, excluded))
                 .unwrap_or_else(|| neutral_name(edited)),
-            project_label: (project.as_ref())
-                .and_then(|project| shown_label(&project.name, restorable, excluded)),
+            // The window names it (`Workspace::project_label`).
+            project_label: None,
             project,
             readiness,
             scanned,
@@ -332,7 +327,6 @@ impl ShelfDocument {
             mentions,
             for_ai,
             share_name: None,
-            excluded: excluded.to_vec(),
         }
     }
 

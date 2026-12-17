@@ -20,7 +20,7 @@ use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
 };
-use mdoc_vault::{DocumentSummary, Vault, VaultError};
+use mdoc_vault::{DocumentSummary, ObjectKind, Vault, VaultError};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, SystemTime},
@@ -73,94 +73,65 @@ impl Workspace {
             _ => Vec::new(),
         };
         let mut rows = shelf::list(tabs, stored);
-        // A Project named after a member may spell a wording another member
-        // keeps, which its table may not name: no label then.
-        let mut clear: HashMap<String, bool> = HashMap::new();
-        for row in &rows {
-            if let Some(project) = &row.project
-                && !clear.contains_key(&project.id)
-            {
-                let name_clear = self.project_name_clear(project, &rows, cx);
-                clear.insert(project.id.clone(), name_clear);
-            }
-        }
-        for row in &mut rows {
-            if row
-                .project
-                .as_ref()
-                .is_some_and(|project| !clear[&project.id])
-            {
-                row.project_label = None;
-            }
-        }
+        self.label_projects(&mut rows, cx);
         rows
     }
 
-    /// Whether Project `project`'s name spells none of the wordings its
-    /// members keep or mark Not a name; `false` while one does not read.
-    pub(super) fn project_name_clear(
-        &self,
-        project: &ProjectLink,
-        loaded: &[ShelfDocument],
-        cx: &App,
-    ) -> bool {
-        (self.members_excluded(&project.id, loaded, cx)).is_some_and(|excluded| {
-            shelf::shown_label(&project.name, &Restorable::default(), &excluded).is_some()
-        })
-    }
-
-    /// The text of every mention the members of Project `project` keep or
-    /// mark Not a name: an open tab's as it stands, a row of `loaded` as it
-    /// was read, any other read from the Vault now (one document each).
-    /// `None` without the Vault or while a member does not read.
-    fn members_excluded(
-        &self,
-        project: &str,
-        loaded: &[ShelfDocument],
-        cx: &App,
-    ) -> Option<Vec<String>> {
-        let vault = self.vault.vault()?;
-        let mut excluded = Vec::new();
-        for summary in vault.documents_in(Some(project)) {
-            let id = VaultId::parse(&summary.id)?;
-            let open = (self.tabs.iter())
-                .filter_map(|tab| tab.view())
-                .map(|view| view.read(cx))
-                .find(|view| matches!(view.session.document.id(), Some(DocumentId::Vault(open)) if open == id));
-            if let Some(view) = open {
-                excluded.extend(view.excluded(cx));
-            } else if let Some(row) =
-                (loaded.iter()).find(|row| row.key == ShelfKey::Document(id.clone()))
-            {
-                excluded.extend(row.excluded.iter().cloned());
-            } else {
-                let document = vault.document(&summary.id).ok()?;
-                excluded.extend(
-                    (document.review.iter())
-                        .flat_map(|review| &review.exclusions)
-                        .filter_map(|exclusion| document.markdown.get(exclusion.range.clone()))
-                        .map(str::to_string),
-                );
+    /// Each row's Project badge: [`Self::project_label`], once a Project.
+    fn label_projects(&self, rows: &mut [ShelfDocument], cx: &App) {
+        let mut labels: HashMap<String, Option<String>> = HashMap::new();
+        for row in rows {
+            if let Some(project) = &row.project {
+                let label = (labels.entry(project.id.clone()))
+                    .or_insert_with(|| self.project_label(project, cx));
+                row.project_label = label.clone();
             }
         }
-        Some(excluded)
+    }
+
+    /// How the shelf shows Project `project`'s name, in a row's badge and
+    /// what VoiceOver reads of it, the clipboard's picker and its "Names
+    /// from" line: masked with its table's names ([`shelf::shown_label`]),
+    /// and only while the Vault is open, no Document record is damaged and
+    /// no member's review excuses a name written out (its summary's
+    /// `excuses`, or an open member's review as it stands), as a member
+    /// may keep a wording its table does not name. `None` otherwise: no
+    /// badge, or "Project". Reads the manifest, never a record.
+    pub(super) fn project_label(&self, project: &ProjectLink, cx: &App) -> Option<String> {
+        let vault = self.vault.vault()?;
+        if (vault.damaged().iter()).any(|(kind, _)| *kind == ObjectKind::Document)
+            || (vault.documents_in(Some(&project.id)).iter()).any(|member| member.excuses)
+            || (self.tabs.iter())
+                .filter_map(|tab| tab.view())
+                .map(|view| view.read(cx))
+                .any(|view| view.project.is(&project.id) && view.excuses())
+        {
+            return None;
+        }
+        let names = Restorable {
+            names: self.project_known(&project.id),
+            pending: Vec::new(),
+        };
+        shelf::shown_label(&project.name, &names, &[])
     }
 
     /// Row `key` as it stands now, checked again as its text is about to
     /// leave; `None` when it is gone.
     pub(crate) fn shelf_row(&self, key: &ShelfKey, cx: &App) -> Option<ShelfDocument> {
-        match key {
+        let mut row = match key {
             ShelfKey::Tab(id) => {
                 let view = self.tabs.get(*id)?.view()?.read(cx);
-                self.shelf_tab(*id, view, cx)
+                self.shelf_tab(*id, view, cx)?
             }
             ShelfKey::Document(id) => {
                 let vault = self.vault.vault()?;
                 let summary = (vault.documents().into_iter())
                     .find(|summary| summary.id == id.as_str() && !summary.exclude_from_ai)?;
-                self.stored_row(vault, &summary, cx)
+                self.stored_row(vault, &summary, cx)?
             }
-        }
+        };
+        self.label_projects(std::slice::from_mut(&mut row), cx);
+        Some(row)
     }
 
     /// An open tab's shelf row; `None` without an applied alias. The Vault

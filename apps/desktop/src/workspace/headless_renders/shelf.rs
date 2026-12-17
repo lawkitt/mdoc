@@ -224,6 +224,11 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
             excluded: Vec::new(),
         }));
     }
+    // As the window names a Project (`Workspace::project_label`).
+    let label = crate::shelf::shown_label(&link.name, &restorable(names), &[]);
+    for row in documents.iter_mut().filter(|row| row.project.is_some()) {
+        row.project_label = label.clone();
+    }
     let source = ClipboardSource::Project {
         id: link.id.clone(),
         name: link.name.clone(),
@@ -295,6 +300,11 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
             excuses: false,
             excluded: Vec::new(),
         }));
+    }
+    // As the window names a Project (`Workspace::project_label`).
+    let label = crate::shelf::shown_label(&link.name, &restorable(names), &[]);
+    for row in documents.iter_mut().filter(|row| row.project.is_some()) {
+        row.project_label = label.clone();
     }
     let source = ClipboardSource::Project {
         id: link.id.clone(),
