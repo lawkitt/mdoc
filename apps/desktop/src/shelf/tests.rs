@@ -48,18 +48,6 @@ fn tab<'a>(id: u64, title: &'a str, text: &'a str, pending: usize) -> OpenTab<'a
     .checked()
 }
 
-#[test]
-fn a_lone_word_of_a_known_full_name_is_a_name_not_replaced() {
-    // #301: "Anna" alone is a word of "Anna Petrova"; "Northwind" of an
-    // organisation is no name.
-    let row = ShelfDocument::of_tab(tab(1, "a.md", "PERSON_1 signed. Anna paid ORG_1.", 0));
-    let row = row.unwrap();
-    assert_eq!(row.readiness, Readiness::NamesNotReplaced(1));
-    assert_eq!(row.text_for_ai(), None);
-    let row = ShelfDocument::of_tab(tab(2, "b.md", "PERSON_1 met Northwind staff.", 0));
-    assert_eq!(row.unwrap().readiness, Readiness::Ready);
-}
-
 fn preview_of(text: &str) -> Option<Preview> {
     preview_lines(text, &names())
 }

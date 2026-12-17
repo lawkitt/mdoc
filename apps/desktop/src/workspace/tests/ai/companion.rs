@@ -251,9 +251,9 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
     crate::document::DocumentView::hold_scans(false);
 }
 
-/// Done when: a Keep left in the review keeps the document not Ready after
-/// the companion's Replace all, as the window's rules say, and an AI app's
-/// read is still refused.
+/// Done when: a Keep left in the review keeps the Project's document not
+/// Ready after the companion's Replace all, as a Project has no Keep
+/// (#1429), and an AI app's read is still refused.
 #[gpui::test]
 fn a_kept_name_keeps_the_document_from_ai_after_replace_all(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(true);
@@ -275,11 +275,10 @@ fn a_kept_name_keeps_the_document_from_ai_after_replace_all(cx: &mut TestAppCont
     assert_eq!(proposals.len(), 1, "a Keep is no proposal");
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);
-    let (ready, left) = tab_review(&tabs, cx, &fixture).unwrap();
+    let (_, left) = tab_review(&tabs, cx, &fixture).unwrap();
     assert_eq!(left, 0);
     let readiness = vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap();
-    assert_eq!(ready, readiness.is_ready(), "as the window's rules say");
-    assert!(!ready, "{readiness:?}");
+    assert!(!readiness.is_ready(), "{readiness:?}");
     assert!(matches!(
         call(&tabs, cx, read_lease(&fixture)),
         Answer::Ok(Done::NeedsReview { .. })

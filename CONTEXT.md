@@ -177,7 +177,7 @@ clipboard actions. Avoid "tray" for it.
 
 **Ready document**: its text matches the fingerprint saved with no proposals
 left after a scan (below the phones' floor, every name decided and checked by
-hand) and holds no name its Project knows.
+hand) and holds no known name outside an Unfiled Keep.
 
 **Side by side view**: the read-only, line-paired view of original wording
 beside pseudonymized text. Avoid "diff".
@@ -222,7 +222,7 @@ alias, category, Apply, Undo or Keep action.
 aliases.
 
 **Undo replacement**: restoring applied text as a proposal keeping its alias.
-**Keep original**: restoring the original text as a Keep decision.
+**Keep original**: an Unfiled Keep restoring the original text.
 
 **Close review**: hiding candidate highlights while keeping edits; it does not
 establish safe sharing.

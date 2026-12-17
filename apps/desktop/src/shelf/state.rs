@@ -173,7 +173,6 @@ impl OpenTab<'_> {
         self.stored = Some(Ok(text));
         self
     }
-
 }
 
 /// A Vault document no open tab shows, as stored.

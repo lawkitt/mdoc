@@ -708,9 +708,16 @@ fn a_kept_name_leaves_unshown_and_a_scan_in_flight_holds_a_tab(cx: &mut TestAppC
         "PERSON_1 met Clara Moss."
     );
     assert_eq!(kept.readiness, Readiness::Ready);
-    assert!(kept.text_for_ai().unwrap().contains("PERSON_1 met Clara Moss."));
+    assert!(
+        kept.text_for_ai()
+            .unwrap()
+            .contains("PERSON_1 met Clara Moss.")
+    );
     assert!(!kept.title.contains("Clara"), "{}", kept.title);
-    assert!(kept.preview.is_none(), "the preview would show the kept name");
+    assert!(
+        kept.preview.is_none(),
+        "the preview would show the kept name"
+    );
 
     // A ready document gets a new proposal, then an unrelated edit: until
     // the scan finds the proposal again, it is not ready.

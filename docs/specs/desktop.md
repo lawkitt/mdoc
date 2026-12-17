@@ -106,6 +106,8 @@ renders show the screens. Terms are in
 - The shelf lists open documents with applied aliases first, then stored
   ones, newest first, up to 8. A row is ready only after the outbound check,
   and reads "Checking names" while a write is pending.
+- An Unfiled document with a Keep shows on the shelf under its share name,
+  with no preview: either could show the kept text.
 
 ## Updates
 

@@ -7,8 +7,9 @@ recognition quality is measured. Terms are in [CONTEXT.md](../../CONTEXT.md).
 
 - Detection assists the user's review; it never establishes that text is
   anonymous, and no UI or doc says it does.
-- Keep means "send the original"; Not a name, "never found", though a Project
-  keeps a wording another of its documents uses.
+- Keep means "send the original", in an Unfiled document only; Not a name,
+  "never found", though a Project keeps a wording another of its documents
+  uses.
 - The qualified envelope is English and Russian legal text, native or
   OCR-derived, on Apple Silicon macOS and Windows x64; Linux builds, and its
   automatic scanning is stated separately.

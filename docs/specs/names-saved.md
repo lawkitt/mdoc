@@ -128,10 +128,11 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   Not a name exclusions is not counted, also when another document
   replaces it, as today (`not_names_of`). It is the only wording of its
   table a document sends written out whatever other documents do.
-- A Keep wording (a non-silent exclusion with its name) is excused as a
-  `left_off` one is, below: a Keep gives the wording a table name at
-  once, which the Project knows only through this document. Two keepers
-  are both Ready; once another replaces it, the keeper is not.
+- An Unfiled document's Keep lets its text leave as written, whatever a
+  reply names (#1429). In a Project a Keep is `NamesNotReplaced`.
+- A Keep or Not a name excuses only matches wholly inside it, never
+  `Northwind Medical` around a kept `Northwind`; a character reference
+  in the text excuses none.
 - `left_off` lists the wordings whose mark here Undo took back, until the
   document names one again, as references (Decision 55). The review keeps
   it outside its undo history: the host hands `Review::marks()`, read
@@ -143,7 +144,7 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   back, and `Review::left_off()` is what the host does not seed again at
   a reopen. The Vault stores it as sent: an alias typed over is no Undo,
   so the wording counts.
-- A Keep or `left_off` wording is not counted only while no other
+- A `left_off` wording is not counted only while no other
   document of the owner hides a name of its group (replaces it, or
   assigns it) and no reply of the owner, from any member, names one.
   That is read at `readiness` and every outbound read, under the lock,

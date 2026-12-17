@@ -35,8 +35,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   categories and the hints its document dismissed, whose ids hold there.
 - Deleting a Project with Move to Unfiled moves each document so,
   then removes the Project and its table.
-- A Keep whose wording a name where the document went holds is asked
-  again at its next open (Decision 17), read through the door.
+- Filed into a Project, its Keeps are proposals again (#1429); its
+  replacements and Not a name stay.
 
 ## What comes
 
