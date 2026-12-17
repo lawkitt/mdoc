@@ -4,9 +4,7 @@
 //! nothing here writes the Vault.
 use crate::workspace::ai::project::view::Opens;
 use crate::workspace::ai::text;
-use crate::workspace::{
-    Workspace, ai::project::Asked, projects::project_page::Place, sidebar::navigation::Stop,
-};
+use crate::workspace::{Workspace, ai::project::Asked, sidebar::navigation::Stop};
 use gpui::{App, Context, Window};
 use mdoc_store::{document_id::VaultId, settings::AiConnectorConfig};
 use mdoc_vault::ReplyOwner;
@@ -406,22 +404,6 @@ impl Workspace {
             .map(|reply| (reply.id, reply.title))
             .collect();
         (documents, replies)
-    }
-
-    /// The rail's AI icon: the newest arrival while any waits (`counts`),
-    /// else the shared Project's page (`open`).
-    pub(in crate::workspace) fn ai_rail_clicked(
-        &mut self,
-        counts: bool,
-        open: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if counts {
-            self.open_newest(window, cx);
-        } else if let Some(id) = open {
-            self.show_project_page(id, Place::Header, window, cx);
-        }
     }
 
     /// The share prompt's row `index` is chosen.

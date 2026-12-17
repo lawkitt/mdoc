@@ -149,6 +149,7 @@ narrow-sidebar-names
 sidebar-wide
 narrow-minimum
 narrow-minimum-sidebar
+sidebar-hidden
 home-strip
 palette-search-title
 palette-search-project

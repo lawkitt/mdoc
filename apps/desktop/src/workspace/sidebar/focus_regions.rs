@@ -4,7 +4,7 @@
 //! window; the workspace view says which region holds focus and carries out
 //! the returned effect.
 use crate::ui;
-use crate::workspace::{Workspace, sidebar, sidebar::state::Reveal};
+use crate::workspace::{Workspace, sidebar};
 use gpui::{App, Context, Window};
 
 /// Where focus goes, for the workspace view to carry out.
@@ -183,15 +183,10 @@ impl Workspace {
                     }
                     window.focus(&last, cx);
                 } else if region == *self.focus_regions.sidebar() && !self.sidebar.visible() {
-                    // The deferred title/reveal group precedes the sidebar
-                    // container in window Tab order. Enter its first control
+                    // The deferred title group precedes the sidebar container
+                    // in window Tab order. Enter its first control
                     // explicitly, so Shift+Tab leaves from the region's edge.
-                    let toggle = if self.sidebar.reveal() == Reveal::Hidden {
-                        &self.sidebar_controls.rail_toggle_focus
-                    } else {
-                        &self.sidebar_controls.panel_toggle_focus
-                    };
-                    window.focus(toggle, cx);
+                    window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
                 } else {
                     window.focus(&region, cx);
                     ui::cycle(window, cx, Some(&region), false);
@@ -203,14 +198,12 @@ impl Workspace {
         }
     }
 
-    /// Where F6 enters the sidebar, in the layout drawn now: on the collapsed
-    /// rail its Home row, which opens the reveal; in the expanded tree (or
-    /// the rail's open reveal) Home's row on Home, else the tree's selected
-    /// row.
+    /// Where F6 enters the sidebar, in the layout drawn now: hidden, the
+    /// title row's toggle; shown, Home's row on Home, else the tree's
+    /// selected row.
     pub(in crate::workspace) fn sidebar_landing(&self, cx: &mut App) -> Option<gpui::FocusHandle> {
-        let list = self.sidebar.visible() || self.sidebar.reveal() == Reveal::Shown;
-        if !list {
-            return Some(self.sidebar_controls.rail_home_focus.clone());
+        if !self.sidebar.visible() {
+            return Some(self.sidebar_controls.collapsed_toggle_focus.clone());
         }
         if self.showing_home(cx) {
             return Some(self.sidebar_controls.panel_home_focus.clone());

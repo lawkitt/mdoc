@@ -281,7 +281,7 @@ pub(super) struct Workspace {
     navigation: sidebar::navigation::History,
     /// Each shown tab's event and change subscriptions, dropped with it.
     tab_subscriptions: std::collections::HashMap<u64, Vec<Subscription>>,
-    sidebar: sidebar::Sidebar<gpui::FocusHandle>,
+    sidebar: sidebar::Sidebar,
     /// The sidebar's focus handles, scrolls and open menus.
     sidebar_controls: sidebar::SidebarControls,
     /// The anchored menus' shared focus group, and where focus returns.
@@ -475,7 +475,7 @@ impl Workspace {
         let theme = Rc::new(Cell::new(Theme::default()));
         let panel =
             cx.new(|cx| crate::settings::Panel::new(preferences.clone(), theme.clone(), cx));
-        let mut sidebar = sidebar::Sidebar::default();
+        let mut sidebar = sidebar::Sidebar::new();
         sidebar.restore_width(
             preferences
                 .borrow()
@@ -703,13 +703,8 @@ impl Workspace {
     }
 }
 
-/// The collapsed rail. Narrow: the traffic lights and the expand toggle sit
-/// in the title row beside the document header, above it.
-pub(super) const RAIL_WIDTH: f32 = 44.;
 /// How far either side of the expanded sidebar's edge a drag can start.
 const RESIZE_GRIP: f32 = 3.;
-const REVEAL_DELAY: Duration = Duration::from_millis(100);
-const REVEAL_GRACE: Duration = Duration::from_millis(300);
 
 /// Bring mdoc to the front after a drop from another app. Making the window
 /// key is not enough on macOS: the application must activate too.

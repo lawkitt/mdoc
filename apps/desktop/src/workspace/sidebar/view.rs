@@ -1,13 +1,12 @@
-//! The sidebar's view: its render with the rail, the panel, the top and the
-//! foot, and the row helpers its tree and its drops share.
-use super::state::{REVEAL_SLIDE, Reveal, SLIDE};
+//! The sidebar's view: its render with the panel, the top and the foot, and the row helpers its tree and its drops share.
+use super::state::SLIDE;
 use super::text;
 use crate::ui::{self, style, style::Theme};
 use crate::workspace::Settings;
 use crate::workspace::home::ShowHome;
 use crate::workspace::palette::OpenPalette;
 use crate::workspace::palette::key;
-use crate::workspace::{New, RESIZE_GRIP, ToggleSidebar, Workspace, palette};
+use crate::workspace::{RESIZE_GRIP, ToggleSidebar, Workspace};
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, App, Context, Window, div, px};
 use mdoc_import::import;
@@ -18,14 +17,11 @@ use mdoc_store::session_store::ThemeChoice;
 pub(in crate::workspace) struct SidebarControls {
     pub(in crate::workspace) back_focus: gpui::FocusHandle,
     pub(in crate::workspace) forward_focus: gpui::FocusHandle,
-    pub(in crate::workspace) reveal_focus: gpui::FocusHandle,
-    pub(in crate::workspace) rail_toggle_focus: gpui::FocusHandle,
-    pub(in crate::workspace) rail_new_focus: gpui::FocusHandle,
+    /// The sidebar toggle the title row shows while the sidebar is hidden.
+    pub(in crate::workspace) collapsed_toggle_focus: gpui::FocusHandle,
     pub(in crate::workspace) panel_toggle_focus: gpui::FocusHandle,
     pub(in crate::workspace) panel_new_focus: gpui::FocusHandle,
-    /// Home's row in the collapsed rail and the expanded list: where F6
-    /// enters the sidebar on Home.
-    pub(in crate::workspace) rail_home_focus: gpui::FocusHandle,
+    /// Home's row in the list: where F6 enters the sidebar on Home.
     pub(in crate::workspace) panel_home_focus: gpui::FocusHandle,
     pub(in crate::workspace) sidebar_scroll: gpui::ScrollHandle,
     /// Each tree row's focus handle, by row.
@@ -57,12 +53,9 @@ impl SidebarControls {
         Self {
             back_focus: cx.focus_handle().tab_stop(true),
             forward_focus: cx.focus_handle().tab_stop(true),
-            reveal_focus: cx.focus_handle(),
-            rail_toggle_focus: cx.focus_handle().tab_stop(true),
-            rail_new_focus: cx.focus_handle().tab_stop(true),
+            collapsed_toggle_focus: cx.focus_handle().tab_stop(true),
             panel_toggle_focus: cx.focus_handle().tab_stop(true),
             panel_new_focus: cx.focus_handle().tab_stop(true),
-            rail_home_focus: cx.focus_handle().tab_stop(true),
             panel_home_focus: cx.focus_handle().tab_stop(true),
             sidebar_scroll: gpui::ScrollHandle::new(),
             tree_row_focus: Default::default(),
@@ -137,10 +130,7 @@ impl Workspace {
     pub(in crate::workspace) fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
         let expanded = self.sidebar.visible();
-        let revealed = !expanded && self.sidebar.reveal() != Reveal::Hidden;
         let panel_width = self.sidebar.width();
-        let menu_open = self.context_menu_open();
-        let rail = self.sidebar.rail_width();
         let outline = self.outline_shown(cx);
         let rows = if outline {
             Vec::new()
@@ -148,8 +138,8 @@ impl Workspace {
             self.tree_view(cx)
         };
         let sliding = self.sidebar.sliding(std::time::Instant::now()) && !cx.reduce_motion();
-        let collapsing = sliding && !expanded && !revealed;
-        let mut panel = (expanded || revealed || collapsing).then(|| {
+        let collapsing = sliding && !expanded;
+        let mut panel = (expanded || collapsing).then(|| {
             div()
                 .id("sidebar-panel")
                 .w(px(panel_width - 1.))
@@ -157,11 +147,11 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .on_drag_move(cx.listener(
-                    |this, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, window, cx| {
+                    |this, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, _, cx| {
                         let over = event.bounds.contains(&event.event.position);
                         let refused = over && !openable_drag(event.drag(cx));
                         let effect = this.sidebar.drag_over_list(over, refused);
-                        this.carry_out_sidebar(effect, window, cx);
+                        this.carry_out_sidebar(effect, cx);
                     },
                 ))
                 .can_drop(can_drop_files)
@@ -181,9 +171,7 @@ impl Workspace {
                                 expanded,
                                 theme,
                             ))
-                            .when(expanded || revealed, |v| {
-                                v.child(self.navigation_buttons(cx))
-                            })
+                            .when(expanded, |v| v.child(self.navigation_buttons(cx)))
                             .into_any_element(),
                     ),
                 )
@@ -233,122 +221,30 @@ impl Workspace {
                             .with_animation(
                                 ("sidebar-open", self.sidebar.generation()),
                                 Animation::new(SLIDE).with_easing(gpui::ease_out_quint()),
-                                move |v, delta| v.w(px(rail + (panel_width - rail) * delta)),
+                                move |v, delta| v.w(px(panel_width * delta)),
                             ),
                     )
                     .into_any_element()
             } else {
                 list.into_any_element()
             }
-        } else if rail == 0. {
-            div().into_any_element()
         } else {
-            div()
-                .w(px(rail - 1.))
-                .h_full()
-                .flex()
-                .flex_col()
-                // The rail starts below the title row, which holds the traffic
-                // lights, the expand toggle and the document header.
-                .child(ui::title_drag(
-                    div()
-                        .flex_shrink_0()
-                        .h(px(style::CARD_MARGIN + style::HEADER_HEIGHT)),
-                    self.window.title.armed.clone(),
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(2.))
-                        .pb_2()
-                        .flex_shrink_0()
-                        .child(
-                            ui::header_icon(
-                                "rail-search",
-                                text::SEARCH_OR_RUN,
-                                ui::Icon::Search,
-                                theme,
-                                false,
-                            )
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(palette::OpenPalette), cx)
-                            }),
-                        )
-                        .child(
-                            ui::header_icon(
-                                "rail-home",
-                                text::HOME,
-                                ui::Icon::Home,
-                                theme,
-                                self.showing_home(cx),
-                            )
-                            .track_focus(
-                                &self
-                                    .sidebar_controls
-                                    .rail_home_focus
-                                    .clone()
-                                    .tab_stop(!revealed),
-                            )
-                            .when(cfg!(test), |v| v.debug_selector(|| "rail-home".into()))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.show_home(window, cx)),
-                            ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .flex_1()
-                        .min_h_0()
-                        .child(
-                            ui::header_icon_untipped(
-                                "sidebar-new-collapsed",
-                                text::NEW_DOCUMENT,
-                                ui::Icon::Plus,
-                                theme,
-                                false,
-                            )
-                            .when(!menu_open, |v| {
-                                v.tooltip(style::tooltip(
-                                    crate::commands::shortcuts::tip(text::NEW_DOCUMENT, &New),
-                                    theme,
-                                ))
-                            })
-                            .track_focus(
-                                &self
-                                    .sidebar_controls
-                                    .rail_new_focus
-                                    .clone()
-                                    .tab_stop(!revealed),
-                            )
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "sidebar-new-collapsed".into())
-                            })
-                            .size(px(crate::ui::tokens::RAIL_BUTTON))
-                            .on_click(|_, window, cx| window.dispatch_action(Box::new(New), cx)),
-                        ),
-                )
-                .child(self.rail_foot(cx))
-                .into_any_element()
+            div().into_any_element()
         };
-        let width = |open: bool| if open { panel_width } else { rail };
+        let width = if expanded { panel_width } else { 0. };
         let mut sidebar = div()
             .id("sidebar")
             .track_focus(self.focus_regions.sidebar())
             .key_context("SidebarRegion")
             .relative()
-            .w(px(width(expanded)))
+            .w(px(width))
             .flex_shrink_0()
             .h_full()
             .text_size(px(crate::ui::tokens::TEXT_BODY))
             // Keep the collapsed title controls in the sidebar's focus region
             // and before its list in Tab order. Deferred painting leaves them
-            // above the adjacent content card without clipping to the rail.
-            .when(!expanded && !revealed, |v| {
+            // above the adjacent content card without clipping to the sidebar.
+            .when(!expanded, |v| {
                 v.child(gpui::deferred(
                     div()
                         .id("collapsed-title-controls")
@@ -362,7 +258,7 @@ impl Workspace {
                         .items_center()
                         .gap_1()
                         .child(sidebar_toggle(
-                            &self.sidebar_controls.rail_toggle_focus,
+                            &self.sidebar_controls.collapsed_toggle_focus,
                             false,
                             theme,
                         ))
@@ -399,74 +295,9 @@ impl Workspace {
                         }
                     },
                 ))
-            })
-            .when(!expanded, |v| {
-                v.on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                    this.hover_sidebar(false, *hovered, window, cx)
-                }))
-                .on_drag_move(cx.listener(
-                    |this, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, window, cx| {
-                        let over = event.bounds.contains(&event.event.position);
-                        let effect = this.sidebar.drag_over_rail(over);
-                        this.carry_out_sidebar(effect, window, cx);
-                    },
-                ))
-                .can_drop(can_drop_files)
-                .on_drop(cx.listener(
-                    |this, paths: &gpui::ExternalPaths, window, cx| {
-                        this.drop_files(paths, window, cx)
-                    },
-                ))
             });
-        if revealed && let Some(panel) = panel.take() {
-            let (from, to) = if self.sidebar.reveal() == Reveal::Shown {
-                (rail, panel_width)
-            } else {
-                (panel_width, rail)
-            };
-            sidebar = sidebar.child(gpui::deferred(
-                div()
-                    .id("sidebar-reveal")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .h_full()
-                    .w(px(to))
-                    .when(cfg!(test), |v| v.debug_selector(|| "sidebar-reveal".into()))
-                    .key_context("UiPanel UiMenu")
-                    .track_focus(&self.sidebar_controls.reveal_focus)
-                    // Ahead of the editor in tab order, as the rail it covers.
-                    .tab_index(-1)
-                    .tab_group()
-                    .tab_stop(false)
-                    .occlude()
-                    .overflow_hidden()
-                    .bg(theme.sidebar_bg())
-                    .rounded_r_lg()
-                    .shadow(crate::ui::tokens::floating_shadow(theme))
-                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                        this.hover_sidebar(true, *hovered, window, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &ui::CloseMenu, window, cx| {
-                        match this.sidebar.opener().cloned() {
-                            Some(focus) => {
-                                window.focus(&focus, cx);
-                                this.sidebar.escape_to(focus);
-                            }
-                            None => this.focus_active(window, cx),
-                        }
-                        this.dismiss_reveal(window, cx);
-                    }))
-                    .child(panel)
-                    .with_animation(
-                        ("sidebar-reveal", self.sidebar.reveal_generation()),
-                        Animation::new(REVEAL_SLIDE).with_easing(gpui::ease_out_quint()),
-                        move |v, delta| v.w(px(from + (to - from) * delta)),
-                    ),
-            ));
-        }
         // Collapsing: the content already has its final width; the full list
-        // narrows over it to the rail, drawn above the card.
+        // narrows over it to nothing, drawn above the card.
         if collapsing && let Some(list) = panel.take() {
             sidebar = sidebar.child(gpui::deferred(
                 div()
@@ -480,7 +311,7 @@ impl Workspace {
                     .with_animation(
                         ("sidebar-close", self.sidebar.generation()),
                         Animation::new(SLIDE).with_easing(gpui::ease_out_quint()),
-                        move |v, delta| v.w(px(panel_width - (panel_width - rail) * delta)),
+                        move |v, delta| v.w(px(panel_width * (1. - delta))),
                     ),
             ));
         }
@@ -656,56 +487,6 @@ impl Workspace {
                     .h(px(crate::ui::tokens::RULE))
                     .bg(gpui::transparent_black())
                     .text_color(p.header_muted),
-            )
-            .into_any_element()
-    }
-    /// The collapsed rail's foot: Settings only, an update shown as a dot on
-    /// it. Theme and Help live in the open sidebar.
-    pub(in crate::workspace) fn rail_foot(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.window.theme.get();
-        let update = crate::app::updater::state(cx).marks_settings();
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(2.))
-            .pt_1()
-            .pb_3()
-            .flex_shrink_0()
-            .children(self.ai_rail_icon(cx))
-            .child(
-                div()
-                    .relative()
-                    .child(
-                        ui::header_icon(
-                            "rail-settings",
-                            if update {
-                                text::SETTINGS_UPDATE_AVAILABLE
-                            } else {
-                                text::SETTINGS
-                            },
-                            ui::Icon::Settings,
-                            theme,
-                            false,
-                        )
-                        .when(cfg!(test), |v| v.debug_selector(|| "rail-settings".into()))
-                        .size(px(crate::ui::tokens::RAIL_BUTTON))
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(Settings), cx)),
-                    )
-                    .when(update, |v| {
-                        v.child(
-                            div()
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "rail-update-dot".into())
-                                })
-                                .absolute()
-                                .top(px(6.))
-                                .right(px(6.))
-                                .size(px(crate::ui::tokens::NOTICE_DOT))
-                                .rounded_full()
-                                .bg(theme.sidebar_warning()),
-                        )
-                    }),
             )
             .into_any_element()
     }
