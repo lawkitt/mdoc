@@ -29,10 +29,8 @@ pub fn bind_keys(cx: &mut App) {
 /// Replace the platform prompt for the rest of the app's life.
 pub fn install(theme: Rc<Cell<Theme>>, cx: &mut App) {
     cx.set_prompt_builder(move |level, message, detail, buttons, handle, window, cx| {
-        let view = cx.new(|cx| {
-            let critical = level == gpui::PromptLevel::Critical;
-            ConfirmDialog::new(theme.get(), critical, message, detail, buttons, cx)
-        });
+        let view =
+            cx.new(|cx| ConfirmDialog::new(theme.get(), level, message, detail, buttons, cx));
         let first = view
             .read(cx)
             .buttons
@@ -56,8 +54,9 @@ pub fn install(theme: Rc<Cell<Theme>>, cx: &mut App) {
 
 pub struct ConfirmDialog {
     theme: Theme,
-    /// The default deletes or removes: it is drawn destructive.
-    critical: bool,
+    /// Critical: the default deletes or removes. Warning: the answers
+    /// that are neither the default nor Cancel lose something.
+    level: gpui::PromptLevel,
     message: SharedString,
     detail: Option<SharedString>,
     buttons: Vec<(PromptButton, FocusHandle)>,
@@ -67,7 +66,7 @@ pub struct ConfirmDialog {
 impl ConfirmDialog {
     fn new(
         theme: Theme,
-        critical: bool,
+        level: gpui::PromptLevel,
         message: &str,
         detail: Option<&str>,
         buttons: &[PromptButton],
@@ -75,7 +74,7 @@ impl ConfirmDialog {
     ) -> Self {
         Self {
             theme,
-            critical,
+            level,
             message: message.to_owned().into(),
             detail: detail.map(|detail| detail.to_owned().into()),
             buttons: buttons
@@ -116,12 +115,16 @@ impl ConfirmDialog {
         platform_order(&labels, self.cancel_index(), cfg!(target_os = "macos"))
     }
 
-    /// The default is filled, or red when it deletes; the others are
-    /// outlined.
+    /// The default is filled, or red when it deletes; an answer that loses
+    /// something is red; the others are outlined.
     fn button(&self, index: usize, theme: Theme, cx: &mut Context<Self>) -> ui::Control {
         let (button, focus) = &self.buttons[index];
         let label = button.label().clone();
-        let control = if index == 0 && self.critical {
+        let critical = self.level == gpui::PromptLevel::Critical;
+        let loses = self.level == gpui::PromptLevel::Warning
+            && index != 0
+            && Some(index) != self.cancel_index();
+        let control = if (index == 0 && critical) || loses {
             ui::destructive_button(("confirm-button", index), label, theme, true)
         } else if index == 0 {
             ui::filled_button(("confirm-button", index), label, theme, true)

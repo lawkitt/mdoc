@@ -144,7 +144,7 @@ impl Workspace {
                                     )),
                                 )
                                 .child(
-                                    ui::primary_button(
+                                    ui::filled_button(
                                         "keychain-continue",
                                         text::CONTINUE,
                                         theme,

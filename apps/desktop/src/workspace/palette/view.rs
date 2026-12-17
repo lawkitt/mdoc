@@ -33,6 +33,7 @@ impl Workspace {
                 section = row.section;
                 list = list.child(
                     div()
+                        .flex_shrink_0()
                         .px_2()
                         .pt_2()
                         .pb_1()
@@ -77,6 +78,9 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
+                    // A flex child shrinks by default: without this the
+                    // rows squeeze to fit the list's max height.
+                    .flex_shrink_0()
                     .h(px(32.))
                     .px_2()
                     .rounded(px(crate::ui::tokens::RADIUS_ROW))
