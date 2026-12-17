@@ -666,11 +666,12 @@ fn a_write_of_new_text_takes_back_a_phones_names_check(cx: &mut TestAppContext) 
     assert!(!checked(), "new text was never checked");
 }
 
-/// Review findings on #263: a kept original and a scan still finding
-/// proposals after an edit each keep an open tab from leaving the shelf,
-/// and a kept name stays masked in the title.
+/// #1429: an Unfiled tab's Keep is enough, and its row shows nothing of
+/// the kept text: its share name for the title ("Clara Moss.md"), and no
+/// preview. A scan still finding proposals after an edit keeps a tab from
+/// leaving the shelf (#263).
 #[gpui::test]
-fn kept_names_and_scans_in_flight_keep_an_open_tab_on_the_shelf(cx: &mut TestAppContext) {
+fn a_kept_name_leaves_unshown_and_a_scan_in_flight_holds_a_tab(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     let path = dir.path().join("Clara Moss.md");
@@ -695,18 +696,21 @@ fn kept_names_and_scans_in_flight_keep_an_open_tab_on_the_shelf(cx: &mut TestApp
             .review_mut()
             .add_manual(source, 17..27, Person)
             .unwrap();
-        view.pii.review_mut().keep(clara, None);
+        // Kept as the card's Keep keeps it.
+        view.pii.review_mut().keep_mentions([(clara, 17..27)]);
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
+    written(cx);
     let kept = row_of(&tabs, id, cx);
     assert_eq!(
         cx.update(|_, cx| view.read(cx).editor.read(cx).text().to_owned()),
         "PERSON_1 met Clara Moss."
     );
-    assert_eq!(kept.readiness, Readiness::NamesNotReplaced(1));
-    assert_eq!(kept.text_for_ai(), None);
-    assert!(!kept.title.contains("Clara Moss"), "{}", kept.title);
+    assert_eq!(kept.readiness, Readiness::Ready);
+    assert!(kept.text_for_ai().unwrap().contains("PERSON_1 met Clara Moss."));
+    assert!(!kept.title.contains("Clara"), "{}", kept.title);
+    assert!(kept.preview.is_none(), "the preview would show the kept name");
 
     // A ready document gets a new proposal, then an unrelated edit: until
     // the scan finds the proposal again, it is not ready.

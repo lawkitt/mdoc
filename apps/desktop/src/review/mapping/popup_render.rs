@@ -823,22 +823,42 @@ impl DocumentView {
                     let quiet = |control: crate::ui::Control| {
                         control.px_1().text_color(palette.header_muted)
                     };
-                    let keep = secondary(
-                        self.popup_control(
-                            "direct-keep",
-                            text::KEEP_AS_WRITTEN,
-                            enabled && pending + replaced > 0,
-                            cx,
-                        ),
-                        theme,
-                    )
-                    .flex_shrink_0()
-                    .aria_label(text::untick_to_keep(pending + replaced))
-                    .tooltip(crate::ui::style::tooltip(
-                        text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)));
+                    // Unfiled, Keep lets the text leave as written; a
+                    // Project has no Keep, and Not a name takes its place
+                    // (#1429).
+                    let in_project = self.project.link().is_some();
+                    let keep = if in_project {
+                        secondary(
+                            self.popup_control(
+                                "direct-not-a-name-button",
+                                text::NOT_A_NAME,
+                                enabled && pending > 0,
+                                cx,
+                            ),
+                            theme,
+                        )
+                        .flex_shrink_0()
+                        .on_click(cx.listener(|this, _, window, cx| this.not_a_name(window, cx)))
+                    } else {
+                        secondary(
+                            self.popup_control(
+                                "direct-keep",
+                                text::KEEP_AS_WRITTEN,
+                                enabled && pending + replaced > 0,
+                                cx,
+                            ),
+                            theme,
+                        )
+                        .flex_shrink_0()
+                        .aria_label(text::untick_to_keep(pending + replaced))
+                        .tooltip(crate::ui::style::tooltip(
+                            text::KEEP_SHARES_AS_WRITTEN.to_string(),
+                            theme,
+                        ))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)),
+                        )
+                    };
                     div()
                         .flex_shrink_0()
                         .mt(px(4.))
@@ -911,7 +931,7 @@ impl DocumentView {
                                     )),
                                 )
                                 .child(div().flex_1())
-                                .child(keep)
+                                .when(!in_project, |v| v.child(keep))
                             } else {
                                 v.child(keep).child(div().flex_1()).child(
                                     primary("direct-apply", text::replace_in(pending), enabled)
@@ -1631,21 +1651,6 @@ impl DocumentView {
                     cx.notify();
                 }))
             }))
-    }
-}
-
-/// The shortcut for `key` in `scope`: ⌘ widens to the same text, ⇧⌘ to the
-/// whole entity.
-pub(super) fn scope_keys(scope: Scope, key: &str) -> String {
-    let modifier = if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl+"
-    };
-    match scope {
-        Scope::Mention => key.to_string(),
-        Scope::Wording => format!("{modifier}{key}"),
-        Scope::Entity => format!("⇧{modifier}{key}"),
     }
 }
 

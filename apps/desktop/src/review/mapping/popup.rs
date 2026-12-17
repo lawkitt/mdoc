@@ -854,7 +854,9 @@ impl DocumentView {
         applied: Vec<u64>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.pii.scanning() || !self.can_copy_markdown() {
+        // A Project has no Keep (#1429): its key, its untick and its button
+        // keep nothing there.
+        if self.pii.scanning() || !self.can_copy_markdown() || self.project.link().is_some() {
             return false;
         }
         let count = candidates.len() + applied.len();

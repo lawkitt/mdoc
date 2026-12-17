@@ -302,6 +302,17 @@ impl ShelfDocument {
         }
     }
 
+    /// The row of an Unfiled document with a Keep, whose title and preview
+    /// may show the kept text: under `neutral`, its Vault share name, with
+    /// no preview (#1429).
+    pub(crate) fn kept_apart(self, neutral: String) -> Self {
+        Self {
+            title: neutral,
+            preview: None,
+            ..self
+        }
+    }
+
     /// The title as the row shows it: without `.md`.
     pub(crate) fn display_title(&self) -> &str {
         let lower = self.title.to_ascii_lowercase();

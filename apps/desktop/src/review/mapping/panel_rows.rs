@@ -233,6 +233,12 @@ impl DocumentView {
         toggle: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme.get();
+        // In a Project nothing unticks a tick, as there is no Keep there
+        // (#1429): its place stays, empty. A Keep left over still ticks.
+        if tick == Tick::On && self.project.link().is_some() {
+            let placeholder = ui::checkbox(ui::Check::On, theme);
+            return div().id(id).flex_shrink_0().invisible().child(placeholder);
+        }
         div()
             .id(id)
             .role(gpui::Role::CheckBox)

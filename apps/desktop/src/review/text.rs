@@ -311,10 +311,9 @@ pub(super) fn untick_to_keep(in_scope: impl Display) -> String {
     format!("Replace · untick to keep {in_scope} originals")
 }
 pub(super) const TICK_TO_REPLACE_AGAIN: &str = "Tick to replace again (Space)";
-/// The tick's tooltip, with the scope's shortcut.
-pub(super) fn untick_to_keep_original(keys: impl Display) -> String {
-    format!("Untick to keep the original (Space, {})", keys)
-}
+/// Keep's tooltip, in Unfiled alone (#1429): what keeping lets leave.
+pub(super) const KEEP_SHARES_AS_WRITTEN: &str =
+    "This text will be included as written when sharing with AI.";
 pub(super) fn kept_as_original(alias: impl Display) -> String {
     format!("Kept as the original; tick Replace to use {alias}")
 }

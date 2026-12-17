@@ -130,6 +130,9 @@ pub(crate) const NOT_COPIED: &str = "Not copied";
 pub(crate) fn not_copied(state: impl Display) -> String {
     format!("Not copied · {state}")
 }
+/// An Unfiled document with a Keep shows under its Vault share name; this
+/// when the Vault gave none (#1429).
+pub(crate) const DOCUMENT: &str = "Document";
 /// Under the rows until a drag has dropped.
 pub(crate) const DRAG_HINT: &str = "Drag a preview into any app";
 /// The rows' place with no document to list.
