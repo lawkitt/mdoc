@@ -1089,6 +1089,7 @@ impl Panel {
         div()
             .id("settings-sidebar")
             .key_context("ModelSettings")
+            .map(block_document_commands)
             .on_action(cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)))
             .flex()
             .flex_col()
@@ -1205,17 +1206,6 @@ impl Panel {
                     v.child(self.category_body(theme, cx))
                 }
             })
-            .when_some(self.error.clone(), |v, e| {
-                v.child(
-                    div()
-                        .id("settings-error")
-                        .when(cfg!(test), |v| v.debug_selector(|| "settings-error".into()))
-                        .pt_3()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
-                        .text_color(theme.palette().review)
-                        .child(e),
-                )
-            })
             .when_some(
                 self.other_work
                     .filter(|_| self.working.is_none() && !self.checking)
@@ -1224,13 +1214,11 @@ impl Panel {
                     }),
                 |v, work| v.child(ui::activity("model-work-activity", work, theme).pt_3()),
             );
-        let content = div()
-            .id("settings-content")
-            .role(gpui::Role::TabPanel)
-            .aria_label(self.category.label())
+        // The rows scroll under their fades and scrollbar; a failed save
+        // stays in view below them, however far the page scrolled.
+        let rows = div()
             .relative()
             .flex_1()
-            .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
@@ -1263,6 +1251,32 @@ impl Panel {
                 p.header_muted,
                 cx,
             ));
+        let content = div()
+            .id("settings-content")
+            .role(gpui::Role::TabPanel)
+            .aria_label(self.category.label())
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(rows)
+            .when_some(self.error.clone(), |v, e| {
+                v.child(
+                    div().w_full().flex().justify_center().child(
+                        div()
+                            .id("settings-error")
+                            .when(cfg!(test), |v| v.debug_selector(|| "settings-error".into()))
+                            .w_full()
+                            .max_w(px(PAGE_WIDTH))
+                            .px(px(if narrow { 30. } else { 42. }))
+                            .py_2()
+                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_color(theme.palette().review)
+                            .child(e),
+                    ),
+                )
+            });
         div()
             .id("settings-page")
             .when(cfg!(test), |v| v.debug_selector(|| "settings-page".into()))

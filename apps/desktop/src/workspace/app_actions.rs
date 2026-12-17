@@ -14,7 +14,7 @@ use gpui::{App, Context, Window};
 pub(crate) fn bind(cx: &mut App) {
     app_action::<Quit>(cx, |this, window, cx| this.quit(window, cx));
     app_action::<Settings>(cx, |this, window, cx| {
-        this.show_settings(window, cx);
+        this.toggle_settings(window, cx);
     });
     app_action::<crate::commands::menus::About>(cx, |this, window, cx| {
         window.activate_window();

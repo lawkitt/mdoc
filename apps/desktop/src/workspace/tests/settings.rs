@@ -173,3 +173,15 @@ fn turning_automatic_checks_off_stops_the_launch_check(cx: &mut TestAppContext) 
         assert_eq!(fetches(), sent);
     }
 }
+
+/// #1920 review: the shelf's Settings opens the page; it never leaves an
+/// open one, which only ⌘, and the menu toggle.
+#[gpui::test]
+fn the_shelf_s_settings_keeps_an_open_page_open(cx: &mut TestAppContext) {
+    let (tabs, cx) = boot(cx, Session::default());
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_settings(window, cx));
+    cx.run_until_parked();
+    tabs.update_in(cx, |tabs, window, cx| tabs.settings_from_shelf(window, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(tabs.read(cx).settings.read(cx).open));
+}

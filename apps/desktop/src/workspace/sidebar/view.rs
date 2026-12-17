@@ -137,13 +137,14 @@ impl Workspace {
     pub(in crate::workspace) fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
         let expanded = self.sidebar.visible();
-        let revealed = !expanded && self.sidebar.reveal() != Reveal::Hidden;
+        // Settings owns the window while open (#1430): its own list, no
+        // reveal, rail or history to navigate behind it.
+        let settings = self.settings.read(cx).open;
+        let revealed = !expanded && !settings && self.sidebar.reveal() != Reveal::Hidden;
         let panel_width = self.sidebar.width();
         let menu_open = self.context_menu_open();
         let rail = self.sidebar.rail_width();
         let outline = self.outline_shown(cx);
-        // Settings takes the sidebar's list for its own (#1430).
-        let settings = self.settings.read(cx).open;
         let rows = if outline || settings {
             Vec::new()
         } else {
@@ -183,7 +184,7 @@ impl Workspace {
                                 expanded,
                                 theme,
                             ))
-                            .when(expanded || revealed, |v| {
+                            .when((expanded || revealed) && !settings, |v| {
                                 v.child(self.navigation_buttons(cx))
                             })
                             .into_any_element(),
@@ -269,7 +270,7 @@ impl Workspace {
                         .gap(px(2.))
                         .pb_2()
                         .flex_shrink_0()
-                        .child(
+                        .children((!settings).then(|| {
                             ui::header_icon(
                                 "rail-search",
                                 text::SEARCH_OR_RUN,
@@ -279,9 +280,9 @@ impl Workspace {
                             )
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(palette::OpenPalette), cx)
-                            }),
-                        )
-                        .child(
+                            })
+                        }))
+                        .children((!settings).then(|| {
                             ui::header_icon(
                                 "rail-home",
                                 text::HOME,
@@ -297,10 +298,8 @@ impl Workspace {
                                     .tab_stop(!revealed),
                             )
                             .when(cfg!(test), |v| v.debug_selector(|| "rail-home".into()))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.show_home(window, cx)),
-                            ),
-                        ),
+                            .on_click(cx.listener(|this, _, window, cx| this.show_home(window, cx)))
+                        })),
                 )
                 .child(
                     div()
@@ -309,7 +308,7 @@ impl Workspace {
                         .items_center()
                         .flex_1()
                         .min_h_0()
-                        .child(
+                        .children((!settings).then(|| {
                             ui::header_icon_untipped(
                                 "sidebar-new-collapsed",
                                 text::NEW_DOCUMENT,
@@ -334,8 +333,8 @@ impl Workspace {
                                 v.debug_selector(|| "sidebar-new-collapsed".into())
                             })
                             .size(px(crate::ui::tokens::RAIL_BUTTON))
-                            .on_click(|_, window, cx| window.dispatch_action(Box::new(New), cx)),
-                        ),
+                            .on_click(|_, window, cx| window.dispatch_action(Box::new(New), cx))
+                        })),
                 )
                 .child(self.rail_foot(cx))
                 .into_any_element()
@@ -371,7 +370,7 @@ impl Workspace {
                             false,
                             theme,
                         ))
-                        .child(self.navigation_buttons(cx)),
+                        .when(!settings, |v| v.child(self.navigation_buttons(cx))),
                 ))
             })
             .child(div().size_full().overflow_hidden().child(content))
