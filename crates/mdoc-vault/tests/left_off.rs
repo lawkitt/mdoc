@@ -517,6 +517,19 @@ fn a_keep_excuses_only_its_own_name() {
             (&["Northwind"], Organization),
             ("Northwind Müller", Organization),
         ),
+        // #1910 review 15: a footnote's label is sent, though detection
+        // reads past it; and a mark beyond an invisible character still
+        // composes with its letter.
+        (
+            "Acme[^Bennett] signed.",
+            (&["Acme"], Organization),
+            ("Daniel Bennett", Person),
+        ),
+        (
+            "Northwind Mu&#8203;&#776;ller wrote.",
+            (&["Northwind"], Organization),
+            ("Northwind Müller", Organization),
+        ),
         // #1910 review 13: an invisible character written as an entity
         // joins as a written one does, and parts as one too.
         (
@@ -751,6 +764,22 @@ fn a_name_spelled_with_an_invisible_character_counts() {
     );
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
     replaced_elsewhere(&vault, &project, "North&#8203;wind", Category::Organization);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
+/// #1910 review 15: a footnote's label is sent as written, though
+/// detection reads past it. "PERSON_1 signed.[^Lee]" still names Ann Lee,
+/// with no Keep or Not a name anywhere: it is not Ready.
+#[test]
+fn a_name_in_a_footnote_label_counts() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    save(&vault, &letter, "PERSON_1 signed.[^Lee]", &ann);
     assert_eq!(
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)

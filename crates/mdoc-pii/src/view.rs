@@ -1452,6 +1452,32 @@ fn invisible(c: char) -> bool {
     )
 }
 
+/// `source` with only its character references decoded ("Sm&#105;th"
+/// is "Smith"), as an app reading the Markdown may: each piece's start
+/// there and in `source`, the end last. A footnote's label, which
+/// detection reads past, stays.
+pub(crate) fn references_decoded(source: &str) -> (String, Vec<(usize, usize)>) {
+    let (mut out, mut starts, mut at) = (String::with_capacity(source.len()), Vec::new(), 0);
+    while let Some(c) = source[at..].chars().next() {
+        starts.push((out.len(), at));
+        match (c == '&')
+            .then(|| character_reference(&source[at..]))
+            .flatten()
+        {
+            Some((len, value)) => {
+                out.push_str(&value);
+                at += len;
+            }
+            None => {
+                out.push(c);
+                at += c.len_utf8();
+            }
+        }
+    }
+    starts.push((out.len(), source.len()));
+    (out, starts)
+}
+
 /// The character reference at the start of `text` (`&#97;`, `&#x61;`,
 /// `&amp;`) as CommonMark decodes it, and its length.
 fn character_reference(text: &str) -> Option<(usize, String)> {
