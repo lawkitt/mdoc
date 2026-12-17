@@ -28,6 +28,8 @@ struct Member<'a> {
     document: VaultId,
     summary: &'a DocumentSummary,
     needs_review: bool,
+    /// Another member has its title.
+    twin: bool,
     /// The day it last changed: "Today", "27 Nov".
     day: String,
 }
@@ -373,12 +375,9 @@ impl Workspace {
         let p = theme.pdf_style();
         let id = project.id.clone();
         let names = self.project_exported(&project.id).len();
-        let name = match self
-            .project_ui
-            .renaming
-            .as_ref()
-            .filter(|(id, _)| *id == project.id)
-        {
+        let field = (self.project_ui.renaming.as_ref()).filter(|(id, _)| *id == project.id);
+        let renaming = field.is_some();
+        let name = match field {
             Some((_, input)) => div()
                 .flex_1()
                 .min_w_0()
@@ -403,7 +402,8 @@ impl Workspace {
             None => self
                 .page_control("project-page-rename", project.name.clone(), cx)
                 .aria_label(text::rename(&project.name))
-                .flex_1()
+                // Its width is its name's: focus rings the name, not the row.
+                .flex_shrink(1.)
                 .min_w_0()
                 // Its padding outside the column: the text starts on its edge.
                 .ml(px(-8.))
@@ -426,6 +426,8 @@ impl Workspace {
                     .items_center()
                     .gap_3()
                     .child(name)
+                    // Beside the name; renaming, its field takes the row.
+                    .when(!renaming, |v| v.child(div().flex_1()))
                     .children(self.project_ask_button(&project.id, cx))
                     .child(
                         self.page_control("project-page-add-document", text::ADD_DOCUMENT, cx)
@@ -533,6 +535,8 @@ impl Workspace {
                 .into_any_element();
         }
         let now = crate::workspace::home::now();
+        // A title another member has too: the list says its type beside it.
+        let shared = crate::workspace::sidebar::tree_ui::shared_titles(members.iter());
         let shown: Vec<Member> = (members.iter().enumerate())
             .filter_map(|(index, summary)| {
                 Some(Member {
@@ -540,6 +544,7 @@ impl Workspace {
                     document: VaultId::parse(&summary.id)?,
                     summary,
                     needs_review: self.member_needs_review(summary, cx),
+                    twin: shared.contains(summary.title.as_str()),
                     day: crate::workspace::home::day_of(summary.updated, now),
                 })
             })
@@ -788,7 +793,7 @@ impl Workspace {
                     title.clone(),
                     cx,
                 )
-                .flex_1()
+                .flex_shrink(1.)
                 .min_w_0()
                 .truncate()
                 .font_weight(gpui::FontWeight::MEDIUM)
@@ -797,6 +802,16 @@ impl Workspace {
                     this.open_project_member(open.clone(), window, cx)
                 })),
             )
+            .when(member.twin, |v| {
+                v.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(p.header_muted)
+                        .child(kind_word(member.summary)),
+                )
+            })
+            .child(div().flex_1())
             .child(caption(
                 LIST_TYPE_WIDTH,
                 kind_word(member.summary).into_any_element(),
