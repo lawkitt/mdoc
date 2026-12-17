@@ -142,21 +142,22 @@ impl Workspace {
     /// mapping.
     pub(crate) fn active_clipboard_source(
         &self,
-        labels: &ProjectLabels,
+        sources: &[ClipboardSource],
         cx: &App,
     ) -> Option<ClipboardSource> {
         let view = self.active_view()?;
         // As the picker shows it.
         let wanted = match view.read(cx).project.link() {
-            Some(link) => project_source(&link.id, labels),
+            Some(link) => ClipboardSource::Project {
+                id: link.id.clone(),
+                name: String::new(),
+            },
             None => ClipboardSource::Tab {
                 id: self.tabs.active(),
                 title: String::new(),
             },
         };
-        self.clipboard_sources(labels, cx)
-            .into_iter()
-            .find(|source| source.is(&wanted))
+        sources.iter().find(|source| source.is(&wanted)).cloned()
     }
 
     /// The names `source` restores or pseudonymizes with. Never reads the

@@ -55,7 +55,32 @@ impl Workspace {
     /// Opens up to [`STORED_READS`] stored documents; nothing about them is
     /// kept.
     pub(crate) fn shelf_documents(&self, cx: &App) -> Vec<ShelfDocument> {
-        self.shelf_documents_named(&self.project_labels(cx), cx)
+        self.shelf_listing(cx).0
+    }
+
+    /// The shelf as it opens, read fresh: its documents and the clipboard's
+    /// sources ([`Self::clipboard_sources`]), each name allocated once, so
+    /// a row shows its source as the picker does: a Project's badge (and
+    /// VoiceOver's), an open Unfiled tab's title (and its drag card's).
+    pub(crate) fn shelf_listing(&self, cx: &App) -> (Vec<ShelfDocument>, Vec<ClipboardSource>) {
+        let labels = self.project_labels(cx);
+        let mut documents = self.shelf_documents_named(&labels, cx);
+        let sources = self.clipboard_sources(&labels, cx);
+        for row in &mut documents {
+            let source = sources
+                .iter()
+                .find(|source| match (source, &row.project, &row.key) {
+                    (ClipboardSource::Project { id, .. }, Some(project), _) => *id == project.id,
+                    (ClipboardSource::Tab { id, .. }, None, ShelfKey::Tab(tab)) => id == tab,
+                    _ => false,
+                });
+            match (source, row.project.is_some()) {
+                (Some(source), true) => row.project_label = Some(source.name().to_string()),
+                (Some(source), false) => row.title = source.name().to_string(),
+                (None, _) => {}
+            }
+        }
+        (documents, sources)
     }
 
     /// [`Self::shelf_documents`], each Project's name as `labels` shows it
@@ -167,14 +192,6 @@ impl Workspace {
                 Some((project.id.clone(), label.or_else(|| neutral(&project.id))?))
             })
             .collect()
-    }
-
-    /// Every row's Project badge as it shows now ([`Self::project_labels`]).
-    pub(crate) fn relabel(&self, rows: &mut [ShelfDocument], cx: &App) {
-        let labels = self.project_labels(cx);
-        for row in rows {
-            label(row, &labels);
-        }
     }
 
     /// Row `key` as it stands now, checked again as its text is about to

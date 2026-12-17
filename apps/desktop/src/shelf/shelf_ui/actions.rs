@@ -83,14 +83,13 @@ impl ShelfView {
         }
     }
 
-    /// The sources as they show now, as a row was checked again: a
-    /// Project's name may have hidden since the shelf opened. The pick
-    /// stays by its id.
+    /// The sources as the rows read them fresh, as a row was checked
+    /// again: a Project's name may have hidden since the shelf opened. The
+    /// pick stays by its id.
     pub(super) fn rechecked(&mut self, cx: &mut Context<Self>) {
-        let Ok(workspace) = self.workspace.read(cx) else {
+        let Some(sources) = self.rows.read(cx).sources().map(<[_]>::to_vec) else {
             return;
         };
-        let sources = workspace.clipboard_sources(&workspace.project_labels(cx), cx);
         self.source = (self.source.take())
             .and_then(|source| sources.iter().find(|now| now.is(&source)).cloned());
         if sources.len() != self.picker_rows.len() {

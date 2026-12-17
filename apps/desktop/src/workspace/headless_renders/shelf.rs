@@ -491,7 +491,7 @@ fn shelf(
     shelf_hovering(d, name, content, copied, None, expected)
 }
 
-/// The shelf with Copy for AI refused on row `row`, as ⌘C on it does.
+/// The shelf with Copy for AI refused on row `row`, as ⌘C on it shows.
 fn shelf_refused(d: &mut Driver, name: &str, content: ShelfContent, row: usize) -> Result<()> {
     let height = content.height();
     stage(
@@ -502,7 +502,7 @@ fn shelf_refused(d: &mut Driver, name: &str, content: ShelfContent, row: usize) 
         json!({}),
         move |workspace, _, window, cx| {
             let shelf = cx.new(|cx| ShelfView::new(workspace, content, window, cx));
-            shelf.update(cx, |view, cx| view.copy(row, window, cx));
+            shelf.update(cx, |view, cx| view.show_refused(row, window, cx));
             (shelf.clone().into(), Some(shelf))
         },
     )

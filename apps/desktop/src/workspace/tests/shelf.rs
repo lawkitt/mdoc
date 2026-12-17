@@ -395,16 +395,23 @@ fn a_name_another_document_adds_takes_a_row_off_ready(cx: &mut TestAppContext) {
     );
 
     // The shelf listed it ready before: Copy for AI and a drag check again
-    // and hand out nothing.
+    // and hand out nothing. A check reads every row again, the memo's
+    // too, so the row is found by its key each time.
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+    let at = |view: &crate::shelf::shelf_ui::ShelfView, cx: &gpui::App| {
+        (view.content(cx).documents.iter())
+            .position(|d| d.key == key)
+            .unwrap()
+    };
     shelf
         .update(cx, |view, window, cx| {
             view.copy(index, window, cx);
+            let index = at(view, cx);
             view.drag(index, window, cx);
             assert!(view.rows().read(cx).dragged.is_none());
             assert_eq!(view.copied(cx), None);
             assert_eq!(
-                view.content(cx).documents[index].readiness,
+                view.content(cx).documents[at(view, cx)].readiness,
                 Readiness::NamesNotReplaced(1)
             );
         })
@@ -1485,8 +1492,18 @@ fn every_source_shows_apart(cx: &mut TestAppContext) {
         .unwrap();
         seed_name(&vault, &project.id, Organization, &[organization], "");
         seed_name(&vault, &project.id, Person, &[person], "");
+        vault
+            .create_document(mdoc_vault::NewDocument {
+                project: Some(project.id.clone()),
+                title: "Letter".into(),
+                source_kind: mdoc_vault::SourceKind::Markdown,
+                origin: mdoc_vault::DocumentOrigin::Ordinary,
+                markdown: "PERSON_1 signed for ORG_1.".into(),
+            })
+            .unwrap();
         projects.push(project.id);
     }
+    vault.flush().unwrap();
     drop(vault);
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
     for (n, (folder, file)) in [
@@ -1519,7 +1536,32 @@ fn every_source_shows_apart(cx: &mut TestAppContext) {
         "{names:?}"
     );
 
+    // #1910 review 16: a row shows its source as the picker does: a
+    // Project's badge, an open Unfiled tab's title.
     let shelf = open_shelf(cx);
+    let (rows, sources) = shelf
+        .read_with(cx, |view, cx| {
+            let content = view.content(cx);
+            (content.documents, content.sources)
+        })
+        .unwrap();
+    let mut seen = 0;
+    for row in &rows {
+        let source = sources
+            .iter()
+            .find(|source| match (source, &row.project, &row.key) {
+                (ClipboardSource::Project { id, .. }, Some(project), _) => *id == project.id,
+                (ClipboardSource::Tab { id, .. }, None, ShelfKey::Tab(tab)) => id == tab,
+                _ => false,
+            });
+        let shown = match &row.project {
+            Some(_) => row.project_label.clone().unwrap_or_default(),
+            None => row.display_title().to_string(),
+        };
+        assert_eq!(shown, source.unwrap().name(), "{:?}", row.key);
+        seen += 1;
+    }
+    assert_eq!(seen, 5, "{rows:?}");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 signed.".into()));
     shelf
         .update(cx, |view, window, cx| {
@@ -1533,6 +1575,81 @@ fn every_source_shows_apart(cx: &mut TestAppContext) {
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "Clara Moss signed."
+    );
+}
+
+/// #1910 review 16: a row checked again rebuilds every row from fresh
+/// reads. Two Ready Unfiled tabs; another handle marks "Northwind" Not a
+/// name in the second, whose title and preview hold it; Copy for AI on the
+/// first leaves "Northwind" in no row's title, preview or VoiceOver label.
+#[gpui::test]
+fn a_row_checked_again_rereads_every_row(cx: &mut TestAppContext) {
+    use mdoc_pii::saved::v3::SavedExclusion;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Lease.md",
+        "Anna Petrova signed the lease today.",
+        &[("Anna Petrova", Person)],
+    );
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Northwind memo.md",
+        "Clara Moss wrote to Northwind today, as both had planned.",
+        &[("Clara Moss", Person)],
+    );
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(memo, cx).unwrap());
+    let shelf = open_shelf(cx);
+    let shown = |cx: &mut VisualTestContext| {
+        shelf
+            .read_with(cx, |view, cx| {
+                (view.content(cx).documents.iter())
+                    .flat_map(|row| {
+                        let preview = (row.preview.iter()).map(|line| line.text.clone());
+                        [row.title.clone(), crate::shelf::shelf_ui::row_label(row)]
+                            .into_iter()
+                            .chain(preview)
+                    })
+                    .collect::<Vec<String>>()
+            })
+            .unwrap()
+    };
+    assert!(shown(cx).iter().any(|text| text.contains("Northwind")));
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    (other.update_document(document.as_str(), |d| {
+        let start = d.markdown.find("Northwind").unwrap();
+        let review = d.review.as_mut().unwrap();
+        review.exclusions.push(SavedExclusion {
+            id: review.next_id,
+            range: start..start + 9,
+            name: None,
+            silent: true,
+        });
+        review.next_id += 1;
+    }))
+    .unwrap();
+    let row = shelf
+        .read_with(cx, |view, cx| {
+            (view.content(cx).documents.iter())
+                .position(|row| row.key == ShelfKey::Tab(lease))
+                .unwrap()
+        })
+        .unwrap();
+    shelf
+        .update(cx, |view, window, cx| view.copy(row, window, cx))
+        .unwrap();
+    let after = shown(cx);
+    assert!(
+        after.iter().all(|text| !text.contains("Northwind")),
+        "{after:?}"
     );
 }
 

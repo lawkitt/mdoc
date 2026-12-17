@@ -151,10 +151,8 @@ impl Global for PickedSource {}
 
 impl ShelfContent {
     pub(crate) fn of(workspace: &Workspace, cx: &App) -> Self {
-        // One fresh read of each Project's name, for rows and sources.
-        let labels = workspace.project_labels(cx);
-        let documents = workspace.shelf_documents_named(&labels, cx);
-        let sources = workspace.clipboard_sources(&labels, cx);
+        // One fresh read, each name allocated once for rows and sources.
+        let (documents, sources) = workspace.shelf_listing(cx);
         // The pick by its id, as it shows now.
         let picked = (cx.try_global::<PickedSource>())
             .and_then(|picked| picked.0.clone())
@@ -162,7 +160,7 @@ impl ShelfContent {
         // The document used last: a pick on the shelf, the active tab, or
         // the Project of the most recent row.
         let source = picked
-            .or_else(|| workspace.active_clipboard_source(&labels, cx))
+            .or_else(|| workspace.active_clipboard_source(&sources, cx))
             .or_else(|| {
                 documents
                     .iter()
@@ -339,6 +337,17 @@ impl ShelfView {
     ))]
     pub(crate) fn show_copied(&mut self, index: usize, cx: &mut App) {
         self.rows.update(cx, |rows, _| rows.show_copied(index));
+    }
+
+    /// Show "Not copied" on `index` as Copy for AI on it does, for renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn show_refused(&mut self, index: usize, window: &mut Window, cx: &mut App) {
+        self.rows
+            .update(cx, |rows, cx| rows.show_refused(index, window, cx));
     }
 
     /// The middle of row `index`'s "N replaced" as last painted, for

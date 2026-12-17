@@ -22,11 +22,11 @@ pub(crate) use row::row_label;
 
 use crate::{
     review::refusal::Step,
-    shelf::{self, ShelfDocument},
+    shelf::{self, ShelfDocument, ShelfKey},
     ui::style::Theme,
-    workspace::Workspace,
+    workspace::{ClipboardSource, Workspace},
 };
-use gpui::{Context, EventEmitter, FocusHandle, Pixels, Point, Window, WindowHandle};
+use gpui::{App, Context, EventEmitter, FocusHandle, Pixels, Point, Window, WindowHandle};
 use std::{cell::Cell, rc::Rc};
 
 const ROW_GAP: f32 = 2.;
@@ -75,7 +75,8 @@ pub(crate) fn height(documents: &[ShelfDocument], drag_hint: bool) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ShelfRowsEvent {
     /// A row was checked again as its text was about to leave, copied or
-    /// refused: every row's badge is relabelled; the sources follow.
+    /// refused: every row was read fresh, and the sources with them
+    /// ([`ShelfRows::sources`]).
     Rechecked,
     /// Copy for AI put the row's text on the clipboard; "Copied" shows.
     Copied(usize),
@@ -91,6 +92,8 @@ pub(crate) struct ShelfRows {
     workspace: WindowHandle<Workspace>,
     theme: Rc<Cell<Theme>>,
     documents: Vec<ShelfDocument>,
+    /// The clipboard's sources read with the rows at their last recheck.
+    sources: Option<Vec<ClipboardSource>>,
     /// "Drag a preview into any app" shows until a drag has dropped.
     drag_hint: bool,
     /// One focus handle per document row, for ↑↓ and the focus ring.
@@ -166,6 +169,7 @@ impl ShelfRows {
             workspace,
             theme,
             documents,
+            sources: None,
             drag_hint,
             rows,
             steps,
@@ -191,6 +195,41 @@ impl ShelfRows {
 
     pub(crate) fn documents(&self) -> &[ShelfDocument] {
         &self.documents
+    }
+
+    pub(crate) fn sources(&self) -> Option<&[ClipboardSource]> {
+        self.sources.as_deref()
+    }
+
+    /// Show `documents` in place of the rows: each keeps its focus handles
+    /// and its "Copied" or "Not copied" by its key; a row gone loses them.
+    fn replace(&mut self, documents: Vec<ShelfDocument>, window: &mut Window, cx: &App) {
+        let keys: Vec<_> = self.documents.iter().map(|d| d.key.clone()).collect();
+        let was = |key: &ShelfKey| keys.iter().position(|k| k == key);
+        let kept = |handles: &[FocusHandle]| -> Vec<FocusHandle> {
+            (documents.iter())
+                .map(|d| {
+                    (was(&d.key).and_then(|at| handles.get(at).cloned()))
+                        .unwrap_or_else(|| cx.focus_handle().tab_stop(true))
+                })
+                .collect()
+        };
+        self.rows = kept(&self.rows);
+        self.steps = kept(&self.steps);
+        let now = |at: usize| {
+            let key = keys.get(at)?;
+            documents.iter().position(|d| &d.key == key)
+        };
+        self.copied = self.copied.and_then(now);
+        self.refused = self.refused.and_then(now);
+        self.press = (self.press.take()).and_then(|(at, start)| Some((now(at)?, start)));
+        self.fitted = (documents.iter())
+            .map(|d| (d.preview.as_ref()).map(|p| row::fit_preview(p, row::PREVIEW_WIDTH, window)))
+            .collect();
+        self.titles = (documents.iter())
+            .map(|d| row::fit_title(d, window))
+            .collect();
+        self.documents = documents;
     }
 
     #[cfg(any(
@@ -236,6 +275,21 @@ impl ShelfRows {
     ))]
     pub(crate) fn show_copied(&mut self, index: usize) {
         self.copied = Some(index);
+    }
+
+    /// Show "Not copied" on `index`, focus on its step, as Copy for AI on
+    /// it does, without reading the shelf again: for renders, whose rows
+    /// no workspace holds.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn show_refused(&mut self, index: usize, window: &mut Window, cx: &mut App) {
+        self.refused = Some(index);
+        if self.documents[index].step().is_some() {
+            window.focus(&self.steps[index], cx);
+        }
     }
 
     /// The middle of row `index`'s "N replaced" as last painted, for

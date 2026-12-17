@@ -1,7 +1,7 @@
 //! What the shelf's rows carry out: Copy for AI and a drag out, each on a
 //! row checked again as its text leaves, the `.md` file a drag carries,
 //! a click's open and a refused row's step for the host, and ↑↓.
-use super::{DRAG_DISTANCE, ROWS_DRAG, ShelfRows, ShelfRowsEvent, row};
+use super::{DRAG_DISTANCE, ROWS_DRAG, ShelfRows, ShelfRowsEvent};
 use crate::shelf::{ShelfDocument, ShelfExports};
 #[cfg(all(target_os = "macos", not(test)))]
 use crate::ui::style::Theme;
@@ -45,27 +45,37 @@ impl ShelfRows {
         window.focus(&self.rows[at], cx);
     }
 
-    /// Row `index`, if listed ready, checked again as its text is about to
-    /// leave: the Vault's outbound check runs now and records the handoff
-    /// (`Vault::hand_out`), and a row it refuses shows why and hands out
-    /// nothing.
-    fn checked_again(&mut self, index: usize, window: &mut Window, cx: &App) -> Option<String> {
-        let listed = self.documents.get(index)?;
-        listed.text_for_ai()?;
-        let workspace = self.workspace.read(cx).ok()?;
-        let mut now = (workspace.shelf_row(&listed.key, cx)).filter(|now| now.key == listed.key)?;
-        if now.text_for_ai().is_some() {
-            now.handed_out(workspace.hand_out(&now.key, cx)?);
-        }
-        let text = now.text_for_ai().map(str::to_owned);
-        self.fitted[index] = (now.preview.as_ref())
-            .map(|preview| row::fit_preview(preview, row::PREVIEW_WIDTH, window));
-        self.titles[index] = row::fit_title(&now, window);
-        self.documents[index] = now;
-        // A Project's name may have hidden since the shelf opened: every
-        // row's badge as it shows now.
-        workspace.relabel(&mut self.documents, cx);
-        text
+    /// Every row read fresh, as the shelf opens them
+    /// (`Workspace::shelf_listing`), and the sources with them, as row
+    /// `index` is about to leave: a name may have hidden since the shelf
+    /// opened, and a row that no longer reads is gone. If it was listed
+    /// ready, the Vault's outbound check runs now and records the handoff
+    /// (`Vault::hand_out`); a row it refuses shows why and hands out
+    /// nothing. Its place now, and its text.
+    fn checked_again(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &App,
+    ) -> (Option<usize>, Option<String>) {
+        let listed = self.documents.get(index);
+        let key = listed.map(|listed| listed.key.clone());
+        let ready = listed.is_some_and(|listed| listed.text_for_ai().is_some());
+        let Ok(workspace) = self.workspace.read(cx) else {
+            return (None, None);
+        };
+        let (mut documents, sources) = workspace.shelf_listing(cx);
+        let at = key.and_then(|key| documents.iter().position(|d| d.key == key));
+        let text = at.filter(|_| ready).and_then(|at| {
+            let row = &mut documents[at];
+            if row.text_for_ai().is_some() {
+                row.handed_out(workspace.hand_out(&row.key, cx)?);
+            }
+            row.text_for_ai().map(str::to_owned)
+        });
+        self.sources = Some(sources);
+        self.replace(documents, window, cx);
+        (at, text)
     }
 
     /// A test of the exits suite took `gate`'s check out: row `index`
@@ -84,16 +94,18 @@ impl ShelfRows {
     /// goes to its step.
     pub(crate) fn copy(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(test)]
-        let text = (self.unchecked(crate::exits::Gate::ShelfCopy, index))
-            .unwrap_or_else(|| self.checked_again(index, window, cx));
+        let (at, text) = match self.unchecked(crate::exits::Gate::ShelfCopy, index) {
+            Some(text) => (Some(index), text),
+            None => self.checked_again(index, window, cx),
+        };
         #[cfg(not(test))]
-        let text = self.checked_again(index, window, cx);
+        let (at, text) = self.checked_again(index, window, cx);
         cx.emit(ShelfRowsEvent::Rechecked);
-        let Some(text) = text else {
-            if let Some(document) = self.documents.get(index) {
-                self.refused = Some(index);
-                if document.step().is_some() {
-                    window.focus(&self.steps[index], cx);
+        let (Some(at), Some(text)) = (at, text) else {
+            if let Some(at) = at {
+                self.refused = Some(at);
+                if self.documents[at].step().is_some() {
+                    window.focus(&self.steps[at], cx);
                 }
             }
             cx.notify();
@@ -101,8 +113,8 @@ impl ShelfRows {
         };
         crate::app::clipboard::write(cx, ClipboardItem::new_string(text));
         self.refused = None;
-        self.copied = Some(index);
-        cx.emit(ShelfRowsEvent::Copied(index));
+        self.copied = Some(at);
+        cx.emit(ShelfRowsEvent::Copied(at));
         cx.notify();
     }
 
@@ -140,12 +152,14 @@ impl ShelfRows {
     /// first drop retires the hint.
     pub(crate) fn drag(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(test)]
-        let text = (self.unchecked(crate::exits::Gate::ShelfDrag, index))
-            .unwrap_or_else(|| self.checked_again(index, window, cx));
+        let (at, text) = match self.unchecked(crate::exits::Gate::ShelfDrag, index) {
+            Some(text) => (Some(index), text),
+            None => self.checked_again(index, window, cx),
+        };
         #[cfg(not(test))]
-        let text = self.checked_again(index, window, cx);
+        let (at, text) = self.checked_again(index, window, cx);
         cx.emit(ShelfRowsEvent::Rechecked);
-        let Some(text) = text else {
+        let (Some(index), Some(text)) = (at, text) else {
             cx.notify();
             return;
         };
