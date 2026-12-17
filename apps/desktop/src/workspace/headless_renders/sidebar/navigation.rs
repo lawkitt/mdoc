@@ -131,10 +131,8 @@ fn document_menu(d: &mut Driver) -> Result<()> {
             .ok_or("no document row")?;
         // Under the first Unfiled row's label.
         let position = gpui::point(px(48.), px(230.));
-        w.menus.menu_return = window.focused(cx);
-        window.focus(&w.menus.menu_focus, cx);
-        w.sidebar_controls.document_menu = Some((document, position));
-        cx.notify();
+        let of = crate::workspace::object_menu::MenuOf::Document(document);
+        w.open_object_menu(of, position, false, window, cx);
         Ok::<_, String>(())
     })??;
     d.capture("document-menu")?;

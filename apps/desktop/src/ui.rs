@@ -304,6 +304,7 @@ pub enum Icon {
     Tags,
     FilePlus,
     Inbox,
+    History,
     Document,
 }
 
@@ -350,6 +351,7 @@ impl Icon {
             Self::Tags => include_bytes!("../resources/ui/tags.svg"),
             Self::FilePlus => include_bytes!("../resources/ui/file-plus.svg"),
             Self::Inbox => include_bytes!("../resources/ui/inbox.svg"),
+            Self::History => include_bytes!("../resources/ui/history.svg"),
             Self::Document => include_bytes!("../resources/ui/document.svg"),
         }
     }

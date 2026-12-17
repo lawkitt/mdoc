@@ -262,9 +262,10 @@ impl Render for Workspace {
                         // Above the sidebar reveal it was opened from.
                         ui::popover(
                             ui::Placement {
-                                corner: None,
+                                corner: (self.sidebar_controls.move_menu_right)
+                                    .then_some(gpui::Anchor::TopRight),
                                 position: Some(position),
-                                margin: None,
+                                margin: Some(px(8.)),
                             },
                             1,
                             ui::panel("document-context-menu", self.window.theme.get())

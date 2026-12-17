@@ -174,8 +174,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// A row of the page's lists: a right-click opens the menu of `of`,
-    /// whose ⋯ shows while the pointer is over the row.
+    /// A row of the page's lists: a right-click opens the menu of `of`; it
+    /// stays marked while that menu is open.
     fn page_row(
         &self,
         id: SharedString,
@@ -183,9 +183,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let selector = id.clone();
+        let target = self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
+        let p = self.window.theme.get().pdf_style();
         div()
             .id(id.clone())
             .group(id)
+            .px_1()
+            .rounded(px(crate::ui::tokens::RADIUS_ROW))
+            .when(target, |v| v.bg(p.placeholder_bg))
             .when(cfg!(test), move |v| {
                 v.debug_selector(move || selector.to_string())
             })
@@ -202,12 +207,14 @@ impl Workspace {
             )
     }
 
-    /// The page's ⋯ for the menu of `of`, a focusable icon.
+    /// The page's ⋯ for the menu of `of`, a focusable icon. In `row`, it is
+    /// quiet until the pointer or focus reaches it, or its menu opens.
     fn page_more(
         &self,
         id: impl Into<SharedString>,
         label: impl Into<SharedString>,
         of: MenuOf,
+        row: Option<SharedString>,
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let page = self.project_ui.page.as_ref().unwrap();
@@ -227,6 +234,11 @@ impl Workspace {
             )
             .track_focus(&focus)
             .when(cfg!(test), |v| v.debug_selector(move || id.to_string()))
+            .when_some(row.filter(|_| !open), |v, row| {
+                v.opacity(0.5)
+                    .group_hover(row, |v| v.opacity(1.))
+                    .focus(|v| v.opacity(1.))
+            })
             .on_click(cx.listener(
                 move |this, event: &gpui::ClickEvent, window, cx| {
                     this.open_object_menu(of.clone(), event.position(), false, window, cx)
@@ -399,6 +411,7 @@ impl Workspace {
                             "project-page-menu",
                             text::actions_for(&project.name),
                             MenuOf::Project(menu),
+                            None,
                             cx,
                         )
                         .flex_shrink_0(),
@@ -476,12 +489,10 @@ impl Workspace {
                             format!("project-document-menu-{index}"),
                             text::actions_for_document(&summary.title),
                             MenuOf::Document(document),
+                            Some(row),
                             cx,
                         )
-                        .flex_shrink_0()
-                        .opacity(0.)
-                        .group_hover(row, |v| v.opacity(1.))
-                        .focus(|v| v.opacity(1.)),
+                        .flex_shrink_0(),
                     ),
             );
         }
@@ -551,12 +562,10 @@ impl Workspace {
                             format!("project-reply-menu-{index}"),
                             text::actions_for_reply(&reply.title),
                             MenuOf::Reply(reply.id.clone()),
+                            Some(row),
                             cx,
                         )
-                        .flex_shrink_0()
-                        .opacity(0.)
-                        .group_hover(row, |v| v.opacity(1.))
-                        .focus(|v| v.opacity(1.)),
+                        .flex_shrink_0(),
                     ),
             );
         }

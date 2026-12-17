@@ -172,6 +172,17 @@ impl Workspace {
                     .absolute()
                     .inset_0(),
             )
+            // The row a menu acts on stays ringed while it is open (#1431).
+            .when(self.menu_target(key), |v| {
+                v.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(ui::tokens::RADIUS_ROW))
+                        .border_2()
+                        .border_color(theme.focus_ring()),
+                )
+            })
             .on_action(cx.listener(move |this, _: &ui::SidebarMenu, window, cx| {
                 let at = bounds.get().bottom_left();
                 let of = match &menu_key {
@@ -633,22 +644,25 @@ impl Workspace {
         if !self.document_movable(document) {
             return items;
         }
-        let mut others = Vec::new();
-        for p in (self.projects.summaries().into_iter()).filter(|p| project.as_ref() != Some(&p.id))
-        {
+        // Each Project, then Unfiled; where it is now is ticked, and off.
+        let mut places = Vec::new();
+        for p in self.projects.summaries() {
             // Tab reveals a row scrolled out of the list.
             let focus = (self.sidebar_controls.move_row_focus.borrow_mut())
                 .entry(p.id.clone())
                 .or_insert_with(|| cx.focus_handle().tab_stop(true))
                 .clone();
+            let here = project.as_ref() == Some(&p.id);
             let item = MenuItem::new(
                 format!("context-move-{}", p.id),
                 Icon::Folder,
-                super::text::move_to(&p.name),
+                p.name.clone(),
                 0,
                 to(Some(p.id.clone())),
-            );
-            others.push(
+            )
+            .enabled(!here, None)
+            .when_here(here);
+            places.push(
                 ui::reveal_focus(
                     ui::menu_item(item, theme, close.clone()).track_focus(&focus),
                     focus,
@@ -657,7 +671,7 @@ impl Workspace {
                 .into_any_element(),
             );
         }
-        if !others.is_empty() {
+        if !places.is_empty() {
             // Eight rows show; the rest scroll.
             items.push(
                 div()
@@ -670,10 +684,9 @@ impl Workspace {
                     .flex_col()
                     .max_h(px(8. * ui::tokens::MENU_ROW_HEIGHT))
                     .overflow_y_scroll()
-                    .children(others)
+                    .children(places)
                     .into_any_element(),
             );
-            items.push(ui::menu_divider(theme).into_any_element());
         }
         let new = {
             let (workspace, document) = (workspace.clone(), document.clone());
@@ -685,24 +698,42 @@ impl Workspace {
                     .ok();
             }
         };
-        let mut rest = vec![MenuItem::new(
-            "context-new-project",
-            Icon::FolderPlus,
-            super::text::MOVE_TO_NEW_PROJECT,
-            0,
-            new,
-        )];
-        if project.is_some() {
-            rest.push(MenuItem::new(
+        let rest = vec![
+            MenuItem::new(
                 "context-leave-project",
                 Icon::Inbox,
-                super::text::MOVE_TO_UNFILED,
+                super::text::UNFILED,
                 0,
                 to(None),
-            ));
-        }
+            )
+            .enabled(project.is_some(), None)
+            .when_here(project.is_none()),
+            MenuItem::new(
+                "context-new-project",
+                Icon::FolderPlus,
+                super::text::NEW_PROJECT,
+                1,
+                new,
+            ),
+        ];
         items.extend(ui::menu(rest, theme, move |window, cx| close(window, cx)));
         items
+    }
+
+    /// Whether row `key`'s menu, or a document's move menu from it, is open.
+    fn menu_target(&self, key: &RowKey) -> bool {
+        let of = self.object_menu.as_ref().map(|menu| &menu.of);
+        let moving = (self.sidebar_controls.document_menu.as_ref())
+            .filter(|_| self.sidebar_controls.move_menu.is_none())
+            .map(|(document, _)| document.as_str());
+        match key {
+            RowKey::Document(id) => {
+                matches!(of, Some(MenuOf::Document(d)) if d.as_str() == id.as_str())
+                    || moving == Some(id.as_str())
+            }
+            RowKey::Project(id) => matches!(of, Some(MenuOf::Project(p)) if p == id),
+            RowKey::ShowAll => false,
+        }
     }
 
     /// A document's menu (#1431), the same from its header's ⋯ and its
@@ -734,7 +765,7 @@ impl Workspace {
                     MenuItem::new(
                         "more-move",
                         Icon::FolderInput,
-                        crate::commands::table::MOVE_TO_PROJECT.label,
+                        crate::workspace::text::MOVE_TO,
                         1,
                         |_, _| {},
                     )
@@ -752,7 +783,7 @@ impl Workspace {
                     "menu-open",
                     Icon::Document,
                     crate::workspace::text::OPEN,
-                    0,
+                    1,
                     move |window, cx| {
                         workspace
                             .update(cx, |this, cx| this.open_from_tree(open.clone(), window, cx))
@@ -765,27 +796,31 @@ impl Workspace {
             Some((tab, view)) => (self.can_move(*tab, cx), view.read(cx).move_reason()),
             None => (self.document_movable(document), None),
         };
-        // The picker opens where the menu did: under the ⋯, from its left.
-        let at = match (&shown, menu.under_button) {
-            (Some((_, view)), true) => view.read(cx).more_bounds.get().bottom_left(),
-            _ => menu.at,
-        };
+        // The picker opens where the menu did: under the ⋯, or at the
+        // pointer.
+        let (at, under_button) = (menu.at, menu.under_button);
         let (tab, moved) = (shown.as_ref().map(|(tab, _)| *tab), document.clone());
         let move_to = workspace.clone();
         items.push(
             MenuItem::new(
                 "more-move",
                 Icon::FolderInput,
-                crate::commands::table::MOVE_TO_PROJECT.label,
+                crate::workspace::text::MOVE_TO,
                 1,
                 move |window, cx| {
                     move_to
-                        .update(cx, |this, cx| {
-                            this.menus.menu_return = window.focused(cx);
-                            this.sidebar_controls.document_menu = Some((moved.clone(), at));
-                            this.sidebar_controls.move_menu = tab;
-                            window.focus(&this.menus.menu_focus, cx);
-                            cx.notify();
+                        .update(cx, |this, cx| match tab {
+                            Some(tab) if under_button => {
+                                this.open_move_menu_under_more(tab, window, cx)
+                            }
+                            Some(tab) => this.open_move_menu(tab, at, window, cx),
+                            None => {
+                                this.menus.menu_return = window.focused(cx);
+                                this.sidebar_controls.document_menu = Some((moved.clone(), at));
+                                this.sidebar_controls.move_menu_right = false;
+                                window.focus(&this.menus.menu_focus, cx);
+                                cx.notify();
+                            }
                         })
                         .ok();
                 },

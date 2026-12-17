@@ -85,6 +85,24 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         Ok(())
     })??;
     d.capture_with("project-page-replies", json!({"project_page": true}))?;
+    // A reply's menu, from its row's ⋯ (#1431).
+    d.change(|w, window, cx| {
+        let reply = (w
+            .vault
+            .vault()
+            .map(|vault| vault.replies())
+            .unwrap_or_default())
+        .into_iter()
+        .next()
+        .ok_or("a reply")?;
+        let width = window.viewport_size().width;
+        let at = gpui::point(width / 2. + gpui::px(260.), gpui::px(250.));
+        let of = crate::workspace::object_menu::MenuOf::Reply(reply.id);
+        w.open_object_menu(of, at, false, window, cx);
+        Ok::<_, String>(())
+    })??;
+    d.capture_with("project-reply-menu", json!({"project_page": true}))?;
+    d.key("escape")?;
     d.change(|w, _, cx| w.show_project_segment(Segment::Names, cx))?;
     d.capture_with("project-page-names", json!({"project_page": true}))?;
     names_list::scenes(d, &id)?;
@@ -179,13 +197,12 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
     };
     let menu = |d: &mut Driver, name: &str, under_more: bool| -> Result<()> {
         d.change(|w, window, cx| {
-            let v = view.read(cx);
-            let at = if under_more {
-                v.more_bounds.get().bottom_left()
+            if under_more {
+                w.open_move_menu_under_more(tab, window, cx);
             } else {
-                v.share_move_bounds.get().bottom_left()
-            };
-            w.open_move_menu(tab, at, window, cx);
+                let at = view.read(cx).share_move_bounds.get().bottom_left();
+                w.open_move_menu(tab, at, window, cx);
+            }
         })?;
         d.capture(name)?;
         d.change(|w, window, cx| w.close_document_menu(window, cx))

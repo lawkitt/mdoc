@@ -96,7 +96,7 @@ pub(crate) const NEXT_UNRECOGNIZED: &str = "Next unrecognized";
 /// The page's Promote.
 pub(crate) const PROMOTE_TO_DOCUMENT: &str = "Promote to Document";
 /// The page's Delete.
-pub(crate) const DELETE_REPLY: &str = "Delete reply…";
+pub(crate) const DELETE_REPLY: &str = "Delete Reply…";
 /// Where a reply came from: a document whose title is unknown.
 pub(crate) const FROM_A_DOCUMENT: &str = "From a document";
 /// Where a reply came from: document `title`.

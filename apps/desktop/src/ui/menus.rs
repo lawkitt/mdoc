@@ -70,6 +70,11 @@ impl MenuItem {
         }
     }
 
+    /// Ticked when `here`: where a picker's thing is now.
+    pub fn when_here(self, here: bool) -> Self {
+        if here { self.checked(true) } else { self }
+    }
+
     pub fn destructive(self) -> Self {
         Self {
             destructive: true,

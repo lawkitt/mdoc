@@ -5,6 +5,8 @@ use std::fmt::Display;
 
 /// A menu's row that opens what it is the menu of.
 pub(crate) const OPEN: &str = "Open";
+/// A document menu's row that opens the move picker.
+pub(crate) const MOVE_TO: &str = "Move to…";
 pub(crate) const OPEN_BEFORE_COMPARING: &str = "Open a document before comparing models.";
 pub(crate) const OCR_COMPARISON_NEEDS_PDF: &str =
     "OCR comparison requires an attached original PDF.";

@@ -610,7 +610,7 @@ impl DocumentView {
                 "more-copy-markdown",
                 Icon::Copy,
                 table::COPY_MARKDOWN.label,
-                0,
+                1,
                 dispatch(table::COPY_MARKDOWN.make),
             )
             .shortcut(table::COPY_MARKDOWN.key())
@@ -634,7 +634,7 @@ impl DocumentView {
             .enabled(notes, None),
             MenuItem::new(
                 "more-history",
-                Icon::Clock,
+                Icon::History,
                 text::WHAT_YOU_DID,
                 2,
                 on(|this, window, cx| this.open_decision_history(window, cx)),
@@ -647,7 +647,7 @@ impl DocumentView {
                 } else {
                     text::SPELLING.into()
                 },
-                3,
+                2,
                 dispatch(|| Box::new(ToggleDocumentSpelling)),
             )
             .checked(spelling_on)
@@ -656,7 +656,7 @@ impl DocumentView {
                 "more-rescan",
                 Icon::Refresh,
                 text::RESCAN,
-                3,
+                2,
                 on(|this, window, cx| {
                     this.focus_text(window, cx);
                     this.start_pii_scan(cx);
@@ -668,7 +668,7 @@ impl DocumentView {
                 "more-close",
                 Icon::Close,
                 table::CLOSE.label,
-                4,
+                3,
                 dispatch(table::CLOSE.make),
             )
             .shortcut(table::CLOSE.key()),

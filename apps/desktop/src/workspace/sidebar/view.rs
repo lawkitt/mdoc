@@ -42,6 +42,8 @@ pub(in crate::workspace) struct SidebarControls {
     /// moves only, no Delete, for the tab it was opened from; it closes
     /// once that tab no longer shows (#1312).
     pub(in crate::workspace) move_menu: Option<u64>,
+    /// The document menu hangs from its point's right, under a header ⋯.
+    pub(in crate::workspace) move_menu_right: bool,
     /// Its Project rows' focus, and its list's scroll, so Tab reveals the
     /// row it reaches.
     pub(in crate::workspace) move_row_focus:
@@ -68,6 +70,7 @@ impl SidebarControls {
             switcher_return: None,
             document_menu: None,
             move_menu: None,
+            move_menu_right: false,
             move_row_focus: Default::default(),
             move_menu_scroll: Default::default(),
         }
