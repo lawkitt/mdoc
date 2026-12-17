@@ -22,7 +22,7 @@ from native text, OCR or both.
 (paper and ink remapped to the dark theme). Avoid "invert".
 
 **Markdown handoff**: saving or copying prepared Markdown to another tool;
-**Copy Markdown** copies the source exactly.
+**Copy text** copies it exactly.
 
 **Copy for AI**: copying the full current Markdown with an alias-only note
 asking the AI to keep aliases exactly.
@@ -84,7 +84,7 @@ keeps a **configuration snapshot** of its model and settings.
 **Recognition output**: OCR text and evidence before fusion with native
 text.
 
-**Scan status**: the spinner and timed stage label beside Pseudonymize.
+**Scan status**: the spinner and timed stage label beside Find names.
 
 **Page artifact**: a non-text mark OCR misreads: seal, signature, barcode,
 watermark or repeated header.
@@ -168,8 +168,8 @@ manifest with a role: tune, held-out or regression
 **Decision history**: the document's list of pseudonymization decisions with
 times. UI label: **What you did**.
 
-**Pseudonymize Clipboard**: replacing known Project names in the clipboard
-with their aliases, without detection. **Restore Clipboard**: the reverse, to
+**Replace Known Names in Clipboard**: swapping the clipboard's known Project
+names for aliases, without detection. **Restore Clipboard**: the reverse, to
 each identity's primary wording.
 
 **Shelf**: the macOS menu bar item's panel of pseudonymized documents and

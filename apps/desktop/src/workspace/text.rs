@@ -11,7 +11,7 @@ pub(crate) const OPEN_BEFORE_COMPARING: &str = "Open a document before comparing
 pub(crate) const OCR_COMPARISON_NEEDS_PDF: &str =
     "OCR comparison requires an attached original PDF.";
 pub(crate) const CONVERT_BEFORE_COMPARING: &str =
-    "Convert the document to Markdown before comparing detection.";
+    "Convert the document to text before comparing detection.";
 pub(crate) const COMPARE_OCR_TITLE: &str = "Compare OCR models — mdoc";
 pub(crate) const COMPARE_PSEUDONYMIZATION_TITLE: &str = "Compare pseudonymization models — mdoc";
 pub(crate) const PASTE_AI_REPLY: &str = crate::commands::table::PASTE_AI_REPLY.label;

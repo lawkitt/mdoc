@@ -107,7 +107,7 @@ Not Collected", and this section is its privacy policy.
 
 ## Limitations
 
-- **Copy Markdown** copies the current text, including unsaved edits.
+- **Copy text** copies the current text, including unsaved edits.
 - The pseudonymization detector misses some details, especially in Russian text
   and in hidden parts of a source document; see the
   [qualification results](../tests/fixtures/pseudonymization/README.md).

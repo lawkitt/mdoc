@@ -25,7 +25,7 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Vault:** pin a Project; its record's field and the pinned-first order exist on every platform.
 - **Desktop:** Fix the words, which replaces a found name's wording everywhere and keeps its identity.
 - **Desktop:** the phone's reveal rule, in which only the span under the caret shows its Markdown markers.
-- **Desktop:** system-wide hotkeys for Pseudonymize Clipboard, Restore Clipboard and the shelf, and Open at login.
+- **Desktop:** system-wide hotkeys for Replace Known Names in Clipboard, Restore Clipboard and the shelf, and Open at login.
 - **Desktop:** a localized UI, Russian first; decide first who words the strings that cross FFI.
 - **Desktop:** the spell checker skips names, mentions and aliases, so "Маришей" gets no underline.
 - **Desktop:** measure the sidebar's hover reveal in a native build; over 16.7 ms a frame, try GPUI Fast.

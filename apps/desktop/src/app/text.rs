@@ -199,7 +199,7 @@ pub fn short_name(model: Model) -> String {
 
 /// A model's attribution line.
 pub(crate) fn attribution(source: impl Display, license: impl Display) -> String {
-    format!("Source: {source}\nLicense: {license}")
+    format!("From {source}\nLicense: {license}")
 }
 
 // ---- The packaged self-test ------------------------------------------------

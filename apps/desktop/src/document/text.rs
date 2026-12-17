@@ -22,13 +22,13 @@ pub(crate) const MATCH_CASE: &str = "Match case";
 pub(crate) const WHOLE_WORD: &str = "Whole word";
 pub(crate) const PREVIOUS_MATCH: &str = "Previous match";
 pub(crate) const NEXT_MATCH: &str = "Next match";
-pub(crate) const CLOSE_MARKDOWN_SEARCH: &str = "Close Markdown search";
+pub(crate) const CLOSE_MARKDOWN_SEARCH: &str = "Close search";
 /// The Replace row's button that replaces every match.
 pub(crate) const REPLACE_ALL_BUTTON: &str = "Replace All";
 /// That button's name for a screen reader and its tooltip.
 pub(crate) const REPLACE_ALL: &str = "Replace all";
 /// The find bar's field, and the text field's name when it has no other.
-pub(crate) const SEARCH_MARKDOWN: &str = "Search Markdown";
+pub(crate) const SEARCH_MARKDOWN: &str = "Search text";
 /// The notices' titles.
 pub(crate) const REVIEW_CONVERSION: &str = "Review conversion";
 pub(crate) const TEXT_RECOGNITION_REQUIRED: &str = "Text recognition required";
@@ -40,9 +40,9 @@ pub(crate) const NOT_COPIED: &str = "Not copied";
 /// What the strip above the text says while work runs on the document.
 pub(crate) const SETTING_UP_TEXT_RECOGNITION: &str = "Setting up text recognition…";
 pub(crate) const RECOGNIZING_TEXT: &str = "Recognizing text…";
-pub(crate) const CONVERTING_TO_MARKDOWN: &str = "Converting to Markdown…";
-pub(crate) const LOADING_MARKDOWN: &str = "Loading Markdown…";
-pub(crate) const MARKDOWN_UNAVAILABLE: &str = "Markdown unavailable";
+pub(crate) const CONVERTING_TO_MARKDOWN: &str = "Converting to text…";
+pub(crate) const LOADING_MARKDOWN: &str = "Loading text…";
+pub(crate) const MARKDOWN_UNAVAILABLE: &str = "Text unavailable";
 pub(crate) const RETRY: &str = "Retry";
 /// The Original pane while a locked PDF waits for its password.
 pub(crate) const PDF_PASSWORD_PROTECTED: &str =
@@ -98,17 +98,17 @@ pub(crate) const FIND_NAMES_TO_REPLACE: &str = "Find names to replace";
 /// The header's line for what the conversion left out, as a screen reader
 /// reads it.
 pub(crate) fn left_out(line: impl Display) -> String {
-    format!("Left out of the Markdown: {line}")
+    format!("Left out of the text: {line}")
 }
 
 pub(crate) const HIDE_REPLACEMENTS: &str = "Hide names";
 pub(crate) const SHOW_REPLACEMENTS: &str = "Show names";
 pub(crate) const MORE_ACTIONS: &str = "More actions";
 /// Why a menu row is off.
-pub(crate) const CONVERT_FIRST: &str = "Convert the document to Markdown first.";
+pub(crate) const CONVERT_FIRST: &str = "Convert the document to text first.";
 pub(crate) const AVAILABLE_ONCE_LOADED: &str = "Available once the document has loaded.";
-pub(crate) const PSEUDONYMIZE_FIRST: &str = "Pseudonymize the document first.";
-pub(crate) const APPLY_REPLACEMENTS_FIRST: &str = "Apply replacements first.";
+pub(crate) const PSEUDONYMIZE_FIRST: &str = "Find names first.";
+pub(crate) const APPLY_REPLACEMENTS_FIRST: &str = "Replace names first.";
 pub(crate) const NO_NAMES_REPLACED: &str = "No names in this document are replaced.";
 pub(crate) const ONLY_VAULT_DOCUMENTS_MOVE: &str = "Only a document in the Vault moves.";
 /// The Notes box's name.
@@ -118,7 +118,7 @@ pub(crate) const SPELLING: &str = "Spelling";
 pub(crate) const RESCAN: &str = "Rescan";
 /// The Markdown and Source switch.
 pub(crate) const VIEW: &str = "View";
-pub(crate) const SOURCE: &str = "Source";
+pub(crate) const SOURCE: &str = "Original";
 
 /// The Spelling row, with how many words are flagged.
 pub(crate) fn spelling_count(misspelled: impl Display) -> String {
@@ -261,10 +261,10 @@ pub(crate) fn window_title(name: impl Display) -> String {
     format!("{} — mdoc", name)
 }
 
-pub(crate) const CHOOSE_A_SOURCE: &str = "Choose a Markdown or supported source document.";
+pub(crate) const CHOOSE_A_SOURCE: &str = "Choose a text file or a supported document.";
 pub(crate) const OPEN_ONE_OR_MORE: &str = "Open one or more files";
 pub(crate) const EXPORT_EXTENSION: &str =
-    "Export Markdown with a .md, .markdown, .mdown, or .txt extension.";
+    "Save it with a .md, .markdown, .mdown or .txt extension.";
 pub(crate) const CHOOSE_YOUR_OWN_FOLDER: &str =
     "Choose a folder of your own: this one holds a copy mdoc removes.";
 pub(crate) const PRESERVE_THE_SOURCE: &str =
@@ -290,7 +290,7 @@ pub(crate) fn chooser_unavailable(error: &impl std::fmt::Display) -> String {
 
 /// DOCX previews are rendered locally and only approximate Word's layout;
 /// the Markdown is converted from the file itself.
-pub(crate) const DOCX_NOTE: &str = "Approximate preview: the layout may differ from Word. The Markdown is converted from the file itself.";
+pub(crate) const DOCX_NOTE: &str = "Approximate preview: the layout may differ from Word. The text is converted from the file itself.";
 /// The preview's find field.
 pub(crate) const FIND: &str = "Find…";
 pub(crate) const FIND_IN_PREVIEW: &str = "Find in preview";
@@ -306,7 +306,7 @@ pub(crate) const NO_PREVIEW: &str =
 
 /// The Original's name in its header.
 pub(crate) fn source_name(name: impl Display) -> String {
-    format!("Source · {name}")
+    format!("Original · {name}")
 }
 
 /// The header's comments toggle, with how many there are.
@@ -630,7 +630,7 @@ pub(crate) fn captured_input(hash: impl Display, snapshot: impl Display) -> Stri
 }
 
 pub(crate) const PDF_SNAPSHOT: &str = "PDF snapshot";
-pub(crate) const MARKDOWN_SNAPSHOT: &str = "Complete Markdown snapshot";
+pub(crate) const MARKDOWN_SNAPSHOT: &str = "Full text";
 
 /// A run's row, numbered from 1.
 pub(crate) fn run_number(number: impl Display) -> String {
@@ -650,11 +650,11 @@ pub(crate) const PAGES: &str = "Pages";
 pub(crate) const ALL_PAGES_FROZEN: &str = "All pages · frozen";
 pub(crate) const RUN_BOTH: &str = "Run both";
 pub(crate) const EXPORT_REPORT: &str = "Export report";
-pub(crate) const SAVE_MARKDOWN: &str = "Save Markdown";
+pub(crate) const SAVE_MARKDOWN: &str = "Save text";
 pub(crate) const CANCELLING_AFTER_STEP: &str = "Cancelling after the current step…";
 pub(crate) const COMPARING_MODELS: &str = "Comparing models…";
 pub(crate) const RECOGNITION_OUTPUT: &str = "Recognition output";
-pub(crate) const PREPARED_MARKDOWN: &str = "Prepared Markdown";
+pub(crate) const PREPARED_MARKDOWN: &str = "Prepared text";
 pub(crate) const RESULTS_READ_ONLY: &str =
     "Results are read-only. Comparing never edits the document or changes defaults.";
 

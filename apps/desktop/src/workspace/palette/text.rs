@@ -19,8 +19,8 @@ pub(crate) const PROJECTS: &str = "Projects";
 /// The Actions rows the command table doesn't name.
 pub(crate) const PASTE_TEXT: &str = "Paste text as new document";
 pub(crate) const WHAT_YOU_DID: &str = "What you did";
-pub(crate) const EXPAND_IDENTITIES: &str = "Expand all identities";
-pub(crate) const COLLAPSE_IDENTITIES: &str = "Collapse all identities";
+pub(crate) const EXPAND_IDENTITIES: &str = "Expand all names";
+pub(crate) const COLLAPSE_IDENTITIES: &str = "Collapse all names";
 pub(crate) const CANCEL_CONVERSION: &str = "Cancel conversion";
 
 /// A Settings category's row, under Go to.

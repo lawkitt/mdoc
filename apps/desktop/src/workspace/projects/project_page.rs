@@ -10,7 +10,7 @@ mod view;
 use crate::ui::text_field::SearchInput;
 use gpui::{Entity, FocusHandle, Subscription};
 pub(crate) use state::Segment;
-pub(in crate::workspace) use state::{Place, created_date};
+pub(in crate::workspace) use state::{Place, created_date, kind_label};
 use std::{cell::RefCell, collections::HashMap};
 
 /// View state only: never serialized and cleared on any tab activation.

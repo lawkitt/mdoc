@@ -58,7 +58,7 @@ pub(super) fn source_all(count: usize) -> String {
     format!("All {count}")
 }
 pub(super) const SOURCE_TEXT_CHANGED: &str = "The text changed. Select it again.";
-pub(super) const SOURCE_ONLY_REFUSED: &str = "This place can't be marked alone without changing another. Choose All, or mark it in the Markdown.";
+pub(super) const SOURCE_ONLY_REFUSED: &str = "This place can't be marked alone without changing another. Choose All, or mark it in the text.";
 
 // ---- The crash report's description of the tab ----------------------------------
 
@@ -67,7 +67,7 @@ pub(super) const PDF: &str = "PDF";
 pub(super) const CONVERTED: &str = "converted";
 pub(super) const MARKDOWN: &str = "Markdown";
 pub(super) const SOURCE_SHOWN: &str = "source shown";
-pub(super) const REVIEW_TAB: &str = "Review tab";
+pub(super) const REVIEW_TAB: &str = "Names tab";
 pub(super) const SHARE_TAB: &str = "Share tab";
 pub(super) const NOTES_TAB: &str = "Notes tab";
 pub(super) const POPUP_OPEN: &str = "popup open";
@@ -142,15 +142,15 @@ impl SetupCopy {
 
 pub(super) const PSEUDONYMIZE: &str = crate::commands::table::PSEUDONYMIZE.label;
 pub(super) const RETRY: &str = "Retry";
-pub(super) const COLLAPSE_ALL_IDENTITIES: &str = "Collapse all identities";
-pub(super) const EXPAND_ALL_IDENTITIES: &str = "Expand all identities";
+pub(super) const COLLAPSE_ALL_IDENTITIES: &str = "Collapse all names";
+pub(super) const EXPAND_ALL_IDENTITIES: &str = "Expand all names";
 
 impl PanelFilter {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::All => "All",
             Self::Proposed => "To replace",
-            Self::Applied => "Applied",
+            Self::Applied => "Replaced",
             Self::Kept => "Kept",
         }
     }
@@ -178,7 +178,7 @@ pub(super) fn merged_into(wording: impl Display) -> String {
     format!("Merged into {wording}")
 }
 pub(super) fn applied(n: usize) -> String {
-    format!("Applied {n}")
+    format!("Replaced {n}")
 }
 pub(super) const UNDO: &str = "Undo";
 
@@ -187,8 +187,7 @@ pub(super) const NO_MATCHING_REPLACEMENTS: &str = "No matching replacements.";
 pub(super) const NOTHING_FOUND: &str = "Nothing found. Select text to add it by hand.";
 pub(super) const UPDATE_ALIASES: &str = "Update aliases";
 pub(super) const RESCAN: &str = "↻ Rescan";
-pub(super) const REVIEW_FOR_MISSED_IDENTIFIERS: &str =
-    "Review for missed identifiers before sharing.";
+pub(super) const REVIEW_FOR_MISSED_IDENTIFIERS: &str = "Check for anything missed before sharing.";
 
 /// The Replacements footer's summary. A running scan has no counts to give
 /// yet, so it says so instead of "Nothing to replace yet" (#309). Every
@@ -392,8 +391,8 @@ pub(super) fn held_or(error: String, alias: &str) -> String {
 /// once every one is decided.
 pub(super) fn review_tab_label(pending: usize) -> String {
     match pending {
-        0 => "Review".to_string(),
-        n => format!("Review · {n}"),
+        0 => "Names".to_string(),
+        n => format!("Names · {n}"),
     }
 }
 
@@ -580,9 +579,9 @@ pub(super) fn replace_and_copy_selection(proposals: usize) -> String {
 // ---- The clipboard ------------------------------------------------------------------------------
 
 pub(super) const NO_NAMES_TO_REPLACE: &str =
-    "This tab has no names to replace yet. Pseudonymize a document or open a Project first.";
+    "This tab has no names to replace yet. Find names in a document or open a Project first.";
 pub(super) const NO_NAMES_TO_RESTORE: &str =
-    "This tab has no names to restore yet. Pseudonymize a document or open a Project first.";
+    "This tab has no names to restore yet. Find names in a document or open a Project first.";
 pub(super) const CLIPBOARD_HAS_NO_TEXT: &str = "The clipboard has no text.";
 /// Where the names come from when the tab has no Project.
 pub(super) const THIS_DOCUMENT: &str = "this document";

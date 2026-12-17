@@ -33,18 +33,38 @@ pub(in crate::workspace) struct TreeNow {
 
 /// The short kind label a document row shows.
 pub(in crate::workspace) fn kind_label(document: &DocumentSummary) -> &'static str {
+    use crate::workspace::projects::project_page::kind_label;
     match document.source_kind {
-        SourceKind::Pdf => "PDF",
-        SourceKind::Word => "DOC",
-        SourceKind::Spreadsheet => "XLS",
-        SourceKind::Presentation => "PPT",
-        SourceKind::Ebook => "EPUB",
-        SourceKind::Image => "IMG",
-        SourceKind::Scan => "SCAN",
-        SourceKind::Markdown => "MD",
-        SourceKind::Text if document.origin == DocumentOrigin::New => "MD",
-        SourceKind::Text => "TXT",
+        SourceKind::Text if document.origin == DocumentOrigin::New => {
+            kind_label(SourceKind::Markdown)
+        }
+        kind => kind_label(kind),
     }
+}
+
+/// A document's mark in a row or card: one document icon, its file family
+/// in the tooltip and the name a screen reader reads (#1357 decision 12).
+pub(in crate::workspace) fn kind_icon(
+    id: impl Into<gpui::ElementId>,
+    icon: ui::Icon,
+    name: &'static str,
+    theme: crate::workspace::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let p = theme.pdf_style();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .role(gpui::Role::Image)
+        .aria_label(name)
+        .tooltip(ui::style::tooltip(name.to_string(), theme))
+        .child(
+            gpui::svg()
+                .data(icon.data())
+                .size(px(crate::ui::tokens::ICON))
+                .text_color(p.header_muted),
+        )
 }
 
 impl Workspace {
@@ -367,14 +387,12 @@ impl Workspace {
                 ..theme.accent()
             })
         })
-        .child(
-            div()
-                .min_w(px(32.))
-                .text_size(px(crate::ui::tokens::TEXT_BADGE))
-                .text_color(palette.header_muted)
-                .flex_shrink_0()
-                .child(kind_label(document)),
-        )
+        .child(kind_icon(
+            gpui::SharedString::from(format!("tree-kind-{}", document.id)),
+            ui::Icon::Document,
+            kind_label(document),
+            theme,
+        ))
         .child(
             div()
                 .flex_1()

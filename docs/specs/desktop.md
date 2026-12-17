@@ -11,7 +11,7 @@ renders show the screens. Terms are in
   and autosave, with no save prompt.
 - Opening a `.md` imports a copy like any other format; nothing is edited in
   place on disk, and `Export…` writes standard UTF-8 Markdown.
-- Pseudonymize clipboard creates no document.
+- Replace known names in clipboard creates no document.
 - The editor renders standard Markdown only: wiki links, `#tags`,
   `key:: value` properties, block references and embeds show as plain text.
   There are no PDF highlight tools.
@@ -59,7 +59,7 @@ renders show the screens. Terms are in
   keystroke, and an empty New is dropped when left.
 - A repeated import asks once per open, with Open Existing as the default;
   the same bytes twice in one open import once.
-- Export Markdown starts in the folder of the last file imported or exported
+- Export text starts in the folder of the last file imported or exported
   in this run, else Documents, never the working directory.
 - Move to New Project works for any Vault document. A move clears the review,
   so the moved document scans again, and its toast offers Undo for 10 s.
@@ -92,7 +92,7 @@ renders show the screens. Terms are in
 ## Home and search
 
 - Home is a launcher: drop zone, New document, Paste text, Paste AI reply,
-  Pseudonymize clipboard, and the Continue strip. It lists no Projects or
+  Replace known names in clipboard, and the Continue strip. It lists no Projects or
   recent files.
 - The Continue strip shows documents that need review and saved replies,
   newest first, three cards. A document needs review until it is saved

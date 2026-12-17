@@ -11,7 +11,7 @@ use crate::workspace::{
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, Focusable, SharedString, Window, div, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{DocumentSummary, Project, ReplySummary, SourceKind};
+use mdoc_vault::{DocumentSummary, Project, ReplySummary};
 
 pub(super) fn section(label: &'static str) -> gpui::Div {
     div()
@@ -26,21 +26,6 @@ pub(super) fn empty_line(text: &'static str, p: gpui_pdf::PdfStyle) -> gpui::Div
         .text_size(px(crate::ui::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
         .child(text)
-}
-
-pub(super) fn kind_badge(kind: SourceKind, p: gpui_pdf::PdfStyle) -> gpui::Div {
-    div()
-        .flex_shrink_0()
-        .w(px(40.))
-        .flex()
-        .justify_center()
-        .px_1()
-        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-        .border_1()
-        .border_color(p.border)
-        .text_size(px(crate::ui::tokens::TEXT_BADGE))
-        .text_color(p.header_muted)
-        .child(kind_label(kind))
 }
 
 impl Workspace {
@@ -472,7 +457,12 @@ impl Workspace {
             let row = SharedString::from(format!("project-document-row-{index}"));
             list = list.child(
                 self.page_row(row.clone(), MenuOf::Document(document.clone()), cx)
-                    .child(kind_badge(summary.source_kind, p))
+                    .child(crate::workspace::sidebar::tree_ui::kind_icon(
+                        SharedString::from(format!("project-document-kind-{index}")),
+                        ui::Icon::Document,
+                        kind_label(summary.source_kind),
+                        self.window.theme.get(),
+                    ))
                     .child(
                         self.page_control(
                             SharedString::from(format!("project-document-{index}")),

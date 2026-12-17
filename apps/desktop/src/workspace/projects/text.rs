@@ -343,16 +343,16 @@ pub(crate) const REMOVE: &str = "Remove";
 pub(crate) fn remove_named(wording: &str) -> String {
     format!("Remove “{wording}”")
 }
-/// A document's file family, as its row shows it.
-pub(crate) const PDF: &str = "PDF";
-pub(crate) const DOC: &str = "DOC";
-pub(crate) const XLS: &str = "XLS";
-pub(crate) const PPT: &str = "PPT";
-pub(crate) const BOOK: &str = "BOOK";
-pub(crate) const IMG: &str = "IMG";
-pub(crate) const SCAN: &str = "SCAN";
-pub(crate) const MD: &str = "MD";
-pub(crate) const TXT: &str = "TXT";
+/// A document's file family, as its icon's tooltip names it.
+pub(crate) const PDF: &str = "PDF document";
+pub(crate) const DOC: &str = "Word document";
+pub(crate) const XLS: &str = "Spreadsheet";
+pub(crate) const PPT: &str = "Presentation";
+pub(crate) const BOOK: &str = "E-book";
+pub(crate) const IMG: &str = "Image";
+pub(crate) const SCAN: &str = "Scanned document";
+pub(crate) const MD: &str = "Markdown document";
+pub(crate) const TXT: &str = "Text document";
 /// "4 documents · 2 replies · 11 names · created 3 Nov".
 pub(crate) fn project_counts(
     documents: usize,

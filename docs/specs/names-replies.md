@@ -86,8 +86,8 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 - It records each token written exactly as its name's alias, current or
   earlier, with that name's id; never text, a wording, a title or a time.
   A handoff equal to one kept (same Project, same aliases) is not added.
-- A selection copied by hand, Copy Markdown, Export Markdown and
-  Pseudonymize Clipboard record nothing; connector reads join with #1783.
+- A selection copied by hand, Copy text, Export text and the clipboard
+  replace record nothing; connector reads join with #1783.
 - A move translates each name with its `Translation`, as a reply's tokens,
   and keeps `project`; a name that did not come reads `None`.
 - Forget writes nothing to it; a forgotten name restores nothing.

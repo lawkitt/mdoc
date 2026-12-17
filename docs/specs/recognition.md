@@ -13,7 +13,7 @@ recognition quality is measured. Terms are in [CONTEXT.md](../../CONTEXT.md).
 - The qualified envelope is English and Russian legal text, native or
   OCR-derived, on Apple Silicon macOS and Windows x64; Linux builds, and its
   automatic scanning is stated separately.
-- A scan covers everything Copy Markdown transfers, hidden source included
+- A scan covers everything Copy text transfers, hidden source included
   (link targets, image paths, code, HTML); original files, file names and
   attachments are outside it. A window too long to scan is rejected, never
   truncated.

@@ -464,7 +464,10 @@ impl Workspace {
             let age = home::age(card.at(), now);
             let (badge, title, (dot, place), status) = match &card {
                 home::Card::Document { summary, proposed } => (
-                    crate::workspace::sidebar::tree_ui::kind_label(summary),
+                    (
+                        ui::Icon::Document,
+                        crate::workspace::sidebar::tree_ui::kind_label(summary),
+                    ),
                     summary.title.clone(),
                     place(summary.project.as_deref()),
                     match proposed {
@@ -480,7 +483,7 @@ impl Workspace {
                             .and_then(|summary| summary.project.as_deref()),
                     };
                     (
-                        text::REPLY,
+                        (ui::Icon::Reply, text::REPLY),
                         reply.title.clone(),
                         place(project),
                         text::SAVED_REPLY.to_string(),
@@ -538,13 +541,12 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(px(crate::ui::tokens::TEXT_BADGE))
-                                .text_color(p.header_muted)
-                                .child(badge),
-                        )
+                        .child(crate::workspace::sidebar::tree_ui::kind_icon(
+                            ("home-card-kind", i),
+                            badge.0,
+                            badge.1,
+                            theme,
+                        ))
                         .child(
                             div()
                                 .flex_1()

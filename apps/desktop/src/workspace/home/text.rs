@@ -32,7 +32,7 @@ pub(crate) const DROP_DOCUMENTS_HERE: &str = "Drop documents here";
 /// The drop zone's button.
 pub(crate) const OPEN_FILES: &str = crate::commands::table::OPEN.label;
 /// The drop zone's line under the supported formats.
-pub(crate) const SEVERAL_AT_ONCE: &str = "Several at once each become a document in Unfiled";
+pub(crate) const SEVERAL_AT_ONCE: &str = "Each file opens as its own document in Unfiled";
 
 /// Where documents stay, on macOS.
 pub(crate) const THIS_MAC: &str = "this Mac";
@@ -86,7 +86,7 @@ pub(crate) fn to_review(n: usize) -> String {
 /// A document card's status before its first review.
 pub(crate) const NOT_REVIEWED: &str = "Not reviewed";
 /// A reply card's badge.
-pub(crate) const REPLY: &str = "REPLY";
+pub(crate) const REPLY: &str = "Reply";
 /// A reply card's status.
 pub(crate) const SAVED_REPLY: &str = "Saved reply";
 /// A card as a screen reader reads it.

@@ -136,7 +136,7 @@ pub(crate) const DOCUMENT: &str = "Document";
 /// Under the rows until a drag has dropped.
 pub(crate) const DRAG_HINT: &str = "Drag a preview into any app";
 /// The rows' place with no document to list.
-pub(crate) const NO_DOCUMENTS: &str = "Pseudonymized documents appear here";
+pub(crate) const NO_DOCUMENTS: &str = "Your recent documents appear here";
 
 /// The name a document leaves under when the Vault gave none: "Document
 /// – 2026-11-25", the day `at` falls on in UTC, as `Vault::share_name`
@@ -149,8 +149,8 @@ pub(super) fn neutral_name(at: SystemTime) -> String {
 // ---- The Clipboard section --------------------------------------------------
 
 pub(crate) const CLIPBOARD: &str = "Clipboard";
-pub(crate) const PSEUDONYMIZE: &str = "Pseudonymize";
-pub(crate) const RESTORE: &str = "Restore";
+pub(crate) const PSEUDONYMIZE: &str = "Replace names";
+pub(crate) const RESTORE: &str = "Restore names";
 /// The one button while the Vault is locked.
 pub(crate) const UNLOCK_IN_MDOC: &str = "Unlock in mdoc…";
 /// The source line with no source to use.
