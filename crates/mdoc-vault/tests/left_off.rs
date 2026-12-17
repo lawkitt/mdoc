@@ -300,17 +300,32 @@ fn a_document_that_does_not_open_withholds_left_off() {
     );
 }
 
-/// Saved Ready with each "Ann Lee" in `text` kept as `ann`.
-fn kept(vault: &Vault, id: &str, text: &str, ann: &NameRef) {
-    let exclusions = (text.match_indices("Ann Lee").enumerate())
-        .map(|(at, (start, wording))| SavedExclusion {
-            id: at as u64 + 1,
-            range: start..start + wording.len(),
-            name: Some(ann.name.clone()),
-            silent: false,
+/// Saved Ready as the review saves it: `text`, each occurrence of a
+/// wording of `marks` kept (Not a name when silent), and each "PERSON_1"
+/// replaced as `ann`.
+fn decided(vault: &Vault, id: &str, text: &str, ann: &NameRef, marks: &[(&str, bool)]) {
+    let mut exclusions: Vec<SavedExclusion> = Vec::new();
+    for (wording, silent) in marks {
+        for (start, _) in text.match_indices(wording) {
+            exclusions.push(SavedExclusion {
+                id: exclusions.len() as u64 + 1,
+                range: start..start + wording.len(),
+                // Ann Lee's under her name; any other wording under none.
+                name: (*wording == "Ann Lee").then(|| ann.name.clone()),
+                silent: *silent,
+            });
+        }
+    }
+    exclusions.sort_by_key(|exclusion| exclusion.range.start);
+    let applied = (text.match_indices("PERSON_1").enumerate())
+        .map(|(at, (start, alias))| SavedApplied {
+            id: at as u64 + 50,
+            range: start..start + alias.len(),
+            name: ann.clone(),
         })
         .collect();
     let review = SavedReview {
+        applied,
         exclusions,
         next_id: 100,
         ..Default::default()
@@ -325,70 +340,136 @@ fn kept(vault: &Vault, id: &str, text: &str, ann: &NameRef) {
         .unwrap();
 }
 
-/// A Keep is excused as `left_off` is: while no other document of the
-/// owner hides its name and no reply names it. Replaced in another
-/// document, the kept wording blocks the keeper.
+/// An Unfiled document whose own table holds Ann Lee and `names`, each of
+/// one wording; and Ann Lee's reference there.
+fn unfiled(vault: &Vault, names: &[(Category, &str)]) -> (String, NameRef) {
+    let id = (vault.create_document(common::new_document(None, "Letter", "")))
+        .unwrap()
+        .id;
+    let door = vault.names(&Owner::Document(id.clone())).unwrap();
+    door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    for (category, wording) in names {
+        door.new_name(*category, &[wording], None).unwrap();
+    }
+    let ann = door.names().remove(0);
+    let wording = ann.wordings[0].0;
+    (
+        id,
+        NameRef {
+            name: ann.id,
+            wording,
+        },
+    )
+}
+
+/// #1429: while Unfiled, a Keep lets its text leave as written, with no
+/// name replaced, and a reply naming the name since takes nothing back.
 #[test]
-fn a_keep_is_excused_until_another_document_hides_the_name() {
+fn an_unfiled_keep_is_enough_whatever_a_reply_names() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter, ann) = unfiled(&vault, &[]);
+    let text = "Ann Lee owes 18,500; Ann Lee paid.";
+    decided(&vault, &letter, text, &ann, &[("Ann Lee", false)]);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+    vault
+        .save_reply(NewReply {
+            owner: ReplyOwner::Document(letter.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "So PERSON_1 it was.".into(),
+        })
+        .unwrap();
+    assert!(vault.text_for_ai(&letter).unwrap().contains(text));
+}
+
+/// #1429: a Keep excuses its own text, never a longer name around it, nor
+/// one two Keeps cover between them.
+#[test]
+fn a_keep_does_not_excuse_a_longer_name_around_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let northwind = [
+        (Category::Organization, "Northwind"),
+        (Category::Organization, "Northwind Medical"),
+    ];
+    let (letter, ann) = unfiled(&vault, &northwind);
+    decided(
+        &vault,
+        &letter,
+        "Northwind paid.",
+        &ann,
+        &[("Northwind", false)],
+    );
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    let text = "Northwind Medical paid.";
+    for marks in [
+        &[("Northwind", false)][..],
+        &[("Northwind", false), ("Medical", false)],
+    ] {
+        decided(&vault, &letter, text, &ann, marks);
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::NamesNotReplaced(1)
+        );
+        assert!(vault.text_for_ai(&letter).is_err());
+    }
+}
+
+/// #1429: in a Project no Keep lets a document leave, one of a name its
+/// table holds or not.
+#[test]
+fn a_keep_is_never_enough_in_a_project() {
     let folder = Folder::new();
     let vault = folder.open();
     let (project, ann) = matter(&vault);
     let letter = document(&vault, &project, "");
-    kept(&vault, &letter, "Ann Lee signed.", &ann);
-    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
-
-    let memo = document(&vault, &project, "");
-    save(&vault, &memo, "PERSON_1 wrote.", &ann);
-    assert_eq!(
-        vault.readiness(&letter).unwrap(),
-        Readiness::NamesNotReplaced(1)
-    );
-    assert!(vault.text_for_ai(&letter).is_err());
+    for kept in ["Ann Lee", "Bo Ray"] {
+        let text = format!("{kept} signed.");
+        decided(&vault, &letter, &text, &ann, &[(kept, false)]);
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::NamesNotReplaced(1)
+        );
+        assert!(vault.text_for_ai(&letter).is_err());
+    }
 }
 
-/// #1731's review, finding 1: a connector read of a document keeping a
-/// name is checked again under the lock, as one leaving a name off is:
-/// another handle's save hiding the name in another document lands
-/// between the read and its record, and nothing is recorded.
+/// #1429: filed, an Unfiled document's Keeps are proposals again; its
+/// replacements and Not a name stay, and a move back brings no Keep back.
 #[test]
-fn a_keep_is_read_again_under_the_lock() {
-    let folder = Folder::new();
-    let first = folder.open();
-    let (project, ann) = matter(&first);
-    let letter = document(&first, &project, "");
-    kept(&first, &letter, "Ann Lee signed.", &ann);
-    let read = first.text_for_ai_in(&project, &letter).unwrap();
-    assert!(read.checked.is_ok());
-
-    let second = folder.open();
-    let memo = document(&second, &project, "");
-    save(&second, &memo, "PERSON_1 wrote.", &ann);
-
-    assert_eq!(
-        first
-            .record_ai_read(&project, "Claude", &letter, None, read.at)
-            .unwrap(),
-        None
-    );
-    assert_eq!(
-        first.readiness(&letter).unwrap(),
-        Readiness::NamesNotReplaced(1)
-    );
-}
-
-/// Two documents that both keep a name are both Ready: a Keep hides
-/// nothing.
-#[test]
-fn two_documents_keeping_a_name_are_both_ready() {
+fn filing_proposes_kept_mentions_again() {
     let folder = Folder::new();
     let vault = folder.open();
-    let (project, ann) = matter(&vault);
-    let letter = document(&vault, &project, "");
-    let memo = document(&vault, &project, "");
-    kept(&vault, &letter, "Ann Lee signed.", &ann);
-    kept(&vault, &memo, "Ann Lee wrote.", &ann);
+    let (letter, ann) = unfiled(&vault, &[]);
+    let text = "PERSON_1 wrote to Ann Lee in May.";
+    decided(
+        &vault,
+        &letter,
+        text,
+        &ann,
+        &[("Ann Lee", false), ("May", true)],
+    );
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
-    assert_eq!(vault.readiness(&memo).unwrap(), Readiness::Ready);
+    let project = common::new_project(&vault, "Case", &[]).id;
+
+    vault.move_document(&letter, Some(&project)).unwrap();
+    let filed = vault.document(&letter).unwrap();
+    let review = filed.review.clone().unwrap();
+    let start = filed.markdown.find("Ann Lee").unwrap();
+    assert!(review.exclusions.iter().all(|exclusion| exclusion.silent));
+    assert_eq!(review.exclusions.len(), 1, "Not a name stays");
+    assert_eq!(review.applied.len(), 1, "the replacement stays");
+    assert!(
+        (review.pending.iter()).any(|mention| mention.range == (start..start + "Ann Lee".len())),
+        "the kept mention is proposed: {review:?}"
+    );
+    assert_ne!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    vault.move_document(&letter, None).unwrap();
+    let back = vault.document(&letter).unwrap().review.unwrap();
+    assert!(back.exclusions.iter().all(|exclusion| exclusion.silent));
 }
 
 /// A proposal pending in another document hides nothing: the undone mark

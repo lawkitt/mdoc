@@ -47,10 +47,17 @@ impl Vault {
             project: document.project.as_deref(),
         };
         let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
-        carry(carried, &source, joined, back, &mut new_id).map_err(|refused| match refused {
-            Refused::Names(error) => VaultError::Names(error.to_string()),
-            Refused::Review(error) => VaultError::Names(error.to_string()),
-        })
+        let mut carry =
+            carry(carried, &source, joined, back, &mut new_id).map_err(
+                |refused| match refused {
+                    Refused::Names(error) => VaultError::Names(error.to_string()),
+                    Refused::Review(error) => VaultError::Names(error.to_string()),
+                },
+            )?;
+        if matches!(to, Owner::Project(_)) {
+            propose_kept(&mut carry)?;
+        }
+        Ok(carry)
     }
 
     /// Every reply of `document`'s own, read now. One that cannot be read
@@ -139,4 +146,30 @@ impl Vault {
         }
         committed.map(|()| document)
     }
+}
+
+/// A Keep is enough only while Unfiled (#1429): filed, `carry`'s kept
+/// mentions are proposals again, in the table it joins. Its replacements
+/// and Not a name marks stay; a move back finds no Keep to bring back.
+fn propose_kept(carry: &mut Carry) -> Result<(), VaultError> {
+    if carry
+        .review
+        .exclusions
+        .iter()
+        .all(|exclusion| exclusion.silent)
+    {
+        return Ok(());
+    }
+    let refused = |error: &dyn std::fmt::Display| VaultError::Names(error.to_string());
+    let door = names::MemoryNames::of(carry.table.clone());
+    let mut review =
+        mdoc_pii::Review::restore_names(carry.review.clone(), &carry.text, door.clone(), 0)
+            .map_err(|e| refused(&e))?;
+    let kept: Vec<_> = (review.kept_mentions().into_iter())
+        .map(|(range, ..)| range)
+        .collect();
+    review.propose_kept_mentions(&carry.text, &kept);
+    carry.review = review.save_names(&carry.text).map_err(|e| refused(&e))?;
+    carry.table = door.table();
+    Ok(())
 }

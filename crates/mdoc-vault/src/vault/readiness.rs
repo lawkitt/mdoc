@@ -30,7 +30,8 @@ pub enum Readiness {
     ChangedSinceReview,
     /// Its text still holds this many names its Project knows (its own
     /// mapping while Unfiled) by an original wording: a name another
-    /// Document added since, a Keep, or an edit.
+    /// Document added since, an edit, or a Keep, which in a Project
+    /// counts whatever its table holds.
     NamesNotReplaced(usize),
 }
 
@@ -109,15 +110,22 @@ impl Document {
             return Readiness::NotReviewed;
         };
         // The text as it leaves, each name as it shows now (Decision 54),
-        // with its Not a name and Keep occurrences blanked: the document's
-        // own marks (Decision 49), by place, never by spelling.
-        let (mut sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        for range in exempt {
-            if let Some(blank) = sent.get(range.clone()).map(|text| " ".repeat(text.len())) {
-                sent.replace_range(range, &blank);
-            }
-        }
-        match RestoreMap::from_names(known.counted()).known_names(&sent) {
+        // less what its Not a name and Keep occurrences excuse: the
+        // document's own marks (Decision 49), by place, never by spelling.
+        // Each excuses its own text only, never a longer name around it.
+        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
+        let missed = RestoreMap::from_names(known.counted()).known_names_except(&sent, &exempt);
+        // In a Project no Keep lets it leave, though its table may not hold
+        // the name kept (#1429).
+        let kept = (self.review.iter().flat_map(|review| &review.exclusions))
+            .filter(|exclusion| !exclusion.silent)
+            .count();
+        let missed = if self.project.is_some() {
+            missed.max(kept)
+        } else {
+            missed
+        };
+        match missed {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -140,7 +148,8 @@ pub(super) struct Known {
     /// shows as in that table (Decision 54), in source order; `None` when
     /// its saved review does not open there.
     render: Option<Vec<(Range<usize>, String)>>,
-    /// Its Not a name and Keep occurrences in its stored text.
+    /// Its Not a name occurrences in its stored text, and its Keep ones
+    /// while Unfiled.
     exempt: Vec<Range<usize>>,
     /// Its `left_off` wordings not counted now, by group and spelling: no
     /// other document of its owner refers to a name of that group and no
@@ -419,9 +428,9 @@ impl Vault {
             .collect();
         let mut known = Known::of(&table, &not_names);
         if let Some(review) = &document.review {
-            // Its Keep and left_off wordings are excused while no other
-            // document of the owner hides their group and no reply of its
-            // own names one (Decision 55); its Not a name ones always.
+            // Its left_off wordings are excused while no other document of
+            // the owner hides their group and no reply of its own names one
+            // (Decision 55).
             let group = |name: &str| table.shown_id(name).map(str::to_string);
             let left_off: Vec<(String, String)> = (review.left_off.iter())
                 .filter_map(|r| {
@@ -429,26 +438,20 @@ impl Vault {
                     Some((group(&r.name)?, wording.as_deref()?.to_string()))
                 })
                 .collect();
-            let keeps: Vec<(String, Range<usize>)> = (review.exclusions.iter())
-                .filter(|exclusion| !exclusion.silent)
-                .filter_map(|e| Some((group(e.name.as_deref()?)?, e.range.clone())))
-                .collect();
-            let hidden = if left_off.is_empty() && keeps.is_empty() {
+            let hidden = if left_off.is_empty() {
                 None
             } else {
                 self.hidden_elsewhere(document, &owner, &table)?
             };
             let excused = |group: &String| hidden.as_ref().is_some_and(|h| !h.contains(group));
             known.left_off = left_off.into_iter().filter(|(g, _)| excused(g)).collect();
+            // Its Not a name occurrences, and while Unfiled its Keeps: the
+            // user let that text leave as written, whatever a reply names
+            // since (#1429). A Project counts no Keep.
+            let unfiled = document.project.is_none();
             known.exempt = (review.exclusions.iter())
-                .filter(|exclusion| exclusion.silent)
+                .filter(|exclusion| exclusion.silent || unfiled)
                 .map(|exclusion| exclusion.range.clone())
-                .chain(
-                    keeps
-                        .into_iter()
-                        .filter(|(g, _)| excused(g))
-                        .map(|(_, r)| r),
-                )
                 .collect();
             // How its names show in the table now (Decision 54).
             let door = names::MemoryNames::of(table);

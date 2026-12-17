@@ -770,6 +770,14 @@ impl RestoreMap {
     /// originals are read as detection reads them (`view`): "Ann&#97;
     /// Petrova" is "Anna Petrova".
     pub fn known_names(&self, text: &str) -> usize {
+        self.known_names_except(text, &[])
+    }
+    /// [`Self::known_names`] without the matches that lie wholly inside one
+    /// of `excused`, ranges of `text`: a Keep or Not a name excuses its own
+    /// text, never a longer name around it nor one across two of them. A
+    /// text that reads otherwise than written (a character reference)
+    /// excuses nothing.
+    pub fn known_names_except(&self, text: &str, excused: &[Range<usize>]) -> usize {
         let decoded = super::view::decoded(text);
         let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
         let references = self
@@ -778,8 +786,12 @@ impl RestoreMap {
             .flat_map(|identity| &identity.originals)
             .any(|original| changed(original));
         if !references && matches!(decoded, Cow::Borrowed(_)) {
-            return self.leftovers(text);
+            return self.leftovers(text, excused);
         }
+        let excused = match decoded {
+            Cow::Borrowed(_) => excused,
+            Cow::Owned(_) => &[],
+        };
         let entries = (self
             .identities
             .iter()
@@ -797,9 +809,9 @@ impl RestoreMap {
             }
         })
         .collect();
-        Self::build(entries, self.retired.clone()).leftovers(&decoded)
+        Self::build(entries, self.retired.clone()).leftovers(&decoded, excused)
     }
-    fn leftovers(&self, text: &str) -> usize {
+    fn leftovers(&self, text: &str, excused: &[Range<usize>]) -> usize {
         let whole = self.originals_in(text);
         // A word inside a whole original or an alias is no leftover of its
         // own: a custom alias may share a word with an original.
@@ -813,9 +825,13 @@ impl RestoreMap {
                 .iter()
                 .any(|t| t.start < range.end && range.start < t.end)
         });
+        let inside = |range: &Range<usize>| {
+            (excused.iter()).any(|e| e.start <= range.start && range.end <= e.end)
+        };
         whole
             .into_iter()
             .chain(words)
+            .filter(|(range, _)| !inside(range))
             .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
             .collect::<HashSet<_>>()
             .len()
