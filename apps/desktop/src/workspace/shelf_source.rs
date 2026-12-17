@@ -225,6 +225,11 @@ impl Workspace {
             outbound: (!unwritten).then(|| checked(vault.text_for_ai(&summary.id))),
             excuses: (document.review.as_ref())
                 .is_some_and(|review| !review.exclusions.is_empty() || !review.left_off.is_empty()),
+            excluded: (document.review.iter())
+                .flat_map(|review| &review.exclusions)
+                .filter_map(|exclusion| document.markdown.get(exclusion.range.clone()))
+                .map(str::to_string)
+                .collect(),
         })
     }
 
@@ -409,6 +414,7 @@ fn open_tab<'a>(
         counted: view.known_identities(),
         excused: view.excused_places(),
         excuses: view.excuses(),
+        excluded: view.excluded(cx),
         project: view.project.link().cloned(),
         edited: view.lifecycle.edited_at().unwrap_or(SystemTime::UNIX_EPOCH),
         stored: None,

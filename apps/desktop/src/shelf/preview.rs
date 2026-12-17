@@ -256,12 +256,13 @@ fn breaks_as_spaces(line: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-/// Lowercase letters and digits of `text`, its HTML tags left out: how a
-/// name reads however it was split.
+/// Lowercase letters and digits of `text` as NFC writes it, its HTML tags
+/// left out: how a name reads however it was split or composed.
 fn squeezed(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
     let mut out = String::new();
     let mut in_tag = false;
-    for c in text.chars() {
+    for c in text.nfc() {
         match c {
             '<' => in_tag = true,
             '>' if in_tag => in_tag = false,
@@ -297,8 +298,17 @@ fn spells_an_original(text: &str, names: &RestoreMap, words: usize, chars: usize
 /// ([`preview_names`]). `None` while it still shows one, as a whole word
 /// or with only marks between its letters and digits, however short; the
 /// caller shows a neutral title, or no label. An alias it shows never
-/// counts as spelling one.
-pub(crate) fn shown_label(text: &str, names: &Restorable) -> Option<String> {
+/// counts as spelling one. `excluded` are wordings kept or marked Not a
+/// name, which may have no name in `names`: one spelled out in `text` the
+/// same way gives `None` too.
+pub(crate) fn shown_label(text: &str, names: &Restorable, excluded: &[String]) -> Option<String> {
+    let folded = squeezed(text);
+    if (excluded.iter()).any(|wording| {
+        let wording = squeezed(wording);
+        !wording.is_empty() && folded.contains(&wording)
+    }) {
+        return None;
+    }
     let names = RestoreMap::from_restorable(preview_names(names));
     let (masked, _) = names.pseudonymize(text);
     let mut parts = Vec::new();

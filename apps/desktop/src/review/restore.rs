@@ -103,6 +103,19 @@ impl DocumentView {
             || !review.not_a_name_ranges().is_empty()
             || review.left_off().iter().any(|left| !held(left))
     }
+    /// The text of each mention it keeps or marks Not a name, whether or
+    /// not a name holds it: what its shelf row never shows.
+    pub(crate) fn excluded(&self, cx: &App) -> Vec<String> {
+        let review = &self.pii.review;
+        let text = self.editor.read(cx).text();
+        (review
+            .kept_mentions()
+            .into_iter()
+            .map(|(range, _, _)| range))
+        .chain(review.not_a_name_ranges())
+        .filter_map(|range| text.get(range).map(str::to_string))
+        .collect()
+    }
     /// Pending mentions as readiness counts them: a wording an Undo left
     /// off here is proposed but excused (#1527 Decision 55).
     pub(crate) fn pending(&self) -> usize {

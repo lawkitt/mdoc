@@ -82,7 +82,7 @@ impl Workspace {
         };
         ClipboardSource::Project {
             id: id.to_string(),
-            name: shown_label(name, &names).unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
+            name: (shown_label(name, &names, &[])).unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
         }
     }
 

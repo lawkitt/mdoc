@@ -507,6 +507,11 @@ fn a_keep_excuses_only_its_own_name() {
             (&["Northwind", "Center"], Organization),
             ("Northwind Medical", Organization),
         ),
+        (
+            "Northwind Medical[^1]Center wrote.\n\n[^1]: A note.\n",
+            (&["Northwind"], Organization),
+            ("Northwind Medical", Organization),
+        ),
     ] {
         let folder = Folder::new();
         let vault = folder.open();
@@ -526,6 +531,42 @@ fn a_keep_excuses_only_its_own_name() {
         );
         assert!(vault.text_for_ai(&letter).is_err(), "{kept:?} and {other}");
     }
+}
+
+/// #1910 review 7: a Keep another document's replacement revokes counts
+/// where it stands, whatever its text reads now. The letter keeps "IBM"
+/// and "Acme"; "Cloud" was typed right after IBM, inside its Keep. Once
+/// another document replaces IBM, the letter is not Ready.
+#[test]
+fn a_revoked_keep_counts_where_it_stands() {
+    use Category::Organization;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let letter = keeper(
+        &vault,
+        &project,
+        "IBM and Acme wrote.",
+        &["IBM", "Acme"],
+        Organization,
+    );
+    vault
+        .update_document(&letter, |d| {
+            d.markdown = "IBMCloud and Acme wrote.".into();
+            let review = d.review.as_mut().unwrap();
+            review.exclusions[0].range = 0..8;
+            review.exclusions[1].range = 13..17;
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    replaced_elsewhere(&vault, &project, "IBM", Organization);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    assert!(vault.text_for_ai(&letter).is_err());
 }
 
 /// #1910 review 4: a surname two people share is excused only where it

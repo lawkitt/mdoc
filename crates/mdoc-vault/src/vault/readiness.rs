@@ -112,8 +112,13 @@ impl Document {
         // A name standing wholly inside one of its Not a name and Keep
         // occurrences is excused: the document's own marks (Decision 49),
         // by place, never by spelling. One reaching past them still counts.
+        // A Keep another document's replacement revoked counts where it
+        // stands, whatever its text reads now.
         let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        match RestoreMap::from_names(known.counted()).known_names_outside(&sent, &exempt) {
+        let mut missed =
+            RestoreMap::from_names(known.counted()).known_aliases_outside(&sent, &exempt);
+        missed.extend(known.revoked.iter().cloned());
+        match missed.len() {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -139,6 +144,10 @@ pub(super) struct Known {
     /// Its Not a name and Keep occurrences in its stored text, a Keep's
     /// with the alias its name shows as: what each excuses.
     exempt: Vec<(Range<usize>, Option<String>)>,
+    /// The aliases of the names its Keeps keep that another document of
+    /// its owner hides or a reply of its own names now: each counts as
+    /// written out, by its Keep's place, not found again by spelling.
+    revoked: Vec<String>,
     /// Its `left_off` wordings not counted now, by group and spelling: no
     /// other document of its owner refers to a name of that group and no
     /// reply of its own names one (Decision 55).
@@ -253,6 +262,7 @@ impl Known {
             revision: table.revision,
             render: Some(Vec::new()),
             exempt: Vec::new(),
+            revoked: Vec::new(),
             left_off: Vec::new(),
         }
     }
@@ -444,14 +454,13 @@ impl Vault {
                     .find(|(name, _)| name.id == group)
                     .map(|(name, _)| name.alias.clone())
             };
+            let (kept, revoked): (Vec<_>, Vec<_>) =
+                keeps.into_iter().partition(|(g, _)| excused(g));
+            known.revoked = (revoked.iter()).filter_map(|(g, _)| alias(g)).collect();
             let exempt = (review.exclusions.iter())
                 .filter(|exclusion| exclusion.silent)
                 .map(|exclusion| (exclusion.range.clone(), None))
-                .chain(
-                    (keeps.into_iter())
-                        .filter(|(g, _)| excused(g))
-                        .filter_map(|(g, r)| Some((r, Some(alias(&g)?)))),
-                )
+                .chain((kept.into_iter()).filter_map(|(g, r)| Some((r, Some(alias(&g)?)))))
                 .collect();
             known.exempt = exempt;
             // How its names show in the table now (Decision 54).

@@ -748,7 +748,7 @@ fn kept_names_and_scans_in_flight_on_the_shelf(cx: &mut TestAppContext) {
 /// "Northwind&#160;Medical"), or run into the next word once its emphasis
 /// is hidden ("**18,500**USD"). The row shows no preview, and its title,
 /// the file's name, shows the name masked or not at all, also run into
-/// another word ("IBMCloud.md").
+/// another word ("IBMCloud.md") or spelled decomposed ("Mu\u{308}ller").
 #[gpui::test]
 fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -781,6 +781,13 @@ fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
             Organization,
             "IBM",
             "IBMCloud.md",
+        ),
+        (
+            "Anna Petrova signed the agreement with Müller today, as both had planned.",
+            "Müller",
+            Organization,
+            "ller",
+            "Mu\u{0308}llerHolding.md",
         ),
     ] {
         let id = open_applied(
@@ -851,6 +858,60 @@ fn a_name_left_written_out_never_shows_in_a_tab_row(cx: &mut TestAppContext) {
         assert!(row.preview.is_none(), "Not a name: {not_a_name}");
         assert!(!row.title.contains("Northwind"), "{}", row.title);
     }
+}
+
+/// #1910 review 7: a Keep of a name a scan found brings no name into the
+/// Project a closed document moves to (names-moves.md), yet its wording
+/// never shows in its row's title or Project label.
+#[gpui::test]
+fn a_kept_name_never_shows_after_a_move(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Northwind.md",
+        "Anna Petrova wrote to Northwind today, as both had planned.",
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let start = source.find("Northwind").unwrap();
+        let review = view.pii.review_mut();
+        let found = mdoc_pii::Detection {
+            range: start..start + 9,
+            category: Organization,
+            score: 0.9,
+            recognizer: mdoc_pii::Recognizer::Model,
+        };
+        review.ingest(&source, vec![found]).unwrap();
+        let held = (review.variants().iter())
+            .find(|variant| &*variant.original == "Northwind")
+            .unwrap()
+            .id;
+        let mentions = review.variant(held).unwrap().mentions.clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+        view.review_changed(cx);
+    });
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    close(&tabs, id, cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.move_document_to_new_project(document.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    written(cx);
+    let row = cx.update(|_, cx| {
+        (tabs.read(cx).shelf_documents(cx).into_iter())
+            .find(|row| row.key == ShelfKey::Document(document.clone()))
+            .unwrap()
+    });
+    assert!(row.project.is_some());
+    assert!(!row.title.contains("Northwind"), "{}", row.title);
+    let label = row.project_label.unwrap_or_default();
+    assert!(!label.contains("Northwind"), "{label}");
 }
 
 /// #1910 review 6: the clipboard's "Names from" line and its picker show

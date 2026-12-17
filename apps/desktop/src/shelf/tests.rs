@@ -44,6 +44,7 @@ fn tab<'a>(id: u64, title: &'a str, text: &'a str, pending: usize) -> OpenTab<'a
         counted: names(),
         excused: Vec::new(),
         excuses: false,
+        excluded: Vec::new(),
         project: None,
         edited: at(id),
         stored: None,
@@ -451,6 +452,7 @@ fn stored<'a>(n: u8, title: &'a str, text: &'a str, outbound: Outbound) -> Store
         moved: false,
         outbound: Some(outbound),
         excuses: false,
+        excluded: Vec::new(),
     }
 }
 

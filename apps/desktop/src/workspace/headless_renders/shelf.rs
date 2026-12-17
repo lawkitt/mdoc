@@ -159,6 +159,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 counted: restorable(names.clone()),
                 excused: Vec::new(),
                 excuses: false,
+                excluded: Vec::new(),
                 project: Some(link.clone()),
                 edited: at(14),
                 stored: None,
@@ -177,6 +178,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 counted: restorable(names.clone()),
                 excused: Vec::new(),
                 excuses: false,
+                excluded: Vec::new(),
                 project: None,
                 edited: at(13),
                 stored: None,
@@ -195,6 +197,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 counted: restorable(names.clone()),
                 excused: Vec::new(),
                 excuses: false,
+                excluded: Vec::new(),
                 project: Some(link.clone()),
                 edited: at(12),
                 stored: None,
@@ -218,6 +221,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
             moved: false,
             outbound: Some(Err(mdoc_vault::Readiness::ChangedSinceReview)),
             excuses: false,
+            excluded: Vec::new(),
         }));
     }
     let source = ClipboardSource::Project {
@@ -251,6 +255,7 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
         counted: restorable(names.clone()),
         excused: Vec::new(),
         excuses: false,
+        excluded: Vec::new(),
         project: Some(link.clone()),
         edited: at(14),
         stored: None,
@@ -288,6 +293,7 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
             moved: false,
             outbound: Some(Err(readiness)),
             excuses: false,
+            excluded: Vec::new(),
         }));
     }
     let source = ClipboardSource::Project {
@@ -350,6 +356,7 @@ fn demos() -> Result<Vec<ShelfDocument>> {
                 counted: restorable(names.clone()),
                 excused: Vec::new(),
                 excuses: false,
+                excluded: Vec::new(),
                 project: None,
                 edited: at(14 - index as u64),
                 stored: None,

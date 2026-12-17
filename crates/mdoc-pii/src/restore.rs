@@ -799,11 +799,24 @@ impl RestoreMap {
     /// soft hyphen), the text with each one a space, both ways: read as
     /// detection reads it a format character joins its neighbours, read so
     /// it parts them. A name any of those reads finds counts.
+    ///
+    /// Against an excused range no boundary is trusted: a name, or a word
+    /// of a person's, whose letters and digits stand in a row there
+    /// (`near_excused`), whatever joins or parts them, counts unless the
+    /// range excuses it.
     pub fn known_names_outside(
         &self,
         text: &str,
         excused: &[(Range<usize>, Option<String>)],
     ) -> usize {
+        self.known_aliases_outside(text, excused).len()
+    }
+    /// The aliases of the names [`Self::known_names_outside`] counts.
+    pub fn known_aliases_outside(
+        &self,
+        text: &str,
+        excused: &[(Range<usize>, Option<String>)],
+    ) -> HashSet<String> {
         // Same lengths, so `excused` stands where it did.
         let spaced = text.contains(super::view::format_character).then(|| {
             text.chars()
@@ -829,7 +842,105 @@ impl RestoreMap {
                 found.extend(self.leftovers_outside(&blanked, &[]));
             }
         }
-        found.len()
+        found.extend(self.near_excused(text, excused));
+        found
+    }
+    /// The names whose letters and digits, folded (NFC, lowercase), stand
+    /// in a row in `text` as detection reads it, touching or overlapping
+    /// one of `excused`: by alias, as `leftovers` counts them, but those
+    /// wholly inside a range that excuses them. Spaces, punctuation,
+    /// markup, entities, notes and format characters part nothing here.
+    fn near_excused(
+        &self,
+        text: &str,
+        excused: &[(Range<usize>, Option<String>)],
+    ) -> HashSet<String> {
+        let mut found = HashSet::new();
+        if excused.is_empty() {
+            return found;
+        }
+        let view = super::view::View::new(text);
+        // Each folded character's byte in `folded` and its place in `text`.
+        let (mut folded, mut starts, mut places) = (String::new(), Vec::new(), Vec::new());
+        for (at, c) in view
+            .text
+            .char_indices()
+            .filter(|(_, c)| c.is_alphanumeric())
+        {
+            let place = view.source_offset(at, false)..view.source_offset(at + c.len_utf8(), true);
+            for lower in c.to_lowercase() {
+                starts.push(folded.len());
+                places.push(place.clone());
+                folded.push(lower);
+            }
+        }
+        let fold = |text: &str| -> String {
+            use unicode_normalization::UnicodeNormalization;
+            (super::view::decoded(text).nfc())
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        // Each folded name and the identities that have it, in order.
+        let mut patterns: Vec<String> = Vec::new();
+        let mut owners: Vec<Vec<usize>> = Vec::new();
+        let mut add =
+            |pattern: String, index: usize| match patterns.iter().position(|p| *p == pattern) {
+                _ if pattern.is_empty() => {}
+                Some(at) if !owners[at].contains(&index) => owners[at].push(index),
+                Some(_) => {}
+                None => {
+                    patterns.push(pattern);
+                    owners.push(vec![index]);
+                }
+            };
+        for (index, identity) in self.identities.iter().enumerate() {
+            for original in &identity.originals {
+                add(fold(original), index);
+            }
+        }
+        let (words, word_owners) = self.name_words();
+        for (word, indexes) in words.into_iter().zip(word_owners) {
+            for index in indexes {
+                add(fold(word), index);
+            }
+        }
+        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
+            return found;
+        };
+        // Each range's folded characters, first and last.
+        let spans: Vec<(usize, usize)> = (excused.iter())
+            .filter_map(|(range, _)| {
+                let first = places.iter().position(|p| range.start <= p.start)?;
+                let last = places.iter().rposition(|p| p.end <= range.end)?;
+                (first <= last).then_some((first, last))
+            })
+            .collect();
+        let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
+        let inside = |range: &Range<usize>, alias: &str| {
+            (excused.iter()).any(|(e, only)| {
+                e.start <= range.start
+                    && range.end <= e.end
+                    && only.as_deref().is_none_or(|a| a == alias)
+            })
+        };
+        for m in matcher.find_overlapping_iter(&folded) {
+            let first = starts.partition_point(|s| *s < m.start());
+            let last = starts.partition_point(|s| *s < m.end()) - 1;
+            if !spans
+                .iter()
+                .any(|(lo, hi)| first <= hi + 1 && *lo <= last + 1)
+            {
+                continue;
+            }
+            let range = places[first].start..places[last].end;
+            let owner =
+                (owners[m.pattern().as_usize()].iter()).find(|o| !inside(&range, alias(**o)));
+            if let Some(owner) = owner {
+                found.insert(alias(*owner).to_owned());
+            }
+        }
+        found
     }
     /// The aliases [`Self::known_names_outside`] finds in `text` itself.
     fn leftovers_outside(
@@ -920,6 +1031,22 @@ impl RestoreMap {
     /// words: 3+ letters, not starting lowercase, no courtesy title, so
     /// "Ms", "van" and initials never count.
     fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, Vec<usize>)> {
+        let (patterns, owners) = self.name_words();
+        if patterns.is_empty() {
+            return Vec::new();
+        }
+        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
+            return Vec::new();
+        };
+        matcher
+            .find_overlapping_iter(text)
+            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()].clone()))
+            .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
+            .collect()
+    }
+    /// The name-like words of multi-word person originals, each with every
+    /// identity that has it, in order ([`Self::name_words_in`]).
+    fn name_words(&self) -> (Vec<&str>, Vec<Vec<usize>>) {
         let mut patterns: Vec<&str> = Vec::new();
         let mut owners: Vec<Vec<usize>> = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
@@ -953,17 +1080,7 @@ impl RestoreMap {
                 }
             }
         }
-        if patterns.is_empty() {
-            return Vec::new();
-        }
-        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
-            return Vec::new();
-        };
-        matcher
-            .find_overlapping_iter(text)
-            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()].clone()))
-            .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
-            .collect()
+        (patterns, owners)
     }
     /// Known originals in `text` with their identity index: exact wording,
     /// whole words, then the leftmost and longest of those, non-overlapping.

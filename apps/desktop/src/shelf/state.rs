@@ -151,6 +151,8 @@ pub(crate) struct OpenTab<'a> {
     /// Its review keeps a name, marks one Not a name or left one as
     /// written by an Undo: what [`StoredDocument::excuses`] says once saved.
     pub excuses: bool,
+    /// The text of each mention kept or marked Not a name.
+    pub excluded: Vec<String>,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review
@@ -217,6 +219,9 @@ pub(crate) struct StoredDocument<'a> {
     /// Its saved review keeps a name, marks one Not a name or left one
     /// as written by an Undo.
     pub excuses: bool,
+    /// The text of each mention its saved review keeps or marks Not a
+    /// name, whether or not its table names it: a move brings none.
+    pub excluded: Vec<String>,
 }
 
 impl ShelfDocument {
@@ -249,7 +254,7 @@ impl ShelfDocument {
             tab.project,
             // An open tab with an applied alias has a review to open.
             (readiness, true, false),
-            (tab.edited, tab.excuses),
+            (tab.edited, tab.excuses, &tab.excluded),
             for_ai,
         )
     }
@@ -280,7 +285,7 @@ impl ShelfDocument {
             (&restorable, &names),
             document.project,
             (readiness, document.scanned, moved),
-            (document.edited, document.excuses),
+            (document.edited, document.excuses, &document.excluded),
             for_ai,
         ))
     }
@@ -293,7 +298,7 @@ impl ShelfDocument {
         (restorable, names): (&Restorable, &RestoreMap),
         project: Option<ProjectLink>,
         (readiness, scanned, moved): (Readiness, bool, bool),
-        (edited, excuses): (SystemTime, bool),
+        (edited, excuses, excluded): (SystemTime, bool, &[String]),
         for_ai: Option<String>,
     ) -> Self {
         // Beside a name its review excuses, which may stand written out in
@@ -305,9 +310,10 @@ impl ShelfDocument {
         let (mentions, replaced) = replaced(text, names);
         Self {
             key,
-            title: shown_label(title, restorable).unwrap_or_else(|| neutral_name(edited)),
+            title: (shown_label(title, restorable, excluded))
+                .unwrap_or_else(|| neutral_name(edited)),
             project_label: (project.as_ref())
-                .and_then(|project| shown_label(&project.name, restorable)),
+                .and_then(|project| shown_label(&project.name, restorable, excluded)),
             project,
             readiness,
             scanned,
