@@ -449,7 +449,8 @@ impl Workspace {
             Command::OpenProject => dispatch(window, cx, table::OPEN_PROJECT.action()),
             Command::NewProject => dispatch(window, cx, table::NEW_PROJECT.action()),
             Command::Home => self.show_home(window, cx),
-            Command::Settings => dispatch(window, cx, table::SETTINGS.action()),
+            // The palette opens Settings; only ⌘, and the menu also leave it.
+            Command::Settings => self.settings.update(cx, |panel, cx| panel.show(window, cx)),
             Command::SettingsCategory(category) => self
                 .settings
                 .update(cx, |panel, cx| panel.show_category(category, window, cx)),
