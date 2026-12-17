@@ -211,6 +211,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
             scanned: true,
             moved: false,
             outbound: Some(Err(mdoc_vault::Readiness::ChangedSinceReview)),
+            excuses: false,
         }));
     }
     let source = ClipboardSource::Project {
@@ -278,6 +279,7 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
             scanned,
             moved: false,
             outbound: Some(Err(readiness)),
+            excuses: false,
         }));
     }
     let source = ClipboardSource::Project {

@@ -12,7 +12,7 @@
 //! of the title; no document text goes to app data, and exports
 //! live in a private temporary folder until quit.
 
-use super::preview::{Preview, preview_lines};
+use super::preview::{Preview, preview_lines, shown_names, still_shows_a_name};
 use super::text::neutral_name;
 use crate::workspace::ProjectLink;
 use mdoc_pii::{
@@ -90,11 +90,13 @@ fn refused(readiness: mdoc_vault::Readiness) -> Readiness {
 #[derive(Clone, Debug)]
 pub(crate) struct ShelfDocument {
     pub key: ShelfKey,
-    /// The title with known originals pseudonymized.
+    /// The title with known originals pseudonymized; beside a name its
+    /// review excuses, a neutral one while that still shows one.
     pub title: String,
     pub project: Option<ProjectLink>,
     /// The Project's name as the row shows it, pseudonymized with the
     /// names the document knows: a Project is often named after a person.
+    /// Beside an excused name, none while that still shows one.
     pub project_label: Option<String>,
     pub readiness: Readiness,
     /// Names were looked for: a document never saved ready has a review to
@@ -208,6 +210,9 @@ pub(crate) struct StoredDocument<'a> {
     /// `None` while a move of it, or a change to its Project's names, is
     /// not written yet.
     pub outbound: Option<Outbound>,
+    /// Its saved review keeps a name, marks one Not a name or left one
+    /// as written by an Undo.
+    pub excuses: bool,
 }
 
 impl ShelfDocument {
@@ -240,7 +245,7 @@ impl ShelfDocument {
             tab.project,
             // An open tab with an applied alias has a review to open.
             (readiness, true, false),
-            tab.edited,
+            (tab.edited, !tab.excused.is_empty()),
             for_ai,
         )
     }
@@ -271,7 +276,7 @@ impl ShelfDocument {
             (&restorable, &names),
             document.project,
             (readiness, document.scanned, moved),
-            document.edited,
+            (document.edited, document.excuses),
             for_ai,
         ))
     }
@@ -284,18 +289,27 @@ impl ShelfDocument {
         (restorable, names): (&Restorable, &RestoreMap),
         project: Option<ProjectLink>,
         (readiness, scanned, moved): (Readiness, bool, bool),
-        edited: SystemTime,
+        (edited, excuses): (SystemTime, bool),
         for_ai: Option<String>,
     ) -> Self {
-        let preview = readiness
-            .is_ready()
+        // Beside a name its review excuses, which may stand written out in
+        // a Ready text, no preview: no masking is sure to catch every
+        // spelling of it (#1910).
+        let preview = (readiness.is_ready() && !excuses)
             .then(|| preview_lines(text, restorable))
             .flatten();
         let (mentions, replaced) = replaced(text, names);
+        // Masked as the preview is, every wording also as it shows; beside
+        // an excused name, not shown at all while that still shows one.
+        let shown = shown_names(restorable);
+        let masked = |text: &str| {
+            Some(shown.pseudonymize(text).0)
+                .filter(|masked| !(excuses && still_shows_a_name(masked, &shown)))
+        };
         Self {
             key,
-            title: names.pseudonymize(title).0,
-            project_label: (project.as_ref()).map(|project| names.pseudonymize(&project.name).0),
+            title: masked(title).unwrap_or_else(|| neutral_name(edited)),
+            project_label: (project.as_ref()).and_then(|project| masked(&project.name)),
             project,
             readiness,
             scanned,

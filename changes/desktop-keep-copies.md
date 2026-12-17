@@ -4,4 +4,5 @@
   too. It stops again once another document of its Project replaces that
   name, or a reply pasted into it names it. When Copy for AI stops an
   Unfiled document for a name written out, it no longer points to a
-  Project (#1429).
+  Project. The shelf shows no preview for a document with a name kept
+  or marked Not a name (#1429).

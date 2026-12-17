@@ -793,11 +793,33 @@ impl RestoreMap {
     /// included, before any is excused, so one reaching past an excused
     /// range or another name inside it still counts: a Keep of "New York"
     /// excuses neither "New York University" nor "York University".
+    ///
+    /// The text with each excused range blanked is read too, as a boundary
+    /// there: a name any character joins to an excused one (a zero-width
+    /// space, say) is found one way or the other, and either counts.
     pub fn known_names_outside(
         &self,
         text: &str,
         excused: &[(Range<usize>, Option<String>)],
     ) -> usize {
+        let mut found = self.leftovers_outside(text, excused);
+        if !excused.is_empty() {
+            let mut blanked = text.to_owned();
+            for (range, _) in excused {
+                if let Some(blank) = blanked.get(range.clone()).map(|b| " ".repeat(b.len())) {
+                    blanked.replace_range(range.clone(), &blank);
+                }
+            }
+            found.extend(self.leftovers_outside(&blanked, &[]));
+        }
+        found.len()
+    }
+    /// The aliases [`Self::known_names_outside`] finds in `text` itself.
+    fn leftovers_outside(
+        &self,
+        text: &str,
+        excused: &[(Range<usize>, Option<String>)],
+    ) -> HashSet<String> {
         let view = super::view::View::new(text);
         // Where a name found in the text as read stands in `text`: an
         // entity or a join it touches is taken whole, markup around it not.
@@ -838,9 +860,13 @@ impl RestoreMap {
         .collect();
         Self::build(entries, self.retired.clone()).leftovers(&view.text, inside)
     }
-    /// How many names `text` holds as written, but those `excused` says of
-    /// where they stand and the alias they show as.
-    fn leftovers(&self, text: &str, excused: impl Fn(&Range<usize>, &str) -> bool) -> usize {
+    /// The aliases of the names `text` holds as written, but those
+    /// `excused` says of where they stand and the alias they show as.
+    fn leftovers(
+        &self,
+        text: &str,
+        excused: impl Fn(&Range<usize>, &str) -> bool,
+    ) -> HashSet<String> {
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
         // Excused before overlaps are settled: an excused name never hides
         // another one over it, a whole name or a word of one.
@@ -854,29 +880,31 @@ impl RestoreMap {
             .map(|(range, _)| range.clone())
             .chain(self.tokens(text).into_iter().map(|token| token.range))
             .collect();
-        let words = self
-            .name_words_in(text)
-            .into_iter()
-            .filter(|(range, owner)| {
+        // A word several people share is excused only where it is for
+        // each of them: counted as the first it is not excused for.
+        let words = (self.name_words_in(text).into_iter())
+            .filter(|(range, _)| {
                 !taken
                     .iter()
                     .any(|t| t.start < range.end && range.start < t.end)
-                    && !excused(range, alias(*owner))
+            })
+            .filter_map(|(range, owners)| {
+                let owner = owners.into_iter().find(|o| !excused(&range, alias(*o)))?;
+                Some((range, owner))
             });
         whole
             .into_iter()
             .chain(words)
-            .map(|(_, owner)| alias(owner))
-            .collect::<HashSet<_>>()
-            .len()
+            .map(|(_, owner)| alias(owner).to_owned())
+            .collect()
     }
     /// Lone words of multi-word person originals in `text`, exact and
-    /// whole, with the first identity that has each. Only name-like words:
-    /// 3+ letters, not starting lowercase, no courtesy title, so
+    /// whole, with every identity that has each, in order. Only name-like
+    /// words: 3+ letters, not starting lowercase, no courtesy title, so
     /// "Ms", "van" and initials never count.
-    fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
+    fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, Vec<usize>)> {
         let mut patterns: Vec<&str> = Vec::new();
-        let mut owners = Vec::new();
+        let mut owners: Vec<Vec<usize>> = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
             if identity.category != Category::Person {
                 continue;
@@ -896,9 +924,14 @@ impl RestoreMap {
                 for word in words {
                     let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
                         && !word.starts_with(char::is_lowercase);
-                    if name_like && !patterns.contains(&word) {
-                        patterns.push(word);
-                        owners.push(index);
+                    match patterns.iter().position(|p| *p == word) {
+                        _ if !name_like => {}
+                        Some(at) if !owners[at].contains(&index) => owners[at].push(index),
+                        Some(_) => {}
+                        None => {
+                            patterns.push(word);
+                            owners.push(vec![index]);
+                        }
                     }
                 }
             }
@@ -911,7 +944,7 @@ impl RestoreMap {
         };
         matcher
             .find_overlapping_iter(text)
-            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()]))
+            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()].clone()))
             .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
             .collect()
     }

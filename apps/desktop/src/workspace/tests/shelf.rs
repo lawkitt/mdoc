@@ -743,42 +743,43 @@ fn kept_names_and_scans_in_flight_on_the_shelf(cx: &mut TestAppContext) {
     assert_eq!(row_of(&tabs, id, cx).readiness, Readiness::LeftToReview(1));
 }
 
-/// #1910 reviews: a name kept as written never shows in its ready row's
-/// preview, however its Markdown spells it: with an entity ("AT&amp;T",
+/// #1910 reviews: a name kept as written never shows in its ready row,
+/// however its Markdown spells it: with an entity ("AT&amp;T",
 /// "Northwind&#160;Medical"), or run into the next word once its emphasis
-/// is hidden ("**18,500**USD"). The preview masks it, or shows none.
+/// is hidden ("**18,500**USD"). The row shows no preview, and its title,
+/// the file's name, shows the name masked or not at all.
 #[gpui::test]
-fn a_kept_name_never_shows_in_a_preview(cx: &mut TestAppContext) {
+fn a_kept_name_never_shows_in_a_row(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
-    for (n, (text, kept, category, shown)) in [
+    for (text, kept, category, shown, title) in [
         (
             "Anna Petrova signed the agreement with AT&amp;T today, as both had planned.",
             "AT&amp;T",
             Organization,
             "AT&T",
+            "AT&T.md",
         ),
         (
             "Anna Petrova signed the agreement with Northwind&#160;Medical today, as planned.",
             "Northwind&#160;Medical",
             Organization,
             "Northwind",
+            "Northwind Medical.md",
         ),
         (
             "Anna Petrova paid **18,500**USD for services today, as both had planned.",
             "18,500",
             Other,
             "18,500",
+            "18,500.md",
         ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         let id = open_applied(
             &tabs,
             cx,
             dir.path(),
-            &format!("{n}.md"),
+            title,
             text,
             &[("Anna Petrova", Person)],
         );
@@ -795,11 +796,8 @@ fn a_kept_name_never_shows_in_a_preview(cx: &mut TestAppContext) {
         written(cx);
         let row = row_of(&tabs, id, cx);
         assert_eq!(row.readiness, Readiness::Ready, "{kept}");
-        if let Some(preview) = row.preview {
-            for part in [kept, shown, "Anna"] {
-                assert!(!preview.text.contains(part), "{}", preview.text);
-            }
-        }
+        assert!(row.preview.is_none(), "{kept}");
+        assert!(!row.title.contains(shown), "{}", row.title);
     }
 }
 

@@ -448,6 +448,7 @@ fn stored<'a>(n: u8, title: &'a str, text: &'a str, outbound: Outbound) -> Store
         scanned: true,
         moved: false,
         outbound: Some(outbound),
+        excuses: false,
     }
 }
 

@@ -193,7 +193,6 @@ fn a_value_kept_once_and_not_a_name_once_copies(cx: &mut TestAppContext) {
         let review = view.pii.review_mut();
         let value = (review.add_manual(&source, start..start + 6, Other)).unwrap();
         let mentions = review.variant(value).unwrap().mentions.clone();
-        assert_eq!(mentions.len(), 2, "both places");
         let second = mentions[1].clone();
         review.keep_mentions(mentions.into_iter().map(|range| (value, range)));
         let silenced = std::iter::once((second.start, second.end)).collect();

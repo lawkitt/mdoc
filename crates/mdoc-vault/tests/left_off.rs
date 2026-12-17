@@ -396,9 +396,21 @@ fn named(vault: &Vault, owner: &Owner, wording: &str) -> (NameRef, String) {
 /// A letter of `project` reading `text`, saved Ready with its one
 /// mention of `kept` kept as written as a name of its own in `category`.
 fn keeper(vault: &Vault, project: &str, text: &str, kept: &str, category: Category) -> String {
+    keeper_of(vault, project, text, kept, &[kept], category)
+}
+
+/// [`keeper`], the kept wording one of a new name's `wordings`.
+fn keeper_of(
+    vault: &Vault,
+    project: &str,
+    text: &str,
+    kept: &str,
+    wordings: &[&str],
+    category: Category,
+) -> String {
     let owner = Owner::Project(project.into());
     let door = vault.names(&owner).unwrap();
-    door.new_name(category, &[kept], None).unwrap();
+    door.new_name(category, wordings, None).unwrap();
     let (name, _) = named(vault, &owner, kept);
     let start = text.find(kept).unwrap();
     let review = SavedReview {
@@ -478,6 +490,11 @@ fn a_keep_excuses_only_its_own_name() {
             ("Smith", Person),
             ("Alice Smith-Jones", Person),
         ),
+        (
+            "Northwind\u{200B}Medical wrote.",
+            ("Medical", Organization),
+            ("Northwind", Organization),
+        ),
     ] {
         let folder = Folder::new();
         let vault = folder.open();
@@ -496,6 +513,52 @@ fn a_keep_excuses_only_its_own_name() {
             "{kept} and {other}"
         );
         assert!(vault.text_for_ai(&letter).is_err(), "{kept} and {other}");
+    }
+}
+
+/// #1910 review 4: a surname two people share is excused only where it
+/// is for both. Maya Bennett's letter keeps "Bennett"; once another
+/// document replaces Daniel Bennett, it is not Ready, whichever of the two
+/// the table knew first.
+#[test]
+fn a_kept_surname_another_person_shares_counts() {
+    use Category::Person;
+    for maya_first in [true, false] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let (project, _) = matter(&vault);
+        let text = "Bennett signed.";
+        let letter = if maya_first {
+            let letter = keeper_of(
+                &vault,
+                &project,
+                text,
+                "Bennett",
+                &["Maya Bennett", "Bennett"],
+                Person,
+            );
+            replaced_elsewhere(&vault, &project, "Daniel Bennett", Person);
+            letter
+        } else {
+            replaced_elsewhere(&vault, &project, "Daniel Bennett", Person);
+            keeper_of(
+                &vault,
+                &project,
+                text,
+                "Bennett",
+                &["Maya Bennett", "Bennett"],
+                Person,
+            )
+        };
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "Maya first: {maya_first}"
+        );
+        assert!(
+            vault.text_for_ai(&letter).is_err(),
+            "Maya first: {maya_first}"
+        );
     }
 }
 

@@ -272,20 +272,33 @@ fn squeezed(text: &str) -> String {
     out
 }
 
-/// Whether `text` still spells out a known name, ignoring the spaces,
-/// marks and tags around and between its letters and digits: one of four
-/// or more of them, as the preview shows it. The preview's last line of
-/// defence, read off what it shows whatever its syntax did: a split the
-/// masking did not see, or a name run into the next word once its
-/// emphasis is hidden ("**18,500**USD").
-fn spells_an_original(text: &str, names: &RestoreMap) -> bool {
+/// Whether `text` still spells out a known name of `words` words or more,
+/// ignoring the spaces, marks and tags around and between its letters and
+/// digits: one of four or more of them. The preview's last line of defence
+/// against a split the masking did not see (two words); a title's, read
+/// off what it shows, against any name run into another word (one).
+fn spells_an_original(text: &str, names: &RestoreMap, words: usize) -> bool {
     let text = squeezed(text);
     names
         .names()
         .iter()
         .flat_map(|identity| identity.originals.iter())
+        .filter(|original| original.split_whitespace().count() >= words)
         .map(|original| squeezed(original))
         .any(|original| original.chars().count() >= 4 && text.contains(&original))
+}
+
+/// The names a row masks with: `names`, each wording also as a preview
+/// shows it ([`preview_names`]).
+pub(super) fn shown_names(names: &Restorable) -> RestoreMap {
+    RestoreMap::from_restorable(preview_names(names))
+}
+
+/// Whether `text`, a title or a Project's name masked with
+/// [`shown_names`], still shows a known name: as a whole word, or spelled
+/// out with only marks between its letters and digits.
+pub(super) fn still_shows_a_name(text: &str, names: &RestoreMap) -> bool {
+    names.known_names(text) > 0 || spells_an_original(text, names, 1)
 }
 
 /// `line` without its leading blockquote markers (each with one space
@@ -538,7 +551,7 @@ fn fence(line: &str) -> Option<(u8, usize)> {
 /// text goes on. `None` without prose. Never an original: a name the
 /// syntax split, which only shows once it is hidden, is replaced too.
 pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
-    let names = &RestoreMap::from_restorable(preview_names(names));
+    let names = &shown_names(names);
     let mut styled = Styled::default();
     // The paragraph's source, its lines joined by spaces.
     let mut paragraph = String::new();
@@ -569,9 +582,9 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
                 ..Styled::default()
             };
         }
-        // As it shows, entities decoded ("AT&amp;T" reads "AT&T"): masking
-        // matched the Markdown's spelling, so a name it missed is caught here.
-        if spells_an_original(&done.text, names) || names.known_names(&done.text) > 0 {
+        // As it shows, entities decoded ("AT&amp;T" reads "AT&T"): a known
+        // name the masking missed is caught here.
+        if spells_an_original(&done.text, names, 2) || names.known_names(&done.text) > 0 {
             refused.set(true);
             return true;
         }
@@ -724,7 +737,7 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     if more {
         text.push('…');
     }
-    if spells_an_original(&text, names) {
+    if spells_an_original(&text, names, 2) {
         return None;
     }
     let aliases = names

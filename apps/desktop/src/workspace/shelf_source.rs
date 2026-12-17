@@ -225,6 +225,8 @@ impl Workspace {
                 && document.counts.is_none()
                 && document.ready_fingerprint.is_none(),
             outbound: (!unwritten).then(|| checked(vault.text_for_ai(&summary.id))),
+            excuses: (document.review.as_ref())
+                .is_some_and(|review| !review.exclusions.is_empty() || !review.left_off.is_empty()),
         })
     }
 
