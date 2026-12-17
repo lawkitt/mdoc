@@ -820,6 +820,14 @@ impl Element for EditorElement {
                 let h = line_heights[i] * wrap_rows[i] as f32;
                 h > px(0.5) && y >= line_tops[i] && y < line_tops[i] + h
             });
+            // A revealed heading `# ` hangs into the gutter where the grip
+            // sits: that row shows no grip.
+            let row = row.filter(|&r| {
+                !matches!(
+                    marks.get(r).copied().flatten(),
+                    Some(LineMark::Marks { .. })
+                )
+            });
             if let Some(row) = row {
                 let sz = px(14.);
                 let rect = Bounds::new(
@@ -865,6 +873,12 @@ impl Element for EditorElement {
                 // A scrolled wide table shifts every affordance with its content.
                 let left = editor.table_left(t, i, &bounds);
                 let accent = editor.markdown_style.as_ref().map_or(t.border, |s| s.link);
+                let (pill_fill, pill_on) = editor
+                    .markdown_style
+                    .as_ref()
+                    .map_or((t.border, hsla(0., 0., 1., 1.)), |s| {
+                        (s.control, s.on_control)
+                    });
                 let g = px(PILL_ACROSS);
                 let zone = Bounds::new(
                     point(left - g, top - g),
@@ -995,6 +1009,8 @@ impl Element for EditorElement {
                                 row: line,
                                 col: 0,
                                 accent,
+                                fill: pill_fill,
+                                on_fill: pill_on,
                             });
                             break;
                         }
@@ -1028,6 +1044,8 @@ impl Element for EditorElement {
                                     row: tbl_header,
                                     col,
                                     accent,
+                                    fill: pill_fill,
+                                    on_fill: pill_on,
                                 });
                                 break;
                             }
@@ -2770,10 +2788,14 @@ impl Element for EditorElement {
             paint_table_outline(rect, c, window);
         }
         // Hovered row/column: accent outline + a border pill with "+" / "−"
-        // (Cditor-style — no fill highlight). Rects are committed for
+        // (Cditor-style — no fill highlight). Both outlines go down before
+        // either pill, so no outline crosses a pill (the first column's left
+        // edge is the row pill's border). Rects are committed for
         // on_mouse_down's hit-tests.
-        if let Some(a) = &prepaint.row_aff {
+        for a in [&prepaint.row_aff, &prepaint.col_aff].into_iter().flatten() {
             paint_table_outline(a.outline, a.accent, window);
+        }
+        if let Some(a) = &prepaint.row_aff {
             paint_table_pill(a, false, mouse, window);
             window.set_cursor_style(CursorStyle::PointingHand, &a.plus_hit);
             window.set_cursor_style(CursorStyle::PointingHand, &a.minus_hit);
@@ -2781,7 +2803,6 @@ impl Element for EditorElement {
             table_row_del = Some((a.minus, a.row));
         }
         if let Some(a) = &prepaint.col_aff {
-            paint_table_outline(a.outline, a.accent, window);
             paint_table_pill(a, true, mouse, window);
             window.set_cursor_style(CursorStyle::PointingHand, &a.plus_hit);
             window.set_cursor_style(CursorStyle::PointingHand, &a.minus_hit);
@@ -3272,7 +3293,7 @@ fn line_pads(bg: Option<CodeBg>, table: Option<&TableRow>) -> (Pixels, Pixels) {
 
 /// Recolour `runs` over `tints` (line-local source ranges). `map` takes a
 /// display byte to its source byte; `None` means display is source.
-fn tint_runs(
+pub(crate) fn tint_runs(
     text: &str,
     runs: &[TextRun],
     map: Option<&[usize]>,
@@ -3855,7 +3876,7 @@ fn shape_document(
         // header/body row edits in place (caret rendered inside the cell). Only the
         // caret on the `|---|` separator drops the whole table to raw source (to
         // edit alignment), avoiding a broken outer box around a half-raw table.
-        let table = regions
+        let mut table = regions
             .iter()
             .position(|r| r.lines.contains(&idx))
             .filter(|&ri| !is_code && caret_row != Some(regions[ri].lines.start + 1))
@@ -3879,6 +3900,7 @@ fn shape_document(
                     border: md.map_or(base_color, |m| m.rule),
                     shade: md.map_or(hsla(0., 0., 0., 0.), |m| m.code_bg),
                     rtl: r.rtl,
+                    tints: Vec::new(),
                 }
             });
 
@@ -4415,6 +4437,10 @@ fn shape_document(
                 (s < e).then(|| ((s - line_start)..(e - line_start), *c))
             })
             .collect();
+        // A table row paints its cells itself, each taking its part.
+        if let Some(t) = table.as_mut() {
+            t.tints.clone_from(&line_tints);
+        }
         let runs = if line_tints.is_empty() || table.is_some() {
             runs
         } else {

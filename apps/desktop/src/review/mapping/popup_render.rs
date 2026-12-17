@@ -807,10 +807,15 @@ impl DocumentView {
                     } else {
                         0
                     };
+                    // The row never overflows the card: the long primary
+                    // shrinks, its label cut short as a last resort.
                     let primary = |id: &'static str, label: String, on: bool| {
                         self.pii.reveal_popup_control(
                             id,
-                            crate::ui::filled_button(id, label, theme, on)
+                            crate::ui::filled_button(id, "", theme, on)
+                                .aria_label(label.clone())
+                                .min_w_0()
+                                .child(div().min_w_0().truncate().child(label))
                                 .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
                             cx,
                         )
@@ -821,12 +826,13 @@ impl DocumentView {
                     let keep = secondary(
                         self.popup_control(
                             "direct-keep",
-                            text::keep_original(&original),
+                            text::KEEP_AS_WRITTEN,
                             enabled && pending + replaced > 0,
                             cx,
                         ),
                         theme,
                     )
+                    .flex_shrink_0()
                     .aria_label(text::untick_to_keep(pending + replaced))
                     .tooltip(crate::ui::style::tooltip(
                         text::untick_to_keep_original(scope_keys(mapping.scope, "⌫")),
@@ -936,8 +942,9 @@ impl DocumentView {
                 )
             });
         // The editor records geometry during paint, after this popup is
-        // rendered. Reconcile once on the next frame so Apply, resize and
-        // stepping do not keep a stale anchor.
+        // rendered. Reconcile once on the next frame so Apply, resize,
+        // stepping and a moved editor (For AI's note, Original beside it,
+        // another view) do not keep a stale anchor.
         let weak = cx.entity().downgrade();
         let measured = self.pii.popup_size.clone();
         panel = panel.relative().child(
@@ -948,8 +955,13 @@ impl DocumentView {
                     window.on_next_frame(move |_, cx| {
                         let _ = weak.update(cx, |this, cx| {
                             let editor = this.editor.read(cx);
+                            let moved =
+                                this.pii.popup_layer.get().is_some_and(|(layer, painted)| {
+                                    layer + (this.scroll.offset() - painted) != origin
+                                });
                             if this.active_annotation() == Some(annotation)
                                 && (resized
+                                    || moved
                                     || editor.local_annotation_bounds(annotation, range.start)
                                         != Some(anchor))
                             {

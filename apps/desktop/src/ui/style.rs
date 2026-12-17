@@ -349,6 +349,10 @@ pub fn markdown_style(theme: Theme) -> SyntaxStyle {
         popover_hover: hsla(0.58, 0.75, 0.66, 0.16), // soft accent tint
         popover_divider: hsla(0., 0., 1., 0.18),     // group divider
         popover_danger: gpui::rgb(0xF47C7F).into(),  // destructive rows
+        // A table's "+ / −" pill: ink with page-coloured glyphs, so it
+        // reads in both themes (the page also rings it off the outline).
+        control: theme.palette().text,
+        on_control: theme.palette().page,
         mono: font("Menlo"),
     };
     if theme == Theme::Light {

@@ -78,6 +78,11 @@ pub struct SyntaxStyle {
     pub popover_divider: Hsla,
     /// Popover/menu destructive rows ("Delete …" — label + glyph in red).
     pub popover_danger: Hsla,
+    /// A small control painted over the text (a table's "+ / −" pill), and
+    /// the colour of its glyphs. `on_control` is also the page the text sits
+    /// on: a ring of it keeps lines under the control from crossing it.
+    pub control: Hsla,
+    pub on_control: Hsla,
     /// Monospace font for inline code.
     pub mono: Font,
 }
@@ -385,6 +390,8 @@ pub(crate) fn search_style() -> SyntaxStyle {
         popover_hover: Hsla::default(),
         popover_divider: Hsla::default(),
         popover_danger: Hsla::default(),
+        control: Hsla::default(),
+        on_control: Hsla::default(),
         mono: Font::default(),
     }
 }
