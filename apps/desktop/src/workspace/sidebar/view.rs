@@ -348,7 +348,7 @@ impl Workspace {
             .w(px(width(expanded)))
             .flex_shrink_0()
             .h_full()
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             // Keep the collapsed title controls in the sidebar's focus region
             // and before its list in Tab order. Deferred painting leaves them
             // above the adjacent content card without clipping to the rail.
@@ -553,7 +553,7 @@ impl Workspace {
                     .child(div().flex_1().child(text::SEARCH))
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .child(key(&OpenPalette)),
                     )
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPalette), cx)),
@@ -563,7 +563,7 @@ impl Workspace {
                     .track_focus(&self.sidebar_controls.panel_home_focus)
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(key(&ShowHome)),
                     )
@@ -578,7 +578,7 @@ impl Workspace {
             .px_2()
             .pt_3()
             .pb_1()
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .child(label)
             .into_any_element()

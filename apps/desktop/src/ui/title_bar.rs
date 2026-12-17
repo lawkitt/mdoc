@@ -103,7 +103,7 @@ fn caption_buttons(window: &Window, theme: Theme) -> Option<AnyElement> {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .text_color(p.header_muted)
             .hover(move |s| s.bg(p.placeholder_bg))
             .window_control_area(area)

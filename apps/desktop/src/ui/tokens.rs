@@ -98,6 +98,27 @@ pub const TEXT_DOCUMENT: f32 = 16.;
 pub const TEXT_HEADING: f32 = 18.;
 pub const TEXT_DISPLAY: f32 = 26.;
 
+/// The interface size every window draws at (#1357 decision 18): body
+/// text 12, 13 or 15. Read while drawing, so a change shows at the next
+/// frame; document text keeps its own zoom.
+static INTERFACE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+pub fn set_interface_size(size: mdoc_store::settings::InterfaceSize) {
+    use mdoc_store::settings::InterfaceSize::*;
+    let index = match size {
+        Small => 0,
+        Default => 1,
+        Large => 2,
+    };
+    INTERFACE.store(index, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// One of the `TEXT_*` sizes at the interface size.
+pub fn text(size: f32) -> gpui::Pixels {
+    let body = [12., TEXT_BODY, 15.][INTERFACE.load(std::sync::atomic::Ordering::Relaxed) as usize];
+    px((size * body / TEXT_BODY).round())
+}
+
 /// The greys and the colours that are not on names, for one theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {

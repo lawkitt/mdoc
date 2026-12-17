@@ -350,6 +350,13 @@ impl Workspace {
             .is_some_and(|preferences| preferences.general.opaque_window);
         let frosted = cfg!(target_os = "macos") && !opaque;
         style::set_frosted(frosted);
+        // Interface size is the app's, like the frost: every window redraws.
+        crate::ui::tokens::set_interface_size(
+            (self.window.preferences.borrow().current.as_ref())
+                .map(|preferences| preferences.general.interface_size)
+                .unwrap_or_default(),
+        );
+        window.refresh();
         window.set_background_appearance(if frosted {
             gpui::WindowBackgroundAppearance::Blurred
         } else {
@@ -591,6 +598,7 @@ impl Workspace {
                         crate::shelf::menu_bar::set_enabled(this.menu_bar_setting(), cx);
                         if !cfg!(test) {
                             this.apply_window_background(window);
+                            cx.refresh_windows();
                         }
                         // "AI connector (preview)" starts or stops at once; a
                         // model now set up lets entering documents scan.

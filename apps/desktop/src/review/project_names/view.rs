@@ -57,7 +57,7 @@ impl DocumentView {
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "project-names-toggle".into())
                     })
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.toggle_project_names(window, cx)),
@@ -78,7 +78,9 @@ impl DocumentView {
                                         .flex()
                                         .gap_2()
                                         .px_2()
-                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_size(crate::ui::tokens::text(
+                                            crate::ui::tokens::TEXT_SMALL,
+                                        ))
                                         .child(
                                             div()
                                                 .flex_1()

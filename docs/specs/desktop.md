@@ -57,6 +57,9 @@ renders show the screens. Terms are in
   it; Esc and Back leave it, restoring what had focus.
 - Detection sensitivity is three steps, Fewer matches · Default · More
   matches, because a raw threshold is a number nobody can judge.
+- Interface text size (Small · Default · Large, body 12, 13 or 15) scales the
+  app's text in every window and never the document's, which has its own
+  zoom.
 
 ## Documents
 

@@ -91,7 +91,7 @@ impl Workspace {
                                 .flex()
                                 .flex_col()
                                 .gap_1()
-                                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                                 .child(line(text::EXPLAINER_ENCRYPTED))
                                 .child(line(text::EXPLAINER_PASSWORD))
                                 .child(line(text::EXPLAINER_ALWAYS_ALLOW)),
@@ -116,7 +116,9 @@ impl Workspace {
                                     .over(theme.palette().floating, theme.palette().hover))
                                 .child(
                                     div()
-                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_size(crate::ui::tokens::text(
+                                            crate::ui::tokens::TEXT_SMALL,
+                                        ))
                                         .text_color(palette.header_muted)
                                         .child(text::PREVIEW_CAPTION),
                                 )
@@ -181,7 +183,7 @@ impl Workspace {
                 .gap_2()
                 .px_2()
                 .py_1()
-                .text_size(px(ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(div().flex_1().min_w_0().child(text))
                 .children(action.map(|action| {
                     ui::control("unlock-vault", action, theme, true)
@@ -208,7 +210,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(ui::tokens::TEXT_BODY))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .text_color(p.secondary)
                 .child(
                     gpui::svg()
@@ -247,7 +249,7 @@ impl Workspace {
                 .gap_2()
                 .px_2()
                 .py_1()
-                .text_size(px(ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(text::NUDGE)
                 .child(
                     div()
@@ -305,7 +307,7 @@ impl Workspace {
                 div()
                     .max_w(px(460.))
                     .text_center()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::RECOVERY_DETAIL),
             )
@@ -354,7 +356,7 @@ impl Workspace {
                     })
                     .max_w(px(460.))
                     .text_center()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(theme.palette().destructive)
                     .child(error)
             }))

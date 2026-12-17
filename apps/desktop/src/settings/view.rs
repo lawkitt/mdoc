@@ -47,7 +47,7 @@ pub(super) fn quiet_control(
     ui::control(id, label, theme, enabled)
         .tab_index(0)
         .tab_stop(enabled)
-        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         // A row's action reads as one: text colour on a faint fill (#1430).
         .text_color(theme.palette().text)
         .bg(theme.palette().hover)
@@ -273,7 +273,7 @@ impl Panel {
                             .when(cfg!(test), |v| v.debug_selector(|| "updates-status".into()))
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .child(status),
                     )
                     .child(div().max_w(px(260.)).child(actions)),
@@ -290,7 +290,7 @@ impl Panel {
             .when_some(blocked, |v, why| {
                 v.child(
                     div()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .child(why),
                 )
@@ -298,7 +298,7 @@ impl Panel {
             .when_some(notes.filter(|n| !n.is_empty()), |v, notes| {
                 v.child(
                     div()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .child(notes),
                 )
@@ -421,7 +421,7 @@ impl Panel {
                 v.child(
                     div()
                         .px(px(14.))
-                        .text_size(px(crate::ui::tokens::TEXT_BODY))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(label),
                 )
@@ -438,7 +438,7 @@ impl Panel {
                 v.child(
                     div()
                         .px(px(14.))
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(theme.pdf_style().header_muted)
                         .child(footer),
                 )
@@ -469,12 +469,12 @@ impl Panel {
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(theme.pdf_style().header_muted)
                             .child(description.into()),
                     ),
@@ -617,12 +617,12 @@ impl Panel {
             .border_color(p.border)
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                     .child(text::CATEGORIES_TO_DETECT),
             )
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::CATEGORIES_TO_DETECT_DESCRIPTION),
             )
@@ -657,6 +657,42 @@ impl Panel {
                     })),
             )
             .into_any_element()
+    }
+
+    /// The app's text size, Small · Default · Large (#1357 decision 18).
+    fn interface_size_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        use mdoc_store::settings::InterfaceSize;
+        let current = self.draft.general.interface_size;
+        self.setting_row(
+            text::INTERFACE_SIZE,
+            text::INTERFACE_SIZE_DESCRIPTION,
+            div()
+                .id("settings-interface-size")
+                .role(gpui::Role::RadioGroup)
+                .aria_label(text::INTERFACE_SIZE)
+                .map(|v| ui::segmented_track(v, theme))
+                .children(
+                    [
+                        (InterfaceSize::Small, text::SIZE_SMALL),
+                        (InterfaceSize::Default, text::SIZE_DEFAULT),
+                        (InterfaceSize::Large, text::SIZE_LARGE),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (size, label))| {
+                        self.segment(("interface-size", i), label, current == size, theme, cx)
+                            .child(label)
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(move || format!("settings-interface-size-{i}"))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.draft.general.interface_size = size;
+                                this.persist(cx);
+                            }))
+                    }),
+                ),
+            theme,
+        )
     }
 
     /// Detection's threshold as three steps (#1430): fewer matches is a
@@ -726,7 +762,7 @@ impl Panel {
             )
             .children(self.number_error.clone().map(|error| {
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(theme.palette().review)
                     .child(error)
             }))
@@ -789,7 +825,7 @@ impl Panel {
         rows.child(
             div()
                 .py_3()
-                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(theme.pdf_style().header_muted)
                 .child(text::PRIVACY_NOTE),
         )
@@ -812,7 +848,7 @@ impl Panel {
             div()
                 .px(px(14.))
                 .pb(px(16.))
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(theme.pdf_style().header_muted)
                 .child(text)
         };
@@ -820,6 +856,7 @@ impl Panel {
             Category::General => {
                 let mut look = vec![
                     self.appearance_section(theme, cx).into_any_element(),
+                    self.interface_size_row(theme, cx),
                     self.setting_row(
                         text::SERIF_TEXT,
                         text::SERIF_TEXT_DETAIL,
@@ -1102,7 +1139,7 @@ impl Panel {
                     .px_2()
                     .pt(px(16.))
                     .pb(px(8.))
-                    .text_size(px(crate::ui::tokens::TEXT_TITLE))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_fg)
                     .child(text::SETTINGS),
@@ -1182,7 +1219,7 @@ impl Panel {
             })
             .child(
                 div()
-                    .text_size(px(PAGE_TITLE))
+                    .text_size(crate::ui::tokens::text(PAGE_TITLE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if self.dictionary.is_some() {
                         text::YOUR_DICTIONARY
@@ -1271,7 +1308,7 @@ impl Panel {
                             .max_w(px(PAGE_WIDTH))
                             .px(px(if narrow { 30. } else { 42. }))
                             .py_2()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(theme.palette().review)
                             .child(e),
                     ),
@@ -1290,7 +1327,7 @@ impl Panel {
             .flex()
             .bg(p.bg)
             .text_color(p.header_fg)
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .on_action(cx.listener(|this, _: &CloseSettings, window, cx| this.close(window, cx)))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
                 let k = &e.keystroke;

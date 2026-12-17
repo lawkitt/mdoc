@@ -51,7 +51,7 @@ impl Workspace {
                     .child(
                         div()
                             .min_w(px(36.))
-                            .text_size(px(crate::ui::tokens::TEXT_BADGE))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                             .text_color(palette.header_muted)
                             .child(label.format),
                     )
@@ -91,7 +91,9 @@ impl Workspace {
                                     .px_3()
                                     .pt_1()
                                     .pb_1()
-                                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                    .text_size(crate::ui::tokens::text(
+                                        crate::ui::tokens::TEXT_CAPTION,
+                                    ))
                                     .text_color(palette.header_muted)
                                     .child(super::text::RECENT_DOCUMENTS),
                             )

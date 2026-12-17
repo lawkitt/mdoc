@@ -30,7 +30,7 @@ impl gpui::Render for DragGhost {
             .bg(palette.bg)
             .border_1()
             .border_color(self.theme.applied())
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_fg)
             .shadow_md()
             .child(self.label.to_string())
@@ -201,7 +201,7 @@ impl DocumentView {
             .flex()
             .items_end()
             .gap(px(6.))
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(
                 div()
@@ -320,14 +320,14 @@ impl DocumentView {
         } else if link_hint {
             div()
                 .flex_shrink_0()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(theme.applied())
                 .child(text::link_to(&row.alias))
                 .into_any_element()
         } else if kept_only {
             div()
                 .flex_shrink_0()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(palette.header_muted)
                 .child(text::KEPT_TAG)
                 .into_any_element()
@@ -345,7 +345,7 @@ impl DocumentView {
                 .px(px(5.))
                 .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                 .font_family(style::markdown_style(theme).mono.family.clone())
-                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(if applied {
                     theme.applied()
                 } else {
@@ -385,7 +385,7 @@ impl DocumentView {
             .justify_end()
             .gap(px(2.))
             .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
             .hover(move |s| s.bg(palette.placeholder_bg))
             .when(total > 1, |v| {
@@ -508,7 +508,7 @@ impl DocumentView {
             })
             .pl(px(MENTION_INSET))
             .pr_3()
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(guide(colors.guide_for(false, false)))
             .child(
@@ -553,7 +553,7 @@ impl DocumentView {
             })
             .pl(px(MENTION_INSET))
             .pr_3()
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .child(guide(colors.guide_for(false, false)))
             // Where a checkbox would be: this place is not ticked or kept.
             .child(div().flex_shrink_0().size(px(15.)))
@@ -624,7 +624,7 @@ impl DocumentView {
         })
         .pl(px(MENTION_INSET))
         .pr_3()
-        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         .when(current, |v| v.bg(colors.selected))
         .child(guide(colors.guide_for(applied, current)))
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {

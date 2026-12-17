@@ -52,7 +52,7 @@ impl DocumentView {
                 .max_w(px(360.))
                 .px_6()
                 .text_center()
-                .text_size(px(crate::ui::tokens::TEXT_LEAD))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
                 .child(text::PASSWORD_PENDING)
                 .into_any_element();
         }
@@ -66,7 +66,7 @@ impl DocumentView {
             })
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(theme.pdf_style().header_muted)
                     .text_ellipsis()
                     .child(

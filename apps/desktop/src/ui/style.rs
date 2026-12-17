@@ -433,7 +433,7 @@ pub(crate) fn tip_body(text: String, theme: Theme) -> impl gpui::IntoElement {
             .rounded(px(tokens::RADIUS_SMALL * 1.5))
             // Long explanations wrap instead of running off the window.
             .max_w(px(320.))
-            .text_size(px(tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .bg(p.floating)
             .text_color(p.text)
             .shadow(tokens::floating_shadow(theme))

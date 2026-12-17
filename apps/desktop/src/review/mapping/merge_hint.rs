@@ -120,7 +120,7 @@ impl DocumentView {
             .flex()
             .items_center()
             .gap_1()
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(
                 div()
@@ -143,7 +143,7 @@ impl DocumentView {
                 })
                 .aria_label(text::merge_with(&wording))
                 .px_1()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.merge_from_hint(&merge, window, cx);
@@ -162,7 +162,7 @@ impl DocumentView {
                 })
                 .aria_label(crate::ui::text::DISMISS)
                 .px_1()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(palette.header_muted)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();

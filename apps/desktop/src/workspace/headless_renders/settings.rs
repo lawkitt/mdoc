@@ -54,6 +54,20 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture_with("settings-general-off", open_at("General"))?;
     d.change(|w, _, cx| w.settings.update(cx, |p, cx| p.render_draft(|_| {}, cx)))?;
+    // Interface size Large: the app's text at 15, the page's layout held.
+    use mdoc_store::settings::InterfaceSize;
+    d.change(|w, window, cx| {
+        crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+        w.settings.update(cx, |p, cx| {
+            p.show_category(Category::General, window, cx);
+            p.render_draft(|p| p.general.interface_size = InterfaceSize::Large, cx);
+        });
+    })?;
+    d.capture_with("settings-general-large", open_at("General"))?;
+    d.change(|w, _, cx| {
+        crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+        w.settings.update(cx, |p, cx| p.render_draft(|_| {}, cx))
+    })?;
     // The selected Appearance segment is filled; focus on another adds only
     // its ring. Neither run selects System.
     d.change(|w, window, cx| {

@@ -81,13 +81,13 @@ impl DocumentView {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(text::same_person_as(&name, &known)),
             )
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .line_height(px(18.))
                     .text_color(palette.header_muted)
                     .child(gpui::StyledText::new(sentence).with_highlights([(
@@ -461,7 +461,7 @@ impl DocumentView {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             // Hidden by opacity, not visibility: a hidden element skips paint,
             // where its key and action listeners register.
             .when(offscreen, |v| v.opacity(0.))
@@ -563,7 +563,7 @@ impl DocumentView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(crate::ui::tokens::TEXT_TITLE))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(palette.header_fg)
                             .child(title.clone())
@@ -674,7 +674,9 @@ impl DocumentView {
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "direct-position".into())
                                     })
-                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                    .text_size(crate::ui::tokens::text(
+                                        crate::ui::tokens::TEXT_SMALL,
+                                    ))
                                     .text_color(palette.header_muted)
                                     .child(format!(
                                         "{}/{}",
@@ -713,7 +715,7 @@ impl DocumentView {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .map(|v| {
                                 if identity.is_some() {
                                     v.child(
@@ -779,7 +781,7 @@ impl DocumentView {
                                 cx,
                             )
                             .px_1()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(palette.header_fg)
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
@@ -947,7 +949,7 @@ impl DocumentView {
                 v.child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(palette.header_muted)
                         .child(text::HIDDEN_SOURCE_VALUE),
                 )
@@ -956,7 +958,7 @@ impl DocumentView {
                 v.child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(style::markdown_style(theme).alert_warning)
                         .child(error),
                 )
@@ -1171,7 +1173,7 @@ impl DocumentView {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .child(detail.into()),
             )
@@ -1180,7 +1182,7 @@ impl DocumentView {
         div()
             .px_2()
             .pt_1()
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(self.theme.get().pdf_style().header_muted)
             .child(text)
     }
@@ -1307,7 +1309,7 @@ impl DocumentView {
                     .bottom_0()
                     .flex()
                     .items_center()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(palette.header_muted)
                     .opacity(0.)
                     .group_hover("direct-alias", |s| s.opacity(1.))
@@ -1435,7 +1437,9 @@ impl DocumentView {
                                             .flex_1()
                                             .min_w_0()
                                             .text_ellipsis()
-                                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                            .text_size(crate::ui::tokens::text(
+                                                crate::ui::tokens::TEXT_SMALL,
+                                            ))
                                             .text_color(palette.header_muted)
                                             .child(original),
                                     )

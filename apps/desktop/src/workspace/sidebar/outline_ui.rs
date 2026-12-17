@@ -96,7 +96,7 @@ impl Workspace {
                     div()
                         .px_2()
                         .py_1()
-                        .text_size(px(crate::ui::tokens::TEXT_BODY))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .text_color(p.header_muted)
                         .child(text::NO_HEADINGS),
                 )
@@ -114,7 +114,7 @@ impl Workspace {
                 .tab_index(0);
             ui::list_row(row, selected, theme)
                 .pl(px(8. + 12. * depth))
-                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .text_color(if selected || depth == 0. {
                     p.header_fg
                 } else {

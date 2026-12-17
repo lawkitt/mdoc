@@ -157,14 +157,14 @@ impl DocumentView {
                         v.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .child(note),
                         )
                     })
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(p.header_muted)
                             // The dot separates the time from a note; alone,
                             // at the row's end, it read as a stray mark.
@@ -256,7 +256,7 @@ impl DocumentView {
                     div()
                         .px(px(12.))
                         .pb_1()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(text::FOOTER),
                 ),

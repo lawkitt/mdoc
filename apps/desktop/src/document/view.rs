@@ -157,7 +157,7 @@ impl Render for DocumentView {
             .flex_shrink_0()
             .max_w_full()
             .px_2()
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
             .child(if self.search.running() {
                 div()
@@ -278,7 +278,7 @@ impl Render for DocumentView {
             .gap_1()
             .px_2()
             .py_1()
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .flex_shrink_0()
             .border_b_1()
             .border_color(palette.border)
@@ -439,7 +439,7 @@ impl Render for DocumentView {
             .when(!self.lifecycle.source_only() && self.import.busy(), |v| v.child(
                 ui::activity("document-work-activity", if matches!(self.ocr_state, OcrState::Installing) || self.import.setting_up() { text::SETTING_UP_TEXT_RECOGNITION } else if self.import.recognizing() { text::RECOGNIZING_TEXT } else { text::CONVERTING_TO_MARKDOWN }, theme)
                     .px_3().py_2().border_b_1().border_color(palette.border)))
-            .when_some(self.session.ocr_configuration.clone(),|v,config|v.child(div().px_3().py_1().text_size(px(crate::ui::tokens::TEXT_CAPTION)).text_color(palette.header_muted).child(text::recognized_by(crate::app::models::short_name(settings::Model::Ocr(config.model)),config.dpi,config.minimum_confidence))))
+            .when_some(self.session.ocr_configuration.clone(),|v,config|v.child(div().px_3().py_1().text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION)).text_color(palette.header_muted).child(text::recognized_by(crate::app::models::short_name(settings::Model::Ocr(config.model)),config.dpi,config.minimum_confidence))))
             .children(import_notice).children(clipboard_notice).children(ocr_notice.filter(|_| !show_markdown))
             )
             .child(div().flex().flex_1().min_h_0()

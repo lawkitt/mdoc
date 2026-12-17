@@ -217,7 +217,7 @@ impl Workspace {
             elements.push(
                 div()
                     .pt_2()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(category.label())
                     .into_any_element(),
@@ -262,7 +262,7 @@ impl Workspace {
         };
         let mut line = div().flex().items_center().gap_2().child(
             div()
-                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .child(text::identity_line(&alias, first)),
         );
         if row.unused {
@@ -274,7 +274,7 @@ impl Workspace {
                     .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                     .border_1()
                     .border_color(p.border)
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::UNUSED),
             );
@@ -298,7 +298,7 @@ impl Workspace {
                         .child(line)
                         .child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(text::variants(wordings, &counts)),
                         ),
@@ -395,7 +395,7 @@ impl Workspace {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(p.header_muted)
                             .child(text::merged_name(&member.alias, wording)),
                     )
@@ -416,7 +416,7 @@ impl Workspace {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .child(text::same_name_as(&other.alias, category)),
                     )
                     .child(
@@ -455,7 +455,7 @@ impl Workspace {
                     .map(selector("project-name-error".into()))
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(warning)
                     .child(reason),
             );

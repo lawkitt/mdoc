@@ -57,14 +57,14 @@ impl DocumentView {
             div()
                 .pt_3()
                 .pb_1()
-                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(p.header_muted)
                 .child(title.to_uppercase())
         };
         let note = |text: String| {
             div()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(text)
         };
@@ -87,7 +87,7 @@ impl DocumentView {
             .min_h_0()
             .flex()
             .flex_col()
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(cx))
             .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
@@ -106,7 +106,7 @@ impl DocumentView {
                     .child(
                         div()
                             .when(cfg!(test), |v| v.debug_selector(|| "share-status".into()))
-                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .child(status),
                     )
                     .child(
@@ -305,7 +305,7 @@ impl DocumentView {
         let copied = self.copy_feedback.is_some() && self.copied_reply;
         let muted = |text: String| {
             div()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(text)
         };
@@ -318,7 +318,7 @@ impl DocumentView {
                     div()
                         .pt_3()
                         .pb_1()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(p.header_muted)
                         .child(text::AI_REPLY_HEADING),
@@ -342,7 +342,7 @@ impl DocumentView {
                         .border_1()
                         .border_color(p.border)
                         .bg(p.bg)
-                        .text_size(px(crate::ui::tokens::TEXT_BODY))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .cursor_text()
                         .on_click(
                             cx.listener(|this, _, window, cx| this.focus_reply_box(window, cx)),
@@ -447,7 +447,7 @@ impl DocumentView {
                         div()
                             .pt_3()
                             .pb_1()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(p.header_muted)
                             .child(text::SAVED_REPLIES_HEADING),
@@ -478,7 +478,9 @@ impl DocumentView {
                             .child(
                                 div()
                                     .px_2()
-                                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                    .text_size(crate::ui::tokens::text(
+                                        crate::ui::tokens::TEXT_CAPTION,
+                                    ))
                                     .text_color(p.header_muted)
                                     .truncate()
                                     .child(row.detail.clone()),
@@ -560,7 +562,7 @@ impl DocumentView {
                             .bg(p.floating)
                             .text_color(p.text)
                             .shadow(crate::ui::tokens::floating_shadow(theme))
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .flex()
                             .flex_col()
                             .child(

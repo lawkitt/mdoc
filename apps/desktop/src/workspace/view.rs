@@ -341,7 +341,7 @@ impl Workspace {
                     v.h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
                         .pt(px(style::CARD_MARGIN))
                 })
-                .text_size(px(crate::ui::tokens::TEXT_BODY)),
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
         // The sidebar's heading names the page; without it, the bar does.

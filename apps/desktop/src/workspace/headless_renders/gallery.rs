@@ -26,7 +26,7 @@ fn row(name: &'static str, theme: Theme, items: Vec<AnyElement>) -> gpui::Div {
             div()
                 .w(px(88.))
                 .flex_shrink_0()
-                .text_size(px(tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(theme.palette().secondary)
                 .child(name),
         )
@@ -49,7 +49,7 @@ fn column(name: &'static str, theme: Theme, surface: impl IntoElement) -> gpui::
         .gap_2()
         .child(
             div()
-                .text_size(px(tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(theme.palette().secondary)
                 .child(name),
         )
@@ -319,7 +319,7 @@ impl Render for Gallery {
             .size_full()
             .bg(p.ground)
             .text_color(p.text)
-            .text_size(px(tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .p_6()
             .flex()
             .flex_col()

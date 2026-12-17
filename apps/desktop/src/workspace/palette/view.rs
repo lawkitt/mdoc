@@ -37,7 +37,7 @@ impl Workspace {
                         .px_2()
                         .pt_2()
                         .pb_1()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
                         .child(section),
                 );
@@ -97,7 +97,7 @@ impl Workspace {
                     .when_some(row.detail.clone(), |v, d| {
                         v.child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(d),
                         )
@@ -105,7 +105,7 @@ impl Workspace {
                     .when_some(row.command.shortcut(), |v, s| {
                         v.child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(s),
                         )
@@ -191,7 +191,9 @@ impl Workspace {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_size(px(crate::ui::tokens::TEXT_LEAD))
+                                            .text_size(crate::ui::tokens::text(
+                                                crate::ui::tokens::TEXT_LEAD,
+                                            ))
                                             .child(palette.input.clone()),
                                     ),
                             )

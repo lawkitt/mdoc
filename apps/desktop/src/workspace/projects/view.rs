@@ -70,7 +70,7 @@ impl Workspace {
                         .child(div().truncate().child(summary.name.clone()))
                         .child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(palette.header_muted)
                                 .child(text::list_row_detail(
                                     names,
@@ -151,7 +151,7 @@ impl Workspace {
                         })
                         .px_2()
                         .py_2()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(palette.header_muted)
                         .child(text::NO_PROJECTS),
                 )
@@ -165,7 +165,7 @@ impl Workspace {
                         })
                         .px_2()
                         .py_2()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(palette.header_muted)
                         .child(text::LOCKED),
                 )

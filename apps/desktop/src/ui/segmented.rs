@@ -72,7 +72,7 @@ pub fn segment_look<E: Styled + InteractiveElement + FluentBuilder>(
         .items_center()
         .justify_center()
         .rounded(px(super::tokens::RADIUS_CONTROL - 2.))
-        .text_size(px(super::tokens::TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
         .cursor_pointer()
         .text_color(if selected {
             p.header_fg
@@ -123,7 +123,7 @@ pub fn text_tab(
         } else {
             gpui::transparent_black()
         })
-        .text_size(px(crate::ui::tokens::TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
         .cursor_pointer()
         .text_color(if selected {
             p.header_fg

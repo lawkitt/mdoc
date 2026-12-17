@@ -20,7 +20,7 @@ impl Workspace {
         let action = |id: &'static str, label: &'static str| {
             ui::control(id, label, theme, true)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         };
         let send_report = report.clone();
         let copy_report = report.clone();
@@ -33,7 +33,7 @@ impl Workspace {
                 .gap_1()
                 .px_2()
                 .py_1()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(
                     div()
                         .flex()
@@ -88,7 +88,7 @@ impl Workspace {
                             .border_1()
                             .border_color(palette.border)
                             .font_family("Menlo")
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(palette.header_muted)
                             .child(report),
                     )
@@ -106,7 +106,7 @@ impl Workspace {
                 .gap_2()
                 .px_2()
                 .py_1()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(div().flex_1().min_w_0().child(notice))
                 .child(
                     ui::control("dismiss-session-notice", "×", theme, true)
@@ -210,7 +210,9 @@ impl Workspace {
                                         div()
                                             .flex_1()
                                             .px_2()
-                                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                                            .text_size(crate::ui::tokens::text(
+                                                crate::ui::tokens::TEXT_BODY,
+                                            ))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(p.text)
                                             .child(text::NOTICES),
@@ -302,14 +304,14 @@ impl Workspace {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(title),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(detail),
                         ),

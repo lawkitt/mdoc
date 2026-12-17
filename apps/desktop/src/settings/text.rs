@@ -59,6 +59,12 @@ pub(super) const DARK: &str = "Dark";
 pub(super) const KEEP_RUNNING: &str = "mdoc keeps running after you close its windows.";
 /// Settings › General › the window's background (macOS).
 pub(super) const OPAQUE_WINDOW: &str = "Reduce transparency";
+pub(super) const INTERFACE_SIZE: &str = "Interface text size";
+pub(super) const INTERFACE_SIZE_DESCRIPTION: &str =
+    "Changes text across the app. Documents keep their own zoom.";
+pub(super) const SIZE_SMALL: &str = "Small";
+pub(super) const SIZE_DEFAULT: &str = "Default";
+pub(super) const SIZE_LARGE: &str = "Large";
 pub(super) const OPAQUE_WINDOW_DETAIL: &str = "The sidebar shows no blur of the desktop behind it.";
 pub(super) const SERIF_TEXT: &str = "Serif text";
 pub(super) const SERIF_TEXT_DETAIL: &str = "Documents read in a serif face.";

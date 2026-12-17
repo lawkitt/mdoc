@@ -135,7 +135,7 @@ impl Workspace {
                         div()
                             .px_2()
                             .pb_1()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(palette.header_muted)
                             .child(super::text::NO_PROJECTS_YET)
                             .into_any_element()
@@ -312,7 +312,7 @@ impl Workspace {
         )
         .child(
             div()
-                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(palette.header_muted)
                 .child(documents.to_string()),
         )
@@ -432,7 +432,7 @@ impl Workspace {
             v.child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .child(kind_word(document)),
             )
@@ -536,7 +536,7 @@ impl Workspace {
             .px_2()
             .pt_3()
             .pb_1()
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
             .child(div().flex_1().child(super::text::PROJECTS))
             .child(
@@ -580,7 +580,7 @@ impl Workspace {
             .px_2()
             .pt_3()
             .pb_1()
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
             .child(div().flex_1().child(super::text::UNFILED))
             .when(chosen > 1, |v| {

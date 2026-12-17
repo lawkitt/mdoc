@@ -32,7 +32,7 @@ use std::time::Duration;
 pub(super) fn home_label(label: &'static str, theme: Theme) -> gpui::Div {
     div()
         .pt_2()
-        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(theme.pdf_style().header_muted)
         .child(label)
@@ -67,7 +67,7 @@ impl Workspace {
                         .pt(px(style::CARD_MARGIN))
                 })
                 .when(!detached, |v| v.border_b_1().border_color(p.border))
-                .text_size(px(crate::ui::tokens::TEXT_BODY)),
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
         .child(
@@ -116,13 +116,17 @@ impl Workspace {
                                             .gap_1()
                                             .child(
                                                 div()
-                                                    .text_size(px(crate::ui::tokens::TEXT_DISPLAY))
+                                                    .text_size(crate::ui::tokens::text(
+                                                        crate::ui::tokens::TEXT_DISPLAY,
+                                                    ))
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .child(heading),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
+                                                    .text_size(crate::ui::tokens::text(
+                                                        crate::ui::tokens::TEXT_LEAD,
+                                                    ))
                                                     .text_color(p.header_muted)
                                                     .child(lead),
                                             ),
@@ -177,7 +181,7 @@ impl Workspace {
                 .px_4()
                 .py_2()
                 .bg(p.placeholder_bg)
-                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .child(div().flex_1().child(text::installed(&version)))
                 .child(
                     ui::link_button("whats-new", text::WHATS_NEW, theme, true)
@@ -284,7 +288,7 @@ impl Workspace {
             .child(illustration)
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_TITLE))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(if active { accent } else { p.header_fg })
                     .child(title),
@@ -303,7 +307,7 @@ impl Workspace {
                     .items_center()
                     .text_center()
                     .px_4()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .map(|v| match unavailable {
                         Some(why) => v.max_w(px(460.)).child(why.to_owned()),
@@ -370,7 +374,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .aria_label(text::local_label(machine, &detail))
                     // Above the note, right-aligned with it: a pointer tooltip
@@ -439,7 +443,7 @@ impl Workspace {
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "home-strip-more".into())
                     })
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(more)
             }));
@@ -458,7 +462,7 @@ impl Workspace {
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "home-strip-empty".into())
                             })
-                            .text_size(px(crate::ui::tokens::TEXT_BODY))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .text_color(p.header_muted)
                             .child(text::NOTHING_NEEDS_REVIEW_SENTENCE),
                     )
@@ -551,7 +555,7 @@ impl Workspace {
                 .rounded(px(crate::ui::tokens::RADIUS_CARD))
                 .border_1()
                 .border_color(p.border)
-                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.placeholder_bg))
                 .when(target, |v| v.bg(p.placeholder_bg))
@@ -587,7 +591,9 @@ impl Workspace {
                             v.child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                    .text_size(crate::ui::tokens::text(
+                                        crate::ui::tokens::TEXT_SMALL,
+                                    ))
                                     .text_color(p.header_muted)
                                     .child(word),
                             )
@@ -598,7 +604,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .children(
                             dot.map(|dot| {
@@ -609,7 +615,7 @@ impl Workspace {
                 )
                 .child(
                     div()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .truncate()
                         .child(text::card_status(&status, &age)),

@@ -308,7 +308,7 @@ impl DocumentView {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )

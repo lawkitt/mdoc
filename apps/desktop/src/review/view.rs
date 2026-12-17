@@ -52,7 +52,7 @@ impl DocumentView {
                 None => v.min_w(px(112.)),
             })
             .whitespace_nowrap()
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(theme.pdf_style().header_muted)
             .child(stage.text.clone());
         // Each timed stage fades in, holds, and fades out before the next.
@@ -103,7 +103,7 @@ impl DocumentView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(palette.header_fg)
                         .opacity(0.)

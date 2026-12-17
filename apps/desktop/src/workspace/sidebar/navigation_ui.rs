@@ -43,7 +43,7 @@ impl Workspace {
                     ))
                     .p_0()
                     .size(px(crate::ui::tokens::TOOL_HEIGHT))
-                    .text_size(px(crate::ui::tokens::TEXT_HEADING))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_HEADING))
                     .flex()
                     .items_center()
                     .justify_center()

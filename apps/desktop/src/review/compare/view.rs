@@ -55,7 +55,7 @@ impl DocumentView {
                 .bg(palette.bg)
                 .border_1()
                 .border_color(palette.border)
-                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(palette.header_muted)
                 .when(scrolled, |v| v.opacity(0.35))
                 .hover(|s| s.opacity(1.))

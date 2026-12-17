@@ -497,7 +497,7 @@ impl CommentRail {
                         .justify_center()
                         .bg(p.placeholder_bg)
                         .text_color(p.header_fg)
-                        .text_size(px(crate::ui::tokens::TEXT_BADGE))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                         .child(initials(comment)),
                 )
                 .child(
@@ -512,7 +512,7 @@ impl CommentRail {
                     row.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(date),
                     )
@@ -541,7 +541,7 @@ impl CommentRail {
                 colors.card_border
             })
             .shadow_sm()
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(if resolved {
                 p.header_muted
             } else {
@@ -560,7 +560,7 @@ impl CommentRail {
                         row.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(text::RESOLVED),
                         )
@@ -593,7 +593,7 @@ impl CommentRail {
                 card.when_some(replies_label(thread.replies.len()), |card, replies| {
                     card.child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(replies),
                     )
@@ -625,7 +625,7 @@ impl CommentRail {
             .rounded_full()
             .border_1()
             .border_color(colors.card_border)
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .cursor_pointer()
             .child(text::RESOLVED)
@@ -650,7 +650,7 @@ impl CommentRail {
             .px(px(8.))
             .py(px(3.))
             .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(p.header_fg)
             .cursor_pointer()
             .hover(move |v| v.bg(p.placeholder_bg))
@@ -865,7 +865,7 @@ impl CommentRail {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .when(!resolved, |v| {
                         v.bg(colors.marker).text_color(colors.marker_fg)

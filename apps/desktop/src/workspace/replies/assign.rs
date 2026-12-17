@@ -202,7 +202,7 @@ impl Workspace {
                 div()
                     .px_2()
                     .py_1()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::who_is(&menu.alias)),
             );
@@ -211,7 +211,7 @@ impl Workspace {
                 div()
                     .px_2()
                     .py_1()
-                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                     .text_color(p.header_muted)
                     .child(text::NO_NAMES_TO_CHOOSE),
             );

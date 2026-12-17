@@ -41,7 +41,7 @@ impl Panel {
             )
             .children(error.map(|e| {
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(theme.palette().review)
                     .child(e.to_string())
             }))
@@ -86,14 +86,14 @@ impl Panel {
             ),
             Typed::Present => Some(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::ALREADY_IN_DICTIONARY)
                     .into_any_element(),
             ),
             Typed::Invalid => Some(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
                     .child(text::NOT_A_WORD)
                     .into_any_element(),
@@ -106,7 +106,7 @@ impl Panel {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(if all.is_empty() {
                     text::DICTIONARY_EMPTY
@@ -167,7 +167,7 @@ impl Panel {
                 .py_1()
                 .rounded(px(crate::ui::tokens::RADIUS_ROW))
                 .bg(theme.sidebar_bg())
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(
                     div()
                         .flex_1()
@@ -215,7 +215,7 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(count),
                     ),

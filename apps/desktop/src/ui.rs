@@ -65,7 +65,7 @@ pub fn panel(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
         .shadow(self::tokens::floating_shadow(theme))
         .bg(theme.palette().floating)
         .text_color(p.header_fg)
-        .text_size(px(crate::ui::tokens::TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
 }
 
 /// The Inspector beside the text: flat on the page, one hairline between.
@@ -79,7 +79,7 @@ pub fn side_pane(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful
         .border_l_1()
         .border_color(p.border)
         .text_color(p.header_fg)
-        .text_size(px(crate::ui::tokens::TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
 }
 
 /// Only mounted while busy. The first phase reserves space without flashing;
@@ -124,7 +124,7 @@ pub fn activity(
         .items_center()
         .gap_2()
         .min_w_0()
-        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         .text_color(theme.pdf_style().header_muted)
         .role(gpui::Role::Status)
         .aria_label(label.clone())

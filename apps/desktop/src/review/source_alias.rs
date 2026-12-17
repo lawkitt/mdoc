@@ -332,7 +332,9 @@ impl DocumentView {
                                         .flex()
                                         .flex_col()
                                         .gap_1()
-                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_size(crate::ui::tokens::text(
+                                            crate::ui::tokens::TEXT_SMALL,
+                                        ))
                                         .child(div().text_color(palette.header_fg).child(
                                             text::source_which(
                                                 wording.as_deref().unwrap_or_default(),

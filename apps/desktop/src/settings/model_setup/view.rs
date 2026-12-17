@@ -111,7 +111,9 @@ impl Panel {
                                             .min_w_0()
                                             .child(
                                                 div()
-                                                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                                                    .text_size(crate::ui::tokens::text(
+                                                        crate::ui::tokens::TEXT_BODY,
+                                                    ))
                                                     .text_ellipsis()
                                                     .child(models::title(model)),
                                             )
@@ -128,7 +130,9 @@ impl Panel {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                            .text_size(crate::ui::tokens::text(
+                                                crate::ui::tokens::TEXT_CAPTION,
+                                            ))
                                             .text_color(palette.header_muted)
                                             .child(text::model_line(
                                                 model.summary(),
@@ -280,7 +284,7 @@ impl Panel {
                     .px_2()
                     .pb_3()
                     .min_w_0()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(palette.header_muted)
                     // The size is on the line or its Download button.
                     .child(div().text_color(palette.header_fg).child(model.name()))

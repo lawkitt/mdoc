@@ -196,6 +196,7 @@ impl Panel {
                 self.draft.general.menu_bar = defaults.general.menu_bar;
                 self.draft.general.opaque_window = defaults.general.opaque_window;
                 self.draft.general.serif_text = defaults.general.serif_text;
+                self.draft.general.interface_size = defaults.general.interface_size;
             }
             Category::Detection => {
                 self.draft.pseudonymization = defaults.pseudonymization;

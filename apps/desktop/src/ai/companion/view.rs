@@ -51,7 +51,7 @@ impl CompanionView {
             .px(px(4.))
             .flex()
             .items_end()
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(p.header_muted)
             .child(text.into())
@@ -82,7 +82,7 @@ impl CompanionView {
             .child(
                 div()
                     .px(px(4.))
-                    .text_size(px(crate::ui::tokens::TEXT_BADGE))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
                     .child(text::SHARED_WITH_AI_APPS_HEADING),
@@ -128,7 +128,7 @@ impl CompanionView {
                             v.debug_selector(|| "companion-stop-sharing".into())
                         })
                         .flex_shrink_0()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .on_click(cx.listener(|this, _, _, cx| this.stop_sharing(cx))),
                 ),
             None => line.child(div().text_color(p.header_muted).child(
@@ -237,7 +237,7 @@ impl CompanionView {
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(line),
                 )
@@ -270,7 +270,7 @@ impl CompanionView {
             .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .border_1()
             .border_color(p.border)
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .overflow_y_scroll()
             .on_hover(
                 cx.listener(|this, hovered: &bool, _, cx| this.set_proposals_hovered(*hovered, cx)),
@@ -352,7 +352,7 @@ impl CompanionView {
                 .px(px(4.))
                 .flex()
                 .items_center()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(text)
         };
@@ -383,7 +383,7 @@ impl CompanionView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .role(gpui::Role::ListItem)
                     .aria_label(format!("{}, {state}", document.label))
                     .child(
@@ -442,7 +442,7 @@ impl CompanionView {
             .child(match shown {
                 // The restored text is in the window only while shown.
                 true => div()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .child(reply.restored.clone())
                     .into_any_element(),
                 false => div()
@@ -450,7 +450,7 @@ impl CompanionView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::POINT_TO_READ)
                     .into_any_element(),
@@ -533,7 +533,7 @@ impl CompanionView {
             .rounded(px(crate::ui::tokens::RADIUS_ROW))
             .border_1()
             .border_color(p.border)
-            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(p.header_muted)
             .drag_over::<ExternalPaths>(move |v, _, _, _| v.bg(theme.sidebar_selected()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
@@ -656,7 +656,7 @@ impl Render for CompanionView {
             .flex_col()
             .bg(crate::shelf::shelf_ui::surface(theme))
             .text_color(p.header_fg)
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .child(self.pointer_watch(cx))
             .child(header)
             .child(

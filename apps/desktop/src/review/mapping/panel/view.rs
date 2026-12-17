@@ -361,7 +361,7 @@ impl DocumentView {
             .min_h_0()
             .flex()
             .flex_col()
-            .text_size(px(crate::ui::tokens::TEXT_BODY))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .relative()
             .child(
@@ -501,13 +501,13 @@ impl DocumentView {
                         .when(over, |v| v.bg(Hsla { a: 0.08, ..accent }))
                         .child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(palette.header_muted)
                                 .child(text::DROP_FOR_A_NEW_ALIAS),
                         )
                         .child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_BODY))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                                 .text_color(accent)
                                 .child(format!("→ {alias}")),
                         )
@@ -570,7 +570,7 @@ impl DocumentView {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(palette.header_muted)
                         .child(if searching {
                             text::NO_MATCHING_REPLACEMENTS
@@ -604,7 +604,9 @@ impl DocumentView {
                                     })
                                     .flex_1()
                                     .min_w(px(96.))
-                                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                    .text_size(crate::ui::tokens::text(
+                                        crate::ui::tokens::TEXT_SMALL,
+                                    ))
                                     .text_color(palette.header_fg)
                                     .child(summary),
                             )
@@ -650,7 +652,9 @@ impl DocumentView {
                                         .flex_1()
                                         .min_w_0()
                                         .text_ellipsis()
-                                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                        .text_size(crate::ui::tokens::text(
+                                            crate::ui::tokens::TEXT_SMALL,
+                                        ))
                                         .text_color(palette.header_muted)
                                         .child(text),
                                 )
@@ -672,7 +676,7 @@ impl DocumentView {
                     .when_some(self.pii.error.clone(), |v, error| {
                         v.child(
                             div()
-                                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(style::markdown_style(theme).alert_warning)
                                 .child(error),
                         )
@@ -680,7 +684,7 @@ impl DocumentView {
                     .children(self.project_names_section(cx))
                     .child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(palette.header_muted)
                             .child(text::REVIEW_FOR_MISSED_IDENTIFIERS),
                     ),

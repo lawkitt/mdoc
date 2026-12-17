@@ -90,13 +90,13 @@ impl Render for NoteView {
             .text_color(p.header_fg)
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_BODY))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(NOTE_TITLE),
             )
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(NOTE_TEXT),
             )
@@ -117,7 +117,7 @@ impl Render for NoteView {
                         .h(px(crate::ui::tokens::TOOL_HEIGHT))
                         .flex()
                         .items_center()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.quit_when_windows_close(window, cx)
                         })),

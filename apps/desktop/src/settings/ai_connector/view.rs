@@ -58,7 +58,7 @@ impl Panel {
                             v.debug_selector(|| "ai-connector-failed".into())
                         })
                         .pb_3()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(theme.palette().destructive)
                         .child(why),
                 )
@@ -98,7 +98,7 @@ impl Panel {
                             .id("ai-shim-path")
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(muted)
                             .child(text::CONNECTOR_PROGRAM)
                             .child(div().font_family(mono).child(
@@ -144,7 +144,7 @@ impl Panel {
                 .id(id)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
                 .pb_3()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(color)
                 .child(text)
         };
@@ -279,7 +279,7 @@ impl Panel {
         let note = |text: String| {
             div()
                 .pb_2()
-                .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(muted)
                 .child(text)
         };
@@ -297,7 +297,7 @@ impl Panel {
                                 v.debug_selector(|| "ai-connector-error".into())
                             })
                             .py_2()
-                            .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(theme.palette().destructive)
                             .child(why.clone()),
                     )
@@ -346,7 +346,7 @@ impl Panel {
                 .border_color(p.border)
                 .bg(p.placeholder_bg)
                 .font_family(mono.clone())
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .children(text.lines().map(|line| {
                     // Keep the indentation.
                     let indent = line.len() - line.trim_start().len();
@@ -386,7 +386,7 @@ impl Panel {
             .border_color(p.border)
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_TITLE))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )
@@ -398,7 +398,7 @@ impl Panel {
                         v.debug_selector(|| "ai-consent-path".into())
                     })
                     .font_family(mono.clone())
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .child(change.path.display().to_string()),
             )
             .when_some(change.replaced(), |v, old| {

@@ -23,6 +23,7 @@ settings-spelling
 settings-about
 settings-detection-categories
 settings-general-off
+settings-general-large
 settings-models-installed
 settings-detection-end
 settings-detection-lists

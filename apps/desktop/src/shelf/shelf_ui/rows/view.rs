@@ -12,7 +12,7 @@ impl ShelfRows {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .child(text::DRAG_HINT)
             .into_any_element()

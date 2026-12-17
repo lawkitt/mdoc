@@ -70,7 +70,7 @@ impl Render for View {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(crate::ui::tokens::TEXT_HEADING))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_HEADING))
                             .child(if is_ocr {
                                 text::COMPARE_OCR_MODELS
                             } else {
@@ -103,16 +103,18 @@ impl Render for View {
                         ),
                     ),
             )
-            .child(div().text_size(px(crate::ui::tokens::TEXT_CAPTION)).child(
-                text::captured_input(
-                    &self.input_hash,
-                    if is_ocr {
-                        text::PDF_SNAPSHOT
-                    } else {
-                        text::MARKDOWN_SNAPSHOT
-                    },
-                ),
-            ))
+            .child(
+                div()
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
+                    .child(text::captured_input(
+                        &self.input_hash,
+                        if is_ocr {
+                            text::PDF_SNAPSHOT
+                        } else {
+                            text::MARKDOWN_SNAPSHOT
+                        },
+                    )),
+            )
             .child(
                 div()
                     .flex()
@@ -169,13 +171,17 @@ impl Render for View {
                                     },
                                 ))
                             }))
-                            .child(div().text_size(px(crate::ui::tokens::TEXT_CAPTION)).child(
-                                if is_ocr {
-                                    text::MINIMUM_CONFIDENCE
-                                } else {
-                                    text::THRESHOLD
-                                },
-                            ))
+                            .child(
+                                div()
+                                    .text_size(crate::ui::tokens::text(
+                                        crate::ui::tokens::TEXT_CAPTION,
+                                    ))
+                                    .child(if is_ocr {
+                                        text::MINIMUM_CONFIDENCE
+                                    } else {
+                                        text::THRESHOLD
+                                    }),
+                            )
                             .child(
                                 div()
                                     .w(px(65.))
@@ -351,7 +357,7 @@ impl Render for View {
             .when_some(self.records.get(self.selected), |v, record| {
                 v.child(
                     div()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .child(format!(
                             "{} · {} · {}",
                             record.configuration.summary(),
@@ -364,7 +370,7 @@ impl Render for View {
                         .id("qa-page-details")
                         .max_h(px(90.))
                         .overflow_y_scroll()
-                        .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .child(record.measurements()),
                 )
                 .child(
@@ -377,7 +383,7 @@ impl Render for View {
                         .border_1()
                         .border_color(p.border)
                         .font_family("monospace")
-                        .text_size(px(crate::ui::tokens::TEXT_BODY))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .child(self.display.clone()),
                 )
             })

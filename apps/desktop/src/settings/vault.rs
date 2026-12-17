@@ -96,7 +96,7 @@ impl Panel {
             section = section.child(
                 div()
                     .py_3()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(theme.palette().destructive)
                     .child(why.clone()),
             );
@@ -119,7 +119,7 @@ impl Panel {
             .child(
                 div()
                     .py_3()
-                    .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(muted)
                     .child(text::RECOVERY_KEY_NOTE),
             )
@@ -142,7 +142,7 @@ fn key_text(shown: &Shown, theme: Theme) -> AnyElement {
         .gap_y_2()
         .max_w(px(300.))
         .font_family(mono)
-        .text_size(px(crate::ui::tokens::TEXT_HEADING))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_HEADING))
         .text_color(p.header_fg)
         .children(groups.into_iter().map(|group| div().child(group)))
         .into_any_element()

@@ -74,7 +74,7 @@ impl Workspace {
                 .children(status.map(|status| {
                     div()
                         .flex_shrink_0()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(status)
                 }))
@@ -168,7 +168,7 @@ impl Workspace {
                                 .when(cfg!(test), |v| {
                                     v.debug_selector(|| "folder-sheet-note".into())
                                 })
-                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .text_color(if refused {
                                     theme.palette().destructive
                                 } else {

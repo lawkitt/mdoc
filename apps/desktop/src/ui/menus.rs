@@ -221,7 +221,7 @@ fn menu_row_with(
         .min_h(px(super::tokens::MENU_ROW_HEIGHT))
         .when(reason.is_some(), |v| v.py_1())
         .rounded(px(super::tokens::RADIUS_SMALL))
-        .text_size(px(super::tokens::TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
         .when(enabled, |v| {
             v.cursor_pointer().hover(move |s| s.bg(p.placeholder_bg))
         })
@@ -249,7 +249,7 @@ fn menu_row_with(
                 .when_some(reason, |v, reason| {
                     v.child(
                         div()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .child(reason),
                     )
@@ -259,7 +259,7 @@ fn menu_row_with(
             v.child(
                 div()
                     .pl_4()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .opacity(fade)
                     .child(s),

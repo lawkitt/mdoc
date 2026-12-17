@@ -42,7 +42,7 @@ impl Workspace {
                     .child(
                         div()
                             .px_1()
-                            .text_size(px(crate::ui::tokens::TEXT_BADGE))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(p.header_muted)
                             .child(text::SHARED_WITH_AI_APPS_HEADING),
@@ -81,7 +81,7 @@ impl Workspace {
                                     v.debug_selector(|| "ai-stop-sharing".into())
                                 })
                                 .flex_shrink_0()
-                                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.stop_sharing_with_ai(cx)),
                                 ),
@@ -92,7 +92,7 @@ impl Workspace {
                 div()
                     .px_1()
                     .pb_1()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::NO_PROJECT_SHARED),
             ),
@@ -220,7 +220,7 @@ impl Workspace {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(crate::ui::tokens::TEXT_LEAD))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )
@@ -284,7 +284,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(
                     div()
                         .px_2()
@@ -337,7 +337,7 @@ impl Workspace {
                 .child(
                     div()
                         .py_2()
-                        .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(text::NO_ACTIVITY),
                 )
@@ -373,7 +373,7 @@ impl Workspace {
                     .child(
                         div()
                             .px_2()
-                            .text_size(px(crate::ui::tokens::TEXT_CAPTION))
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(p.header_muted)
                             .truncate()
                             .child(line.detail),
@@ -384,7 +384,7 @@ impl Workspace {
             list = list.child(
                 div()
                     .py_2()
-                    .text_size(px(crate::ui::tokens::TEXT_SMALL))
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(text::showing_newest(ACTIVITY_SHOWN, entries.len())),
             );

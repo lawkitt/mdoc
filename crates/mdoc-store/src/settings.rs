@@ -327,6 +327,10 @@ pub struct GeneralConfig {
     /// "Serif text": documents read in a serif face. Off by default.
     #[serde(default)]
     pub serif_text: bool,
+    /// Interface size (#1357 decision 18): the app's own text, never the
+    /// document's, which has its zoom.
+    #[serde(default)]
+    pub interface_size: InterfaceSize,
 }
 fn on() -> bool {
     true
@@ -343,8 +347,19 @@ impl Default for GeneralConfig {
             recovery_key_nudge_dismissed: false,
             opaque_window: false,
             serif_text: false,
+            interface_size: InterfaceSize::Default,
         }
     }
+}
+
+/// Settings › General › Interface size: body text 12, 13 or 15 pt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InterfaceSize {
+    Small,
+    #[default]
+    Default,
+    Large,
 }
 impl GeneralConfig {
     fn is_default(&self) -> bool {

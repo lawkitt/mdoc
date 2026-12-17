@@ -10,7 +10,7 @@ use super::Control;
 use super::style::Theme;
 use super::tokens::{
     BADGE_HEIGHT, CHECKBOX, ICON_SMALL, RADIUS_CARD, RADIUS_SMALL, SWITCH_HEIGHT, SWITCH_THUMB,
-    SWITCH_WIDTH, TEXT_BADGE, TEXT_BODY, TEXT_CAPTION, TOOL_HEIGHT, floating_shadow,
+    SWITCH_WIDTH, TEXT_BADGE, TOOL_HEIGHT, floating_shadow,
 };
 use gpui::{Hsla, div, prelude::*, px};
 
@@ -158,7 +158,7 @@ pub fn badge(text: impl Into<gpui::SharedString>, tone: Tone, theme: Theme) -> g
         .items_center()
         .bg(fill)
         .text_color(fg)
-        .text_size(px(TEXT_CAPTION))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
         .font_weight(gpui::FontWeight::MEDIUM)
         .whitespace_nowrap()
         .child(text.into())
@@ -178,7 +178,7 @@ pub fn count_badge(text: impl Into<gpui::SharedString>, tone: Tone, theme: Theme
         .justify_center()
         .bg(fill)
         .text_color(fg)
-        .text_size(px(TEXT_BADGE))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(text.into())
 }
@@ -239,7 +239,7 @@ pub fn field(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
         .border_1()
         .border_color(p.hairline)
         .bg(p.page)
-        .text_size(px(TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
         .text_color(p.text)
 }
 
@@ -261,7 +261,7 @@ pub fn toast(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpu
         .bg(p.floating)
         .shadow(floating_shadow(theme))
         .text_color(p.text)
-        .text_size(px(TEXT_BODY))
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
 }
 
 /// A row in a list on the window's ground: the sidebar's rows, the
