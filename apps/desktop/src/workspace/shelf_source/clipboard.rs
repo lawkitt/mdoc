@@ -41,11 +41,11 @@ impl ClipboardSource {
 }
 
 /// Project `id` as a clipboard source, named as the shelf shows it
-/// (`labels`): "Project" while it may not show.
+/// (`labels`): "Project" while the window does not know it.
 fn project_source(id: &str, labels: &ProjectLabels) -> ClipboardSource {
     ClipboardSource::Project {
         id: id.to_string(),
-        name: (labels.get(id).cloned().flatten()).unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
+        name: (labels.get(id).cloned()).unwrap_or_else(|| NEUTRAL_PROJECT.to_string()),
     }
 }
 

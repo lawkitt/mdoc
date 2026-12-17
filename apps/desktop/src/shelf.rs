@@ -18,6 +18,7 @@ pub(crate) use state::{
     ClipboardRestore, MAX_DOCUMENTS, OpenTab, Outbound, Readiness, ShelfDocument, ShelfKey,
     StoredDocument, Withheld, list, restore_clipboard,
 };
+pub(crate) use text::neutral_project;
 #[cfg(test)]
 use {
     crate::workspace::ProjectLink,

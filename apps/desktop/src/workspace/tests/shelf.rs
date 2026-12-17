@@ -1179,6 +1179,120 @@ fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
     );
 }
 
+/// Keep the one mention of `wording` in tab `id`, as an organization.
+fn keep_in_tab(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: u64, wording: &str) {
+    let view = cx.update(|_, cx| tabs.read(cx).tabs.get(id).unwrap().view().unwrap().clone());
+    view.update_in(cx, |view, _, cx| {
+        let source = view.editor.read(cx).text().to_owned();
+        let start = source.find(wording).unwrap();
+        let review = view.pii.review_mut();
+        let held =
+            (review.add_manual(&source, start..start + wording.len(), Organization)).unwrap();
+        let mentions = review.variant(held).unwrap().mentions.clone();
+        review.keep_mentions(mentions.into_iter().map(|range| (held, range)));
+        view.review_changed(cx);
+    });
+}
+
+/// #1910 review 13: Projects whose names may not show are told apart. Two
+/// of them, each with a Keep, show apart in the picker, neither by its
+/// name, and Restore Clipboard with the second picked restores its own
+/// PERSON_1.
+#[gpui::test]
+fn hidden_projects_show_apart_in_the_picker(cx: &mut TestAppContext) {
+    use crate::workspace::ClipboardSource;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Lease.md",
+        "Anna Petrova signed the lease with Northwind today.",
+        &[("Anna Petrova", Person)],
+    );
+    new_project(&tabs, cx, first);
+    keep_in_tab(&tabs, cx, first, "Northwind");
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Memo.md",
+        "Clara Moss read the memo from Acme yesterday.",
+        &[("Clara Moss", Person)],
+    );
+    let b = new_project(&tabs, cx, second);
+    keep_in_tab(&tabs, cx, second, "Acme");
+    written(cx);
+    let picker = picker_names(cx);
+    assert_eq!(picker.len(), 2, "{picker:?}");
+    assert_ne!(picker[0], picker[1]);
+    assert!(
+        picker
+            .iter()
+            .all(|name| !name.contains("Lease") && !name.contains("Memo")),
+        "{picker:?}"
+    );
+
+    let shelf = open_shelf(cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 signed.".into()));
+    shelf
+        .update(cx, |view, window, cx| {
+            let picked = (view.content(cx).sources.into_iter())
+                .find(|source| matches!(source, ClipboardSource::Project { id, .. } if *id == b))
+                .unwrap();
+            view.choose(picked, window, cx);
+            view.clipboard(crate::shelf::shelf_ui::ClipboardRow::Restore, window, cx)
+        })
+        .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "Clara Moss signed."
+    );
+}
+
+/// #1910 review 13: an open tab's row hides what another handle marked
+/// in its stored review. Another app marks "Northwind" Not a name in
+/// "Northwind memo": the open tab's row never shows it, before the tab
+/// follows.
+#[gpui::test]
+fn an_exclusion_another_handle_saves_masks_an_open_row(cx: &mut TestAppContext) {
+    use mdoc_pii::saved::v3::SavedExclusion;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Northwind memo.md",
+        "Anna Petrova wrote to Northwind today, as both had planned.",
+        &[("Anna Petrova", Person)],
+    );
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    (other.update_document(document.as_str(), |d| {
+        let start = d.markdown.find("Northwind").unwrap();
+        let review = d.review.as_mut().unwrap();
+        review.exclusions.push(SavedExclusion {
+            id: review.next_id,
+            range: start..start + 9,
+            name: None,
+            silent: true,
+        });
+        review.next_id += 1;
+    }))
+    .unwrap();
+    let row = row_of(&tabs, id, cx);
+    assert!(!row.title.contains("Northwind"), "{}", row.title);
+    assert!(
+        (row.preview.as_ref()).is_none_or(|preview| !preview.text.contains("Northwind")),
+        "{:?}",
+        row.preview.map(|preview| preview.text)
+    );
+}
+
 /// #1910 review 12: an open tab's title is masked with its table as
 /// stored now too. Another handle names Anna Petrova while "Anna
 /// Petrova.md" is open: its row never shows her name, before the window

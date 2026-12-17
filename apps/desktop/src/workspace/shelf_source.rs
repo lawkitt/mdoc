@@ -28,12 +28,11 @@ use std::{
 
 /// Each Project's name as the shelf shows it, by id
 /// ([`Workspace::project_labels`]).
-pub(crate) type ProjectLabels = HashMap<String, Option<String>>;
+pub(crate) type ProjectLabels = HashMap<String, String>;
 
 /// `row`'s Project badge as `labels` has it.
 fn label(row: &mut ShelfDocument, labels: &ProjectLabels) {
-    row.project_label =
-        (row.project.as_ref()).and_then(|project| labels.get(&project.id).cloned().flatten());
+    row.project_label = (row.project.as_ref()).and_then(|project| labels.get(&project.id).cloned());
 }
 
 /// What the window keeps for the shelf and its Copy for AI; everything
@@ -107,9 +106,23 @@ impl Workspace {
     /// member's review
     /// excuses a name written out (its summary's `excuses`, or an open
     /// member's review as it stands), as a member may keep a wording its
-    /// table does not name. `None`, or a Project missing: no badge, or
-    /// "Project". Reads the manifest and the tables, never a record.
+    /// table does not name. Otherwise, "Project – 2026-12-17" by the day
+    /// it was made, " (2)" after the second made that day and so on, so
+    /// two stay apart. Reads the manifest and the tables, never a record.
     pub(crate) fn project_labels(&self, cx: &App) -> ProjectLabels {
+        let summaries = self.projects.summaries();
+        let mut made: Vec<_> = (summaries.iter())
+            .map(|project| (project.created, project.id.as_str()))
+            .collect();
+        made.sort();
+        let neutral = |id: &str| {
+            let (created, _) = *made.iter().find(|(_, at)| *at == id)?;
+            let day = |created: u64| shelf::neutral_project(created, 1);
+            let nth = (made.iter())
+                .filter(|(other, at)| day(*other) == day(created) && (*other, *at) <= (created, id))
+                .count();
+            Some(shelf::neutral_project(created, nth))
+        };
         let Some(vault) = self.vault.vault() else {
             return ProjectLabels::new();
         };
@@ -117,7 +130,9 @@ impl Workspace {
         if vault.refresh().is_err()
             || (vault.damaged().iter()).any(|(kind, _)| *kind == ObjectKind::Document)
         {
-            return ProjectLabels::new();
+            return (summaries.iter())
+                .filter_map(|project| Some((project.id.clone(), neutral(&project.id)?)))
+                .collect();
         }
         let mut hidden: HashSet<String> = (vault.documents().into_iter())
             .filter(|member| member.excuses)
@@ -130,8 +145,8 @@ impl Workspace {
                 .filter(|view| view.excuses())
                 .filter_map(|view| view.project.link().map(|link| link.id.clone())),
         );
-        (self.projects.summaries().into_iter())
-            .map(|project| {
+        (summaries.iter())
+            .filter_map(|project| {
                 // Its table as stored now: another handle may have named
                 // someone since this one read it. Read aside, so the
                 // window's own door still sees that change when it follows.
@@ -149,7 +164,7 @@ impl Workspace {
                     };
                     shelf::shown_label(&project.name, &names, &[])
                 });
-                (project.id, label)
+                Some((project.id.clone(), label.or_else(|| neutral(&project.id))?))
             })
             .collect()
     }
@@ -196,20 +211,33 @@ impl Workspace {
         Some(row)
     }
 
-    /// Adds to what masks tab `view`'s row (`tab.names`) its owner's
-    /// table as stored now, read aside: another handle may have named
-    /// someone the window does not follow yet, and its own follow still
-    /// sees that change. `false` while that read fails for a Vault
-    /// document: its title may not show.
+    /// Adds to what masks tab `view`'s row (`tab.names`, `tab.excluded`)
+    /// its owner's table and its review as stored now, read aside: another
+    /// handle may have named someone, or marked a mention Not a name, that
+    /// the window does not follow yet, and its own follow still sees that
+    /// change. `false` while a read fails for a Vault document: its title
+    /// may not show.
     pub(super) fn stored_names(&self, view: &DocumentView, tab: &mut OpenTab<'_>) -> bool {
         let Some(DocumentId::Vault(document)) = view.session.document.id() else {
             return true;
         };
+        let Some(vault) = self.vault.vault() else {
+            return false;
+        };
         let owner = ReplyOwner::Document(document.as_str().to_owned());
-        let Some(table) = (self.vault.vault()).and_then(|vault| vault.names_table(&owner).ok())
+        let (Ok(table), Ok(stored)) =
+            (vault.names_table(&owner), vault.document(document.as_str()))
         else {
             return false;
         };
+        if let Some(review) = &stored.review {
+            tab.excuses |= !review.exclusions.is_empty() || !review.left_off.is_empty();
+            tab.excluded.extend(
+                (review.exclusions.iter())
+                    .filter_map(|exclusion| stored.markdown.get(exclusion.range.clone()))
+                    .map(str::to_string),
+            );
+        }
         for name in table.views() {
             for (_, wording) in name.wordings {
                 let known = (tab.names.names.iter())

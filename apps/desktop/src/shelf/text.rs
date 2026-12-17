@@ -156,8 +156,19 @@ pub(crate) const NAMES_APPEAR: &str = "Names appear once a document is pseudonym
 pub(crate) const CHOOSE_WHOSE_NAMES: &str = "Choose whose names to use";
 /// The picker's heading.
 pub(crate) const CLIPBOARD_NAMES_FROM: &str = "Clipboard names from";
-/// A Project's name while it would still show a name (`shown_label`).
+/// A Project's name while the window does not know it.
 pub(crate) const NEUTRAL_PROJECT: &str = "Project";
+/// A Project's name while it would still show a name (`shown_label`):
+/// "Project – 2026-12-17", the day `created` falls on in UTC, then " (2)"
+/// and on for the `nth` made that day.
+pub(crate) fn neutral_project(created: u64, nth: usize) -> String {
+    let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(created);
+    let day = chrono::DateTime::<chrono::Utc>::from(at).format("%Y-%m-%d");
+    match nth {
+        0 | 1 => format!("{NEUTRAL_PROJECT} \u{2013} {day}"),
+        nth => format!("{NEUTRAL_PROJECT} \u{2013} {day} ({nth})"),
+    }
+}
 /// The source line: whose names the buttons use.
 pub(crate) fn names_from(source: impl Display) -> String {
     format!("Names from {}", source)
