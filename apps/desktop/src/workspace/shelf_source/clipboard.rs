@@ -75,9 +75,15 @@ impl Workspace {
                 if view.project.link().is_some() || view.pii.review().applied().is_empty() {
                     return None;
                 }
-                // Only its title is shown: the Vault is not asked.
+                // Only its title is shown: the Vault is asked only for its
+                // table as stored now.
                 let title = view.display_name();
-                let row = ShelfDocument::of_tab(open_tab(tab.id(), view, &title, cx)?)?;
+                let mut open = open_tab(tab.id(), view, &title, cx)?;
+                let titled = self.stored_names(view, &mut open);
+                let mut row = ShelfDocument::of_tab(open)?;
+                if !titled {
+                    row.withhold_title();
+                }
                 Some(ClipboardSource::Tab {
                     id: tab.id(),
                     title: row.display_title().to_string(),

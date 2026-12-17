@@ -227,6 +227,11 @@ impl ShelfDocument {
     /// An open tab's row; `None` without an applied alias (not listed).
     /// Ready only when its review is and the outbound check of what it
     /// wrote passes; Copy for AI's text is that check's.
+    /// Shows the neutral title: what would mask its own may not be read.
+    pub(crate) fn withhold_title(&mut self) {
+        self.title = neutral_name(self.edited);
+    }
+
     pub(crate) fn of_tab(tab: OpenTab<'_>) -> Option<Self> {
         if tab.aliases.is_empty() {
             return None;

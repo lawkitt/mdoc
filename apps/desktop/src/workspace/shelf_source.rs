@@ -15,7 +15,7 @@ use crate::{
     shelf::{self, OpenTab, Outbound, ShelfDocument, ShelfKey, StoredDocument, Withheld},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::restore::Restorable;
+use mdoc_pii::restore::{Pending, Restorable};
 use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
@@ -185,10 +185,45 @@ impl Workspace {
         }
         let title = view.display_name();
         let mut tab = open_tab(id, view, &title, cx)?;
+        let titled = self.stored_names(view, &mut tab);
         if tab.review_readiness().is_ready() {
             tab.stored = self.outbound(id, view, cx);
         }
-        ShelfDocument::of_tab(tab)
+        let mut row = ShelfDocument::of_tab(tab)?;
+        if !titled {
+            row.withhold_title();
+        }
+        Some(row)
+    }
+
+    /// Adds to what masks tab `view`'s row (`tab.names`) its owner's
+    /// table as stored now, read aside: another handle may have named
+    /// someone the window does not follow yet, and its own follow still
+    /// sees that change. `false` while that read fails for a Vault
+    /// document: its title may not show.
+    pub(super) fn stored_names(&self, view: &DocumentView, tab: &mut OpenTab<'_>) -> bool {
+        let Some(DocumentId::Vault(document)) = view.session.document.id() else {
+            return true;
+        };
+        let owner = ReplyOwner::Document(document.as_str().to_owned());
+        let Some(table) = (self.vault.vault()).and_then(|vault| vault.names_table(&owner).ok())
+        else {
+            return false;
+        };
+        for name in table.views() {
+            for (_, wording) in name.wordings {
+                let known = (tab.names.names.iter())
+                    .any(|held| held.wordings.iter().any(|(_, w)| *w == wording));
+                if !known {
+                    tab.names.pending.push(Pending {
+                        alias: name.alias.clone(),
+                        category: name.category,
+                        wording,
+                    });
+                }
+            }
+        }
+        true
     }
 
     /// Tab `id`'s row for the editor's Copy for AI when the shelf lists
@@ -201,10 +236,15 @@ impl Workspace {
         }
         let title = view.display_name();
         let mut tab = open_tab(id, view, &title, cx)?;
+        let titled = self.stored_names(view, &mut tab);
         if tab.review_readiness().is_ready() {
             tab.stored = self.outbound(id, view, cx);
         }
-        Some(ShelfDocument::of_any_tab(tab))
+        let mut row = ShelfDocument::of_any_tab(tab);
+        if !titled {
+            row.withhold_title();
+        }
+        Some(row)
     }
 
     /// The outbound check of tab `id`'s Vault document, once what it shows

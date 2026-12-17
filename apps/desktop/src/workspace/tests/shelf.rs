@@ -1179,6 +1179,34 @@ fn a_picked_project_stays_picked_when_its_name_hides(cx: &mut TestAppContext) {
     );
 }
 
+/// #1910 review 12: an open tab's title is masked with its table as
+/// stored now too. Another handle names Anna Petrova while "Anna
+/// Petrova.md" is open: its row never shows her name, before the window
+/// follows the table.
+#[gpui::test]
+fn a_name_another_handle_adds_masks_an_open_title(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Anna Petrova.md",
+        "Boris Ivanov signed the lease today, as both had planned.",
+        &[("Boris Ivanov", Person)],
+    );
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let names = other
+        .names(&mdoc_vault::Owner::Document(document.as_str().to_owned()))
+        .unwrap();
+    crate::names::Names::new_name(&*names, Person, &["Anna Petrova"], None).unwrap();
+    let title = row_of(&tabs, id, cx).title;
+    assert!(!title.contains("Petrova"), "{title}");
+}
+
 /// #1910 review 11: text shaped like an alias that names nobody is
 /// masked as any other text. "CASE-2025" is no alias here, and spells the
 /// replaced "CASE2025": the row never shows it.
