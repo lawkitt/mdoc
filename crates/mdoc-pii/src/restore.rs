@@ -154,6 +154,25 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
 }
 
 /// The leftmost and longest of `found`, non-overlapping, in order.
+/// `text` with each character (extended grapheme cluster) in NFC, and
+/// where each starts there and in `text`, the end last; `None` when it
+/// reads the same.
+fn composed(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
+    use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
+    use unicode_segmentation::UnicodeSegmentation;
+    if is_nfc_quick(text.chars()) == IsNormalized::Yes {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut starts = Vec::new();
+    for (at, character) in text.grapheme_indices(true) {
+        starts.push((out.len(), at));
+        out.extend(character.nfc());
+    }
+    starts.push((out.len(), text.len()));
+    (out != text).then_some((out, starts))
+}
+
 fn leftmost_longest(mut found: Vec<(Range<usize>, usize)>) -> Vec<(Range<usize>, usize)> {
     found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
     let mut last = 0;
@@ -908,7 +927,23 @@ impl RestoreMap {
                 .flat_map(char::to_lowercase)
                 .collect()
         };
-        let fold = |text: &str| -> String { text.graphemes(true).flat_map(folds).collect() };
+        // A name folded, and where its own words part (a space, a hyphen,
+        // a comma): the only places a separator may stand inside a match.
+        let fold = |text: &str| -> (String, Vec<usize>) {
+            let (mut out, mut parts, mut apart) = (String::new(), Vec::new(), false);
+            for character in text.graphemes(true) {
+                let letters = folds(character);
+                if letters.is_empty() {
+                    apart |= !out.is_empty();
+                    continue;
+                }
+                if std::mem::take(&mut apart) {
+                    parts.push(out.len());
+                }
+                out.extend(letters);
+            }
+            (out, parts)
+        };
         // Each folded character's byte in `folded`, and the place of its
         // character in the view and in `text`.
         let (mut folded, mut starts) = (String::new(), Vec::new());
@@ -923,19 +958,29 @@ impl RestoreMap {
                 folded.push(lower);
             }
         }
-        // Each folded name and the identities that have it, in order.
+        // Each folded name, the identities that have it, in order, and
+        // where any of their spellings part.
         let mut patterns: Vec<String> = Vec::new();
         let mut owners: Vec<Vec<usize>> = Vec::new();
-        let mut add =
-            |pattern: String, index: usize| match patterns.iter().position(|p| *p == pattern) {
-                _ if pattern.is_empty() => {}
-                Some(at) if !owners[at].contains(&index) => owners[at].push(index),
-                Some(_) => {}
-                None => {
+        let mut parted_at: Vec<Vec<usize>> = Vec::new();
+        let mut add = |(pattern, parts): (String, Vec<usize>), index: usize| {
+            if pattern.is_empty() {
+                return;
+            }
+            let at = patterns
+                .iter()
+                .position(|p| *p == pattern)
+                .unwrap_or_else(|| {
                     patterns.push(pattern);
-                    owners.push(vec![index]);
-                }
-            };
+                    owners.push(Vec::new());
+                    parted_at.push(Vec::new());
+                    patterns.len() - 1
+                });
+            if !owners[at].contains(&index) {
+                owners[at].push(index);
+            }
+            parted_at[at].extend(parts);
+        };
         for (index, identity) in self.identities.iter().enumerate() {
             for original in &identity.originals {
                 add(fold(original), index);
@@ -1047,6 +1092,13 @@ impl RestoreMap {
             if edges.clone().any(inside_word) || (inner == 0 && !edges.into_iter().any(lost)) {
                 continue;
             }
+            // A separator still in the text parts it only where the name's
+            // own words part: "Ann, a" is no "Anna".
+            let parts = &parted_at[m.pattern().as_usize()];
+            if (first..last).any(|at| parted(at) && !parts.contains(&(starts[at + 1] - m.start())))
+            {
+                continue;
+            }
             // Only the halves of two occurrences of its own wording, each
             // kept or marked whole: "50/50, 50/50" holds no third 50/50.
             let pattern = &folded[m.start()..m.end()];
@@ -1081,9 +1133,11 @@ impl RestoreMap {
         found
     }
     /// This map with each original as detection reads it ("Ann&#97;" is
-    /// "Anna"); `None` when none reads otherwise.
+    /// "Anna"), in NFC; `None` when none reads otherwise.
     fn decoded_originals(&self) -> Option<Self> {
-        let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
+        use unicode_normalization::UnicodeNormalization;
+        let read = |value: &str| -> String { super::view::decoded(value).nfc().collect() };
+        let changed = |value: &str| read(value) != value;
         let references = (self.identities.iter())
             .flat_map(|identity| &identity.originals)
             .any(|original| changed(original));
@@ -1098,7 +1152,7 @@ impl RestoreMap {
         .map(|((name, earlier), merged_into)| {
             let mut name = name.clone();
             for original in &mut name.originals {
-                *original = Arc::from(super::view::decoded(original).as_ref());
+                *original = Arc::from(read(original));
             }
             Entry {
                 name,
@@ -1116,9 +1170,26 @@ impl RestoreMap {
         excused: &[(Range<usize>, Option<String>)],
     ) -> HashSet<String> {
         let view = super::view::View::new(text);
+        // The text as read, each character (extended grapheme cluster) in
+        // NFC as the names are: a mark an entity left composes with its
+        // letter ("Mu&#776;ller" reads "Müller"). Each character's start
+        // there and in the view, while any differs.
+        let composed = composed(&view.text);
+        let read = composed
+            .as_ref()
+            .map_or(view.text.as_ref(), |(text, _)| text.as_str());
+        let in_view = |range: &Range<usize>| match &composed {
+            None => range.clone(),
+            Some((_, starts)) => {
+                let start = starts.partition_point(|(at, _)| *at <= range.start);
+                let end = starts.partition_point(|(at, _)| *at < range.end);
+                starts[start.saturating_sub(1)].1..starts[end.min(starts.len() - 1)].1
+            }
+        };
         // Where a name found in the text as read stands in `text`: an
         // entity or a join it touches is taken whole, markup around it not.
         let source = |range: &Range<usize>| {
+            let range = in_view(range);
             view.source_offset(range.start, false)..view.source_offset(range.end, true)
         };
         let inside = |range: &Range<usize>, alias: &str| {
@@ -1136,13 +1207,13 @@ impl RestoreMap {
                 .any(|(e, only)| only.is_some() && e.start < range.end && range.start < e.end)
         };
         let decoded = self.decoded_originals();
-        if decoded.is_none() && view.is_source() {
+        if decoded.is_none() && view.is_source() && composed.is_none() {
             return self.leftovers(text, inside, kept);
         }
         decoded
             .as_ref()
             .unwrap_or(self)
-            .leftovers(&view.text, inside, kept)
+            .leftovers(read, inside, kept)
     }
     /// The aliases of the names `text` holds as written, but those
     /// `excused` says of where they stand and the alias they show as. An
@@ -1160,30 +1231,30 @@ impl RestoreMap {
             .filter(|(range, owner)| !excused(range, alias(*owner)))
             .collect();
         let whole = leftmost_longest(counted);
-        // A word inside a whole original or an alias of a name as written
-        // is no leftover of its own: a custom alias may share a word with
-        // an original. Alias-shaped text naming nobody, or a loose
-        // spelling of an alias, hides nothing.
-        let taken: Vec<Range<usize>> = (whole.iter())
-            .map(|(range, _)| range.clone())
-            .chain(
-                (self.aliases(text).into_iter())
-                    .map(|token| token.range)
-                    .filter(|range| !kept(range)),
-            )
+        // A word over a whole original, or wholly inside an alias of a
+        // name as written, is no leftover of its own: a custom alias may
+        // share a word with an original. An alias over part of a word
+        // ("Smith" of "Smith-Jones"), alias-shaped text naming nobody, or a
+        // loose spelling of an alias hides nothing.
+        let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
+            .map(|token| token.range)
+            .filter(|range| !kept(range))
             .collect();
+        let taken = |range: &Range<usize>| {
+            whole
+                .iter()
+                .any(|(t, _)| t.start < range.end && range.start < t.end)
+                || (aliases.iter()).any(|a| a.start <= range.start && range.end <= a.end)
+        };
         // A word several people share is excused only where it is for
         // each of them: counted as the first it is not excused for.
         let words = (self.name_words_in(text).into_iter())
-            .filter(|(range, _)| {
-                !taken
-                    .iter()
-                    .any(|t| t.start < range.end && range.start < t.end)
-            })
+            .filter(|(range, _)| !taken(range))
             .filter_map(|(range, owners)| {
                 let owner = owners.into_iter().find(|o| !excused(&range, alias(*o)))?;
                 Some((range, owner))
-            });
+            })
+            .collect::<Vec<_>>();
         whole
             .into_iter()
             .chain(words)

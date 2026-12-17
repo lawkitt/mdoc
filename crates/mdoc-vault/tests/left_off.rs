@@ -517,6 +517,12 @@ fn a_keep_excuses_only_its_own_name() {
             (&["Northwind"], Organization),
             ("Northwind Müller", Organization),
         ),
+        // #1910 review 12: and one standing beside it, its mark an entity.
+        (
+            "Northwind Mu&#776;ller wrote.",
+            (&["Northwind"], Organization),
+            ("Müller", Organization),
+        ),
     ] {
         let folder = Folder::new();
         let vault = folder.open();
@@ -630,6 +636,20 @@ fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
     );
     assert_eq!(vault.readiness(&prose).unwrap(), Readiness::Ready);
 
+    // #1910 review 12: "Ann, a" spells no Anna: the comma and the space
+    // still stand.
+    let fourth = common::new_project(&vault, "Fourth", &[]);
+    let anna = vault.names(&Owner::Project(fourth.id.clone())).unwrap();
+    anna.new_name(Person, &["Anna Petrova"], None).unwrap();
+    let witness = keeper(
+        &vault,
+        &fourth.id,
+        "Ann, a witness, testified.",
+        &["Ann"],
+        Person,
+    );
+    assert_eq!(vault.readiness(&witness).unwrap(), Readiness::Ready);
+
     // #1910 review 11: "50/50, 50/50", both kept, spells no third 50/50
     // from the second half of one and the first of the other.
     let halves = keeper(
@@ -727,6 +747,33 @@ fn an_alias_shaped_word_of_no_name_hides_nothing() {
             "{text}"
         );
     }
+}
+
+/// #1910 review 12: an alias over part of a person's word hides none of it.
+/// The letter keeps "Acme" in "Acme Smith-Jones"; "Smith" is another
+/// name's custom alias. Once another document replaces Alice Smith-Jones,
+/// it is not Ready.
+#[test]
+fn an_alias_over_part_of_a_word_hides_none_of_it() {
+    use Category::{Organization, Person};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = matter(&vault);
+    let door = vault.names(&Owner::Project(project.clone())).unwrap();
+    door.new_name(Organization, &["Big Corp"], Some("Smith"))
+        .unwrap();
+    let letter = keeper(
+        &vault,
+        &project,
+        "Acme Smith-Jones signed.",
+        &["Acme"],
+        Organization,
+    );
+    replaced_elsewhere(&vault, &project, "Alice Smith-Jones", Person);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
 }
 
 /// #1910 review 11: Hangul written as jamo reads as its syllables. The
