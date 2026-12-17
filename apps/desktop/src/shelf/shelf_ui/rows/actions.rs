@@ -62,9 +62,6 @@ impl ShelfRows {
             .map(|preview| row::fit_preview(preview, row::PREVIEW_WIDTH, window));
         self.titles[index] = row::fit_title(&now, window);
         self.documents[index] = now;
-        // A Project's name may have hidden since the shelf opened: every
-        // row's badge as it shows now.
-        workspace.relabel(&mut self.documents, cx);
         text
     }
 
@@ -88,7 +85,6 @@ impl ShelfRows {
             .unwrap_or_else(|| self.checked_again(index, window, cx));
         #[cfg(not(test))]
         let text = self.checked_again(index, window, cx);
-        cx.emit(ShelfRowsEvent::Rechecked);
         let Some(text) = text else {
             if let Some(document) = self.documents.get(index) {
                 self.refused = Some(index);
@@ -144,7 +140,6 @@ impl ShelfRows {
             .unwrap_or_else(|| self.checked_again(index, window, cx));
         #[cfg(not(test))]
         let text = self.checked_again(index, window, cx);
-        cx.emit(ShelfRowsEvent::Rechecked);
         let Some(text) = text else {
             cx.notify();
             return;

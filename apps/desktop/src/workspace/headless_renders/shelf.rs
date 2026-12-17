@@ -156,10 +156,6 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 pending: 0,
                 checking: false,
                 names: restorable(names.clone()),
-                counted: restorable(names.clone()),
-                excused: Vec::new(),
-                excuses: false,
-                excluded: Vec::new(),
                 project: Some(link.clone()),
                 edited: at(14),
                 stored: None,
@@ -175,10 +171,6 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 pending: 0,
                 checking: false,
                 names: restorable(names.clone()),
-                counted: restorable(names.clone()),
-                excused: Vec::new(),
-                excuses: false,
-                excluded: Vec::new(),
                 project: None,
                 edited: at(13),
                 stored: None,
@@ -194,10 +186,6 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 pending: 2,
                 checking: false,
                 names: restorable(names.clone()),
-                counted: restorable(names.clone()),
-                excused: Vec::new(),
-                excuses: false,
-                excluded: Vec::new(),
                 project: Some(link.clone()),
                 edited: at(12),
                 stored: None,
@@ -220,14 +208,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
             scanned: true,
             moved: false,
             outbound: Some(Err(mdoc_vault::Readiness::ChangedSinceReview)),
-            excuses: false,
-            excluded: Vec::new(),
         }));
-    }
-    // As the window names a Project (`Workspace::project_label`).
-    let label = crate::shelf::shown_label(&link.name, &restorable(names), &[]);
-    for row in documents.iter_mut().filter(|row| row.project.is_some()) {
-        row.project_label = label.clone();
     }
     let source = ClipboardSource::Project {
         id: link.id.clone(),
@@ -257,10 +238,6 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
         pending: 2,
         checking: false,
         names: restorable(names.clone()),
-        counted: restorable(names.clone()),
-        excused: Vec::new(),
-        excuses: false,
-        excluded: Vec::new(),
         project: Some(link.clone()),
         edited: at(14),
         stored: None,
@@ -297,14 +274,7 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
             scanned,
             moved: false,
             outbound: Some(Err(readiness)),
-            excuses: false,
-            excluded: Vec::new(),
         }));
-    }
-    // As the window names a Project (`Workspace::project_label`).
-    let label = crate::shelf::shown_label(&link.name, &restorable(names), &[]);
-    for row in documents.iter_mut().filter(|row| row.project.is_some()) {
-        row.project_label = label.clone();
     }
     let source = ClipboardSource::Project {
         id: link.id.clone(),
@@ -363,10 +333,6 @@ fn demos() -> Result<Vec<ShelfDocument>> {
                 pending: 0,
                 checking: false,
                 names: restorable(names.clone()),
-                counted: restorable(names.clone()),
-                excused: Vec::new(),
-                excuses: false,
-                excluded: Vec::new(),
                 project: None,
                 edited: at(14 - index as u64),
                 stored: None,

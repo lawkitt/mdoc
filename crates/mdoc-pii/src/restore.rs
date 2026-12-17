@@ -153,67 +153,6 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
     (roots, primaries)
 }
 
-/// `text` with each format character `format` (nothing: it joins; a
-/// space: it parts; `None`: as written), and where each character starts
-/// there and in `text`, the end last.
-fn joined(text: &str, format: Option<&str>) -> (String, Vec<(usize, usize)>) {
-    let (mut out, mut starts) = (String::with_capacity(text.len()), Vec::new());
-    for (at, c) in text.char_indices() {
-        starts.push((out.len(), at));
-        match format.filter(|_| super::view::format_character(c)) {
-            Some(format) => out.push_str(format),
-            None => out.push(c),
-        }
-    }
-    starts.push((out.len(), text.len()));
-    (out, starts)
-}
-
-/// Where `range` of a text made from another stands in that one, by
-/// `starts` ([`joined`]): a piece it touches is taken whole.
-fn mapped(starts: &[(usize, usize)], range: &Range<usize>) -> Range<usize> {
-    let start = starts.partition_point(|(at, _)| *at <= range.start);
-    let end = starts.partition_point(|(at, _)| *at < range.end);
-    starts[start.saturating_sub(1)].1..starts[end.min(starts.len() - 1)].1
-}
-
-/// [`joined`], then each character (extended grapheme cluster) in NFC: a
-/// mark past a format character composes with its letter
-/// ("Mu&#8203;&#776;ller" joined reads "Müller"). `None` when it reads the
-/// same.
-fn composed(text: &str, format: Option<&str>) -> Option<(String, Vec<(usize, usize)>)> {
-    use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
-    use unicode_segmentation::UnicodeSegmentation;
-    if is_nfc_quick(text.chars()) == IsNormalized::Yes
-        && (format.is_none() || !text.contains(super::view::format_character))
-    {
-        return None;
-    }
-    let (pre, from) = joined(text, format);
-    let mut out = String::with_capacity(text.len());
-    let mut starts = Vec::new();
-    for (at, character) in pre.grapheme_indices(true) {
-        starts.push((out.len(), from[from.partition_point(|(p, _)| *p < at)].1));
-        out.extend(character.nfc());
-    }
-    starts.push((out.len(), text.len()));
-    (out != text).then_some((out, starts))
-}
-
-/// The leftmost and longest of `found`, non-overlapping, in order.
-fn leftmost_longest(mut found: Vec<(Range<usize>, usize)>) -> Vec<(Range<usize>, usize)> {
-    found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
-    let mut last = 0;
-    found.retain(|(range, _)| {
-        let keep = range.start >= last;
-        if keep {
-            last = range.end;
-        }
-        keep
-    });
-    found
-}
-
 /// Alias lookup for one source document's identities.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {
@@ -709,17 +648,6 @@ impl RestoreMap {
     pub fn is_empty(&self) -> bool {
         self.identities.is_empty()
     }
-    /// The aliases of names in `text` as written: tokens naming an
-    /// identity, spelled as its alias now or before, in source order. Not
-    /// a loose spelling ("CASE 1" of CASE_1), nor text shaped like an
-    /// alias that names nobody.
-    pub fn aliases(&self, text: &str) -> Vec<Token> {
-        let mut tokens = self.tokens(text);
-        tokens.retain(|token| {
-            (token.identity).is_some_and(|index| self.written_as(index, &text[token.range.clone()]))
-        });
-        tokens
-    }
     /// Alias-shaped tokens in `text`, in source order and non-overlapping.
     pub fn tokens(&self, text: &str) -> Vec<Token> {
         let mut tokens = generated_tokens(text, &|key| {
@@ -842,196 +770,15 @@ impl RestoreMap {
     /// originals are read as detection reads them (`view`): "Ann&#97;
     /// Petrova" is "Anna Petrova".
     pub fn known_names(&self, text: &str) -> usize {
-        self.known_names_outside(text, &[])
-    }
-    /// [`Self::known_names`], but a name found wholly inside one of
-    /// `excused`, ranges of `text`, is not counted: inside a Not a name
-    /// mention (no alias) any name, inside a Keep (the alias its name shows
-    /// as) only that name; an empty alias, a Keep of no name, excuses none
-    /// but is read against as the others are. Every name is found in the whole text, overlaps
-    /// included, before any is excused, so one reaching past an excused
-    /// range or another name inside it still counts: a Keep of "New York"
-    /// excuses neither "New York University" nor "York University".
-    ///
-    /// The text with each excused range blanked is read too, as a boundary
-    /// there, and, where a format character stands (a zero-width space, a
-    /// soft hyphen), written or as an entity, the text read with it as
-    /// written, joining its neighbours and parting them. A name any of
-    /// those reads finds counts.
-    ///
-    /// Against an excused range no boundary is trusted: a name, or a word
-    /// of a person's, whose letters and digits stand in a row there
-    /// (`near_excused`), whatever joins or parts them, counts unless the
-    /// range excuses it. Text that only spells a name across a word's edge
-    /// ("Ann announced", "Ann" kept) is refused too: the accepted limit.
-    pub fn known_names_outside(
-        &self,
-        text: &str,
-        excused: &[(Range<usize>, Option<String>)],
-    ) -> usize {
-        self.known_aliases_outside(text, excused).len()
-    }
-    /// The aliases of the names [`Self::known_names_outside`] counts.
-    pub fn known_aliases_outside(
-        &self,
-        text: &str,
-        excused: &[(Range<usize>, Option<String>)],
-    ) -> HashSet<String> {
-        // Same lengths, so `excused` stands where it did.
-        let spaced = text.contains(super::view::format_character).then(|| {
-            text.chars()
-                .map(|c| {
-                    if super::view::format_character(c) {
-                        " ".repeat(c.len_utf8())
-                    } else {
-                        c.to_string()
-                    }
-                })
-                .collect::<String>()
-        });
-        let mut found = HashSet::new();
-        for text in std::iter::once(text).chain(spaced.as_deref()) {
-            found.extend(self.leftovers_outside(text, excused));
-            if !excused.is_empty() {
-                let mut blanked = text.to_owned();
-                for (range, _) in excused {
-                    if let Some(blank) = blanked.get(range.clone()).map(|b| " ".repeat(b.len())) {
-                        blanked.replace_range(range.clone(), &blank);
-                    }
-                }
-                found.extend(self.leftovers_outside(&blanked, &[]));
-            }
-        }
-        found.extend(self.near_excused(text, excused));
-        found
-    }
-    /// The names whose letters and digits, folded (NFC, lowercase), stand
-    /// in a row in `text` as detection reads it, overlapping one of
-    /// `excused` or next to one: by alias, as `leftovers` counts them.
-    /// Whatever stands between letters parts nothing.
-    ///
-    /// Not counted: a name one range that excuses it holds whole, all its
-    /// letters (two Not a name marks never excuse one together), and one
-    /// wholly inside an alias of a name as the text sends it.
-    fn near_excused(
-        &self,
-        text: &str,
-        excused: &[(Range<usize>, Option<String>)],
-    ) -> HashSet<String> {
-        if excused.is_empty() {
-            return HashSet::new();
-        }
-        // Its originals, and so their words, as detection reads them.
-        let decoded = self.decoded_originals(None);
-        decoded
-            .as_ref()
-            .unwrap_or(self)
-            .near_excused_in(text, excused)
-    }
-    fn near_excused_in(
-        &self,
-        text: &str,
-        excused: &[(Range<usize>, Option<String>)],
-    ) -> HashSet<String> {
-        use unicode_normalization::UnicodeNormalization;
-        use unicode_segmentation::UnicodeSegmentation;
-        let view = super::view::View::new(text);
-        // Each character (extended grapheme cluster) in NFC, its letters
-        // and digits lowercased, as `view::occurrences` reads a wording.
-        let folds = |character: &str| -> String {
-            (character.nfc())
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect()
-        };
-        // Each folded character's byte in `folded`, and where its
-        // character stands in `text`.
-        // Format characters go first: a mark past one is its letter's.
-        let (pre, from) = joined(&view.text, Some(""));
-        let (mut folded, mut starts, mut places) = (String::new(), Vec::new(), Vec::new());
-        for (at, character) in pre.grapheme_indices(true) {
-            let shown = mapped(&from, &(at..at + character.len()));
-            let place = view.source_offset(shown.start, false)..view.source_offset(shown.end, true);
-            for lower in folds(character).chars() {
-                starts.push(folded.len());
-                places.push(place.clone());
-                folded.push(lower);
-            }
-        }
-        // Each name and word of a person's, folded, with who has it.
-        let (mut patterns, mut owners) = (Vec::<String>::new(), Vec::<Vec<usize>>::new());
-        let (words, word_owners) = self.name_words();
-        let originals = (self.identities.iter().enumerate()).flat_map(|(index, identity)| {
-            (identity.originals.iter()).map(move |original| (&**original, vec![index]))
-        });
-        for (name, indexes) in originals.chain(words.into_iter().zip(word_owners)) {
-            let pattern: String = joined(name, Some(""))
-                .0
-                .graphemes(true)
-                .map(folds)
-                .collect();
-            if pattern.is_empty() {
-                continue;
-            }
-            let at = (patterns.iter().position(|p| *p == pattern)).unwrap_or_else(|| {
-                patterns.push(pattern);
-                owners.push(Vec::new());
-                patterns.len() - 1
-            });
-            owners[at].extend(indexes);
-        }
-        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
-            return HashSet::new();
-        };
-        // Aliases as the text sends them ("Sm&#105;th" is none), but over
-        // a Keep.
-        let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
-            .map(|token| token.range)
-            .filter(|a| {
-                (excused.iter())
-                    .all(|(e, only)| only.is_none() || e.end <= a.start || a.end <= e.start)
-            })
-            .collect();
-        let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
-        let mut found = HashSet::new();
-        for m in matcher.find_overlapping_iter(&folded) {
-            let first = starts.partition_point(|s| *s < m.start());
-            let last = starts.partition_point(|s| *s < m.end()) - 1;
-            let range = places[first].start..places[last].end;
-            // With the folded characters on either side.
-            let near =
-                places[first.saturating_sub(1)].start..places[(last + 1).min(places.len() - 1)].end;
-            let touches = (excused.iter()).any(|(e, _)| e.start < near.end && near.start < e.end);
-            if !touches || (aliases.iter()).any(|a| a.start <= range.start && range.end <= a.end) {
-                continue;
-            }
-            let excuses = |owner: usize| {
-                (excused.iter()).any(|(e, only)| {
-                    e.start <= range.start
-                        && range.end <= e.end
-                        && only.as_deref().is_none_or(|a| a == alias(owner))
-                })
-            };
-            if let Some(owner) = (owners[m.pattern().as_usize()].iter()).find(|o| !excuses(**o)) {
-                found.insert(alias(*owner).to_owned());
-            }
-        }
-        found
-    }
-    /// This map with each original as detection reads it ("Ann&#97;" is
-    /// "Anna"), [`composed`] with `format`; `None` when none reads
-    /// otherwise.
-    fn decoded_originals(&self, format: Option<&str>) -> Option<Self> {
-        let read = |value: &str| -> String {
-            let decoded = super::view::decoded(value);
-            composed(&decoded, format).map_or_else(|| decoded.into_owned(), |(read, _)| read)
-        };
-        let changed = |value: &str| read(value) != value;
-        let references = (self.identities.iter())
+        let decoded = super::view::decoded(text);
+        let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
+        let references = self
+            .identities
+            .iter()
             .flat_map(|identity| &identity.originals)
             .any(|original| changed(original));
-        if !references {
-            return None;
+        if !references && matches!(decoded, Cow::Borrowed(_)) {
+            return self.leftovers(text);
         }
         let entries = (self
             .identities
@@ -1041,7 +788,7 @@ impl RestoreMap {
         .map(|((name, earlier), merged_into)| {
             let mut name = name.clone();
             for original in &mut name.originals {
-                *original = Arc::from(read(original));
+                *original = Arc::from(super::view::decoded(original).as_ref());
             }
             Entry {
                 name,
@@ -1050,146 +797,36 @@ impl RestoreMap {
             }
         })
         .collect();
-        Some(Self::build(entries, self.retired.clone()))
+        Self::build(entries, self.retired.clone()).leftovers(&decoded)
     }
-    /// The aliases [`Self::known_names_outside`] finds in `text` itself.
-    fn leftovers_outside(
-        &self,
-        text: &str,
-        excused: &[(Range<usize>, Option<String>)],
-    ) -> HashSet<String> {
-        let view = super::view::View::new(text);
-        // An alias as the text sends it, but over a kept wording: what a
-        // word inside it is part of.
-        let aliases: Vec<Range<usize>> = (self.aliases(text).into_iter())
-            .map(|token| token.range)
-            .filter(|range| {
-                (excused.iter())
-                    .all(|(e, only)| only.is_none() || e.end <= range.start || range.end <= e.start)
-            })
-            .collect();
-        // The text as detection reads it, and as sent, its references
-        // decoded only: what detection reads past (a footnote's label)
-        // still leaves.
-        // Each with where its pieces stand in `text`, the view's own way
-        // when none.
-        let sent = super::view::references_decoded(text);
-        let mut bases = vec![(view.text.as_ref(), None)];
-        if !view.is_source() {
-            bases.push((sent.0.as_str(), Some(sent.1.as_slice())));
-        }
-        let to_source = |starts: Option<&[(usize, usize)]>, range: Range<usize>| match starts {
-            Some(starts) => mapped(starts, &range),
-            None => view.source_offset(range.start, false)..view.source_offset(range.end, true),
-        };
-        // Each character (extended grapheme cluster) in NFC as the names
-        // are: a mark an entity left composes with its letter
-        // ("Mu&#776;ller" reads "Müller"). A format character stays, as a
-        // name may spell it too, and is read joining its neighbours and
-        // parting them.
-        let formats = match bases
+    fn leftovers(&self, text: &str) -> usize {
+        let whole = self.originals_in(text);
+        // A word inside a whole original or an alias is no leftover of its
+        // own: a custom alias may share a word with an original.
+        let taken: Vec<Range<usize>> = whole
             .iter()
-            .any(|(base, _)| base.contains(super::view::format_character))
-        {
-            true => &[None, Some(""), Some(" ")][..],
-            false => &[None],
-        };
-        let mut found = HashSet::new();
-        for &format in formats {
-            let decoded = self.decoded_originals(format);
-            let names = decoded.as_ref().unwrap_or(self);
-            for &(base, starts) in &bases {
-                let composed = composed(base, format);
-                let read = (composed.as_ref()).map_or(base, |(text, _)| text.as_str());
-                // Where a name found in the text as read stands in `text`:
-                // an entity or a join it touches is taken whole, markup
-                // around it not.
-                let source = |range: &Range<usize>| match &composed {
-                    None => to_source(starts, range.clone()),
-                    Some((_, composed)) => to_source(starts, mapped(composed, range)),
-                };
-                let inside = |range: &Range<usize>, alias: &str| {
-                    let range = source(range);
-                    (excused.iter()).any(|(e, only)| {
-                        e.start <= range.start
-                            && range.end <= e.end
-                            && only.as_deref().is_none_or(|a| a == alias)
-                    })
-                };
-                let in_alias = |range: &Range<usize>| {
-                    let range = source(range);
-                    (aliases.iter()).any(|a| a.start <= range.start && range.end <= a.end)
-                };
-                found.extend(names.leftovers(read, inside, in_alias));
-            }
-        }
-        found
-    }
-    /// The aliases of the names `text` holds as written, but those
-    /// `excused` says of where they stand and the alias they show as. A
-    /// word wholly `in_alias` is the alias's.
-    fn leftovers(
-        &self,
-        text: &str,
-        excused: impl Fn(&Range<usize>, &str) -> bool,
-        in_alias: impl Fn(&Range<usize>) -> bool,
-    ) -> HashSet<String> {
-        let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
-        // Excused before overlaps are settled: an excused name never hides
-        // another one over it, a whole name or a word of one.
-        let counted: Vec<_> = (self.whole_originals(text).into_iter())
-            .filter(|(range, owner)| !excused(range, alias(*owner)))
+            .map(|(range, _)| range.clone())
+            .chain(self.tokens(text).into_iter().map(|token| token.range))
             .collect();
-        let whole = leftmost_longest(counted);
-        // A word over a whole original, or wholly inside an alias of a
-        // name as written, is no leftover of its own: a custom alias may
-        // share a word with an original. An alias over part of a word
-        // ("Smith" of "Smith-Jones"), alias-shaped text naming nobody, or a
-        // loose spelling of an alias hides nothing.
-        let taken = |range: &Range<usize>| {
-            whole
+        let words = self.name_words_in(text).into_iter().filter(|(range, _)| {
+            !taken
                 .iter()
-                .any(|(t, _)| t.start < range.end && range.start < t.end)
-                || in_alias(range)
-        };
-        // A word several people share is excused only where it is for
-        // each of them: counted as the first it is not excused for.
-        let words = (self.name_words_in(text).into_iter())
-            .filter(|(range, _)| !taken(range))
-            .filter_map(|(range, owners)| {
-                let owner = owners.into_iter().find(|o| !excused(&range, alias(*o)))?;
-                Some((range, owner))
-            })
-            .collect::<Vec<_>>();
+                .any(|t| t.start < range.end && range.start < t.end)
+        });
         whole
             .into_iter()
             .chain(words)
-            .map(|(_, owner)| alias(owner).to_owned())
-            .collect()
+            .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
+            .collect::<HashSet<_>>()
+            .len()
     }
     /// Lone words of multi-word person originals in `text`, exact and
-    /// whole, with every identity that has each, in order. Only name-like
-    /// words: 3+ letters, not starting lowercase, no courtesy title, so
+    /// whole, with the first identity that has each. Only name-like words:
+    /// 3+ letters, not starting lowercase, no courtesy title, so
     /// "Ms", "van" and initials never count.
-    fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, Vec<usize>)> {
-        let (patterns, owners) = self.name_words();
-        if patterns.is_empty() {
-            return Vec::new();
-        }
-        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
-            return Vec::new();
-        };
-        matcher
-            .find_overlapping_iter(text)
-            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()].clone()))
-            .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
-            .collect()
-    }
-    /// The name-like words of multi-word person originals, each with every
-    /// identity that has it, in order ([`Self::name_words_in`]).
-    fn name_words(&self) -> (Vec<&str>, Vec<Vec<usize>>) {
+    fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
         let mut patterns: Vec<&str> = Vec::new();
-        let mut owners: Vec<Vec<usize>> = Vec::new();
+        let mut owners = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
             if identity.category != Category::Person {
                 continue;
@@ -1209,28 +846,28 @@ impl RestoreMap {
                 for word in words {
                     let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
                         && !word.starts_with(char::is_lowercase);
-                    match patterns.iter().position(|p| *p == word) {
-                        _ if !name_like => {}
-                        Some(at) if !owners[at].contains(&index) => owners[at].push(index),
-                        Some(_) => {}
-                        None => {
-                            patterns.push(word);
-                            owners.push(vec![index]);
-                        }
+                    if name_like && !patterns.contains(&word) {
+                        patterns.push(word);
+                        owners.push(index);
                     }
                 }
             }
         }
-        (patterns, owners)
+        if patterns.is_empty() {
+            return Vec::new();
+        }
+        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
+            return Vec::new();
+        };
+        matcher
+            .find_overlapping_iter(text)
+            .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()]))
+            .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
+            .collect()
     }
     /// Known originals in `text` with their identity index: exact wording,
     /// whole words, then the leftmost and longest of those, non-overlapping.
     fn originals_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
-        leftmost_longest(self.whole_originals(text))
-    }
-    /// Known originals in `text` with their identity index: exact wording,
-    /// whole words, overlapping ones included.
-    fn whole_originals(&self, text: &str) -> Vec<(Range<usize>, usize)> {
         let mut patterns: Vec<Cow<'_, str>> = Vec::new();
         let mut owners = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
@@ -1257,20 +894,34 @@ impl RestoreMap {
         else {
             return Vec::new();
         };
-        // Whole words first: a longer match that is not a whole word must not
-        // hide a shorter one that is.
-        matcher
+        // Whole words first, then the leftmost and longest of those: a longer
+        // match that is not a whole word must not hide a shorter one that is.
+        let mut found: Vec<_> = matcher
             .find_overlapping_iter(text)
             .map(|m| (m.start()..m.end(), owners[m.pattern().as_usize()]))
             .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
-            .collect()
+            .collect();
+        found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+        let mut last = 0;
+        found.retain(|(range, _)| {
+            let keep = range.start >= last;
+            if keep {
+                last = range.end;
+            }
+            keep
+        });
+        found
     }
     /// Alias tokens of `text` written exactly as an identity's current or
     /// earlier alias, in source order: what a stored document's text
     /// holds of its names.
     pub fn exact_aliases<'t>(&self, text: &'t str) -> Vec<&'t str> {
-        (self.aliases(text).into_iter())
-            .map(|token| &text[token.range])
+        self.tokens(text)
+            .into_iter()
+            .filter_map(|token| {
+                let written = &text[token.range.clone()];
+                self.written_as(token.identity?, written).then_some(written)
+            })
             .collect()
     }
     /// The alias the group of identity `index` shows as: its shown

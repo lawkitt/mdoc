@@ -58,9 +58,7 @@ impl CompanionView {
                     let _ = this.update_in(cx, |this, window, cx| this.refresh(window, cx));
                 }));
             }
-            // The companion has no clipboard sources; the rows relabel
-            // themselves.
-            ShelfRowsEvent::Dragged(_) | ShelfRowsEvent::Rechecked => {}
+            ShelfRowsEvent::Dragged(_) => {}
             ShelfRowsEvent::Open(index) => this.open_row(index, None, cx),
             ShelfRowsEvent::Step(index, step) => this.open_row(index, Some(step), cx),
         });

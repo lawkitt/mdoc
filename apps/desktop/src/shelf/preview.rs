@@ -256,17 +256,14 @@ fn breaks_as_spaces(line: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-/// Lowercase letters and digits of `text` as NFC writes it, its HTML tags
-/// left out when it is rendered Markdown (`markup`): how a name reads
-/// however it was split or composed. A title or a Project's name shows as
-/// written, "<" and all.
-fn squeezed(text: &str, markup: bool) -> String {
-    use unicode_normalization::UnicodeNormalization;
+/// Lowercase letters and digits of `text`, its HTML tags left out: how a
+/// name reads however it was split.
+fn squeezed(text: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
-    for c in text.nfc() {
+    for c in text.chars() {
         match c {
-            '<' if markup => in_tag = true,
+            '<' => in_tag = true,
             '>' if in_tag => in_tag = false,
             c if !in_tag && c.is_alphanumeric() => out.extend(c.to_lowercase()),
             _ => {}
@@ -275,71 +272,20 @@ fn squeezed(text: &str, markup: bool) -> String {
     out
 }
 
-/// Whether `text` still spells out a known name of `words` words and
-/// `chars` letters and digits or more, ignoring the spaces, marks and, in
-/// rendered Markdown (`markup`), tags around and between them. The
-/// preview's last line of defence against a split the masking did not see
-/// (two words, four of them); a title's or a Project name's against any
-/// name run into another word (any).
-fn spells_an_original(
-    text: &str,
-    names: &RestoreMap,
-    words: usize,
-    chars: usize,
-    markup: bool,
-) -> bool {
-    let text = squeezed(text, markup);
+/// Whether `text` still spells out a known name of two words or more,
+/// ignoring the spaces, marks and tags between its letters. The preview's
+/// last line of defence against a split the masking did not see.
+fn spells_an_original(text: &str, names: &RestoreMap) -> bool {
+    let text = squeezed(text);
     names
         .names()
         .iter()
         .flat_map(|identity| identity.originals.iter())
-        .filter(|original| original.split_whitespace().count() >= words)
-        .map(|original| squeezed(original, markup))
-        .any(|original| {
-            let count = original.chars().count();
-            count > 0 && count >= chars && text.contains(&original)
-        })
+        .filter(|original| original.split_whitespace().nth(1).is_some())
+        .map(|original| squeezed(original))
+        .any(|original| original.chars().count() >= 4 && text.contains(&original))
 }
 
-/// A document's title or a Project's name as the shelf shows it, in a
-/// row, its drag card or the clipboard's "Names from": masked with every
-/// name `names` knows, each wording also as a preview shows it
-/// ([`preview_names`]). `None` while it still shows one, as a whole word
-/// or with only marks between its letters and digits, however short; the
-/// caller shows a neutral title, or no label. An alias it shows never
-/// counts as spelling one. `excluded` are wordings kept or marked Not a
-/// name, which may have no name in `names`: one spelled out in `text` the
-/// same way, as written or as it shows, gives `None` too.
-pub(crate) fn shown_label(text: &str, names: &Restorable, excluded: &[String]) -> Option<String> {
-    // Each wording as its Markdown writes it and as it shows ("AT&amp;T"
-    // shows "AT&T").
-    let folded = squeezed(text, false);
-    if (excluded.iter())
-        .flat_map(|wording| {
-            [
-                squeezed(wording, false),
-                squeezed(wording, true),
-                squeezed(&mdoc_pii::view::decoded(wording), false),
-            ]
-        })
-        .any(|wording| !wording.is_empty() && folded.contains(&wording))
-    {
-        return None;
-    }
-    let names = RestoreMap::from_restorable(preview_names(names));
-    let (masked, _) = names.pseudonymize(text);
-    let mut parts = Vec::new();
-    let mut at = 0;
-    // Only an alias of a name as written: text shaped like one stays.
-    for token in names.aliases(&masked) {
-        parts.push(&masked[at..token.range.start]);
-        at = token.range.end;
-    }
-    parts.push(&masked[at..]);
-    let shows = names.known_names(&masked) > 0
-        || (parts.into_iter()).any(|part| spells_an_original(part, &names, 1, 1, false));
-    (!shows).then_some(masked)
-}
 /// `line` without its leading blockquote markers (each with one space
 /// after it), keeping the indentation after them. Four spaces or more
 /// before a `>` make code, not a quote.
@@ -538,15 +484,13 @@ fn block_content(mut line: &str) -> &str {
     }
 }
 
-/// `names` with each wording also in the wording a preview shows it in,
-/// read as a preview reads its text: entities decoded and runs of
-/// whitespace (non-breaking spaces too) as one space, so a stored
-/// "Anna  Petrova" or "Northwind&#160;Medical" is masked as it shows.
+/// `names` with each wording also in the wording a preview shows it in:
+/// runs of whitespace (non-breaking spaces too) as one space, so a stored
+/// "Anna  Petrova" is masked once the preview has collapsed it.
 fn preview_names(names: &Restorable) -> Restorable {
     let collapsed = |wording: &str| -> Option<Arc<str>> {
-        let one = plain_line(wording).text;
-        let one = one.trim_start();
-        (!one.is_empty() && one != wording).then(|| one.into())
+        let one = wording.split_whitespace().collect::<Vec<_>>().join(" ");
+        (one != wording).then(|| one.into())
     };
     let mut names = names.clone();
     for name in &mut names.names {
@@ -605,8 +549,8 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     // name, so it shows only when its text runs well past the preview's
     // length, which keeps that end out of sight; either way it is the last.
     //
-    // A paragraph that still holds or spells out a known name once masked,
-    // whole and before any cut, gives no preview at all (`refused`).
+    // A paragraph that still spells out a known name once masked, whole
+    // and before any cut, gives no preview at all (`refused`).
     let refused = std::cell::Cell::new(false);
     let finish = |paragraph: &mut String, styled: &mut Styled, capped: bool| -> bool {
         let source = std::mem::take(paragraph);
@@ -621,9 +565,7 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
                 ..Styled::default()
             };
         }
-        // As it shows, entities decoded ("AT&amp;T" reads "AT&T"): a known
-        // name the masking missed is caught here.
-        if spells_an_original(&done.text, names, 2, 4, true) || names.known_names(&done.text) > 0 {
+        if spells_an_original(&done.text, names) {
             refused.set(true);
             return true;
         }
@@ -776,7 +718,7 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     if more {
         text.push('…');
     }
-    if spells_an_original(&text, names, 2, 4, true) {
+    if spells_an_original(&text, names) {
         return None;
     }
     let aliases = names

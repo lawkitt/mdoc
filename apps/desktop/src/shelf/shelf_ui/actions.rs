@@ -83,25 +83,6 @@ impl ShelfView {
         }
     }
 
-    /// The sources as they show now, as a row was checked again: a
-    /// Project's name may have hidden since the shelf opened. The pick
-    /// stays by its id.
-    pub(super) fn rechecked(&mut self, cx: &mut Context<Self>) {
-        let Ok(workspace) = self.workspace.read(cx) else {
-            return;
-        };
-        let sources = workspace.clipboard_sources(&workspace.project_labels(cx), cx);
-        self.source = (self.source.take())
-            .and_then(|source| sources.iter().find(|now| now.is(&source)).cloned());
-        if sources.len() != self.picker_rows.len() {
-            self.picker_rows = (sources.iter())
-                .map(|_| cx.focus_handle().tab_stop(true))
-                .collect();
-        }
-        self.sources = sources;
-        cx.notify();
-    }
-
     /// Copy for AI on row `index`, a click or a key: [`ShelfRows::copy`].
     pub(crate) fn copy(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.rows
@@ -185,7 +166,7 @@ impl ShelfView {
     }
 
     /// A picker entry: use its names, and close the picker.
-    pub(crate) fn choose(
+    pub(super) fn choose(
         &mut self,
         source: ClipboardSource,
         window: &mut Window,

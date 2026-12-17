@@ -55,8 +55,6 @@ tempfile = "3"
 url = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 unicode-segmentation = "1"
-# The shelf compares titles with names as NFC writes both (src/shelf/preview.rs).
-unicode-normalization = "=0.1.26"
 # The import card's password field wipes what was typed (src/ui/text_field.rs).
 zeroize = "1"
 # The recovery key's QR in Settings › Vault, drawn as quads; no image

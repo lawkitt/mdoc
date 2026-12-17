@@ -163,7 +163,7 @@ impl View {
         }
     }
 
-    pub(crate) fn source_offset(&self, at: usize, end: bool) -> usize {
+    fn source_offset(&self, at: usize, end: bool) -> usize {
         // The last edit starting before `at` (an end) or at it (a start).
         let index = self
             .edits
@@ -1413,36 +1413,6 @@ pub fn mojibake_space(after: &str) -> bool {
     })
 }
 
-/// A Unicode format character (general category Cf): invisible, it may
-/// join two words for a reader that drops it, or part them for one that
-/// does not. The readiness check reads it both ways.
-pub(crate) fn format_character(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}'
-            | '\u{600}'..='\u{605}'
-            | '\u{61c}'
-            | '\u{6dd}'
-            | '\u{70f}'
-            | '\u{890}'..='\u{891}'
-            | '\u{8e2}'
-            | '\u{180e}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206f}'
-            | '\u{feff}'
-            | '\u{fff9}'..='\u{fffb}'
-            | '\u{110bd}'
-            | '\u{110cd}'
-            | '\u{13430}'..='\u{1343f}'
-            | '\u{1bca0}'..='\u{1bca3}'
-            | '\u{1d173}'..='\u{1d17a}'
-            | '\u{e0001}'
-            | '\u{e0020}'..='\u{e007f}'
-    )
-}
-
 /// Characters that only break a word for the eye or a renderer: the soft
 /// hyphen and zero-width spaces and joiners ("Ма\u{ad}рина" is "Марина").
 fn invisible(c: char) -> bool {
@@ -1450,32 +1420,6 @@ fn invisible(c: char) -> bool {
         c,
         '\u{ad}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
     )
-}
-
-/// `source` with only its character references decoded ("Sm&#105;th"
-/// is "Smith"), as an app reading the Markdown may: each piece's start
-/// there and in `source`, the end last. A footnote's label, which
-/// detection reads past, stays.
-pub(crate) fn references_decoded(source: &str) -> (String, Vec<(usize, usize)>) {
-    let (mut out, mut starts, mut at) = (String::with_capacity(source.len()), Vec::new(), 0);
-    while let Some(c) = source[at..].chars().next() {
-        starts.push((out.len(), at));
-        match (c == '&')
-            .then(|| character_reference(&source[at..]))
-            .flatten()
-        {
-            Some((len, value)) => {
-                out.push_str(&value);
-                at += len;
-            }
-            None => {
-                out.push(c);
-                at += c.len_utf8();
-            }
-        }
-    }
-    starts.push((out.len(), source.len()));
-    (out, starts)
 }
 
 /// The character reference at the start of `text` (`&#97;`, `&#x61;`,

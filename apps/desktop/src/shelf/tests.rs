@@ -41,10 +41,6 @@ fn tab<'a>(id: u64, title: &'a str, text: &'a str, pending: usize) -> OpenTab<'a
         pending,
         checking: false,
         names: names(),
-        counted: names(),
-        excused: Vec::new(),
-        excuses: false,
-        excluded: Vec::new(),
         project: None,
         edited: at(id),
         stored: None,
@@ -326,6 +322,7 @@ fn a_stored_document_is_ready_only_when_the_outbound_check_passes() {
     assert_eq!(row.readiness, Readiness::Ready);
     assert_eq!(row.key, ShelfKey::Document(document_id(5)));
     assert_eq!(row.title, "PERSON_1");
+    assert_eq!(row.project_label.as_deref(), Some("PERSON_1 v ORG_1"));
     assert_eq!(row.text_for_ai(), Some(sent.as_str()));
     assert_eq!(row.preview.as_ref().unwrap().text, text);
     assert_eq!(row.file_name(), "Document 5 \u{2013} 2026-11-25.md");
@@ -450,8 +447,6 @@ fn stored<'a>(n: u8, title: &'a str, text: &'a str, outbound: Outbound) -> Store
         scanned: true,
         moved: false,
         outbound: Some(outbound),
-        excuses: false,
-        excluded: Vec::new(),
     }
 }
 

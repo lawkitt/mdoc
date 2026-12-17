@@ -12,7 +12,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
 pub(crate) const UNRESOLVED_ID: u64 = 1 << 62;
@@ -47,6 +47,11 @@ impl DocumentView {
         let review = &self.pii.review;
         (review.applied().iter()).any(|applied| review.identity(applied.step.identity).is_some())
     }
+    /// Every name the tab knows: its mapping, its Project's names and every
+    /// variant, pending and kept ones included, but not a mark taken back
+    /// (#1451), nor a wording an Undo left off here, by group and wording
+    /// (#1527 Decision 55). Any of them left in the text keeps the tab from
+    /// being ready.
     /// Its door's names, the tab's Project's or its own: what Restore and
     /// Pseudonymize Clipboard use.
     pub(crate) fn door_names(&self) -> Restorable {
@@ -55,24 +60,9 @@ impl DocumentView {
             pending: Vec::new(),
         }
     }
-    /// The names its readiness counts: its mapping, its Project's names and
-    /// every variant, pending and kept ones included, but not a mark taken
-    /// back (#1451), nor a wording an Undo left off or marked Not a name
-    /// here, by group and wording (#1527 Decision 55). Any of them left in
-    /// the text, but where its review excuses it, keeps the tab from being
-    /// ready.
     pub(crate) fn known_identities(&self) -> Restorable {
-        self.identities(self.left_off())
-    }
-    /// Every name the tab knows, a wording left off or marked Not a name
-    /// here included: what masks its shelf row, as a stored row's table
-    /// does. Readiness counts [`Self::known_identities`].
-    pub(crate) fn every_identity(&self) -> Restorable {
-        self.identities(|_: &str, _: &str| false)
-    }
-    /// Its door's names and its variants, but the wordings `off` says.
-    fn identities(&self, off: impl Fn(&str, &str) -> bool) -> Restorable {
         let review = &self.pii.review;
+        let off = self.left_off();
         let mut names = review.names().names();
         for name in &mut names {
             let id = name.id.clone();
@@ -90,31 +80,6 @@ impl DocumentView {
             })
             .collect();
         Restorable { names, pending }
-    }
-    /// Whether its review excuses a name written out, as its saved review
-    /// would say: a Keep, a Not a name mention, or a wording an Undo left
-    /// off here and not marked again. Its shelf row shows no preview then,
-    /// as a stored one does not.
-    pub(crate) fn excuses(&self) -> bool {
-        let review = &self.pii.review;
-        let marks = review.marks();
-        let held = review.marks_hold(&marks);
-        !review.kept_mentions().is_empty()
-            || !review.not_a_name_ranges().is_empty()
-            || review.left_off().iter().any(|left| !held(left))
-    }
-    /// The text of each mention it keeps or marks Not a name, whether or
-    /// not a name holds it: what its shelf row never shows.
-    pub(crate) fn excluded(&self, cx: &App) -> Vec<String> {
-        let review = &self.pii.review;
-        let text = self.editor.read(cx).text();
-        (review
-            .kept_mentions()
-            .into_iter()
-            .map(|(range, _, _)| range))
-        .chain(review.not_a_name_ranges())
-        .filter_map(|range| text.get(range).map(str::to_string))
-        .collect()
     }
     /// Pending mentions as readiness counts them: a wording an Undo left
     /// off here is proposed but excused (#1527 Decision 55).
@@ -164,36 +129,11 @@ impl DocumentView {
                 })
         }
     }
-    /// How many known names the text still holds as written, a name
-    /// standing wholly inside a kept mention excused: what keeps an applied
-    /// tab from being ready, as the shelf counts it.
+    /// How many known names the text still holds as written: what keeps an
+    /// applied tab from being ready, as the shelf counts it.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
         RestoreMap::from_restorable(self.known_identities())
-            .known_names_outside(self.editor.read(cx).text(), &self.excused_places())
-    }
-    /// Where its review excuses a name written out, as the Vault's check
-    /// does (names-saved.md): a mention marked Not a name, any name inside
-    /// it; a mention kept as written, only the name it keeps, by the alias
-    /// its group shows as now and its own. One kept of no name excuses none
-    /// (an empty alias) but still parts nothing beside it.
-    pub(crate) fn excused_places(&self) -> Vec<(Range<usize>, Option<String>)> {
-        let review = &self.pii.review;
-        let door = review.names();
-        let kept = (review.kept_mentions().into_iter()).flat_map(|(range, _, identity)| {
-            let identity = identity.and_then(|id| review.identity(id));
-            let own = identity.map(|identity| identity.alias.clone());
-            let shown = identity.and_then(|identity| door.shown(&identity.key));
-            let shown = shown
-                .map(|name| name.alias)
-                .filter(|alias| Some(alias) != own.as_ref());
-            let none = own.is_none().then(String::new);
-            (own.into_iter().chain(shown).chain(none))
-                .map(move |alias| (range.clone(), Some(alias)))
-        });
-        (review.not_a_name_ranges().into_iter())
-            .map(|range| (range, None))
-            .chain(kept)
-            .collect()
+            .known_names(self.editor.read(cx).text())
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

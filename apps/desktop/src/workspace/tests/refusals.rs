@@ -1,10 +1,10 @@
-//! Refusals in the editor: a kept name leaves as written, and marks by
+//! Refusals in the editor: a kept name refuses Copy for AI, and marks by
 //! hand taken back, undone or redone leave no name behind and bring none
 //! back. What may leave is still the readiness check's
 //! (`workspace::tests::exits`).
 use super::*;
 use crate::{review::CopyForAi, review::refusal::Refusal};
-use mdoc_pii::Category::{Other, Person};
+use mdoc_pii::Category::Person;
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";
 
@@ -36,47 +36,35 @@ fn copy_for_ai(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Optio
     view.read_with(cx, |view, _| view.copy_refusal.clone())
 }
 
-const CLAIM: &str = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
-
-/// A new Unfiled document holding [`CLAIM`], its full name replaced and the
-/// lone first name kept as written, as the popup's Keep does.
-fn kept_claim(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    dir: &std::path::Path,
-) -> Entity<DocumentView> {
-    kept_first_name(tabs, cx, dir, CLAIM, &["Павлова Марина Сергеевна"])
-}
-
-/// A new Unfiled document holding `text`, its `names` replaced and the
-/// lone first name "Марина" kept as written, as the popup's Keep does.
-fn kept_first_name(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    dir: &std::path::Path,
-    text: &str,
-    names: &[&str],
-) -> Entity<DocumentView> {
-    let path = dir.join("claim.md");
+/// Done when: a name the review kept as written (a Keep of a name the
+/// Project knows) is refused: Copy for AI copies nothing.
+#[gpui::test]
+fn a_kept_name_is_refused(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
+    let path = dir.path().join("claim.md");
     std::fs::write(&path, text).unwrap();
     tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
     cx.run_until_parked();
-    let view = active(tabs, cx);
+    let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
+        let name = "Павлова Марина Сергеевна";
         view.pii.set_reviewing(true);
-        let detections = (names.iter())
-            .map(|name| {
-                let start = text.find(name).unwrap();
-                mdoc_pii::Detection {
-                    range: start..start + name.len(),
+        (view.pii.review_mut())
+            .ingest(
+                text,
+                vec![mdoc_pii::Detection {
+                    range: 0..name.len(),
                     category: Person,
                     score: 1.,
                     recognizer: mdoc_pii::Recognizer::Model,
-                }
-            })
-            .collect();
-        (view.pii.review_mut()).ingest(text, detections).unwrap();
-        // Propagation proposes the lone first name.
+                }],
+            )
+            .unwrap();
+        // Propagation proposes the lone first name; keep it as written, as
+        // the popup's Keep does.
         let lone = (view.pii.review().variants().iter())
             .find(|variant| variant.original.as_ref() == "Марина")
             .expect("propagated first name");
@@ -90,121 +78,9 @@ fn kept_first_name(
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     written(cx);
-    view
-}
-
-/// Done when: a name the review kept as written leaves as written: an
-/// Unfiled document with a Keep is Ready, and Copy for AI copies the kept
-/// wording with every name replaced (names-saved.md; the maintainer,
-/// 2026-12-17).
-#[gpui::test]
-fn a_kept_name_copies_as_written(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let view = kept_claim(&tabs, cx, dir.path());
-    let text = copied(&view, cx);
-    assert!(text.ends_with(CLAIMED), "{text}");
-}
-
-/// What Copy for AI of `view` leaves on a clipboard that held "before".
-fn copied(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
     before(cx);
-    copy_for_ai(view, cx);
-    clipboard(cx)
-}
-
-/// [`CLAIM`] as it leaves: its full name replaced, the kept one as written.
-const CLAIMED: &str = "PERSON_1 работала аналитиком. Марина обратилась в суд.";
-
-/// Done when: once a reply of its own names the kept name, the keeper is
-/// refused (names-saved.md): Copy for AI copies nothing.
-#[gpui::test]
-fn a_kept_name_a_reply_names_is_refused(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let view = kept_claim(&tabs, cx, dir.path());
-    let first = copied(&view, cx);
-    assert!(
-        first.ends_with(CLAIMED),
-        "it copies before the reply: {first}"
-    );
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-        "PERSON_1 обратилась в суд.".into(),
-    ));
-    view.update_in(cx, |view, window, cx| {
-        view.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
-    });
-    written(cx);
-    assert_eq!(copied(&view, cx), "before");
-}
-
-/// Done when: a kept name still copies once the name it keeps is merged
-/// into another and the document is reopened: its Keep excuses the name
-/// its group shows as now.
-#[gpui::test]
-fn a_kept_name_merged_into_another_copies_once_reopened(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let text = "Павлова Марина Сергеевна встретила Boris Ivanov. Марина обратилась в суд.";
-    let names = ["Павлова Марина Сергеевна", "Boris Ivanov"];
-    let view = kept_first_name(&tabs, cx, dir.path(), text, &names);
-    view.update(cx, |view, cx| {
-        let review = view.pii.review();
-        let from = crate::names::identity_of(review, &key_of(review, "PERSON_1")).unwrap();
-        let into = crate::names::identity_of(review, &key_of(review, "PERSON_2")).unwrap();
-        view.merge_identities(from, into, cx);
-    });
-    written(cx);
-    let id = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let view = reopened(&tabs, cx, id);
-    let text = copied(&view, cx);
-    assert!(text.ends_with(". Марина обратилась в суд."), "{text}");
-}
-
-/// The key of the identity of `review` called `alias`.
-fn key_of(review: &mdoc_pii::Review, alias: &str) -> String {
-    let id = crate::names::called(review, alias).unwrap();
-    review.identity(id).unwrap().key.clone()
-}
-
-/// Done when: a value kept in one place and marked Not a name in another
-/// copies: each mention excuses the value where it stands.
-#[gpui::test]
-fn a_value_kept_once_and_not_a_name_once_copies(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let text = "Anna Petrova paid 18,500 in May and 18,500 in June.";
-    open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "paid.md",
-        text,
-        &[("Anna Petrova", Person)],
-    );
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, _, cx| {
-        let source = view.editor.read(cx).text().to_owned();
-        let start = source.find("18,500").unwrap();
-        let review = view.pii.review_mut();
-        let value = (review.add_manual(&source, start..start + 6, Other)).unwrap();
-        let mentions = review.variant(value).unwrap().mentions.clone();
-        let second = mentions[1].clone();
-        review.keep_mentions(mentions.into_iter().map(|range| (value, range)));
-        let silenced = std::iter::once((second.start, second.end)).collect();
-        review.not_a_name_mentions(Vec::new(), &silenced);
-        view.review_changed(cx);
-    });
-    written(cx);
-    let text = copied(&view, cx);
-    assert!(
-        text.ends_with("PERSON_1 paid 18,500 in May and 18,500 in June."),
-        "{text}"
-    );
+    copy_for_ai(&view, cx).expect("refused");
+    assert_eq!(clipboard(cx), "before");
 }
 
 /// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.
@@ -219,7 +95,7 @@ fn mark_by_hand(view: &Entity<DocumentView>, cx: &mut VisualTestContext, word: &
     draw(cx);
 }
 
-pub(super) fn cancel_mark(cx: &mut VisualTestContext) {
+fn cancel_mark(cx: &mut VisualTestContext) {
     click_toolbar(cx, "direct-cancel-addition");
 }
 
@@ -353,7 +229,7 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
 }
 
 /// Mark `word` by hand in `category`, as a pick in the pill's menu does.
-pub(super) fn mark_as(
+fn mark_as(
     view: &Entity<DocumentView>,
     cx: &mut VisualTestContext,
     word: &str,

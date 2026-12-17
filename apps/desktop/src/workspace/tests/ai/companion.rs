@@ -134,9 +134,7 @@ fn needs_review(
             .add_manual(text, at..at + name.len(), Person)
             .unwrap();
         if kept.contains(name) {
-            // As the popup's Keep does: each mention, kept as written.
-            let mentions = review.variant(id).unwrap().mentions.clone();
-            review.keep_mentions(mentions.into_iter().map(|range| (id, range)));
+            review.keep(id, None);
         }
     }
     let saved = review.save_names(text).unwrap();
@@ -253,12 +251,11 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
     crate::document::DocumentView::hold_scans(false);
 }
 
-/// Done when: a Keep left in the review leaves as written after the
-/// companion's Replace all: no other document of Lease replaces the name,
-/// so the document is Ready, and an AI app's read gets the kept wording
-/// with every other name replaced (names-saved.md).
+/// Done when: a Keep left in the review keeps the document not Ready after
+/// the companion's Replace all, as the window's rules say, and an AI app's
+/// read is still refused.
 #[gpui::test]
-fn a_kept_name_leaves_as_written_after_replace_all(cx: &mut TestAppContext) {
+fn a_kept_name_keeps_the_document_from_ai_after_replace_all(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(true);
     let fixture = fixture();
     let (tabs, cx, _notes) = shared_lease(cx, &fixture);
@@ -278,16 +275,15 @@ fn a_kept_name_leaves_as_written_after_replace_all(cx: &mut TestAppContext) {
     assert_eq!(proposals.len(), 1, "a Keep is no proposal");
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);
-    assert_eq!(
-        vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap(),
-        mdoc_vault::Readiness::Ready
-    );
-    let read = call(&tabs, cx, read_lease(&fixture));
-    let Answer::Ok(Done::Text { text, .. }) = read else {
-        panic!("readable: {read:?}");
-    };
-    let expected = format!("{} rents from Boris Ivanov.", proposals[0].alias);
-    assert!(text.contains(&expected), "{text}");
+    let (ready, left) = tab_review(&tabs, cx, &fixture).unwrap();
+    assert_eq!(left, 0);
+    let readiness = vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap();
+    assert_eq!(ready, readiness.is_ready(), "as the window's rules say");
+    assert!(!ready, "{readiness:?}");
+    assert!(matches!(
+        call(&tabs, cx, read_lease(&fixture)),
+        Answer::Ok(Done::NeedsReview { .. })
+    ));
     crate::document::DocumentView::hold_scans(false);
 }
 

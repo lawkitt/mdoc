@@ -12,7 +12,7 @@
 //! of the title; no document text goes to app data, and exports
 //! live in a private temporary folder until quit.
 
-use super::preview::{Preview, preview_lines, shown_label};
+use super::preview::{Preview, preview_lines};
 use super::text::neutral_name;
 use crate::workspace::ProjectLink;
 use mdoc_pii::{
@@ -20,7 +20,7 @@ use mdoc_pii::{
     restore::{Restorable, RestoreMap},
 };
 use mdoc_store::document_id::VaultId;
-use std::{ops::Range, time::SystemTime};
+use std::time::SystemTime;
 
 /// The shelf lists at most this many documents.
 pub(crate) const MAX_DOCUMENTS: usize = 8;
@@ -37,8 +37,8 @@ pub(crate) enum Readiness {
     /// Vault yet.
     Checking,
     /// A document whose text still holds this many known names by an
-    /// original wording: a name another document added to its Project
-    /// since, or a kept one another document or a reply now names.
+    /// original wording: a kept mention, or a name another document added
+    /// to its Project since.
     NamesNotReplaced(usize),
     /// A document whose stored text is not the text it saved while ready.
     ChangedSinceReview,
@@ -90,12 +90,11 @@ fn refused(readiness: mdoc_vault::Readiness) -> Readiness {
 #[derive(Clone, Debug)]
 pub(crate) struct ShelfDocument {
     pub key: ShelfKey,
-    /// The title as [`shown_label`] shows it, or a neutral one while that
-    /// would still show a name.
+    /// The title with known originals pseudonymized.
     pub title: String,
     pub project: Option<ProjectLink>,
-    /// Its Project's name as the window shows it
-    /// (`Workspace::project_label`); none while it may not show.
+    /// The Project's name as the row shows it, pseudonymized with the
+    /// names the document knows: a Project is often named after a person.
     pub project_label: Option<String>,
     pub readiness: Readiness,
     /// Names were looked for: a document never saved ready has a review to
@@ -134,24 +133,10 @@ pub(crate) struct OpenTab<'a> {
     /// An edit's proposals are still being found again, so `pending` may
     /// undercount.
     pub checking: bool,
-    /// Every name the tab knows, its table's and its review's, a wording
-    /// left off or marked Not a name here included: they mask the title,
-    /// the Project's name and the preview, as a stored row's table does.
+    /// Every name the tab knows, pending and kept ones included: they mask
+    /// the title and preview, and any left in the text keeps it from
+    /// leaving.
     pub names: Restorable,
-    /// The names its readiness counts: `names` but a wording left off or
-    /// marked Not a name here. Any left in the text keeps it from leaving,
-    /// unless `excused` excuses it where it stands.
-    pub counted: Restorable,
-    /// Where its review excuses a name written out: a Not a name mention
-    /// any name inside it (`None`), a kept one only the name it keeps, by
-    /// alias. The Vault's check excuses a Keep so while no other document
-    /// replaces its name (names-saved.md), and still decides as text leaves.
-    pub excused: Vec<(Range<usize>, Option<String>)>,
-    /// Its review keeps a name, marks one Not a name or left one as
-    /// written by an Undo: what [`StoredDocument::excuses`] says once saved.
-    pub excuses: bool,
-    /// The text of each mention kept or marked Not a name.
-    pub excluded: Vec<String>,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review
@@ -164,17 +149,7 @@ impl OpenTab<'_> {
     /// assumed, nothing pending or still being found, and no known name
     /// left as written. The Vault is not asked.
     pub(crate) fn review_readiness(&self) -> Readiness {
-        let names = RestoreMap::from_restorable(self.counted.clone());
-        if self.pending > 0 {
-            Readiness::LeftToReview(self.pending)
-        } else if self.checking {
-            Readiness::Checking
-        } else {
-            match names.known_names_outside(self.text, &self.excused) {
-                0 => Readiness::Ready,
-                missed => Readiness::NamesNotReplaced(missed),
-            }
-        }
+        self.review_readiness_with(&RestoreMap::from_restorable(self.names.clone()))
     }
 
     /// As if what it shows was written and the outbound check passed with
@@ -191,6 +166,19 @@ impl OpenTab<'_> {
         let text = mdoc_pii::handoff::for_ai(self.text, self.aliases.iter().copied());
         self.stored = Some(Ok(text));
         self
+    }
+
+    fn review_readiness_with(&self, names: &RestoreMap) -> Readiness {
+        if self.pending > 0 {
+            Readiness::LeftToReview(self.pending)
+        } else if self.checking {
+            Readiness::Checking
+        } else {
+            match names.known_names(self.text) {
+                0 => Readiness::Ready,
+                missed => Readiness::NamesNotReplaced(missed),
+            }
+        }
     }
 }
 
@@ -215,23 +203,12 @@ pub(crate) struct StoredDocument<'a> {
     /// `None` while a move of it, or a change to its Project's names, is
     /// not written yet.
     pub outbound: Option<Outbound>,
-    /// Its saved review keeps a name, marks one Not a name or left one
-    /// as written by an Undo.
-    pub excuses: bool,
-    /// The text of each mention its saved review keeps or marks Not a
-    /// name, whether or not its table names it: a move brings none.
-    pub excluded: Vec<String>,
 }
 
 impl ShelfDocument {
     /// An open tab's row; `None` without an applied alias (not listed).
     /// Ready only when its review is and the outbound check of what it
     /// wrote passes; Copy for AI's text is that check's.
-    /// Shows the neutral title: what would mask its own may not be read.
-    pub(crate) fn withhold_title(&mut self) {
-        self.title = neutral_name(self.edited);
-    }
-
     pub(crate) fn of_tab(tab: OpenTab<'_>) -> Option<Self> {
         if tab.aliases.is_empty() {
             return None;
@@ -243,7 +220,7 @@ impl ShelfDocument {
     /// the editor's Copy for AI of a document scanned with nothing found.
     pub(crate) fn of_any_tab(tab: OpenTab<'_>) -> Self {
         let names = RestoreMap::from_restorable(tab.names.clone());
-        let (readiness, for_ai) = match (tab.review_readiness(), tab.stored) {
+        let (readiness, for_ai) = match (tab.review_readiness_with(&names), tab.stored) {
             (Readiness::Ready, Some(Ok(text))) => (Readiness::Ready, Some(text)),
             (Readiness::Ready, Some(Err(readiness))) => (refused(readiness), None),
             // Its last edit is still on its way to the Vault.
@@ -258,7 +235,7 @@ impl ShelfDocument {
             tab.project,
             // An open tab with an applied alias has a review to open.
             (readiness, true, false),
-            (tab.edited, tab.excuses, &tab.excluded),
+            tab.edited,
             for_ai,
         )
     }
@@ -289,7 +266,7 @@ impl ShelfDocument {
             (&restorable, &names),
             document.project,
             (readiness, document.scanned, moved),
-            (document.edited, document.excuses, &document.excluded),
+            document.edited,
             for_ai,
         ))
     }
@@ -302,22 +279,18 @@ impl ShelfDocument {
         (restorable, names): (&Restorable, &RestoreMap),
         project: Option<ProjectLink>,
         (readiness, scanned, moved): (Readiness, bool, bool),
-        (edited, excuses, excluded): (SystemTime, bool, &[String]),
+        edited: SystemTime,
         for_ai: Option<String>,
     ) -> Self {
-        // Beside a name its review excuses, which may stand written out in
-        // a Ready text, no preview: no masking is sure to catch every
-        // spelling of it (#1910).
-        let preview = (readiness.is_ready() && !excuses)
+        let preview = readiness
+            .is_ready()
             .then(|| preview_lines(text, restorable))
             .flatten();
         let (mentions, replaced) = replaced(text, names);
         Self {
             key,
-            title: (shown_label(title, restorable, excluded))
-                .unwrap_or_else(|| neutral_name(edited)),
-            // The window names it (`Workspace::project_label`).
-            project_label: None,
+            title: names.pseudonymize(title).0,
+            project_label: (project.as_ref()).map(|project| names.pseudonymize(&project.name).0),
             project,
             readiness,
             scanned,

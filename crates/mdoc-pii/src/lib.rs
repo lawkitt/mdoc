@@ -527,13 +527,6 @@ impl Review {
     }
     /// Mentions kept as their originals (Keep decisions): range, wording, and
     /// the occurrence's identity when it was kept.
-    /// Where its mentions are marked Not a name.
-    pub fn not_a_name_ranges(&self) -> Vec<Range<usize>> {
-        (self.tracking.exclusions.iter())
-            .filter(|e| e.silent)
-            .map(|e| e.range.clone())
-            .collect()
-    }
     pub fn kept_mentions(&self) -> Vec<(Range<usize>, Arc<str>, Option<u64>)> {
         self.tracking
             .exclusions

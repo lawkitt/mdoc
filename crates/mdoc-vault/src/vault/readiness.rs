@@ -108,17 +108,16 @@ impl Document {
         let Some(render) = &known.render else {
             return Readiness::NotReviewed;
         };
-        // The text as it leaves, each name as it shows now (Decision 54).
-        // A name standing wholly inside one of its Not a name and Keep
-        // occurrences is excused: the document's own marks (Decision 49),
-        // by place, never by spelling. One reaching past them still counts.
-        // A Keep another document's replacement revoked counts where it
-        // stands, whatever its text reads now.
-        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        let mut missed =
-            RestoreMap::from_names(known.counted()).known_aliases_outside(&sent, &exempt);
-        missed.extend(known.revoked.iter().cloned());
-        match missed.len() {
+        // The text as it leaves, each name as it shows now (Decision 54),
+        // with its Not a name and Keep occurrences blanked: the document's
+        // own marks (Decision 49), by place, never by spelling.
+        let (mut sent, exempt) = rendered(&self.markdown, render, &known.exempt);
+        for range in exempt {
+            if let Some(blank) = sent.get(range.clone()).map(|text| " ".repeat(text.len())) {
+                sent.replace_range(range, &blank);
+            }
+        }
+        match RestoreMap::from_names(known.counted()).known_names(&sent) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -141,14 +140,8 @@ pub(super) struct Known {
     /// shows as in that table (Decision 54), in source order; `None` when
     /// its saved review does not open there.
     render: Option<Vec<(Range<usize>, String)>>,
-    /// Its Not a name and Keep occurrences in its stored text, a Keep's
-    /// with the alias its name shows as: what each excuses. A Keep that
-    /// excuses nothing has an empty alias.
-    exempt: Vec<(Range<usize>, Option<String>)>,
-    /// The aliases of the names its Keeps keep that another document of
-    /// its owner hides or a reply of its own names now: each counts as
-    /// written out, by its Keep's place, not found again by spelling.
-    revoked: Vec<String>,
+    /// Its Not a name and Keep occurrences in its stored text.
+    exempt: Vec<Range<usize>>,
     /// Its `left_off` wordings not counted now, by group and spelling: no
     /// other document of its owner refers to a name of that group and no
     /// reply of its own names one (Decision 55).
@@ -187,11 +180,11 @@ impl Known {
 
 /// `text` with `edits` made (in source order, apart) and `ranges`, none
 /// crossing an edit, moved with it.
-fn rendered<T: Clone>(
+fn rendered(
     text: &str,
     edits: &[(Range<usize>, String)],
-    ranges: &[(Range<usize>, T)],
-) -> (String, Vec<(Range<usize>, T)>) {
+    ranges: &[Range<usize>],
+) -> (String, Vec<Range<usize>>) {
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
     for (range, alias) in edits {
@@ -202,12 +195,12 @@ fn rendered<T: Clone>(
     out.push_str(&text[from..]);
     let moved = |at: usize| moved(edits, at);
     let ranges = (ranges.iter())
-        .filter(|(range, _)| {
+        .filter(|range| {
             !edits
                 .iter()
                 .any(|(edit, _)| edit.start < range.end && range.start < edit.end)
         })
-        .map(|(range, what)| (moved(range.start)..moved(range.end), what.clone()))
+        .map(|range| moved(range.start)..moved(range.end))
         .collect();
     (out, ranges)
 }
@@ -263,7 +256,6 @@ impl Known {
             revision: table.revision,
             render: Some(Vec::new()),
             exempt: Vec::new(),
-            revoked: Vec::new(),
             left_off: Vec::new(),
         }
     }
@@ -448,33 +440,16 @@ impl Vault {
             };
             let excused = |group: &String| hidden.as_ref().is_some_and(|h| !h.contains(group));
             known.left_off = left_off.into_iter().filter(|(g, _)| excused(g)).collect();
-            // A Keep excuses only its own name, by the alias its group
-            // shows as; a Not a name mention any name inside it.
-            let alias = |group: &str| {
-                (known.names.iter())
-                    .find(|(name, _)| name.id == group)
-                    .map(|(name, _)| name.alias.clone())
-            };
-            let (kept, revoked): (Vec<_>, Vec<_>) =
-                keeps.into_iter().partition(|(g, _)| excused(g));
-            known.revoked = (revoked.iter()).filter_map(|(g, _)| alias(g)).collect();
-            // A Keep that excuses no name (of no name here, revoked) still
-            // parts nothing beside it: an empty alias excuses none.
-            let kept: Vec<_> = (kept.into_iter())
-                .filter_map(|(g, r)| Some((r, Some(alias(&g)?))))
+            known.exempt = (review.exclusions.iter())
+                .filter(|exclusion| exclusion.silent)
+                .map(|exclusion| exclusion.range.clone())
+                .chain(
+                    keeps
+                        .into_iter()
+                        .filter(|(g, _)| excused(g))
+                        .map(|(_, r)| r),
+                )
                 .collect();
-            let exempt: Vec<_> = (review.exclusions.iter())
-                .filter_map(|exclusion| {
-                    let range = exclusion.range.clone();
-                    match exclusion.silent {
-                        true => Some((range, None)),
-                        false => (!kept.iter().any(|(r, _)| *r == range))
-                            .then(|| (range, Some(String::new()))),
-                    }
-                })
-                .collect();
-            let exempt = exempt.into_iter().chain(kept).collect();
-            known.exempt = exempt;
             // How its names show in the table now (Decision 54).
             let door = names::MemoryNames::of(table);
             known.render =
@@ -553,7 +528,7 @@ pub(super) fn checked_for_ai(mut document: Document, known: &Known) -> Result<Ai
     // Its names as they show now; the stored text stays (Decision 54).
     // Ready, its review opened.
     let render = known.render.as_deref().unwrap_or_default();
-    document.markdown = rendered::<()>(&document.markdown, render, &[]).0;
+    document.markdown = rendered(&document.markdown, render, &[]).0;
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.
     let names = RestoreMap::from_names(known.views());

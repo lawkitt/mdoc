@@ -151,18 +151,16 @@ impl Global for PickedSource {}
 
 impl ShelfContent {
     pub(crate) fn of(workspace: &Workspace, cx: &App) -> Self {
-        // One fresh read of each Project's name, for rows and sources.
-        let labels = workspace.project_labels(cx);
-        let documents = workspace.shelf_documents_named(&labels, cx);
-        let sources = workspace.clipboard_sources(&labels, cx);
-        // The pick by its id, as it shows now.
-        let picked = (cx.try_global::<PickedSource>())
+        let documents = workspace.shelf_documents(cx);
+        let sources = workspace.clipboard_sources(cx);
+        let picked = cx
+            .try_global::<PickedSource>()
             .and_then(|picked| picked.0.clone())
-            .and_then(|picked| sources.iter().find(|source| source.is(&picked)).cloned());
+            .filter(|picked| sources.contains(picked));
         // The document used last: a pick on the shelf, the active tab, or
         // the Project of the most recent row.
         let source = picked
-            .or_else(|| workspace.active_clipboard_source(&labels, cx))
+            .or_else(|| workspace.active_clipboard_source(cx))
             .or_else(|| {
                 documents
                     .iter()
@@ -258,7 +256,6 @@ impl ShelfView {
             cx.subscribe_in(&rows, window, |this, _, event, window, cx| match *event {
                 ShelfRowsEvent::Copied(index) => this.after_copy(index, window, cx),
                 ShelfRowsEvent::Dragged(index) => this.used(index, cx),
-                ShelfRowsEvent::Rechecked => this.rechecked(cx),
                 ShelfRowsEvent::Open(index) => this.open(index, window, cx),
                 ShelfRowsEvent::Step(index, step) => this.run_step(index, step, window, cx),
             });
