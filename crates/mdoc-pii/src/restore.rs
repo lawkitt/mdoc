@@ -662,6 +662,17 @@ impl RestoreMap {
     pub fn is_empty(&self) -> bool {
         self.identities.is_empty()
     }
+    /// The aliases of names in `text` as written: tokens naming an
+    /// identity, spelled as its alias now or before, in source order. Not
+    /// a loose spelling ("CASE 1" of CASE_1), nor text shaped like an
+    /// alias that names nobody.
+    pub fn aliases(&self, text: &str) -> Vec<Token> {
+        let mut tokens = self.tokens(text);
+        tokens.retain(|token| {
+            (token.identity).is_some_and(|index| self.written_as(index, &text[token.range.clone()]))
+        });
+        tokens
+    }
     /// Alias-shaped tokens in `text`, in source order and non-overlapping.
     pub fn tokens(&self, text: &str) -> Vec<Token> {
         let mut tokens = generated_tokens(text, &|key| {
@@ -881,45 +892,37 @@ impl RestoreMap {
         text: &str,
         excused: &[(Range<usize>, Option<String>)],
     ) -> HashSet<String> {
-        use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+        use unicode_normalization::UnicodeNormalization;
+        use unicode_segmentation::UnicodeSegmentation;
         let mut found = HashSet::new();
         let view = super::view::View::new(text);
         let source = |range: &Range<usize>| {
             view.source_offset(range.start, false)..view.source_offset(range.end, true)
         };
-        // Each folded character's byte in `folded`, its place in the view
-        // and in `text`: a character and the marks after it compose (NFC),
-        // as one place.
-        let (mut folded, mut starts) = (String::new(), Vec::new());
-        let (mut shown, mut places) = (Vec::new(), Vec::new());
-        let chars: Vec<(usize, char)> = view.text.char_indices().collect();
-        let mut i = 0;
-        while i < chars.len() {
-            let mut j = i + 1;
-            while chars.get(j).is_some_and(|(_, c)| is_combining_mark(*c)) {
-                j += 1;
-            }
-            let (at, end) = (
-                chars[i].0,
-                chars.get(j).map_or(view.text.len(), |(at, _)| *at),
-            );
-            let place = source(&(at..end));
-            for c in view.text[at..end].nfc().filter(|c| c.is_alphanumeric()) {
-                for lower in c.to_lowercase() {
-                    starts.push(folded.len());
-                    shown.push(at..end);
-                    places.push(place.clone());
-                    folded.push(lower);
-                }
-            }
-            i = j;
-        }
-        let fold = |text: &str| -> String {
-            (text.nfc())
+        // Each character (extended grapheme cluster) in NFC, its letters
+        // and digits lowercased, as `view::occurrences` reads a wording:
+        // marks, vowel signs and Hangul jamo compose within it.
+        let folds = |character: &str| -> Vec<char> {
+            (character.nfc())
                 .filter(|c| c.is_alphanumeric())
                 .flat_map(char::to_lowercase)
                 .collect()
         };
+        let fold = |text: &str| -> String { text.graphemes(true).flat_map(folds).collect() };
+        // Each folded character's byte in `folded`, and the place of its
+        // character in the view and in `text`.
+        let (mut folded, mut starts) = (String::new(), Vec::new());
+        let (mut shown, mut places) = (Vec::new(), Vec::new());
+        for (at, character) in view.text.grapheme_indices(true) {
+            let end = at + character.len();
+            let place = source(&(at..end));
+            for lower in folds(character) {
+                starts.push(folded.len());
+                shown.push(at..end);
+                places.push(place.clone());
+                folded.push(lower);
+            }
+        }
         // Each folded name and the identities that have it, in order.
         let mut patterns: Vec<String> = Vec::new();
         let mut owners: Vec<Vec<usize>> = Vec::new();
@@ -997,11 +1000,26 @@ impl RestoreMap {
         let parted = |at: usize| shown[at].end < shown[at + 1].start;
         let lost = |at: usize| !parted(at) && places[at].end < places[at + 1].start;
         let inside_word = |at: usize| !parted(at) && !lost(at);
-        // Aliases of names, in order; a token naming nobody is text.
-        let aliases: Vec<Range<usize>> = (self.tokens(&view.text).iter())
-            .filter(|token| token.identity.is_some())
+        // Aliases of names as written, in order, but over a Keep: text
+        // shaped like one, a loose spelling, or one over a kept wording
+        // hides nothing.
+        let kept = |range: &Range<usize>| {
+            (excused.iter())
+                .any(|(e, only)| only.is_some() && e.start < range.end && range.start < e.end)
+        };
+        let aliases: Vec<Range<usize>> = (self.aliases(&view.text).iter())
             .map(|token| source(&token.range))
+            .filter(|range| !kept(range))
             .collect();
+        // The letters and digits of excused range `e`, folded.
+        let folded_in = |e: &Range<usize>| {
+            let from = places.partition_point(|p| p.start < e.start);
+            let to = places.partition_point(|p| p.end <= e.end);
+            match from < to {
+                true => &folded[starts[from]..starts.get(to).copied().unwrap_or(folded.len())],
+                false => "",
+            }
+        };
         let in_alias = |place: &Range<usize>| {
             let at = aliases.partition_point(|alias| alias.start <= place.start);
             at > 0 && place.end <= aliases[at - 1].end
@@ -1029,9 +1047,29 @@ impl RestoreMap {
             if edges.clone().any(inside_word) || (inner == 0 && !edges.into_iter().any(lost)) {
                 continue;
             }
+            // Only the halves of two occurrences of its own wording, each
+            // kept or marked whole: "50/50, 50/50" holds no third 50/50.
+            let pattern = &folded[m.start()..m.end()];
+            let halves = |owner: usize| {
+                let mut spanned = 0;
+                for (e, only) in excused {
+                    let holds =
+                        (places[first..=last].iter()).any(|p| e.start <= p.start && p.end <= e.end);
+                    if !holds {
+                        continue;
+                    }
+                    if !only.as_deref().is_none_or(|a| a == alias(owner)) || folded_in(e) != pattern
+                    {
+                        return false;
+                    }
+                    spanned += 1;
+                }
+                spanned >= 2
+            };
             let excuses = |owner: usize| {
                 held_whole(by_alias.get(&None), &range)
                     || held_whole(by_alias.get(&Some(alias(owner))), &range)
+                    || (inner == last + 1 - first && halves(owner))
             };
             if let Some(owner) = owners[m.pattern().as_usize()]
                 .iter()
@@ -1080,30 +1118,40 @@ impl RestoreMap {
         let view = super::view::View::new(text);
         // Where a name found in the text as read stands in `text`: an
         // entity or a join it touches is taken whole, markup around it not.
+        let source = |range: &Range<usize>| {
+            view.source_offset(range.start, false)..view.source_offset(range.end, true)
+        };
         let inside = |range: &Range<usize>, alias: &str| {
-            let (start, end) = (
-                view.source_offset(range.start, false),
-                view.source_offset(range.end, true),
-            );
+            let range = source(range);
             (excused.iter()).any(|(e, only)| {
-                e.start <= start && end <= e.end && only.as_deref().is_none_or(|a| a == alias)
+                e.start <= range.start
+                    && range.end <= e.end
+                    && only.as_deref().is_none_or(|a| a == alias)
             })
+        };
+        // An alias over a kept wording hides nothing.
+        let kept = |range: &Range<usize>| {
+            let range = source(range);
+            (excused.iter())
+                .any(|(e, only)| only.is_some() && e.start < range.end && range.start < e.end)
         };
         let decoded = self.decoded_originals();
         if decoded.is_none() && view.is_source() {
-            return self.leftovers(text, inside);
+            return self.leftovers(text, inside, kept);
         }
         decoded
             .as_ref()
             .unwrap_or(self)
-            .leftovers(&view.text, inside)
+            .leftovers(&view.text, inside, kept)
     }
     /// The aliases of the names `text` holds as written, but those
-    /// `excused` says of where they stand and the alias they show as.
+    /// `excused` says of where they stand and the alias they show as. An
+    /// alias over a `kept` wording takes no word.
     fn leftovers(
         &self,
         text: &str,
         excused: impl Fn(&Range<usize>, &str) -> bool,
+        kept: impl Fn(&Range<usize>) -> bool,
     ) -> HashSet<String> {
         let alias = |owner: usize| self.identities[self.shown[owner]].alias.as_str();
         // Excused before overlaps are settled: an excused name never hides
@@ -1112,15 +1160,16 @@ impl RestoreMap {
             .filter(|(range, owner)| !excused(range, alias(*owner)))
             .collect();
         let whole = leftmost_longest(counted);
-        // A word inside a whole original or an alias of a name is no
-        // leftover of its own: a custom alias may share a word with an
-        // original. Alias-shaped text naming nobody hides nothing.
+        // A word inside a whole original or an alias of a name as written
+        // is no leftover of its own: a custom alias may share a word with
+        // an original. Alias-shaped text naming nobody, or a loose
+        // spelling of an alias, hides nothing.
         let taken: Vec<Range<usize>> = (whole.iter())
             .map(|(range, _)| range.clone())
             .chain(
-                (self.tokens(text).into_iter())
-                    .filter(|token| token.identity.is_some())
-                    .map(|token| token.range),
+                (self.aliases(text).into_iter())
+                    .map(|token| token.range)
+                    .filter(|range| !kept(range)),
             )
             .collect();
         // A word several people share is excused only where it is for
@@ -1243,12 +1292,8 @@ impl RestoreMap {
     /// earlier alias, in source order: what a stored document's text
     /// holds of its names.
     pub fn exact_aliases<'t>(&self, text: &'t str) -> Vec<&'t str> {
-        self.tokens(text)
-            .into_iter()
-            .filter_map(|token| {
-                let written = &text[token.range.clone()];
-                self.written_as(token.identity?, written).then_some(written)
-            })
+        (self.aliases(text).into_iter())
+            .map(|token| &text[token.range])
             .collect()
     }
     /// The alias the group of identity `index` shows as: its shown

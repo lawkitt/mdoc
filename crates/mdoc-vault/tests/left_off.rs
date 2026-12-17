@@ -630,6 +630,27 @@ fn a_keep_beside_its_own_text_or_an_alias_is_ready() {
     );
     assert_eq!(vault.readiness(&prose).unwrap(), Readiness::Ready);
 
+    // #1910 review 11: "50/50, 50/50", both kept, spells no third 50/50
+    // from the second half of one and the first of the other.
+    let halves = keeper(
+        &vault,
+        &third_project(&vault),
+        "Split 50/50, 50/50.",
+        &["50/50"],
+        Other,
+    );
+    vault
+        .update_document(&halves, |d| {
+            let review = d.review.as_mut().unwrap();
+            let mut second = review.exclusions[0].clone();
+            second.id = 2;
+            second.range = 13..18;
+            review.exclusions.push(second);
+            d.set_ready(true);
+        })
+        .unwrap();
+    assert_eq!(vault.readiness(&halves).unwrap(), Readiness::Ready);
+
     // #1910 review 10: the last letter of the kept "Bob" and the first of
     // "objected" spell no second Bob.
     let third = common::new_project(&vault, "Third", &[]);
@@ -677,22 +698,60 @@ fn two_not_a_name_marks_never_excuse_a_name_together() {
 /// is; once another document replaces Jordan Case, it is not Ready.
 #[test]
 fn an_alias_shaped_word_of_no_name_hides_nothing() {
-    use Category::Person;
+    use Category::{CaseNumber, Person};
+    // #1910 review 11: nor does a loose spelling of an alias, "CASE 1" of
+    // a case number's CASE_1.
+    for (text, numbered) in [("CASE-2025 was filed.", false), ("CASE 1 was filed.", true)] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let (project, _) = matter(&vault);
+        if numbered {
+            let door = vault.names(&Owner::Project(project.clone())).unwrap();
+            door.new_name(CaseNumber, &["2025-CV-001"], None).unwrap();
+            assert_eq!(
+                named(&vault, &Owner::Project(project.clone()), "2025-CV-001").1,
+                "CASE_1"
+            );
+        }
+        let letter = keeper_of(
+            &vault,
+            &project,
+            text,
+            &[("CASE", &["MAYA CASE", "CASE"])],
+            Person,
+        );
+        replaced_elsewhere(&vault, &project, "JORDAN CASE", Person);
+        assert_eq!(
+            vault.readiness(&letter).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "{text}"
+        );
+    }
+}
+
+/// #1910 review 11: Hangul written as jamo reads as its syllables. The
+/// letter keeps "서울" in "서울 은행", "은행" written as jamo; once another
+/// document replaces 서울 은행, it is not Ready.
+#[test]
+fn a_name_written_in_jamo_beside_a_keep_counts() {
+    use Category::Organization;
+    let text = "서울 \u{110b}\u{1173}\u{11ab}\u{1112}\u{1162}\u{11bc} wrote.";
     let folder = Folder::new();
     let vault = folder.open();
     let (project, _) = matter(&vault);
-    let letter = keeper_of(
-        &vault,
-        &project,
-        "CASE-2025 was filed.",
-        &[("CASE", &["MAYA CASE", "CASE"])],
-        Person,
-    );
-    replaced_elsewhere(&vault, &project, "JORDAN CASE", Person);
+    let letter = keeper(&vault, &project, text, &["서울"], Organization);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    replaced_elsewhere(&vault, &project, "서울 은행", Organization);
     assert_eq!(
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
     );
+}
+
+/// A Project of its own, its table empty.
+fn third_project(vault: &Vault) -> String {
+    common::new_project(vault, "Halves", &[]).id
 }
 
 /// #1910 review 9: a name two exclusions spell together counts unless each
