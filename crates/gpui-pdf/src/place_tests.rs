@@ -1,7 +1,7 @@
 //! Where the reader is stays through a new fit.
 use crate::visibility_tests::{Page, pdf};
-use crate::{FitMode, PdfSource, PdfStyle, PdfView, ViewOptions, page_top_y};
-use gpui::{point, px, size};
+use crate::{FitMode, PdfSource, PdfStyle, PdfView, ViewOptions};
+use gpui::{px, size};
 use std::rc::Rc;
 
 /// A pane made narrower or wider fits its pages again: the end of the
@@ -33,28 +33,39 @@ fn a_resized_pane_keeps_its_page_and_place(cx: &mut gpui::TestAppContext) {
         if v.fit_mode() != Some(FitMode::Width) {
             v.fit_width(cx);
         }
-        v.go_to_page(7, cx);
+        let (top, height) = v.layout().pages[7];
+        v.reveal(top + height, top + height + 1., cx);
     });
+    // At the end, the last page's foot stays at the foot of the view.
     for width in [700., 420., 560., 380.] {
         resize(width, cx);
-        let page = view.read_with(cx, |v, _| v.counter_page_index());
-        assert_eq!(page, 7, "at {width}");
+        let layout = view.read_with(cx, |v, _| v.layout());
+        let (top, height) = layout.pages[7];
+        let foot = layout.visible.0 + layout.visible.1 - (top + height);
+        assert!(
+            (0. ..40.).contains(&foot),
+            "{foot} under the last page at {width}"
+        );
     }
 
     // A third of the way down the second page.
-    let place = |v: &PdfView| {
-        let y = f32::from(-v.scroll.offset().y);
-        let page = v.current_page_index();
-        let share = (y - page_top_y(&v.dims, v.page_width(), page)) / v.page_width();
-        (page, (share * 100.).round())
-    };
-    let was = view.update(cx, |v, _| {
-        let y = page_top_y(&v.dims, v.page_width(), 1) + v.page_width() * 0.3;
-        v.scroll.set_offset(point(px(0.), px(-y)));
-        place(v)
+    view.update(cx, |v, cx| {
+        let layout = v.layout();
+        let top = layout.pages[1].0 + layout.page_width * 0.3 + layout.visible.1 / 4.;
+        v.reveal(top, top + 1., cx);
     });
-    for width in [700., 420.] {
+    for width in [380., 700., 420.] {
         resize(width, cx);
-        assert_eq!(view.read_with(cx, |v, _| place(v)), was, "at {width}");
+        let layout = view.read_with(cx, |v, _| v.layout());
+        let into = (layout.visible.0 - layout.pages[1].0) / layout.page_width;
+        assert!((into - 0.3).abs() < 0.02, "{into} into the page at {width}");
     }
+
+    // Fit page, asked for there, shows that page whole.
+    view.update(cx, |v, cx| v.fit_page(cx));
+    resize(420., cx);
+    let layout = view.read_with(cx, |v, _| v.layout());
+    let (top, height) = layout.pages[1];
+    let (shown, view_height) = layout.visible;
+    assert!(shown <= top && top + height <= shown + view_height);
 }

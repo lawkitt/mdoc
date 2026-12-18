@@ -1797,8 +1797,11 @@ impl PdfView {
         if !self.dims.is_empty() {
             let width = self.page_width();
             let y = match (at_end, page) {
-                // Past the last page: the next layout stops it at the end.
-                (true, _) => page_top_y(&self.dims, width, self.dims.len()),
+                (true, _) => {
+                    let height =
+                        page_top_y(&self.dims, width, self.dims.len()) - PAGE_GAP + PAGE_PAD_Y;
+                    (height - f32::from(self.scroll.bounds().size.height)).max(0.)
+                }
                 (_, 0) if into <= 0. => 0.,
                 _ if into > 0. => page_top_y(&self.dims, width, page) + into * scale,
                 _ => page_top_y(&self.dims, width, page) + into,
@@ -1830,7 +1833,12 @@ impl PdfView {
         } else {
             Some(mode)
         };
+        let page = self.current_page_index();
         self.apply_fit(cx);
+        // Asked for the whole page, so show it from its top.
+        if self.fit == Some(FitMode::Page) {
+            self.go_to_page(page, cx);
+        }
         cx.notify();
     }
 
