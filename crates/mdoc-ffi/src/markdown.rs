@@ -506,7 +506,7 @@ fn table_of(
             let range = &lines[index];
             MarkdownTableRow {
                 range: TextRange::of(range),
-                cells: row_cells(&text[range.clone()])
+                cells: table_cell_ranges(&text[range.clone()])
                     .into_iter()
                     .map(|cell| TextRange::of(&(range.start + cell.start..range.start + cell.end)))
                     .collect(),
@@ -514,7 +514,7 @@ fn table_of(
                     .into_iter()
                     .map(|span| TextRange::of(&(range.start + span.start..range.start + span.end)))
                     .collect(),
-                breaks: row_cells(&text[range.clone()])
+                breaks: table_cell_ranges(&text[range.clone()])
                     .into_iter()
                     .flat_map(|cell| {
                         let start = range.start + cell.start;
@@ -547,22 +547,6 @@ fn table_of(
         widths: region.col_widths_attr.clone(),
         rtl: region.rtl,
     }
-}
-
-/// A row's cells, line-local: between the pipes, plus the text after the
-/// last pipe when the closing pipe is left out (`| a | b`), as the desktop's
-/// `table_cells` reads it.
-fn row_cells(line: &str) -> Vec<Range<usize>> {
-    let mut cells = table_cell_ranges(line);
-    if let Some(last) = line.rfind('|') {
-        let after = &line[last + 1..];
-        let content = after.trim();
-        if !content.is_empty() {
-            let start = last + 1 + (after.len() - after.trim_start().len());
-            cells.push(start..start + content.len());
-        }
-    }
-    cells
 }
 
 /// A line's heading level: an ATX heading, or one right after a list or task
@@ -692,7 +676,7 @@ impl<'a> Styler<'a> {
     /// and the pipes between cells are markers.
     fn table_row(&mut self, range: &Range<usize>) {
         let line = &self.text[range.clone()];
-        let cells = row_cells(line);
+        let cells = table_cell_ranges(line);
         let bytes = line.as_bytes();
         let mut pipes = Vec::new();
         for (index, &byte) in bytes.iter().enumerate() {

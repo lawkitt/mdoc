@@ -493,8 +493,9 @@ pub struct CopyCheck {
     pub action: Option<SharedString>,
 }
 
-/// The host's copy check: the whole text and the range a copy takes.
-type CopyCheckFn = Box<dyn Fn(&str, Range<usize>, &App) -> CopyCheck>;
+/// The host's copy check: the whole text, the range a copy takes, and
+/// whether as written, not as drawn.
+type CopyCheckFn = Box<dyn Fn(&str, Range<usize>, bool, &App) -> CopyCheck>;
 
 /// The split part of a [`SelectionAction`] pill.
 #[derive(Clone, Debug, PartialEq)]
@@ -1028,7 +1029,7 @@ impl EditorState {
     /// other entities but not update this one.
     pub fn on_copy_check(
         &mut self,
-        check: impl Fn(&str, Range<usize>, &App) -> CopyCheck + 'static,
+        check: impl Fn(&str, Range<usize>, bool, &App) -> CopyCheck + 'static,
     ) {
         self.copy_check = Some(Box::new(check));
     }
@@ -1227,15 +1228,8 @@ impl EditorState {
         let range = self.widen_to_names(range);
         let mut out = String::with_capacity(range.len());
         let mut at = range.start;
-        // A table cell draws its source as written, so a name there copies
-        // as drawn too.
-        let tables = markdown_syntax::table_regions(&self.content);
-        let in_table = |offset: usize| {
-            let row = self.content[..offset].matches('\n').count();
-            tables.iter().any(|t| t.lines.contains(&row))
-        };
         let names = (self.display_substitutions().into_iter())
-            .filter(|(r, _)| r.end > range.start && r.start < range.end && !in_table(r.start));
+            .filter(|(r, _)| r.end > range.start && r.start < range.end);
         let cuts = cuts.into_iter().map(|(r, text)| (r, text.into()));
         let mut shown: Vec<(Range<usize>, SharedString)> = names.chain(cuts).collect();
         shown.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
@@ -2742,7 +2736,7 @@ impl EditorState {
         let range = self.copy_selection_range();
         let check = self.copy_check.as_ref().filter(|_| !range.is_empty())?;
         Some(MenuCopyAction {
-            label: check(&self.content, range.clone(), cx).action?,
+            label: check(&self.content, range.clone(), false, cx).action?,
             range,
             revision: self.revision(),
         })
@@ -4217,6 +4211,11 @@ impl Render for EditorState {
                 // Cut / Copy need a selection; Paste always applies (the caret
                 // was seated at the click when it landed outside the selection).
                 let has_sel = !self.selected_range.is_empty();
+                // Text shows names where the Markdown has their aliases: say so.
+                let copy_md = match self.shows_substitution_in(self.copy_range()) {
+                    true => "Copy Markdown with aliases",
+                    false => "Copy as Markdown",
+                };
                 let clip_item = |id: &'static str, label: SharedString| {
                     div()
                         .id(id)
@@ -4274,7 +4273,7 @@ impl Render for EditorState {
                         }))
                         // Copy takes what shows; this, the marks and addresses.
                         .child(
-                            clip_item("menu-copy-md", SharedString::new_static("Copy as Markdown"))
+                            clip_item("menu-copy-md", SharedString::new_static(copy_md))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|editor, _: &MouseDownEvent, window, cx| {
@@ -4844,6 +4843,8 @@ struct TableRow {
     /// The line's text colours (line-local source ranges): a name's colour,
     /// which each cell's runs take.
     tints: Vec<(Range<usize>, Hsla)>,
+    /// The line's names drawn in other wording (line-local source ranges).
+    names: Vec<(Range<usize>, SharedString)>,
 }
 
 /// A per-line "gutter" decoration: a left-margin treatment that hides its source

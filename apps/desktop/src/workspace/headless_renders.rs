@@ -74,6 +74,7 @@ mod review;
 mod settings;
 mod shelf;
 mod sidebar;
+mod table_names;
 mod ui;
 mod vault;
 
@@ -467,6 +468,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(document::docx_source::scenes(d))?;
     scene!(document::rtl::scenes(d))?;
     scene!(review::merge_hint(d))?;
+    scene!(table_names::scenes(d))?;
     scene!(focus::scenes(d))?;
     scene!(review::place_list(d))?;
     scene!(review::long_counts(d))?;

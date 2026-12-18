@@ -397,7 +397,8 @@ fn primary_copies_for_ai_after_apply(cx: &mut gpui::TestAppContext) {
 fn a_copy_from_a_table_holds_what_the_table_draws(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
-    let source = "Anna signed.\n\n| Who | Role |\n|---|---|\n| Anna | Claimant |\n";
+    // The row goes without its closing pipe.
+    let source = "Anna signed.\n\n| Who | Role |\n|---|---|\n| Anna | Claimant\n";
     app.update(cx, |app, cx| prepare_applied(app, source, cx));
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -412,10 +413,7 @@ fn a_copy_from_a_table_holds_what_the_table_draws(cx: &mut gpui::TestAppContext)
     cx.dispatch_action(mdoc_editor::Copy);
     cx.run_until_parked();
     let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
-    assert!(
-        copied.contains("PERSON_1") && !copied.contains("Anna"),
-        "{copied}"
-    );
+    assert_eq!(copied, "Anna\tClaimant");
 }
 
 #[gpui::test]

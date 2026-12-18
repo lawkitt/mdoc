@@ -95,30 +95,11 @@ pub fn is_table_row(line: &str) -> bool {
     line.trim_start().starts_with('|')
 }
 
-/// Split a `| a | b |` row into trimmed cell strings (the bounding pipes drop the
-/// empty leading/trailing cells they'd otherwise create).
+/// The trimmed text of each cell of a table row, verbatim source: a `\|`
+/// keeps its escape.
 pub fn table_cells(line: &str) -> Vec<&str> {
-    let t = line.trim();
-    let t = t.strip_prefix('|').unwrap_or(t);
-    let t = t.strip_suffix('|').unwrap_or(t);
-    split_unescaped_pipes(t).map(str::trim).collect()
-}
-
-/// Split `s` at its UNESCAPED `|` bytes — a `\|` (odd run of preceding
-/// backslashes) is literal cell content per GFM, not a cell separator. The
-/// escape stays in the returned slices (cells are verbatim source), so cell
-/// ranges and caret math keep their exact source mapping, and a rewrite that
-/// re-joins the cells round-trips the escape.
-fn split_unescaped_pipes(s: &str) -> impl Iterator<Item = &str> {
-    let b = s.as_bytes();
-    let mut cuts = vec![0usize];
-    for (i, &c) in b.iter().enumerate() {
-        if c == b'|' && !is_backslash_escaped(b, i) {
-            cuts.push(i + 1);
-        }
-    }
-    cuts.push(s.len() + 1);
-    (0..cuts.len() - 1).map(move |k| &s[cuts[k]..cuts[k + 1] - 1])
+    let ranges = table_cell_ranges(line).into_iter();
+    ranges.map(|range| &line[range]).collect()
 }
 
 /// The byte range of each cell's *trimmed content* within `line` (line-local), in
@@ -126,48 +107,36 @@ fn split_unescaped_pipes(s: &str) -> impl Iterator<Item = &str> {
 /// rendered cell and hit-test a click back to a source offset. An empty cell is a
 /// zero-width range at its content position.
 pub fn table_cell_ranges(line: &str) -> Vec<Range<usize>> {
-    let (Some(first), Some(last)) = (line.find('|'), line.rfind('|')) else {
-        return Vec::new();
-    };
-    if last <= first {
-        return Vec::new();
-    }
-    let base = first + 1; // start of the inter-pipe region in `line`
-    let inner = &line[base..last];
-    let mut out = Vec::new();
-    let mut seg = 0; // offset of the current cell within `inner`
-    for piece in split_unescaped_pipes(inner) {
-        let lead = piece.len() - piece.trim_start().len();
-        let trail = piece.len() - piece.trim_end().len();
-        let start = base + seg + lead;
-        out.push(start..(base + seg + piece.len() - trail).max(start));
-        seg += piece.len() + 1; // + the `|`
-    }
-    out
+    (table_cell_spans(line).into_iter())
+        .map(|span| {
+            let cell = &line[span.clone()];
+            let start = span.start + cell.len() - cell.trim_start().len();
+            start..start + cell.trim().len()
+        })
+        .collect()
 }
 
 /// Each cell's whole span between its pipes, line-local, in the order of
 /// [`table_cell_ranges`]: the cell's content with its spaces, where typing
 /// in the cell stays in the cell. A row left without its closing
 /// pipe (`| a | b`) ends with the text after its last pipe, when there is
-/// some.
+/// some. A `\|` (an odd run of backslashes before it) is content, per GFM.
 pub fn table_cell_spans(line: &str) -> Vec<Range<usize>> {
-    let (Some(first), Some(last)) = (line.find('|'), line.rfind('|')) else {
+    let b = line.as_bytes();
+    let mut pipes = (0..b.len()).filter(|&i| b[i] == b'|' && !is_backslash_escaped(b, i));
+    let Some(first) = pipes.next() else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    if last > first {
-        let base = first + 1;
-        let mut seg = 0;
-        for piece in split_unescaped_pipes(&line[base..last]) {
-            out.push(base + seg..base + seg + piece.len());
-            seg += piece.len() + 1;
-        }
+    let mut start = first + 1;
+    let mut spans = Vec::new();
+    for pipe in pipes {
+        spans.push(start..pipe);
+        start = pipe + 1;
     }
-    if !line[last + 1..].trim().is_empty() {
-        out.push(last + 1..line.len());
+    if !line[start..].trim().is_empty() {
+        spans.push(start..line.len());
     }
-    out
+    spans
 }
 
 /// Byte ranges of the `<br>`, `<br/>` and `<br />` tags (any case) in a table

@@ -79,10 +79,10 @@ pub fn caret_pos_for_cell(source: &str, row: usize, cell: usize, in_cell: usize)
     // empty cell's trimmed range collapses onto that pipe (the line end for the
     // last cell), which would drop the caret out of the rendered table.
     let bytes = line.as_bytes();
-    let close = (r.end..bytes.len())
+    let last = (r.end..bytes.len())
         .find(|&i| bytes[i] == b'|')
-        .unwrap_or(bytes.len());
-    let mut col = (r.start + in_cell).min(close.saturating_sub(1));
+        .map_or(bytes.len(), |pipe| pipe.saturating_sub(1));
+    let mut col = (r.start + in_cell).min(last);
     // An offset carried over from another cell can fall inside a character.
     while !line.is_char_boundary(col) {
         col -= 1;

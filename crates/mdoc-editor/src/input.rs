@@ -958,25 +958,31 @@ impl EditorState {
     pub(super) fn copy_seen(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
         let seen = self.visible_text(range.clone());
         let markdown = self.display_text(range.clone());
-        self.write_clipboard(range, seen.clone(), cx);
+        self.write_clipboard(range, seen.clone(), false, cx);
         cx.set_global(CopiedMarkdown { seen, markdown });
     }
 
-    /// Copy the selection's Markdown, marks and addresses included (the
-    /// context menu's "Copy as Markdown").
+    /// Copy the selection's Markdown as written: marks, addresses and
+    /// aliases (the context menu's "Copy as Markdown").
     pub(crate) fn copy_markdown(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.selected_range.is_empty() {
-            let range = self.copy_range();
-            let text = self.display_text(range.clone());
-            self.write_clipboard(range, text, cx);
+            let range = self.widen_to_names(self.copy_range());
+            let text = self.content[range.clone()].to_string();
+            self.write_clipboard(range, text, true, cx);
         }
     }
 
     /// Write `text`, what `range` copies as, with the host's copy metadata:
     /// its copy check's for that range, when it set one, or the fixed metadata.
-    fn write_clipboard(&self, range: std::ops::Range<usize>, text: String, cx: &mut Context<Self>) {
+    fn write_clipboard(
+        &self,
+        range: std::ops::Range<usize>,
+        text: String,
+        written: bool,
+        cx: &mut Context<Self>,
+    ) {
         let metadata = match &self.copy_check {
-            Some(check) => check(&self.content, range, cx).metadata,
+            Some(check) => check(&self.content, range, written, cx).metadata,
             None => self.copy_metadata.clone(),
         };
         cx.write_to_clipboard(match metadata {
@@ -996,7 +1002,7 @@ impl EditorState {
     /// What a copy takes: the selection, with the first line's hidden prefix
     /// when it starts right after it and goes on past the line, so a whole
     /// list or section keeps its first mark as it keeps the others.
-    fn copy_range(&self) -> std::ops::Range<usize> {
+    pub(crate) fn copy_range(&self) -> std::ops::Range<usize> {
         let range = self.selected_range.clone();
         let (row, col) = self.row_col(range.start);
         if col > 0 && col == self.hidden_prefix(row) && range.end > self.line_end(row) {
@@ -1451,7 +1457,7 @@ mod tests {
         editor.update_in(cx, |editor, window, cx| {
             // Over the fixed metadata: a range holding "Anna" is marked.
             editor.set_copy_metadata(Some("fixed".into()));
-            editor.on_copy_check(|text, range, _| crate::CopyCheck {
+            editor.on_copy_check(|text, range, _, _| crate::CopyCheck {
                 metadata: text[range].contains("Anna").then(|| "marked".into()),
                 action: None,
             });
@@ -1470,6 +1476,39 @@ mod tests {
                     assert_eq!(item.text().as_deref(), Some(&TEXT[range]));
                     assert_eq!(item.metadata().map(String::as_str), marked);
                 }
+            }
+        });
+    }
+    /// In a table as in a paragraph, a copy takes the name as drawn, Copy as
+    /// Markdown the alias, and the host is told which.
+    #[gpui::test]
+    fn copy_as_markdown_keeps_aliases(cx: &mut gpui::TestAppContext) {
+        const TEXT: &str = "PERSON_1 signed.\n\n| Who |\n| --- |\n| PERSON_1 |";
+        let (editor, cx) = cx.add_window_view(EditorState::new);
+        editor.update_in(cx, |editor, window, cx| {
+            editor.set_text(TEXT, cx);
+            let spans = (TEXT.match_indices("PERSON_1"))
+                .map(|(at, alias)| crate::NameSpan {
+                    range: at..at + alias.len(),
+                    display: Some("Anna".into()),
+                })
+                .collect();
+            editor.set_name_spans(editor.revision(), spans, cx);
+            editor.on_copy_check(|_, _, written, _| crate::CopyCheck {
+                metadata: (!written).then(|| "drawn".into()),
+                action: None,
+            });
+            for at in [0, TEXT.rfind("PERSON_1").unwrap()] {
+                // Cut into the name: it goes whole.
+                editor.set_selection(at..at + 3, cx);
+                editor.copy(&Copy, window, cx);
+                let item = cx.read_from_clipboard().unwrap();
+                assert_eq!(item.text().as_deref(), Some("Anna"));
+                assert_eq!(item.metadata().map(String::as_str), Some("drawn"));
+                editor.copy_markdown(window, cx);
+                let item = cx.read_from_clipboard().unwrap();
+                assert_eq!(item.text().as_deref(), Some("PERSON_1"));
+                assert_eq!(item.metadata(), None);
             }
         });
     }

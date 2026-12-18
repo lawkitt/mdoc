@@ -5,9 +5,9 @@ use crate::markdown_syntax;
 use crate::markdown_syntax::SyntaxStyle;
 use crate::table_menu::{TableControl, TableLayout, TablePart, paint_controls};
 use crate::tables::{
-    ColResizeGrip, TABLE_CELL_PAD, TABLE_GUTTER, TableColResize, TableThumb, cell_span_width,
-    col_offset, fit_table_widths, paint_table_row, table_caret_pos, table_column_widths,
-    table_row_wrap_rows, table_visible_band,
+    ColResizeGrip, TABLE_CELL_PAD, TABLE_GUTTER, TableColResize, TableThumb, cell_range_boxes,
+    cell_span_width, col_offset, fit_table_widths, line_local_names, paint_table_row,
+    table_caret_pos, table_column_widths, table_row_wrap_rows, table_visible_band,
 };
 use crate::{
     AnnotationFlash, Block, BlockChipFn, BlockImageFn, BlockImg, CARET_WIDTH, CHECKBOX_SCALE,
@@ -1239,7 +1239,6 @@ impl Element for EditorElement {
                 .get(row)
                 .is_none_or(|line| line.wrap_boundaries.is_empty())
                 || bidi(row).is_some()
-                || tables.get(row).and_then(Option::as_ref).is_some()
         };
         let annotation_quads =
             |s: usize, e: usize, color: Hsla, window: &mut Window| -> Vec<PaintQuad> {
@@ -1259,57 +1258,24 @@ impl Element for EditorElement {
                     if lh <= px(0.5) {
                         continue;
                     }
-                    if tables.get(row).and_then(Option::as_ref).is_some() && bidi(row).is_none() {
-                        // A table cell wraps on the shared geometry, which
-                        // runs a wrapped range to the cell's edge: take each
-                        // word's own quads (a word doesn't wrap), then join
-                        // those on one row.
-                        let text = &editor.content[rs..re];
-                        let mut row_quads: Vec<PaintQuad> = Vec::new();
-                        let mut words = text
-                            .char_indices()
-                            .filter(|(_, c)| !c.is_whitespace())
-                            .peekable();
-                        while let Some((i, c)) = words.next() {
-                            let mut j = i + c.len_utf8();
-                            while let Some(&(k, c)) = words.peek() {
-                                if k != j {
-                                    break;
-                                }
-                                j = k + c.len_utf8();
-                                words.next();
-                            }
-                            let mut word = range_quads(rs + i, rs + j, color, window);
-                            word.retain(|q| q.bounds.size.width > px(1.));
-                            // A word starting on a soft wrap resolves to the
-                            // end of the row above: drop that band.
-                            let second = rs + i + c.len_utf8();
-                            if word.len() > 1
-                                && second < rs + j
-                                && range_quads(second, rs + j, color, window)
-                                    .iter()
-                                    .filter(|q| q.bounds.size.width > px(1.))
-                                    .count()
-                                    < word.len()
-                            {
-                                word.remove(0);
-                            }
-                            for quad in word {
-                                match row_quads.last_mut() {
-                                    Some(last) if last.bounds.top() == quad.bounds.top() => {
-                                        last.bounds = Bounds::from_corners(
-                                            last.bounds.origin,
-                                            point(
-                                                quad.bounds.right().max(last.bounds.right()),
-                                                last.bounds.bottom(),
-                                            ),
-                                        );
-                                    }
-                                    _ => row_quads.push(quad),
-                                }
-                            }
-                        }
-                        quads.extend(row_quads);
+                    if let Some(t) = tables.get(row).and_then(Option::as_ref) {
+                        let left = editor.table_left(t, row, &bounds);
+                        let band = table_visible_band(bounds.left(), bounds.size.width, t.rtl);
+                        let top = bounds.top() + line_tops[row] + px(6.);
+                        let cols = rs - line_start..re - line_start;
+                        quads.extend(
+                            cell_range_boxes(t, cols, left, &font, font_size, window)
+                                .into_iter()
+                                .filter_map(|drawn| {
+                                    let (x0, x1) =
+                                        (drawn.left().max(band.0), drawn.right().min(band.1));
+                                    let at = point(x0, top + drawn.top());
+                                    (x0 < x1).then(|| {
+                                        let drawn = size(x1 - x0, drawn.size.height);
+                                        fill(Bounds::new(at, drawn), color)
+                                    })
+                                }),
+                        );
                         continue;
                     }
                     if shared_geometry(row) {
@@ -3462,8 +3428,12 @@ fn shape_document(
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             // The scan generation covers every table byte and the `cols=`
-            // attr — no need to rehash the table text per frame.
+            // attr — no need to rehash the table text per frame. Names are
+            // drawn in wording of their own.
             scan.generation.hash(&mut h);
+            if !regions.is_empty() {
+                substitutions.hash(&mut h);
+            }
             f32::from(base_font_size).to_bits().hash(&mut h);
             run_epoch.hash(&mut h);
             if let Some(r) = col_resize {
@@ -3499,12 +3469,15 @@ fn shape_document(
                     .filter(|(key, cols)| *key == natural_key && cols.len() == regions.len())
                     .map(|(_, cols)| cols.clone());
                 let measured = measured.unwrap_or_else(|| {
+                    let starts = mdoc_editor_core::text::line_starts(content);
                     let cols: std::rc::Rc<Vec<Vec<Pixels>>> = std::rc::Rc::new(
                         regions
                             .iter()
                             .map(|r| {
                                 table_column_widths(
                                     &lines,
+                                    &starts,
+                                    substitutions,
                                     r,
                                     window,
                                     base_font,
@@ -3755,6 +3728,7 @@ fn shape_document(
                     shade: md.map_or(hsla(0., 0., 0., 0.), |m| m.code_bg),
                     rtl: r.rtl,
                     tints: Vec::new(),
+                    names: line_local_names(substitutions, line_start, line_end),
                 }
             });
 
@@ -4055,15 +4029,7 @@ fn shape_document(
             };
             // This line's drawn names, line-local; part of the key so a
             // height cached for one drawing never stands for the other.
-            let line_names: Vec<(Range<usize>, SharedString)> = {
-                let i = substitutions.partition_point(|(r, _)| r.end <= line_start);
-                substitutions[i..]
-                    .iter()
-                    .take_while(|(r, _)| r.start < line_end)
-                    .filter(|(r, _)| r.start >= line_start && r.end <= line_end)
-                    .map(|(r, w)| ((r.start - line_start)..(r.end - line_start), w.clone()))
-                    .collect()
-            };
+            let line_names = line_local_names(substitutions, line_start, line_end);
             let key = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -4458,6 +4424,7 @@ fn table_body_row_height(
             f32::from(*w).to_bits().hash(&mut h);
         }
         t.is_header.hash(&mut h);
+        t.names.hash(&mut h);
         run_epoch.hash(&mut h);
         h.finish()
     };
@@ -4465,14 +4432,7 @@ fn table_body_row_height(
     let rows = match hit {
         Some(r) => r,
         None => {
-            let r = table_row_wrap_rows(
-                window,
-                &t.cells,
-                &t.col_widths,
-                t.is_header,
-                base_font,
-                base_font_size,
-            );
+            let r = table_row_wrap_rows(window, t, base_font, base_font_size);
             caches.cell_rows.borrow_mut().insert(row_key, r);
             r
         }

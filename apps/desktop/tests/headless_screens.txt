@@ -210,6 +210,9 @@ companion-empty
 ask-menu
 ask-unfiled
 project-ask-menu
+table-names
+table-names-menu
+table-names-for-ai
 focus-text
 focus-for-ai
 focus-original

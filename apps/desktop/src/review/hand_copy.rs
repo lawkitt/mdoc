@@ -27,8 +27,11 @@ use std::ops::Range;
 /// The text a copy is taken from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CopyFrom {
-    /// The editor: Edit, or the whole text's Copy Markdown.
+    /// The editor, as drawn: replaced names in their real wording.
     Editor,
+    /// The editor's Markdown as written, aliases and all: Copy Markdown, and
+    /// a selection's Copy as Markdown.
+    Markdown,
     /// The Original column: the editor's text with its applied names restored.
     Original,
     /// The Pseudonymized column: the editor's text, read-only.
@@ -50,10 +53,14 @@ pub(crate) fn check_hand_copies(
     view: WeakEntity<DocumentView>,
     from: CopyFrom,
 ) {
-    editor.on_copy_check(move |text, range, cx| {
+    editor.on_copy_check(move |text, range, written, cx| {
         // A copy is about to be written (or the menu offering one opens):
         // counted, so a late copy from the source pane drops itself.
         crate::app::clipboard::note_write();
+        let from = match from {
+            CopyFrom::Editor if written => CopyFrom::Markdown,
+            from => from,
+        };
         match view.upgrade() {
             Some(view) => view.read(cx).hand_copy_check(from, text, range, cx),
             None => marked(),
@@ -80,7 +87,7 @@ impl DocumentView {
                 s.display.is_some() && s.range.start < range.end && range.start < s.range.end
             });
         let check = match from {
-            CopyFrom::Editor => self.selection_check(text, range),
+            CopyFrom::Editor | CopyFrom::Markdown => self.selection_check(text, range),
             CopyFrom::Pseudonymized if self.editor.read(cx).text() == text => {
                 self.selection_check(text, range)
             }
@@ -175,7 +182,7 @@ impl DocumentView {
         let text = editor.text();
         let copy = text[range.clone()].to_owned();
         match self
-            .hand_copy_check(CopyFrom::Pseudonymized, text, range, cx)
+            .hand_copy_check(CopyFrom::Markdown, text, range, cx)
             .metadata
         {
             Some(metadata) => ClipboardItem::new_string_with_metadata(copy, metadata),

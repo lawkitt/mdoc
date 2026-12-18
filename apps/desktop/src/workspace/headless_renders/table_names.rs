@@ -1,0 +1,177 @@
+//! Replaced names in table cells: in Text their real wording, wrapped, bold,
+//! right-to-left, in a header and in a row without its closing pipe; in For
+//! AI their aliases. Every name is invented.
+use super::{Driver, Result};
+use crate::review::PiiApplyAll;
+use mdoc_pii::{Category, Detection, Recognizer};
+use serde_json::json;
+
+const TEXT: &str = "# Parties and representatives
+
+Anna Petrova signed for both sides on 4 May.
+
+| Northwind Traders Ltd | Signed by | Fee |
+| --- | :-: | --: |
+| Claimant | **Anna Petrova** | £750 to Anna Petrova |
+| Adviser | Professor Alexandra Konstantinovna Vasilevskaya-Montgomery, for Northwind Traders Ltd, with Anna Petrova as her witness at the hearing | £1,200 |
+| Interpreter | דוד לוי | £300<br>paid to דוד לוי |
+| Witness | nobody | Anna Petrova
+";
+
+const LONG: &str = "Professor Alexandra Konstantinovna Vasilevskaya-Montgomery";
+
+pub(super) fn scenes(d: &mut Driver) -> Result<()> {
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(TEXT, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let names = [
+                ("Anna Petrova", Category::Person),
+                (LONG, Category::Person),
+                ("דוד לוי", Category::Person),
+                ("Northwind Traders Ltd", Category::Organization),
+            ];
+            let mut found: Vec<Detection> = (names.iter())
+                .flat_map(|(name, category)| {
+                    TEXT.match_indices(name).map(|(at, _)| Detection {
+                        range: at..at + name.len(),
+                        category: *category,
+                        score: 1.,
+                        recognizer: Recognizer::Model,
+                    })
+                })
+                .collect();
+            found.sort_by_key(|d| d.range.start);
+            v.pii.set_reviewing(true);
+            (v.pii.review_mut().ingest(TEXT, found)).expect("the names");
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.close_replacements(window, cx);
+        });
+    })?;
+    d.settle()?;
+    // A press on a name's first row opens that name's card.
+    let names = d.change(|w, _, cx| {
+        let view = w.active_view().unwrap().read(cx);
+        (view.pii.review().applied().iter())
+            .map(|name| crate::review::APPLIED_ID | name.id)
+            .collect::<Vec<_>>()
+    })?;
+    for id in names {
+        let at = d.change(|w, _, cx| {
+            let editor = w.active_view().unwrap().read(cx).editor.read(cx);
+            editor.annotation_bounds(id).expect("drawn").center()
+        })?;
+        for press in [true, false] {
+            d.cx.update_window(d.window, |_, window, cx| {
+                window.simulate_mouse_move(at, cx);
+                let (button, modifiers) = (gpui::MouseButton::Left, Default::default());
+                window.dispatch_event(
+                    match press {
+                        true => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                            button,
+                            position: at,
+                            modifiers,
+                            click_count: 1,
+                            first_mouse: false,
+                        }),
+                        false => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                            button,
+                            position: at,
+                            modifiers,
+                            click_count: 1,
+                        }),
+                    },
+                    cx,
+                );
+            })
+            .map_err(|e| e.to_string())?;
+            d.settle()?;
+        }
+        d.change(|w, window, cx| {
+            w.active_view().unwrap().update(cx, |v, cx| {
+                let found = v.editor.read(cx).active_annotation();
+                v.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+                match found == Some(id) {
+                    true => Ok(()),
+                    false => Err(format!("a press on {id:x} opens {found:x?}")),
+                }
+            })
+        })??;
+        d.settle()?;
+    }
+    // Down, from before the name that wraps, passes it and leaves the cell.
+    d.change(|w, window, cx| {
+        let editor = w.active_view().unwrap().read(cx).editor.clone();
+        editor.update(cx, |e, cx| {
+            let row = e.text().find("| Adviser | ").expect("the row");
+            e.set_cursor(row + "| Adviser | ".len(), cx);
+            e.focus(window, cx);
+        });
+    })?;
+    d.settle()?;
+    for _ in 0..12 {
+        d.key("down")?;
+        d.settle()?;
+    }
+    d.change(|w, window, cx| {
+        let editor = w.active_view().unwrap().read(cx).editor.clone();
+        let editor = editor.read(cx);
+        let witness = editor.text().find("| Witness").expect("the row");
+        let at = editor.selection().end;
+        window.focus(&w.window.focus, cx);
+        match at > witness {
+            true => Ok(()),
+            false => Err(format!("Down stays at {at}")),
+        }
+    })??;
+    // Off the last name pressed, so no tooltip covers the table.
+    d.cx.update_window(d.window, |_, window, cx| {
+        window.simulate_mouse_move(gpui::point(gpui::px(600.), gpui::px(700.)), cx)
+    })
+    .map_err(|e| e.to_string())?;
+    d.capture_with("table-names", json!({}))?;
+    // Right-click on a selection with a name: what each copy takes.
+    let at = d.change(|w, _, cx| {
+        let editor = w.active_view().unwrap().read(cx).editor.clone();
+        editor.update(cx, |e, cx| {
+            let row = e.text().find("Claimant").expect("the row");
+            let end = row + e.text()[row..].find(" |\n").expect("its end");
+            e.set_selection(row..end, cx);
+        });
+        let editor = editor.read(cx);
+        let top = editor.offset_screen_top(editor.selection().start);
+        gpui::point(gpui::px(680.), top.expect("painted") + gpui::px(16.))
+    })?;
+    d.settle()?;
+    d.cx.update_window(d.window, |_, window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                button: gpui::MouseButton::Right,
+                position: at,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    d.capture_with("table-names-menu", json!({}))?;
+    d.key("escape")?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap();
+        view.update(cx, |v, cx| v.show_for_ai(true, window, cx));
+    })?;
+    d.capture_with("table-names-for-ai", json!({}))?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap();
+        view.update(cx, |v, cx| v.show_for_ai(false, window, cx));
+    })
+}
