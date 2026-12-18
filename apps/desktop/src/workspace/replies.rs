@@ -60,6 +60,10 @@ pub(super) struct ReplyPage {
 }
 
 impl ReplyPage {
+    #[cfg(test)]
+    pub(super) fn editor(&self) -> &Entity<mdoc_editor::EditorState> {
+        &self.editor
+    }
     pub(super) fn id(&self) -> &str {
         &self.id
     }

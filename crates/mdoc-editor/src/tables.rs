@@ -661,6 +661,9 @@ impl EditorState {
     /// Apply a table command's edit as one undo step, leaving the caret at
     /// `caret` and closing the table menu.
     fn apply_table_edit(&mut self, (range, text, caret): table_rules::TableEdit) {
+        if self.read_only {
+            return;
+        }
         self.record_edit(&range, &text);
         self.content = self.content[..range.start].to_owned() + &text + &self.content[range.end..];
         self.remap_diagnostics(&range, text.len());
@@ -755,8 +758,8 @@ impl EditorState {
         cx.notify();
     }
 
-    /// Copy the caret's table — its grid source plus any `<!-- table:STYLE -->`
-    /// marker — to the clipboard (markdown, pasteable anywhere).
+    /// Copy the caret's table: cells parted by tabs, as spreadsheets paste
+    /// them; pasted here, the table with its style.
     pub(crate) fn copy_table(&mut self, cx: &mut Context<Self>) {
         let Some(region) = self.caret_table_region() else {
             return;
@@ -765,7 +768,7 @@ impl EditorState {
             return;
         };
         self.table_menu = None;
-        self.write_clipboard(range, cx);
+        self.copy_seen(range, cx);
         cx.notify();
     }
 

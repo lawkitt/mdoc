@@ -4,8 +4,11 @@
 
 use std::ops::Range;
 
-use mdoc_markdown::lines::{blockquote_prefix, heading_level, list_prefix, thematic_break};
+use mdoc_markdown::lines::{
+    blockquote_prefix, heading_level, list_prefix, task_prefix, thematic_break,
+};
 use mdoc_markdown::spans::{inline_image_spans, scan};
+use mdoc_markdown::tables::{table_cell_breaks, table_cell_ranges};
 
 use crate::blocks::Blocks;
 use crate::markdown::fmt_marker_pairs;
@@ -155,19 +158,128 @@ pub fn seat(source: &str, blocks: Blocks, offset: usize, forward: bool) -> usize
     .unwrap_or(offset)
 }
 
-/// `offset`, moved from just after bold, italic, underlined or struck text to
-/// its end, so what is typed there goes on with it. Code and links end where
-/// they end.
-pub fn continuing(source: &str, blocks: Blocks, mut offset: usize) -> usize {
+/// `offset`, beside the marks that end formatted text, moved to where typing
+/// goes on as expected: inside bold, italic, underlined or struck text, but
+/// outside code and links, which end where they end.
+pub fn settled(source: &str, blocks: Blocks, offset: usize) -> usize {
     let (row, _) = row_col(source, offset);
     let pairs = Marks::of_row(source, blocks, row).pairs;
-    let goes_on = |close: &str| !close.starts_with(['`', ']']);
-    while let Some((_, close)) =
-        (pairs.iter()).find(|(_, close)| close.end == offset && goes_on(&source[close.clone()]))
-    {
-        offset = close.start;
+    let closes = || pairs.iter().map(|(_, close)| close);
+    let mut at = offset;
+    while let Some(close) = closes().find(|close| close.end == at) {
+        at = close.start;
     }
-    offset
+    let mut settled = at;
+    while let Some(close) = closes().find(|close| close.start == at) {
+        at = close.end;
+        if source[close.clone()].starts_with(['`', ']']) {
+            settled = at;
+        }
+    }
+    settled
+}
+
+/// `offset`, moved to the start (`back`) or end of its row's text when only
+/// hidden marks lie between.
+pub fn seen_edge(source: &str, blocks: Blocks, offset: usize, back: bool) -> usize {
+    let (row, col) = row_col(source, offset);
+    let pairs = Marks::of_row(source, blocks, row).pairs;
+    let marks = || pairs.iter().flat_map(|(open, close)| [open, close]);
+    let mut at = offset;
+    while let Some(mark) = marks().find(|m| if back { m.end == at } else { m.start == at }) {
+        at = if back { mark.start } else { mark.end };
+    }
+    let edge = if back {
+        offset - col + prefix_len(source, blocks, row)
+    } else {
+        line_end(source, row)
+    };
+    if at == edge { edge } else { offset }
+}
+
+/// What `range` hides, in source order, each with what shows in its place:
+/// marks, fences and style comments go, a list keeps its markers, and a
+/// table's cells are parted by tabs.
+pub fn unseen(source: &str, blocks: Blocks, range: Range<usize>) -> Edits {
+    let starts = line_starts(source);
+    let mut cuts: Edits = Vec::new();
+    for row in row_col(source, range.start).0..=row_col(source, range.end).0 {
+        let (start, text) = line(source, &starts, row);
+        let end = start + text.len();
+        let mut cut = |from: usize, to: usize, shown: &str| {
+            let cut = from.max(range.start)..to.min(range.end);
+            if cut.start < cut.end {
+                cuts.push((cut, shown.to_string()));
+            }
+        };
+        let marker = blocks.tables.iter().any(|t| t.marker_line == Some(row))
+            || blocks.math.iter().any(|m| m.marker_line == Some(row));
+        let table = blocks.row_in_table(row);
+        if is_fence(text) || marker || (table && !blocks.row_in_table_cell(row)) {
+            // With its line break: the last line has only the one above.
+            if end < source.len() {
+                cut(start, end + 1, "");
+            } else {
+                cut(start.saturating_sub(1), end, "");
+            }
+            continue;
+        }
+        if is_plain(blocks, row, text) {
+            continue;
+        }
+        if table {
+            let mut at = 0;
+            for (i, cell) in table_cell_ranges(text).into_iter().enumerate() {
+                cut(
+                    start + at,
+                    start + cell.start,
+                    if i == 0 { "" } else { "\t" },
+                );
+                for br in table_cell_breaks(&text[cell.clone()]) {
+                    let from = start + cell.start;
+                    cut(from + br.start, from + br.end, " ");
+                }
+                at = cell.end;
+            }
+            cut(start + at, end, "");
+        } else {
+            let prefix = prefix_len(source, blocks, row);
+            let list = list_prefix(text).map_or(0, |(len, ..)| len);
+            let list = task_prefix(text).map_or(list, |(len, ..)| len);
+            cut(start + list.min(prefix), start + prefix, "");
+            if hard_break(text) {
+                cut(end - 1, end, "");
+            }
+        }
+        let Marks { pairs, atoms } = Marks::of_row(source, blocks, row);
+        for (open, close) in pairs {
+            cut(open.start, open.end, "");
+            cut(close.start, close.end, "");
+        }
+        for atom in atoms
+            .into_iter()
+            .filter(|a| range.start <= a.start && a.end <= range.end)
+        {
+            let written = &source[atom.clone()];
+            let decoded = scan(written)
+                .into_iter()
+                .find_map(|span| span.style.replace);
+            let shown = match written.as_bytes()[0] {
+                b'\\' => &written[1..],
+                b'!' => written[2..].split(']').next().unwrap_or_default(),
+                _ => decoded.as_deref().unwrap_or(written),
+            };
+            cut(atom.start, atom.end, shown);
+        }
+    }
+    cuts.sort_by_key(|(cut, _)| (cut.start, std::cmp::Reverse(cut.end)));
+    let mut end = 0;
+    cuts.retain(|(cut, _)| {
+        let apart = cut.start >= end;
+        end = end.max(cut.end);
+        apart
+    });
+    cuts
 }
 
 /// The divider next to row `row` with only blank lines between, and those
@@ -641,57 +753,68 @@ pub fn clear(
 }
 
 /// What a link put on `selection`, in one line, goes around: the range, with
-/// every format it cuts taken in whole, and its words without the links in
-/// them. None where words can't carry a link: code, math, an image.
+/// every format it cuts taken in whole, and the edits its words need inside
+/// it: links in them go, brackets are escaped. None where words can't carry a
+/// link: code, math, an image.
 pub fn linkable(
     source: &str,
     blocks: Blocks,
     selection: Range<usize>,
-) -> Option<(Range<usize>, String)> {
+) -> Option<(Range<usize>, Edits)> {
     let row = row_col(source, selection.start).0;
     let text = line(source, &line_starts(source), row).1;
     if is_plain(blocks, row, text) || row_col(source, selection.end).0 != row {
         return None;
     }
-    let words = source[selection.clone()].trim();
-    let mut start = selection.start
-        + (source[selection.clone()].len() - source[selection.clone()].trim_start().len());
+    let Marks { pairs, atoms } = Marks::of_row(source, blocks, row);
+    let is = |mark: &Range<usize>, c: char| source[mark.clone()].starts_with(c);
+    let selected = &source[selection.clone()];
+    let words = selected.trim();
+    let mut start = selection.start + (selected.len() - selected.trim_start().len());
     let mut end = start + words.len();
     if words.is_empty() {
-        return Some((selection.end..selection.end, String::new()));
+        (start, end) = (selection.end, selection.end);
     }
-    let Marks { pairs, atoms } = Marks::of_row(source, blocks, row);
-    let link = |close: &Range<usize>| source[close.clone()].starts_with(']');
+    let in_code = |(o, c): &Pair| is(o, '`') && o.end <= start && end <= c.start;
+    if pairs.iter().any(in_code) {
+        return None;
+    }
+    if words.is_empty() {
+        return Some((start..end, Vec::new()));
+    }
     // Taking one pair in whole can cut the next.
     for _ in 0..=pairs.len() {
         for (o, c) in &pairs {
             let inside = o.end <= start && end <= c.start;
             let apart = end <= o.start || c.end <= start;
-            if !apart && (!inside || link(c)) {
+            if !apart && (!inside || is(c, ']')) {
                 (start, end) = (start.min(o.start), end.max(c.end));
             }
         }
     }
-    let mut marks: Vec<_> = (pairs.iter())
-        .filter(|(o, c)| link(c) && start <= o.start && c.end <= end)
-        .flat_map(|(o, c)| [o.clone(), c.clone()])
+    let mut edits: Edits = (pairs.iter())
+        .filter(|(o, c)| is(c, ']') && start <= o.start && c.end <= end)
+        .flat_map(|(o, c)| [(o.clone(), String::new()), (c.clone(), String::new())])
         .collect();
-    marks.sort_by_key(|mark| mark.start);
-    marks.push(end..end);
-    let (mut words, mut at) = (String::new(), start);
-    for mark in marks {
-        // A bracket would end the words early.
-        for (i, c) in source[at..mark.start].char_indices() {
-            match c {
-                '[' | ']' if atoms.iter().any(|atom| atom.contains(&(at + i))) => return None,
-                '[' => words.push_str("&#91;"),
-                ']' => words.push_str("&#93;"),
-                c => words.push(c),
-            }
+    // A bracket would end the words early.
+    for (i, c) in source[start..end].char_indices() {
+        let at = start + i;
+        let escaped = match c {
+            '[' => "&#91;",
+            ']' => "&#93;",
+            _ => continue,
+        };
+        if edits.iter().any(|(mark, _)| mark.contains(&at)) {
+            continue;
         }
-        at = mark.end;
+        let code = |(o, c): &Pair| is(o, '`') && o.end <= at && at < c.start;
+        if atoms.iter().any(|atom| atom.contains(&at)) || pairs.iter().any(code) {
+            return None;
+        }
+        edits.push((at..at + 1, escaped.to_string()));
     }
-    Some((start..end, words))
+    edits.sort_by_key(|(edit, _)| edit.start);
+    Some((start..end, edits))
 }
 
 /// A divider under row `row`'s block, the caret below it.

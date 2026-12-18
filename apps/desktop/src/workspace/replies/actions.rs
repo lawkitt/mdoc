@@ -385,8 +385,20 @@ impl Workspace {
             editor
         });
         let clicks = cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
-            if let mdoc_editor::EditorEvent::ActivateAnnotation(id) = event {
-                this.page_alias_clicked(*id, window, cx);
+            match event {
+                mdoc_editor::EditorEvent::ActivateAnnotation(id) => {
+                    this.page_alias_clicked(*id, window, cx);
+                }
+                // Only an address the AI wrote as it is: a restored name in
+                // one would go to the site.
+                mdoc_editor::EditorEvent::OpenLink(src) => {
+                    let page = this.reply_page.as_ref();
+                    let reply = page.and_then(|page| page.loaded.as_ref().ok());
+                    if reply.is_some_and(|reply| reply.markdown.contains(src.as_str())) {
+                        crate::document::link_card::open_web_link(src, cx);
+                    }
+                }
+                _ => {}
             }
         });
         let focus = || cx.focus_handle().tab_index(0).tab_stop(true);

@@ -620,15 +620,24 @@ impl Element for EditorElement {
                 let copy_text: SharedString = SharedString::new_static("Copy");
                 let lang_w = shape(window, &lang_text, st.quote) + px(12.);
                 let copy_w = shape(window, &copy_text, st.quote) + px(12.);
-                // Beside a narrow card, whose code they would cover; in the
-                // corner of one that fills the column.
+                // Beside a narrow card; over the top edge of one that fills
+                // the column, clear of its code.
                 let chips_w = lang_w + px(4.) + copy_w + px(6.);
                 let beside = cb.width + chips_w <= bounds.size.width;
                 let right = bounds.origin.x + cb.width + if beside { chips_w } else { px(-6.) };
-                if beside && let Some((_, card)) = code_card_rects.last_mut() {
-                    card.size.width += chips_w;
+                let y = if beside {
+                    card_top + px(3.)
+                } else {
+                    card_top + top_pad - px(2.) - chip_h
+                };
+                if let Some((_, card)) = code_card_rects.last_mut() {
+                    if beside {
+                        card.size.width += chips_w;
+                    } else {
+                        card.size.height += card.origin.y - y;
+                        card.origin.y = y;
+                    }
                 }
-                let y = bounds.origin.y + line_tops[i] - top_pad + px(3.);
                 let copy_bounds = Bounds::new(point(right - copy_w, y), size(copy_w, chip_h));
                 let lang_bounds = Bounds::new(
                     point(right - copy_w - px(4.) - lang_w, y),

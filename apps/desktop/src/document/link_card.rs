@@ -113,12 +113,8 @@ impl DocumentView {
 
     /// Follow a link of the text: a web or mail address outside, a file in a
     /// tab.
-    pub(super) fn open_link(&mut self, src: &str, cx: &mut Context<Self>) {
-        if ["https://", "http://", "mailto:"]
-            .iter()
-            .any(|scheme| src.starts_with(scheme))
-        {
-            cx.open_url(src);
+    pub(crate) fn open_link(&mut self, src: &str, cx: &mut Context<Self>) {
+        if open_web_link(src, cx) {
         } else if let Some(path) = mdoc_store::document::local_path(src, &self.save_directory()) {
             cx.emit(crate::workspace::TabEvent::Tabs(
                 crate::workspace::TabsEvent::Open(vec![path]),
@@ -266,6 +262,17 @@ impl DocumentView {
             .into_any_element(),
         )
     }
+}
+
+/// Open a web or mail address outside the app. Whether `src` is one.
+pub(crate) fn open_web_link(src: &str, cx: &gpui::App) -> bool {
+    let web = ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| src.starts_with(scheme));
+    if web {
+        cx.open_url(src);
+    }
+    web
 }
 
 /// An address as people read one.

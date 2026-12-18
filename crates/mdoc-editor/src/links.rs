@@ -57,7 +57,7 @@ impl EditorState {
         (self.link_at(sel.start)).filter(|link| sel.end <= link.range.end)
     }
 
-    fn linkable(&self) -> Option<(Range<usize>, String)> {
+    fn linkable(&self) -> Option<(Range<usize>, hidden::Edits)> {
         let on = !self.read_only && !self.plain && self.markdown_style.is_some();
         let scan = on.then(|| self.scan_data())?;
         hidden::linkable(&self.content, scan.blocks(), self.selected_range.clone())
@@ -74,11 +74,13 @@ impl EditorState {
         let web = ["https://", "http://"]
             .iter()
             .any(|s| address.starts_with(s));
-        let words = |(_, words): (_, String)| !words.is_empty() && !words.contains("://");
         if !web
             || address.contains(char::is_whitespace)
             || self.selected_range.is_empty()
-            || !self.linkable().is_some_and(words)
+            || !self.linkable().is_some_and(|(range, _)| !range.is_empty())
+            || self
+                .visible_text(self.selected_range.clone())
+                .contains("://")
         {
             return false;
         }
@@ -111,30 +113,25 @@ impl EditorState {
                 }
             }
             None => {
-                let Some((range, words)) = self.linkable() else {
+                let Some((range, mut edits)) = self.linkable() else {
                     return;
                 };
-                // Only the marks go in, so a name in the words stays itself.
-                if !words.is_empty() && words == self.content[range.clone()] {
-                    let edits = [
-                        (range.start..range.start, "[".to_string()),
-                        (range.end..range.end, format!("]({address})")),
-                    ];
+                if !range.is_empty() {
+                    // Only marks change, so a name in the words stays itself.
+                    edits.insert(0, (range.start..range.start, "[".to_string()));
+                    edits.push((range.end..range.end, format!("]({address})")));
                     if self.replace_ranges(self.content_gen, &edits, cx) {
-                        let end = self.selected_range.end;
+                        let grown = edits.iter().map(|(_, new)| new.len()).sum::<usize>();
+                        let gone = edits.iter().map(|(old, _)| old.len()).sum::<usize>();
+                        let end = range.end + grown - gone;
                         self.selected_range = end..end;
                     }
                     return;
                 }
-                let text = if words.is_empty() {
-                    address
-                } else {
-                    format!("[{words}]({address})")
-                };
                 Replacement {
                     range,
-                    caret: text.len(),
-                    text,
+                    caret: address.len(),
+                    text: address,
                 }
             }
         };

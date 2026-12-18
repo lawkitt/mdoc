@@ -52,6 +52,10 @@ impl DocumentView {
                             this.copy_action(from, editor, range.clone(), label, cx);
                             return;
                         }
+                        mdoc_editor::EditorEvent::OpenLink(src) => {
+                            this.open_link(src, cx);
+                            return;
+                        }
                         mdoc_editor::EditorEvent::ActivateAnnotation(id) => *id,
                         mdoc_editor::EditorEvent::ActivateAnnotations(ids) => match ids.first() {
                             Some(id) => *id,

@@ -655,7 +655,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
     row(
         Editor,
         text::INDENT,
-        &[on!(Editor, EDITOR, &["tab"], mdoc_editor::Indent)],
+        &[on!(Editor, EDITOR, &["tab"], mdoc_editor::Tab)],
     ),
     row(
         Editor,

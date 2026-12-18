@@ -105,6 +105,42 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
     assert_eq!(page_text(&tabs, cx), restored);
 }
 
+/// A link in a reply opens as the AI wrote it. One whose address holds a
+/// restored name stays shut, or the click would send the name to its site.
+#[gpui::test]
+fn a_replys_link_never_sends_a_restored_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        "Anna wrote.",
+        &[("Anna", Person)],
+    );
+    let (safe, named) = ("https://example.com/law", "https://example.com/?q=");
+    paste_reply(
+        &tabs,
+        cx,
+        &format!("See [the law]({safe}) and [PERSON_1]({named}PERSON_1)."),
+    );
+    let shown = page_text(&tabs, cx);
+    let editor = cx.update(|_, cx| {
+        let page = tabs.read(cx).reply_page.as_ref().unwrap();
+        page.editor().clone()
+    });
+    let mut click = |url: &str| {
+        assert!(shown.contains(url), "{shown}");
+        let event = mdoc_editor::EditorEvent::OpenLink(url.to_string().into());
+        editor.update(cx, |_, cx| cx.emit(event));
+        cx.run_until_parked();
+        cx.opened_url()
+    };
+    assert_eq!(click(&format!("{named}Anna")), None);
+    assert_eq!(click(safe).as_deref(), Some(safe));
+}
+
 /// A forget in the Project shows at once in a reply open on its page; the
 /// saved text never changes.
 #[gpui::test]

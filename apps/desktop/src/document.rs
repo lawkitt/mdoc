@@ -32,7 +32,7 @@ mod decision_history;
 mod document_lifecycle;
 pub(crate) mod images;
 mod import_flow;
-mod link_card;
+pub(crate) mod link_card;
 pub(crate) mod notes;
 pub(crate) mod pdf_comments;
 pub(crate) mod preview;

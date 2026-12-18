@@ -108,6 +108,7 @@ actions!(
         SelectToLineEnd,
         DeleteToLineStart,
         DeleteToWordEnd,
+        Tab,
         Indent,
         Outdent,
         Bold,
@@ -151,7 +152,7 @@ pub fn key_bindings(mac: bool) -> Vec<KeyBinding> {
         KeyBinding::new("shift-down", SelectDown, ctx),
         KeyBinding::new("enter", Newline, ctx),
         KeyBinding::new("shift-enter", LineBreak, ctx),
-        KeyBinding::new("tab", Indent, ctx),
+        KeyBinding::new("tab", Tab, ctx),
         KeyBinding::new("shift-tab", Outdent, ctx),
         KeyBinding::new("cmd-a", SelectAll, ctx),
         KeyBinding::new("ctrl-a", SelectAll, ctx),
@@ -1240,9 +1241,25 @@ impl EditorState {
             .collect()
     }
 
-    /// `range` of the text as it is drawn: each name in its drawn wording.
-    /// A name cut by the range is drawn whole (the caret can't split one).
+    /// `range` of the Markdown, each name in its drawn wording. A name cut by
+    /// the range is drawn whole (the caret can't split one).
     pub fn display_text(&self, range: Range<usize>) -> String {
+        self.with_names(range, Vec::new())
+    }
+
+    /// `range` as it reads on screen: names in their drawn wording, no
+    /// Markdown marks and no link's address.
+    pub fn visible_text(&self, range: Range<usize>) -> String {
+        let range = self.widen_to_names(range);
+        let cuts = if self.plain || self.markdown_style.is_none() {
+            Vec::new()
+        } else {
+            hidden::unseen(&self.content, self.scan_data().blocks(), range.clone())
+        };
+        self.with_names(range, cuts)
+    }
+
+    fn with_names(&self, range: Range<usize>, cuts: hidden::Edits) -> String {
         let range = self.widen_to_names(range);
         let mut out = String::with_capacity(range.len());
         let mut at = range.start;
@@ -1253,8 +1270,13 @@ impl EditorState {
             let row = self.content[..offset].matches('\n').count();
             tables.iter().any(|t| t.lines.contains(&row))
         };
-        for (r, text) in self.display_substitutions() {
-            if r.end <= range.start || r.start >= range.end || in_table(r.start) {
+        let names = (self.display_substitutions().into_iter())
+            .filter(|(r, _)| r.end > range.start && r.start < range.end && !in_table(r.start));
+        let cuts = cuts.into_iter().map(|(r, text)| (r, text.into()));
+        let mut shown: Vec<(Range<usize>, SharedString)> = names.chain(cuts).collect();
+        shown.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+        for (r, text) in shown {
+            if r.start < at {
                 continue;
             }
             out.push_str(&self.content[at..r.start]);
@@ -1756,7 +1778,7 @@ impl EditorState {
 
     // --- Cursor movement -----------------------------------------------------
 
-    fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+    fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
         if !self.selected_range.is_empty() {
             // Collapse to the selection's VISUALLY left edge, which on an RTL
             // row is its logical end.
@@ -1775,8 +1797,18 @@ impl EditorState {
             self.move_to(off, cx);
             return;
         }
-        let off = self.horizontal_step(false);
-        self.move_to(off, cx);
+        self.step(false, window, cx);
+    }
+
+    /// One step left or right; a step forward that nothing lets through opens
+    /// a line at the document's end.
+    fn step(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.cursor_offset();
+        let forward = right != self.caret_row_is_rtl();
+        self.move_to(self.horizontal_step(right), cx);
+        if forward && self.cursor_offset() == before {
+            self.open_line_below(window, cx);
+        }
     }
 
     fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
@@ -1796,12 +1828,7 @@ impl EditorState {
             self.move_to(off, cx);
             return;
         }
-        let before = self.cursor_offset();
-        let off = self.horizontal_step(true);
-        self.move_to(off, cx);
-        if self.cursor_offset() <= before {
-            self.open_line_below(window, cx);
-        }
+        self.step(true, window, cx);
     }
 
     fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
@@ -1852,6 +1879,7 @@ impl EditorState {
             return;
         }
         // Set the caret directly (not via `move_to`) to keep the goal column.
+        let offset = self.settled(offset);
         self.selected_range = offset..offset;
         self.finish_vertical_step(&step);
         self.history.set_last_edit(EditKind::Other);
@@ -2234,7 +2262,7 @@ impl EditorState {
         // clipboard; neither it nor the language tag places the caret.
         if let Some((on_copy, fence_row)) = self.code_chip_at(event.position) {
             if on_copy && let Some((_, body)) = self.code_block_at(fence_row) {
-                self.write_clipboard(body, cx);
+                self.copy_seen(body, cx);
             }
             return;
         }
@@ -2758,6 +2786,10 @@ impl EditorState {
             cx.notify();
             return;
         }
+        // With nothing selected, a read-only text has nothing to offer.
+        if self.read_only && self.selected_range.is_empty() {
+            return;
+        }
         let offset = self.index_for_mouse_position(event.position);
         // Window-space — the popup renders on a `deferred`/`anchored` layer.
         let anchor = event.position;
@@ -3092,6 +3124,9 @@ impl EditorState {
     /// math) and quote runs convert as whole blocks, and when every block is
     /// `kind` already they all turn back into text.
     fn turn_into(&mut self, kind: TurnKind, cx: &mut Context<Self>) {
+        if self.read_only {
+            return;
+        }
         let Some(result) = turn_into::turn_selection(
             &self.content,
             self.scan_data().blocks(),
@@ -3288,11 +3323,16 @@ impl EditorState {
 
     // --- Selection helpers ---------------------------------------------------
 
-    fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        let mut offset = self.seat(offset, offset > self.cursor_offset());
-        if !self.plain && self.markdown_style.is_some() && offset <= self.content.len() {
-            offset = hidden::continuing(&self.content, self.scan_data().blocks(), offset);
+    /// `offset` on the side of hidden closing marks where typing goes on.
+    fn settled(&self, offset: usize) -> usize {
+        if self.plain || self.markdown_style.is_none() || offset > self.content.len() {
+            return offset;
         }
+        hidden::settled(&self.content, self.scan_data().blocks(), offset)
+    }
+
+    fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = self.settled(self.seat(offset, offset > self.cursor_offset()));
         let offset = self.snap_out_of_name(offset, offset > self.cursor_offset());
         self.selected_range = offset..offset;
         self.upstream_caret = None;
@@ -4110,6 +4150,7 @@ impl Render for EditorState {
             .on_action(cx.listener(revealing(Self::underline)))
             .on_action(cx.listener(revealing(Self::strike)))
             .on_action(cx.listener(revealing(Self::code)))
+            .on_action(cx.listener(revealing(Self::tab)))
             .on_action(cx.listener(revealing(Self::indent)))
             .on_action(cx.listener(revealing(Self::outdent)))
             .on_action(cx.listener(revealing(Self::paste)))
@@ -4262,7 +4303,7 @@ impl Render for EditorState {
                 let mut clipboard = div().flex().flex_col().py(px(4.));
                 if has_sel {
                     clipboard = clipboard
-                        .child(
+                        .children((!self.read_only).then(|| {
                             clip_item("menu-cut", SharedString::new_static("Cut")).on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|editor, _: &MouseDownEvent, window, cx| {
@@ -4270,8 +4311,8 @@ impl Render for EditorState {
                                     editor.menu = None;
                                     editor.cut(&Cut, window, cx);
                                 }),
-                            ),
-                        )
+                            )
+                        }))
                         .child(
                             clip_item("menu-copy", SharedString::new_static("Copy")).on_mouse_down(
                                 MouseButton::Left,
@@ -4305,25 +4346,20 @@ impl Render for EditorState {
                                     }),
                                 )
                         }))
-                        // Plain-only: the raw markdown with no host flavors —
-                        // for pasting literal source into rich surfaces
-                        // (email, chat) where Copy's HTML flavor would win.
+                        // Copy takes what shows; this, the marks and addresses.
                         .child(
-                            clip_item(
-                                "menu-copy-md",
-                                SharedString::new_static("Copy as plain text"),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|editor, _: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    editor.menu = None;
-                                    editor.copy_plain(window, cx);
-                                }),
-                            ),
+                            clip_item("menu-copy-md", SharedString::new_static("Copy as Markdown"))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|editor, _: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        editor.menu = None;
+                                        editor.copy_markdown(window, cx);
+                                    }),
+                                ),
                         );
                 }
-                let clipboard = clipboard.child(
+                let clipboard = clipboard.children((!self.read_only).then(|| {
                     clip_item("menu-paste", SharedString::new_static("Paste")).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|editor, _: &MouseDownEvent, window, cx| {
@@ -4331,8 +4367,8 @@ impl Render for EditorState {
                             editor.menu = None;
                             editor.paste(&Paste, window, cx);
                         }),
-                    ),
-                );
+                    )
+                }));
                 let can_link = self.selected_link().is_some() || (has_sel && self.can_link());
                 let clipboard = clipboard.children((can_link && !self.read_only).then(|| {
                     clip_item("menu-link", SharedString::new_static("Link…")).on_mouse_down(
@@ -4363,7 +4399,8 @@ impl Render for EditorState {
                         .bg(if on { hover } else { gpui::transparent_black() })
                         .hover(move |s| s.bg(hover))
                 };
-                let format_bar = has_sel.then(|| {
+                let edits = !self.read_only;
+                let format_bar = (edits && has_sel).then(|| {
                     div()
                         .flex()
                         .flex_row()
@@ -4566,7 +4603,9 @@ impl Render for EditorState {
                                         .map(|_| div().h(px(1.)).bg(menu_border)),
                                 )
                                 .children(format_bar)
-                                .children(has_sel.then(|| div().h(px(1.)).bg(menu_border)))
+                                .children(
+                                    (edits && has_sel).then(|| div().h(px(1.)).bg(menu_border)),
+                                )
                                 .children((count > 0).then(|| {
                                     // The scroll viewport: shows ~6 rows, the rest scroll.
                                     div()
@@ -4600,8 +4639,12 @@ impl Render for EditorState {
                                 )
                                 .children(has_actions.then(|| div().h(px(1.)).bg(menu_border)))
                                 .child(clipboard)
-                                .child(div().h(px(1.)).bg(menu_border))
-                                .child(div().flex().flex_col().py(px(4.)).child(turn_row))
+                                .children(edits.then(|| div().h(px(1.)).bg(menu_border)))
+                                .children(
+                                    edits.then(|| {
+                                        div().flex().flex_col().py(px(4.)).child(turn_row)
+                                    }),
+                                )
                                 .children(thumb),
                         ),
                     ),

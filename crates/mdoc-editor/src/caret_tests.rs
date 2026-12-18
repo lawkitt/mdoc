@@ -144,6 +144,11 @@ fn editing_beside_hidden_marks_keeps_them_whole(cx: &mut gpui::TestAppContext) {
         ("a|b\n\n```\nx|y\nz\n```", "backspace", "ay\nz"),
         ("a\n\n```\nx|\n```\n\nb", "delete", "a\n\n```\nx\n```\n\nb"),
         ("a **xy** |b", "left z", "a **xyz** b"),
+        ("**one|**\n\ntwo", "delete", "**one**two"),
+        ("one\n\n**|two**", "backspace", "one**two**"),
+        ("[a|b](u)", "right x", "[ab](u)x"),
+        ("a `b|c`", "right x", "a `bc`x"),
+        ("**[a|b](u)**", "right x", "**[ab](u)x**"),
     ] {
         let from = source.find('|').unwrap();
         let one = source.replacen('|', "", 1);
@@ -209,6 +214,7 @@ fn an_address_pasted_over_words_links_them(cx: &mut gpui::TestAppContext) {
             "```\na |b| c\n```",
             "```\na https://example.com/a(b) c\n```".into(),
         ),
+        ("a `|b|` c", "a `https://example.com/a(b)` c".into()),
     ] {
         let from = source.find('|').unwrap();
         let one = source.replacen('|', "", 1);
@@ -220,4 +226,61 @@ fn an_address_pasted_over_words_links_them(cx: &mut gpui::TestAppContext) {
         cx.dispatch_action(Paste);
         assert_eq!(text(&editor, cx), after, "{source:?}");
     }
+}
+
+/// A copy takes what shows, never a link's hidden address; a paste here
+/// brings the formats back.
+#[gpui::test]
+fn a_copy_takes_what_shows(cx: &mut gpui::TestAppContext) {
+    let (editor, cx) = mac_editor(cx, "", 0);
+    let source = "## Terms\n\nRead [the **draft**](https://example.com/private) 5\\. &amp; `x`\n\n\
+                  - one\n- [ ] two\n\n> said\n\n| A | B |\n| --- | --- |\n| **1** | 2 |\n\n\
+                  ```sh\nls *\n```\nend";
+    let seen =
+        "Terms\n\nRead the draft 5. & x\n\n- one\n- [ ] two\n\nsaid\n\nA\tB\n1\t2\n\nls *\nend";
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx);
+        e.set_text(source, cx);
+        e.set_selection(0..source.len(), cx);
+    });
+    cx.dispatch_action(Copy);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some(seen));
+    editor.update(cx, |e, cx| {
+        e.set_text("", cx);
+        e.set_cursor(0, cx);
+    });
+    cx.dispatch_action(Paste);
+    assert_eq!(text(&editor, cx), source);
+}
+
+/// Nothing edits a read-only text, and Indent moves items, never words.
+#[gpui::test]
+fn commands_keep_text_they_must_not_change(cx: &mut gpui::TestAppContext) {
+    let (editor, cx) = mac_editor(cx, "", 0);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    let mut run = |source: &str, range: Range<usize>, read_only, action: &dyn gpui::Action| {
+        editor.update(cx, |e, cx| {
+            e.set_read_only(false, cx);
+            e.set_text(source, cx);
+            e.set_selection(range, cx);
+            e.set_read_only(read_only, cx);
+        });
+        cx.update(|window, cx| window.dispatch_action(action.boxed_clone(), cx));
+        cx.run_until_parked();
+        text(&editor, cx)
+    };
+    let quote = TurnInto(TurnKind::Quote);
+    let actions: [&dyn gpui::Action; 6] =
+        [&Backspace, &Delete, &quote, &Indent, &Bold, &InsertDivider];
+    for action in actions {
+        for source in ["# one\n\n- two", "- one\n\n---\n\ntwo"] {
+            assert_eq!(run(source, 2..2, true, action), source, "{}", action.name());
+        }
+    }
+    assert_eq!(run("some words", 0..10, false, &Indent), "some words");
+    assert_eq!(run("some words", 0..10, false, &Tab), "some words");
+    assert_eq!(run("- a\n- b", 2..7, false, &Indent), "    - a\n    - b");
 }
