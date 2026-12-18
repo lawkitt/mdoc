@@ -132,7 +132,8 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.window.title.notices_open.get() {
+        // The welcome has no bell: its first page says what went wrong.
+        if !self.window.title.notices_open.get() || self.welcome.is_some() {
             return None;
         }
         let theme = self.window.theme.get();

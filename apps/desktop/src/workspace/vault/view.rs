@@ -23,7 +23,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.keychain.explainer {
+        // The welcome's first page is the Keychain step itself.
+        if !self.keychain.explainer || self.welcome.is_some() {
             return None;
         }
         self.take_explainer_focus(window, cx);

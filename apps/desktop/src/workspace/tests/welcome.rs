@@ -19,6 +19,12 @@ fn the_welcome_leads_to_the_samples_restored_reply(cx: &mut TestAppContext) {
         cx.update(|_, cx| tabs.read(cx).welcome.is_none()),
         "Not now ends the welcome"
     );
+    // Ready for Copy for AI with no model (review of #1925, finding 2).
+    let sample = (vault(&tabs, cx).documents().into_iter().next()).expect("the sample");
+    assert_eq!(
+        vault(&tabs, cx).readiness(&sample.id).unwrap(),
+        mdoc_vault::Readiness::Ready
+    );
     let library = cx.update(|_, cx| tabs.read(cx).home_library_now(cx));
     assert_eq!(
         library.expect("the library").need_review,
@@ -54,4 +60,60 @@ fn the_welcome_leads_to_the_samples_restored_reply(cx: &mut TestAppContext) {
     assert!(vault.projects().is_empty());
     assert!(vault.documents().is_empty());
     assert!(vault.replies().is_empty());
+}
+
+/// A document of the user's in the sample's Project makes it theirs:
+/// Remove sample no longer takes it, unasked, with the sample (review of
+/// #1925, finding 1).
+#[gpui::test]
+fn remove_sample_never_takes_a_document_of_the_users(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (project, mine) = {
+        let vault = mdoc_vault::Vault::open(root.path().to_path_buf(), &[3; 32]).unwrap();
+        let project = crate::workspace::sample::seed(&vault).unwrap();
+        let mine = (vault.create_document(mdoc_vault::NewDocument {
+            project: Some(project.clone()),
+            title: "My notes".into(),
+            source_kind: mdoc_vault::SourceKind::Text,
+            origin: mdoc_vault::DocumentOrigin::Ordinary,
+            markdown: "My own text.".into(),
+        }))
+        .unwrap()
+        .id;
+        (project, mine)
+    };
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), root.path());
+    draw(cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.remove_sample(project, window, cx)
+    });
+    cx.run_until_parked();
+    // Asked as any Project is: the question goes unanswered here.
+    if cx.has_pending_prompt() {
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+    }
+    let left: Vec<String> = (vault(&tabs, cx).documents().into_iter())
+        .map(|summary| summary.id)
+        .collect();
+    assert!(
+        left.contains(&mine),
+        "the user's document is kept: {left:?}"
+    );
+}
+
+/// New (⌘N) does nothing under the welcome: no document starts behind it
+/// (review of #1925, finding 5).
+#[gpui::test]
+fn new_waits_for_the_welcome(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), root.path());
+    tabs.update(cx, |tabs, cx| tabs.start_welcome(cx));
+    draw(cx);
+    cx.dispatch_action(crate::workspace::New);
+    cx.run_until_parked();
+    assert!(
+        cx.update(|_, cx| tabs.read(cx).showing_overview(cx)),
+        "Home stays under the welcome: no new document"
+    );
 }

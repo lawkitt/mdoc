@@ -132,7 +132,10 @@ fn app_action_with<A: gpui::Action + Clone>(
                 let _ = workspace.update(cx, |workspace, window, cx| {
                     // Confirmations have their own dispatch root. App routing
                     // must not move focus out of that modal surface.
-                    if !window.has_active_prompt() {
+                    // The welcome lets only Quit through (#1925 review).
+                    let welcome = workspace.welcome.is_some()
+                        && std::any::TypeId::of::<A>() != std::any::TypeId::of::<Quit>();
+                    if !window.has_active_prompt() && !welcome {
                         handle(workspace, &action, window, cx);
                     }
                 });

@@ -418,14 +418,22 @@ impl Workspace {
             }
             let session =
                 path.map_or_else(|| Ok(Session::default()), |path| session_store::load(&path));
-            // A Vault folder with nothing in it: the first run.
-            let fresh = !cfg!(test)
-                && mdoc_store::os_key::vault_dir().is_none_or(|root| !vault::holds_objects(&root));
-            (
-                session,
-                (!cfg!(test)).then(Self::open_vault_at_launch),
-                fresh,
-            )
+            let opening = (!cfg!(test)).then(Self::open_vault_at_launch);
+            // The first run: a Vault that holds nothing, opened or still
+            // behind the Keychain. One that didn't open shows its error on
+            // Home instead (review of #1925, finding 4).
+            let fresh = match &opening {
+                Some(vault::Opening::Opened(vault)) => {
+                    vault.documents().is_empty()
+                        && vault.projects().is_empty()
+                        && vault.replies().is_empty()
+                }
+                Some(vault::Opening::MayAsk) => {
+                    mdoc_store::os_key::vault_dir().is_some_and(|root| !vault::holds_objects(&root))
+                }
+                _ => false,
+            };
+            (session, opening, fresh)
         });
         cx.spawn_in(window, async move |this, cx| {
             let (result, opening, fresh) = task.await;

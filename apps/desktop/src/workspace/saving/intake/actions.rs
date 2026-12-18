@@ -488,7 +488,8 @@ impl Workspace {
         if paths.is_empty() {
             return;
         }
-        if !self.window.ready {
+        // Not yet ready, or the welcome shows: they open after.
+        if !self.window.ready || self.welcome.is_some() {
             self.tabs.pending_open.push((paths, project));
             return;
         }

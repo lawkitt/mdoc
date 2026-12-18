@@ -61,13 +61,17 @@ impl Render for Workspace {
         // Notices wait behind the header's bell; a new one opens it, and so
         // does a locked or unavailable Vault. A Vault sealed with another key
         // waits behind it: Home asks for its recovery key.
-        let (locked, needed) = self.vault_notice();
-        self.notices.set_recovery_nudge(self.recovery_nudge());
-        let (notices, effect) = self.notices.count(locked, needed);
-        if let Some(effect) = effect {
-            self.carry_out_notices(effect);
+        // Not while the welcome shows: it has no bell, and says itself what
+        // a declined Keychain means (review of #1925, finding 3).
+        if self.welcome.is_none() {
+            let (locked, needed) = self.vault_notice();
+            self.notices.set_recovery_nudge(self.recovery_nudge());
+            let (notices, effect) = self.notices.count(locked, needed);
+            if let Some(effect) = effect {
+                self.carry_out_notices(effect);
+            }
+            self.window.title.notices.set(notices);
         }
-        self.window.title.notices.set(notices);
         // A crash report says what the window showed (no text, no names).
         crate::app::crash::note_state(text::crash_state(
             (!home).then(|| {
@@ -96,6 +100,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .bg(theme.window_ground())
+            .map(|root| super::welcome::guard(root, cx))
             .child(self.navigation_mouse(cx))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.navigate(true, window, cx);

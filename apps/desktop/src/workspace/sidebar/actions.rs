@@ -688,6 +688,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Nothing is behind the welcome to go back to.
+        if self.welcome.is_some() {
+            return;
+        }
         // Navigation must preserve the restrictions of stacked modal surfaces.
         if self.settings.read(cx).open
             || self.project_ui.list_open

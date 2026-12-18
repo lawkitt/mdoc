@@ -7,7 +7,50 @@ mod text;
 mod view;
 
 use super::Workspace;
-use gpui::{Context, Window};
+use gpui::{Context, InteractiveElement, Window};
+
+/// While the welcome shows, the window's own commands stop at its root:
+/// nothing opens, imports or moves behind it (review of #1925, finding 5).
+/// Quit and the theme still work.
+pub(in crate::workspace) fn guard<E: InteractiveElement>(
+    root: E,
+    cx: &mut Context<Workspace>,
+) -> E {
+    macro_rules! stop {
+        ($root:expr, $($action:ty),* $(,)?) => {
+            $root$(.capture_action(cx.listener(|this: &mut Workspace, _: &$action, _, cx| {
+                if this.welcome.is_some() {
+                    cx.stop_propagation();
+                }
+            })))*
+        };
+    }
+    stop!(
+        root,
+        super::New,
+        super::Open,
+        super::Import,
+        super::Close,
+        super::Settings,
+        super::SwitchDocument,
+        super::SwitchDocumentBack,
+        super::ToggleSidebar,
+        super::ToggleFocus,
+        super::ToggleNotices,
+        super::OpenProject,
+        super::NewProject,
+        super::PasteAiResponse,
+        super::PseudonymizeClipboard,
+        super::RestoreClipboard,
+        super::AddDocumentToProject,
+        super::MoveToProject,
+        super::MoveToNewProject,
+        super::palette::OpenPalette,
+        super::home::PasteAsNewTab,
+        super::Back,
+        super::Forward,
+    )
+}
 
 /// Where the welcome stands.
 #[derive(Default)]
@@ -49,6 +92,13 @@ impl Workspace {
                 welcome.denied = true;
             }
             cx.notify();
+            return;
+        }
+        // The Vault didn't open for another reason: Home shows why, and the
+        // welcome comes back on the next launch.
+        if self.vault.vault().is_none() {
+            self.welcome = None;
+            self.show_home(window, cx);
             return;
         }
         // The Vault's writer keeps it: an empty Vault only (ADR 0130).
@@ -95,5 +145,9 @@ impl Workspace {
         self.welcome = None;
         let _ = self.update_general(|general| general.welcomed = true, cx);
         self.show_home(window, cx);
+        // Files mdoc was opened with waited for the welcome.
+        for (paths, project) in std::mem::take(&mut self.tabs.pending_open) {
+            self.open_paths_into(paths, project, window, cx);
+        }
     }
 }

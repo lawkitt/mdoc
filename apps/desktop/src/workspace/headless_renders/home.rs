@@ -209,6 +209,10 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture("welcome")?;
     d.change(|w, _, cx| {
+        // As a declined dialog leaves it: the Vault denied too.
+        w.vault.opened(crate::workspace::vault::Opening::Key(
+            mdoc_store::os_key::KeyError::KeyDenied,
+        ));
         if let Some(welcome) = w.welcome.as_mut() {
             welcome.denied = true;
         }

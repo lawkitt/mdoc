@@ -28,7 +28,10 @@ impl Workspace {
         };
         // The title row's height, kept free for the window's buttons and drag.
         let header = ui::title_bar(
-            div().h(px(crate::ui::style::HEADER_HEIGHT)),
+            ui::title_drag(
+                div().h(px(crate::ui::style::HEADER_HEIGHT)),
+                self.window.title.armed.clone(),
+            ),
             None,
             window,
             theme,

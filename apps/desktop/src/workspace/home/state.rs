@@ -180,7 +180,7 @@ pub(in crate::workspace) fn library(
             Some(Some(&i)) => {
                 let card = &mut cards[i];
                 card.documents += 1;
-                card.sample |= crate::workspace::sample::is_sample(summary);
+
                 card.need_review += usize::from(needs);
                 card.updated = card.updated.max(summary.updated);
                 home_of.insert(&summary.id, i);
@@ -199,6 +199,10 @@ pub(in crate::workspace) fn library(
         }
     }
     unfiled.sort_by_key(|(summary, _)| Reverse(summary.updated));
+    let samples = crate::workspace::sample::sample_only(documents);
+    for card in &mut cards {
+        card.sample = samples.contains(&card.summary.id);
+    }
     Library {
         projects: cards,
         unfiled,

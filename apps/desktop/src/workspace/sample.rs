@@ -63,19 +63,35 @@ const REPLY: &str = "Here is a short summary of the agreement.\n\n\
 - {0} confirms she took advice from {2} of {4}.\n\n\
 One point to check: the agreement gives no date for the agreed reference.";
 
+/// The Projects among `documents` whose every document is the sample's.
+pub(in crate::workspace) fn sample_only(
+    documents: &[DocumentSummary],
+) -> std::collections::HashSet<String> {
+    let mut samples = std::collections::HashSet::new();
+    let mut theirs = std::collections::HashSet::new();
+    for summary in documents {
+        if let Some(project) = &summary.project {
+            if is_sample(summary) {
+                samples.insert(project.clone());
+            } else {
+                theirs.insert(project.clone());
+            }
+        }
+    }
+    &samples - &theirs
+}
+
 /// Whether `summary` is the sample's document.
 pub(in crate::workspace) fn is_sample(summary: &DocumentSummary) -> bool {
     summary.origin == DocumentOrigin::Sample
 }
 
 impl super::Workspace {
-    /// The Projects that hold the sample.
+    /// The Projects that hold the sample and nothing else: one document
+    /// of the user's makes a Project theirs (review of #1925, finding 1).
     pub(in crate::workspace) fn sample_projects(&self) -> std::collections::HashSet<String> {
-        (self.vault.vault().into_iter())
-            .flat_map(|vault| vault.documents())
-            .filter(is_sample)
-            .filter_map(|summary| summary.project)
-            .collect()
+        let documents = (self.vault.vault()).map_or_else(Vec::new, |vault| vault.documents());
+        sample_only(&documents)
     }
 
     /// The sample's document in Project `project`.
@@ -113,6 +129,11 @@ impl super::Workspace {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        // No longer only the sample: asked as any Project is.
+        if !self.sample_projects().contains(&project) {
+            self.delete_project(project, window, cx);
+            return;
+        }
         let members = self.project_members(&project);
         self.forget_project(
             &project,
@@ -212,7 +233,11 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
                 applied,
                 next_id,
                 ..SavedReview::default()
-            })
+            });
+            // Its names are all found and replaced: ready to copy for AI
+            // with no model (review of #1925, finding 2).
+            stored.scanned = true;
+            stored.set_ready(true);
         })
         .map_err(|e| error(&e))?;
     let mut reply = REPLY.to_string();
