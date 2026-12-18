@@ -178,6 +178,7 @@ impl DocumentView {
     /// copied" notice says why, with the step that resolves it.
     pub(crate) fn copy_for_ai_refused(&mut self, refusal: Refusal, cx: &mut Context<Self>) {
         self.copy_refusal = Some(refusal);
+        self.copied_for_ai = false;
         cx.notify();
     }
     /// The step Copy for AI would need first, as the Share tab's button

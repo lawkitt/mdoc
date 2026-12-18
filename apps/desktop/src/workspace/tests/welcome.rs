@@ -117,3 +117,37 @@ fn new_waits_for_the_welcome(cx: &mut TestAppContext) {
         "Home stays under the welcome: no new document"
     );
 }
+
+/// A reply the user saved in the sample's Project is theirs too: Remove
+/// sample asks before taking it.
+#[gpui::test]
+fn remove_sample_never_takes_a_reply_of_the_users_unasked(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (project, mine) = {
+        let vault = mdoc_vault::Vault::open(root.path().to_path_buf(), &[3; 32]).unwrap();
+        let project = crate::workspace::sample::seed(&vault).unwrap();
+        let mine = (vault.save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Project(project.clone()),
+            title: "My answer".into(),
+            source_app: None,
+            markdown: "An answer.".into(),
+        }))
+        .unwrap()
+        .id;
+        (project, mine)
+    };
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), root.path());
+    draw(cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.remove_sample(project, window, cx)
+    });
+    cx.run_until_parked();
+    if cx.has_pending_prompt() {
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+    }
+    assert!(
+        vault(&tabs, cx).reply(&mine).is_ok(),
+        "the user's reply is kept"
+    );
+}

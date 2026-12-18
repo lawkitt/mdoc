@@ -218,7 +218,8 @@ pub(crate) struct DocumentView {
     pub(crate) from_reply: Option<notes::FromReply>,
     /// The sample's reply: the sample shows its guide (#1437).
     pub(crate) sample_reply: Option<String>,
-    /// The running copy feedback belongs to Copy for AI, not Copy Markdown.
+    /// The last copy was Copy for AI, of the text as it still is: what the
+    /// running copy feedback belongs to, and the sample's guide after it.
     pub(crate) copied_for_ai: bool,
     /// Why the last Copy for AI copied nothing, and its step: the "Not
     /// copied" notice, until dismissed, a copy or its step.
@@ -360,6 +361,7 @@ impl DocumentView {
                 EditorEvent::Transaction(transaction) => this.pii_transaction(transaction, cx),
                 EditorEvent::Changed => {
                     this.copy_feedback = None;
+                    this.copied_for_ai = false;
                     this.clipboard_notice.clear();
                     this.pii_edited(cx);
                     this.schedule_spellcheck(true, cx);

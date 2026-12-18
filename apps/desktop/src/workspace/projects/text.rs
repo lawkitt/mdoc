@@ -486,8 +486,8 @@ pub(crate) fn could_not_delete(error: impl std::fmt::Display) -> String {
     format!("Could not delete the Project: {error}")
 }
 /// A delete whose members changed after its question.
-pub(crate) const DELETE_CHANGED: &str = "The Project's documents changed before it was deleted, so nothing was \
-             deleted. Choose again for them as they are now.";
+pub(crate) const DELETE_CHANGED: &str = "The Project's documents or AI replies changed before it was deleted, \
+             so nothing was deleted. Choose again for them as they are now.";
 
 // ---- The Open Project list ------------------------------------------------
 

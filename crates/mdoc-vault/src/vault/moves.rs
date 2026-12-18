@@ -12,6 +12,7 @@ use crate::{
 };
 use mdoc_pii::names::{NameError, NameId, Translation};
 use mdoc_pii::saved::v3::SavedReview;
+use std::collections::BTreeSet;
 
 mod carried;
 
@@ -208,23 +209,35 @@ impl Vault {
     }
 
     /// [`Self::delete_project`], only while the Project's Documents are
-    /// still `members`, the ones the user was asked about: compared under
-    /// the write lock, so a Document filed in meanwhile is never deleted
-    /// unasked. `Ok(false)` when they differ, and nothing is changed.
+    /// still `members` and its own AI Replies `replies`, the ones the user
+    /// was asked about: compared under the write lock, so one filed in
+    /// meanwhile is never deleted unasked. `Ok(false)` when they differ,
+    /// and nothing is changed.
     pub fn delete_project_with(
         &self,
         id: &str,
         documents: ProjectDocuments,
         members: &[String],
+        replies: &[String],
     ) -> Result<bool, VaultError> {
-        self.delete_project_of(id, documents, Some(members))
+        self.delete_project_of(id, documents, Some((members, replies)))
+    }
+
+    /// The ids of Project `id`'s own AI Replies, the ones deleted with it
+    /// whatever becomes of its Documents, whose replies follow them.
+    pub fn replies_of_project(&self, id: &str) -> Vec<String> {
+        let own = ReplyOwner::Project(id.to_string());
+        (self.replies().into_iter())
+            .filter(|reply| reply.owner == own)
+            .map(|reply| reply.id)
+            .collect()
     }
 
     fn delete_project_of(
         &self,
         id: &str,
         documents: ProjectDocuments,
-        members: Option<&[String]>,
+        asked: Option<(&[String], &[String])>,
     ) -> Result<bool, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
@@ -257,14 +270,14 @@ impl Vault {
                 _ => continue,
             }
         }
-        if let Some(members) = members {
-            let mut now: Vec<String> = (self.documents_in(Some(id)).into_iter())
+        if let Some((members, replies)) = asked {
+            let documents: BTreeSet<String> = (self.documents_in(Some(id)).into_iter())
                 .map(|summary| summary.id)
                 .collect();
-            let mut asked = members.to_vec();
-            now.sort();
-            asked.sort();
-            if now != asked {
+            let own: BTreeSet<String> = self.replies_of_project(id).into_iter().collect();
+            if documents != members.iter().cloned().collect()
+                || own != replies.iter().cloned().collect()
+            {
                 return Ok(false);
             }
         }

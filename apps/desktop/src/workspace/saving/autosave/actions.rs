@@ -338,7 +338,8 @@ impl Workspace {
                     project,
                     documents,
                     members,
-                } => self.run_delete(project, documents, members, window, cx),
+                    replies,
+                } => self.run_delete(project, documents, members, replies, window, cx),
                 Op::DeleteDocuments { documents } => {
                     self.run_delete_documents(documents, window, cx);
                     Ran::Ended

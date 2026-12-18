@@ -10,7 +10,7 @@ use crate::workspace::{
 };
 use gpui::{Context, PromptLevel, Window};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{ProjectDocuments, ReplyOwner, VaultError};
+use mdoc_vault::{ProjectDocuments, VaultError};
 
 impl Workspace {
     /// Ask, then delete the Project: a non-empty one asks whether its
@@ -32,17 +32,12 @@ impl Workspace {
         }
         let count = members.len();
         // Its documents' replies follow them; its own go either way.
-        let own = ReplyOwner::Project(project_id.clone());
-        let replies = (self.vault.vault()).map_or(0, |vault| {
-            (vault.replies().iter())
-                .filter(|reply| reply.owner == own)
-                .count()
-        });
+        let replies = self.own_replies(&project_id);
         let answer = if count == 0 {
             window.prompt(
                 PromptLevel::Critical,
                 &text::delete_project_question(&name),
-                Some(&text::delete_empty_detail(replies)),
+                Some(&text::delete_empty_detail(replies.len())),
                 &[text::DELETE_BUTTON, crate::ui::text::CANCEL],
                 cx,
             )
@@ -50,7 +45,7 @@ impl Workspace {
             window.prompt(
                 PromptLevel::Warning,
                 &text::delete_project_question(&name),
-                Some(&text::delete_detail(count, replies)),
+                Some(&text::delete_detail(count, replies.len())),
                 &[
                     gpui::PromptButton::new(text::MOVE_TO_UNFILED),
                     gpui::PromptButton::new(text::DELETE_DOCUMENTS),
@@ -67,7 +62,7 @@ impl Workspace {
                 _ => return,
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                this.forget_project(&project_id, documents, members, window, cx)
+                this.forget_project_asked(&project_id, documents, members, replies, window, cx)
             });
         })
         .detach();
@@ -83,14 +78,34 @@ impl Workspace {
             .collect()
     }
 
-    /// Delete Project `project_id` now, its documents going as `documents`
-    /// says, while they are still `members`, the ones the user was asked
-    /// about. Its open members load again as Unfiled, or close unwritten.
+    /// Project `project_id`'s own AI replies as the Vault lists them now.
+    pub(in crate::workspace) fn own_replies(&self, project_id: &str) -> Vec<String> {
+        (self.vault.vault()).map_or_else(Vec::new, |vault| vault.replies_of_project(project_id))
+    }
+
+    /// [`Self::forget_project_asked`] with the replies it has now.
     pub(in crate::workspace) fn forget_project(
         &mut self,
         project_id: &str,
         documents: ProjectDocuments,
         members: Vec<VaultId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let replies = self.own_replies(project_id);
+        self.forget_project_asked(project_id, documents, members, replies, window, cx);
+    }
+
+    /// Delete Project `project_id` now, its documents going as `documents`
+    /// says, while they are still `members` and its own replies `replies`,
+    /// the ones the user was asked about. Its open members load again as
+    /// Unfiled, or close unwritten.
+    fn forget_project_asked(
+        &mut self,
+        project_id: &str,
+        documents: ProjectDocuments,
+        members: Vec<VaultId>,
+        replies: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -106,6 +121,7 @@ impl Workspace {
             project: project_id.to_string(),
             documents,
             members,
+            replies,
         };
         let target = Target::Op(self.document_writer.next_op);
         // Any document id stands in: a delete names its members itself.
@@ -120,6 +136,7 @@ impl Workspace {
         project_id: String,
         documents: ProjectDocuments,
         members: Vec<VaultId>,
+        replies: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Ran {
@@ -129,8 +146,8 @@ impl Workspace {
             }
             return Ran::Ended;
         };
-        // The Project's documents changed since the question (an import, a
-        // move): nothing is written, and the question comes again. The
+        // The Project's documents or replies changed since the question (an
+        // import, a move, an answer saved): nothing is written, and the question comes again. The
         // Vault checks once more under its lock, for other handles.
         let mut now: Vec<String> = (self.project_members(&project_id).iter())
             .map(|id| id.as_str().to_string())
@@ -138,7 +155,11 @@ impl Workspace {
         let mut asked: Vec<String> = members.iter().map(|m| m.as_str().to_string()).collect();
         now.sort();
         asked.sort();
-        if now != asked {
+        let mut own = self.own_replies(&project_id);
+        let mut own_asked = replies.clone();
+        own.sort();
+        own_asked.sort();
+        if now != asked || own != own_asked {
             return self.ask_delete_again(project_id, &members, window, cx);
         }
         // Moved to Unfiled, each open member loads again from the Vault:
@@ -171,10 +192,10 @@ impl Workspace {
             }
         }
         // Only what was confirmed is deleted: the Vault compares the
-        // Project's documents with the ones asked about under its write
-        // lock, so an import or a move since stops it.
+        // Project's documents and replies with the ones asked about under
+        // its write lock, so one that came or went since stops it.
         let confirmed: Vec<String> = members.iter().map(|m| m.as_str().to_string()).collect();
-        let result = vault.delete_project_with(&project_id, documents, &confirmed);
+        let result = vault.delete_project_with(&project_id, documents, &confirmed, &replies);
         if let Ok(false) = result {
             return self.ask_delete_again(project_id, &members, window, cx);
         }
@@ -296,8 +317,8 @@ impl Workspace {
         }
     }
 
-    /// A Project delete found other documents than its question named:
-    /// nothing is deleted, and the question comes again for them.
+    /// A Project delete found other documents or replies than its question
+    /// named: nothing is deleted, and the question comes again for them.
     pub(super) fn ask_delete_again(
         &mut self,
         project_id: String,

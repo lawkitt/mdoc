@@ -129,8 +129,9 @@ impl super::Workspace {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        // No longer only the sample: asked as any Project is.
-        if !self.sample_projects().contains(&project) {
+        // No longer only the sample, or with replies of the user's: asked as
+        // any Project is.
+        if !self.sample_projects().contains(&project) || self.own_replies(&project).len() > 1 {
             self.delete_project(project, window, cx);
             return;
         }

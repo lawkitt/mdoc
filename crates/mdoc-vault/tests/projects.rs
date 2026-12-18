@@ -6,8 +6,8 @@ mod common;
 use common::{Folder, KEY};
 use mdoc_pii::Category;
 use mdoc_vault::{
-    Fault, FaultHook, NewProject, ObjectKind, Project, ProjectDocuments, Saved, Stage, UserLists,
-    Vault, VaultError,
+    Fault, FaultHook, NewProject, NewReply, ObjectKind, Project, ProjectDocuments, ReplyOwner,
+    Saved, Stage, UserLists, Vault, VaultError,
 };
 use std::sync::{Arc, atomic::Ordering};
 
@@ -168,9 +168,10 @@ fn a_crash_moving_into_a_new_project_loses_nothing() {
 /// Documents not yet moved; deleting again finishes.
 /// Review of #1145 (P1-2): a delete confirmed for some Documents deletes
 /// nothing once another is filed in, and goes ahead with the ones asked
-/// about.
+/// about. The Project's own AI replies are held to the same (review of
+/// #1927).
 #[test]
-fn a_project_delete_goes_only_with_the_documents_it_asked_about() {
+fn a_project_delete_goes_only_with_what_it_asked_about() {
     let folder = Folder::new();
     let vault = folder.open();
     let (project, first) = saved(&vault, "PERSON_1 wrote.", "Lease");
@@ -178,17 +179,33 @@ fn a_project_delete_goes_only_with_the_documents_it_asked_about() {
     // Filed in while the question was up, as an import finishing would.
     let late = new_document(&vault, Some(&project), "Late", "PERSON_1 called.");
     let deleted = vault
-        .delete_project_with(&project, ProjectDocuments::Delete, &asked)
+        .delete_project_with(&project, ProjectDocuments::Delete, &asked, &[])
         .unwrap();
     assert!(!deleted);
     assert!(vault.project(&project).is_ok());
     let mut both = vec![first.clone(), late.clone()];
     both.sort();
     assert_eq!(ids_in(&vault, Some(&project)), both);
-    // Asked again about both: they go with it.
+    // Asked again about both, while an AI's answer is saved.
+    let reply = vault
+        .save_reply(NewReply {
+            owner: ReplyOwner::Project(project.clone()),
+            title: "Answer".into(),
+            source_app: None,
+            markdown: "Agreed.".into(),
+        })
+        .unwrap()
+        .id;
+    let deleted = vault
+        .delete_project_with(&project, ProjectDocuments::MoveToUnfiled, &both, &[])
+        .unwrap();
+    assert!(!deleted);
+    assert!(vault.reply(&reply).is_ok());
+    assert_eq!(ids_in(&vault, Some(&project)), both);
+    // Asked about all of it: it goes.
     assert!(
         vault
-            .delete_project_with(&project, ProjectDocuments::Delete, &[late, first])
+            .delete_project_with(&project, ProjectDocuments::Delete, &both, &[reply])
             .unwrap()
     );
     assert!(vault.projects().is_empty());

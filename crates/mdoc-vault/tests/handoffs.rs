@@ -1421,7 +1421,8 @@ fn a_forgotten_groups_alias_restores_no_one_after_a_delete_brings_a_member_home(
     let (letter, project) = a_letter_after_its_projects_forget(&vault, false);
 
     let members = vec![letter.clone()];
-    let deleted = vault.delete_project_with(&project, ProjectDocuments::MoveToUnfiled, &members);
+    let deleted =
+        vault.delete_project_with(&project, ProjectDocuments::MoveToUnfiled, &members, &[]);
     assert!(deleted.unwrap());
     let restored = reply_restores(&vault, &letter);
     assert!(!restored.contains("Bob Hart"), "{restored}");

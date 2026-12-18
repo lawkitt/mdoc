@@ -1320,10 +1320,7 @@ fn a_delete_stops_when_a_move_changed_the_projects_documents(cx: &mut TestAppCon
     cx.update(|_, cx| {
         assert!(tabs.read(cx).tabs.contains(first) && tabs.read(cx).tabs.contains(second));
         let notice = tabs.read(cx).notices.message().unwrap();
-        assert!(
-            notice.starts_with("The Project's documents changed"),
-            "{notice}"
-        );
+        assert_eq!(notice, crate::workspace::projects::text::DELETE_CHANGED);
     });
 }
 
@@ -1360,6 +1357,37 @@ fn a_project_delete_that_finds_other_documents_writes_nothing(cx: &mut TestAppCo
     assert!(cx.has_pending_prompt(), "asked again");
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
+}
+
+/// Review of #1927: a reply saved to the Project while its delete question
+/// is open is not deleted unasked; the question comes again and counts it.
+#[gpui::test]
+fn a_reply_saved_while_a_project_delete_asks_is_not_deleted(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let tab = open_applied(&tabs, cx, dir.path(), "a.md", "Ann wrote.", &[]);
+    let project = new_project(&tabs, cx, tab);
+    let vault = vault(&tabs, cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.delete_project(project.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    // As the AI connector delivers one.
+    let reply = vault
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Project(project.clone()),
+            title: "Late answer".into(),
+            source_app: None,
+            markdown: "An answer.".into(),
+        })
+        .unwrap();
+    cx.simulate_prompt_answer("Move to Unfiled");
+    cx.run_until_parked();
+    assert!(vault.reply(&reply.id).is_ok(), "the late reply is kept");
+    assert!(cx.has_pending_prompt(), "asked again");
+    cx.simulate_prompt_answer("Move to Unfiled");
+    cx.run_until_parked();
+    assert!(vault.project(&project).is_err(), "deleted once confirmed");
 }
 
 #[gpui::test]

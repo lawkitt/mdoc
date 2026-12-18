@@ -69,6 +69,8 @@ pub(in crate::workspace) enum Op {
         project: String,
         documents: ProjectDocuments,
         members: Vec<VaultId>,
+        /// Its own AI replies, as its question counted them.
+        replies: Vec<String>,
     },
     /// Unfiled documents, with their originals, names and replies.
     DeleteDocuments { documents: Vec<VaultId> },
