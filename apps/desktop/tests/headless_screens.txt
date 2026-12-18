@@ -218,6 +218,8 @@ compare-original
 compare-for-ai
 focus-narrow
 focus-outline
+link-card
+link-edit
 focus-mode
 focus-name-card
 name-card-same-as

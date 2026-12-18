@@ -28,7 +28,6 @@ use crate::Diagnostic;
 pub(crate) use mdoc_editor_core::markdown::{
     MathRegion, alert_kind, image_row, math_regions, toggle_task_checkbox,
 };
-use mdoc_editor_core::reveal::{LineReveal, RevealRule, construct_at};
 pub(crate) use mdoc_markdown::lines::{
     blockquote_prefix, footnote_def, heading_level, html_block, list_prefix, ordered_scan,
     task_prefix, thematic_break,
@@ -204,15 +203,17 @@ fn run_for(
             .unwrap_or(base_color),
         background_color: styled.and_then(|(s, md)| s.bg.map(|b| md.background(b))),
         underline: underline.or_else(|| {
-            // A link is underlined: its colour is the text's in a quiet
-            // theme, so the line is what tells it apart (#1422).
-            style
-                .filter(|s| s.underline || s.color == Some(Color::Link))
-                .map(|_| UnderlineStyle {
-                    thickness: px(1.0),
-                    color: None,
-                    wavy: false,
-                })
+            // A link's colour is the text's in a quiet theme, so its line is
+            // what tells it apart (#1422): heavier and paler than the line of
+            // underlined words.
+            let link = style.filter(|s| s.color == Some(Color::Link));
+            let line = |thickness, color| UnderlineStyle {
+                thickness: px(thickness),
+                color,
+                wavy: false,
+            };
+            link.map(|_| line(2., Some(base_color.opacity(0.5))))
+                .or_else(|| style.filter(|s| s.underline).map(|_| line(1., None)))
         }),
         strikethrough: style.filter(|s| s.strike).map(|_| StrikethroughStyle {
             thickness: px(1.5),
@@ -224,9 +225,7 @@ fn run_for(
 /// Render `line` with its syntax markers HIDDEN (W6): returns the display string
 /// (source minus the marker chars), the styled runs over it, and a per-display-
 /// byte map back to the source byte offset (length `display.len() + 1`, so the
-/// end position maps too). Used for every styled line that isn't fully revealed;
-/// the construct under `caret_col` (if any) keeps its markers (#5). The caller
-/// maps caret/selection columns through the returned map (see `display_col`).
+/// end position maps too). The caller maps caret/selection columns through the returned map (see `display_col`).
 /// Spans don't overlap and cover the line in order, so each non-marker segment
 /// contributes one run of its byte length.
 #[allow(clippy::too_many_arguments)]
@@ -235,32 +234,12 @@ pub(crate) fn hidden_runs(
     base_font: &Font,
     base_color: Hsla,
     diagnostics: &[Diagnostic],
-    caret_col: Option<usize>,
-    reveal_prefix: usize,
-    // Bytes whose marker spans stay hidden even inside the caret's construct
-    // — the line-level prefix while its gutter mark (bullet/number/box) is
-    // painted, else the glyph and the raw marker would BOTH show.
+    // The line's prefix, its mark (bullet, number, box, bar) painted instead.
     hide_prefix: usize,
-    // Show every inline marker (a selection touches this line, so the
-    // highlighted glyphs must be the copied bytes) while the prefix stays
-    // hidden behind its painted mark.
-    reveal_inline: bool,
     md: &SyntaxStyle,
 ) -> (String, Vec<TextRun>, Vec<usize>) {
     let mut spans = scan(line);
     spans.sort_by_key(|s| s.range.start);
-
-    // The construct (a maximal run of adjacent spans: its markers + body) the
-    // caret sits in keeps its markers visible — everything else hides them (#5,
-    // per-construct reveal). Empty range when the caret is in plain text / absent.
-    let reveal = caret_col.map_or(0..0, |c| construct_at(&spans, c));
-    let line_reveal = LineReveal {
-        caret_col,
-        reveal_prefix,
-        hide_prefix,
-        reveal_inline,
-        show_prefix: reveal_prefix > 0,
-    };
 
     // The visible segments (markers dropped), each a source byte range + style
     // (+ a replacement string when a hidden marker paints something in its
@@ -285,11 +264,7 @@ pub(crate) fn hidden_runs(
         if span.range.start > pos {
             segs.push((pos..span.range.start, None, None));
         }
-        // Desktop's reveal rule: formatting markers never reveal;
-        // the caret's construct and a revealed line prefix do.
-        let hidden =
-            RevealRule::Desktop.marker_hidden(&span.style, &span.range, &reveal, &line_reveal);
-        if !hidden {
+        if !span.style.hide {
             segs.push((span.range.clone(), Some(&span.style), None));
         } else if let Some(rep) = span.style.replace.as_deref() {
             segs.push((span.range.clone(), Some(&span.style), Some(rep)));
@@ -403,7 +378,7 @@ pub(crate) fn search_style() -> SyntaxStyle {
 // Linkables (wiki/tag/url/bare-url) are shared with the reader
 // (`mdoc_markdown::syntax`) — one grammar for clicks, hover cursors, and
 // styling in every renderer.
-pub(crate) use mdoc_markdown::syntax::{link_at, links};
+pub(crate) use mdoc_markdown::syntax::links;
 
 /// One ATX heading of a document: its depth, its text without the `#`
 /// markers, and the byte offset where its line starts.
@@ -551,11 +526,11 @@ pub(crate) fn heading_fold_regions(
 
 /// Byte length of a blockquote's leading marker — one or more `>` (GFM nesting),
 /// each with an optional trailing space — if `line` is a blockquote. `None`
-/// otherwise. The editor hides this marker (reveal-on-caret) and renders the line
+/// otherwise. The editor hides this marker and renders the line
 /// with a muted color + a left border.
 // Alert recognition is shared with the reader (`mdoc_markdown::syntax`) —
 // what a marker IS lives in one place; this crate only decides how to paint
-// it (hide the prefix, label + colored bar, reveal on caret).
+// it (hide the prefix, label + colored bar).
 pub(crate) use mdoc_markdown::syntax::{AlertKind, alert_prefix};
 
 impl SyntaxStyle {
@@ -575,7 +550,7 @@ impl SyntaxStyle {
 /// (`> [!NOTE]-` / `+`), the line range it spans (marker + its `>` continuation
 /// lines, ending at a blank/non-quote line or the next alert marker) and
 /// whether it's folded (`-`). Body lines of a folded region collapse in the
-/// WYSIWYG view unless the caret is inside (reveal-on-caret).
+/// WYSIWYG view unless the caret is inside.
 pub(crate) fn alert_fold_regions(content: &str) -> Vec<(Range<usize>, bool)> {
     // `Some(fold)` when the line is an alert marker; fold = its fold char.
     fn marker_fold(line: &str) -> Option<Option<bool>> {

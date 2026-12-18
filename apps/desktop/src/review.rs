@@ -155,7 +155,7 @@ pub(crate) struct ReviewUi {
     /// screen in the frame being built.
     /// The mention bar's size at its last layout, for placing it.
     popup_size: Rc<Cell<gpui::Size<Pixels>>>,
-    popup_layer: PopupLayer,
+    pub(crate) popup_layer: PopupLayer,
     chooser_scroll: gpui::UniformListScrollHandle,
     popup_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// What you did: memory only, as long as the tab.

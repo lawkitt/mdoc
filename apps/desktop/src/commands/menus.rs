@@ -1,6 +1,6 @@
 //! The menu bar. On macOS GPUI makes the first menu the application menu, so
 //! it is the app menu (About, Check for Updates…, Settings, Services, Hide,
-//! Quit), followed by File, Edit, View, Window and Help. Edit items use the
+//! Quit), followed by File, Project, Edit, Format, View, Window and Help. Edit items use the
 //! editor's actions with their OS actions, so they also reach native
 //! Open/Save panels. The Window menu also lists the live views by title;
 //! choosing one shows it. The workspace hands over the list as it
@@ -81,6 +81,18 @@ fn item(command: &Command) -> MenuItem {
         checked: false,
         disabled: false,
     }
+}
+
+/// Format's groups, a line between them.
+fn format_items() -> Vec<MenuItem> {
+    let mut items = Vec::new();
+    for group in table::FORMAT {
+        if !items.is_empty() {
+            items.push(MenuItem::separator());
+        }
+        items.extend(group.iter().map(|command| item(command)));
+    }
+    items
 }
 
 /// Window's own items, then each live view.
@@ -169,6 +181,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::PSEUDONYMIZE_CLIPBOARD),
             item(&table::RESTORE_CLIPBOARD),
         ]),
+        Menu::new(text::MENU_FORMAT).items(format_items()),
         Menu::new(text::MENU_VIEW).items([
             item(&table::HOME),
             item(&table::COMMAND_PALETTE),

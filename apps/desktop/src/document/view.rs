@@ -491,7 +491,7 @@ impl Render for DocumentView {
                             .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().children(self.sample_guide(cx)).children(self.for_ai_note(cx)).child(div().relative().child(div().when(self.serif_text(), |v| v.font_family(crate::ui::style::SERIF_FAMILY)).child(self.editor.clone()))
                                 // The mention bar scrolls with its mention. On the editor's own
                                 // box, so its origin is the editor's, not For AI's note above it.
-                                .children(self.mention_popup_layer(window, cx)))))
+                                .children(self.mention_popup_layer(window, cx)).child(div().absolute().top_0().left_0().children(self.link_card(window, cx))))))
                         .child(markdown_scrollbar).children((empty_page && self.file_drag.is_some()).then(|| self.empty_page(cx)))).into_any_element() })
                     ))
                 // Replacements sit beside the text they describe, before Original.
@@ -539,6 +539,16 @@ impl Render for DocumentView {
             // regions.
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_theme))
+            .on_action(
+                cx.listener(|this, _: &super::EditLink, window, cx| this.edit_link(window, cx)),
+            )
+            .on_action(cx.listener(Self::save_link))
+            // Esc closes a link's card before anything else.
+            .capture_action(cx.listener(|this, _: &mdoc_editor::Dismiss, window, cx| {
+                if this.close_link(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &crate::review::ExpandAllIdentities, _, cx| {
                     if this.replacements_open() {

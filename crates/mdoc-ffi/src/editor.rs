@@ -18,7 +18,7 @@ use std::ops::Range;
 
 use mdoc_editor_core::cells::{self, CellMove};
 use mdoc_editor_core::commands::{self, InlineFormat, TableCommand};
-use mdoc_editor_core::reveal::{RevealRule, visible_markers};
+use mdoc_editor_core::reveal::visible_markers;
 use mdoc_editor_core::toolbar;
 use mdoc_editor_core::turn_into::TurnKind;
 use mdoc_editor_core::{Edit, EditResult};
@@ -543,7 +543,7 @@ pub fn editor_paste(
 #[uniffi::export]
 pub fn editor_visible_markers(text: String, selection: TextRange) -> Vec<TextRange> {
     let sel = self::selection(&text, selection);
-    visible_markers(&text, sel, RevealRule::CaretSpan)
+    visible_markers(&text, sel)
         .iter()
         .map(TextRange::of)
         .collect()

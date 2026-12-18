@@ -203,9 +203,9 @@ fn delete_range(range: Range<usize>, caret: usize) -> EditResult {
 /// paragraph break at a paragraph's start (joining the two), or one
 /// character. `None` at the document start.
 ///
-/// Desktop also skips hidden formatting markers here
-/// ([`delete::fmt_delete_range`]); under the phone's reveal rule
-/// ([`crate::reveal::RevealRule::CaretSpan`]) the construct the caret
+/// Desktop works around marks that never show
+/// ([`crate::hidden::delete_at`]); under the phone's reveal rule
+/// ([`crate::reveal`]) the construct the caret
 /// touches shows its markers, so the character before the caret is always
 /// visible and is the one deleted. In live preview, deleting the last
 /// character of a formatting construct (`**a**`) deletes its markers too,
@@ -563,9 +563,9 @@ mod tests {
 
     #[test]
     fn deletes_take_the_character_the_reveal_rule_shows() {
-        use crate::reveal::{RevealRule, visible_markers};
+        use crate::reveal::visible_markers;
         for (s, off) in [("**ab**", 6), ("**ab**", 0), ("x *y* z", 5), ("x *y* z", 2)] {
-            let shown = visible_markers(s, off..off, RevealRule::CaretSpan);
+            let shown = visible_markers(s, off..off);
             let back = backspace(s, caret(off), true).map(|r| r.edits[0].range.clone());
             let fwd = delete_forward(s, caret(off), true).map(|r| r.edits[0].range.clone());
             for deleted in [back, fwd].into_iter().flatten() {

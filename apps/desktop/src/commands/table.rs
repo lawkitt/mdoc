@@ -14,6 +14,7 @@ use crate::{
     workspace::{self, palette::shortcuts_ui},
 };
 use gpui::{Action, OsAction, SharedString};
+use mdoc_editor::{TurnInto, TurnKind};
 
 /// What a command runs.
 pub(crate) type Make = fn() -> Box<dyn Action>;
@@ -174,6 +175,65 @@ pub(crate) const RESTORE_CLIPBOARD: Command = Command::new(text::RESTORE_CLIPBOA
     Box::new(workspace::RestoreClipboard)
 })
 .menu(text::RESTORE_CLIPBOARD_MENU);
+
+// ---- Format ----------------------------------------------------------------------
+
+pub(crate) const BOLD: Command = Command::new(text::BOLD, || Box::new(mdoc_editor::Bold));
+pub(crate) const ITALIC: Command = Command::new(text::ITALIC, || Box::new(mdoc_editor::Italic));
+pub(crate) const UNDERLINE: Command =
+    Command::new(text::UNDERLINE, || Box::new(mdoc_editor::Underline));
+pub(crate) const STRIKETHROUGH: Command =
+    Command::new(text::STRIKETHROUGH, || Box::new(mdoc_editor::Strike));
+pub(crate) const CODE: Command = Command::new(text::CODE, || Box::new(mdoc_editor::Code));
+pub(crate) const LINK: Command = Command::new(text::LINK, || Box::new(document::EditLink));
+pub(crate) const CLEAR_FORMATTING: Command = Command::new(text::CLEAR_FORMATTING, || {
+    Box::new(mdoc_editor::ClearFormatting)
+})
+.menu(text::CLEAR_FORMATTING_MENU);
+pub(crate) const DIVIDER: Command =
+    Command::new(text::DIVIDER, || Box::new(mdoc_editor::InsertDivider));
+pub(crate) const BODY_TEXT: Command =
+    Command::new(text::BODY_TEXT, || Box::new(TurnInto(TurnKind::Text)));
+pub(crate) const HEADING_1: Command =
+    Command::new(text::HEADING_1, || Box::new(TurnInto(TurnKind::H1)));
+pub(crate) const HEADING_2: Command =
+    Command::new(text::HEADING_2, || Box::new(TurnInto(TurnKind::H2)));
+pub(crate) const HEADING_3: Command =
+    Command::new(text::HEADING_3, || Box::new(TurnInto(TurnKind::H3)));
+pub(crate) const BULLETED_LIST: Command =
+    Command::new(text::BULLETED_LIST, || Box::new(TurnInto(TurnKind::Bullet)))
+        .menu(text::BULLETED_LIST_MENU);
+pub(crate) const NUMBERED_LIST: Command = Command::new(text::NUMBERED_LIST, || {
+    Box::new(TurnInto(TurnKind::Numbered))
+})
+.menu(text::NUMBERED_LIST_MENU);
+pub(crate) const CHECKLIST: Command =
+    Command::new(text::CHECKLIST, || Box::new(TurnInto(TurnKind::Todo)));
+pub(crate) const QUOTE: Command = Command::new(text::QUOTE, || Box::new(TurnInto(TurnKind::Quote)));
+pub(crate) const CALLOUT: Command =
+    Command::new(text::CALLOUT, || Box::new(TurnInto(TurnKind::Callout)));
+pub(crate) const CODE_BLOCK: Command =
+    Command::new(text::CODE_BLOCK, || Box::new(TurnInto(TurnKind::Code)))
+        .menu(text::CODE_BLOCK_MENU);
+pub(crate) const INDENT: Command = Command::new(text::INDENT, || Box::new(mdoc_editor::Indent));
+pub(crate) const OUTDENT: Command = Command::new(text::OUTDENT, || Box::new(mdoc_editor::Outdent));
+
+/// The Format menu, a list per group; the palette offers the same.
+pub(crate) const FORMAT: [&[&Command]; 5] = [
+    &[&BOLD, &ITALIC, &UNDERLINE, &STRIKETHROUGH, &CODE, &LINK],
+    &[&BODY_TEXT, &HEADING_1, &HEADING_2, &HEADING_3],
+    &[
+        &BULLETED_LIST,
+        &NUMBERED_LIST,
+        &CHECKLIST,
+        &QUOTE,
+        &CALLOUT,
+        &CODE_BLOCK,
+        &DIVIDER,
+    ],
+    &[&INDENT, &OUTDENT],
+    &[&CLEAR_FORMATTING],
+];
 
 // ---- View ------------------------------------------------------------------------
 

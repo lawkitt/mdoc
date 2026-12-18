@@ -64,7 +64,7 @@ impl SearchLinePositions {
 }
 
 /// Retain only visible long-line indices. Actual shape identity and wrap geometry
-/// invalidate the cache, including caret reveal, fonts, bidi and viewport width.
+/// invalidate the cache, including fonts, bidi and viewport width.
 pub(crate) struct CachedLinePositions {
     layout: std::sync::Arc<gpui::LineLayout>,
     boundaries: Vec<gpui::WrapBoundary>,

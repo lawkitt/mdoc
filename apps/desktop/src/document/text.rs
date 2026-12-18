@@ -15,6 +15,13 @@ use std::fmt::Display;
 pub(crate) const REPLACE_WITH: &str = "Replace with";
 /// A locked document's password field, before anything is typed.
 pub(crate) const PASSWORD: &str = "Password";
+/// The card under a link: its address' field and its actions.
+pub(crate) const LINK_ADDRESS: &str = "Link address";
+pub(crate) const LINK_OPEN: &str = "Open";
+pub(crate) const LINK_EDIT: &str = "Edit";
+pub(crate) const LINK_REMOVE: &str = "Remove";
+pub(crate) const LINK_DONE: &str = "Done";
+pub(crate) const LINK_ADD: &str = "Add";
 /// Ghost text at the caret of an empty document.
 pub(crate) const TYPE_HERE: &str = "Type here…";
 pub(crate) const REPLACE: &str = "Replace";

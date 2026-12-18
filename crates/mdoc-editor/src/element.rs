@@ -24,7 +24,6 @@ use gpui::{
     PaintQuad, PathBuilder, Pixels, Point, RenderImage, SharedString, Style, TextRun, Window,
     WrappedLine, fill, hsla, point, px, relative, rgba, size,
 };
-use mdoc_editor_core::reveal::RevealRule;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -176,14 +175,8 @@ impl Element for EditorElement {
                 base_lh * rows as f32
             } else {
                 // Sum of per-line (variable) heights × each line's wrap rows.
-                // Reveal-on-caret applies only while focused (matches prepaint).
-                let focused = editor.reveals_at_caret(window);
+                let focused = editor.opens_at_caret(window);
                 let caret_row = focused.then(|| editor.row_col(editor.cursor_offset()).0);
-                let selection = if focused {
-                    (editor.selected_range.start, editor.selected_range.end)
-                } else {
-                    (usize::MAX, usize::MAX)
-                };
                 let sf = window.scale_factor();
                 let scan = editor.scan_data();
                 let shaped = shape_document(
@@ -201,7 +194,6 @@ impl Element for EditorElement {
                     editor.block_image.as_ref(),
                     editor.block_chip.as_ref(),
                     sf,
-                    selection,
                     editor.image_resize,
                     editor.table_col_resize.as_ref(),
                     &scan,
@@ -246,7 +238,6 @@ impl Element for EditorElement {
                 *editor.shape_memo.borrow_mut() = Some(ShapeMemo {
                     wrap_width,
                     caret_row,
-                    selection,
                     font_size,
                     shaped,
                 });
@@ -283,11 +274,8 @@ impl Element for EditorElement {
             (row, offset - line_starts[row])
         };
 
-        // Reveal-on-caret (markers, raw-on-caret widgets, per-construct reveal)
-        // applies only while the editor is focused. An unfocused editor — always
-        // shown in WYSIWYG mode but not being edited — renders fully, like a
-        // reading view. `caret_row = None` + a no-match selection do that.
-        let focused = editor.reveals_at_caret(window);
+        // A fold opens for the caret, only while the editor is focused.
+        let focused = editor.opens_at_caret(window);
         // The active image-resize drag (if any), so a dragged image's grip hitbox
         // tracks its live preview size (copied out — `editor` stays borrowed below).
         let image_resize = editor.image_resize;
@@ -302,19 +290,11 @@ impl Element for EditorElement {
         // Placeholder (uniform) when empty; else shape per line so headings get
         // their own taller rows (W2) and image lines render inline (W4).
         let caret_row = focused.then(|| row_col(editor.cursor_offset()).0);
-        let selection = if focused {
-            (editor.selected_range.start, editor.selected_range.end)
-        } else {
-            (usize::MAX, usize::MAX)
-        };
         let sf = window.scale_factor();
         // The measure pass already shaped these exact inputs this frame — use
         // its result instead of shaping the whole document a second time.
         let memo = editor.shape_memo.borrow_mut().take().filter(|m| {
-            m.wrap_width == wrap_width
-                && m.caret_row == caret_row
-                && m.selection == selection
-                && m.font_size == font_size
+            m.wrap_width == wrap_width && m.caret_row == caret_row && m.font_size == font_size
         });
         let ShapedDoc {
             wrapped,
@@ -371,7 +351,6 @@ impl Element for EditorElement {
                 editor.block_image.as_ref(),
                 editor.block_chip.as_ref(),
                 sf,
-                selection,
                 editor.image_resize,
                 editor.table_col_resize.as_ref(),
                 &editor.scan_data(),
@@ -619,8 +598,7 @@ impl Element for EditorElement {
                 if editor.code_chip_hover != Some(i) {
                     continue;
                 }
-                // The opening fence row: this row if the fence is revealed, else
-                // the nearest ``` row above (hidden fences collapse to height 0).
+                // The opening fence row: the nearest ``` row above (hidden fences collapse to height 0).
                 let Some(fence_row) = (0..=i).rev().find(|&r| {
                     starts.get(r).is_some_and(|&s| {
                         editor.content[s..line_end(r)]
@@ -642,7 +620,14 @@ impl Element for EditorElement {
                 let copy_text: SharedString = SharedString::new_static("Copy");
                 let lang_w = shape(window, &lang_text, st.quote) + px(12.);
                 let copy_w = shape(window, &copy_text, st.quote) + px(12.);
-                let right = bounds.origin.x + cb.width - px(6.);
+                // Beside a narrow card, whose code they would cover; in the
+                // corner of one that fills the column.
+                let chips_w = lang_w + px(4.) + copy_w + px(6.);
+                let beside = cb.width + chips_w <= bounds.size.width;
+                let right = bounds.origin.x + cb.width + if beside { chips_w } else { px(-6.) };
+                if beside && let Some((_, card)) = code_card_rects.last_mut() {
+                    card.size.width += chips_w;
+                }
                 let y = bounds.origin.y + line_tops[i] - top_pad + px(3.);
                 let copy_bounds = Bounds::new(point(right - copy_w, y), size(copy_w, chip_h));
                 let lang_bounds = Bounds::new(
@@ -823,14 +808,6 @@ impl Element for EditorElement {
             let row = (0..line_tops.len()).find(|&i| {
                 let h = line_heights[i] * wrap_rows[i] as f32;
                 h > px(0.5) && y >= line_tops[i] && y < line_tops[i] + h
-            });
-            // A revealed heading `# ` hangs into the gutter where the grip
-            // sits: that row shows no grip.
-            let row = row.filter(|&r| {
-                !matches!(
-                    marks.get(r).copied().flatten(),
-                    Some(LineMark::Marks { .. })
-                )
             });
             if let Some(row) = row {
                 let sz = px(14.);
@@ -1083,12 +1060,12 @@ impl Element for EditorElement {
         // Caret/selection positioning must use THIS frame's fresh per-row data —
         // `editor.offset_maps`/`line_insets` aren't committed until paint, so the
         // method forms would lag a frame (a one-frame caret jump after an edit
-        // that hides/reveals markers).
+        // that hides markers).
         let disp_col =
             |row: usize, sc: usize| display_col_in(maps.get(row).and_then(Option::as_ref), sc);
 
         // Cache glyph-position indexes for visible long lines. Cache identity
-        // includes shaping, wrap boundaries and width, including caret reveal.
+        // includes shaping, wrap boundaries and width.
         editor.position_cache.borrow_mut().retain(|&row, _| {
             is_visible_row(row)
                 && wrapped.get(row).is_some_and(|line| line.len() > 256)
@@ -2001,13 +1978,20 @@ impl Element for EditorElement {
             let (row, col) = row_col(editor.cursor_offset());
             let lh = line_heights.get(row).copied().unwrap_or(base_lh);
             let top = line_tops.get(row).copied().unwrap_or(px(0.));
-            // Caret on an image row: the picture stays rendered (a Word-style
+            // Caret on an image or file row: it stays rendered (a Word-style
             // atomic object), so paint an image-height caret parked at its edge
             // — before the picture at the line's start, after it anywhere else —
             // instead of a text caret placed by the hidden source glyphs.
-            if let Some(Block::Image(img)) = widgets.get(row).and_then(Option::as_ref) {
+            if let Some(block) = widgets.get(row).and_then(Option::as_ref) {
                 let inset = row_x(row);
-                let (img_w, img_h) = image_display_size(img, image_resize, row);
+                let (img_w, img_h) = match block {
+                    Block::Image(img) => image_display_size(img, image_resize, row),
+                    Block::Chip { label, .. } => {
+                        let (pad, _, icon, gap) = chip_sizes(font_size);
+                        let text = measure_width(window, label, &font, font_size);
+                        (pad * 2. + icon + gap + text, lh - px(IMG_ROW_PAD))
+                    }
+                };
                 let x = bounds.left() + inset + if col == 0 { px(-3.) } else { img_w + px(3.) };
                 let c = fill(
                     Bounds::new(
@@ -3251,11 +3235,6 @@ fn image_display_size(w: &BlockImg, resize: Option<ImageResize>, line: usize) ->
     }
 }
 
-/// Where display byte `index` of a shaped line starts.
-fn shaped_x(wl: &WrappedLine, index: usize) -> Pixels {
-    wl.unwrapped_layout.x_for_index(index)
-}
-
 /// Horizontal text inset for a row from its decorations: [`CODE_INSET`] inside a
 /// fenced code block, else the gutter mark's inset (blockquote/list), else zero.
 /// At most one applies per line.
@@ -3346,8 +3325,7 @@ pub(crate) fn tint_runs(
 }
 
 /// Inline `![](src)` images: swap each ready image's glyphs for a spacer to
-/// paint the raster over. A caret strictly inside an image's
-/// `![…](…)` leaves it raw for editing. Sizing matches the reader: ~40px tall,
+/// paint the raster over. Sizing matches the reader: ~40px tall,
 /// capped 240px wide, aspect from the raster's pixels.
 #[allow(clippy::too_many_arguments)]
 fn shape_inline_images(
@@ -3356,7 +3334,6 @@ fn shape_inline_images(
     disp: String,
     runs: Vec<TextRun>,
     map: Vec<usize>,
-    caret_col: Option<usize>,
     base_font: &Font,
     fs: Pixels,
     block_image: &BlockImageFn,
@@ -3369,9 +3346,6 @@ fn shape_inline_images(
     let mut places: Vec<(Range<usize>, usize)> = Vec::new();
     let mut imgs: Vec<(Arc<RenderImage>, Pixels, Pixels)> = Vec::new();
     for (full, src) in spans {
-        if caret_col.is_some_and(|c| full.start < c && c < full.end) {
-            continue; // editing the raw `![](src)`
-        }
         let Some(img) = block_image(&line[src]) else {
             continue; // remote / PDF / not-yet-decoded → leave raw
         };
@@ -3475,10 +3449,9 @@ impl DiagnosticRanges {
 /// source [`WrappedLine`], its row height, and `Some(BlockImg)` when it paints
 /// as an image. `md` drives the per-line size + inline styling (`None` = the
 /// raw view: base size, no widgets); `diagnostics` are clipped + shifted to
-/// each line. The caret's line (`caret_row`) always shows source, so an image
-/// stays editable ("raw on caret"). A single line always shapes to one wrapped
-/// line (incl. empty), so the counts match the logical lines and blank rows
-/// stay positionable.
+/// each line. What is folded opens for the caret's line (`caret_row`). A
+/// single line always shapes to one wrapped line (incl. empty), so the counts
+/// match the logical lines and blank rows stay positionable.
 #[allow(clippy::too_many_arguments)]
 fn shape_document(
     window: &mut Window,
@@ -3499,9 +3472,6 @@ fn shape_document(
     block_image: Option<&BlockImageFn>,
     block_chip: Option<&BlockChipFn>,
     scale_factor: f32,
-    // The selected byte range; a line it touches keeps full source (markers
-    // shown), the rest hide their markers (W6, reveal-on-caret).
-    selection: (usize, usize),
     // An in-progress grip resize: the dragged image is *sized* to its live width
     // here (driving its row height) so the layout reflows live, rather than the
     // image painting over a stale, saved-size row.
@@ -3526,27 +3496,9 @@ fn shape_document(
     // Ordered items paint the number written in the source, in their
     // depth's style, as the phones do.
     let ordered_nums = &scan.ordered;
-    // Rows a (non-empty) selection touches. A selected block reveals its raw
-    // source just like the caret's block does, so what's highlighted is what a
-    // copy carries — the per-line pass below already reveals inline markers on
-    // selected lines; rendered BLOCKS (math, mermaid, panels, fences) need the
-    // same region-wide, or a sweep silently selects invisible `$$`/fence text.
-    let sel_rows: Option<Range<usize>> = (selection.0 != selection.1).then(|| {
-        let (a, b) = (
-            selection.0.min(selection.1).min(content.len()),
-            selection.0.max(selection.1).min(content.len()),
-        );
-        let row_of = |off: usize| content[..off].matches('\n').count();
-        row_of(a)..row_of(b) + 1
-    });
-    let sel_hits = |r: &Range<usize>| {
-        sel_rows
-            .as_ref()
-            .is_some_and(|s| s.start < r.end && r.start < s.end)
-    };
     // Folded callouts (`> [!NOTE]-`): each region's BODY lines collapse (the
     // marker line stays, painting the label + chevron) unless the caret is
-    // inside the region — reveal-on-caret, so arrowing in unfolds for editing.
+    // inside the region, so arrowing in unfolds it for editing.
     let mut alert_folds: Vec<Range<usize>> = if md.is_some() {
         scan.alert_folds
             .iter()
@@ -3571,7 +3523,7 @@ fn shape_document(
                 .filter(|r| caret_row.is_none_or(|cr| cr <= r.start || cr >= r.end)),
         );
     }
-    // `<!-- math:ALIGN -->` marker lines to hide (revealed only when the caret lands on them),
+    // `<!-- math:ALIGN -->` marker lines to hide,
     // like table style markers.
     let math_marker_lines: Vec<usize> = if md.is_some() {
         scan.math.iter().filter_map(|r| r.marker_line).collect()
@@ -3787,18 +3739,13 @@ fn shape_document(
         if is_fence {
             in_fence = !in_fence;
         }
-        // A ``` fence line collapses (height 0, no text) unless the caret is in
-        // its block — so a code block reads as just its boxed body (W6), with the
-        // fences re-appearing while you edit inside it.
-        // A fence stays hidden even while editing inside the block (the card's
-        // language tag shows/edits the language) — it reveals only with the
-        // caret or a selection on the fence line itself.
-        let collapse_fence = is_fence && caret_row != Some(idx) && !sel_hits(&(idx..idx + 1));
-        // A `<!-- table:STYLE -->` or `<!-- math:ALIGN -->` marker line collapses (hidden)
-        // too, unless the caret lands on it — so the marker stays out of the way but editable.
-        let collapse_marker = caret_row != Some(idx)
-            && (regions.iter().any(|r| r.marker_line == Some(idx))
-                || math_marker_lines.contains(&idx));
+        // A ``` fence line collapses (height 0, no text), so a code block reads
+        // as just its boxed body; the card's language tag shows and edits the
+        // language. A `<!-- table:STYLE -->` or `<!-- math:ALIGN -->` marker
+        // line collapses too.
+        let collapse_fence = is_fence;
+        let collapse_marker =
+            regions.iter().any(|r| r.marker_line == Some(idx)) || math_marker_lines.contains(&idx);
 
         // Leaving a code block: size the box to its widest line (+ the inset on
         // each side, like a table) and mark its last line so the box rounds + pads
@@ -3844,9 +3791,7 @@ fn shape_document(
             && let Some((src, w_attr, _)) = img_row
         {
             if let Some(label) = block_chip.and_then(|f| f(src)) {
-                // A chip's line still edits as text: the caret's own row reveals
-                // raw source instead of the chip.
-                (Some(idx) != caret_row).then(|| Block::Chip {
+                Some(Block::Chip {
                     src: src.into(),
                     label,
                     link: st.link,
@@ -3855,11 +3800,7 @@ fn shape_document(
                     height: fs * LINE_HEIGHT_RATIO + px(CHIP_PAD * 2.),
                 })
             } else {
-                // An image renders even on the caret's own row — a Word-style
-                // atomic object: the caret parks beside the picture (painted at
-                // its edge) instead of revealing the markdown. Delete it via
-                // Backspace/Delete or the right-click menu; WYSIWYG-off still
-                // shows the raw source for hand-editing.
+                // A Word-style atomic object: the caret parks beside the picture.
                 block_image
                     .and_then(|f| f(src))
                     .and_then(|img| {
@@ -3883,13 +3824,11 @@ fn shape_document(
         };
 
         // Table row (W4c + cell editing): renders as a grid row; the caret on a
-        // header/body row edits in place (caret rendered inside the cell). Only the
-        // caret on the `|---|` separator drops the whole table to raw source (to
-        // edit alignment), avoiding a broken outer box around a half-raw table.
+        // header/body row edits in place (caret rendered inside the cell).
         let mut table = regions
             .iter()
             .position(|r| r.lines.contains(&idx))
-            .filter(|&ri| !is_code && caret_row != Some(regions[ri].lines.start + 1))
+            .filter(|_| !is_code)
             .map(|ri| {
                 let r = &regions[ri];
                 TableRow {
@@ -3917,7 +3856,7 @@ fn shape_document(
         // Windowed table rows: a row wholly outside the shaping band keeps its
         // grid data (prepaint walks every table for its bounds) and exact
         // height, but skips styling and shaping its raw source, which only
-        // the painted rows and the caret's revealed row use.
+        // the painted rows use.
         if let (Some((lo, hi)), Some(t)) = (band, table.as_ref()) {
             let h = if t.is_separator {
                 px(0.)
@@ -3939,34 +3878,12 @@ fn shape_document(
                 continue;
             }
         }
-        // A line shows full source while a non-empty selection touches it (so the
-        // markers are visible to select) or styling is off. Otherwise its markers
-        // are hidden — except, on the caret's own line, the single construct the
-        // caret sits in is revealed (per-construct reveal, #5: finer than the old
-        // whole-line reveal, so the rest of the line stays rendered).
-        let sel_empty = selection.0 == selection.1;
-        let caret_col = (sel_empty && selection.0 >= line_start && selection.0 <= line_end)
-            .then(|| selection.0 - line_start);
-        // An `![](src)` chip line shows full raw source while the caret is on it,
-        // so editing reveals the whole `![](src)` rather than the per-construct
-        // view. Image rows are exempt — they keep rendering the picture with the
-        // caret parked beside it (Word-style; see the widget gate above).
-        let chip_line =
-            md.is_some() && img_row.is_some() && !matches!(widget, Some(Block::Image(_)));
-        let sel_touches = !sel_empty && selection.0 <= line_end && selection.1 >= line_start;
-        // A selection no longer reveals raw source (Cditor-style: formatting
-        // markers are hidden everywhere) — selected lines keep the hidden view;
-        // structural markers still come back via `reveal_inline`.
-        let full_source = caret_col.is_some() && chip_line;
         // This line's diagnostics, clipped + shifted to line-local byte offsets —
         // used as spell-check squiggles whether the line shows source or hides its
         // markers.
         let line_diags = diagnostics.for_line(line_start, line_end);
         // Gutter decoration (blockquote / list): a non-code/widget/table line with
-        // a `>` or list marker. The decoration (border / bullet, marker hidden,
-        // body inset) shows only while the caret is OFF the line; on the line it
-        // reads as plain source with the prefix revealed (a line-level reveal — the
-        // whole prefix shows wherever the caret sits, unlike inline #5).
+        // a `>` or list marker: border / bullet, marker hidden, body inset.
         // `bullet_x` = measured width of the leading whitespace (where the bullet
         // paints); `text_inset` = measured width of the whole source prefix (where
         // the body sits, matching the raw line so render + edit stay in sync).
@@ -4107,41 +4024,18 @@ fn shape_document(
         } else {
             None
         };
-        let caret_here = caret_col.is_some();
-        // A thematic break (`---`) renders as a full-width divider, but only while
-        // the caret is off it; on the line it reads as the raw `---` (editable).
+        // A thematic break (`---`) renders as a full-width divider.
         let is_rule = !is_code
             && widget.is_none()
             && table.is_none()
-            && !caret_here
-            && !full_source
             && md.is_some()
             && markdown_syntax::thematic_break(line);
-        // The caret sitting in the BODY keeps the list/quote mark — the line
-        // used to reveal whole (raw prefix at raw indent), so every edit
-        // jumped the text left. Only a caret inside the hidden prefix (left
-        // arrow past the body start) reveals the raw marker for editing.
-        let reveal = RevealRule::Desktop.line(
-            caret_col,
-            sel_touches,
-            gutter.as_ref().map(|&(plen, _)| plen),
-        );
-        let caret_in_prefix = reveal.show_prefix;
-        // A selection across a gutter line keeps the mark too: the whole-line
-        // raw reveal made list rows renumber (source digits) and jump to raw
-        // indent mid-select. The BODY still reveals its inline markers (see
-        // `reveal_inline` below) so what's highlighted is what's copied.
-        let full_source = full_source && gutter.is_none();
-        let reveal_inline = reveal.reveal_inline;
+        let hide_prefix = gutter.as_ref().map_or(0, |&(plen, _)| plen);
         let mark = if is_rule {
             md.map(|st| LineMark::Rule(st.rule))
         } else {
-            gutter
-                .filter(|_| !caret_in_prefix && !full_source)
-                .map(|(_, m)| m)
+            gutter.map(|(_, m)| m)
         };
-        let reveal_prefix = reveal.reveal_prefix;
-        let hide_prefix = reveal.hide_prefix;
         // Footnote definitions (`[^1]: …`) and raw-HTML lines render muted, the way
         // the reading view shows them — a whole-line color, no hidden markers.
         let muted_line = md
@@ -4220,17 +4114,15 @@ fn shape_document(
                 }),
                 None,
             )
-        } else if let Some(st) = md.filter(|_| widget.is_none() && table.is_none() && !full_source)
-        {
-            // Markers hidden (except the caret's construct): shape the display
-            // string + keep a map back to source.
+        } else if let Some(st) = md.filter(|_| widget.is_none() && table.is_none()) {
+            // Markers hidden: shape the display string + keep a map back to
+            // source.
             // Cross-frame cache: most repaints (caret blink, hover, another
             // editor's edit) rebuild identical lines — reuse the built display
-            // string + runs when the line and its reveal state are unchanged.
+            // string + runs when the line is unchanged.
             // CONTENT part of the key, memoized per row for the current
             // (generation, epoch) — steady-state frames skip rehashing the
-            // line's bytes. The caret/reveal parts vary per frame and are
-            // cheap (a hash of four small values).
+            // line's bytes. The rest is cheap.
             let ckey = {
                 let cached = caches.row_keys.borrow().1.get(idx).copied().flatten();
                 match cached {
@@ -4272,10 +4164,7 @@ fn shape_document(
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 ckey.hash(&mut h);
                 line_names.hash(&mut h);
-                caret_col.hash(&mut h);
-                reveal_prefix.hash(&mut h);
                 hide_prefix.hash(&mut h);
-                reveal_inline.hash(&mut h);
                 h.finish()
             };
             // Windowed shaping: an offscreen plain text line whose height is
@@ -4342,10 +4231,7 @@ fn shape_document(
                         base_font,
                         line_base,
                         &line_diags,
-                        caret_col,
-                        reveal_prefix,
                         hide_prefix,
-                        reveal_inline,
                         st,
                     );
                     let v = (
@@ -4408,7 +4294,6 @@ fn shape_document(
                         disp.to_string(),
                         runs.as_ref().clone(),
                         m.as_ref().clone(),
-                        caret_col,
                         base_font,
                         fs,
                         imgf,
@@ -4424,7 +4309,7 @@ fn shape_document(
                 _ => (disp, runs, None, Some(m)),
             }
         } else {
-            // Full source with diagnostics (the caret/selected line, or md off).
+            // Full source with diagnostics (md off).
             (
                 SharedString::from(line.to_string()),
                 std::rc::Rc::new(markdown_syntax::styled_runs(
@@ -4443,8 +4328,7 @@ fn shape_document(
         // left only. Either wraps at a correspondingly narrower width. A table
         // row or widget line (image, chip) never wraps its raw source — a
         // grid row / the widget renders instead, and a wrapped hidden source
-        // would multiply the row's advance by its wrap count. (Revealed-on-
-        // caret lines have `table`/`widget` = None here and wrap normally.)
+        // would multiply the row's advance by its wrap count.
         let line_wrap = if table.is_some() || widget.is_some() {
             None
         } else if is_code {
@@ -4599,23 +4483,6 @@ fn shape_document(
             }
             out.wrap_rows.push(span);
             out.rtl_rows.push(rtl_rows.map(|rows| (line_rtl, rows)));
-            // A revealed `## ` on a one-row heading hangs left of the text.
-            let mark = match mark {
-                None if span == 1 && md.is_some() && shaped_text.starts_with('#') => {
-                    let hashes = shaped_text.bytes().take_while(|b| *b == b'#').count();
-                    let plen = hashes
-                        + shaped_text[hashes..]
-                            .bytes()
-                            .take_while(|b| *b == b' ')
-                            .count();
-                    (plen > hashes && mdoc_markdown::lines::heading_level(line).is_some()).then(
-                        || LineMark::Marks {
-                            text_inset: -shaped_x(&wl, plen),
-                        },
-                    )
-                }
-                mark => mark,
-            };
             out.wrapped.push(std::rc::Rc::new(wl));
             out.heights.push(h);
             out.widgets.push(widget);
@@ -4728,6 +4595,13 @@ impl GlyphWidths {
     }
 }
 
+/// A file chip's side padding, its icon's height and width, and the gap
+/// between the icon and the label.
+fn chip_sizes(font_size: Pixels) -> (Pixels, Pixels, Pixels, Pixels) {
+    let icon = font_size * 0.92;
+    (px(10.), icon, icon * 0.74, px(7.))
+}
+
 /// Paint a file chip — a rounded, bordered button with a flat document icon +
 /// `label` — filling the row (sized in `shape_document` to include vertical
 /// padding), its width fit to the label. Left-click opens it, right-click edits
@@ -4757,10 +4631,7 @@ fn paint_chip(
     let shaped = window
         .text_system()
         .shape_line(text, font_size, &[run], None);
-    let pad_x = px(10.);
-    let icon_h = font_size * 0.92;
-    let icon_w = icon_h * 0.74;
-    let gap = px(7.); // between the icon and the label
+    let (pad_x, icon_h, icon_w, gap) = chip_sizes(font_size);
     let box_w = pad_x * 2. + icon_w + gap + shaped.width();
     window.paint_quad(PaintQuad {
         bounds: Bounds::new(origin, size(box_w, row_h)),

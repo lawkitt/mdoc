@@ -165,6 +165,19 @@ impl Workspace {
                     command: Command::SourceReply,
                 });
             }
+            // Format, once something is typed: the empty list stays short.
+            if let Some(view) = self.active_view().filter(|_| !query.is_empty()) {
+                let view = view.read(cx);
+                let editor = view.editor.read(cx);
+                if view.can_copy_markdown() && !editor.is_read_only() {
+                    rows.extend(table::FORMAT.iter().copied().flatten().map(|command| Row {
+                        section: text::FORMAT,
+                        label: command.label.into(),
+                        detail: (editor.is_on(&*command.action())).then(|| text::FORMAT_ON.into()),
+                        command: Command::Format(command),
+                    }));
+                }
+            }
             // The Original's ⋯ tools, where the document has an Original.
             let original = self.active_view().and_then(|view| {
                 let view = view.read(cx);
@@ -459,6 +472,13 @@ impl Workspace {
             Command::Notes => {
                 if let Some(view) = self.active_view() {
                     view.update(cx, |view, cx| view.show_notes(window, cx));
+                }
+            }
+            Command::Format(command) => {
+                if let Some(view) = self.active_view() {
+                    let editor = view.read(cx).editor.read(cx).focus_handle(cx);
+                    window.focus(&editor, cx);
+                    dispatch(window, cx, command.action());
                 }
             }
             Command::SourceReply => {

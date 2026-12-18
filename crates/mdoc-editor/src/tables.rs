@@ -1157,8 +1157,7 @@ fn cell_runs(
     style.code = color;
     style.link = color;
     style.mono = font.clone();
-    let (display, runs, map) =
-        markdown_syntax::hidden_runs(content, font, color, &[], None, 0, 0, false, &style);
+    let (display, runs, map) = markdown_syntax::hidden_runs(content, font, color, &[], 0, &style);
     if tints.is_empty() {
         return (display, runs, map);
     }

@@ -51,7 +51,7 @@ impl TurnKind {
             TurnKind::H3 => "Heading 3",
             TurnKind::Bullet => "Bulleted list",
             TurnKind::Numbered => "Numbered list",
-            TurnKind::Todo => "To-do",
+            TurnKind::Todo => "Checklist",
             TurnKind::Quote => "Quote",
             TurnKind::Callout => "Callout",
             TurnKind::Code => "Code block",

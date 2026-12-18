@@ -19,6 +19,7 @@ pub mod commands;
 pub mod delete;
 pub mod enter;
 pub mod format;
+pub mod hidden;
 pub mod history;
 pub mod markdown;
 pub mod paste;

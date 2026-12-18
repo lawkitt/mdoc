@@ -11,6 +11,9 @@ pub(crate) const NOTHING_MATCHES: &str = "Nothing matches.";
 /// The sections, in the palette's order.
 pub(crate) const PAGE: &str = "Page";
 pub(crate) const ACTIONS: &str = "Actions";
+pub(crate) const FORMAT: &str = "Format";
+/// A Format row's detail where the text already has it.
+pub(crate) const FORMAT_ON: &str = "On";
 pub(crate) const GO_TO: &str = "Go to";
 pub(crate) const GO_TO_HEADING: &str = "Go to heading";
 pub(crate) const DOCUMENTS: &str = "Documents";

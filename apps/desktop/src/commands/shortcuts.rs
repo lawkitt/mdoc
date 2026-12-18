@@ -1413,6 +1413,16 @@ pub static SHORTCUTS: &[Shortcut] = &[
     ),
     row(
         Popup,
+        text::SAVE_THE_LINK,
+        &[on!(
+            Ui,
+            Some("LinkAddress"),
+            &["enter"],
+            crate::document::SaveLink
+        )],
+    ),
+    row(
+        Popup,
         text::SAVE_THE_PROJECT_NAME,
         &[on!(
             Projects,

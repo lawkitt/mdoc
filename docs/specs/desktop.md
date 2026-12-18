@@ -14,7 +14,8 @@ renders show the screens. Terms are in
 - Replace known names in clipboard creates no document.
 - The editor renders standard Markdown only: wiki links, `#tags`,
   `key:: value` properties, block references and embeds show as plain text.
-  There are no PDF highlight tools.
+- Markdown's symbols never show; only math shows its source. A click on a link
+  shows its address; ⌘-click opens it.
 - mdoc's find index is its own; never copy Zed (GPL) source into the MIT
   crates.
 - Spelling gives the same result on every platform.
@@ -29,12 +30,11 @@ renders show the screens. Terms are in
 - Projects start collapsed and remember their expansion; Unfiled shows its 7
   most recent and Show all.
 - The Project page uses three segments (`Documents` · `Replies` · `Names`) so
-  identity lists never crowd out working documents.
+  names never crowd out documents.
 - The document header holds one primary action at a time; there is no
   stepper.
 - Every header and ⋯ action is also in the palette and the menu bar.
 - Nothing rests over the text: floating controls hide or move clear of it.
-- Expected limitations are not notices.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -49,7 +49,6 @@ renders show the screens. Terms are in
   once saved. Close (`⌘W`) shows Home and keeps the
   window and the view.
 - Settings is a page (#1430); Esc and Back restore focus.
-- A hidden sidebar leaves no rail.
 - The Original's one bar holds page, zoom and find; the rest is in ⋯.
 - Views compare only on purpose; the Original alone has no panel.
 - For AI leads with its state.

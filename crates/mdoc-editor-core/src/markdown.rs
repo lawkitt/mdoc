@@ -58,9 +58,8 @@ pub fn semantic_spans_with(text: &str, start: usize, end: usize) -> Vec<Semantic
     out
 }
 
-/// The always-hidden formatting-marker PAIRS on a line, as
-/// `(opening range, closing range)` per construct — for the editor's
-/// Cditor-style delete (skip the invisible bytes; collapse an emptied pair).
+/// The formatting-marker PAIRS on a line, as `(opening range, closing
+/// range)` per construct.
 pub fn fmt_marker_pairs(line: &str) -> Vec<(Range<usize>, Range<usize>)> {
     let mut spans = scan(line);
     spans.sort_by_key(|s| s.range.start);
@@ -69,11 +68,8 @@ pub fn fmt_marker_pairs(line: &str) -> Vec<(Range<usize>, Range<usize>)> {
     // adjacency walk assumed at most one body span).
     let mut open: Vec<(u16, Range<usize>)> = Vec::new();
     let mut pairs = Vec::new();
-    for sp in spans.into_iter().filter(|s| s.style.always_hide) {
+    for sp in spans.into_iter().filter(|s| s.style.pair_id != 0) {
         let id = sp.style.pair_id;
-        if id == 0 {
-            continue;
-        }
         match open.iter().position(|(oid, _)| *oid == id) {
             Some(k) => {
                 let (_, o) = open.remove(k);

@@ -183,6 +183,28 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture_with("focus-outline", json!({}))?;
     restore(d)?;
+    // A link's card, then its address being typed.
+    let link = |d: &mut Driver| {
+        on_view(d, |v, _, cx| {
+            v.editor.update(cx, |e, cx| {
+                let at = e.text().find("agreed wording").expect("the words");
+                e.set_selection(at..at + "agreed wording".len(), cx);
+                e.set_link(None, "example.com/forms/reference", cx);
+            })
+        })
+    };
+    link(d)?;
+    on_view(d, |v, _, cx| {
+        let editor = v.editor.read(cx);
+        let link = editor.link_at(editor.selection().start).expect("a link");
+        v.show_link(link, cx);
+    })?;
+    d.capture_with("link-card", json!({}))?;
+    restore(d)?;
+    link(d)?;
+    on_view(d, |v, window, cx| v.edit_link(window, cx))?;
+    d.capture_with("link-edit", json!({}))?;
+    restore(d)?;
     // Focus: the sidebar steps aside, the text stays where it was.
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
     d.capture_with("focus-mode", json!({}))?;

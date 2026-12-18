@@ -68,6 +68,8 @@ enum Command {
     Notes,
     /// The AI reply the active document was promoted from.
     SourceReply,
+    /// A command of the Format menu, on the active document's text.
+    Format(&'static table::Command),
     /// One of the active document's Original tools from its ⋯ menu.
     Original(crate::document::OriginalTool),
     ExpandIdentities,
@@ -128,6 +130,7 @@ impl Command {
             Command::Shortcuts => table::KEYBOARD_SHORTCUTS.action(),
             Command::Notes => table::NOTES.action(),
             Command::SourceReply => table::OPEN_SOURCE_REPLY.action(),
+            Command::Format(command) => command.action(),
             Command::Original(_) => return None,
             Command::PasteText
             | Command::DecisionHistory

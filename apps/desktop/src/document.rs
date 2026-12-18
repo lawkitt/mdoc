@@ -14,7 +14,7 @@ use gpui::{
 };
 use mdoc_editor::{EditorEvent, EditorState};
 use mdoc_import::{import, ocr, recognition};
-use mdoc_store::{document, document_session, settings};
+use mdoc_store::{document_session, settings};
 use std::{
     cell::Cell,
     path::PathBuf,
@@ -32,6 +32,7 @@ mod decision_history;
 mod document_lifecycle;
 pub(crate) mod images;
 mod import_flow;
+mod link_card;
 pub(crate) mod notes;
 pub(crate) mod pdf_comments;
 pub(crate) mod preview;
@@ -79,6 +80,8 @@ actions!(
         OriginalPaper,
         ClosePdf,
         CompareOriginal,
+        EditLink,
+        SaveLink,
     ]
 );
 
@@ -259,6 +262,8 @@ pub(crate) struct DocumentView {
     pub(crate) original_selected: bool,
     /// The Compare menu and the view a comparison came from.
     comparing: comparing::Comparing,
+    /// The card with a link's address, while open.
+    link_card: Option<link_card::LinkCard>,
     /// The sidebar shows this document's outline, not the Library.
     pub(crate) outline: bool,
     /// The card's primary action takes focus once when OCR consent appears.
@@ -361,6 +366,7 @@ impl DocumentView {
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| match event {
                 EditorEvent::Transaction(transaction) => this.pii_transaction(transaction, cx),
                 EditorEvent::Changed => {
+                    this.close_link(window, cx);
                     this.copy_feedback = None;
                     this.copied_for_ai = false;
                     this.clipboard_notice.clear();
@@ -378,7 +384,10 @@ impl DocumentView {
                 EditorEvent::MiddleClickAnnotation(id, modifiers) => {
                     this.middle_click_mention(*id, *modifiers, false, window, cx)
                 }
-                EditorEvent::SelectionChanged => this.sync_selection_action(cx),
+                EditorEvent::SelectionChanged => {
+                    this.close_link(window, cx);
+                    this.sync_selection_action(cx)
+                }
                 EditorEvent::DiagnosticAction(action, word) => {
                     this.spelling_action(*action, word.clone(), cx)
                 }
@@ -393,17 +402,8 @@ impl DocumentView {
                 }
                 // A hovered replacement shows its tooltip.
                 EditorEvent::HoverAnnotation(_) => cx.notify(),
-                EditorEvent::OpenLink(src) => {
-                    if src.starts_with("https://")
-                        || src.starts_with("http://")
-                        || src.starts_with("mailto:")
-                    {
-                        cx.open_url(src);
-                    } else if let Some(path) = document::local_path(src, &this.save_directory()) {
-                        cx.emit(workspace::TabEvent::Tabs(workspace::TabsEvent::Open(vec![
-                            path,
-                        ])));
-                    }
+                EditorEvent::OpenLink(_) | EditorEvent::Link(_) | EditorEvent::EditLink => {
+                    this.link_event(event, window, cx)
                 }
             });
         let markdown_search_subscription = cx.subscribe_in(
@@ -474,6 +474,7 @@ impl DocumentView {
             split_dragging: false,
             original_selected: false,
             comparing: comparing::Comparing::new(cx),
+            link_card: None,
             outline: false,
             card_focus: cx.focus_handle(),
             focus_card: false,

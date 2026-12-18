@@ -61,12 +61,6 @@ pub struct SpanStyle {
     /// A syntax marker (`**`, `#`, `[`, …) — dimmed when shown, and removed
     /// entirely when the line's markers are hidden (W6, reveal-on-caret).
     pub hide: bool,
-    /// A formatting marker (`**`, `*`, `~~`, `` ` ``, `<mark>`, `<u>`) stays
-    /// hidden even with the caret inside its construct — Cditor-style: the
-    /// styling IS the feedback, and the toggles (⌘B/I/U/…, the selection
-    /// format bar) edit it. Structural markers (links, headings, math) keep
-    /// the reveal, since their raw text is the only way to edit them.
-    pub always_hide: bool,
     /// Non-zero on a formatting marker: the opener and closer of one construct
     /// share an id, so a host can pair them even with NESTED constructs
     /// between (adjacency no longer identifies the pair).
@@ -139,16 +133,13 @@ fn marker(out: &mut Vec<Span>, range: Range<usize>) {
     });
 }
 
-/// A formatting marker that NEVER reveals (not even with the caret inside its
-/// construct) — see [`SpanStyle::always_hide`]. The construct's opener and
-/// closer share `pair_id`.
+/// A formatting marker. The construct's opener and closer share `pair_id`.
 fn fmt_marker(out: &mut Vec<Span>, range: Range<usize>, pair_id: u16) {
     out.push(Span {
         range,
         style: SpanStyle {
             color: Some(Color::Marker),
             hide: true,
-            always_hide: true,
             pair_id,
             ..Default::default()
         },
@@ -636,15 +627,18 @@ fn scan_inline(
                 i
             };
             marker(out, marker_start..i + 1);
-            push_with_escapes(
+            scan_styled_body(
+                text,
+                i + 1,
+                rb,
                 out,
-                b,
-                i + 1..rb,
                 SpanStyle {
                     color: Some(Color::Link),
                     ..Default::default()
                 }
                 .over(base),
+                depth,
+                next_id,
             );
             marker(out, rb..rp + 1);
             i = rp + 1;
@@ -660,15 +654,18 @@ fn scan_inline(
             && let Some(rb2) = find1(b, rb + 2, end, b']')
         {
             marker(out, i..i + 1);
-            push_with_escapes(
+            scan_styled_body(
+                text,
+                i + 1,
+                rb,
                 out,
-                b,
-                i + 1..rb,
                 SpanStyle {
                     color: Some(Color::Link),
                     ..Default::default()
                 }
                 .over(base),
+                depth,
+                next_id,
             );
             marker(out, rb..rb2 + 1);
             i = rb2 + 1;
@@ -785,37 +782,6 @@ fn code_span(b: &[u8], i: usize, end: usize) -> (usize, Option<usize>) {
         }
     }
     (n, None)
-}
-
-/// `range` as one span of `style`, split around the escapes in it — for
-/// text pushed whole rather than scanned, such as a link's label. Code spans
-/// and raw HTML in it stay literal.
-fn push_with_escapes(out: &mut Vec<Span>, b: &[u8], range: Range<usize>, style: SpanStyle) {
-    let mut from = range.start;
-    let mut i = range.start;
-    while i < range.end {
-        if b[i] == b'`' && !is_backslash_escaped(b, i) {
-            let (n, close) = code_span(b, i, range.end);
-            i = close.map_or(i + n, |close| close + n);
-        } else if b[i] == b'<'
-            && let Some(len) =
-                raw_html_len(&b[i..range.end]).or_else(|| autolink_len(&b[i..range.end]))
-        {
-            i += len;
-        } else if is_escape(b, i, range.end) {
-            if i > from {
-                push(out, from..i, style.clone());
-            }
-            push_escape(out, i, style.clone());
-            i += 2;
-            from = i;
-        } else {
-            i += 1;
-        }
-    }
-    if from < range.end {
-        push(out, from..range.end, style);
-    }
 }
 
 /// Byte length of the CommonMark raw inline HTML (open or closing tag,

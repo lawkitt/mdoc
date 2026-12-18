@@ -1,12 +1,11 @@
-//! ⌫ and ⌦ at block boundaries and around hidden formatting markers.
+//! ⌫ and ⌦ at block boundaries.
 
 use std::ops::Range;
 
 use mdoc_markdown::lines::blockquote_prefix;
 
 use crate::Blocks;
-use crate::markdown::fmt_marker_pairs;
-use crate::text::{line_end, line_starts, next_boundary, previous_boundary, row_col};
+use crate::text::{line_end, line_starts};
 
 /// What ⌫ at the body start of `row` (or ⌦, with `forward`, at its end)
 /// removes around a paragraph break: the range and where the
@@ -59,69 +58,4 @@ pub fn break_delete_range(
     }
     let range = line_end(source, above)..starts[below] + prefix(below).unwrap_or(0);
     Some((range.clone(), range.start))
-}
-
-/// Cditor-style deletion planning around hidden formatting markers: the
-/// range a backspace (`back`) / forward delete should remove at `off`.
-/// Skips the invisible marker bytes to the adjacent VISIBLE character —
-/// and when removing it would empty its construct, the now-empty marker
-/// pair goes too (deleting bold's last char deletes the bold). `None` =
-/// no hidden markers involved (the plain grapheme deletion applies).
-pub fn fmt_delete_range(
-    source: &str,
-    blocks: Blocks,
-    off: usize,
-    back: bool,
-) -> Option<Range<usize>> {
-    let (row, col) = row_col(source, off);
-    let line_start = line_starts(source)[row];
-    let line_end = line_end(source, row);
-    let line = &source[line_start..line_end];
-    // Inside a fenced code block the text is verbatim — no markers there.
-    if blocks.in_fence(row) || line.trim_start().starts_with("```") {
-        return None;
-    }
-    let pairs = fmt_marker_pairs(line);
-    if pairs.is_empty() {
-        return None;
-    }
-    let markers: Vec<&Range<usize>> = pairs.iter().flat_map(|(o, c)| [o, c]).collect();
-    // Skip marker bytes in the deletion direction to the visible char.
-    let mut edge = col;
-    if back {
-        while let Some(sp) = markers.iter().find(|sp| sp.end == edge) {
-            edge = sp.start;
-        }
-    } else {
-        while let Some(sp) = markers.iter().find(|sp| sp.start == edge) {
-            edge = sp.end;
-        }
-    }
-    // The visible grapheme adjacent to the (possibly skipped-to) edge —
-    // staying on this line; a line join takes the default path.
-    let (del_start, del_end) = if back {
-        if edge == 0 {
-            return None;
-        }
-        let p = previous_boundary(source, line_start + edge) - line_start;
-        (p, edge)
-    } else {
-        if edge >= line.len() {
-            return None;
-        }
-        let n = next_boundary(source, line_start + edge).min(line_end) - line_start;
-        (edge, n)
-    };
-    // Would this empty a construct? Only a real PAIR collapses: ITS opener
-    // ending at the deletion's start and ITS closer starting at the end
-    // (adjacent different constructs must not fuse).
-    let emptied = pairs
-        .iter()
-        .find(|(o, c)| o.end == del_start && c.start == del_end);
-    let range = match emptied {
-        Some((o, c)) => o.start..c.end,
-        None if edge == col => return None, // no markers were involved
-        None => del_start..del_end,
-    };
-    Some(line_start + range.start..line_start + range.end)
 }
