@@ -188,6 +188,15 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture("home-locked")?;
 
+    // The Keychain said no: the same page, with Try again.
+    d.change(|w, _, cx| {
+        w.vault.opened(crate::workspace::vault::Opening::Key(
+            mdoc_store::os_key::KeyError::KeyDenied,
+        ));
+        cx.notify();
+    })?;
+    d.capture("home-keychain-denied")?;
+
     d.change(move |w, _, cx| {
         if let Some(fixture) = fixture {
             w.restore_vault_for_render(fixture);

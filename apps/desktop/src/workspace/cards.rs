@@ -52,6 +52,14 @@ pub(in crate::workspace) struct DocumentCard<'a> {
 }
 
 impl Workspace {
+    /// Whether `of`'s menu, or the move menu it opened, is open: its card
+    /// shows chosen.
+    pub(in crate::workspace) fn menu_on(&self, of: &MenuOf) -> bool {
+        let moving = (self.sidebar_controls.document_menu.as_ref())
+            .is_some_and(|(document, _)| *of == MenuOf::Document(document.clone()));
+        moving || self.object_menu.as_ref().is_some_and(|menu| &menu.of == of)
+    }
+
     /// A ⋯ for the menu of `of`, a focusable icon. In `row`, it is quiet
     /// until the pointer or focus reaches it, or its menu opens.
     pub(in crate::workspace) fn object_more(
@@ -154,7 +162,7 @@ impl Workspace {
     ) -> ui::Control {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let target = self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
+        let target = self.menu_on(&of);
         let selector = id.clone();
         ui::focus_ring(id.clone(), theme)
             .when(cfg!(test), move |v| {
@@ -237,7 +245,7 @@ impl Workspace {
                     gpui::MouseButton::Right,
                     cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                         window.prevent_default();
-                        this.open_object_menu(menu_of.clone(), event.position, false, window, cx);
+                        this.open_card_menu(menu_of.clone(), event.position, window, cx);
                     }),
                 )
                 .on_click(

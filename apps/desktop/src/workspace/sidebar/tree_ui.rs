@@ -919,7 +919,7 @@ impl Workspace {
         } else if !self.projects.moving.contains(document) {
             // The sidebar's chosen rows go together; a header ⋯ deletes its
             // own document only.
-            let chosen = if menu.under_button {
+            let chosen = if menu.under_button || menu.single {
                 vec![document.as_str().to_string()]
             } else {
                 self.tree.to_delete(document.as_str())

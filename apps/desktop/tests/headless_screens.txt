@@ -162,6 +162,7 @@ home-projects-many
 home-add-menu
 home-empty
 home-locked
+home-keychain-denied
 review-scanning
 review-long-counts
 home-vault-unavailable

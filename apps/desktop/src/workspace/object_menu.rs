@@ -28,6 +28,10 @@ pub(in crate::workspace) struct ObjectMenu {
     pub(in crate::workspace) under_button: bool,
     /// The tab whose header ⋯ opened it: that button shows pressed.
     pub(in crate::workspace) tab: Option<u64>,
+    /// Opened on a card: its document alone, whatever the sidebar chose.
+    pub(in crate::workspace) single: bool,
+    /// The button that opened it, whose press toggles it.
+    pub(in crate::workspace) button: Option<gpui::Bounds<Pixels>>,
 }
 
 impl Workspace {
@@ -41,6 +45,20 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.open_menu_for_tab(of, at, under_button, None, window, cx);
+    }
+
+    /// A card's right-click menu at `at`: its own object only.
+    pub(in crate::workspace) fn open_card_menu(
+        &mut self,
+        of: MenuOf,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_object_menu(of, at, false, window, cx);
+        if let Some(menu) = self.object_menu.as_mut() {
+            menu.single = true;
+        }
     }
 
     pub(in crate::workspace) fn open_menu_for_tab(
@@ -64,6 +82,8 @@ impl Workspace {
             at,
             under_button,
             tab,
+            single: false,
+            button: None,
         });
         window.focus(&self.menus.menu_focus, cx);
         cx.notify();
@@ -175,7 +195,9 @@ impl Workspace {
             .menu_dismiss(cx, move |this, event, window, cx| {
                 // A press on the ⋯ that opened it is that button's toggle.
                 let on_button = (tab.and_then(|tab| this.tab_view(tab)))
-                    .is_some_and(|view| view.read(cx).more_bounds.get().contains(&event.position));
+                    .is_some_and(|view| view.read(cx).more_bounds.get().contains(&event.position))
+                    || (this.object_menu.as_ref().and_then(|menu| menu.button))
+                        .is_some_and(|button| button.contains(&event.position));
                 if !on_button {
                     this.close_object_menu(false, window, cx);
                 }

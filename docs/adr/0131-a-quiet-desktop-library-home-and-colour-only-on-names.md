@@ -9,7 +9,7 @@ The desktop app grew screen by screen: 11 and 12 px text, frames inside frames, 
 ## Decision
 
 1. **Colour belongs to names.** The interface is monochrome on neutral greys. The only saturated colour in a window is a found name's category underline and the blue of a replaced one. Find matches, spelling marks and the amber "needs review" badge are the exceptions.
-2. **Home is the library.** It shows the Vault as cards: Projects as stacks, documents with a miniature of their text, names marked or replaced. The sidebar stays the only tree.
+2. **Home is the library:** Projects as folder cards and documents as cards, under one Add menu. The sidebar stays the only tree. Text miniatures wait for an opt-in, as they show names ([#1435](https://github.com/lawkitt/mdoc/issues/1435)).
 3. **One component kit.** Sizes, radii, greys and shadows come from tokens in `apps/desktop/src/ui`, ported from Quiet.md's kit (MIT) with credit.
 
 ## Rejected

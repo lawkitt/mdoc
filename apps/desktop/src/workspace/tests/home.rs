@@ -1,5 +1,5 @@
-//! Home's Pseudonymize clipboard: the clipboard leaves with aliases, and
-//! the Vault stays as it was.
+//! Home: Pseudonymize clipboard leaves the clipboard with aliases and
+//! the Vault as it was; a card acts on its own document only.
 use super::*;
 use std::time::SystemTime;
 
@@ -212,4 +212,47 @@ fn strip_documents(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<
             })
             .collect()
     })
+}
+
+/// Review of #1924 (P2): a Home card's right-click menu deletes its own
+/// document, never the rest of what the sidebar has chosen.
+#[gpui::test]
+fn a_home_cards_delete_takes_only_its_document(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let ids: Vec<String> = {
+        let vault = mdoc_vault::Vault::open(root.path().to_path_buf(), &[3; 32]).unwrap();
+        ["First", "Second"]
+            .into_iter()
+            .map(|title| {
+                (vault.create_document(mdoc_vault::NewDocument {
+                    project: None,
+                    title: title.into(),
+                    source_kind: mdoc_vault::SourceKind::Text,
+                    origin: mdoc_vault::DocumentOrigin::Ordinary,
+                    markdown: format!("{title} text."),
+                }))
+                .unwrap()
+                .id
+            })
+            .collect()
+    };
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), root.path());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    // Both are chosen in the sidebar.
+    tabs.update(cx, |tabs, _| {
+        tabs.tree.choose(&ids[0]);
+        tabs.tree.toggle_chosen(&ids[1]);
+    });
+    draw(cx);
+    let card = cx.debug_bounds("home-document-0").expect("a card").center();
+    cx.simulate_mouse_down(card, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(card, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.run_until_parked();
+    click_toolbar(cx, "context-delete-document");
+    cx.simulate_prompt_answer("Delete");
+    cx.run_until_parked();
+    let left: Vec<String> = (vault(&tabs, cx).documents().into_iter())
+        .map(|summary| summary.id)
+        .collect();
+    assert_eq!(left.len(), 1, "one card, one document: {left:?}");
 }

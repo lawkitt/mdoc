@@ -168,8 +168,10 @@ pub(in crate::workspace) fn library(
     for summary in documents {
         let needs = needs(summary);
         need_review += usize::from(needs);
-        match (summary.project.as_deref()).and_then(|id| at.get(id)) {
-            Some(&i) => {
+        // A document whose Project record didn't load stays out of Unfiled.
+        match summary.project.as_deref().map(|id| at.get(id)) {
+            Some(None) => {}
+            Some(Some(&i)) => {
                 let card = &mut cards[i];
                 card.documents += 1;
                 card.need_review += usize::from(needs);

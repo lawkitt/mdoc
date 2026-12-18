@@ -711,13 +711,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Whether `of`'s menu, or the move menu it opened, is open.
-    fn menu_on(&self, of: &MenuOf) -> bool {
-        let moving = (self.sidebar_controls.document_menu.as_ref())
-            .is_some_and(|(document, _)| *of == MenuOf::Document(document.clone()));
-        moving || self.object_menu.as_ref().is_some_and(|menu| &menu.of == of)
-    }
-
     /// The Project's AI Replies, newest first, each opening restored, with
     /// its menu.
     pub(super) fn replies_segment(

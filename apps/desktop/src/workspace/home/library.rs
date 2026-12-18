@@ -146,7 +146,10 @@ impl Workspace {
                     }
                     let b = bounds.get();
                     let at = gpui::point(b.right(), b.bottom());
-                    this.open_object_menu(MenuOf::HomeAdd, at, true, window, cx)
+                    this.open_object_menu(MenuOf::HomeAdd, at, true, window, cx);
+                    if let Some(menu) = this.object_menu.as_mut() {
+                        menu.button = Some(b);
+                    }
                 })),
             focus,
             controls.scroll,
@@ -331,8 +334,7 @@ impl Workspace {
                 }
                 home::Card::Reply(reply) => Some(MenuOf::Reply(reply.id.clone())),
             };
-            let target =
-                (self.object_menu.as_ref()).is_some_and(|menu| Some(&menu.of) == of.as_ref());
+            let target = of.as_ref().is_some_and(|of| self.menu_on(of));
             let row = ui::focus_ring(("home-card", i), theme)
                 .when(cfg!(test), |v| {
                     v.debug_selector(move || format!("home-card-{i}"))
@@ -359,7 +361,7 @@ impl Workspace {
                         gpui::MouseButton::Right,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                             window.prevent_default();
-                            this.open_object_menu(of.clone(), event.position, false, window, cx);
+                            this.open_card_menu(of.clone(), event.position, window, cx);
                         }),
                     )
                 })
@@ -563,7 +565,7 @@ impl Workspace {
                     gpui::MouseButton::Right,
                     cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                         window.prevent_default();
-                        this.open_object_menu(menu_of.clone(), event.position, false, window, cx);
+                        this.open_card_menu(menu_of.clone(), event.position, window, cx);
                     }),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {

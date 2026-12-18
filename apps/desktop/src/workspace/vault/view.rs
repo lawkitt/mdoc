@@ -199,7 +199,11 @@ impl Workspace {
     /// Home's line while the documents are locked, with Unlock (#1357,
     /// decision 15).
     pub(in crate::workspace) fn locked_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.vault_locked_line() {
+        // Locked, or the Keychain said no: one line, and the key's button.
+        let denied = self.vault.denied();
+        if !self.vault_locked_line()
+            && !(denied && self.vault_banner().is_some_and(|(_, b)| b.is_some()))
+        {
             return None;
         }
         let theme = self.window.theme.get();
@@ -219,16 +223,28 @@ impl Workspace {
                         .flex_shrink_0()
                         .text_color(p.secondary),
                 )
-                .child(text::LOCKED)
+                .child(if denied {
+                    text::NEEDS_KEYCHAIN
+                } else {
+                    text::LOCKED
+                })
                 .child(
-                    ui::action_control("unlock-vault", text::UNLOCK, theme, true, true)
-                        .h(px(ui::tokens::CONTROL_HEIGHT))
-                        .flex()
-                        .items_center()
-                        .when(cfg!(test), |v| v.debug_selector(|| "unlock-vault".into()))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.unlock_projects(window, cx)),
-                        ),
+                    ui::action_control(
+                        "unlock-vault",
+                        if denied {
+                            text::TRY_AGAIN
+                        } else {
+                            text::UNLOCK
+                        },
+                        theme,
+                        true,
+                        true,
+                    )
+                    .h(px(ui::tokens::CONTROL_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .when(cfg!(test), |v| v.debug_selector(|| "unlock-vault".into()))
+                    .on_click(cx.listener(|this, _, window, cx| this.unlock_projects(window, cx))),
                 )
                 .into_any_element(),
         )

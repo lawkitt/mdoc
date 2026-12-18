@@ -132,7 +132,14 @@ impl Workspace {
         if !self.showing_overview(cx) {
             return;
         }
-        let over = event.bounds.contains(&event.event.position);
+        // Over the sidebar a Project row takes the files, not Home (review 1).
+        let sidebar = if self.sidebar.visible() {
+            self.sidebar.width()
+        } else {
+            0.
+        };
+        let over = event.bounds.contains(&event.event.position)
+            && event.event.position.x >= gpui::px(sidebar);
         let count = over.then(|| {
             event
                 .drag(cx)
