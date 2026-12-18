@@ -20,7 +20,7 @@ pub(crate) use door::ReviewDoor;
 use crate::CoreError;
 pub use history::StepKind;
 pub(crate) use history::{Focus, Step};
-use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
+use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
@@ -34,6 +34,7 @@ use std::{
     ops::Range,
     sync::Arc,
 };
+pub(crate) use typing::FormatEdit;
 pub use typing::Typed;
 
 /// Where a decision or an identity change reaches (the review sheet's
@@ -499,6 +500,12 @@ impl ReviewText {
     /// `commit_edits` once the geometry is checked: the text changes and
     /// the review follows, as the next history state.
     fn commit_checked(&mut self, edits: &[(Range<usize>, String)]) {
+        self.commit_copying(edits, Vec::new());
+    }
+
+    /// `commit_checked`, where `copies` is what the edits copy: the review
+    /// follows its names there too.
+    fn commit_copying(&mut self, edits: &[(Range<usize>, String)], copies: Vec<Copied>) {
         let source_edits = if edits.is_empty() {
             vec![SourceEdit {
                 range: 0..0,
@@ -529,7 +536,7 @@ impl ReviewText {
         let transaction = EditorTransaction {
             revision: self.transaction,
             changes: vec![HistoryChange {
-                copies: vec![],
+                copies,
                 before,
                 after: self.history,
                 edits: source_edits,

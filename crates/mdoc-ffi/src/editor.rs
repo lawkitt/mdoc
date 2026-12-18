@@ -19,6 +19,7 @@ use std::ops::Range;
 use mdoc_editor_core::cells::{self, CellMove};
 use mdoc_editor_core::commands::{self, InlineFormat, TableCommand};
 use mdoc_editor_core::reveal::visible_markers;
+use mdoc_editor_core::text::line_bounds;
 use mdoc_editor_core::toolbar;
 use mdoc_editor_core::turn_into::TurnKind;
 use mdoc_editor_core::{Edit, EditResult};
@@ -34,6 +35,10 @@ use crate::text::TextRange;
 pub struct EditorEdit {
     pub range: TextRange,
     pub text: String,
+    /// Where the end of `text` is copied from, in the text before the
+    /// edits: the names there are the copy's too (`format_text`).
+    #[uniffi(default = None)]
+    pub copied: Option<TextRange>,
 }
 
 /// What a command does: its edits (none for a caret move) and the selection
@@ -115,6 +120,7 @@ fn change(result: EditResult) -> EditorChange {
             .map(|Edit { range, text }| EditorEdit {
                 range: TextRange::of(range),
                 text: text.clone(),
+                copied: None,
             })
             .collect(),
         selection: TextRange::of(&result.selection),
@@ -284,6 +290,9 @@ pub fn editor_table_command(
     command: EditorTableCommand,
 ) -> Option<EditorChange> {
     let sel = self::selection(&text, selection);
+    let duplicated = (command == EditorTableCommand::DuplicateRow)
+        .then(|| line_bounds(&text, sel.end))
+        .map(|(start, end)| TextRange::of(&(start..end)));
     let command = match command {
         EditorTableCommand::InsertRowAbove => TableCommand::InsertRowAbove,
         EditorTableCommand::InsertRowBelow => TableCommand::InsertRowBelow,
@@ -305,7 +314,11 @@ pub fn editor_table_command(
         }),
         EditorTableCommand::DeleteTable => TableCommand::DeleteTable,
     };
-    commands::table_command(&text, sel, &command).map(change)
+    let mut change = commands::table_command(&text, sel, &command).map(change)?;
+    for edit in &mut change.edits {
+        edit.copied = duplicated;
+    }
+    Some(change)
 }
 
 /// A caret move in a drawn table: Tab, ⇧Tab, the arrow keys and
