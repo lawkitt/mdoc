@@ -610,9 +610,9 @@ pc_job() { # pc-status-line hosted-verdict hosted-dispatched third-party commit-
 # finished before any hosted one, or when it is still testing a commit whose
 # hosted tries are used up; else nothing, and hosted_verdict's line stands.
 mac_job() { # mac-status-line hosted-verdict-line now
-  local state at url hv h2 h3
+  local state at url hv h3
   read -r state at url <<<"$1"
-  read -r hv h2 h3 _ <<<"$2"
+  read -r hv _ h3 _ <<<"$2"
   case "$state $hv" in
     *" skipped" | none* | error*) ;;
     "success success" | "success failure" | "failure success" | "failure failure")
