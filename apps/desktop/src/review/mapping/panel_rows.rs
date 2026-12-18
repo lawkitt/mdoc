@@ -535,7 +535,8 @@ impl DocumentView {
     }
 
     /// A place that may be someone else (#1880): its snippet and where it
-    /// is decided, without a checkbox; a click opens its card.
+    /// is decided, without a checkbox; a click opens its card in Text, and
+    /// shows the place in a view without cards.
     fn doubt_row(
         &self,
         base: gpui::Stateful<gpui::Div>,
@@ -573,7 +574,13 @@ impl DocumentView {
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.pii.dismiss_popup();
-                this.open_card_at(start, window, cx)
+                if this.comparing_texts() || this.pii.for_ai {
+                    this.reveal_replacement_offset(start, cx);
+                    this.flash_in_for_ai(range.clone(), cx);
+                    cx.notify();
+                } else {
+                    this.open_card_at(start, window, cx)
+                }
             }))
             .into_any_element()
     }

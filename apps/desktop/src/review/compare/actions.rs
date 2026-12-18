@@ -100,6 +100,10 @@ impl DocumentView {
             ));
         });
         self.pii.dismiss_popup();
+        // Find works in the text these cover.
+        if self.search.open() {
+            self.hide_markdown_search(cx);
+        }
         let hid_preview = self.preview.hide();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -113,6 +117,7 @@ impl DocumentView {
             reply_key: None,
             last: Default::default(),
             text_leads: Default::default(),
+            note_height: Default::default(),
             focus,
             key: None,
             shown: HashMap::new(),
@@ -172,8 +177,9 @@ impl DocumentView {
             return;
         };
         // Focus handed back to the hidden editor (e.g. by closing the panel)
-        // moves to the view, so Esc still reaches it.
-        if self.editor.read(cx).focus_handle(cx).is_focused(window) {
+        // moves to the view, so Esc still reaches it. While a comparison waits
+        // for room the editor shows, and keeps it.
+        if !state.waiting.get() && self.editor.read(cx).focus_handle(cx).is_focused(window) {
             window.focus(&state.focus, cx);
         }
         // The Reply view without a reply goes back to the editor. Only the

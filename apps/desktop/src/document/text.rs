@@ -90,9 +90,8 @@ pub(crate) const COMPARE: &str = "Compare";
 pub(crate) const PAIR_ORIGINAL: &str = "Text + Original";
 pub(crate) const PAIR_FOR_AI: &str = "Text + For AI";
 pub(crate) const STOP_COMPARING: &str = "Stop comparing";
-/// The lit Compare button while the window is too narrow for the open pair.
-pub(crate) const COMPARE_WAITS: &str =
-    "Widen the window to compare again. Click to stop comparing.";
+/// The lit Compare button while the open pair has no room.
+pub(crate) const COMPARE_WAITS: &str = "No room for two columns. Click to stop comparing.";
 /// For AI's line above the outgoing text: its state first, then counts.
 pub(crate) const READY_TO_COPY: &str = "Ready to copy";
 pub(crate) const NOT_READY_TO_COPY: &str = "Not ready to copy";

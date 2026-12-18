@@ -210,6 +210,13 @@ impl DocumentView {
             )
         });
     }
+    /// Mark a place in For AI, where a name still to decide is plain text.
+    pub(super) fn flash_in_for_ai(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        // A comparison marks it in both columns itself.
+        if !self.comparing_texts() {
+            self.fade_out_kept(vec![(range, false)], cx);
+        }
+    }
     /// Scan results fade in together as the sweep stops.
     pub(super) fn fade_in_candidates(&mut self, cx: &mut Context<Self>) {
         if cx.reduce_motion() {

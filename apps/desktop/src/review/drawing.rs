@@ -69,7 +69,7 @@ impl DocumentView {
     }
 
     /// One of the Original's ⋯ tools, from View or the palette: the
-    /// Original shows first if it is closed.
+    /// Original shows first, unless it is beside the text.
     pub(crate) fn original_tool(
         &mut self,
         tool: crate::document::OriginalTool,
@@ -79,13 +79,8 @@ impl DocumentView {
         if self.preview.pdf().is_none() && self.preview.source().is_none() {
             return;
         }
-        if !self.preview.visible() {
-            self.toggle_preview(window, cx);
-        }
-        // Too narrow for both panes, as the view lays them out: the Original
-        // takes the view.
-        let content = self.chrome_width(window) - f32::from(self.replacements_panel_width(window));
-        if content < crate::document::SIDE_BY_SIDE_WIDTH && !self.original_selected {
+        let beside = self.pair_shown(window) == Some(crate::document::comparing::Pair::Original);
+        if !beside && self.reading_view() != ReadingView::Original {
             self.show_reading_view(ReadingView::Original, window, cx);
         }
         match self.preview.pdf().cloned() {
@@ -132,6 +127,7 @@ impl DocumentView {
     /// The caret at `offset` and, once Text has laid out, the card of the
     /// name there: before that, line tops may be another view's, and the
     /// name lands off screen. A card shows only in Text, so Text it is.
+    /// The panel reveals a place where it is instead.
     pub(crate) fn open_card_at(
         &mut self,
         offset: usize,
@@ -353,9 +349,10 @@ impl DocumentView {
     /// The note that goes before the text, word for word, above a
     /// hairline; it is part of what is copied, so it scrolls with the text.
     pub(crate) fn for_ai_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        if !self.pii.for_ai {
-            return None;
-        }
+        self.pii.for_ai.then(|| self.handoff_note(cx)).flatten()
+    }
+
+    pub(crate) fn handoff_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.theme.get().pdf_style();
         let text = self.editor.read(cx).text();
         let aliases = (self.pii.review.applied().iter())

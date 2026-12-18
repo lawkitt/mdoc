@@ -9,9 +9,10 @@ const TOP_INSET: f32 = 24.;
 /// Scroll `to` so it shows the passage `from` shows. The two have the same
 /// lines, wrapped differently. They meet at a height that goes from the top
 /// of the view at the start to its bottom at the end, so both ends meet too.
+/// Each inset is what stands above the column's first line.
 fn follow(
-    (leader, from): (&mdoc_editor::EditorState, &gpui::ScrollHandle),
-    (follower, to): (&mdoc_editor::EditorState, &gpui::ScrollHandle),
+    (leader, from, inset): (&mdoc_editor::EditorState, &gpui::ScrollHandle, f32),
+    (follower, to, to_inset): (&mdoc_editor::EditorState, &gpui::ScrollHandle, f32),
 ) {
     let height = |scroll: &gpui::ScrollHandle| {
         f32::from(scroll.max_offset().y + scroll.bounds().size.height)
@@ -23,22 +24,21 @@ fn follow(
     let above = f32::from(-from.offset().y).clamp(0., max);
     let at = above / max * total;
     let (lines, to_lines) = (leader.line_tops(), follower.line_tops());
-    let top = |lines: &[Pixels], line: usize| TOP_INSET + f32::from(lines[line]);
-    let next = lines.partition_point(|line| TOP_INSET + f32::from(*line) <= at);
+    let next = lines.partition_point(|line| inset + f32::from(*line) <= at);
     let ((start, end), (to_start, to_end)) = if lines.len() != to_lines.len() {
         ((0., total), (0., to_total))
     } else {
-        let span = |lines: &[Pixels], total: f32| {
+        let span = |lines: &[Pixels], inset: f32, total: f32| {
+            let top = |line: &Pixels| inset + f32::from(*line);
             (
-                next.checked_sub(1).map_or(0., |line| top(lines, line)),
-                if next < lines.len() {
-                    top(lines, next)
-                } else {
-                    total
-                },
+                next.checked_sub(1).map_or(0., |line| top(&lines[line])),
+                lines.get(next).map_or(total, top),
             )
         };
-        (span(lines, total), span(to_lines, to_total))
+        (
+            span(lines, inset, total),
+            span(to_lines, to_inset, to_total),
+        )
     };
     let within = if end > start {
         (at - start) / (end - start)
@@ -88,14 +88,43 @@ impl DocumentView {
         } else if right != last_right {
             state.text_leads.set(Some(false));
         }
+        let text = (text, &state.left, TOP_INSET);
+        let for_ai = (
+            for_ai,
+            &state.right,
+            TOP_INSET + f32::from(state.note_height.get()),
+        );
         match state.text_leads.get() {
-            Some(true) => follow((text, &state.left), (for_ai, &state.right)),
-            Some(false) => follow((for_ai, &state.right), (text, &state.left)),
+            Some(true) => follow(text, for_ai),
+            Some(false) => follow(for_ai, text),
             None => {}
         }
         state
             .last
             .set((state.left.offset().y, state.right.offset().y));
+        // For AI shows all that is copied, its note too.
+        let note = self.handoff_note(cx);
+        if note.is_none() {
+            state.note_height.set(px(0.));
+        }
+        let note = note.map(|note| {
+            let height = state.note_height.clone();
+            let measure = gpui::canvas(
+                move |bounds, window, _| {
+                    if height.replace(bounds.size.height) != bounds.size.height {
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            );
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .child(measure.absolute().inset_0())
+                .child(note)
+                .into_any_element()
+        });
         let heading = |name: &'static str, note: Option<&'static str>| {
             div()
                 .h(px(HEADING_HEIGHT))
@@ -113,7 +142,8 @@ impl DocumentView {
         let column = |id: &'static str,
                       scroll: &gpui::ScrollHandle,
                       editor: &Entity<mdoc_editor::EditorState>,
-                      heading: gpui::Div| {
+                      heading: gpui::Div,
+                      note: Option<AnyElement>| {
             div()
                 .flex_1()
                 .min_w_0()
@@ -141,6 +171,7 @@ impl DocumentView {
                                     .w_full()
                                     .max_w(px(crate::document::READING_WIDTH))
                                     .mx_auto()
+                                    .children(note)
                                     .child(editor.clone()),
                             ),
                     ),
@@ -170,6 +201,7 @@ impl DocumentView {
                         &state.left,
                         &state.original,
                         heading(text::TEXT, Some(text::READ_ONLY)),
+                        None,
                     ))
                     .child(div().w(px(1.)).h_full().bg(palette.border))
                     .child(column(
@@ -177,6 +209,7 @@ impl DocumentView {
                         &state.right,
                         &state.current,
                         heading(text::PSEUDONYMIZED, None),
+                        note,
                     ))
                 })
                 // The restored reply over the text, read-only.
@@ -211,6 +244,7 @@ impl DocumentView {
                                             }),
                                         ),
                                     ),
+                                None,
                             )),
                     )
                 })

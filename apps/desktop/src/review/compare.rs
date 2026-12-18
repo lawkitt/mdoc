@@ -39,6 +39,8 @@ pub(crate) struct CompareState {
     last: std::cell::Cell<(Pixels, Pixels)>,
     /// Which of Text and For AI the other follows, once one has moved.
     text_leads: std::cell::Cell<Option<bool>>,
+    /// The note above For AI's text, as last drawn.
+    note_height: std::rc::Rc<std::cell::Cell<Pixels>>,
     focus: FocusHandle,
     /// Editor/review revisions and theme shown; warm renders do no content scan.
     key: Option<(u64, u64, style::Theme)>,

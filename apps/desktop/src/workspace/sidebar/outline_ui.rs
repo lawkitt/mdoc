@@ -168,14 +168,14 @@ impl Workspace {
         let closes = closing.is_some();
         let reopen = self.sidebar.set_focus(entering, closing);
         if let Some(view) = view.filter(|_| closes) {
-            view.update(cx, |view, cx| view.toggle_replacements_panel(window, cx));
+            view.update(cx, |view, cx| view.set_panel_open(false, window, cx));
         }
-        // Ending Focus opens again only the panel it closed, and only if it
-        // is still closed.
+        // Ending Focus opens again only the panel it closed, unless a
+        // comparison opened meanwhile needs its room.
         if let Some(view) = reopen.and_then(|v| v.upgrade())
-            && !view.read(cx).replacements_open()
+            && (view.read(cx).pair().is_none() || view.read(cx).panel_fits_pair(window))
         {
-            view.update(cx, |view, cx| view.toggle_replacements_panel(window, cx));
+            view.update(cx, |view, cx| view.set_panel_open(true, window, cx));
         }
         cx.notify();
     }

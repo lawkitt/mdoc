@@ -45,43 +45,82 @@ impl Comparing {
     }
 }
 
-/// The first line on screen in `editor`, as its offset in the text, and how
-/// far below the top of `scroll` it starts. `None` at the very top.
-fn top_line(editor: &EditorState, scroll: &gpui::ScrollHandle) -> Option<(usize, Pixels)> {
-    if scroll.offset().y >= px(0.) {
-        return None;
-    }
-    let top = scroll.bounds().top();
-    let starts = std::iter::once(0).chain(editor.text().match_indices('\n').map(|(i, _)| i + 1));
-    starts
-        .filter_map(|at| Some((at, editor.offset_screen_top(at)? - top)))
-        .find(|(_, below)| *below >= px(0.))
+/// What is at the top of the view.
+#[derive(Clone, Copy)]
+enum Place {
+    /// The document's very start.
+    Start,
+    /// The line `row` starts `below` the top; or, where one long line fills
+    /// the view, the top is `share` of the way down it.
+    Line {
+        row: usize,
+        share: f32,
+        below: Pixels,
+    },
 }
 
-/// Once `editor` has laid out at its new width, scroll its line `at` back to
-/// where [`top_line`] found it.
-fn keep_top_line(
+fn place(editor: &EditorState, scroll: &gpui::ScrollHandle) -> Option<Place> {
+    if scroll.offset().y >= px(0.) {
+        return Some(Place::Start);
+    }
+    let (lines, text, view) = (
+        editor.line_tops(),
+        editor.painted_bounds()?,
+        scroll.bounds(),
+    );
+    let top = view.top() - text.top();
+    let next = lines.partition_point(|line| *line < top);
+    if let Some(line) = (lines.get(next)).filter(|line| **line < top + view.size.height / 2.) {
+        return Some(Place::Line {
+            row: next,
+            share: 0.,
+            below: *line - top,
+        });
+    }
+    let row = next.checked_sub(1)?;
+    let end = lines.get(next).copied().unwrap_or(text.size.height);
+    Some(Place::Line {
+        row,
+        share: ((top - lines[row]) / (end - lines[row]).max(px(1.))).clamp(0., 1.),
+        below: px(0.),
+    })
+}
+
+/// Once `editor` has laid out at its new width, scroll it back to `place`.
+fn keep_place(
     editor: Entity<EditorState>,
     scroll: gpui::ScrollHandle,
-    (at, below): (usize, Pixels),
+    place: Place,
     window: &mut Window,
 ) {
     window.on_next_frame(move |window, _| {
         window.on_next_frame(move |window, cx| {
-            if let Some(top) = editor.read(cx).offset_screen_top(at) {
-                let mut offset = scroll.offset();
-                offset.y = (offset.y - (top - scroll.bounds().top() - below))
-                    .clamp(-scroll.max_offset().y, px(0.));
-                scroll.set_offset(offset);
-                window.refresh();
+            let editor = editor.read(cx);
+            let mut offset = scroll.offset();
+            match place {
+                Place::Start => offset.y = px(0.),
+                Place::Line { row, share, below } => {
+                    let (lines, Some(text)) = (editor.line_tops(), editor.painted_bounds()) else {
+                        return;
+                    };
+                    let Some(start) = lines.get(row).copied() else {
+                        return;
+                    };
+                    let end = lines.get(row + 1).copied().unwrap_or(text.size.height);
+                    let at = text.top() + start + (end - start) * share;
+                    offset.y = (offset.y - (at - scroll.bounds().top() - below))
+                        .clamp(-scroll.max_offset().y, px(0.));
+                }
             }
+            scroll.set_offset(offset);
+            window.refresh();
         });
     });
 }
 
 impl DocumentView {
     /// The pair asked for, shown or waiting for room.
-    fn pair(&self) -> Option<Pair> {
+    pub(crate) fn pair(&self) -> Option<Pair> {
         if self.compare_side() {
             Some(Pair::ForAi)
         } else if self.compare.is_none()
@@ -155,7 +194,7 @@ impl DocumentView {
         if !self.room_to_compare(window) {
             self.close_replacements(window, cx);
         }
-        let top = self.top_line(cx);
+        let place = self.place(cx);
         if self.pair().is_none() {
             self.comparing.from = self.reading_view();
         }
@@ -176,48 +215,41 @@ impl DocumentView {
                 self.open_side(window, cx);
             }
         }
-        self.keep_top_line(top, window);
+        self.keep_place(place, window);
         cx.notify();
     }
 
     /// Back to the view the pair was opened from, at the same place.
     pub(crate) fn leave_pair(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pair) = self.pair() else {
+        if self.pair().is_none() {
             return;
-        };
-        let top = self.top_line(cx);
+        }
+        let place = self.place(cx);
         self.comparing.open = false;
-        let from = self.comparing.from;
-        if self.compare.is_some() {
-            self.close_compare(window, cx);
-        }
-        // The text is already For AI's own when For AI left it open.
-        if pair == Pair::Original || from == ReadingView::Original {
-            self.show_reading_view(from, window, cx);
-        }
-        self.keep_top_line(top, window);
+        self.show_reading_view(self.comparing.from, window, cx);
+        self.keep_place(place, window);
         cx.notify();
     }
 
-    /// The text's first line on screen; For AI's column has the same text.
-    fn top_line(&self, cx: &App) -> Option<(usize, Pixels)> {
+    /// Where the text is read; For AI's column has the same lines.
+    fn place(&self, cx: &App) -> Option<Place> {
         match self.compare.as_ref().filter(|_| self.comparing_texts()) {
             Some(state) => {
                 let (editor, scroll) = state.for_ai_column();
-                top_line(editor.read(cx), scroll)
+                place(editor.read(cx), scroll)
             }
-            None => top_line(self.editor.read(cx), &self.scroll),
+            None => place(self.editor.read(cx), &self.scroll),
         }
     }
 
-    fn keep_top_line(&self, top: Option<(usize, Pixels)>, window: &mut Window) {
-        let Some(top) = top else { return };
+    fn keep_place(&self, place: Option<Place>, window: &mut Window) {
+        let Some(place) = place else { return };
         match self.compare.as_ref() {
             Some(state) => {
                 let (editor, scroll) = state.for_ai_column();
-                keep_top_line(editor.clone(), scroll.clone(), top, window);
+                keep_place(editor.clone(), scroll.clone(), place, window);
             }
-            None => keep_top_line(self.editor.clone(), self.scroll.clone(), top, window),
+            None => keep_place(self.editor.clone(), self.scroll.clone(), place, window),
         }
     }
 
@@ -238,8 +270,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let theme = self.theme.get();
-        if !self.could_compare(window) {
-            self.pair()?;
+        if self.pair().is_some() {
             return Some(
                 ui::header_icon(
                     "header-compare",
@@ -252,6 +283,9 @@ impl DocumentView {
                 .on_click(cx.listener(|this, _, window, cx| this.leave_pair(window, cx)))
                 .into_any_element(),
             );
+        }
+        if !self.could_compare(window) {
+            return None;
         }
         let pairs = self.pairs();
         let only = match pairs[..] {
@@ -415,7 +449,7 @@ impl DocumentView {
     }
 
     /// The pair on screen: asked for, with room for it as last drawn.
-    pub(super) fn pair_shown(&self, window: &Window) -> Option<Pair> {
+    pub(crate) fn pair_shown(&self, window: &Window) -> Option<Pair> {
         self.pair().filter(|_| self.room_to_compare(window))
     }
 }

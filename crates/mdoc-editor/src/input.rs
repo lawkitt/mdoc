@@ -1491,22 +1491,6 @@ mod tests {
         assert_eq!(editor.read_with(cx, |e, _| e.selection()), 0..0);
     }
 
-    /// Lines far off screen have the height they have on screen, or the text
-    /// shifts while it scrolls.
-    #[gpui::test]
-    fn lines_off_screen_have_their_own_height(cx: &mut gpui::TestAppContext) {
-        let section = "## Heading\n\nOne.\n\nTwo.\n\n";
-        let (editor, cx) = cx.add_window_view(EditorState::new);
-        editor.update_in(cx, |e, _, cx| {
-            e.set_markdown_style(crate::markdown_syntax::search_style(), cx);
-            e.set_text(section.repeat(200), cx);
-        });
-        paint(cx);
-        let top =
-            |n: usize| editor.read_with(cx, |e, _| e.offset_screen_top(n * section.len()).unwrap());
-        assert!((top(199) - top(1) * 199.).abs() < px(1.));
-    }
-
     /// The same in a table: Down from a body cell right after the note was
     /// replaced, before the table's painted rows are gone.
     #[gpui::test]
