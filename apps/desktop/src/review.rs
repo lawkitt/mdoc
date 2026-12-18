@@ -8,13 +8,10 @@ mod chooser;
 mod compare;
 mod decisions;
 mod project_names;
-#[cfg(any(
-    test,
-    all(
-        debug_assertions,
-        feature = "headless-renders",
-        any(target_os = "macos", target_os = "windows")
-    )
+#[cfg(all(
+    debug_assertions,
+    feature = "headless-renders",
+    any(target_os = "macos", target_os = "windows")
 ))]
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::CompareState;
