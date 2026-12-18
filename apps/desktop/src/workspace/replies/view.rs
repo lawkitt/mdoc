@@ -113,6 +113,21 @@ impl Workspace {
         };
         let id = page.id.clone();
         let unresolved = !page.restored.unresolved.is_empty();
+        // The sample's reply ends its guide (#1437): the next step is the
+        // user's own document.
+        let sample = matches!(&reply.owner, ReplyOwner::Project(project)
+            if self.sample_projects().contains(project));
+        let guide = sample.then(|| {
+            let (strip, next) = ui::guide_strip(
+                "sample-reply-guide",
+                crate::workspace::sample::RESTORED,
+                crate::workspace::sample::ADD_DOCUMENT,
+                theme,
+            );
+            strip.mb_2().child(next.on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::workspace::Open), cx)
+            }))
+        });
         div()
             .w_full()
             .max_w(px(680.))
@@ -120,6 +135,7 @@ impl Workspace {
             .flex_col()
             .gap_3()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+            .children(guide)
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_DISPLAY))

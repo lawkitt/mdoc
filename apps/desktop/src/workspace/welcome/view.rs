@@ -59,10 +59,32 @@ impl Workspace {
                                     .flex()
                                     .flex_col()
                                     .gap(px(24.))
+                                    // Where it stands; page 2 goes back from here.
                                     .child(
                                         div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .h(px(crate::ui::tokens::CONTROL_HEIGHT))
                                             .text_size(size(TEXT_SMALL))
                                             .text_color(p.header_muted)
+                                            .when(page == 2, |v| {
+                                                v.child(
+                                                    ui::link_button(
+                                                        "welcome-back",
+                                                        text::BACK,
+                                                        theme,
+                                                        true,
+                                                    )
+                                                    .when(cfg!(test), |v| {
+                                                        v.debug_selector(|| "welcome-back".into())
+                                                    })
+                                                    .ml(px(-8.))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.welcome_back(cx)
+                                                    })),
+                                                )
+                                            })
                                             .child(text::page_of(page)),
                                     )
                                     .child(body),
@@ -133,6 +155,7 @@ impl Workspace {
                         .child(
                             div()
                                 .text_size(size(TEXT_SMALL))
+                                .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(p.header_muted)
                                 .child(text::PREVIEW_CAPTION),
                         )
@@ -193,7 +216,7 @@ impl Workspace {
         let model = mdoc_store::settings::Model::Pii(Default::default());
         let pending = crate::app::models::pending(model);
         let megabytes = (pending.model + pending.runtime).div_ceil(1_000_000);
-        let size_line: SharedString = text::download_size(megabytes).into();
+        let body: SharedString = text::model_body((megabytes > 0).then_some(megabytes)).into();
         div()
             .flex()
             .flex_col()
@@ -205,21 +228,13 @@ impl Workspace {
                     .flex_col()
                     .gap_2()
                     .text_size(size(TEXT_LEAD))
-                    .child(text::MODEL_BODY)
-                    .when(megabytes > 0, |v| {
-                        v.child(
-                            div()
-                                .text_size(size(TEXT_BODY))
-                                .text_color(p.header_muted)
-                                .child(size_line),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .text_size(size(TEXT_BODY))
-                    .text_color(p.header_muted)
-                    .child(text::SAMPLE_NOTE),
+                    .child(body)
+                    .child(
+                        div()
+                            .text_size(size(TEXT_BODY))
+                            .text_color(p.header_muted)
+                            .child(text::SAMPLE_NOTE),
+                    ),
             )
             .child(
                 div()
@@ -243,12 +258,6 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.finish_welcome(false, window, cx)
                             })),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        ui::link_button("welcome-back", text::BACK, theme, true)
-                            .when(cfg!(test), |v| v.debug_selector(|| "welcome-back".into()))
-                            .on_click(cx.listener(|this, _, _, cx| this.welcome_back(cx))),
                     ),
             )
             .into_any_element()

@@ -685,8 +685,8 @@ pub(crate) const REVIEW_LINK: &str = "Review";
 
 // ---- The sample's guide (#1437) -------------------------------------------
 
-pub(crate) const SAMPLE_REPLACED: &str = "This is a sample. Its names are already replaced: switch to For AI to see what you would share.";
-pub(crate) const SHOW_FOR_AI: &str = "Show For AI";
+pub(crate) const SAMPLE_REPLACED: &str = "This fictional agreement is ready to try. Underlined details are replaced when you copy for AI.";
+pub(crate) const PREVIEW_FOR_AI: &str = "Preview for AI";
 pub(crate) const SAMPLE_RESTORE: &str =
-    "This is what an AI would read. See how mdoc puts the real names back in its reply.";
+    "This is what the AI would see. Open the sample reply to see the original names restored.";
 pub(crate) const VIEW_SAMPLE_REPLY: &str = "View sample reply";

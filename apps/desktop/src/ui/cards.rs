@@ -141,3 +141,37 @@ pub fn setup_progress(
 pub fn card_surface<E: Styled>(surface: E, theme: Theme) -> E {
     surface.overflow_hidden().bg(theme.pdf_style().bg)
 }
+
+/// A quiet strip above a page's text that guides a first try (#1437): one
+/// sentence, and the next step as an action the caller wires up.
+pub fn guide_strip(
+    id: &'static str,
+    words: &'static str,
+    action: &'static str,
+    theme: Theme,
+) -> (gpui::Stateful<gpui::Div>, super::Control) {
+    let p = theme.pdf_style();
+    let strip = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_3()
+        .py_2()
+        .rounded(px(super::tokens::RADIUS_CONTROL))
+        .bg(p.placeholder_bg)
+        .text_size(super::tokens::text(super::tokens::TEXT_SMALL))
+        .text_color(p.header_muted)
+        .child(div().flex_1().min_w_0().child(words));
+    let next = super::control(
+        gpui::SharedString::from(format!("{id}-next")),
+        format!("{action} →"),
+        theme,
+        true,
+    )
+    .flex_shrink_0()
+    .text_size(super::tokens::text(super::tokens::TEXT_BODY))
+    .font_weight(gpui::FontWeight::SEMIBOLD)
+    .text_color(p.header_fg);
+    (strip, next)
+}

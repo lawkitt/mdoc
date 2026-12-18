@@ -45,8 +45,8 @@ renders show the screens. Terms are in
   Project's document shows it dimmed, with Move it to Unfiled first.
 - Dragging a document row onto a Project or Unfiled moves it; files dropped
   on a Project row import into it, anywhere else into Unfiled.
-- The 8 most recently viewed documents stay live; a ninth evicts the least
-  recent once its autosave is written. Close (`⌘W`) shows Home and keeps the
+- The 8 most recently viewed documents stay live; a ninth evicts the oldest
+  once saved. Close (`⌘W`) shows Home and keeps the
   window and the view.
 - Settings is a page (#1430); Esc and Back restore focus.
 - Detection sensitivity has three steps.
@@ -66,8 +66,7 @@ renders show the screens. Terms are in
   in this run, else Documents, never the working directory.
 - Move to New Project works for any Vault document. A move clears the review,
   so the moved document scans again, and its toast offers Undo for 10 s.
-  The new Project's name is then ready to edit, selected, in the header's
-  breadcrumb, or on its page when the document is not in view; Esc keeps it.
+  The new Project's name is then ready to edit; Esc keeps it.
 - A document menu's Move to…, Share's Move to Project… and the Project
   menu open one move menu: every Project (eight show, the rest scroll) and
   Unfiled, where it is now ticked and off, then New Project. Ask on an
@@ -79,13 +78,12 @@ renders show the screens. Terms are in
 - The Project page opens on `Documents`; Replies list newest first, and the
   Names search is always shown. Segments have no shortcuts.
 - `Documents` shows cards or a list, one choice for every Project, saved
-  with the session. Both show title, type, review status and the day last
-  changed; a narrow list puts them under the title. The status says
+  with the session. Both show title, type, status and day. The status says
   "Reviewed", not "Ready": whether a document may leave is checked when it
   leaves. Move to Unfiled is in a member's menu. Text previews wait for
   their opt-in (#1879).
-- Notes are an Inspector tab beside Review and Share, saved when typing
-  pauses and before a close or quit.
+- Notes are an Inspector tab beside Review and Share, saved as typing
+  pauses and on close.
 
 ## Replies
 
@@ -103,6 +101,9 @@ renders show the screens. Terms are in
 - Home is the library under Add: Continue, Projects as folder cards (two
   rows, then Show all), Unfiled documents as cards. An empty Vault shows the
   drop zone; a locked one, Unlock.
+- A fresh profile opens on two welcome pages (#1437): the Keychain step,
+  then the model. The sample Project never needs review; Remove sample
+  deletes it whole, for good.
 - Continue shows documents needing review and replies saved this week,
   newest first, three rows. A document needs review until it is saved
   Ready, or while a live view has proposals; one kept from AI never does.

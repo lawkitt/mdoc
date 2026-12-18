@@ -34,7 +34,7 @@ pub use buttons::{
 };
 pub use cards::{
     card_actions, card_error, card_hint, card_note, card_surface, card_text, card_title,
-    model_attribution, setup_progress, state_card,
+    guide_strip, model_attribution, setup_progress, state_card,
 };
 pub use controls::{
     Check, Tone, badge, checkbox, count_badge, destructive, field, list_row, radio, switch, toast,

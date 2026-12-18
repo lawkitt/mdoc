@@ -18,8 +18,14 @@ use mdoc_vault::{
 /// addresses and numbers.
 const AGREEMENT: &str = include_str!("../../../../docs/product-media/Settlement agreement.md");
 
-/// The sample's Project and document title.
+/// The sample's document title, and its Project's name: different, so
+/// the breadcrumb shows which is which.
 pub(in crate::workspace) const TITLE: &str = "Settlement agreement";
+pub(in crate::workspace) const PROJECT: &str = "Employment dispute";
+/// The guide's last step, on the sample's reply page.
+pub(in crate::workspace) const RESTORED: &str =
+    "mdoc restored the original names in this sample reply. You're ready to try your own document.";
+pub(in crate::workspace) const ADD_DOCUMENT: &str = "Add document";
 /// Its Project's tag, its card's way in, and its menu's way out.
 pub(in crate::workspace) const TAG: &str = "Sample";
 pub(in crate::workspace) const TRY: &str = "Try the sample";
@@ -154,7 +160,7 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
     let error = |e: &dyn std::fmt::Display| e.to_string();
     let project = vault
         .create_project(NewProject {
-            name: TITLE.into(),
+            name: PROJECT.into(),
             colour: None,
             pinned: false,
         })
