@@ -4,7 +4,7 @@
 
 use super::text;
 use crate::ui;
-use crate::workspace::cards::{Controls, DocumentCard, grid_columns};
+use crate::workspace::cards::{CARD_TITLE_LINE, Controls, DocumentCard, grid_columns};
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::palette::key;
 use crate::workspace::sidebar::tree_ui::{kind_word, shared_titles};
@@ -548,8 +548,8 @@ impl Workspace {
         )
     }
 
-    /// A Project as a card: its folder, counts and ⋯ over its two-line
-    /// name, what needs review and its day along the bottom.
+    /// A Project as a card: its folder, two-line name and ⋯ over its
+    /// counts, what needs review and its day along the bottom.
     fn project_card(
         &self,
         index: usize,
@@ -615,13 +615,13 @@ impl Workspace {
                 .child(
                     div()
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap_2()
-                        .h(px(crate::ui::tokens::ROW_BUTTON))
                         .child(
                             gpui::svg()
                                 .data(ui::Icon::Folder.data())
                                 .size(px(crate::ui::tokens::ICON))
+                                .mt(px(4.))
                                 .flex_shrink_0()
                                 .text_color(p.header_muted),
                         )
@@ -629,12 +629,35 @@ impl Workspace {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                                .text_color(p.header_muted)
-                                .child(counts),
+                                .pt(px(2.))
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_size(crate::ui::tokens::text(
+                                            crate::ui::tokens::TEXT_LEAD,
+                                        ))
+                                        .line_height(px(CARD_TITLE_LINE))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(p.header_fg)
+                                        .line_clamp(2)
+                                        .text_ellipsis()
+                                        .child(name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_size(crate::ui::tokens::text(
+                                            crate::ui::tokens::TEXT_SMALL,
+                                        ))
+                                        .text_color(p.header_muted)
+                                        .child(div().min_w_0().truncate().child(counts))
+                                        .when(sample, |v| v.child(sample_tag(theme))),
+                                ),
                         )
-                        .when(sample, |v| v.child(sample_tag(theme)))
                         .child(
                             self.object_more(
                                 format!("home-project-menu-{index}"),
@@ -647,7 +670,6 @@ impl Workspace {
                             .flex_shrink_0(),
                         ),
                 )
-                .child(self.card_title(name))
                 .child(match try_sample {
                     // The sample's way in, where a status would be: the
                     // card's own words, the whole card its button.

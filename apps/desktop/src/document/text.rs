@@ -130,7 +130,7 @@ pub(crate) fn left_out(line: impl Display) -> String {
 
 pub(crate) const HIDE_REPLACEMENTS: &str = "Hide names";
 pub(crate) const SHOW_REPLACEMENTS: &str = "Show names";
-pub(crate) const MORE_ACTIONS: &str = "More actions";
+pub(crate) const MORE_ACTIONS: &str = "Document actions";
 /// Why a menu row is off.
 pub(crate) const CONVERT_FIRST: &str = "Convert the document to text first.";
 pub(crate) const AVAILABLE_ONCE_LOADED: &str = "Available once the document has loaded.";
@@ -693,15 +693,17 @@ pub(crate) fn still_to_decide(names: usize) -> String {
         n => format!("{n} names still need a decision"),
     }
 }
+/// Above the note that goes before the text, in For AI.
+pub(crate) const INCLUDED_IN_COPY: &str = "Included when you copy";
 /// The For AI pending link's action word.
 pub(crate) const REVIEW_LINK: &str = "Review";
 
 // ---- The sample's guide (#1437) -------------------------------------------
 
-pub(crate) const SAMPLE_REPLACED: &str = "This fictional agreement is ready to try. Underlined details are replaced when you copy for AI.";
+pub(crate) const SAMPLE_REPLACED: &str =
+    "A fictional agreement. Copy for AI replaces the underlined details.";
 pub(crate) const PREVIEW_FOR_AI: &str = "Preview for AI";
-pub(crate) const SAMPLE_RESTORE: &str =
-    "This is what the AI would see. Open the sample reply to see the original names restored.";
+pub(crate) const SAMPLE_RESTORE: &str = "This is what the AI would see.";
 /// After Copy for AI, in Text or For AI.
-pub(crate) const SAMPLE_COPIED: &str = "Copied. Now see how mdoc restores the original names.";
+pub(crate) const SAMPLE_COPIED: &str = "Copied. See how the names are restored.";
 pub(crate) const VIEW_SAMPLE_REPLY: &str = "View sample reply";

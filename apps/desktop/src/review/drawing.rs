@@ -347,9 +347,22 @@ impl DocumentView {
     }
 
     /// The note that goes before the text, word for word, above a
-    /// hairline; it is part of what is copied, so it scrolls with the text.
+    /// hairline; it is part of what is copied, says so, and scrolls with
+    /// the text.
     pub(crate) fn for_ai_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        self.pii.for_ai.then(|| self.handoff_note(cx)).flatten()
+        let note = self.pii.for_ai.then(|| self.handoff_note(cx)).flatten()?;
+        Some(
+            div()
+                .child(
+                    div()
+                        .pb(px(4.))
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(crate::document::text::INCLUDED_IN_COPY),
+                )
+                .child(note)
+                .into_any_element(),
+        )
     }
 
     pub(crate) fn handoff_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {

@@ -18,11 +18,7 @@ impl EditorState {
     /// hit-tests, caret, selection, affordances).
     pub(crate) fn table_left(&self, t: &TableRow, row: usize, bounds: &Bounds<Pixels>) -> Pixels {
         let total: Pixels = t.col_widths.iter().copied().sum();
-        let sx = self.table_sx(
-            table_header_row(t, row),
-            total,
-            bounds.size.width - px(TABLE_GUTTER),
-        );
+        let sx = self.table_sx(table_header_row(t, row), total, bounds.size.width);
         table_left_x(bounds.origin.x, bounds.size.width, total, sx, t.rtl)
     }
 
@@ -85,7 +81,7 @@ impl EditorState {
             return;
         }
         let total: Pixels = t.col_widths.iter().copied().sum();
-        let avail = bounds.size.width - px(TABLE_GUTTER);
+        let avail = bounds.size.width;
         if total <= avail {
             if dbg {
                 eprintln!("wheel: fits total={total:?} avail={avail:?}");
@@ -150,14 +146,11 @@ impl EditorState {
             return None;
         }
         let bounds = self.last_bounds.as_ref()?;
-        let rel = point(
-            position.x - bounds.left() - px(TABLE_GUTTER),
-            position.y - bounds.top(),
-        );
+        let rel_y = position.y - bounds.top();
         let mut row = self.wrapped.len() - 1;
         for i in 0..self.wrapped.len() {
             let h = self.line_h(i) * self.row_span(i) as f32;
-            if rel.y < self.line_tops[i] + h {
+            if rel_y < self.line_tops[i] + h {
                 row = i;
                 break;
             }
@@ -167,7 +160,7 @@ impl EditorState {
             return None;
         }
         // A scrolled wide table: the pointer maps to content shifted left.
-        let rel = point(position.x - self.table_left(t, row, bounds), rel.y);
+        let rel = point(position.x - self.table_left(t, row, bounds), rel_y);
         // Measure at the last paint's font + size — the style stack is unwound
         // during event dispatch, so `text_style()` here reports the root style.
         let font = self
@@ -1222,12 +1215,10 @@ pub(crate) struct TableThumb {
 /// The table content's LEFT x, given the note column's `origin`/`width`, the
 /// table's `total` width and its already-clamped horizontal scroll `sx`.
 ///
-/// LTR sits `TABLE_GUTTER` in from the left edge (the row handles live in that
-/// gutter) and scrolls leftward. An RTL table mirrors it (#66): the grid hugs
-/// the RIGHT edge with the gutter on the other side — the reader's
-/// `.mr(22).ml_auto()` — and its scroll reveals content to the left. Either
-/// way the visible band is `TABLE_GUTTER` narrower than the note column, so
-/// [`EditorState::table_sx`]'s clamp is direction-agnostic.
+/// LTR starts at the column's left edge, level with the text, and scrolls
+/// leftward. An RTL table mirrors it (#66): the grid hugs the RIGHT edge and
+/// its scroll reveals content to the left. Either way the row handles live
+/// in the page's margin beside the grid, `TABLE_GUTTER` wide.
 ///
 /// The single source for every x on a table: paint, hit-tests, the caret,
 /// the resize bands and the add/delete affordances all derive from it, so
@@ -1240,20 +1231,9 @@ pub(crate) fn table_left_x(
     rtl: bool,
 ) -> Pixels {
     if rtl {
-        origin + width - px(TABLE_GUTTER) - total + sx
+        origin + width - total + sx
     } else {
-        origin + px(TABLE_GUTTER) - sx
-    }
-}
-
-/// The x band a table is visible in: the note column less its gutter, on the
-/// side [`table_left_x`] put the gutter. Clamps the scroll thumb's track and a
-/// wide table's selection highlight.
-pub(crate) fn table_visible_band(origin: Pixels, width: Pixels, rtl: bool) -> (Pixels, Pixels) {
-    if rtl {
-        (origin, origin + width - px(TABLE_GUTTER))
-    } else {
-        (origin + px(TABLE_GUTTER), origin + width)
+        origin - sx
     }
 }
 

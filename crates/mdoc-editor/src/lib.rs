@@ -597,8 +597,8 @@ pub struct EditorState {
     typing_formats: Option<TypingFormats>,
     /// The link under a press, for its release.
     link_press: Option<Link>,
-    /// The pointer is over a link's words.
-    link_hover: bool,
+    /// The link whose words the pointer is over.
+    link_hover: Option<Link>,
     /// Clipboard metadata on every copy and cut (see
     /// [`Self::set_copy_metadata`]).
     copy_metadata: Option<String>,
@@ -885,7 +885,7 @@ impl EditorState {
             read_only: false,
             typing_formats: None,
             link_press: None,
-            link_hover: false,
+            link_hover: None,
             copy_metadata: None,
             copy_check: None,
             plain: false,
@@ -2479,7 +2479,9 @@ impl EditorState {
             cx.notify();
         }
 
-        let on_link = !self.is_selecting && self.link_hit(event.position, window).is_some();
+        let on_link = (!self.is_selecting)
+            .then(|| self.link_hit(event.position, window))
+            .flatten();
         if on_link != self.link_hover {
             self.link_hover = on_link;
             cx.notify();
@@ -2554,14 +2556,7 @@ impl EditorState {
         if self.table_menu.is_some() {
             return;
         }
-        // Repaint when the pointer brings up other table controls, or enters
-        // or leaves one.
-        let on = (self.table_controls.iter()).position(|(_, b, _)| b.contains(&event.position));
-        let hover = (self.table_spots_at(event.position), on);
-        if hover != self.table_hover {
-            self.table_hover = hover;
-            cx.notify();
-        }
+        self.hover_table_controls(event.position, cx);
         // Repaint the column-resize border accent as the pointer crosses a band
         // (the cursor comes from the hitbox; the painted line needs a frame).
         let on_band = self
@@ -3117,6 +3112,20 @@ impl EditorState {
             return (row, last);
         }
         (row, row)
+    }
+
+    /// Repaint when the pointer brings up other table controls, or enters or
+    /// leaves one.
+    pub(crate) fn hover_table_controls(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.table_menu.is_some() || self.layout_is_stale() {
+            return;
+        }
+        let on = (self.table_controls.iter()).position(|(_, b, _)| b.contains(&at));
+        let hover = (self.table_spots_at(at), on);
+        if hover != self.table_hover {
+            self.table_hover = hover;
+            cx.notify();
+        }
     }
 
     /// The row whose gutter grip the pointer would hover (the event-time
@@ -4033,7 +4042,7 @@ impl Render for EditorState {
             .relative()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
-            .cursor(if self.link_hover {
+            .cursor(if self.link_hover.is_some() {
                 CursorStyle::PointingHand
             } else {
                 CursorStyle::IBeam

@@ -146,6 +146,16 @@ pub fn header_control(
     label: impl Into<gpui::SharedString>,
     style: &PdfStyle,
 ) -> FocusRing {
+    let hover = style.placeholder_bg;
+    resting_control(id, label, style).hover(move |s| s.bg(hover))
+}
+
+/// [`header_control`] with no answer to the pointer.
+fn resting_control(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    style: &PdfStyle,
+) -> FocusRing {
     let style = *style;
     let label = label.into();
     focus_ring(id, style.focus_accent)
@@ -163,7 +173,6 @@ pub fn header_control(
         .rounded(px(4.0))
         .cursor_pointer()
         .text_color(style.header_fg)
-        .hover(move |s| s.bg(style.placeholder_bg))
         .child(label)
 }
 
@@ -2168,7 +2177,7 @@ impl PdfView {
             Tool::FitPage => "Fit page".into(),
             Tool::Tone => self.tone_label().into(),
             Tool::Find => "Find".into(),
-            Tool::More => "More preview tools".into(),
+            Tool::More => "Original options".into(),
         }
     }
 
@@ -2228,6 +2237,14 @@ impl PdfView {
                 c
             }
         };
+        // An arrow with no page to go to is dimmed and does nothing.
+        let arrow = |id: &'static str, label: &'static str, end: bool| match end {
+            true => resting_control(id, label, style)
+                .when(cfg!(test), |v| v.debug_selector(move || id.into()))
+                .opacity(0.35)
+                .cursor(gpui::CursorStyle::Arrow),
+            false => self.control(id, label),
+        };
         let action =
             move |this: &mut Self,
                   _: &gpui::ClickEvent,
@@ -2242,14 +2259,12 @@ impl PdfView {
                 .on_click(cx.listener(action))
                 .tooltip(self.tip("Table of contents"))
                 .into_any_element(),
-            Tool::Prev => self
-                .control("pdf-prev", "‹")
+            Tool::Prev => arrow("pdf-prev", "‹", current <= 1)
                 .aria_label("Previous page")
                 .on_click(cx.listener(action))
                 .tooltip(self.tip("Previous page (PageUp)"))
                 .into_any_element(),
-            Tool::Next => self
-                .control("pdf-next", "›")
+            Tool::Next => arrow("pdf-next", "›", current >= total)
                 .aria_label("Next page")
                 .on_click(cx.listener(action))
                 .tooltip(self.tip("Next page (PageDown)"))
@@ -2385,7 +2400,7 @@ impl PdfView {
         let button = self
             .control("pdf-more", "⋯")
             .track_focus(&self.more_focus)
-            .aria_label("More preview tools")
+            .aria_label("Original options")
             .aria_expanded(self.more_open)
             .when(self.more_open, |c| c.bg(style.placeholder_bg))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2397,9 +2412,7 @@ impl PdfView {
                 }
                 cx.notify();
             }))
-            .when(!self.more_open, |c| {
-                c.tooltip(self.tip("More preview tools"))
-            })
+            .when(!self.more_open, |c| c.tooltip(self.tip("Original options")))
             .child(
                 gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
                     .absolute()
@@ -2411,7 +2424,7 @@ impl PdfView {
                 .id("pdf-more-menu")
                 .when(cfg!(test), |v| v.debug_selector(|| "pdf-more-menu".into()))
                 .role(gpui::Role::Menu)
-                .aria_label("More preview tools")
+                .aria_label("Original options")
                 .key_context("PdfMenu")
                 .on_action(
                     cx.listener(|this, _: &MenuNext, window, cx| this.step_more(false, window, cx)),

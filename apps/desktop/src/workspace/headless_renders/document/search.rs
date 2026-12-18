@@ -9,6 +9,16 @@ pub(in crate::workspace::headless_renders) fn scenes(
     view: &Entity<DocumentView>,
 ) -> Result<()> {
     d.change(|_, window, cx| view.update(cx, |v, cx| v.open_markdown_search(true, window, cx)))?;
+    // One option on, one off.
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.toggle_markdown_match_case(
+                &crate::document::search_session::ToggleMarkdownMatchCase,
+                window,
+                cx,
+            )
+        })
+    })?;
     d.capture_with("find-replace", json!({"find_replace": true}))?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {

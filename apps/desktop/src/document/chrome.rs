@@ -228,17 +228,38 @@ impl DocumentView {
             }
             // Reviewed: the next step is the copy itself, at once; Share
             // and the reply wait in the inspector.
-            Primary::Share => ui::filled_button(
-                "primary-action",
-                crate::commands::table::COPY_FOR_AI.label,
-                theme,
-                true,
-            )
-            .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
-            .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(crate::review::CopyForAi), cx)
-            })
-            .into_any_element(),
+            Primary::Share => {
+                let label = crate::commands::table::COPY_FOR_AI.label;
+                let copied = self.copy_feedback.is_some() && self.copied_for_ai;
+                ui::filled_button("primary-action", "", theme, true)
+                    .aria_label(ui::copy_label(copied, label))
+                    // "Copied" takes the label's place, not its width.
+                    .relative()
+                    .child(div().when(copied, |v| v.opacity(0.)).child(label))
+                    .when(copied, |v| {
+                        v.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(6.))
+                                .child(
+                                    gpui::svg()
+                                        .data(ui::Icon::Check.data())
+                                        .size(px(ui::tokens::ICON_SMALL))
+                                        .text_color(theme.palette().on_primary),
+                                )
+                                .child(ui::copy_label(true, label)),
+                        )
+                    })
+                    .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(crate::review::CopyForAi), cx)
+                    })
+                    .into_any_element()
+            }
         })
     }
 
@@ -323,13 +344,18 @@ impl DocumentView {
                         .text_color(p.header_muted),
                 )
             })
-            .child(
+            .child({
+                // A long file name keeps its extension; hover shows it whole.
+                let (stem, extension) = split_extension(&name);
                 div()
+                    .id("document-name")
+                    .flex()
                     .min_w(px(40.))
-                    .truncate()
                     .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(name),
-            )
+                    .tooltip(crate::ui::style::tooltip(name.to_string(), theme))
+                    .child(div().min_w_0().truncate().child(stem.to_string()))
+                    .child(div().flex_shrink_0().child(extension.to_string()))
+            })
             .when_some(self.left_out(), |v, line| {
                 // The left-out line: quiet counts, never a warning.
                 v.child(
@@ -829,4 +855,17 @@ impl DocumentView {
         }
         regions
     }
+}
+
+/// A file name as its stem and its extension with the dot; a title without
+/// one is all stem.
+fn split_extension(name: &str) -> (&str, &str) {
+    (name.rfind('.'))
+        .filter(|&dot| {
+            let extension = &name[dot + 1..];
+            dot > 0
+                && (2..=5).contains(&extension.len())
+                && extension.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+        .map_or((name, ""), |dot| name.split_at(dot))
 }

@@ -5,7 +5,6 @@
 mod actions;
 mod keychain_preview;
 pub(in crate::workspace) use actions::holds_objects;
-pub(in crate::workspace) use keychain_preview::preview as keychain_preview;
 mod state;
 pub(in crate::workspace) mod text;
 mod view;

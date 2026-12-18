@@ -226,7 +226,7 @@ impl DocumentView {
             .bg(theme.palette().floating)
             .rounded(px(ui::tokens::RADIUS_CARD))
             .border_color(theme.popup_border())
-            .shadow(ui::tokens::floating_shadow(theme))
+            .shadow(ui::tokens::frame_shadow(theme))
             .text_size(ui::tokens::text(ui::tokens::TEXT_BODY))
             .tab_group()
             .tab_stop(false)

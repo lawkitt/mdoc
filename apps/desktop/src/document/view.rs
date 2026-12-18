@@ -115,31 +115,25 @@ impl Render for DocumentView {
         .w(px(20.))
         .aria_expanded(self.search.replace_open())
         .on_click(cx.listener(|this, _, window, cx| this.toggle_markdown_replace(window, cx)));
-        let match_case = search_bar_button(
+        let match_case = search_bar_toggle(
+            self.search.match_case(),
             "markdown-search-match-case",
             "Aa",
             text::MATCH_CASE,
             chord("⌥⌘C", "Alt+C"),
             theme,
         )
-        .aria_toggled(toggled(self.search.match_case()))
-        .when(self.search.match_case(), |view| {
-            view.bg(palette.placeholder_bg).text_color(theme.accent())
-        })
         .on_click(cx.listener(|this, _, window, cx| {
             this.toggle_markdown_match_case(&ToggleMarkdownMatchCase, window, cx)
         }));
-        let whole_word = search_bar_button(
+        let whole_word = search_bar_toggle(
+            self.search.whole_word(),
             "markdown-search-whole-word",
             div().underline().child("ab"),
             text::WHOLE_WORD,
             chord("⌥⌘W", "Alt+W"),
             theme,
         )
-        .aria_toggled(toggled(self.search.whole_word()))
-        .when(self.search.whole_word(), |view| {
-            view.bg(palette.placeholder_bg).text_color(theme.accent())
-        })
         .on_click(cx.listener(|this, _, window, cx| {
             this.toggle_markdown_whole_word(&ToggleMarkdownWholeWord, window, cx)
         }));
@@ -498,7 +492,7 @@ impl Render for DocumentView {
                 .children(self.replacements_panel(window, cx))
                 .when(self.lifecycle.source_only() && show_markdown, |row| row.child(div().id("conversion-pane").flex_1().min_w_0().p_6().flex().items_center().justify_center().overflow_y_scroll()
                     .child(self.conversion_card(window, cx))))
-                .when(self.preview.visible() && !narrow_preview, |row| row.child(div().id("preview-divider").when(cfg!(test), |v| v.debug_selector(|| "preview-divider".into())).w(px(6.)).h_full().flex_shrink_0().cursor(gpui::CursorStyle::ResizeLeftRight).bg(palette.border)
+                .when(self.preview.visible() && !narrow_preview, |row| row.child(div().id("preview-divider").when(cfg!(test), |v| v.debug_selector(|| "preview-divider".into())).w(px(6.)).h_full().flex_shrink_0().cursor(gpui::CursorStyle::ResizeLeftRight).hover(|v| v.bg(palette.border))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| { this.split_dragging = true; cx.notify(); }))))
                 .when(show_original && self.preview.pdf().is_none(), |row| row.child(div().track_focus(&self.preview_region).when(!narrow_preview, |v| v.w(px(content_width * (1. - split)))).when(narrow_preview, |v| v.flex_1()).h_full().border_l_1().border_color(palette.border)
                     .flex().flex_col().items_center().justify_center().text_color(palette.header_muted)
@@ -705,6 +699,37 @@ pub(super) fn search_bar_button(
     shortcut: &'static str,
     theme: Theme,
 ) -> ui::Control {
+    let hover = theme.pdf_style().placeholder_bg;
+    search_bar_control(id, content, label, shortcut, theme).hover(move |view| view.bg(hover))
+}
+
+/// A search option. On, it is filled darker than a button under the
+/// pointer, in the text's own ink.
+fn search_bar_toggle(
+    on: bool,
+    id: &'static str,
+    content: impl IntoElement,
+    label: &'static str,
+    shortcut: &'static str,
+    theme: Theme,
+) -> ui::Control {
+    let ink = theme.pdf_style().header_fg;
+    match on {
+        true => search_bar_control(id, content, label, shortcut, theme)
+            .bg(ink.opacity(0.16))
+            .text_color(ink),
+        false => search_bar_button(id, content, label, shortcut, theme),
+    }
+    .aria_toggled(toggled(on))
+}
+
+fn search_bar_control(
+    id: &'static str,
+    content: impl IntoElement,
+    label: &'static str,
+    shortcut: &'static str,
+    theme: Theme,
+) -> ui::Control {
     let palette = theme.pdf_style();
     crate::ui::focus_ring(id, theme)
         .when(cfg!(test), |v| v.debug_selector(move || id.into()))
@@ -722,7 +747,6 @@ pub(super) fn search_bar_button(
         .items_center()
         .cursor_pointer()
         .text_color(palette.header_muted)
-        .hover(|view| view.bg(palette.placeholder_bg))
         .child(content)
 }
 
