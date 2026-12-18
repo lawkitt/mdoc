@@ -39,9 +39,9 @@
 # caller's jobs named after it, `ci/detection (2)` for `ci/detection`) are
 # all such jobs. Nor is a queue commit's hosted check that is missing once
 # the commit's Queue run has completed (its summary job never created,
-# #635). The gate re-runs the run's failed jobs, at most twice a run (by its
+# #635). The gate re-runs the run's failed jobs, at most four times a run (by its
 # run_attempt), and waits; after that it fails, worded as infrastructure
-# ("no macOS runner, 3 attempts", "did not run, 3 attempts"). A job that ran
+# ("no macOS runner, 5 attempts", "did not run, 5 attempts"). A job that ran
 # and failed, or timed out, fails at once.
 #
 # Every GitHub call goes through gh_call: a time limit per try, 3 tries with
@@ -80,8 +80,11 @@ prefixes=${MERGE_GATE_PREFIXES:-gh-readonly-queue/main/ ci-shadow/main/}
 silent_min=${MERGE_GATE_SILENT_MIN:-10}
 # A green PR with auto-merge on is late for the queue after this.
 enqueue_min=${MERGE_GATE_ENQUEUE_MIN:-5}
-# Re-runs of a run whose jobs never ran: attempts 1 and 2 are re-run.
-reruns=${MERGE_GATE_RERUNS:-2}
+# Re-runs of a run whose jobs never ran: attempts 1 to 4 are re-run. GitHub
+# drops a job after 15 minutes without a runner, so five attempts still end
+# inside the queue's 2-hour limit; with three, 11 of 148 queue runs failed
+# only for want of a macOS runner (2026-12-04 to 12-18, #1940).
+reruns=${MERGE_GATE_RERUNS:-4}
 # gh_call: tries per call, the first backoff in seconds (doubled each time),
 # and each try's limit.
 tries=${MERGE_GATE_TRIES:-3}

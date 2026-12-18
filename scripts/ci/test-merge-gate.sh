@@ -674,15 +674,15 @@ run_state="in_progress 2"
 queue_once
 eq "$(cat "$reran")" ""
 eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
-# A second time: one re-run left.
-run_state="completed 2"
+# The fourth attempt: one re-run left.
+run_state="completed 4"
 queue_once
 eq "$(cat "$reran")" 900
-# A third time: it fails, worded as infrastructure, linking the job.
-run_state="completed 3"
+# The fifth: it fails, worded as infrastructure, linking the job.
+run_state="completed 5"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (no macOS runner, 3 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (no macOS runner, 5 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
 # A job that ran and failed fails at once, never re-run.
 ios_conclusion=failure ios901=$ran run_state="completed 1"
 queue_once
@@ -694,7 +694,7 @@ fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "failure
 queue_once
 eq "$(cat "$reran")" ""
 eq "$(cat "$posted")" "qqqq failure Failed: windows (PC); passed: macos (hosted), detection (hosted)"
-echo "ok: a hosted job that never ran is re-run twice, then fails as infrastructure; a result fails at once"
+echo "ok: a hosted job that never ran is re-run four times, then fails as infrastructure; a result fails at once"
 # The check runs predate a re-run: job 901 is no longer among the latest
 # jobs (902 replaced it). Wait, never a result (Codex review on #619).
 fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}]}'; }
@@ -719,10 +719,10 @@ run_state="completed 1" mac=success
 queue_once
 eq "$(cat "$reran")" 800
 eq "$(cat "$posted")" "qqqq pending Waiting: windows; passed: macos (hosted), ios (hosted), detection (hosted)"
-run_state="completed 3"
+run_state="completed 5"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: windows (no Windows runner, 3 attempts); passed: macos (hosted), ios (hosted), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: windows (no Windows runner, 5 attempts); passed: macos (hosted), ios (hosted), detection (hosted)"
 run_state="completed 1" mac=failure
 queue_once
 eq "$(cat "$reran")" ""
@@ -766,10 +766,10 @@ run_state="completed 1"
 queue_once
 eq "$(cat "$reran")|$(cat "$notes_read")" "900|902"
 eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
-run_state="completed 3"
+run_state="completed 5"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (cancelled on macOS, 3 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (cancelled on macOS, 5 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
 ios_notes="The job running on runner GitHub Actions 1000010371 has exceeded the maximum execution time of 40 minutes."
 run_state="completed 1"
 queue_once
@@ -834,15 +834,15 @@ queue_run="completed 42154709474 1 failure $run635"
 queue635
 eq "$(cat "$reran")|$(wc -l <"$check_reads" | tr -d ' ')" "42154709474|2"
 eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: scripts (hosted)"
-queue_run="completed 42154709474 2 failure $run635"
+queue_run="completed 42154709474 4 failure $run635"
 queue635
 eq "$(cat "$reran")" 42154709474
-queue_run="completed 42154709474 3 failure $run635"
+queue_run="completed 42154709474 5 failure $run635"
 post() { echo "$1 $2 $3 $4" >>"$posted"; }
 queue635
 post() { echo "$1 $2 $3" >>"$posted"; }
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (did not run, 3 attempts); passed: scripts (hosted) $run635"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (did not run, 5 attempts); passed: scripts (hosted) $run635"
 # Its tests part hit its own timeout-minutes, or failed outright: a result,
 # never re-run, linking that part (Codex review on #636).
 ios_notes="The job running on runner GitHub Actions 1000010371 has exceeded the maximum execution time of 40 minutes."
@@ -909,12 +909,12 @@ fetch_status() { echo '{"statuses": []}'; }
 heads_pass
 eq "$(cat "$reran")" 700
 eq "$(cat "$posted")" "bbbb pending Waiting for the fast tier: fast (ubuntu)"
-run_state="completed 3"
+run_state="completed 5"
 : >"$posted"
 : >"$reran"
 heads_pass
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "bbbb failure Fast tier did not run (no Linux runner, 3 attempts): fast (ubuntu)"
+eq "$(cat "$posted")" "bbbb failure Fast tier did not run (no Linux runner, 5 attempts): fast (ubuntu)"
 echo "ok: a fast tier that never ran is re-run, then fails as infrastructure"
 
 # Detection on PR heads. #575 changes a fixture's snapshot, #2 the
@@ -993,10 +993,10 @@ run_state="completed 1"
 heads_once
 eq "$(cat "$reran")" 700
 eq "$(grep ffff "$posted")" "ffff pending Fast tier passed; waiting for the detection gate: detection-head / ci/detection"
-run_state="completed 3"
+run_state="completed 5"
 heads_once
 eq "$(cat "$reran")" ""
-eq "$(grep ffff "$posted")" "ffff failure Detection gate did not run (no macOS runner, 3 attempts): detection-head / ci/detection"
+eq "$(grep ffff "$posted")" "ffff failure Detection gate did not run (no macOS runner, 5 attempts): detection-head / ci/detection"
 # With the fast tier never run too: one re-run of their one run.
 fetch_heads() { echo "575 false ffff 0 false"; }
 ffff_checks() {
