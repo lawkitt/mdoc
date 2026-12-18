@@ -1060,6 +1060,7 @@ impl Review {
         let transaction = mdoc_history::EditorTransaction {
             revision: history + 1,
             changes: vec![mdoc_history::HistoryChange {
+                copies: vec![],
                 before: history,
                 after: history + 1,
                 edits,

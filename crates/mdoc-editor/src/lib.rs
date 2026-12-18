@@ -53,7 +53,7 @@ pub use links::Link;
 use mdoc_editor_core::history::{EditKind, History};
 pub use mdoc_editor_core::turn_into::TurnKind;
 use mdoc_editor_core::{Blocks, TAB_INDENT, hidden, text, turn_into, words};
-use mdoc_history::SourceEdit;
+use mdoc_history::{Copied, SourceEdit};
 pub use mdoc_history::{EditorTransaction, HistoryPath};
 pub use table_menu::{EditTable, TableAction};
 mod transactions;
@@ -3200,7 +3200,7 @@ impl EditorState {
     fn apply_line_drag(&mut self, bs: usize, be: usize, t: usize, cx: &mut Context<Self>) {
         // The drag's rows name the text it started on; an edit since (an
         // undo, a host's `set_text`) would move other lines.
-        if self.line_drag_gen != self.content_gen {
+        if self.read_only || self.line_drag_gen != self.content_gen {
             return;
         }
         let starts = self.line_starts();
@@ -3228,6 +3228,16 @@ impl EditorState {
             if t < n {
                 new.push('\n');
             }
+            self.history.copying(vec![
+                Copied {
+                    from: after_block..target_off,
+                    to: block_start,
+                },
+                Copied {
+                    from: block_start..block_end,
+                    to: block_start + rest_len,
+                },
+            ]);
             self.replace_range(block_start..target_off, &new, cx);
             let caret = block_start + rest_len;
             self.selected_range = caret..caret;
@@ -3238,6 +3248,16 @@ impl EditorState {
             let mut new = block_text.clone();
             new.push('\n');
             new.push_str(&between[..between.len().saturating_sub(1)]);
+            self.history.copying(vec![
+                Copied {
+                    from: block_start..block_end,
+                    to: target_off,
+                },
+                Copied {
+                    from: target_off..block_start.saturating_sub(1),
+                    to: target_off + block_text.len() + 1,
+                },
+            ]);
             self.replace_range(target_off..block_end, &new, cx);
             self.selected_range = target_off..target_off;
         }

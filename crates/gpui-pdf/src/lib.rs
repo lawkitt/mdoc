@@ -1785,10 +1785,27 @@ impl PdfView {
         if (z - self.zoom).abs() < 0.001 {
             return;
         }
-        let anchor = self.current_page_index();
+        // What is at the top of the view stays there, or the end of the
+        // document at its end. Pages scale with the zoom; the gaps don't.
+        let (y, end) = (-self.scroll.offset().y, self.scroll.max_offset().y);
+        let at_end = end > px(0.) && y >= end - px(1.);
+        let page = self.current_page_index();
+        let into = f32::from(y) - page_top_y(&self.dims, self.page_width(), page);
+        let scale = z / self.zoom;
         self.zoom = z;
         self.generation = self.generation.wrapping_add(1);
-        self.go_to_page(anchor, cx);
+        if !self.dims.is_empty() {
+            let width = self.page_width();
+            let y = match (at_end, page) {
+                // Past the last page: the next layout stops it at the end.
+                (true, _) => page_top_y(&self.dims, width, self.dims.len()),
+                (_, 0) if into <= 0. => 0.,
+                _ if into > 0. => page_top_y(&self.dims, width, page) + into * scale,
+                _ => page_top_y(&self.dims, width, page) + into,
+            };
+            self.scroll
+                .set_offset(point(self.scroll.offset().x, px(-y)));
+        }
         cx.notify();
     }
 
@@ -2237,19 +2254,24 @@ impl PdfView {
                 c
             }
         };
-        // An arrow with no page to go to is dimmed and does nothing.
-        let arrow = |id: &'static str, label: &'static str, end: bool| match end {
-            true => resting_control(id, label, style)
-                .when(cfg!(test), |v| v.debug_selector(move || id.into()))
-                .opacity(0.35)
-                .cursor(gpui::CursorStyle::Arrow),
-            false => self.control(id, label),
-        };
         let action =
             move |this: &mut Self,
                   _: &gpui::ClickEvent,
                   window: &mut Window,
                   cx: &mut Context<Self>| { this.run_tool(tool, window, cx) };
+        // An arrow with no page to go to is dimmed and does nothing. It stays
+        // in the Tab order, so pressing it up to the end keeps the focus.
+        let arrow = |id: &'static str, label: &'static str, name: &'static str, end: bool| {
+            let click = cx.listener(action);
+            match end {
+                true => resting_control(id, label, style)
+                    .when(cfg!(test), |v| v.debug_selector(move || id.into()))
+                    .aria_label(format!("{name}, unavailable"))
+                    .opacity(0.35)
+                    .cursor(gpui::CursorStyle::Arrow),
+                false => self.control(id, label).aria_label(name).on_click(click),
+            }
+        };
         match tool {
             Tool::Page => self
                 .page_counter(total, current, style, cx)
@@ -2259,14 +2281,10 @@ impl PdfView {
                 .on_click(cx.listener(action))
                 .tooltip(self.tip("Table of contents"))
                 .into_any_element(),
-            Tool::Prev => arrow("pdf-prev", "‹", current <= 1)
-                .aria_label("Previous page")
-                .on_click(cx.listener(action))
+            Tool::Prev => arrow("pdf-prev", "‹", "Previous page", current == 0)
                 .tooltip(self.tip("Previous page (PageUp)"))
                 .into_any_element(),
-            Tool::Next => arrow("pdf-next", "›", current >= total)
-                .aria_label("Next page")
-                .on_click(cx.listener(action))
+            Tool::Next => arrow("pdf-next", "›", "Next page", current + 1 >= total)
                 .tooltip(self.tip("Next page (PageDown)"))
                 .into_any_element(),
             Tool::ZoomOut => self
@@ -3741,5 +3759,7 @@ mod perf_tests;
 
 #[cfg(test)]
 mod encrypted_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod visibility_tests;

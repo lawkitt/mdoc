@@ -1651,7 +1651,11 @@ impl Element for EditorElement {
             let font = window.text_system().resolve_font(&style.font());
             let ascent = window.text_system().ascent(font, fs);
             let descent = window.text_system().descent(font, fs).abs();
-            for quad in annotation_quads(link.text.start, link.text.end, text_color, window) {
+            let quads = annotation_quads(link.text.start, link.text.end, text_color, window);
+            // Scrolling moves the words from under a still pointer.
+            let mouse = window.mouse_position();
+            let under = quads.iter().any(|quad| quad.bounds.contains(&mouse));
+            for quad in quads.into_iter().filter(|_| under) {
                 let b = quad.bounds;
                 let y = gpui::underline_y_offset(b.size.height, ascent, descent);
                 annotations.push(gpui::fill(
@@ -2816,10 +2820,13 @@ impl Element for EditorElement {
                 }
             });
         }
-        // A table's row controls are in the margin too: their press and hover.
+        // A table's row controls are in the margin too, and the first "+" for
+        // a column is half there: their press and hover.
         let margin = move |at: &gpui::Point<Pixels>| !bounds.contains(at);
         let in_margin: Vec<Hitbox> = (prepaint.table_controls.iter())
-            .filter(|control| margin(&control.bounds.center()))
+            .filter(|control| {
+                margin(&control.bounds.origin) || margin(&control.bounds.bottom_right())
+            })
             .map(|control| control.hit.clone())
             .collect();
         if !in_margin.is_empty() {
@@ -2827,6 +2834,7 @@ impl Element for EditorElement {
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase == gpui::DispatchPhase::Bubble
                     && e.button == MouseButton::Left
+                    && margin(&e.position)
                     && in_margin.iter().any(|hit| hit.is_hovered(window))
                 {
                     let pressed = editor.update(cx, |ed, cx| {

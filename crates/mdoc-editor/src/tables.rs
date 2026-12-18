@@ -10,6 +10,7 @@ use gpui::{
     WrappedLine, fill, point, px, size,
 };
 use mdoc_editor_core::tables as table_rules;
+use mdoc_history::Copied;
 use std::ops::Range;
 
 impl EditorState {
@@ -675,6 +676,12 @@ impl EditorState {
         ) else {
             return;
         };
+        // The copy keeps what the row's names are.
+        let (row, _) = self.row_col(self.cursor_offset());
+        self.history.copying(vec![Copied {
+            from: self.line_starts()[row]..self.line_end(row),
+            to: edit.0.start + 1,
+        }]);
         self.apply_table_edit(edit);
         self.emit_changed(cx);
         cx.notify();

@@ -9,12 +9,24 @@ pub struct SourceEdit {
     pub new_len: usize,
 }
 
+/// Text an edit wrote that was already in the source: a moved paragraph, a
+/// duplicated row. What a host keeps about `from` holds for the copy too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copied {
+    /// Where it was, in pre-operation coordinates.
+    pub from: Range<usize>,
+    /// Where the copy starts, in post-operation coordinates.
+    pub to: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryChange {
     pub before: u64,
     pub after: u64,
     /// Sorted edits in pre-operation coordinates; empty for undo/redo travel.
     pub edits: Vec<SourceEdit>,
+    /// What `edits` moved or copied.
+    pub copies: Vec<Copied>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

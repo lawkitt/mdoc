@@ -10,7 +10,7 @@ use crate::{NormRect, PageText, ViewOptions, extract_page_text, open_document};
 
 /// A page's content and annotations; `extra` page entries as given.
 #[derive(Default)]
-struct Page {
+pub(super) struct Page {
     content: String,
     annots: Vec<Object>,
     extra: Dictionary,
@@ -115,7 +115,7 @@ fn blocks(doc: &mut Lopdf) -> Object {
 /// with "0" its width and "1" none as `/F5`, [`scan`] as `/Im1`, [`barred`]
 /// as `/Im2`, zero fill and stroke alphas as `/Clear`
 /// and `/ClearStroke`, and half fill alpha as `/Half`.
-fn pdf(pages: Vec<Page>) -> Vec<u8> {
+pub(super) fn pdf(pages: Vec<Page>) -> Vec<u8> {
     let mut doc = Lopdf::with_version("1.7");
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1",
     "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });

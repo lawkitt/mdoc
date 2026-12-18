@@ -1914,6 +1914,7 @@ fn a_surname_inside_another_full_name_waits_however_it_comes() {
         &mdoc_history::EditorTransaction {
             revision: 1,
             changes: vec![mdoc_history::HistoryChange {
+                copies: vec![],
                 before: 0,
                 after: 1,
                 edits: vec![mdoc_history::SourceEdit {
@@ -4065,6 +4066,7 @@ fn redo_after_a_scan_is_the_users_mark_again() {
             &mdoc_history::EditorTransaction {
                 revision,
                 changes: vec![mdoc_history::HistoryChange {
+                    copies: vec![],
                     before,
                     after,
                     edits: Vec::new(),
@@ -4162,6 +4164,7 @@ fn a_scan_keeps_a_marks_merge_undoable() {
             &mdoc_history::EditorTransaction {
                 revision: review.revision(),
                 changes: vec![mdoc_history::HistoryChange {
+                    copies: vec![],
                     before,
                     after,
                     edits: Vec::new(),

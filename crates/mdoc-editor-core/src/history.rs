@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use mdoc_history::{EditorTransaction, HistoryChange, HistoryPath, SourceEdit};
+use mdoc_history::{Copied, EditorTransaction, HistoryChange, HistoryPath, SourceEdit};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Cap on undo history (full snapshots) to bound memory.
@@ -52,6 +52,8 @@ pub struct History {
     history_id: u64,
     next_history_id: u64,
     pending: Vec<HistoryChange>,
+    /// What the next edit moves or copies.
+    copying: Vec<Copied>,
     last_edit: EditKind,
 }
 
@@ -63,6 +65,7 @@ impl Default for History {
             history_id: 0,
             next_history_id: 0,
             pending: Vec::new(),
+            copying: Vec::new(),
             last_edit: EditKind::Other,
         }
     }
@@ -161,7 +164,13 @@ impl History {
             before,
             after: self.history_id,
             edits,
+            copies: std::mem::take(&mut self.copying),
         });
+    }
+
+    /// Say what the next edit moves or copies.
+    pub fn copying(&mut self, copies: Vec<Copied>) {
+        self.copying = copies;
     }
 
     /// Step back from `content` (the current text; `caret` its forward caret):
@@ -195,6 +204,7 @@ impl History {
             before: self.history_id,
             after: to.history_id,
             edits: Vec::new(),
+            copies: Vec::new(),
         });
         self.last_edit = EditKind::Other;
     }
@@ -207,6 +217,7 @@ impl History {
         self.next_history_id += 1;
         self.history_id = self.next_history_id;
         self.pending.clear();
+        self.copying.clear();
         self.last_edit = EditKind::Other;
     }
 

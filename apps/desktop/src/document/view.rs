@@ -703,8 +703,8 @@ pub(super) fn search_bar_button(
     search_bar_control(id, content, label, shortcut, theme).hover(move |view| view.bg(hover))
 }
 
-/// A search option. On, it is filled darker than a button under the
-/// pointer, in the text's own ink.
+/// A search option. On, it has an edge, and a fill darker than a button's
+/// under the pointer.
 fn search_bar_toggle(
     on: bool,
     id: &'static str,
@@ -713,10 +713,12 @@ fn search_bar_toggle(
     shortcut: &'static str,
     theme: Theme,
 ) -> ui::Control {
-    let ink = theme.pdf_style().header_fg;
+    let palette = theme.pdf_style();
+    let ink = palette.header_fg;
     match on {
         true => search_bar_control(id, content, label, shortcut, theme)
             .bg(ink.opacity(0.16))
+            .border_color(palette.header_muted)
             .text_color(ink),
         false => search_bar_button(id, content, label, shortcut, theme),
     }
@@ -741,7 +743,9 @@ fn search_bar_control(
         .tooltip(style::tooltip(format!("{label}  {shortcut}"), theme))
         .flex_shrink_0()
         .rounded(px(crate::ui::tokens::RADIUS_ROW))
-        .px_2()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .px(px(7.))
         .h(px(28.))
         .flex()
         .items_center()

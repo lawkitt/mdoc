@@ -1,7 +1,7 @@
 //! Live occurrence provenance and a reversible metadata journal. A saved
 //! review (`saved`) keeps the provenance, never the journal.
 use super::Category;
-use mdoc_history::{EditorTransaction, SourceEdit, inverse_edits};
+use mdoc_history::{Copied, EditorTransaction, SourceEdit, inverse_edits};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -158,6 +158,27 @@ fn carry(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
         }
     }
     Some(range.start.saturating_add_signed(delta)..range.end.saturating_add_signed(delta))
+}
+/// What `items` hold whole inside a copied text, again where its copy is.
+fn copied<T: Clone>(
+    items: &[T],
+    copies: &[Copied],
+    range: impl Fn(&mut T) -> &mut Range<usize>,
+) -> Vec<T> {
+    let mut found = Vec::new();
+    for copy in copies {
+        for item in items {
+            let mut item = item.clone();
+            let span = range(&mut item);
+            if copy.from.start <= span.start && span.end <= copy.from.end {
+                let start = copy.to + (span.start - copy.from.start);
+                *span = start..start + span.len();
+                found.push(item);
+            }
+        }
+    }
+    found.sort_by_key(|item| range(&mut item.clone()).start);
+    found
 }
 fn merge<T>(items: &mut Vec<T>, added: Vec<T>, key: impl Fn(&T) -> usize) {
     if added.is_empty() {
@@ -448,17 +469,31 @@ impl Tracking {
             if !change.edits.is_empty() {
                 branch |= self.head != change.before;
                 self.head = change.after;
+                let mut added = copied(&self.applied, &change.copies, |o| &mut o.range);
+                let mut added_keeps = copied(&self.exclusions, &change.copies, |o| &mut o.range);
+                let mut added_assignments =
+                    copied(&self.assignments, &change.copies, |o| &mut o.range);
+                added.iter_mut().for_each(|o| o.id = self.id());
+                added_keeps.iter_mut().for_each(|o| o.id = self.id());
+                added_assignments.iter_mut().for_each(|o| o.id = self.id());
                 let removed = rebase(&mut self.applied, &change.edits, |o| &mut o.range);
                 let removed_keeps = rebase(&mut self.exclusions, &change.edits, |o| &mut o.range);
                 let removed_assignments =
                     rebase(&mut self.assignments, &change.edits, |o| &mut o.range);
+                merge(&mut self.applied, added.clone(), |o| o.range.start);
+                merge(&mut self.exclusions, added_keeps.clone(), |o| o.range.start);
+                merge(&mut self.assignments, added_assignments.clone(), |o| {
+                    o.range.start
+                });
                 let mut delta = Delta {
                     removed_assignments,
                     before: change.before,
                     edits: change.edits.clone(),
                     removed,
                     removed_keeps,
-                    ..Default::default()
+                    added,
+                    added_keeps,
+                    added_assignments,
                 };
                 // A state another still leaves from (one Redo reaches,
                 // after an edit outside Undo) stays: composing it away

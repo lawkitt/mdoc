@@ -37,6 +37,7 @@ impl Editor {
         EditorTransaction {
             revision: self.revision,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before,
                 after: self.history,
                 edits: (edits.iter())
@@ -88,6 +89,7 @@ impl Editor {
         let transaction = EditorTransaction {
             revision: self.revision,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before,
                 after: id,
                 edits: Vec::new(),

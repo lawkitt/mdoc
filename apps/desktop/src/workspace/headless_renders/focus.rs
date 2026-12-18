@@ -136,6 +136,14 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.show_reading_view(crate::document::ReadingView::Original, window, cx)
         });
     })?;
+    // Its last page, where Next is dimmed; Compare shows the first.
+    d.settle()?;
+    d.change(|w, _, cx| {
+        let pdf = (w.active_view().unwrap().read(cx).preview.pdf())
+            .expect("the Original")
+            .clone();
+        pdf.update(cx, |pdf, cx| pdf.go_to_page(1, cx));
+    })?;
     d.capture_with("focus-original", json!({}))?;
     restore(d)?;
     // Compare's menu, then both pairs.
@@ -365,6 +373,12 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
         .map_err(|e| e.to_string())?;
         d.settle()
     };
+    let text = |d: &mut Driver| {
+        d.change(|w, _, cx| {
+            let editor = &w.active_view().unwrap().read(cx).editor;
+            editor.read(cx).text().to_string()
+        })
+    };
     let menu_shows = |d: &mut Driver| {
         d.change(|w, _, cx| {
             let editor = w.active_view().unwrap().read(cx).editor.read(cx);
@@ -406,6 +420,15 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     menu_shows(d)?;
     d.capture_with("table-column-menu", json!({}))?;
     d.key("escape")?;
+    restore(d)?;
+    // The "+" before the first column is half in the margin: press there.
+    let before = text(d)?;
+    let edge = left + px(12.);
+    hover(d, point(edge, above.y))?;
+    press(d, point(edge - px(5.), above.y), MouseButton::Left)?;
+    if text(d)? == before {
+        return Err("the first column's + adds no column".into());
+    }
     restore(d)?;
     let at = cell(d)?;
     press(d, at, MouseButton::Right)?;

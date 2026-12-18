@@ -3,6 +3,7 @@
 //! own files.
 pub(super) mod edited_text;
 pub(super) mod hand_copies;
+mod moved_text;
 pub(super) mod restore_in_place;
 pub(super) mod source_aliases;
 pub(super) mod source_copies;

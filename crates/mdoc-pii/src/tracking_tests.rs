@@ -21,6 +21,7 @@ fn edit(
     tracking.on_transaction(&EditorTransaction {
         revision,
         changes: vec![HistoryChange {
+            copies: vec![],
             before,
             after,
             edits: vec![SourceEdit { range, new_len }],
@@ -32,6 +33,7 @@ fn travel(tracking: &mut Tracking, revision: u64, before: u64, after: u64, retai
     tracking.on_transaction(&EditorTransaction {
         revision,
         changes: vec![HistoryChange {
+            copies: vec![],
             before,
             after,
             edits: vec![],
@@ -104,6 +106,7 @@ fn same_marker_is_not_same_original_and_pasted_tokens_have_no_provenance() {
     t.on_transaction(&EditorTransaction {
         revision: 1,
         changes: vec![HistoryChange {
+            copies: vec![],
             before: 0,
             after: 1,
             edits: plans
@@ -146,6 +149,7 @@ fn metadata_history_stress_retains_shared_originals_and_prunes_reversible_deltas
     tracking.on_transaction(&EditorTransaction {
         revision: 1,
         changes: vec![HistoryChange {
+            copies: vec![],
             before: 0,
             after: 1,
             edits: plans
