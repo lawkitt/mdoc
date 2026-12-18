@@ -740,7 +740,9 @@ pub(crate) fn splice_names(
             .position(|&s| s >= src.end)
             .unwrap_or(display.len())
             .min(display.len());
-        if d0 < cursor || d1 < d0 || wording.is_empty() {
+        // One the display hides whole, as in a link's address, stays hidden.
+        let hidden = d0 == d1 && !display.is_empty();
+        if d0 < cursor || d1 < d0 || hidden || wording.is_empty() {
             continue;
         }
         nd.push_str(&display[cursor..d0]);

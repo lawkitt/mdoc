@@ -1,5 +1,5 @@
 //! Replaced names in table cells: in Text their real wording, wrapped, bold,
-//! right-to-left, in a header and in a row without its closing pipe; in For
+//! right-to-left, over a `<br>`, in a link's address, in a header and in a row without its closing pipe; in For
 //! AI their aliases. Every name is invented.
 use super::{Driver, Result};
 use crate::review::PiiApplyAll;
@@ -14,7 +14,7 @@ Anna Petrova signed for both sides on 4 May.
 | --- | :-: | --: |
 | Claimant | **Anna Petrova** | £750 to Anna Petrova |
 | Adviser | Professor Alexandra Konstantinovna Vasilevskaya-Montgomery, for Northwind Traders Ltd, with Anna Petrova as her witness at the hearing | £1,200 |
-| Interpreter | דוד לוי | £300<br>paid to דוד לוי |
+| Interpreter | דוד לוי, of 27 Wisp Lane<br>Norwich NR2 8ZZ | [Terms](https://example.com/wisp)<br>£300 paid by bank transfer to יהונתן אברהם בן דוד הלוי |
 | Witness | nobody | Anna Petrova
 ";
 
@@ -34,6 +34,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
                 ("Anna Petrova", Category::Person),
                 (LONG, Category::Person),
                 ("דוד לוי", Category::Person),
+                ("יהונתן אברהם בן דוד הלוי", Category::Person),
+                ("27 Wisp Lane<br>Norwich NR2 8ZZ", Category::Address),
+                ("https://example.com/wisp", Category::Url),
                 ("Northwind Traders Ltd", Category::Organization),
             ];
             let mut found: Vec<Detection> = (names.iter())

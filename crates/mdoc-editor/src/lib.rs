@@ -1209,7 +1209,7 @@ impl EditorState {
     /// `range` of the Markdown, each name in its drawn wording. A name cut by
     /// the range is drawn whole (the caret can't split one).
     pub fn display_text(&self, range: Range<usize>) -> String {
-        self.with_names(range, Vec::new())
+        self.with_names(range, Vec::new(), |_, name| name)
     }
 
     /// `range` as it reads on screen: names in their drawn wording, no
@@ -1221,19 +1221,37 @@ impl EditorState {
         } else {
             hidden::unseen(&self.content, self.scan_data().blocks(), range.clone())
         };
-        self.with_names(range, cuts)
+        self.with_names(range, cuts, |at, name| {
+            let scan = self.scan_data();
+            if !scan.blocks().row_in_table_cell(self.row_col(at).0) {
+                return name;
+            }
+            // A name's own `<br>` breaks its cell's line, as the text's does.
+            let mut seen = name.to_string();
+            for tag in tables::cell_breaks(&name).into_iter().rev() {
+                seen.replace_range(tag, " ");
+            }
+            seen.into()
+        })
     }
 
-    fn with_names(&self, range: Range<usize>, cuts: hidden::Edits) -> String {
+    /// `range` with `cuts` made and each name as `shown` gives its wording.
+    fn with_names(
+        &self,
+        range: Range<usize>,
+        cuts: hidden::Edits,
+        shown: impl Fn(usize, SharedString) -> SharedString,
+    ) -> String {
         let range = self.widen_to_names(range);
         let mut out = String::with_capacity(range.len());
         let mut at = range.start;
         let names = (self.display_substitutions().into_iter())
-            .filter(|(r, _)| r.end > range.start && r.start < range.end);
+            .filter(|(r, _)| r.end > range.start && r.start < range.end)
+            .map(|(r, name)| (r.clone(), shown(r.start, name)));
         let cuts = cuts.into_iter().map(|(r, text)| (r, text.into()));
-        let mut shown: Vec<(Range<usize>, SharedString)> = names.chain(cuts).collect();
-        shown.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
-        for (r, text) in shown {
+        let mut edits: Vec<(Range<usize>, SharedString)> = names.chain(cuts).collect();
+        edits.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+        for (r, text) in edits {
             if r.start < at {
                 continue;
             }
@@ -1836,8 +1854,10 @@ impl EditorState {
         let before = self.cursor_offset();
         let step = self.vertical_step(dir, window);
         let offset = self.seat(step.offset, dir > 0);
+        // From the end of a wrapped row, the next row's start is a move.
+        let stayed = offset == before && (step.upstream || !self.caret_upstream());
         if dir > 0
-            && (offset == before
+            && (stayed
                 || (offset != step.offset && self.row_col(offset).0 <= self.row_col(before).0))
             && self.open_line_below(window, cx)
         {

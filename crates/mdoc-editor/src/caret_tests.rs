@@ -348,3 +348,38 @@ fn table_commands_keep_what_is_around_them(cx: &mut gpui::TestAppContext) {
     cx.update(|window, cx| window.dispatch_action(Box::new(Undo), cx));
     assert_eq!(text(&editor, cx), one_less);
 }
+
+/// Enter and Down in a table put the caret on a character, where typing is
+/// safe, and change no text: below a shorter cell, and from the end of a
+/// wrapped row.
+#[gpui::test]
+fn a_caret_moved_in_a_table_stays_on_a_character(cx: &mut gpui::TestAppContext) {
+    let wide = "中".repeat(200);
+    let source = format!("| A | a |\n| --- | --- |\n| B | 中\n| {wide} | b |");
+    let (editor, cx) = mac_editor(cx, &source, 0);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    let typed = |at: usize, upstream: bool, key: &str, cx: &mut gpui::VisualTestContext| {
+        editor.update(cx, |e, cx| {
+            e.set_text(&source, cx);
+            e.set_cursor(at, cx);
+            e.set_upstream(upstream);
+            // Down a run of rows at their left edge.
+            e.cell_goal = upstream.then(|| (at, e.content_gen, px(0.)));
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        press(key, cx);
+        editor.update_in(cx, |e, window, cx| {
+            let to = e.cursor_offset();
+            assert_eq!(e.text(), source, "{key} from {at}");
+            assert!(source.is_char_boundary(to), "{key} from {at} to {to}");
+            e.replace_text_in_range(None, "x", window, cx);
+        });
+    };
+    typed(source.find("a |").unwrap() + 1, false, "enter", cx);
+    let cell = source.find(&wide).unwrap();
+    for at in (cell..cell + wide.len() / 2).step_by("中".len()) {
+        typed(at, true, "down", cx);
+    }
+}
