@@ -168,7 +168,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         );
     })?;
     d.capture("home-add-menu")?;
-    d.change(|w, window, cx| w.close_object_menu(false, window, cx))?;
+    // Closed as Escape closes it: focus goes back where it was, so the
+    // scenes after it start their Tab walk from a control.
+    d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
 
     // Nothing in the Vault: the drop zone.
     let none = Vault::open(dir.path().join("none"), &[7; 32]).map_err(|e| e.to_string())?;
