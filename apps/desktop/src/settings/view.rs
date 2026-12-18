@@ -61,8 +61,8 @@ const SCROLL_FADE: f32 = 20.;
 const PAGE_WIDTH: f32 = 640.;
 /// A category's title at the top of its page.
 const PAGE_TITLE: f32 = 20.;
-/// Detection's steps, fewest matches first: (label, threshold). The
-/// outer two values wait on the maintainer (recognition spec).
+/// Detection's steps, fewest matches first: (label, threshold), as the
+/// maintainer set them (#1920).
 const SENSITIVITY: [(&str, f32); 3] = [
     (text::FEWER_MATCHES, 0.6),
     (text::DEFAULT_MATCHES, 0.5),

@@ -451,7 +451,7 @@ pub(super) const REPORT_ISSUE: &str = "Report an issue";
 pub(super) const REPORT_ISSUE_DESCRIPTION: &str = "Describe a problem or suggest an improvement.";
 pub(super) const APP_LICENSE: &str = "App license";
 pub(super) const APP_LICENSE_DESCRIPTION: &str = "GNU General Public License, version 3 or later.";
-pub(super) const PRIVACY_NOTE: &str = "Your documents stay on this computer. Processing is local; no document text is sent to an AI service. Update checks send only the app version. Models and updates download only on request.";
+pub(super) const PRIVACY_NOTE: &str = "Your documents stay on this computer, and names are found on it. Text leaves only when you copy it for AI, share it or connect a Project to an AI app, and then only the replaced copy. Update checks send only the app version. Models and updates download only on request.";
 
 pub(super) fn version(version: impl Display, build: impl Display) -> String {
     format!("Version {} · {}", version, build)
