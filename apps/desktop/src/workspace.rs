@@ -31,6 +31,7 @@ mod ai;
 pub(crate) use ai::companion::{CompanionContent, CompanionProposal, ReviewMark, ReviewStep};
 mod app_actions;
 mod cards;
+mod sample;
 pub(crate) use app_actions::bind as bind_app_actions;
 #[cfg(all(
     debug_assertions,
@@ -67,6 +68,7 @@ mod text;
 mod toasts;
 pub(crate) use sidebar::navigation_ui::{Back, Forward};
 mod vault;
+mod welcome;
 pub(crate) use vault::OpenWithRecoveryKey;
 mod view;
 mod window;
@@ -325,6 +327,8 @@ pub(super) struct Workspace {
     #[cfg(test)]
     test_only: TestOnly,
     home: home::Home,
+    /// The first-run welcome while it shows (#1437).
+    welcome: Option<welcome::Welcome>,
     palette: palette::Overlays,
     _appearance: Option<Subscription>,
     _checkpoint: Option<gpui::Task<()>>,
@@ -414,11 +418,23 @@ impl Workspace {
             }
             let session =
                 path.map_or_else(|| Ok(Session::default()), |path| session_store::load(&path));
-            (session, (!cfg!(test)).then(Self::open_vault_at_launch))
+            // A Vault folder with nothing in it: the first run.
+            let fresh = !cfg!(test)
+                && mdoc_store::os_key::vault_dir().is_none_or(|root| !vault::holds_objects(&root));
+            (
+                session,
+                (!cfg!(test)).then(Self::open_vault_at_launch),
+                fresh,
+            )
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (result, opening) = task.await;
+            let (result, opening, fresh) = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                let welcomed = (this.window.preferences.borrow().current.as_ref())
+                    .is_some_and(|preferences| preferences.general.welcomed);
+                if fresh && !welcomed {
+                    this.start_welcome(cx);
+                }
                 if let Some(opening) = opening {
                     this.vault_opened(opening, window, cx);
                 }
@@ -573,6 +589,7 @@ impl Workspace {
             document_writer: Default::default(),
             shelf_source: Default::default(),
             home: home::Home::new(),
+            welcome: None,
             palette: palette::Overlays::default(),
             _appearance: None,
             _checkpoint: None,

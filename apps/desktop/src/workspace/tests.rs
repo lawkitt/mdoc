@@ -39,6 +39,7 @@ mod settings;
 mod shelf;
 mod sidebar;
 mod vault;
+mod welcome;
 mod wrong_names;
 
 /// Boot with `session`; an empty session starts from an Untitled tab rather

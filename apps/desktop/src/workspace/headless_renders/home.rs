@@ -197,6 +197,79 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture("home-keychain-denied")?;
 
+    // The first run (#1437): the welcome over a locked Vault, its declined
+    // dialog, then its second page and Home with only the sample.
+    d.change(|w, _, cx| {
+        w.vault.opened(crate::workspace::vault::Opening::MayAsk);
+        w.start_welcome(cx);
+    })?;
+    d.capture("welcome")?;
+    d.change(|w, _, cx| {
+        if let Some(welcome) = w.welcome.as_mut() {
+            welcome.denied = true;
+        }
+        cx.notify();
+    })?;
+    d.capture("welcome-denied")?;
+    let sample = Vault::open(dir.path().join("sample"), &[8; 32]).map_err(|e| e.to_string())?;
+    crate::workspace::sample::seed(&sample)?;
+    d.change(move |w, _, cx| {
+        w.restore_vault_for_render(Arc::new(sample));
+        w.projects.clear();
+        w.load_projects(cx);
+        if let Some(welcome) = w.welcome.as_mut() {
+            welcome.page = 2;
+            welcome.denied = false;
+        }
+        cx.notify();
+    })?;
+    d.capture("welcome-model")?;
+    d.change(|w, _, cx| {
+        w.welcome = None;
+        cx.notify();
+    })?;
+    d.capture("home-sample")?;
+
+    // The sample open: its guide in Text, then in For AI.
+    d.change(|w, window, cx| {
+        let project = w.sample_projects().into_iter().next();
+        if let Some(id) = project.and_then(|project| w.sample_document(&project)) {
+            w.open_vault_document(id, window, cx)
+        }
+    })?;
+    // Loaded off the main thread: give it real time.
+    for _ in 0..600 {
+        d.settle()?;
+        let ready = d.change(|w, _, cx| {
+            (w.active_view()).is_some_and(|view| view.read(cx).lifecycle.ready())
+        })?;
+        if ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    d.capture("sample-text")?;
+    d.change(|w, window, cx| {
+        if let Some(view) = w.active_view() {
+            view.update(cx, |v, cx| v.show_for_ai(true, window, cx));
+        }
+    })?;
+    d.capture("sample-for-ai")?;
+    // Its guide's last step: the reply, with the real names back.
+    d.change(|w, window, cx| {
+        let reply = (w.active_view()).and_then(|view| view.read(cx).sample_reply.clone());
+        if let Some(reply) = reply {
+            w.open_reply(&reply, window, cx);
+        }
+    })?;
+    d.settle()?;
+    d.capture("sample-reply")?;
+    d.change(|w, window, cx| {
+        w.reply_page = None;
+        let tab = w.tabs.active();
+        w.close_tab(tab, window, cx);
+    })?;
+
     d.change(move |w, _, cx| {
         if let Some(fixture) = fixture {
             w.restore_vault_for_render(fixture);

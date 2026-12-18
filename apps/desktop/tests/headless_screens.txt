@@ -163,6 +163,13 @@ home-add-menu
 home-empty
 home-locked
 home-keychain-denied
+welcome
+welcome-denied
+welcome-model
+home-sample
+sample-text
+sample-for-ai
+sample-reply
 review-scanning
 review-long-counts
 home-vault-unavailable

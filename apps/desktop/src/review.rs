@@ -196,6 +196,11 @@ impl Drop for ReviewUi {
     }
 }
 impl ReviewUi {
+    /// The text shows For AI.
+    pub(crate) fn for_ai(&self) -> bool {
+        self.for_ai
+    }
+
     pub fn new(theme: Rc<Cell<crate::ui::style::Theme>>, cx: &mut Context<DocumentView>) -> Self {
         let door = ReviewDoor::Memory(mdoc_pii::local_names::LocalNames::new());
         let mut review = Review::default();

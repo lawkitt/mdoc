@@ -216,6 +216,8 @@ pub(crate) struct DocumentView {
     pub(crate) notes: notes::NotesState,
     /// The AI Reply it was promoted from, when it was.
     pub(crate) from_reply: Option<notes::FromReply>,
+    /// The sample's reply: the sample shows its guide (#1437).
+    pub(crate) sample_reply: Option<String>,
     /// The running copy feedback belongs to Copy for AI, not Copy Markdown.
     pub(crate) copied_for_ai: bool,
     /// Why the last Copy for AI copied nothing, and its step: the "Not
@@ -448,6 +450,7 @@ impl DocumentView {
             inspector: Inspector::Review,
             notes: Default::default(),
             from_reply: None,
+            sample_reply: None,
             copied_for_ai: false,
             copy_refusal: None,
             copied_reply: false,

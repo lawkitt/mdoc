@@ -43,6 +43,8 @@ pub(in crate::workspace) struct VaultLoaded {
     notes: String,
     /// The AI Reply it was promoted from.
     from_reply: Option<String>,
+    /// The sample's: its Project's reply, the guide's last step (#1437).
+    sample_reply: Option<String>,
 }
 
 /// Read Vault document `id`; a document with a Source gets a viewing copy
@@ -98,6 +100,16 @@ pub(in crate::workspace) fn load_from_vault(
         .then(|| stored.project.clone())
         .flatten();
     let door = crate::review::ReviewDoor::Vault(names, stored.project.clone());
+    let sample_reply = (stored.origin == mdoc_vault::DocumentOrigin::Sample)
+        .then_some(stored.project.as_ref())
+        .flatten()
+        .and_then(|project| {
+            (vault.replies().into_iter())
+                .find(|reply| {
+                    matches!(&reply.owner, mdoc_vault::ReplyOwner::Project(id) if id == project)
+                })
+                .map(|reply| reply.id)
+        });
     let mut document = Document::in_vault(id, stored.markdown, stored.revision);
     document.ready = stored.ready_fingerprint.is_some();
     document.scanned = stored.scanned;
@@ -116,6 +128,7 @@ pub(in crate::workspace) fn load_from_vault(
             review: stored.review,
             notes: stored.notes,
             from_reply: stored.from_reply,
+            sample_reply,
         }),
     })
 }
@@ -365,6 +378,7 @@ impl Workspace {
                                 view.from_reply = (vault.from_reply).map(|id| {
                                     crate::document::notes::FromReply { id, gone: false }
                                 });
+                                view.sample_reply = vault.sample_reply;
                                 view.session.name = Some(vault.title);
                                 view.session.follows_first_line = vault.follows;
                                 view.session.warning = vault.warning;

@@ -298,6 +298,54 @@ impl DocumentView {
 
     /// The header's "From AI reply": opens the reply on its page, or says
     /// it was deleted.
+    /// The sample's guide above its text: in Text, to For AI; in For AI, to
+    /// its reply, where the names come back (#1437).
+    pub(crate) fn sample_guide(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let reply = self.sample_reply.clone()?;
+        let theme = self.theme.get();
+        let p = theme.pdf_style();
+        let for_ai = self.pii.for_ai();
+        let (words, action) = if for_ai {
+            (text::SAMPLE_RESTORE, text::VIEW_SAMPLE_REPLY)
+        } else {
+            (text::SAMPLE_REPLACED, text::SHOW_FOR_AI)
+        };
+        Some(
+            div()
+                .id("sample-guide")
+                .flex()
+                .items_center()
+                .gap_3()
+                .mb(px(20.))
+                .px_3()
+                .py_2()
+                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
+                .bg(p.placeholder_bg)
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                .text_color(p.header_muted)
+                .child(div().flex_1().min_w_0().child(words))
+                .child(
+                    ui::control("sample-guide-next", action, theme, true)
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "sample-guide-next".into())
+                        })
+                        .flex_shrink_0()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.accent())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.pii.for_ai() {
+                                cx.emit(workspace::TabEvent::Reply(workspace::ReplyEvent::Open(
+                                    reply.clone(),
+                                )));
+                            } else {
+                                this.show_for_ai(true, window, cx);
+                            }
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(crate) fn reply_origin_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let from = self.from_reply.clone()?;
         let theme = self.theme.get();

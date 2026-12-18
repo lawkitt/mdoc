@@ -97,12 +97,17 @@ impl Workspace {
     ) -> Option<(home::Strip, Vec<DocumentSummary>)> {
         let vault = self.vault.vault()?;
         let documents = vault.documents();
-        let strip = home::strip(
-            &documents,
-            &vault.replies(),
-            &self.live_proposals(cx),
-            home::now(),
-        );
+        // The sample's reply waits on its Project, not in Continue (#1437).
+        let samples = self.sample_projects();
+        let replies: Vec<_> = (vault.replies().into_iter())
+            .filter(|reply| match &reply.owner {
+                mdoc_vault::ReplyOwner::Project(id) => !samples.contains(id),
+                mdoc_vault::ReplyOwner::Document(id) => (documents.iter())
+                    .find(|summary| &summary.id == id)
+                    .is_none_or(|summary| !crate::workspace::sample::is_sample(summary)),
+            })
+            .collect();
+        let strip = home::strip(&documents, &replies, &self.live_proposals(cx), home::now());
         Some((strip, documents))
     }
 

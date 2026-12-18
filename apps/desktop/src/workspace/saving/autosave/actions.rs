@@ -388,6 +388,10 @@ impl Workspace {
                 self.run_empty_project(job, window, cx);
                 Ran::Ended
             }
+            Write::Sample => {
+                self.run_sample(cx);
+                Ran::Ended
+            }
             Write::Quit => {
                 // In the next turn, still at the head: the quit's caller
                 // returns first, and nothing can run in between.

@@ -306,7 +306,7 @@ fn preview_frame(theme: Theme, t: f32) -> gpui::Div {
 }
 
 /// The animated preview; a still frame under Reduce Motion.
-pub(super) fn preview(theme: Theme, cx: &App) -> AnyElement {
+pub(in crate::workspace) fn preview(theme: Theme, cx: &App) -> AnyElement {
     if cx.reduce_motion() {
         return preview_frame(theme, STILL).into_any_element();
     }

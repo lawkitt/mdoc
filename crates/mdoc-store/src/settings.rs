@@ -331,6 +331,9 @@ pub struct GeneralConfig {
     /// document's, which has its zoom.
     #[serde(default)]
     pub interface_size: InterfaceSize,
+    /// The first-run welcome ran to its end (#1437); it never shows again.
+    #[serde(default)]
+    pub welcomed: bool,
 }
 fn on() -> bool {
     true
@@ -348,6 +351,7 @@ impl Default for GeneralConfig {
             opaque_window: false,
             serif_text: false,
             interface_size: InterfaceSize::Default,
+            welcomed: false,
         }
     }
 }

@@ -63,7 +63,10 @@ pub(in crate::workspace) fn needs_review(
     summary: &DocumentSummary,
     proposed: Option<usize>,
 ) -> bool {
-    !summary.exclude_from_ai && (proposed.is_some_and(|n| n > 0) || !summary.scanned)
+    // The sample is shown done: it never asks for a review (#1437).
+    !summary.exclude_from_ai
+        && !crate::workspace::sample::is_sample(summary)
+        && (proposed.is_some_and(|n| n > 0) || !summary.scanned)
 }
 
 /// Proposals left in `summary`'s document: what its live view has now,
@@ -122,6 +125,8 @@ pub(in crate::workspace) struct ProjectCard {
     pub(in crate::workspace) need_review: usize,
     /// Its last change, or its members' or replies' if later.
     pub(in crate::workspace) updated: u64,
+    /// It holds the sample (#1437).
+    pub(in crate::workspace) sample: bool,
 }
 
 /// Home's library: the Projects in the sidebar's order, the Unfiled
@@ -157,6 +162,7 @@ pub(in crate::workspace) fn library(
             replies: 0,
             need_review: 0,
             updated: summary.updated,
+            sample: false,
         })
         .collect();
     let at: HashMap<&str, usize> = (projects.iter().enumerate())
@@ -174,6 +180,7 @@ pub(in crate::workspace) fn library(
             Some(Some(&i)) => {
                 let card = &mut cards[i];
                 card.documents += 1;
+                card.sample |= crate::workspace::sample::is_sample(summary);
                 card.need_review += usize::from(needs);
                 card.updated = card.updated.max(summary.updated);
                 home_of.insert(&summary.id, i);

@@ -593,6 +593,8 @@ const JOBS: &[(&str, &str)] = &[
     ),
     ("workspace/vault/actions.rs", "run_user_lists"),
     ("workspace/projects/export_project.rs", "run_export"),
+    // Run only by `run_sample`, the welcome's job (and the render scenes).
+    ("workspace/sample.rs", "seed"),
 ];
 
 /// Every call of a Vault write method in `text`, whatever its receiver is

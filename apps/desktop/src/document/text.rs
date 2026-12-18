@@ -682,3 +682,11 @@ pub(crate) fn still_to_decide(names: usize) -> String {
 }
 /// The For AI pending link's action word.
 pub(crate) const REVIEW_LINK: &str = "Review";
+
+// ---- The sample's guide (#1437) -------------------------------------------
+
+pub(crate) const SAMPLE_REPLACED: &str = "This is a sample. Its names are already replaced: switch to For AI to see what you would share.";
+pub(crate) const SHOW_FOR_AI: &str = "Show For AI";
+pub(crate) const SAMPLE_RESTORE: &str =
+    "This is what an AI would read. See how mdoc puts the real names back in its reply.";
+pub(crate) const VIEW_SAMPLE_REPLY: &str = "View sample reply";

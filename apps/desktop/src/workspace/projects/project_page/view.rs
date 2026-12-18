@@ -93,13 +93,24 @@ impl Workspace {
                 1,
                 act(Self::export_project),
             ),
-            MenuItem::new(
-                "project-action-delete",
-                Icon::Trash,
-                text::DELETE_PROJECT,
-                9,
-                act(Self::delete_project),
-            )
+            // The sample goes as one unit, unasked (#1437).
+            if self.sample_projects().contains(id) {
+                MenuItem::new(
+                    "project-action-remove-sample",
+                    Icon::Trash,
+                    crate::workspace::sample::REMOVE,
+                    9,
+                    act(Self::remove_sample),
+                )
+            } else {
+                MenuItem::new(
+                    "project-action-delete",
+                    Icon::Trash,
+                    text::DELETE_PROJECT,
+                    9,
+                    act(Self::delete_project),
+                )
+            }
             .destructive(),
         ]
     }

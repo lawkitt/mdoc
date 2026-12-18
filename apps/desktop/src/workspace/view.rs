@@ -297,6 +297,7 @@ impl Render for Workspace {
             .children(self.folder_sheet_view(window, cx))
             .children(self.new_project_view(window, cx))
             .children(self.keychain_explainer(window, cx))
+            .children(self.welcome_view(window, cx))
             .child(
                 div()
                     .flex()

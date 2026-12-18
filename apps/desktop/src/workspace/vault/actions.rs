@@ -90,7 +90,7 @@ pub(super) fn key_unreadable(error: KeyError, root: Option<std::path::PathBuf>) 
 }
 
 /// The Vault's folder holds sealed objects (#1091 Decision 12's layout).
-pub(super) fn holds_objects(root: &std::path::Path) -> bool {
+pub(in crate::workspace) fn holds_objects(root: &std::path::Path) -> bool {
     root.join("manifest.enc").is_file()
         || ["docs", "projects", "replies"].iter().any(|dir| {
             std::fs::read_dir(root.join(dir)).is_ok_and(|mut entries| entries.next().is_some())

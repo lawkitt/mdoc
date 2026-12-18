@@ -42,6 +42,8 @@ pub(in crate::workspace) enum Write {
     FolderProject(crate::workspace::projects::folder_sheet::FolderProject),
     /// New Project: an empty Project, then its page.
     NewProject(crate::workspace::projects::new_project::NewProjectJob),
+    /// The welcome's sample, kept in an empty Vault (#1437).
+    Sample,
     /// The last job: every editor, the Projects and the session are
     /// written, then the window closes.
     Quit,
