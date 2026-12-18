@@ -9,12 +9,34 @@ use crate::ui::MenuPanel;
 use crate::ui::{self, style};
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 
+impl Workspace {
+    /// The sidebar and the side panel fold where both would squeeze the
+    /// text; in a small window the one opened last shows. Returns whether
+    /// the sidebar folded now.
+    fn fold_panes(&mut self, window: &Window, cx: &Context<Self>) -> bool {
+        let view = self.active_view().filter(|_| !self.showing_overview(cx));
+        let view = view.as_ref().map(|view| (view.entity_id(), view.read(cx)));
+        let panel = view.as_ref().filter(|(_, view)| view.panel_wanted());
+        let settled = self.sidebar.settle(
+            window.viewport_size().width / px(1.),
+            view.as_ref().map(|(id, _)| *id),
+            panel.map(|(_, view)| crate::workspace::sidebar::state::SidePanel {
+                width: crate::document::DocumentView::panel_width_in,
+                aside: view.panel_aside(),
+            }),
+        );
+        if let Some((_, view)) = view {
+            view.set_panel_aside(settled.panel_aside);
+        }
+        settled.collapsed
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Collapsed by a narrowing window, the list's focus moves to the
         // title row's toggle, as a collapse by the toggle does.
-        if self.sidebar.settle(window.viewport_size().width / px(1.))
-            && self.focus_regions.sidebar().contains_focused(window, cx)
+        if self.fold_panes(window, cx) && self.focus_regions.sidebar().contains_focused(window, cx)
         {
             window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
         }

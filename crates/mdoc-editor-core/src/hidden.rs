@@ -817,8 +817,15 @@ pub fn linkable(
     Some((start..end, edits))
 }
 
-/// A divider under row `row`'s block, the caret below it.
-pub fn divider_after(source: &str, blocks: Blocks, row: usize) -> Replacement {
+/// `block` (a divider, a table) under row `row`'s block, the caret `inside`
+/// it or on the line below.
+pub fn block_after(
+    source: &str,
+    blocks: Blocks,
+    row: usize,
+    block: &str,
+    inside: Option<usize>,
+) -> Replacement {
     let starts = line_starts(source);
     let last = if let Some(table) = blocks.table_at(row) {
         table.lines.end - 1
@@ -840,10 +847,10 @@ pub fn divider_after(source: &str, blocks: Blocks, row: usize) -> Replacement {
         _ => "\n",
     };
     let below = (source[end..].len() - source[end..].trim_start_matches('\n').len()).min(2);
-    let text = format!("{before}---{}", &"\n\n"[below..]);
+    let text = format!("{before}{block}{}", &"\n\n"[below..]);
     Replacement {
         range: end..end,
-        caret: text.len() + below,
+        caret: inside.map_or(text.len() + below, |at| before.len() + at),
         text,
     }
 }

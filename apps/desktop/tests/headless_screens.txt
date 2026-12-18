@@ -220,6 +220,13 @@ focus-narrow
 focus-outline
 link-card
 link-edit
+table-handles
+table-add-row
+table-row-menu
+table-column-menu
+table-context-menu
+small-names
+small-sidebar
 focus-mode
 focus-name-card
 name-card-same-as

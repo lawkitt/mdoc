@@ -235,6 +235,7 @@ impl DocumentView {
         if self.inspector == crate::document::Inspector::Notes {
             self.inspector = crate::document::Inspector::Review;
         }
+        self.set_panel_aside(false);
         if !self.replacements_open() {
             self.toggle_replacements_panel(window, cx);
         }

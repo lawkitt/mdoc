@@ -3,42 +3,16 @@
 
 use crate::element::tint_runs;
 use crate::markdown_syntax;
+use crate::table_menu::{TableLayout, TableSpot};
 use crate::{CellAlign, EditorState, LINE_HEIGHT_RATIO, TableRow};
 use gpui::{
-    App, BorderStyle, Bounds, Context, Corners, Edges, Font, Hitbox, Hsla, PaintQuad, Pixels,
-    Point, SharedString, TextRun, Window, WrappedLine, fill, hsla, point, px, size,
+    App, Bounds, Context, Font, Hitbox, Hsla, Pixels, Point, SharedString, TextRun, Window,
+    WrappedLine, fill, point, px, size,
 };
 use mdoc_editor_core::tables as table_rules;
 use std::ops::Range;
 
 impl EditorState {
-    /// The table-affordance region the pointer is in — `(table index, 0 = in the
-    /// hover zone / 1 = on the below "+" strip / 2 = on the right "+" strip)`, or
-    /// `None` off every table. Drives `on_mouse_move`'s repaint-on-change.
-    pub(crate) fn table_hover_region_at(&self, pos: Point<Pixels>) -> Option<(usize, u8)> {
-        let i = self
-            .table_hover_zones
-            .iter()
-            .position(|(z, _)| z.contains(&pos))?;
-        let strip = if self
-            .table_row_add_rects
-            .iter()
-            .any(|(b, _)| b.contains(&pos))
-        {
-            1
-        } else if self
-            .table_col_add_rects
-            .iter()
-            .any(|(b, _, _)| b.contains(&pos))
-        {
-            2
-        } else {
-            0
-        };
-        Some((i, strip))
-    }
-
-    /// The table cell `(row, col)` the pointer is over, or `None` off any table —
     /// The table's content LEFT edge in window space, horizontal scroll
     /// applied — THE single source for every x mapping on a table (paint,
     /// hit-tests, caret, selection, affordances).
@@ -129,71 +103,28 @@ impl EditorState {
         }
     }
 
-    /// drives the delete-handle repaint + reveal.
-    pub(crate) fn hovered_table_cell(&self, pos: Point<Pixels>) -> Option<(usize, usize)> {
-        let bounds = self.last_bounds.as_ref()?;
-        // Hover bands start at the left gutter and extend a header's band up into the
-        // top gutter, so moving onto a delete handle keeps its cell "hovered".
-        let gutter_left = bounds.left();
-        if pos.x < gutter_left {
-            return None;
-        }
-        let rel_y = pos.y - bounds.top();
-        let g = px(TABLE_GUTTER);
-        let row = (0..self.wrapped.len()).find(|&i| {
-            let Some(t) = self.table_rows.get(i).and_then(Option::as_ref) else {
-                return false;
-            };
-            if t.is_separator {
-                return false;
-            }
-            let h = self.line_h(i) * self.row_span(i) as f32;
-            let lo = if t.is_header {
-                self.line_tops[i] - g
-            } else {
-                self.line_tops[i]
-            };
-            rel_y >= lo && rel_y < self.line_tops[i] + h
-        })?;
-        let t = self.table_rows.get(row).and_then(Option::as_ref)?;
-        if t.col_widths.is_empty() {
-            return None;
-        }
-        let table_left = self.table_left(t, row, bounds);
-        let table_w: Pixels = t.col_widths.iter().copied().sum();
-        if pos.x >= table_left + table_w {
-            return None;
-        }
-        let rel_x = (pos.x - table_left).max(px(0.));
-        let mut colx = px(0.);
-        for (col, &cw) in t.col_widths.iter().enumerate() {
-            if rel_x < colx + cw {
-                return Some((row, col));
-            }
-            colx += cw;
-        }
-        Some((row, t.col_widths.len() - 1))
-    }
-
-    /// Hit-test the hovered row's border "+" → the row a new row lands after.
-    pub(crate) fn table_add_row_at(&self, position: Point<Pixels>) -> Option<usize> {
-        self.table_row_add_rects
-            .iter()
-            .find_map(|&(rect, row)| rect.contains(&position).then_some(row))
-    }
-
-    /// Hit-test the hovered column's border "+" → `(header row, column)` — a new
-    /// column lands right of it.
-    pub(crate) fn table_add_col_at(&self, position: Point<Pixels>) -> Option<(usize, usize)> {
-        self.table_col_add_rects
-            .iter()
-            .find_map(|&(rect, row, col)| rect.contains(&position).then_some((row, col)))
-    }
-
-    /// Source offset at the start of `cell`'s content in table `row` (last paint).
-    pub(crate) fn cell_start_offset(&self, row: usize, cell: usize) -> Option<usize> {
-        let t = self.table_rows.get(row).and_then(Option::as_ref)?;
-        Some(self.line_starts()[row] + t.cell_ranges.get(cell)?.start)
+    /// The gutter controls for the pointer at `pos`, from the last paint.
+    pub(crate) fn table_spots_at(&self, pos: Point<Pixels>) -> Vec<TableSpot> {
+        let (Some(bounds), Some(&(_, header))) = (
+            self.last_bounds,
+            (self.table_hover_zones.iter()).find(|(zone, _)| zone.contains(&pos)),
+        ) else {
+            return Vec::new();
+        };
+        let Some(head) = self.table_rows.get(header).and_then(Option::as_ref) else {
+            return Vec::new();
+        };
+        let layout = TableLayout {
+            rows: &self.table_rows,
+            tops: &self.line_tops,
+            heights: &self.line_heights,
+            header,
+            left: self.table_left(head, header, &bounds),
+            bounds,
+        };
+        (layout.controls(pos, &self.table_controls).into_iter())
+            .map(|(spot, ..)| spot)
+            .collect()
     }
 
     /// If `position` lands on a table grid row (not the separator), the source
@@ -597,22 +528,10 @@ impl EditorState {
         Some(self.cursor_offset()) // at the boundary — no-op move (don't indent)
     }
 
-    /// The alignment of the table column the caret sits in — but only while the
-    /// caret is in the table's HEADER row (the toolbar lives there; alignment is a
-    /// per-column property, set once from the header). `None` otherwise. Read from
-    /// the current content, since the painted `table_rows` lag a frame right after
-    /// a separator rewrite (which would highlight the just-changed-from button).
+    /// The alignment of the table column the caret sits in.
     pub(crate) fn caret_table_align(&self) -> Option<CellAlign> {
-        let (row, col) = self.row_col(self.cursor_offset());
-        // Fast-reject via the paint: only a header row gets the toolbar.
-        let t = self.table_rows.get(row).and_then(Option::as_ref)?;
-        if !t.is_header {
-            return None;
-        }
-        let cell = table_cell_at(t, col);
-        let scan = self.scan_data();
-        let region = scan.tables.iter().find(|r| r.lines.contains(&row))?;
-        Some(match region.aligns.get(cell) {
+        let (_, cell, _) = self.caret_table_cell_pos()?;
+        Some(match self.caret_table_region()?.aligns.get(cell) {
             Some(markdown_syntax::Align::Center) => CellAlign::Center,
             Some(markdown_syntax::Align::Right) => CellAlign::Right,
             _ => CellAlign::Left,
@@ -772,12 +691,9 @@ impl EditorState {
         cx.notify();
     }
 
-    /// Set the caret table's visual style by rewriting its
-    /// `<!-- table:STYLE -->` marker line: `Some(name)` writes/replaces the
-    /// marker, `None` (Grid, the default) removes it. One undo step.
     /// Rewrite (or insert/remove) the marker line above `region` to say
     /// `marker` (`None` = no marker needed). The caret keeps its cell. One
-    /// undo step; shared by the style menu and drag-to-resize.
+    /// undo step.
     fn rewrite_table_marker(
         &mut self,
         region: &markdown_syntax::TableRegion,
@@ -799,16 +715,6 @@ impl EditorState {
         self.apply_table_edit(edit);
         self.emit_changed(cx);
         cx.notify();
-    }
-
-    /// Set the caret table's visual style (`None` = Grid, the default),
-    /// preserving any drag-resized `cols=` widths in the marker.
-    pub(crate) fn set_table_style(&mut self, name: Option<&'static str>, cx: &mut Context<Self>) {
-        let Some(region) = self.caret_table_region() else {
-            return;
-        };
-        let marker = table_rules::style_marker(&region, name);
-        self.rewrite_table_marker(&region, marker, cx);
     }
 
     /// Persist a finished column-border drag: every column's current display
@@ -1083,7 +989,7 @@ const TABLE_COLUMN_MAX_EM: f32 = 32.;
 pub(crate) const TABLE_CELL_PAD: f32 = 10.;
 /// Left indent for tables, so per-row delete "−" handles sit in a gutter beside the
 /// grid instead of over the first cell (issue #16).
-pub(crate) const TABLE_GUTTER: f32 = 22.;
+pub(crate) const TABLE_GUTTER: f32 = 24.;
 
 /// The font a table cell is rendered with — bold in the header row.
 fn cell_font(font: &Font, is_header: bool) -> Font {
@@ -1698,90 +1604,6 @@ pub(crate) fn paint_table_row(
     }
 }
 
-/// Paint a table add-row / add-column affordance: a thin strip with a centered
-/// "+". Subtle by default; on hover a faint fill + a brighter glyph.
-/// Paint a row/column delete handle: a small rounded button with a "−". Filled on
-/// hover, a muted glyph otherwise.
-/// An accent border (no fill) around a hovered row/column or the caret's cell
-/// (issue #16, Cditor-style).
-pub(crate) fn paint_table_outline(bounds: Bounds<Pixels>, accent: Hsla, window: &mut Window) {
-    window.paint_quad(PaintQuad {
-        bounds,
-        corner_radii: Corners::all(px(2.)),
-        background: hsla(0., 0., 0., 0.).into(),
-        border_widths: Edges::all(px(1.5)),
-        border_color: accent,
-        border_style: BorderStyle::Solid,
-    });
-}
-
-/// The hovered row/column's border pill: a capsule in the style's control
-/// colour holding "+" and "−" halves in its glyph colour (the hovered half
-/// full-strength). A ring of the page colour 2 px wide sits under it, so
-/// the outline and the table border stop at the pill instead of crossing
-/// it. `sep_h` = true when the two halves sit side-by-side (a column's
-/// top-border pill).
-pub(crate) fn paint_table_pill(
-    a: &TableAffordance,
-    sep_h: bool,
-    mouse: Point<Pixels>,
-    window: &mut Window,
-) {
-    let pill = a.plus.union(&a.minus);
-    let ring = px(2.);
-    window.paint_quad(
-        fill(
-            Bounds::new(
-                pill.origin - point(ring, ring),
-                pill.size + size(ring * 2., ring * 2.),
-            ),
-            a.on_fill,
-        )
-        .corner_radii(Corners::all(px(6.) + ring)),
-    );
-    window.paint_quad(fill(pill, a.fill).corner_radii(Corners::all(px(6.))));
-    let arm = px(4.);
-    let th = px(1.5);
-    let glyph = |b: &Bounds<Pixels>, plus: bool, window: &mut Window| {
-        let mut c = a.on_fill;
-        c.a *= if b.contains(&mouse) { 1.0 } else { 0.75 };
-        let cx = b.origin.x + b.size.width / 2.;
-        let cy = b.origin.y + b.size.height / 2.;
-        window.paint_quad(fill(
-            Bounds::new(point(cx - arm, cy - th / 2.), size(arm * 2., th)),
-            c,
-        ));
-        if plus {
-            window.paint_quad(fill(
-                Bounds::new(point(cx - th / 2., cy - arm), size(th, arm * 2.)),
-                c,
-            ));
-        }
-    };
-    glyph(&a.plus, true, window);
-    glyph(&a.minus, false, window);
-    // A hairline between the halves so the two targets read separately.
-    let mut div_c = a.on_fill;
-    div_c.a *= 0.35;
-    if sep_h {
-        window.paint_quad(fill(
-            Bounds::new(
-                point(a.minus.origin.x, pill.origin.y + px(3.)),
-                size(px(1.), pill.size.height - px(6.)),
-            ),
-            div_c,
-        ));
-    } else {
-        window.paint_quad(fill(
-            Bounds::new(
-                point(pill.origin.x + px(3.), a.minus.origin.y),
-                size(pill.size.width - px(6.), px(1.)),
-            ),
-            div_c,
-        ));
-    }
-}
-
 /// An in-progress table column-border drag (issue #16): identifies the column
 /// by its table's header line + index, and carries the live width the shaping
 /// applies each frame; release writes it into the marker's `cols=` list.
@@ -1853,24 +1675,4 @@ pub(crate) struct ColResizeGrip {
     pub(crate) top: Pixels,
     pub(crate) bottom: Pixels,
     pub(crate) accent: Hsla,
-}
-
-/// The hovered row's / column's affordance (issue #16, Cditor-style): an accent
-/// OUTLINE around it (no fill) and a small pill sitting ON the table border —
-/// "+" (insert after) and "−" (delete) — instead of outside strips/handles.
-pub(crate) struct TableAffordance {
-    /// The whole row's / column's rect, outlined in the accent color.
-    pub(crate) outline: Bounds<Pixels>,
-    pub(crate) plus: Bounds<Pixels>,
-    pub(crate) minus: Bounds<Pixels>,
-    pub(crate) plus_hit: Hitbox,
-    pub(crate) minus_hit: Hitbox,
-    /// The hovered body row (rows) / the table's header line (columns) — where
-    /// the caret seats to run the caret-driven insert/delete APIs.
-    pub(crate) row: usize,
-    pub(crate) col: usize,
-    pub(crate) accent: Hsla,
-    /// The pill's fill and its glyphs (also the ring around it).
-    pub(crate) fill: Hsla,
-    pub(crate) on_fill: Hsla,
 }

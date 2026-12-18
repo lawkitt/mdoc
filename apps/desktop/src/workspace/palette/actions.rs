@@ -170,7 +170,11 @@ impl Workspace {
                 let view = view.read(cx);
                 let editor = view.editor.read(cx);
                 if view.can_copy_markdown() && !editor.is_read_only() {
-                    rows.extend(table::FORMAT.iter().copied().flatten().map(|command| Row {
+                    let formats = table::FORMAT.iter().copied().flatten();
+                    let grid = table::TABLE.iter().copied().flatten();
+                    let grid = grid.filter(|_| editor.can_edit_table());
+                    let commands = formats.chain([&&table::INSERT_TABLE]).chain(grid);
+                    rows.extend(commands.map(|command| Row {
                         section: text::FORMAT,
                         label: command.label.into(),
                         detail: (editor.is_on(&*command.action())).then(|| text::FORMAT_ON.into()),

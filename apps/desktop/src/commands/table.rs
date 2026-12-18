@@ -14,7 +14,7 @@ use crate::{
     workspace::{self, palette::shortcuts_ui},
 };
 use gpui::{Action, OsAction, SharedString};
-use mdoc_editor::{TurnInto, TurnKind};
+use mdoc_editor::{EditTable, TableAction, TurnInto, TurnKind};
 
 /// What a command runs.
 pub(crate) type Make = fn() -> Box<dyn Action>;
@@ -192,6 +192,57 @@ pub(crate) const CLEAR_FORMATTING: Command = Command::new(text::CLEAR_FORMATTING
 .menu(text::CLEAR_FORMATTING_MENU);
 pub(crate) const DIVIDER: Command =
     Command::new(text::DIVIDER, || Box::new(mdoc_editor::InsertDivider));
+pub(crate) const INSERT_TABLE: Command =
+    Command::new(text::INSERT_TABLE, || Box::new(mdoc_editor::InsertTable))
+        .menu(text::INSERT_TABLE_MENU);
+pub(crate) const INSERT_ROW_ABOVE: Command = Command::new(text::INSERT_ROW_ABOVE, || {
+    Box::new(EditTable(TableAction::InsertRowAbove))
+})
+.menu(text::INSERT_ROW_ABOVE_MENU);
+pub(crate) const INSERT_ROW_BELOW: Command = Command::new(text::INSERT_ROW_BELOW, || {
+    Box::new(EditTable(TableAction::InsertRowBelow))
+})
+.menu(text::INSERT_ROW_BELOW_MENU);
+pub(crate) const DUPLICATE_ROW: Command = Command::new(text::DUPLICATE_ROW, || {
+    Box::new(EditTable(TableAction::DuplicateRow))
+})
+.menu(text::DUPLICATE_ROW_MENU);
+pub(crate) const DELETE_ROW: Command = Command::new(text::DELETE_ROW, || {
+    Box::new(EditTable(TableAction::DeleteRow))
+})
+.menu(text::DELETE_ROW_MENU);
+pub(crate) const INSERT_COLUMN_LEFT: Command = Command::new(text::INSERT_COLUMN_LEFT, || {
+    Box::new(EditTable(TableAction::InsertColumnLeft))
+})
+.menu(text::INSERT_COLUMN_LEFT_MENU);
+pub(crate) const INSERT_COLUMN_RIGHT: Command = Command::new(text::INSERT_COLUMN_RIGHT, || {
+    Box::new(EditTable(TableAction::InsertColumnRight))
+})
+.menu(text::INSERT_COLUMN_RIGHT_MENU);
+pub(crate) const ALIGN_LEFT: Command = Command::new(text::ALIGN_LEFT, || {
+    Box::new(EditTable(TableAction::AlignLeft))
+})
+.menu(text::ALIGN_LEFT_MENU);
+pub(crate) const ALIGN_CENTER: Command = Command::new(text::ALIGN_CENTER, || {
+    Box::new(EditTable(TableAction::AlignCenter))
+})
+.menu(text::ALIGN_CENTER_MENU);
+pub(crate) const ALIGN_RIGHT: Command = Command::new(text::ALIGN_RIGHT, || {
+    Box::new(EditTable(TableAction::AlignRight))
+})
+.menu(text::ALIGN_RIGHT_MENU);
+pub(crate) const DELETE_COLUMN: Command = Command::new(text::DELETE_COLUMN, || {
+    Box::new(EditTable(TableAction::DeleteColumn))
+})
+.menu(text::DELETE_COLUMN_MENU);
+pub(crate) const COPY_TABLE: Command = Command::new(text::COPY_TABLE, || {
+    Box::new(EditTable(TableAction::CopyTable))
+})
+.menu(text::COPY_TABLE_MENU);
+pub(crate) const DELETE_TABLE: Command = Command::new(text::DELETE_TABLE, || {
+    Box::new(EditTable(TableAction::DeleteTable))
+})
+.menu(text::DELETE_TABLE_MENU);
 pub(crate) const BODY_TEXT: Command =
     Command::new(text::BODY_TEXT, || Box::new(TurnInto(TurnKind::Text)));
 pub(crate) const HEADING_1: Command =
@@ -233,6 +284,19 @@ pub(crate) const FORMAT: [&[&Command]; 5] = [
     ],
     &[&INDENT, &OUTDENT],
     &[&CLEAR_FORMATTING],
+];
+
+/// Format › Table, under Insert Table; Search offers them in a table.
+pub(crate) const TABLE: [&[&Command]; 4] = [
+    &[
+        &INSERT_ROW_ABOVE,
+        &INSERT_ROW_BELOW,
+        &DUPLICATE_ROW,
+        &DELETE_ROW,
+    ],
+    &[&INSERT_COLUMN_LEFT, &INSERT_COLUMN_RIGHT, &DELETE_COLUMN],
+    &[&ALIGN_LEFT, &ALIGN_CENTER, &ALIGN_RIGHT],
+    &[&COPY_TABLE, &DELETE_TABLE],
 ];
 
 // ---- View ------------------------------------------------------------------------

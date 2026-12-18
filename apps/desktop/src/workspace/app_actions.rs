@@ -88,6 +88,13 @@ pub(crate) fn bind(cx: &mut App) {
     app_action::<ToggleSidebar>(cx, |this, window, cx| {
         let effect = this.sidebar.toggle(std::time::Instant::now());
         this.carry_out_sidebar(Some(effect), cx);
+        // In a small window the side panel waits while the sidebar shows.
+        if this.sidebar.visible()
+            && this.sidebar.narrow()
+            && let Some(view) = this.active_view()
+        {
+            view.update(cx, |view, cx| view.step_panel_aside(window, cx));
+        }
         // Keep keyboard focus on the toggle that replaces the clicked one.
         let visible = this.sidebar.visible();
         if visible

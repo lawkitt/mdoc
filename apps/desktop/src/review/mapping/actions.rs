@@ -22,6 +22,7 @@ impl DocumentView {
     /// panel stays as it is.
     pub(crate) fn show_replacements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_original(window, cx);
+        self.set_panel_aside(false);
         if !self.replacements_open() && self.can_show_replacements() {
             self.toggle_replacements_panel(window, cx);
         }
@@ -31,8 +32,10 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Hidden behind the Original, an open panel only needs the text.
+        // Hidden behind the Original or the sidebar, an open panel only
+        // needs the text.
         let hidden = self.replacements_open() && !self.panel_drawn();
+        self.set_panel_aside(false);
         self.leave_original(window, cx);
         if hidden && self.panel_drawn() {
             return;

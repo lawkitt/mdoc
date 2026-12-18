@@ -83,10 +83,22 @@ fn item(command: &Command) -> MenuItem {
     }
 }
 
-/// Format's groups, a line between them.
+/// Format's groups, a line between them, and the Table menu.
 fn format_items() -> Vec<MenuItem> {
+    let (blocks, rest) = table::FORMAT.split_at(3);
+    let mut grid = vec![item(&table::INSERT_TABLE), MenuItem::separator()];
+    grid.extend(groups(&table::TABLE));
+    let mut items = groups(blocks);
+    items.push(MenuItem::submenu(Menu::new(text::TABLE).items(grid)));
+    items.push(MenuItem::separator());
+    items.extend(groups(rest));
+    items
+}
+
+/// Groups of commands, a line between them.
+fn groups(groups: &[&[&Command]]) -> Vec<MenuItem> {
     let mut items = Vec::new();
-    for group in table::FORMAT {
+    for group in groups {
         if !items.is_empty() {
             items.push(MenuItem::separator());
         }

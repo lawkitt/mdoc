@@ -510,7 +510,8 @@ impl Render for DocumentView {
             .children(setup_notice.filter(|_| !(show_markdown && self.lifecycle.source_only() && self.import.ocr_required().is_some()))).children(error_notice).children(refusal_notice)
             // The word popup anchors to the editor, hidden under before/after.
             .children(self.pii_popup(cx).filter(|_| !self.comparing_texts()))
-            .children(self.replacement_tip(window, cx).filter(|_| !self.comparing_texts()));
+            .children(self.replacement_tip(window, cx).filter(|_| !self.comparing_texts()))
+            .child(self.place_holder());
         // Sidebar collapsed: the header joins the title row and the document
         // sits in its own card below it.
         let content = if detached {

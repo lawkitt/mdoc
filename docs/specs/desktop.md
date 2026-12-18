@@ -35,6 +35,8 @@ renders show the screens. Terms are in
   stepper.
 - Every header and ⋯ action is also in the palette and the menu bar.
 - Nothing rests over the text: floating controls hide or move clear of it.
+- In a small window the sidebar and side panel take turns, so nothing covers
+  the text.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -65,9 +67,8 @@ renders show the screens. Terms are in
   in this run, else Documents, never the working directory.
 - Move to New Project works for any Vault document. A move clears the review,
   so the moved document scans again, and its toast offers Undo for 10 s.
-  The new Project's name is then ready to edit; Esc keeps it.
 - A document menu's Move to…, Share's Move to Project… and the Project
-  menu open one move menu: every Project (eight show, the rest scroll) and
+  menu open one move menu: every Project and
   Unfiled, where it is now ticked and off, then New Project. Ask on an
   Unfiled document offers the shared Project first, then a new one.
 - New Project asks for a name, trimmed and numbered when taken, as on the

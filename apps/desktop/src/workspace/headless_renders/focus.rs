@@ -205,6 +205,10 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     on_view(d, |v, window, cx| v.edit_link(window, cx))?;
     d.capture_with("link-edit", json!({}))?;
     restore(d)?;
+    table(d, &restore)?;
+    restore(d)?;
+    small_window(d)?;
+    restore(d)?;
     // Focus: the sidebar steps aside, the text stays where it was.
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
     d.capture_with("focus-mode", json!({}))?;
@@ -300,4 +304,150 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.resize(720., 480.)?;
     d.capture_with("focus-narrow", json!({"viewport": [720., 480.]}))?;
     d.resize(1100., 760.)
+}
+
+/// A table's controls: the handles over a cell, the "+" between two rows,
+/// a handle's menu and the right-click menu.
+fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result<()> {
+    use gpui::{MouseButton, Pixels, Point, point, px};
+    let cell = |d: &mut Driver| {
+        d.change(|w, window, cx| {
+            let view = w.active_view().unwrap().clone();
+            let editor = view.read(cx).editor.clone();
+            editor.update(cx, |e, cx| {
+                let at = e.text().find("£750").expect("the table");
+                e.reveal_offset(at, cx);
+                e.focus(window, cx);
+            });
+        })?;
+        d.settle()?;
+        let at = d.change(|w, _, cx| {
+            let view = w.active_view().unwrap().read(cx);
+            let editor = view.editor.read(cx);
+            let row = editor.caret_bounds()?.center().y;
+            Some(point(editor.painted_bounds()?.left() + px(250.), row))
+        })?;
+        at.ok_or_else(|| "the cell is painted".to_string())
+    };
+    let hover = |d: &mut Driver, at: Point<Pixels>| {
+        d.cx.update_window(d.window, |_, window, cx| window.simulate_mouse_move(at, cx))
+            .map_err(|e| e.to_string())?;
+        d.settle()
+    };
+    let press = |d: &mut Driver, at: Point<Pixels>, button| {
+        d.cx.update_window(d.window, |_, window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    button,
+                    position: at,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+        })
+        .map_err(|e| e.to_string())?;
+        d.settle()
+    };
+    let at = cell(d)?;
+    hover(d, at)?;
+    d.capture_with("table-handles", json!({}))?;
+    restore(d)?;
+    // The row gutter is as wide as the margin left of the grid.
+    let left = d.change(|w, _, cx| {
+        let view = w.active_view().unwrap().read(cx);
+        view.editor
+            .read(cx)
+            .painted_bounds()
+            .expect("painted")
+            .left()
+            + px(12.)
+    })?;
+    let at = cell(d)?;
+    hover(d, point(left, at.y - px(17.)))?;
+    d.capture_with("table-add-row", json!({}))?;
+    restore(d)?;
+    let at = cell(d)?;
+    hover(d, point(left, at.y))?;
+    press(d, point(left, at.y), MouseButton::Left)?;
+    d.capture_with("table-row-menu", json!({}))?;
+    d.key("escape")?;
+    restore(d)?;
+    let at = cell(d)?;
+    let above = point(at.x, at.y - px(104.));
+    hover(d, above)?;
+    press(d, above, MouseButton::Left)?;
+    d.capture_with("table-column-menu", json!({}))?;
+    d.key("escape")?;
+    restore(d)?;
+    let at = cell(d)?;
+    press(d, at, MouseButton::Right)?;
+    // Its Row submenu.
+    let row = point(at.x + px(30.), at.y - px(20.));
+    hover(d, row)?;
+    press(d, row, MouseButton::Left)?;
+    d.capture_with("table-context-menu", json!({}))?;
+    d.key("escape")
+}
+
+/// The panes in a small window: one at a time beside the text, the one
+/// opened last, and the line being read stays where it was.
+fn small_window(d: &mut Driver) -> Result<()> {
+    use gpui::px;
+    // Where the heading the reader is at stands, from the view's top.
+    let at = |d: &mut Driver| {
+        d.change(|w, _, cx| {
+            let view = w.active_view().unwrap().read(cx);
+            let editor = view.editor.read(cx);
+            let row = (editor.text().lines())
+                .position(|line| line == "## Terms")
+                .expect("the heading");
+            editor.painted_bounds().expect("painted").top() + editor.line_tops()[row]
+                - view.scroll.bounds().top()
+        })
+    };
+    let stays = |d: &mut Driver, step: &str| {
+        let now = at(d)?;
+        match (now - px(40.)).abs() < px(1.5) {
+            true => Ok(()),
+            false => Err(format!("{step} moved the heading from 40 to {now:?}")),
+        }
+    };
+    let panel = |d: &mut Driver| {
+        d.change(|w, window, cx| {
+            let view = w.active_view().unwrap();
+            view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));
+        })?;
+        d.settle()
+    };
+    let sidebar = |d: &mut Driver| {
+        d.change(|_, window, cx| {
+            window.dispatch_action(Box::new(crate::workspace::ToggleSidebar), cx)
+        })?;
+        d.settle()
+    };
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
+    let now = at(d)?;
+    d.change(|w, _, cx| {
+        let scroll = w.active_view().unwrap().read(cx).scroll.clone();
+        let offset = scroll.offset();
+        scroll.set_offset(gpui::point(offset.x, offset.y - (now - px(40.))));
+    })?;
+    d.settle()?;
+    stays(d, "the scroll")?;
+    panel(d)?;
+    stays(d, "Names")?;
+    d.resize(720., 480.)?;
+    stays(d, "the small window")?;
+    d.capture_with(
+        "small-names",
+        json!({"viewport": [720., 480.], "sidebar_expanded": false}),
+    )?;
+    sidebar(d)?;
+    d.capture_with("small-sidebar", json!({"viewport": [720., 480.]}))?;
+    // Its Names wait, and come back as the sidebar closes or room returns.
+    sidebar(d)?;
+    d.resize(1100., 760.)?;
+    panel(d)
 }

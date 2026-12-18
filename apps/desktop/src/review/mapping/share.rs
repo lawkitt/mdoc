@@ -110,7 +110,8 @@ impl DocumentView {
                             .child(status),
                     )
                     .child(
-                        ui::filled_button(
+                        // The header has the filled one.
+                        ui::primary_button(
                             "share-copy-for-ai",
                             self.share_copy_label(step, copied, cx),
                             theme,
@@ -120,6 +121,7 @@ impl DocumentView {
                             v.debug_selector(|| "share-copy-for-ai".into())
                         })
                         .h(px(32.))
+                        .justify_center()
                         // A short window scrolls the tab; it never squeezes
                         // the button.
                         .flex_shrink_0()

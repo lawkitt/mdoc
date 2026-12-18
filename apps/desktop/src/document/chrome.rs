@@ -376,14 +376,14 @@ impl DocumentView {
                     v.child(
                         ui::header_icon(
                             "header-panel",
-                            if self.replacements_open() {
+                            if self.panel_drawn() {
                                 text::HIDE_REPLACEMENTS
                             } else {
                                 text::SHOW_REPLACEMENTS
                             },
                             ui::Icon::PanelRight,
                             theme,
-                            self.replacements_open(),
+                            self.panel_drawn(),
                         )
                         .when(cfg!(test), |v| v.debug_selector(|| "header-panel".into()))
                         .on_click(cx.listener(|this, _, window, cx| {

@@ -265,11 +265,35 @@ impl DocumentView {
     }
     /// The panel's width while it shows.
     pub(crate) fn panel_width(&self, window: &Window) -> gpui::Pixels {
-        px((self.chrome_width(window) * 0.4).clamp(260., 380.))
+        px(Self::panel_width_in(self.chrome_width(window)))
+    }
+    /// Its width in a document view `width` wide.
+    pub(crate) fn panel_width_in(width: f32) -> f32 {
+        (width * 0.4).clamp(260., 380.)
     }
     /// The panel stands beside text only, never the Original alone: a click
     /// in it must not change the view (#1436).
     pub(crate) fn panel_drawn(&self) -> bool {
+        self.panel_wanted() && !self.panel_aside()
+    }
+    /// The panel waits for the sidebar to close, in a small window.
+    pub(crate) fn panel_aside(&self) -> bool {
+        self.pii.mapping.aside.get()
+    }
+    pub(crate) fn set_panel_aside(&self, aside: bool) {
+        self.pii.mapping.aside.set(aside);
+    }
+    /// The sidebar opened over an open panel in a small window.
+    pub(crate) fn step_panel_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_panel_aside(true);
+        if self.pii.mapping.focus.contains_focused(window, cx) {
+            let editor = gpui::Focusable::focus_handle(self.editor.read(cx), cx);
+            window.focus(&editor, cx);
+        }
+        cx.notify();
+    }
+    /// The panel is open, and shows where there is room.
+    pub(crate) fn panel_wanted(&self) -> bool {
         self.pii.mapping.open
             && self.can_copy_markdown()
             && self.reading_view() != crate::document::ReadingView::Original

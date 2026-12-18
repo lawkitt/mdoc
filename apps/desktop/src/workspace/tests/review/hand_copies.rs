@@ -267,21 +267,14 @@ fn a_stale_replace_and_copy_does_nothing(cx: &mut TestAppContext) {
     let (_tabs, cx, view) = replaced(cx, dir.path());
     let editor = main_editor(&view, cx);
     propose_boris(&view, cx);
-    let unchanged = |cx: &mut VisualTestContext| {
-        choose_menu_item(cx);
-        assert_eq!(
-            cx.read_from_clipboard().unwrap().text().as_deref(),
-            Some("before")
-        );
-        assert_eq!(cx.update(|_, cx| view.read(cx).pii.review().remaining()), 1);
-    };
-    // The selection grew to the whole text after the menu opened.
+    // The selection grew to the whole text after the menu opened: the menu
+    // and its item go.
     assert!(menu_item(&editor, "Boris Ivanov", cx).is_some());
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
     let all = editor.read_with(cx, |e, _| 0..e.text().len());
     editor.update(cx, |e, cx| e.set_selection(all, cx));
     draw(cx);
-    unchanged(cx);
+    assert!(cx.debug_bounds("menu-copy-action").is_none());
+    assert_eq!(cx.update(|_, cx| view.read(cx).pii.review().remaining()), 1);
     // The proposals changed under the open menu: it names one, two wait.
     assert_eq!(
         menu_item(&editor, "Boris Ivanov signed", cx).as_deref(),

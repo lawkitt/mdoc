@@ -15,7 +15,10 @@ pub(in crate::workspace) const MAX_WIDTH: f32 = 320.;
 pub(in crate::workspace) const DEFAULT_WIDTH: f32 = 240.;
 
 /// Below this window width the sidebar collapses by itself.
-pub(in crate::workspace) const NARROW_WINDOW: f32 = 900.;
+const NARROW_WINDOW: f32 = 900.;
+
+/// And where it and an open side panel would leave the text less than this.
+const MIN_TEXT: f32 = 420.;
 
 /// What the workspace view carries out for a sidebar transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,13 +29,31 @@ pub(in crate::workspace) enum SidebarEffect {
     EndSlide,
 }
 
+/// The front document's open side panel.
+pub(in crate::workspace) struct SidePanel {
+    /// Its width in a document view this wide.
+    pub(in crate::workspace) width: fn(f32) -> f32,
+    /// It waits for the sidebar to close.
+    pub(in crate::workspace) aside: bool,
+}
+
+/// What [`Sidebar::settle`] found.
+pub(in crate::workspace) struct Settled {
+    /// The sidebar collapsed by itself.
+    pub(in crate::workspace) collapsed: bool,
+    /// The side panel gives way to the sidebar.
+    pub(in crate::workspace) panel_aside: bool,
+}
+
 #[derive(Default)]
 pub(in crate::workspace) struct Sidebar {
     visible: bool,
     /// The user's pick, saved with the session; none: expanded.
     choice: Option<bool>,
-    /// The window is narrower than `NARROW_WINDOW`.
+    /// There is no room for the sidebar beside the text and its panel.
     narrow: bool,
+    /// The document in front, whose side panel the sidebar shares room with.
+    front: Option<gpui::EntityId>,
     /// Focus: hidden until it ends, the user's pick kept.
     focus: bool,
     /// The document whose side panel Focus closed; ending Focus opens that
@@ -94,37 +115,60 @@ impl Sidebar {
         self.visible = visible;
         self.choice = choice;
     }
-    /// Each frame, for a window `window_width` wide: expanded unless the
-    /// user collapsed it, or the window is narrow and the user has not
-    /// expanded it since it narrowed. Collapsing or expanding by itself
-    /// does not slide and leaves the user's pick alone. Returns whether it
-    /// collapsed now.
-    pub(in crate::workspace) fn settle(&mut self, window_width: f32) -> bool {
-        self.narrow = window_width < NARROW_WINDOW;
-        if !self.narrow {
+    /// Each frame, for a window `window_width` wide and the document in
+    /// front with its open side panel's width: expanded unless the user
+    /// collapsed it, or there is no room and the user has not expanded it
+    /// since. Collapsing or expanding by itself does not slide and leaves
+    /// the user's pick alone. Returns whether it collapsed now.
+    pub(in crate::workspace) fn settle(
+        &mut self,
+        window_width: f32,
+        front: Option<gpui::EntityId>,
+        panel: Option<SidePanel>,
+    ) -> Settled {
+        let width = window_width - self.width;
+        let room = width - panel.as_ref().map_or(0., |panel| (panel.width)(width));
+        self.narrow = window_width < NARROW_WINDOW || room < MIN_TEXT;
+        // Opened since the sidebar was, the panel takes its place; another
+        // document's, open already, waits.
+        let opened = panel.is_some_and(|panel| !panel.aside);
+        if !self.narrow || (opened && self.front == front) {
             self.held_open = false;
         }
-        let visible = match self.choice {
-            _ if self.focus => false,
-            Some(false) => false,
-            _ => !self.narrow || self.held_open,
+        self.front = front;
+        let visible = if self.focus {
+            false
+        } else if self.narrow {
+            self.held_open
+        } else {
+            self.choice != Some(false)
         };
         let collapsed = self.visible && !visible;
         self.visible = visible;
-        collapsed
+        Settled {
+            collapsed,
+            panel_aside: self.narrow && visible,
+        }
     }
-    /// Expand or collapse at `now`. Expanding in a
-    /// narrow window holds it open until the window widens.
+    /// Expand or collapse at `now`. Without room for it, this holds only
+    /// until there is: the saved pick stays.
     pub(in crate::workspace) fn toggle(&mut self, now: Instant) -> SidebarEffect {
         // Showing the sidebar ends Focus.
         self.focus = false;
         self.visible = !self.visible;
-        self.choice = Some(self.visible);
-        self.held_open = self.visible && self.narrow;
+        if self.narrow {
+            self.held_open = self.visible;
+        } else {
+            self.choice = Some(self.visible);
+        }
         self.generation += 1;
         // Only the sidebar layer animates; one repaint ends it.
         self.slide = Some(now + SLIDE);
         SidebarEffect::EndSlide
+    }
+    /// No room for the sidebar and the side panel at once.
+    pub(in crate::workspace) fn narrow(&self) -> bool {
+        self.narrow
     }
     /// The expanded width in points.
     pub(in crate::workspace) fn width(&self) -> f32 {

@@ -20,9 +20,9 @@ use mdoc_editor_core::{delete, enter, format, hidden, text};
 
 use super::{
     Backspace, Bold, ClearFormatting, Code, Copy, Cut, Delete, EditorEvent, EditorState, Indent,
-    InsertDivider, Italic, LineBreak, Newline, Outdent, Paste, Redo, ShowCharacterPalette, Strike,
-    TAB_INDENT, Tab, TurnKind, Underline, Undo, caret_line_pos, caret_off_marker_line, line_pos,
-    markdown_syntax,
+    InsertDivider, InsertTable, Italic, LineBreak, Newline, Outdent, Paste, Redo,
+    ShowCharacterPalette, Strike, TAB_INDENT, Tab, TurnKind, Underline, Undo, caret_line_pos,
+    caret_off_marker_line, line_pos, markdown_syntax,
 };
 
 /// The last copy made here: what it put on the clipboard, and the Markdown a
@@ -790,7 +790,20 @@ impl EditorState {
             return;
         }
         let row = self.row_col(self.selected_range.end).0;
-        let edit = hidden::divider_after(&self.content, self.scan_data().blocks(), row);
+        let blocks = self.scan_data();
+        let edit = hidden::block_after(&self.content, blocks.blocks(), row, "---", None);
+        self.replace_exact(edit, cx);
+    }
+
+    /// An empty table under the caret's block, the caret in its first cell.
+    pub(super) fn insert_table(&mut self, _: &InsertTable, _: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only || self.plain {
+            return;
+        }
+        let row = self.row_col(self.selected_range.end).0;
+        let table = "|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |";
+        let blocks = self.scan_data();
+        let edit = hidden::block_after(&self.content, blocks.blocks(), row, table, Some(2));
         self.replace_exact(edit, cx);
     }
 

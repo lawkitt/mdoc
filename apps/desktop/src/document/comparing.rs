@@ -31,6 +31,25 @@ pub(crate) struct Comparing {
     menu: FocusHandle,
     bounds: Rc<Cell<gpui::Bounds<Pixels>>>,
     from: ReadingView,
+    held: Rc<Cell<Option<Held>>>,
+}
+
+/// What stays put while the text's width changes, and when it was noted.
+#[derive(Clone, Copy)]
+struct Held {
+    place: Place,
+    width: Pixels,
+    at: Moment,
+}
+
+/// Anything here changing means the user moved on: a new place is noted.
+#[derive(Clone, Copy, PartialEq)]
+struct Moment {
+    editor: gpui::EntityId,
+    revision: u64,
+    offset: Pixels,
+    caret: usize,
+    active: Option<u64>,
 }
 
 impl Comparing {
@@ -41,17 +60,17 @@ impl Comparing {
             menu: cx.focus_handle(),
             bounds: Default::default(),
             from: ReadingView::Text,
+            held: Default::default(),
         }
     }
 }
 
-/// What is at the top of the view.
+/// What stays where it is in the view.
 #[derive(Clone, Copy)]
 enum Place {
     /// The document's very start.
     Start,
-    /// The line `row` starts `below` the top; or, where one long line fills
-    /// the view, the top is `share` of the way down it.
+    /// `share` of the way down the line `row`, `below` the view's top.
     Line {
         row: usize,
         share: f32,
@@ -95,27 +114,106 @@ fn keep_place(
 ) {
     window.on_next_frame(move |window, _| {
         window.on_next_frame(move |window, cx| {
-            let editor = editor.read(cx);
-            let mut offset = scroll.offset();
-            match place {
-                Place::Start => offset.y = px(0.),
-                Place::Line { row, share, below } => {
-                    let (lines, Some(text)) = (editor.line_tops(), editor.painted_bounds()) else {
-                        return;
-                    };
-                    let Some(start) = lines.get(row).copied() else {
-                        return;
-                    };
-                    let end = lines.get(row + 1).copied().unwrap_or(text.size.height);
-                    let at = text.top() + start + (end - start) * share;
-                    offset.y = (offset.y - (at - scroll.bounds().top() - below))
-                        .clamp(-scroll.max_offset().y, px(0.));
-                }
-            }
-            scroll.set_offset(offset);
+            let Some(y) = offset_for(place, editor.read(cx), &scroll) else {
+                return;
+            };
+            scroll.set_offset(gpui::point(scroll.offset().x, y));
             window.refresh();
         });
     });
+}
+
+/// The scroll offset that puts `place` back, from the last layout.
+fn offset_for(place: Place, editor: &EditorState, scroll: &gpui::ScrollHandle) -> Option<Pixels> {
+    let Place::Line { row, share, below } = place else {
+        return Some(px(0.));
+    };
+    let (lines, text) = (editor.line_tops(), editor.painted_bounds()?);
+    let start = *lines.get(row)?;
+    let end = lines.get(row + 1).copied().unwrap_or(text.size.height);
+    let at = text.top() + start + (end - start) * share;
+    let offset = scroll.offset().y - (at - scroll.bounds().top() - below);
+    Some(offset.clamp(-scroll.max_offset().y, px(0.)))
+}
+
+/// What to hold while panes open and close: the name being reviewed, else
+/// the caret while typing, if it shows; else the first line.
+fn anchor(editor: &EditorState, scroll: &gpui::ScrollHandle, typing: bool) -> Option<Place> {
+    let (lines, text, view) = (
+        editor.line_tops(),
+        editor.painted_bounds()?,
+        scroll.bounds(),
+    );
+    let shown = |at: gpui::Bounds<Pixels>| {
+        (at.top() >= view.top() && at.bottom() <= view.bottom()).then_some(at.top())
+    };
+    let name = (editor.active_annotation()).and_then(|id| editor.annotation_bounds(id));
+    let caret = || editor.caret_bounds().filter(|_| typing).and_then(shown);
+    let Some(y) = name.and_then(shown).or_else(caret) else {
+        return place(editor, scroll);
+    };
+    let top = y - text.top();
+    let row = lines.partition_point(|line| *line <= top).checked_sub(1)?;
+    let end = lines.get(row + 1).copied().unwrap_or(text.size.height);
+    Some(Place::Line {
+        row,
+        share: ((top - lines[row]) / (end - lines[row]).max(px(1.))).clamp(0., 1.),
+        below: y - view.top(),
+    })
+}
+
+/// After each paint: where the text's width changed and the user did not
+/// scroll, put back what was in view.
+fn hold(
+    held: &Cell<Option<Held>>,
+    editor: &Entity<EditorState>,
+    scroll: &gpui::ScrollHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let state = editor.read(cx);
+    let Some(width) = state.painted_bounds().map(|text| text.size.width) else {
+        return;
+    };
+    let now = Moment {
+        editor: editor.entity_id(),
+        revision: state.revision(),
+        offset: scroll.offset().y,
+        caret: state.selection().end,
+        active: state.active_annotation(),
+    };
+    let last = held.get();
+    if let Some(last) = last.filter(|last| last.width != width) {
+        // A shorter text pulls the offset up with it: no scroll of the user's.
+        let pulled = now.offset == -scroll.max_offset().y;
+        let still = Moment {
+            offset: if pulled { last.at.offset } else { now.offset },
+            ..now
+        };
+        if still == last.at
+            && let Some(offset) = offset_for(last.place, state, scroll)
+        {
+            held.set(Some(Held {
+                width,
+                at: Moment { offset, ..now },
+                ..last
+            }));
+            if offset != now.offset {
+                scroll.set_offset(gpui::point(scroll.offset().x, offset));
+                // A refresh while drawing asks for no new frame: after it.
+                window.defer(cx, |window, _| window.refresh());
+            }
+            return;
+        }
+    } else if last.is_some_and(|last| last.at == now) {
+        return;
+    }
+    let typing = gpui::Focusable::focus_handle(state, cx).is_focused(window);
+    held.set(anchor(state, scroll, typing).map(|place| Held {
+        place,
+        width,
+        at: now,
+    }));
 }
 
 impl DocumentView {
@@ -232,14 +330,30 @@ impl DocumentView {
     }
 
     /// Where the text is read; For AI's column has the same lines.
-    fn place(&self, cx: &App) -> Option<Place> {
+    fn reading_column(&self) -> (&Entity<EditorState>, &gpui::ScrollHandle) {
         match self.compare.as_ref().filter(|_| self.comparing_texts()) {
-            Some(state) => {
-                let (editor, scroll) = state.for_ai_column();
-                place(editor.read(cx), scroll)
-            }
-            None => place(self.editor.read(cx), &self.scroll),
+            Some(state) => state.for_ai_column(),
+            None => (&self.editor, &self.scroll),
         }
+    }
+
+    fn place(&self, cx: &App) -> Option<Place> {
+        let (editor, scroll) = self.reading_column();
+        place(editor.read(cx), scroll)
+    }
+
+    /// Painted over the view, empty: keeps the reading place as the
+    /// sidebar, the side panel, the window or the zoom change its width.
+    pub(super) fn place_holder(&self) -> impl IntoElement + use<> {
+        let (editor, scroll) = self.reading_column();
+        let (editor, scroll) = (editor.clone(), scroll.clone());
+        let held = self.comparing.held.clone();
+        gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, cx| hold(&held, &editor, &scroll, window, cx),
+        )
+        .absolute()
+        .size_0()
     }
 
     fn keep_place(&self, place: Option<Place>, window: &mut Window) {
