@@ -16,6 +16,14 @@ pub(in crate::workspace) struct Welcome {
     pub(in crate::workspace) page: u8,
     /// macOS's dialog was declined: page 1 says so, with Try again.
     pub(in crate::workspace) denied: bool,
+    /// Bytes the detection model still needs, read once: none, and there is
+    /// no second page.
+    pub(in crate::workspace) model: u64,
+}
+
+fn model_bytes() -> u64 {
+    let pending = crate::app::models::pending(mdoc_store::settings::Model::Pii(Default::default()));
+    pending.model + pending.runtime
 }
 
 impl Workspace {
@@ -24,6 +32,7 @@ impl Workspace {
         self.welcome = Some(Welcome {
             page: 1,
             denied: false,
+            model: model_bytes(),
         });
         cx.notify();
     }
@@ -46,6 +55,15 @@ impl Workspace {
         self.document_writer.next_op += 1;
         let target = super::saving::document_writer::Target::Op(self.document_writer.next_op);
         self.queue_write(target, super::saving::autosave::Write::Sample, window, cx);
+        // The model already here: nothing to offer, so Home.
+        if self
+            .welcome
+            .as_ref()
+            .is_some_and(|welcome| welcome.model == 0)
+        {
+            self.finish_welcome(false, window, cx);
+            return;
+        }
         if let Some(welcome) = self.welcome.as_mut() {
             welcome.page = 2;
             welcome.denied = false;

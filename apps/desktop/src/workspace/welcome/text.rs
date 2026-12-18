@@ -1,9 +1,13 @@
 //! The welcome's words (#1437): each string a user reads on it is a
 //! constant or a function here.
 
-/// Where the page stands: "1 of 2".
-pub(crate) fn page_of(page: u8) -> String {
-    format!("{page} of 2")
+/// Where the page stands: "1 of 2"; nothing when there is one page.
+pub(crate) fn page_of(page: u8, pages: u8) -> String {
+    if pages < 2 {
+        String::new()
+    } else {
+        format!("{page} of {pages}")
+    }
 }
 
 // ---- Page 1 ----------------------------------------------------------------

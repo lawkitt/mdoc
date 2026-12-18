@@ -54,6 +54,10 @@ pub(crate) const ALL_REVIEWED: &str = "All reviewed";
 pub(crate) fn project_card_label(name: &str, counts: &str, status: &str, day: &str) -> String {
     format!("{name}, Project, {counts}, {status}, changed {day}")
 }
+/// The sample's card, whose press opens the sample (#1437).
+pub(crate) fn sample_card_label(name: &str, counts: &str) -> String {
+    format!("{name}, sample Project, {counts}, Try the sample")
+}
 /// The empty library's heading and line.
 pub(crate) const ADD_FIRST_DOCUMENT: &str = "Add your first document";
 /// The drop pill while files are dragged over a full library.

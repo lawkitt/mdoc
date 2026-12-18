@@ -297,15 +297,19 @@ impl Render for Workspace {
             .children(self.folder_sheet_view(window, cx))
             .children(self.new_project_view(window, cx))
             .children(self.keychain_explainer(window, cx))
-            .children(self.welcome_view(window, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.sidebar(cx))
-                    .child(self.card(home, window, cx)),
-            )
+            // The welcome takes the window's place: nothing under it is
+            // drawn, so neither Tab nor VoiceOver reaches it (#1437).
+            .map(|v| match self.welcome_view(window, cx) {
+                Some(welcome) => v.child(welcome),
+                None => v.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.sidebar(cx))
+                        .child(self.card(home, window, cx)),
+                ),
+            })
             .children(self.notices_view(window, cx))
             .children(self.palette_view(cx))
             .children(self.shortcuts_view(window, cx))

@@ -70,11 +70,6 @@ impl Projects {
         self.projects.iter().find(|project| project.id == id)
     }
 
-    /// No Project is held.
-    pub(in crate::workspace) fn is_empty(&self) -> bool {
-        self.projects.is_empty()
-    }
-
     pub(in crate::workspace) fn link(&self, id: &str) -> Option<ProjectLink> {
         self.project(id).map(ProjectLink::of)
     }

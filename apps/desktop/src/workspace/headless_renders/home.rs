@@ -202,6 +202,10 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, _, cx| {
         w.vault.opened(crate::workspace::vault::Opening::MayAsk);
         w.start_welcome(cx);
+        // The model not downloaded yet, whatever this machine has.
+        if let Some(welcome) = w.welcome.as_mut() {
+            welcome.model = 816_000_000;
+        }
     })?;
     d.capture("welcome")?;
     d.change(|w, _, cx| {

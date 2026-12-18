@@ -559,9 +559,15 @@ impl Workspace {
         let try_sample = sample
             .then(|| self.sample_document(&project.summary.id))
             .flatten();
-        let label =
-            text::project_card_label(&name, &counts, alert.as_deref().unwrap_or(calm), &day);
+        // The sample's card is its way in: it opens the sample document.
+        let label = match &try_sample {
+            Some(_) => text::sample_card_label(&name, &counts),
+            None => {
+                text::project_card_label(&name, &counts, alert.as_deref().unwrap_or(calm), &day)
+            }
+        };
         let (open, menu_of) = (project.summary.id.clone(), of.clone());
+        let opens_sample = try_sample.clone();
         let row = SharedString::from(format!("{id}-row"));
         ui::reveal_focus(
             self.card_frame(id, label, name.clone().into(), of.clone(), &focus)
@@ -572,13 +578,17 @@ impl Workspace {
                         this.open_card_menu(menu_of.clone(), event.position, window, cx);
                     }),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.show_project_page(
+                .when(cfg!(test) && opens_sample.is_some(), |v| {
+                    v.debug_selector(|| "home-try-sample".into())
+                })
+                .on_click(cx.listener(move |this, _, window, cx| match &opens_sample {
+                    Some(document) => this.open_vault_document(document.clone(), window, cx),
+                    None => this.show_project_page(
                         &open,
                         crate::workspace::projects::project_page::Place::Header,
                         window,
                         cx,
-                    )
+                    ),
                 }))
                 .child(
                     div()
@@ -617,28 +627,14 @@ impl Workspace {
                 )
                 .child(self.card_title(name))
                 .child(match try_sample {
-                    // The sample's way in, where a status would be.
-                    Some(document) => self.card_foot(
-                        div().child(
-                            ui::link_button(
-                                SharedString::from(format!("home-try-sample-{index}")),
-                                format!("{} →", crate::workspace::sample::TRY),
-                                theme,
-                                true,
-                            )
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "home-try-sample".into())
-                            })
+                    // The sample's way in, where a status would be: the
+                    // card's own words, the whole card its button.
+                    Some(_) => self.card_foot(
+                        div()
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .font_weight(gpui::FontWeight::MEDIUM)
-                            // Its words in line with the title's.
-                            .ml(px(-8.))
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.open_vault_document(document.clone(), window, cx)
-                                },
-                            )),
-                        ),
+                            .text_color(p.header_fg)
+                            .child(format!("{} →", crate::workspace::sample::TRY)),
                         String::new(),
                     ),
                     None => self.card_foot(self.status_line(alert.as_deref(), calm, false), day),

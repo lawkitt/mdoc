@@ -18,7 +18,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let welcome = self.welcome.as_ref()?;
-        let (page, denied) = (welcome.page, welcome.denied);
+        let (page, denied, model) = (welcome.page, welcome.denied, welcome.model);
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let body = if page == 1 {
@@ -27,72 +27,72 @@ impl Workspace {
             self.welcome_second(cx)
         };
         // The title row's height, kept free for the window's buttons and drag.
-        let header = ui::title_bar(div().h(px(40.)), None, window, theme);
+        let header = ui::title_bar(
+            div().h(px(crate::ui::style::HEADER_HEIGHT)),
+            None,
+            window,
+            theme,
+        );
         Some(
-            gpui::deferred(
-                div()
-                    .id("welcome")
-                    .when(cfg!(test), |v| v.debug_selector(|| "welcome".into()))
-                    .absolute()
-                    .inset_0()
-                    .bg(p.bg)
-                    .flex()
-                    .flex_col()
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .child(header)
-                    .child(
-                        div()
-                            .id("welcome-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .flex()
-                            .justify_center()
-                            .px_6()
-                            .pt(px(40.))
-                            .pb(px(48.))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(COLUMN))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(24.))
-                                    // Where it stands; page 2 goes back from here.
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .h(px(crate::ui::tokens::CONTROL_HEIGHT))
-                                            .text_size(size(TEXT_SMALL))
-                                            .text_color(p.header_muted)
-                                            .when(page == 2, |v| {
-                                                v.child(
-                                                    ui::link_button(
-                                                        "welcome-back",
-                                                        text::BACK,
-                                                        theme,
-                                                        true,
-                                                    )
-                                                    .when(cfg!(test), |v| {
-                                                        v.debug_selector(|| "welcome-back".into())
-                                                    })
-                                                    .ml(px(-8.))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.welcome_back(cx)
-                                                    })),
+            div()
+                .id("welcome")
+                .when(cfg!(test), |v| v.debug_selector(|| "welcome".into()))
+                .flex_1()
+                .min_h_0()
+                .bg(p.bg)
+                .flex()
+                .flex_col()
+                .child(header)
+                .child(
+                    div()
+                        .id("welcome-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .flex()
+                        .justify_center()
+                        .px_6()
+                        .pt(px(40.))
+                        .pb(px(48.))
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(px(COLUMN))
+                                .flex()
+                                .flex_col()
+                                .gap(px(24.))
+                                // Where it stands; page 2 goes back from here.
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .h(px(crate::ui::tokens::CONTROL_HEIGHT))
+                                        .text_size(size(TEXT_SMALL))
+                                        .text_color(p.header_muted)
+                                        .when(page == 2, |v| {
+                                            v.child(
+                                                ui::link_button(
+                                                    "welcome-back",
+                                                    text::BACK,
+                                                    theme,
+                                                    true,
                                                 )
-                                            })
-                                            .child(text::page_of(page)),
-                                    )
-                                    .child(body),
-                            ),
-                    ),
-            )
-            .with_priority(2)
-            .into_any_element(),
+                                                .when(cfg!(test), |v| {
+                                                    v.debug_selector(|| "welcome-back".into())
+                                                })
+                                                .ml(px(-8.))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.welcome_back(cx)
+                                                })),
+                                            )
+                                        })
+                                        .child(text::page_of(page, if model == 0 { 1 } else { 2 })),
+                                )
+                                .child(body),
+                        ),
+                )
+                .into_any_element(),
         )
     }
 
@@ -213,9 +213,8 @@ impl Workspace {
     fn welcome_second(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let model = mdoc_store::settings::Model::Pii(Default::default());
-        let pending = crate::app::models::pending(model);
-        let megabytes = (pending.model + pending.runtime).div_ceil(1_000_000);
+        let megabytes =
+            (self.welcome.as_ref()).map_or(0, |welcome| welcome.model.div_ceil(1_000_000));
         let body: SharedString = text::model_body((megabytes > 0).then_some(megabytes)).into();
         div()
             .flex()
