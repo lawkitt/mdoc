@@ -1045,6 +1045,9 @@ pub struct PdfView {
     pending_drops: Vec<Arc<RenderImage>>,
     /// `Some` while the page-number field is being edited (the typed digits).
     page_input: Option<String>,
+    /// The field's digits are selected: typing replaces them, as in any
+    /// text field (⌘A selects them, not the document's text).
+    page_selected: bool,
     focus: FocusHandle,
     /// The document outline (bookmarks), extracted once on load; empty if the PDF
     /// has none. Drives the optional table-of-contents panel.
@@ -1218,6 +1221,7 @@ impl PdfView {
             generation: 0,
             pending_drops: Vec::new(),
             page_input: None,
+            page_selected: false,
             focus: cx.focus_handle(),
             outline: Vec::new(),
             toc_open: false,
@@ -1896,6 +1900,16 @@ impl PdfView {
     }
 
     /// The topmost visible page index for the current scroll position.
+    /// Open the page field with the current page's number selected, so
+    /// typing replaces it.
+    fn start_page_input(&mut self) {
+        if self.page_input.is_none() {
+            // The page the counter shows, so Enter stays where it is.
+            self.page_input = Some((self.counter_page_index() + 1).to_string());
+            self.page_selected = true;
+        }
+    }
+
     fn current_page_index(&self) -> usize {
         let scroll_y = f32::from(-self.scroll.offset().y);
         current_page(&self.dims, self.page_width(), scroll_y)
@@ -2159,12 +2173,10 @@ impl PdfView {
         }
     }
 
+    /// One name for the paper toggle, checked while it is on: a label that
+    /// flipped to the opposite action read as the wrong state.
     fn tone_label(&self) -> &'static str {
-        if self.original_paper {
-            "Show dark pages"
-        } else {
-            "Show original paper"
-        }
+        "Original paper"
     }
 
     /// Whether a toggle tool is on (`None` for plain actions).
@@ -2185,7 +2197,7 @@ impl PdfView {
             Tool::Outline => self.toggle_toc(cx),
             Tool::Prev => self.prev_page(cx),
             Tool::Page => {
-                self.page_input.get_or_insert_with(String::new);
+                self.start_page_input();
                 window.focus(&self.focus, cx);
                 cx.notify();
             }
@@ -2315,9 +2327,20 @@ impl PdfView {
         cx: &mut Context<Self>,
     ) -> FocusRing {
         let counter_label = match &self.page_input {
-            Some(buf) if !buf.is_empty() => format!("{buf} / {total}"),
-            Some(_) => format!("⌷ / {total}"),
-            None => format!("{} / {total}", current + 1),
+            Some(buf) if !buf.is_empty() => div()
+                .flex()
+                .child(
+                    div()
+                        .when(self.page_selected, |v| {
+                            v.bg(style.focus_accent.opacity(0.35))
+                                .text_color(style.header_fg)
+                                .rounded(px(2.0))
+                        })
+                        .child(buf.clone()),
+                )
+                .child(format!("\u{a0}/ {total}")),
+            Some(_) => div().child(format!("⌷ / {total}")),
+            None => div().child(format!("{} / {total}", current + 1)),
         };
         let editing = self.page_input.is_some();
         focus_ring("pdf-page-counter", style.focus_accent)
@@ -2968,12 +2991,28 @@ impl Render for PdfView {
                     this.go_to_page(last, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &GoToPage, _, cx| {
-                this.page_input.get_or_insert_with(String::new);
-                cx.notify();
+            // As a click on the field: it takes focus from Find too.
+            .on_action(
+                cx.listener(|this, _: &GoToPage, window, cx| this.run_tool(Tool::Page, window, cx)),
+            )
+            // While the page field is edited, ⌘C and ⌘A act on its digits.
+            .on_action(cx.listener(|this, _: &Copy, _, cx| match &this.page_input {
+                Some(buf) => {
+                    if this.page_selected && !buf.is_empty() {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(buf.clone()));
+                    }
+                }
+                None => this.copy(cx),
             }))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(cx)))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
+            .on_action(
+                cx.listener(|this, _: &SelectAll, _, cx| match &this.page_input {
+                    Some(buf) => {
+                        this.page_selected = !buf.is_empty();
+                        cx.notify();
+                    }
+                    None => this.select_all(cx),
+                }),
+            )
             .size_full()
             .min_w_0()
             .flex()
@@ -3002,6 +3041,7 @@ impl Render for PdfView {
                     match key {
                         "escape" => {
                             this.page_input = None;
+                            this.page_selected = false;
                             cx.notify();
                         }
                         "enter" => {
@@ -3010,6 +3050,7 @@ impl Render for PdfView {
                                 .as_deref()
                                 .and_then(|s| s.trim().parse::<usize>().ok());
                             this.page_input = None;
+                            this.page_selected = false;
                             if let Some(n) = n
                                 && !this.dims.is_empty()
                             {
@@ -3019,15 +3060,22 @@ impl Render for PdfView {
                         }
                         "backspace" => {
                             if let Some(b) = this.page_input.as_mut() {
-                                b.pop();
+                                if std::mem::take(&mut this.page_selected) {
+                                    b.clear();
+                                } else {
+                                    b.pop();
+                                }
                             }
                             cx.notify();
                         }
                         k if k.len() == 1 && k.chars().all(|c| c.is_ascii_digit()) => {
-                            if let Some(b) = this.page_input.as_mut()
-                                && b.len() < 7
-                            {
-                                b.push_str(k);
+                            if let Some(b) = this.page_input.as_mut() {
+                                if std::mem::take(&mut this.page_selected) {
+                                    b.clear();
+                                }
+                                if b.len() < 7 {
+                                    b.push_str(k);
+                                }
                             }
                             cx.notify();
                         }
