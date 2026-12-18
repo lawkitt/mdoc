@@ -34,7 +34,7 @@ mdoc-vault = { path = "../mdoc-vault" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-uniffi = "0.32"
+uniffi = "0.33"
 
 [dev-dependencies]
 craft-offcrypto = { workspace = true }
