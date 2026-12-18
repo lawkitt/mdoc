@@ -113,15 +113,6 @@ impl Gallery {
                     false,
                 )),
                 split.child(more).into_any_element(),
-                ui::floating_button(
-                    "g-floating",
-                    "Back to text",
-                    Icon::Reply,
-                    "Back",
-                    theme,
-                    true,
-                )
-                .into_any_element(),
             ],
         )
     }

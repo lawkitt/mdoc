@@ -1519,6 +1519,11 @@ impl EditorState {
         Some(bounds.top() + self.line_tops.get(row).copied()?)
     }
 
+    /// Each line's top below the editor's own, from the last layout.
+    pub fn line_tops(&self) -> &[Pixels] {
+        &self.line_tops
+    }
+
     /// The caret's byte offset into [`Self::text`] (the moving end of any
     /// selection). For hosts that drive a menu/completion off the caret position.
     pub fn cursor(&self) -> usize {

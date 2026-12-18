@@ -213,6 +213,9 @@ project-ask-menu
 focus-text
 focus-for-ai
 focus-original
+compare-menu
+compare-original
+compare-for-ai
 focus-narrow
 focus-outline
 focus-mode

@@ -49,10 +49,10 @@ renders show the screens. Terms are in
   once saved. Close (`⌘W`) shows Home and keeps the
   window and the view.
 - Settings is a page (#1430); Esc and Back restore focus.
-- Detection sensitivity has three steps.
 - A hidden sidebar leaves no rail.
 - The Original's one bar holds page, zoom and find; the rest is in ⋯.
-- For AI's line leads with its state.
+- Views compare only on purpose; the Original alone has no panel.
+- For AI leads with its state.
 - Interface text size scales the app's text, not the document's.
 
 ## Documents
@@ -76,7 +76,7 @@ renders show the screens. Terms are in
 - An empty Project's delete asks Delete or Cancel; a non-empty one adds Move
   to Unfiled and Delete Documents.
 - The Project page opens on `Documents`; Replies list newest first, and the
-  Names search is always shown. Segments have no shortcuts.
+  Names search is always shown.
 - `Documents` shows cards or a list, one choice for every Project, saved
   with the session. Both show title, type, status and day. The status says
   "Reviewed", not "Ready": whether a document may leave is checked when it

@@ -385,10 +385,14 @@ impl Element for EditorElement {
         // element-local y with a viewport of margin each side, quantized so
         // the band (and with it the measure→prepaint memo) stays stable
         // across small scrolls. Read back one frame stale — both passes of a
-        // frame always shape with the same band.
+        // frame always shape with the same band, so a jump out of it (a scroll
+        // set by the host, a scrollbar drag) needs one more frame to show.
         {
             let vh = f32::from(window.viewport_size().height).max(1.);
             let top = -f32::from(bounds.origin.y);
+            if (editor.shape_band.get()).is_some_and(|(lo, hi)| lo > top.max(0.) || hi < top + vh) {
+                window.request_animation_frame();
+            }
             let q = 512.0;
             let lo = (((top - vh) / q).floor() * q).max(0.);
             let hi = ((top + 2. * vh) / q).ceil() * q;
@@ -4158,6 +4162,20 @@ fn shape_document(
         // per-line height cache — its (row height, wrap rows) get recorded at
         // push time so a later frame can window it out without shaping.
         let mut plain_hkey: Option<u64> = None;
+        // A blank line's height is the gap between its neighbours. A heading
+        // belongs to what follows it: more room above it than below.
+        let blank_gap = (md.is_some() && line.trim().is_empty()).then(|| {
+            let level = |i: Option<usize>| {
+                i.and_then(|i| lines.get(i))
+                    .and_then(|l| mdoc_markdown::lines::heading_level(l))
+            };
+            match (level(idx.checked_sub(1)), level(Some(idx + 1))) {
+                (_, Some(l)) if l > 1 => GAP_BEFORE_HEADING,
+                (Some(1), _) => GAP_AFTER_TITLE,
+                (Some(_), _) => GAP_AFTER_HEADING,
+                _ => GAP_BETWEEN_BLOCKS,
+            }
+        });
         let (shaped_text, runs, bg, map) = if collapse_fence || collapse_marker {
             // Hidden ``` fence line or table-style marker: nothing, zero height.
             (
@@ -4279,6 +4297,7 @@ fn shape_document(
                     use std::hash::{Hash, Hasher};
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     key.hash(&mut h);
+                    blank_gap.map(f32::to_bits).hash(&mut h);
                     f32::from(fs).to_bits().hash(&mut h);
                     line_wrap_plain
                         .map(f32::from)
@@ -4494,20 +4513,7 @@ fn shape_document(
                                 .unwrap_or(px(0.));
                             // Body text breathes at 1.55; headings sit tighter
                             // and a blank line between blocks is a shorter gap.
-                            let blank = line.trim().is_empty() && md.is_some();
-                            let ratio = if blank {
-                                // A heading belongs to what follows it: more
-                                // room above it than below.
-                                let level = |i: Option<usize>| {
-                                    i.and_then(|i| lines.get(i))
-                                        .and_then(|l| mdoc_markdown::lines::heading_level(l))
-                                };
-                                let gap = match (level(idx.checked_sub(1)), level(Some(idx + 1))) {
-                                    (_, Some(l)) if l > 1 => GAP_BEFORE_HEADING,
-                                    (Some(1), _) => GAP_AFTER_TITLE,
-                                    (Some(_), _) => GAP_AFTER_HEADING,
-                                    _ => GAP_BETWEEN_BLOCKS,
-                                };
+                            let ratio = if let Some(gap) = blank_gap {
                                 gap / 16.
                             } else if fs > base_font_size {
                                 HEADING_LINE_RATIO

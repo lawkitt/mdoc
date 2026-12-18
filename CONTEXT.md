@@ -178,11 +178,10 @@ clipboard actions. Avoid "tray" for it.
 left after a scan (below the phones' floor, every name decided and checked by
 hand) and holds no known name, Unfiled Keeps aside.
 
-**Side by side view**: the read-only, line-paired view of original wording
-beside pseudonymized text. Avoid "diff".
+**Comparison**: Text beside Original, or read-only beside For AI, opened with
+Compare. Avoid "diff", "side by side".
 
-**View switcher**: the Text · Original · For AI segments (· Side by side,
-· Reply).
+**View switcher**: the Text · Original · For AI segments.
 
 **Crash report**: a local, masked panic record the user may preview and send.
 

@@ -178,6 +178,12 @@ impl Workspace {
             });
             if let Some((outline, dark)) = original {
                 use crate::document::OriginalTool;
+                rows.push(Row {
+                    section: text::ACTIONS,
+                    label: table::COMPARE_ORIGINAL.label.into(),
+                    detail: None,
+                    command: Command::CompareOriginal,
+                });
                 for (tool, command) in [
                     (OriginalTool::Outline, &table::ORIGINAL_OUTLINE),
                     (OriginalTool::FitWidth, &table::ORIGINAL_FIT_WIDTH),
@@ -442,6 +448,7 @@ impl Workspace {
             Command::ExportMarkdown => dispatch(window, cx, table::EXPORT_MARKDOWN.action()),
             Command::Close => dispatch(window, cx, table::CLOSE.action()),
             Command::BeforeAfter => dispatch(window, cx, table::SIDE_BY_SIDE.action()),
+            Command::CompareOriginal => dispatch(window, cx, table::COMPARE_ORIGINAL.action()),
             // Straight to the document: focus may have gone back to the
             // sidebar, outside the view's action handlers.
             Command::DecisionHistory => {

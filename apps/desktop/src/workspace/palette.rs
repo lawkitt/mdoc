@@ -60,6 +60,8 @@ enum Command {
     ExportMarkdown,
     Close,
     BeforeAfter,
+    /// Text beside the Original.
+    CompareOriginal,
     /// The active document's What you did; no key of its own.
     DecisionHistory,
     /// The active document's Notes tab.
@@ -117,6 +119,7 @@ impl Command {
             Command::ExportMarkdown => table::EXPORT_MARKDOWN.action(),
             Command::Close => table::CLOSE.action(),
             Command::BeforeAfter => table::SIDE_BY_SIDE.action(),
+            Command::CompareOriginal => table::COMPARE_ORIGINAL.action(),
             Command::ToggleSidebar => table::TOGGLE_SIDEBAR.action(),
             Command::OpenProject => table::OPEN_PROJECT.action(),
             Command::NewProject => table::NEW_PROJECT.action(),

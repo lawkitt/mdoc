@@ -141,7 +141,7 @@ impl Workspace {
                 if view.compare.is_some() {
                     view.close_compare(window, cx);
                 }
-                view.original_selected = false;
+                view.leave_original(window, cx);
                 view.editor
                     .update(cx, |editor, cx| editor.reveal_offset(offset, cx));
                 cx.notify();

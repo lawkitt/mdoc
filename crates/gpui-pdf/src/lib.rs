@@ -677,15 +677,14 @@ impl Tool {
     /// The row holds page, zoom and find; these live in the More menu at
     /// any width.
     const MENU: [Tool; 4] = [Tool::Outline, Tool::FitWidth, Tool::FitPage, Tool::Tone];
-    /// Kept in the row first: where you are, paging, find, then zoom.
-    const PRIORITY: [Tool; 7] = [
-        Tool::Page,
-        Tool::Prev,
-        Tool::Next,
-        Tool::Find,
-        Tool::ZoomReset,
-        Tool::ZoomOut,
-        Tool::ZoomIn,
+    /// Kept in the row first: where you are, find, zoom, then paging, which
+    /// scrolling does too. A group stays whole: − and + without the
+    /// percentage, or one arrow alone, read as broken.
+    const PRIORITY: [&[Tool]; 4] = [
+        &[Tool::Page],
+        &[Tool::Find],
+        &[Tool::ZoomOut, Tool::ZoomReset, Tool::ZoomIn],
+        &[Tool::Prev, Tool::Next],
     ];
 
     /// A width to plan with before the tool has been drawn once.
@@ -988,6 +987,8 @@ pub struct PdfView {
     display_name: Option<String>,
     /// See [`PdfView::set_whole_view`].
     whole_view: bool,
+    /// See [`PdfView::set_closable`].
+    closable: bool,
     /// A standing remark about the source, shown as an info mark by its name.
     source_note: Option<SharedString>,
     #[cfg(test)]
@@ -1195,6 +1196,7 @@ impl PdfView {
             render_requests: 0,
             display_name: None,
             whole_view: false,
+            closable: true,
             source_note: None,
             path,
             style,
@@ -2131,21 +2133,18 @@ impl PdfView {
             kept.push(Tool::Page);
         }
         let editing = self.page_input.is_some();
-        for tool in Tool::PRIORITY
-            .into_iter()
-            .filter(|t| row.contains(t) && !(editing && *t == Tool::Page))
-        {
-            let need = width(tool) + TOOL_GAP;
+        for group in Tool::PRIORITY {
+            if editing && group == [Tool::Page] {
+                continue;
+            }
+            let need = group
+                .iter()
+                .map(|tool| width(*tool) + TOOL_GAP)
+                .sum::<f32>();
             if need <= left + 0.5 {
                 left -= need;
-                kept.push(tool);
+                kept.extend(group);
             }
-        }
-        // Zoom stays whole: − and + without the percentage, or the
-        // percentage alone, read as broken.
-        const ZOOM: [Tool; 3] = [Tool::ZoomOut, Tool::ZoomReset, Tool::ZoomIn];
-        if !ZOOM.iter().all(|tool| kept.contains(tool)) {
-            kept.retain(|tool| !ZOOM.contains(tool));
         }
         let (shown, mut overflow): (Vec<Tool>, Vec<Tool>) =
             row.into_iter().partition(|tool| kept.contains(tool));
@@ -2566,8 +2565,17 @@ impl PdfView {
         cx.notify();
     }
 
+    /// Whether the bar offers its close button; a host with its own way out
+    /// turns it off.
+    pub fn set_closable(&mut self, closable: bool, cx: &mut Context<Self>) {
+        if self.closable != closable {
+            self.closable = closable;
+            cx.notify();
+        }
+    }
+
     /// The pages are the host's whole view, not a pane beside it: the bar
-    /// drops the display name's heading and the close button.
+    /// drops the display name's heading.
     pub fn set_whole_view(&mut self, whole: bool, cx: &mut Context<Self>) {
         if self.whole_view != whole {
             self.whole_view = whole;
@@ -3434,15 +3442,14 @@ impl Render for PdfView {
             col
         });
 
-        let on_close = self.on_close.clone().filter(|_| !self.whole_view);
+        let on_close = self.on_close.clone().filter(|_| self.closable);
         // One bar: the pane's title, then page, zoom and find, then close.
-        // A display name "Heading · file" draws its heading stronger.
+        // Of a display name "Heading · file", a pane shows its heading (the
+        // tooltip has the file) and the whole view shows the file.
         let (heading, file) = match name.split_once(" · ") {
-            Some((heading, file)) => (
-                (!self.whole_view).then(|| heading.to_string()),
-                file.to_string(),
-            ),
-            None => (None, name.clone()),
+            Some((heading, _)) if !self.whole_view => (Some(heading.to_string()), None),
+            Some((_, file)) => (None, Some(file.to_string())),
+            None => (None, Some(name.clone())),
         };
         root.child(
             div()
@@ -3466,7 +3473,8 @@ impl Render for PdfView {
                             v.debug_selector(|| "pdf-source-name".into())
                         })
                         .min_w_0()
-                        .max_w(gpui::relative(0.4))
+                        // A pane gives its tools the room: the host names the file.
+                        .max_w(gpui::relative(if self.whole_view { 0.4 } else { 0.3 }))
                         .flex()
                         .items_center()
                         .gap_1()
@@ -3477,13 +3485,13 @@ impl Render for PdfView {
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(heading)
                         }))
-                        .child(
+                        .children(file.map(|file| {
                             div()
                                 .min_w_0()
                                 .truncate()
                                 .text_color(style.header_muted)
-                                .child(file),
-                        )
+                                .child(file)
+                        }))
                         .tooltip(self.tip(name)),
                 )
                 .when_some(self.source_note.clone(), |row, note| {

@@ -25,6 +25,7 @@ use std::{
 mod ask;
 mod chrome;
 pub(crate) mod comment_rail;
+pub(crate) mod comparing;
 pub(crate) mod comparison;
 pub(crate) mod comparison_ui;
 mod decision_history;
@@ -77,7 +78,7 @@ actions!(
         OriginalFitPage,
         OriginalPaper,
         ClosePdf,
-        TogglePreview,
+        CompareOriginal,
     ]
 );
 
@@ -253,11 +254,11 @@ pub(crate) struct DocumentView {
     pub(crate) clipboard_notice: review::restore::ClipboardNotice,
     /// The before/after view replaces the editor while open.
     pub(crate) compare: Option<review::CompareState>,
-    /// The floating view pill fades when idle (README media decision 9).
-    pub(crate) switcher: review::SwitcherRest,
     pub(crate) view_bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
     pub(crate) split_dragging: bool,
     pub(crate) original_selected: bool,
+    /// The Compare menu and the view a comparison came from.
+    comparing: comparing::Comparing,
     /// The sidebar shows this document's outline, not the Library.
     pub(crate) outline: bool,
     /// The card's primary action takes focus once when OCR consent appears.
@@ -469,10 +470,10 @@ impl DocumentView {
             projects: dependencies.projects.clone(),
             clipboard_notice: Default::default(),
             compare: None,
-            switcher: Default::default(),
             view_bounds: Rc::new(Cell::new(gpui::Bounds::default())),
             split_dragging: false,
             original_selected: false,
+            comparing: comparing::Comparing::new(cx),
             outline: false,
             card_focus: cx.focus_handle(),
             focus_card: false,

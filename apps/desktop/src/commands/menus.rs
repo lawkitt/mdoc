@@ -178,6 +178,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::SHOW_EDIT_VIEW),
             item(&table::SHOW_ORIGINAL_VIEW),
             item(&table::SHOW_PSEUDONYMIZED_VIEW),
+            item(&table::COMPARE_ORIGINAL),
             item(&table::SIDE_BY_SIDE),
             MenuItem::separator(),
             item(&table::SHOW_REPLACEMENTS),

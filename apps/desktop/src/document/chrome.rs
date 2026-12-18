@@ -358,14 +358,21 @@ impl DocumentView {
                 (self.reply_origin_line(cx))
                     .map(|line| ui::no_drag(div().flex_shrink_0().child(line))),
             );
-        let controls =
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .flex_shrink_0()
-                .children(self.view_switch(has_preview, window, cx))
-                .when(reviewable, |v| {
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .map(|v| match self.pair_shown(window) {
+                Some(pair) => v.child(self.pair_control(pair, cx)),
+                None => v
+                    .children(self.view_switch(has_preview, window, cx))
+                    .children(self.compare_button(window, cx)),
+            })
+            // The Original alone has no panel beside it.
+            .when(
+                reviewable && self.reading_view() != ReadingView::Original,
+                |v| {
                     v.child(
                         ui::header_icon(
                             "header-panel",
@@ -383,13 +390,14 @@ impl DocumentView {
                             this.toggle_replacements_panel(window, cx)
                         })),
                     )
-                })
-                .children(ui::notice_bell(&self.title, theme))
-                // What you did lives in the palette; its popover shows here.
-                .when(self.history.open, |v| v.child(self.history_button(cx)))
-                .children(self.ask_button(cx))
-                .child(self.more_button(cx))
-                .children(self.primary_button(cx).map(|b| div().ml_2().child(b)));
+                },
+            )
+            .children(ui::notice_bell(&self.title, theme))
+            // What you did lives in the palette; its popover shows here.
+            .when(self.history.open, |v| v.child(self.history_button(cx)))
+            .children(self.ask_button(cx))
+            .child(self.more_button(cx))
+            .children(self.primary_button(cx).map(|b| div().ml_2().child(b)));
         let detached = self.title.detached.get();
         let bar = ui::title_drag(
             div()
@@ -756,7 +764,6 @@ impl DocumentView {
     pub(crate) fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
         let zoom = ((zoom * 20.).round() / 20.).clamp(0.5, 2.);
         // Show the pill so keyboard zoom reports its level.
-        self.wake_switcher(cx);
         if zoom != self.zoom {
             self.zoom = zoom;
             cx.notify();
@@ -807,11 +814,11 @@ impl DocumentView {
             && !self.lifecycle.source_only()
             && !self.lifecycle.loading()
             && !self.lifecycle.unavailable()
-            && self.compare.is_none()
+            && !self.comparing_texts()
         {
             regions.push((self.editor.read(cx).focus_handle(cx), true));
         }
-        if self.replacements_open() && self.can_copy_markdown() {
+        if self.panel_drawn() {
             regions.push((self.replacements_focus(), false));
         }
         if self.preview.visible() && original {

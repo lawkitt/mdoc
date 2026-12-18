@@ -500,8 +500,8 @@ impl DocumentView {
                     .when(id == "ocr-notice", |v| {
                         v.child(
                             ui::control("show-markdown", text::SHOW, theme, true).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.original_selected = false;
+                                cx.listener(|this, _, window, cx| {
+                                    this.leave_original(window, cx);
                                     cx.notify();
                                 }),
                             ),

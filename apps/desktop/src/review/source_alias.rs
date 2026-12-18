@@ -57,7 +57,7 @@ impl DocumentView {
         if !self.has_pii_review()
             || self.pii.scanning()
             || !self.can_copy_markdown()
-            || self.compare.is_some()
+            || self.comparing_texts()
         {
             return Vec::new();
         }
@@ -154,8 +154,8 @@ impl DocumentView {
             text: text.into(),
             from_original: self.original_selected,
         };
-        // The places are in the Markdown: show it, at the first.
-        self.original_selected = false;
+        // The places are in the text: show it, at the first.
+        self.leave_original(window, cx);
         let first = choice.places[0].start;
         self.editor
             .update(cx, |editor, cx| editor.reveal_offset(first, cx));
@@ -171,12 +171,11 @@ impl DocumentView {
     /// Esc or the close control: nothing is marked, and the pane the list
     /// left shows again, so focus goes back where it was.
     fn cancel_places(&mut self, _: &PiiClosePopup, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Popup::ChoosePlace(choice)) = &self.pii.popup
-            && choice.from_original
-        {
-            self.original_selected = true;
-        }
+        let back = matches!(&self.pii.popup, Some(Popup::ChoosePlace(c)) if c.from_original);
         self.close_pii_popup(&PiiClosePopup, window, cx);
+        if back {
+            self.show_reading_view(crate::document::ReadingView::Original, window, cx);
+        }
     }
 
     fn step_place(&mut self, backwards: bool, cx: &mut Context<Self>) {
@@ -239,7 +238,7 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.original_selected = false;
+        self.leave_original(window, cx);
         let focus = self.editor.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         self.editor

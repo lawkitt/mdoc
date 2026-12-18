@@ -21,6 +21,7 @@ impl DocumentView {
     /// View › Show Names: open the panel when it can show; an open
     /// panel stays as it is.
     pub(crate) fn show_replacements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_original(window, cx);
         if !self.replacements_open() && self.can_show_replacements() {
             self.toggle_replacements_panel(window, cx);
         }
@@ -30,20 +31,34 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Hidden behind the Original, an open panel only needs the text.
+        let hidden = self.replacements_open() && !self.panel_drawn();
+        self.leave_original(window, cx);
+        if hidden && self.panel_drawn() {
+            return;
+        }
         if self.pii.mapping.open {
             self.close_replacements(window, cx);
         } else {
             self.pii.mapping.open_panel(window.focused(cx));
             self.pii.reviewing = true;
             self.sync_annotations(cx);
-            let search = &self.pii.mapping.search;
-            window.focus(&search.read(cx).focus_handle(cx), cx);
+            // The search is drawn on Names alone; on Share or Notes the
+            // panel takes focus, so Tab goes on from something shown.
+            let focus = match self.inspector {
+                crate::document::Inspector::Review => {
+                    self.pii.mapping.search.read(cx).focus_handle(cx)
+                }
+                _ => self.pii.mapping.focus.clone(),
+            };
+            window.focus(&focus, cx);
         }
         cx.notify();
     }
     /// Open the Inspector without starting a review: its Notes tab needs
     /// none, and Pseudonymize still scans on its first click.
     pub(crate) fn open_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_original(window, cx);
         if !self.pii.mapping.open {
             self.pii.mapping.open_panel(window.focused(cx));
         }
@@ -94,7 +109,7 @@ impl DocumentView {
     }
     pub(super) fn reveal_replacement_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
-        if self.compare.is_some() {
+        if self.comparing_texts() {
             self.reveal_in_compare(offset, cx);
             return;
         }
@@ -651,7 +666,7 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.original_selected = false;
+        self.leave_original(window, cx);
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
         self.activate_annotation(annotation, window, cx);
         self.reveal_identity_mention(annotation, offset, window, cx);
@@ -680,7 +695,7 @@ impl DocumentView {
                 {
                     return;
                 }
-                if this.compare.is_some() {
+                if this.comparing_texts() {
                     this.reveal_in_compare(offset, cx);
                 } else {
                     this.reveal_popup_mention(annotation, offset, revision, cx);
@@ -705,7 +720,7 @@ impl DocumentView {
         if editor.revision() != revision
             || self.active_annotation() != Some(annotation)
             || !matches!(self.pii.popup, Some(Popup::Selection))
-            || self.compare.is_some()
+            || self.comparing_texts()
         {
             return;
         }

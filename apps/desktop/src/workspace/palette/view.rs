@@ -55,7 +55,7 @@ impl Workspace {
                 Command::CopyForAi | Command::CopyMarkdown => ui::Icon::Copy,
                 Command::Save | Command::ExportMarkdown => ui::Icon::Save,
                 Command::Close | Command::CancelConversion => ui::Icon::Close,
-                Command::BeforeAfter => ui::Icon::PanelRight,
+                Command::BeforeAfter | Command::CompareOriginal => ui::Icon::Compare,
                 Command::DecisionHistory => ui::Icon::Clock,
                 Command::Notes => ui::Icon::PanelRight,
                 Command::SourceReply => ui::Icon::Reply,

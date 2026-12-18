@@ -1,32 +1,31 @@
 //! What Side by side, the Original, the Pseudonymized and the Reply views
 //! do: opening, switching and closing them, following every change to
-//! the replacements, and the view switcher waking and resting.
-use super::{
-    APPLIED_ID, CompareMode, CompareState, CopyFrom, SWITCHER_IDLE, SWITCHER_REACH, compare_texts,
-    to_after, to_before,
-};
-use crate::document::DocumentView;
-use gpui::{AppContext, Context, Focusable, Hsla, Pixels, SharedString, Window, px};
+//! the replacements.
+use super::{APPLIED_ID, CompareMode, CompareState, CopyFrom, compare_texts, to_after, to_before};
+use crate::{document::DocumentView, review::highlights::replaced_mark};
+use gpui::{AppContext, Context, Focusable, Hsla, SharedString, Window, px};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
 };
 
 impl DocumentView {
-    /// ⌘\ and View › Side by Side: Side by side, from any view; from Side
-    /// by side, back to Edit.
+    /// ⌘\ and View › Compare Text and For AI; again, back to the view it
+    /// came from.
     pub(crate) fn toggle_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let side = self
-            .compare
-            .as_ref()
-            .is_some_and(|state| state.mode == CompareMode::Side);
-        if side || !self.has_applied_aliases() {
-            self.close_compare(window, cx);
-        } else if self.compare.is_some() {
-            self.set_view_mode(Some(CompareMode::Side), window, cx);
-        } else {
-            self.open_compare(CompareMode::Side, window, cx);
-        }
+        self.toggle_pair(crate::document::comparing::Pair::ForAi, window, cx);
+    }
+    /// Text beside For AI.
+    pub(crate) fn open_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_compare(CompareMode::Side, window, cx);
+    }
+    /// Text beside For AI is open, shown or waiting for room.
+    pub(crate) fn compare_side(&self) -> bool {
+        (self.compare.as_ref()).is_some_and(|state| state.mode == CompareMode::Side)
+    }
+    /// A read-only comparison or the reply covers the text now.
+    pub(crate) fn comparing_texts(&self) -> bool {
+        (self.compare.as_ref()).is_some_and(|state| !state.waiting.get())
     }
     fn open_compare(&mut self, mode: CompareMode, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.theme.get();
@@ -61,6 +60,9 @@ impl DocumentView {
                         _ => return,
                     };
                     if !this.pii.mapping.open {
+                        if !this.panel_fits_pair(window) {
+                            return;
+                        }
                         this.pii.mapping.open_panel(window.focused(cx));
                     }
                     this.panel_select_mention(id, cx);
@@ -110,13 +112,14 @@ impl DocumentView {
             reply_scroll,
             reply_key: None,
             last: Default::default(),
+            text_leads: Default::default(),
             focus,
             key: None,
             shown: HashMap::new(),
             before: String::new(),
             marks: Vec::new(),
             hid_preview,
-            original_only: false,
+            waiting: Default::default(),
             mode,
             _subscriptions: [left, right, clicks],
         });
@@ -130,7 +133,6 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.wake_switcher(cx);
         match mode {
             None => {
                 if self.compare.is_some() {
@@ -151,35 +153,6 @@ impl DocumentView {
             }
         }
     }
-    /// Show the view pill, then let it fade after [`SWITCHER_IDLE`] unless
-    /// the pointer stays on it. Pointer, scroll, zoom and view changes call
-    /// this; repeated calls only restart the idle timer.
-    pub(crate) fn wake_switcher(&mut self, cx: &mut Context<Self>) {
-        let shown = self.switcher.shown();
-        self.switcher.awake = true;
-        self.switcher.settle(shown, cx);
-        self.switcher.idle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SWITCHER_IDLE).await;
-            let _ = this.update(cx, |this, cx| {
-                let shown = this.switcher.shown();
-                this.switcher.awake = false;
-                this.switcher.idle = None;
-                this.switcher.settle(shown, cx);
-            });
-        }));
-    }
-    /// The pointer near the bottom of the text wakes the pill.
-    pub(crate) fn switcher_pointer(
-        &mut self,
-        position: gpui::Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let column = self.switcher.column.get();
-        if column.contains(&position) && position.y > column.bottom() - px(SWITCHER_REACH) {
-            self.wake_switcher(cx);
-        }
-    }
-
     pub(crate) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(state) = self.compare.take()
             && state.hid_preview
@@ -252,17 +225,6 @@ impl DocumentView {
         let theme = self.theme.get();
         let blue = theme.applied();
         let gold = theme.proposed();
-        // Original wording is gold, aliases blue, as in the editor's review.
-        let annotation = |id, range, accent: Hsla| mdoc_editor::SourceAnnotation {
-            id,
-            range,
-            color: Hsla { a: 0.16, ..accent },
-            active_color: Hsla { a: 0.34, ..accent },
-            border: Hsla { a: 0.5, ..accent },
-            text_color: Some(accent),
-            underline: None,
-            line: mdoc_editor::UnderlineLine::Solid,
-        };
         let mut shown = HashMap::with_capacity(marks.len());
         let (mut left_marks, mut right_marks) = (Vec::new(), Vec::new());
         let mut added = HashSet::new();
@@ -281,8 +243,8 @@ impl DocumentView {
                 Some(_) => {}
             }
             shown.insert(id, (a.step.after.to_string(), before_range.clone()));
-            left_marks.push(annotation(id, before_range.clone(), gold));
-            right_marks.push(annotation(id, after_range.clone(), blue));
+            left_marks.push(replaced_mark(id, before_range.clone(), false, theme));
+            right_marks.push(replaced_mark(id, after_range.clone(), true, theme));
         }
         let spans: Vec<_> = marks.into_iter().map(|(_, b, a)| (b, a)).collect();
         // Reverted names go back to their original wording: a ghost of the
@@ -491,7 +453,8 @@ impl DocumentView {
                 }
             });
         }
-        // Both columns moved on purpose; neither leads the next frame.
+        // Both columns moved on purpose; neither leads until one scrolls.
+        state.text_leads.set(None);
         state
             .last
             .set((state.left.offset().y, state.right.offset().y));

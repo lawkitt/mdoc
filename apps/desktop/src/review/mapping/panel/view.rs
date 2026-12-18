@@ -257,11 +257,22 @@ impl DocumentView {
         self.with_dropdown(button, menu, cx)
     }
     pub(crate) fn replacements_panel_width(&self, window: &Window) -> gpui::Pixels {
-        if self.pii.mapping.open && self.can_copy_markdown() {
-            px((self.chrome_width(window) * 0.4).clamp(260., 380.))
+        if self.panel_drawn() {
+            self.panel_width(window)
         } else {
             px(0.)
         }
+    }
+    /// The panel's width while it shows.
+    pub(crate) fn panel_width(&self, window: &Window) -> gpui::Pixels {
+        px((self.chrome_width(window) * 0.4).clamp(260., 380.))
+    }
+    /// The panel stands beside text only, never the Original alone: a click
+    /// in it must not change the view (#1436).
+    pub(crate) fn panel_drawn(&self) -> bool {
+        self.pii.mapping.open
+            && self.can_copy_markdown()
+            && self.reading_view() != crate::document::ReadingView::Original
     }
     pub(crate) fn replacements_panel(
         &self,
@@ -272,7 +283,7 @@ impl DocumentView {
         // a panel no longer shown would keep the name card open on clicks
         // where it used to be.
         self.pii.mapping.bounds.set(None);
-        if !self.pii.mapping.open || !self.can_copy_markdown() {
+        if !self.panel_drawn() {
             return None;
         }
         // Notes need no detection set up.

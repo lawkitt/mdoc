@@ -56,7 +56,9 @@ impl Workspace {
                     record.blank = false;
                     record.blank_disposable = false;
                 }
-                record.preview_visible = view.preview.visible();
+                // The Original alone reopens as Text, never as a comparison.
+                record.preview_visible = view.preview.visible()
+                    && (!view.original_selected || view.lifecycle.source_only());
                 record.outline = view.outline;
                 record.preview_split = view.preview.split_ratio();
                 if let Some(pdf) = view.preview.pdf() {

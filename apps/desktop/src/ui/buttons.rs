@@ -297,36 +297,3 @@ pub fn close_control(id: impl Into<gpui::ElementId>, theme: Theme) -> Control {
         .key_context("UiControl")
         .tab_stop(true)
 }
-
-/// The height of a [`floating_button`]; labels floating beside one center on it.
-pub const FLOATING_BUTTON_HEIGHT: f32 = 32.;
-
-/// An outlined icon-and-text control that floats over content; `label` is its
-/// tooltip and accessible name, `text` what it shows.
-pub fn floating_button(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<gpui::SharedString>,
-    icon: Icon,
-    text: impl Into<gpui::SharedString>,
-    theme: Theme,
-    enabled: bool,
-) -> Control {
-    let p = theme.pdf_style();
-    let label = label.into();
-    outlined(control_base(id, label.clone(), theme, enabled), theme)
-        .h(px(FLOATING_BUTTON_HEIGHT))
-        .px_3()
-        .py_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .child(
-            gpui::svg()
-                .data(icon.data())
-                .size(px(super::tokens::ICON))
-                .text_color(p.header_fg),
-        )
-        .child(text.into())
-        .tooltip(crate::ui::style::tooltip(label.to_string(), theme))
-}

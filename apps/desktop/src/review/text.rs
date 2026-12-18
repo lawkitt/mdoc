@@ -95,11 +95,10 @@ pub(super) const FIELD_NO_LONGER_AVAILABLE: &str = "Field no longer available";
 
 // ---- The view switcher and Side by side ---------------------------------------------
 
-pub(super) const ORIGINAL: &str = "Original";
+pub(super) const TEXT: &str = crate::commands::table::SHOW_EDIT_VIEW.label;
+pub(super) const READ_ONLY: &str = "Read-only";
 pub(super) const PSEUDONYMIZED: &str = crate::commands::table::SHOW_PSEUDONYMIZED_VIEW.label;
-pub(super) const SWITCH_COLUMN: &str = "Switch column";
 pub(super) const CLOSE_REPLY: &str = "Close reply (Esc)";
-pub(super) const CLOSE_SIDE_BY_SIDE: &str = "Close side by side (Esc)";
 
 // ---- The Replacements panel and its setup card --------------------------------------
 

@@ -171,9 +171,7 @@ impl DocumentView {
     /// Opening it there starts no review.
     pub(crate) fn show_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inspector = Inspector::Notes;
-        if !self.replacements_open() {
-            self.open_inspector(window, cx);
-        }
+        self.open_inspector(window, cx);
         self.ensure_notes_editor(window, cx);
         if let Some(editor) = self.notes.editor() {
             window.focus(&editor.read(cx).focus_handle(cx), cx);

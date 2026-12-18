@@ -193,9 +193,11 @@ pub(crate) const SHOW_ORIGINAL_VIEW: Command =
 pub(crate) const SHOW_PSEUDONYMIZED_VIEW: Command = Command::new(text::PSEUDONYMIZED, || {
     Box::new(document::ShowPseudonymizedView)
 });
+pub(crate) const COMPARE_ORIGINAL: Command = Command::new(text::COMPARE_ORIGINAL, || {
+    Box::new(document::CompareOriginal)
+});
 pub(crate) const SIDE_BY_SIDE: Command =
-    Command::new(text::SIDE_BY_SIDE, || Box::new(document::ToggleCompare))
-        .menu(text::SIDE_BY_SIDE_MENU);
+    Command::new(text::SIDE_BY_SIDE, || Box::new(document::ToggleCompare));
 pub(crate) const SHOW_REPLACEMENTS: Command = Command::new(text::SHOW_REPLACEMENTS, || {
     Box::new(document::ShowReplacements)
 });

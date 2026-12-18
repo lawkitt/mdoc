@@ -127,8 +127,6 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A narrow window showing the source switches back to the Markdown.
-        self.original_selected = false;
         self.panel_select_mention(annotation, cx);
         self.activate_annotation(annotation, window, cx);
     }
@@ -272,7 +270,6 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         // Like a kept marker in the text: the popup opens on it, unticked.
-        self.original_selected = false;
         self.reveal_replacement_offset(start, cx);
         self.activate_annotation(KEPT_ID | start as u64, window, cx);
         cx.notify();

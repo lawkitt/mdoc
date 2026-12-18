@@ -41,6 +41,9 @@ impl DocumentView {
     ) {
         match view {
             ReadingView::Original => {
+                if self.compare.is_some() {
+                    self.close_compare(window, cx);
+                }
                 self.original_selected = true;
                 if !self.preview.visible() {
                     self.toggle_preview(window, cx);
@@ -51,7 +54,8 @@ impl DocumentView {
             }
             ReadingView::Text | ReadingView::ForAi => {
                 let leaving_original = self.original_selected;
-                if self.original_selected && self.preview.visible() {
+                // Beside the text too: choosing one view ends a comparison.
+                if self.preview.visible() {
                     self.toggle_preview(window, cx);
                 }
                 self.original_selected = false;

@@ -28,9 +28,9 @@ use gpui::{
 use std::time::Duration;
 
 pub use buttons::{
-    FLOATING_BUTTON_HEIGHT, action_control, close_control, control, destructive_button,
-    filled_button, floating_button, header_icon, header_icon_untipped, header_menu_icon, key_hint,
-    link_button, primary_button, small_button, split_button,
+    action_control, close_control, control, destructive_button, filled_button, header_icon,
+    header_icon_untipped, header_menu_icon, key_hint, link_button, primary_button, small_button,
+    split_button,
 };
 pub use cards::{
     card_actions, card_error, card_hint, card_note, card_surface, card_text, card_title,
@@ -279,6 +279,7 @@ pub enum Icon {
     Search,
     More,
     PanelRight,
+    Compare,
     Help,
     Source,
     ChevronRight,
@@ -329,6 +330,7 @@ impl Icon {
             Self::Search => include_bytes!("../resources/ui/search.svg"),
             Self::More => include_bytes!("../resources/ui/more.svg"),
             Self::PanelRight => include_bytes!("../resources/ui/panel-right.svg"),
+            Self::Compare => include_bytes!("../resources/ui/compare.svg"),
             Self::Help => include_bytes!("../resources/ui/help.svg"),
             Self::Source => include_bytes!("../resources/ui/source.svg"),
             Self::ChevronRight => include_bytes!("../resources/ui/chevron-right.svg"),

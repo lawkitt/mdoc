@@ -86,6 +86,13 @@ pub(crate) const FIND_NAMES: &str = "Find names";
 pub(crate) const VIEW_TEXT: &str = crate::commands::table::SHOW_EDIT_VIEW.label;
 pub(crate) const VIEW_ORIGINAL: &str = crate::commands::table::SHOW_ORIGINAL_VIEW.label;
 pub(crate) const VIEW_FOR_AI: &str = crate::commands::table::SHOW_PSEUDONYMIZED_VIEW.label;
+pub(crate) const COMPARE: &str = "Compare";
+pub(crate) const PAIR_ORIGINAL: &str = "Text + Original";
+pub(crate) const PAIR_FOR_AI: &str = "Text + For AI";
+pub(crate) const STOP_COMPARING: &str = "Stop comparing";
+/// The lit Compare button while the window is too narrow for the open pair.
+pub(crate) const COMPARE_WAITS: &str =
+    "Widen the window to compare again. Click to stop comparing.";
 /// For AI's line above the outgoing text: its state first, then counts.
 pub(crate) const READY_TO_COPY: &str = "Ready to copy";
 pub(crate) const NOT_READY_TO_COPY: &str = "Not ready to copy";

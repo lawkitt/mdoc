@@ -17,7 +17,6 @@ impl DocumentView {
         // the alias blue.
         let theme = self.theme.get();
         let accent = theme.proposed();
-        let applied_accent = name_underline(theme);
         let review = &self.pii.review;
         let show_candidates = self.pii.reviewing;
         let mut candidates = review
@@ -64,22 +63,8 @@ impl DocumentView {
                 }
             } else {
                 let occurrence = applied.next().unwrap();
-                // Text: the real wording over one quiet blue hairline. For
-                // AI: the alias itself in blue, as it leaves, no line.
-                let for_ai = self.pii.for_ai;
-                mdoc_editor::SourceAnnotation {
-                    id: APPLIED_ID | occurrence.id,
-                    range: occurrence.range.clone(),
-                    color: gpui::transparent_black(),
-                    active_color: Hsla {
-                        a: 0.14,
-                        ..applied_accent
-                    },
-                    border: gpui::transparent_black(),
-                    text_color: for_ai.then(|| theme.applied_text()),
-                    underline: (!for_ai).then_some(applied_accent),
-                    line: mdoc_editor::UnderlineLine::Hairline,
-                }
+                let id = APPLIED_ID | occurrence.id;
+                replaced_mark(id, occurrence.range.clone(), self.pii.for_ai, theme)
             });
         }
         // Kept originals carry no line: they read as plain text. Hovered
@@ -245,6 +230,27 @@ impl DocumentView {
                 cx,
             )
         });
+    }
+}
+
+/// A replaced name's mark. In Text the real wording stands over one quiet
+/// blue hairline; in For AI the alias itself is blue, as it leaves, no line.
+pub(super) fn replaced_mark(
+    id: u64,
+    range: Range<usize>,
+    for_ai: bool,
+    theme: crate::ui::style::Theme,
+) -> mdoc_editor::SourceAnnotation {
+    let accent = name_underline(theme);
+    mdoc_editor::SourceAnnotation {
+        id,
+        range,
+        color: gpui::transparent_black(),
+        active_color: Hsla { a: 0.14, ..accent },
+        border: gpui::transparent_black(),
+        text_color: for_ai.then(|| theme.applied_text()),
+        underline: (!for_ai).then_some(accent),
+        line: mdoc_editor::UnderlineLine::Hairline,
     }
 }
 

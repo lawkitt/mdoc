@@ -4,7 +4,7 @@
 use super::{
     ClosePdf, DismissImportWarning, DocumentView, ExportMarkdown, ExtractNative, Inspector,
     OcrState, OpenSourceReply, RunOcr, Save, ShowEditView, ShowNotes, ShowOriginalView,
-    ShowPseudonymizedView, ShowReplacements, TogglePreview, ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
+    ShowPseudonymizedView, ShowReplacements, ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
     text::{self, find_counter},
 };
 use crate::{
@@ -29,7 +29,7 @@ pub(crate) fn button(label: &'static str, action: impl gpui::Action, theme: Them
 
 /// The widest the Markdown reading column gets at 100%.
 /// The prose measure: about 70 characters of 16 px text.
-pub(crate) const READING_WIDTH: f32 = 580.;
+pub(crate) const READING_WIDTH: f32 = 620.;
 
 impl DocumentView {
     /// Settings › General › Serif text.
@@ -376,7 +376,10 @@ impl Render for DocumentView {
                 || self.lifecycle.source_only());
             let whole = switch && show_original && !show_markdown;
             let pdf = pdf.clone();
-            pdf.update(cx, |pdf, cx| pdf.set_whole_view(whole, cx));
+            pdf.update(cx, |pdf, cx| {
+                pdf.set_whole_view(whole, cx);
+                pdf.set_closable(!switch, cx);
+            });
             if pdf.read(cx).is_loaded()
                 && let Some(tool) = self.preview.pending_tool.take()
             {
@@ -411,7 +414,7 @@ impl Render for DocumentView {
         let refusal_notice = (self.copy_refusal.as_ref())
             .map(|refusal| refusal.reason.clone())
             .map(|detail| self.notice("copy-refusal-notice", text::NOT_COPIED, detail, false, cx));
-        let minimum = (280. / content_width.max(620.)).min(0.5);
+        let minimum = (360. / content_width.max(620.)).min(0.5);
         let split = self
             .preview
             .split_ratio()
@@ -421,7 +424,12 @@ impl Render for DocumentView {
         let measured_owner = cx.entity().downgrade();
         let detached = self.title.detached.get();
         let body = div().relative().size_full().flex().flex_col().bg(palette.bg).text_color(palette.header_fg).text_size(px(crate::ui::tokens::TEXT_DOCUMENT))
-            .child(gpui::canvas(move |bounds, _, cx| { if measured_bounds.replace(bounds) != bounds { let _ = measured_owner.update(cx, |_, cx| cx.notify()); } }, |_, _, _, _| {}).absolute().inset_0())
+            .child(gpui::canvas(move |bounds, window, cx| {
+                if measured_bounds.replace(bounds) != bounds {
+                    // A notify while drawing asks for no new frame: after it.
+                    window.defer(cx, move |_, cx| { let _ = measured_owner.update(cx, |_, cx| cx.notify()); });
+                }
+            }, |_, _, _, _| {}).absolute().inset_0())
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
                 // Repaint so a replacement tooltip goes when the pointer leaves it.
                 if this.editor.read(cx).hovered_annotation().is_some() { cx.notify(); }
@@ -460,13 +468,11 @@ impl Render for DocumentView {
             )
             .child(div().flex().flex_1().min_h_0()
                 .when(!self.lifecycle.source_only() && show_markdown, |row| row.child(div().relative().flex().flex_1().min_w_0().h_full().flex().flex_col().text_size(px(crate::ui::tokens::TEXT_DOCUMENT * self.zoom))
-                    .child({ let column = self.switcher.column.clone(); gpui::canvas(move |bounds, _, _| column.set(bounds), |_, _, _, _| {}).absolute().inset_0() })
-                    .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| this.switcher_pointer(event.position, cx)))
                     .when(self.search.open(), |column| column.child(search_bar))
                     .child(if self.lifecycle.loading() || self.lifecycle.unavailable() {
                         div().p_6().child(if self.lifecycle.loading() { ui::activity("markdown-loading", text::LOADING_MARKDOWN, theme).into_any_element() } else { div().child(text::MARKDOWN_UNAVAILABLE).into_any_element() })
                             .when(self.lifecycle.unavailable(), |view| view.child(button(text::RETRY, RetryDocument, theme))).into_any_element()
-                    } else if let Some(compare) = self.compare_view(content_width, cx) {
+                    } else if let Some(compare) = self.compare_view(content_width, window, cx) {
                         compare
                     } else { div().flex_1().min_w_0().min_h_0().flex().flex_col()
                         // For AI's label stays put above the scrolling text.
@@ -476,7 +482,7 @@ impl Render for DocumentView {
                         // editor: each probe width (search-bar min-content, max content,
                         // 0 px) shaped it again, and a changing one missed every cache.
                         .child(div().id("document-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(&self.scroll).px_6().pt(px(top_inset)).pb(px(96.))
-                            .on_scroll(cx.listener(|this, _, _, cx| { this.wake_switcher(cx); cx.notify(); }))
+                            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                             // A click in the blank page under the last line puts the caret
                             // at the end, as in other editors; it used to take focus away
                             // from the editor, so typing went nowhere.
@@ -503,8 +509,8 @@ impl Render for DocumentView {
 )
             .children(setup_notice.filter(|_| !(show_markdown && self.lifecycle.source_only() && self.import.ocr_required().is_some()))).children(error_notice).children(refusal_notice)
             // The word popup anchors to the editor, hidden under before/after.
-            .children(self.pii_popup(cx).filter(|_| self.compare.is_none()))
-            .children(self.replacement_tip(window, cx).filter(|_| self.compare.is_none()));
+            .children(self.pii_popup(cx).filter(|_| !self.comparing_texts()))
+            .children(self.replacement_tip(window, cx).filter(|_| !self.comparing_texts()));
         // Sidebar collapsed: the header joins the title row and the document
         // sits in its own card below it.
         let content = if detached {
@@ -547,11 +553,11 @@ impl Render for DocumentView {
                     }
                 }),
             )
-            .on_action(cx.listener(|this, _: &TogglePreview, window, cx| {
-                if this.compare.is_none() {
-                    this.toggle_preview(window, cx)
-                }
-            }))
+            .on_action(
+                cx.listener(|this, _: &crate::document::CompareOriginal, window, cx| {
+                    this.toggle_pair(crate::document::comparing::Pair::Original, window, cx)
+                }),
+            )
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::import))
             .on_action(cx.listener(Self::copy_markdown))

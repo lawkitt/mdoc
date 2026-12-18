@@ -214,8 +214,7 @@ impl DocumentView {
         if self.compare.is_some() {
             self.close_compare(window, cx);
         }
-        // In a narrow window the Markdown pane must be the one shown.
-        self.original_selected = false;
+        self.leave_original(window, cx);
         self.search.replace_open = replace;
         self.search.open = true;
         self.refresh_markdown_search(SearchRefresh::Open, true, window, cx);

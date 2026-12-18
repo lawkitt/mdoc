@@ -8,21 +8,17 @@ use super::text;
 use super::{APPLIED_ID, CopyFrom};
 // What the moved bodies reach as `super::` from `actions`.
 use super::{check_hand_copies, restore};
-use crate::{document::DocumentView, ui::style};
-use gpui::{Context, Entity, FocusHandle, Pixels, Subscription};
+use crate::ui::style;
+use gpui::{Entity, FocusHandle, Pixels, Subscription};
 use std::{collections::HashMap, ops::Range};
 
-/// Below this width the view shows one column at a time.
-const NARROW: f32 = 720.;
-/// Where the column labels and Close float from the view's top.
-const FLOAT_TOP: f32 = 12.;
-/// A column label's height: 11 pt text and its border.
-const LABEL_HEIGHT: f32 = 22.;
+/// A column's heading, as tall as the Original's bar.
+const HEADING_HEIGHT: f32 = 38.;
 
 /// Which columns an open before/after view shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CompareMode {
-    /// Both columns (one at a time in a narrow window).
+    /// Both columns; without room for them, the text shows instead.
     Side,
     /// The restored AI reply, read-only.
     Reply,
@@ -41,6 +37,8 @@ pub(crate) struct CompareState {
     reply_key: Option<(u64, style::Theme)>,
     /// Scroll offsets at the last render, to tell which pane moved.
     last: std::cell::Cell<(Pixels, Pixels)>,
+    /// Which of Text and For AI the other follows, once one has moved.
+    text_leads: std::cell::Cell<Option<bool>>,
     focus: FocusHandle,
     /// Editor/review revisions and theme shown; warm renders do no content scan.
     key: Option<(u64, u64, style::Theme)>,
@@ -51,8 +49,8 @@ pub(crate) struct CompareState {
     marks: Vec<(Range<usize>, Range<usize>)>,
     /// Opening hid the PDF preview; closing shows it again.
     hid_preview: bool,
-    /// In a narrow window, the one column shown is the original.
-    original_only: bool,
+    /// Side by side waits for room: the text shows in its place.
+    waiting: std::cell::Cell<bool>,
     pub(crate) mode: CompareMode,
     _subscriptions: [Subscription; 3],
 }
@@ -113,6 +111,10 @@ fn mapped_offset(offset: usize, marks: &[(Range<usize>, Range<usize>)], reverse:
 }
 
 impl CompareState {
+    /// The For AI column, whose text is the document's own.
+    pub(crate) fn for_ai_column(&self) -> (&Entity<mdoc_editor::EditorState>, &gpui::ScrollHandle) {
+        (&self.current, &self.right)
+    }
     pub(crate) fn reply_editor(&self) -> &Entity<mdoc_editor::EditorState> {
         &self.reply
     }
@@ -155,36 +157,5 @@ impl CompareState {
         Entity<mdoc_editor::EditorState>,
     ) {
         (self.original.clone(), self.current.clone())
-    }
-}
-
-/// How long the view pill stays after the last pointer, scroll, zoom or view
-/// change before it fades, so it does not rest over the text.
-pub(crate) const SWITCHER_IDLE: std::time::Duration = std::time::Duration::from_millis(1500);
-/// The pointer this close to the bottom of the text column wakes the pill.
-const SWITCHER_REACH: f32 = 96.;
-
-/// Whether the floating view pill shows. It rests hidden but still takes
-/// clicks; the pointer reaches it only through the bottom band that wakes it.
-#[derive(Default)]
-pub(crate) struct SwitcherRest {
-    pub(crate) awake: bool,
-    pub(crate) hovered: bool,
-    /// When it last appeared or began to fade; `None` before the first change.
-    changed_at: Option<std::time::Instant>,
-    idle: Option<gpui::Task<()>>,
-    /// The Markdown column, measured while drawing.
-    pub(crate) column: std::rc::Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
-}
-
-impl SwitcherRest {
-    pub(crate) fn shown(&self) -> bool {
-        self.awake || self.hovered
-    }
-    fn settle(&mut self, was_shown: bool, cx: &mut Context<DocumentView>) {
-        if self.shown() != was_shown {
-            self.changed_at = Some(std::time::Instant::now());
-            cx.notify();
-        }
     }
 }

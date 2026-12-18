@@ -138,6 +138,30 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture_with("focus-original", json!({}))?;
     restore(d)?;
+    // Compare's menu, then both pairs.
+    let on_view =
+        |d: &mut Driver, f: fn(&mut DocumentView, &mut Window, &mut Context<DocumentView>)| {
+            d.change(|w, window, cx| {
+                w.active_view()
+                    .unwrap()
+                    .update(cx, |v, cx| f(v, window, cx))
+            })
+        };
+    use crate::document::{DocumentView, ReadingView, comparing::Pair};
+    use gpui::{Context, Window};
+    on_view(d, |v, window, cx| {
+        v.show_reading_view(ReadingView::Text, window, cx);
+        v.toggle_compare_menu(window, cx);
+    })?;
+    d.capture_with("compare-menu", json!({}))?;
+    restore(d)?;
+    on_view(d, |v, window, cx| v.show_pair(Pair::Original, window, cx))?;
+    d.capture_with("compare-original", json!({}))?;
+    restore(d)?;
+    on_view(d, |v, window, cx| v.show_pair(Pair::ForAi, window, cx))?;
+    d.capture_with("compare-for-ai", json!({}))?;
+    restore(d)?;
+    on_view(d, |v, window, cx| v.leave_pair(window, cx))?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.show_reading_view(crate::document::ReadingView::Text, window, cx)
