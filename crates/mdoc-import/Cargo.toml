@@ -62,7 +62,7 @@ lopdf = { version = "0.45", default-features = false }
 ttf-parser = "0.25"
 # The TIFF tests' decoded twin of a fax page (image_pdf::tiff), a CCITT
 # decoder independent of PDFium. Already in the tree through gpui-pdf's hayro.
-hayro-ccitt = "0.5"
+hayro-ccitt = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 # Recognition defaults read the keyboard layouts.
