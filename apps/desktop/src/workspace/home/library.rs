@@ -7,6 +7,7 @@ use crate::ui;
 use crate::workspace::cards::{Controls, DocumentCard, grid_columns};
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::palette::key;
+use crate::workspace::sidebar::tree_ui::{kind_word, shared_titles};
 use crate::workspace::{New, NewProject, Open, PasteAiResponse, Workspace, home};
 use gpui::{AnyElement, Context, Hsla, SharedString, Window, div, prelude::*, px};
 use mdoc_store::document_id::VaultId;
@@ -288,6 +289,7 @@ impl Workspace {
                 None => text::UNFILED.to_string(),
             }
         };
+        let shared = shared_titles(&documents);
         let now = home::now();
         let stacked = width < CONTINUE_STACKS;
         let columns = f32::from(columns);
@@ -303,17 +305,12 @@ impl Workspace {
             .flex_col()
             .gap(px(2.));
         for (i, card) in strip.cards.into_iter().enumerate() {
-            // Its format, where another document beside it has its title, as
-            // the sidebar's rows show it.
+            // Its format where the title is shared, as in the sidebar.
             let format = match &card {
-                home::Card::Document { summary, .. } => (documents.iter())
-                    .any(|other| {
-                        other.id != summary.id
-                            && other.title == summary.title
-                            && other.project == summary.project
-                    })
-                    .then(|| crate::workspace::sidebar::tree_ui::kind_word(summary)),
-                home::Card::Reply(_) => None,
+                home::Card::Document { summary, .. } if shared.contains(summary.title.as_str()) => {
+                    Some(kind_word(summary))
+                }
+                _ => None,
             };
             let (icon, title, place, alert) = match &card {
                 home::Card::Document { summary, .. } => (
