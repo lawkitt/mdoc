@@ -105,7 +105,8 @@ renders show the screens. Terms are in
   then the model. The sample Project never needs review; Remove sample
   deletes it whole, for good.
 - Continue shows documents needing review and replies saved this week,
-  newest first, three rows. A document needs review until it is saved
+  newest first, three rows. Same-titled rows show their format. A document
+  needs review until it is saved
   Ready, or while a live view has proposals; one kept from AI never does.
 - The palette searches titles and Project names from the manifest; every
   query word must match. Title prefixes rank first, then word starts, then

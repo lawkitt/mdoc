@@ -59,6 +59,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     std::thread::sleep(Duration::from_millis(1_100));
     // Same second or not, newest first and by title agree.
     document("Witness statement", Some(&smith), SourceKind::Pdf)?;
+    // One title twice: Continue's rows tell them apart by format.
+    document("Lease agreement", Some(&lease), SourceKind::Word)?;
     document("Lease agreement", Some(&lease), SourceKind::Pdf)?;
     document(
         "Notes from the first call with the landlord's agent about the deposit",

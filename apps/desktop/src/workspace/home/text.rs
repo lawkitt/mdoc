@@ -133,8 +133,15 @@ pub(crate) const UNFILED: &str = "Unfiled";
 /// A reply card's status.
 pub(crate) const SAVED_REPLY: &str = "Saved reply";
 /// A card as a screen reader reads it.
-pub(crate) fn card_label(title: &str, place: &str, status: &str, age: &str) -> String {
-    format!("{title}, {place}, {status}, {age}")
+pub(crate) fn card_label(
+    title: &str,
+    format: Option<&str>,
+    place: &str,
+    status: &str,
+    age: &str,
+) -> String {
+    let format = format.map_or_else(String::new, |format| format!(", {format}"));
+    format!("{title}{format}, {place}, {status}, {age}")
 }
 
 /// How long ago, under an hour, a day and a week.

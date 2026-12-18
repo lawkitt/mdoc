@@ -303,6 +303,18 @@ impl Workspace {
             .flex_col()
             .gap(px(2.));
         for (i, card) in strip.cards.into_iter().enumerate() {
+            // Its format, where another document beside it has its title, as
+            // the sidebar's rows show it.
+            let format = match &card {
+                home::Card::Document { summary, .. } => (documents.iter())
+                    .any(|other| {
+                        other.id != summary.id
+                            && other.title == summary.title
+                            && other.project == summary.project
+                    })
+                    .then(|| crate::workspace::sidebar::tree_ui::kind_word(summary)),
+                home::Card::Reply(_) => None,
+            };
             let (icon, title, place, alert) = match &card {
                 home::Card::Document { summary, .. } => (
                     ui::Icon::Document,
@@ -326,7 +338,7 @@ impl Workspace {
                 text::SAVED_REPLY
             };
             let age = home::age(card.at(), now);
-            let label = text::card_label(&title, &place, status, &age);
+            let label = text::card_label(&title, format, &place, status, &age);
             let focus = controls.focus_of(card.id(), cx);
             let of = match &card {
                 home::Card::Document { summary, .. } => {
@@ -376,6 +388,19 @@ impl Workspace {
                         .truncate()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .child(title);
+                    let title = div()
+                        .min_w_0()
+                        .flex()
+                        .items_baseline()
+                        .gap_2()
+                        .child(title)
+                        .children(format.map(|format| {
+                            div()
+                                .flex_shrink_0()
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                                .text_color(p.header_muted)
+                                .child(format)
+                        }));
                     let place = div()
                         .min_w_0()
                         .truncate()
