@@ -265,6 +265,16 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         }
     })?;
     d.capture("sample-for-ai")?;
+    // After Copy for AI the guide says what comes next.
+    d.change(|w, _, cx| {
+        if let Some(view) = w.active_view() {
+            view.update(cx, |v, cx| {
+                v.copied_for_ai = true;
+                cx.notify();
+            });
+        }
+    })?;
+    d.capture("sample-copied")?;
     // Its guide's last step: the reply, with the real names back.
     d.change(|w, window, cx| {
         let reply = (w.active_view()).and_then(|view| view.read(cx).sample_reply.clone());

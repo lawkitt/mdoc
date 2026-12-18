@@ -10,7 +10,7 @@ use crate::workspace::{
 };
 use gpui::{Context, PromptLevel, Window};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{ProjectDocuments, VaultError};
+use mdoc_vault::{ProjectDocuments, ReplyOwner, VaultError};
 
 impl Workspace {
     /// Ask, then delete the Project: a non-empty one asks whether its
@@ -31,11 +31,18 @@ impl Workspace {
             self.test_only.asked_to_delete.push_back(members.clone());
         }
         let count = members.len();
+        // Its documents' replies follow them; its own go either way.
+        let own = ReplyOwner::Project(project_id.clone());
+        let replies = (self.vault.vault()).map_or(0, |vault| {
+            (vault.replies().iter())
+                .filter(|reply| reply.owner == own)
+                .count()
+        });
         let answer = if count == 0 {
             window.prompt(
                 PromptLevel::Critical,
                 &text::delete_project_question(&name),
-                Some(text::DELETE_EMPTY_DETAIL),
+                Some(&text::delete_empty_detail(replies)),
                 &[text::DELETE_BUTTON, crate::ui::text::CANCEL],
                 cx,
             )
@@ -43,7 +50,7 @@ impl Workspace {
             window.prompt(
                 PromptLevel::Warning,
                 &text::delete_project_question(&name),
-                Some(&text::delete_detail(count)),
+                Some(&text::delete_detail(count, replies)),
                 &[
                     gpui::PromptButton::new(text::MOVE_TO_UNFILED),
                     gpui::PromptButton::new(text::DELETE_DOCUMENTS),

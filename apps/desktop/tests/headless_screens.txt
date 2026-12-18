@@ -169,6 +169,7 @@ welcome-model
 home-sample
 sample-text
 sample-for-ai
+sample-copied
 sample-reply
 review-scanning
 review-long-counts

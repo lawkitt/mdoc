@@ -44,5 +44,5 @@ pub(crate) fn model_body(megabytes: Option<u64>) -> String {
 pub(crate) const SAMPLE_NOTE: &str =
     "You can try the sample immediately and download the model later in Settings.";
 pub(crate) const DOWNLOAD: &str = "Download now";
-pub(crate) const NOT_NOW: &str = "Not now";
+pub(crate) const NOT_NOW: &str = "Continue without downloading";
 pub(crate) const BACK: &str = "‹ Back";

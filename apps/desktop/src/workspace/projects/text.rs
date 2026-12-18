@@ -433,25 +433,44 @@ pub(crate) fn merged_names_apart(title: &str) -> String {
 pub(crate) fn delete_project_question(name: &str) -> String {
     format!("Delete the Project “{name}”?")
 }
-/// The question's detail for an empty Project, and its button.
-pub(crate) const DELETE_EMPTY_DETAIL: &str = "Its names and its AI replies are deleted from this computer. This cannot \
-                     be undone.";
+/// The question's detail for a Project with no documents and `replies` of
+/// its own, and its button.
+pub(crate) fn delete_empty_detail(replies: usize) -> String {
+    let names = "Its names are deleted from this computer. This cannot be undone.";
+    match replies {
+        0 => names.into(),
+        n => format!("{names}\n\n{}.", replies_lost(n)),
+    }
+}
 pub(crate) const DELETE_BUTTON: &str = "Delete";
-/// The question's detail with `count` documents.
-pub(crate) fn delete_detail(count: usize) -> String {
-    let choice = if count == 1 {
-        "Move its document to Unfiled, keeping its name replacements, or delete it with the \
-         Project."
-            .to_string()
+/// The question's detail with `count` documents and `replies` of the
+/// Project's own, which go whichever answer is taken.
+pub(crate) fn delete_detail(count: usize, replies: usize) -> String {
+    let (choice, them) = if count == 1 {
+        let choice = "Move its document to Unfiled, keeping its name replacements, or delete it \
+                      with the Project. This cannot be undone.";
+        (choice.to_string(), "document")
     } else {
-        format!(
+        let choice = format!(
             "Move its {count} documents to Unfiled, keeping their name replacements, or delete \
-             them with the Project."
-        )
+             them with the Project. This cannot be undone."
+        );
+        (choice, "documents")
     };
-    format!(
-        "{choice}\n\nThe Project's own AI replies are deleted either way. This cannot be undone."
-    )
+    match replies {
+        0 => choice,
+        n => format!(
+            "{choice}\n\n{}, even if you move the {them} to Unfiled.",
+            replies_lost(n)
+        ),
+    }
+}
+/// The Project's own replies, gone with it.
+fn replies_lost(n: usize) -> String {
+    match n {
+        1 => "1 saved AI reply will be permanently deleted".into(),
+        n => format!("{n} saved AI replies will be permanently deleted"),
+    }
 }
 /// The question's buttons with documents.
 pub(crate) const DELETE_DOCUMENTS: &str = "Delete Documents";

@@ -206,8 +206,19 @@ impl Render for ConfirmDialog {
                 }))
                 .on_key_down(cx.listener(Self::key_down))
                 .child(ui::card_title(self.message.clone()))
+                // A second paragraph is the part not to miss: in full strength.
                 .when_some(self.detail.clone(), |v, detail| {
-                    v.child(ui::card_text(detail, theme))
+                    match detail.split_once("\n\n") {
+                        Some((first, notable)) => {
+                            v.child(ui::card_text(first.to_string(), theme)).child(
+                                ui::card_text(notable.to_string(), theme)
+                                    .pt_1()
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(palette.header_fg),
+                            )
+                        }
+                        None => v.child(ui::card_text(detail, theme)),
+                    }
                 })
                 .child({
                     let (leading, trailing) = self.order();

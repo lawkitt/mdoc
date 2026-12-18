@@ -163,15 +163,12 @@ pub fn guide_strip(
         .text_size(super::tokens::text(super::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
         .child(div().flex_1().min_w_0().child(words));
-    let next = super::control(
+    let next = super::primary_button(
         gpui::SharedString::from(format!("{id}-next")),
         format!("{action} →"),
         theme,
         true,
     )
-    .flex_shrink_0()
-    .text_size(super::tokens::text(super::tokens::TEXT_BODY))
-    .font_weight(gpui::FontWeight::SEMIBOLD)
-    .text_color(p.header_fg);
+    .text_size(super::tokens::text(super::tokens::TEXT_BODY));
     (strip, next)
 }

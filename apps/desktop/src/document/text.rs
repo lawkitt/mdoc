@@ -689,4 +689,6 @@ pub(crate) const SAMPLE_REPLACED: &str = "This fictional agreement is ready to t
 pub(crate) const PREVIEW_FOR_AI: &str = "Preview for AI";
 pub(crate) const SAMPLE_RESTORE: &str =
     "This is what the AI would see. Open the sample reply to see the original names restored.";
+/// After Copy for AI, in Text or For AI.
+pub(crate) const SAMPLE_COPIED: &str = "Copied. Now see how mdoc restores the original names.";
 pub(crate) const VIEW_SAMPLE_REPLY: &str = "View sample reply";
