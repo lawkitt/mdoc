@@ -365,6 +365,10 @@ impl PdfView {
     /// with Shift extend the one there is. A press beside the pages (the
     /// gaps, a host's cards) leaves it.
     pub(crate) fn press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        // A press on the pages leaves the page field: ⌘A and ⌘C act on the
+        // document again.
+        self.page_input = None;
+        self.page_selected = false;
         self.select.menu = None;
         self.select.moved = false;
         let Some((page, at, true)) = self.locate(event.position) else {

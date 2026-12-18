@@ -1904,7 +1904,8 @@ impl PdfView {
     /// typing replaces it.
     fn start_page_input(&mut self) {
         if self.page_input.is_none() {
-            self.page_input = Some((self.current_page_index() + 1).to_string());
+            // The page the counter shows, so Enter stays where it is.
+            self.page_input = Some((self.counter_page_index() + 1).to_string());
             self.page_selected = true;
         }
     }
@@ -2990,10 +2991,10 @@ impl Render for PdfView {
                     this.go_to_page(last, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &GoToPage, _, cx| {
-                this.start_page_input();
-                cx.notify();
-            }))
+            // As a click on the field: it takes focus from Find too.
+            .on_action(
+                cx.listener(|this, _: &GoToPage, window, cx| this.run_tool(Tool::Page, window, cx)),
+            )
             // While the page field is edited, ⌘C and ⌘A act on its digits.
             .on_action(cx.listener(|this, _: &Copy, _, cx| match &this.page_input {
                 Some(buf) => {
