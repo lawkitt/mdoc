@@ -2,9 +2,9 @@
 //! each mention shown with the words around it.
 mod actions;
 mod view;
-use super::{DropTarget, MappingAction, PanelDrag, PanelFilter, PanelMenu, checklist::Tick};
+use super::{DropTarget, MappingAction, PanelDrag, PanelFilter, PanelMenu};
 pub(super) use crate::review::text::replacement_summary;
-use crate::{document::DocumentView, review::APPLIED_ID};
+use crate::{document::DocumentView, review::APPLIED_ID, ui::Check};
 use gpui::App;
 use mdoc_pii::{Category, merge_hints::MergeHint};
 use std::{
@@ -31,11 +31,11 @@ pub(super) struct ReplacementRow {
 }
 
 impl ReplacementRow {
-    pub(super) fn tick(&self) -> Tick {
+    pub(super) fn tick(&self) -> Check {
         match (self.mentions > 0, self.kept > 0) {
-            (true, false) => Tick::On,
-            (true, true) => Tick::Mixed,
-            _ => Tick::Off,
+            (true, false) => Check::On,
+            (true, true) => Check::Mixed,
+            _ => Check::Off,
         }
     }
     fn visible(&self, query: &str, filter: PanelFilter) -> bool {

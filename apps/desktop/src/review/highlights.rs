@@ -255,7 +255,7 @@ pub(super) fn replaced_mark(
         color: gpui::transparent_black(),
         active_color: Hsla { a: 0.14, ..accent },
         border: gpui::transparent_black(),
-        text_color: for_ai.then(|| theme.applied_text()),
+        text_color: for_ai.then(|| theme.applied()),
         underline: (!for_ai).then_some(accent),
         line: mdoc_editor::UnderlineLine::Hairline,
     }

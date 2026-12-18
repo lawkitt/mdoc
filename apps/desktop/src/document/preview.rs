@@ -903,17 +903,7 @@ impl DocumentView {
         self.preview.begin(path)
     }
 
-    pub(crate) fn load_preview(
-        &mut self,
-        path: PathBuf,
-        docx: Option<docx_preview::DocxPreview>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.load_preview_source(path.clone(), PdfSource::Path(path), docx, window, cx);
-    }
-
-    /// [`Self::load_preview`] drawing `source`, which may be bytes in memory
+    /// Load the preview drawing `source`, which may be bytes in memory
     /// with a password, for the document at `path`.
     pub(crate) fn load_preview_source(
         &mut self,
@@ -1112,7 +1102,10 @@ impl DocumentView {
         self.read_annotations(path.clone(), password.clone(), window, cx);
         match password {
             Some(password) => self.load_locked_pdf(path, password, window, cx),
-            None => self.load_preview(path, None, window, cx),
+            None => {
+                let source = PdfSource::Path(path.clone());
+                self.load_preview_source(path, source, None, window, cx)
+            }
         }
     }
 

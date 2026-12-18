@@ -424,7 +424,7 @@ impl Panel {
                     .child(
                         self.reveal(
                             "ai-consent-yes",
-                            ui::action_control("ai-consent-yes", primary, theme, true, true),
+                            ui::primary_button("ai-consent-yes", primary, theme, true),
                             true,
                             cx,
                         )

@@ -261,7 +261,6 @@ impl Workspace {
                         .h(px(crate::ui::tokens::ROW_BUTTON))
                         .child(crate::workspace::sidebar::tree_ui::kind_icon(
                             SharedString::from(format!("{prefix}-kind-{index}")),
-                            ui::Icon::Document,
                             crate::workspace::sidebar::tree_ui::kind_label(card.summary),
                             theme,
                         ))

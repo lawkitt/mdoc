@@ -13,13 +13,13 @@ pub fn copy_label(copied: bool, label: &'static str) -> &'static str {
 /// colour, after a 12 px check; else its text in `idle`.
 pub fn copied_look(control: Control, copied: bool, idle: Hsla, theme: Theme) -> Control {
     control
-        .text_color(if copied { theme.applied_text() } else { idle })
+        .text_color(if copied { theme.applied() } else { idle })
         .when(copied, |button| {
             button.child(
                 gpui::svg()
                     .data(Icon::Check.data())
                     .size(px(super::tokens::ICON_SMALL))
-                    .text_color(theme.applied_text()),
+                    .text_color(theme.applied()),
             )
         })
 }

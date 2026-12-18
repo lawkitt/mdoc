@@ -294,8 +294,6 @@ impl DocumentView {
             .into_any_element()
     }
 
-    /// The header's "From AI reply": opens the reply on its page, or says
-    /// it was deleted.
     /// The sample's guide above its text: in Text, to For AI; in For AI, to
     /// its reply, where the names come back (#1437). Copy for AI goes there
     /// from either.
@@ -332,6 +330,8 @@ impl DocumentView {
         )
     }
 
+    /// The header's "From AI reply": opens the reply on its page, or says
+    /// it was deleted.
     pub(crate) fn reply_origin_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let from = self.from_reply.clone()?;
         let theme = self.theme.get();

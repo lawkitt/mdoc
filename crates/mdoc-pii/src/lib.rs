@@ -578,15 +578,6 @@ impl Review {
     pub fn not_a_name_pairs(&self) -> Vec<(String, String)> {
         self.key_pairs(self.not_a_name_wordings())
     }
-    /// The kept mentions as (identity key, wording) pairs: what a Project
-    /// save puts back after an undone Not a name.
-    pub fn kept_pairs(&self) -> Vec<(String, String)> {
-        self.key_pairs(
-            self.kept_mentions()
-                .into_iter()
-                .map(|(_, wording, identity)| (identity, wording)),
-        )
-    }
     fn key_pairs(
         &self,
         pairs: impl IntoIterator<Item = (Option<u64>, Arc<str>)>,
@@ -598,34 +589,6 @@ impl Review {
                 Some((key, wording.to_string()))
             })
             .collect()
-    }
-    /// Not a name again, with no undo step, for the proposed mentions of
-    /// these (identity key, wording) pairs: a document opening in a Project
-    /// that keeps them for another of its documents.
-    pub fn leave_off(&mut self, pairs: &[(String, String)]) {
-        if pairs.is_empty() {
-            return;
-        }
-        let pending: Vec<_> = self
-            .candidates()
-            .iter()
-            .filter(|c| {
-                let Some(variant) = self.variant(c.variant) else {
-                    return false;
-                };
-                let key = self
-                    .occurrence_identity(c.variant, &c.range)
-                    .and_then(|id| self.identity(id))
-                    .map(|identity| identity.key.as_str());
-                pairs
-                    .iter()
-                    .any(|(k, w)| w == variant.original.as_ref() && key == Some(k.as_str()))
-            })
-            .map(|c| (c.variant, c.range.clone()))
-            .collect();
-        if !pending.is_empty() {
-            self.not_a_name_mentions(pending, &HashSet::new());
-        }
     }
     /// Whether every mention of `variant` is taken off as Not a name: its
     /// wording names nothing any more.
@@ -1845,14 +1808,6 @@ impl Review {
             return None;
         }
         self.variant(id).map(|variant| variant.category)
-    }
-    /// The alias adding new wording `original` in `category` gives: the
-    /// identity it normalizes to there, else the next free one.
-    pub fn manual_alias(&self, original: &str, category: Category) -> String {
-        self.identities
-            .normalized_identity(original, category)
-            .and_then(|id| self.identity(id))
-            .map_or_else(|| self.next_alias(category), |i| i.alias.clone())
     }
     #[cfg(test)]
     pub(crate) fn set_replacement(&mut self, id: u64, replacement: &str) {

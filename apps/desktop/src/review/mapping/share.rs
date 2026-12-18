@@ -194,7 +194,6 @@ impl DocumentView {
                                                     text::MOVE_TO_PROJECT,
                                                     theme,
                                                     true,
-                                                    false,
                                                 )
                                                 .when(cfg!(test), |v| {
                                                     v.debug_selector(|| {

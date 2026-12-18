@@ -75,11 +75,7 @@ impl Panel {
                         crate::ui::focus_ring(("select-model", index), theme)
                             .role(gpui::Role::RadioButton)
                             .aria_label(models::title(model))
-                            .aria_toggled(if selected {
-                                gpui::Toggled::True
-                            } else {
-                                gpui::Toggled::False
-                            })
+                            .aria_toggled(selected.into())
                             .key_context("UiControl")
                             .tab_index(0)
                             .tab_stop(selectable)

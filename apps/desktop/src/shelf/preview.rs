@@ -441,16 +441,8 @@ fn is_prose(text: &str) -> bool {
 }
 
 /// `line` without its blockquote markers (`>`, nested `>>` too).
-fn unquoted(line: &str) -> &str {
-    unquote(line, usize::MAX)
-}
-
-/// `line` without up to `levels` blockquote markers.
-fn unquote(mut line: &str, levels: usize) -> &str {
-    for _ in 0..levels {
-        let Some(prefix) = lines::blockquote_prefix(line) else {
-            break;
-        };
+fn unquoted(mut line: &str) -> &str {
+    while let Some(prefix) = lines::blockquote_prefix(line) {
         // One prefix may hold nested `>>`: count each `>`.
         let markers = line[..prefix].matches('>').count();
         if markers > 1 {

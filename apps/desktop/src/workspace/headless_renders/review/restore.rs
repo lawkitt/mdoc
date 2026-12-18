@@ -43,7 +43,7 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     )?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            v.set_view_mode(None, window, cx);
+            v.close_compare(window, cx);
             // Start this Share Tab walk in the panel. The document editor's
             // Tab indents text and intentionally stays in its own region.
             window.focus(&v.replacements_focus(), cx);

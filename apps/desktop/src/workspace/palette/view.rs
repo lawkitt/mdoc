@@ -163,7 +163,7 @@ impl Workspace {
                                 }),
                             )
                             .on_action(cx.listener(|this, _: &PaletteConfirm, window, cx| {
-                                this.palette_confirm(None, window, cx)
+                                this.palette_confirm(window, cx)
                             }))
                             .on_action(cx.listener(|this, _: &PaletteClose, window, cx| {
                                 this.close_palette(window, cx)

@@ -87,7 +87,7 @@ impl DocumentView {
                 ReplyEffect::ShowReply => {
                     // Typing goes on in the box while the view opens beside it.
                     let focused = window.focused(cx);
-                    self.set_view_mode(Some(CompareMode::Reply), window, cx);
+                    self.show_reply(window, cx);
                     if let Some(focus) = focused {
                         window.focus(&focus, cx);
                     }
@@ -186,7 +186,7 @@ impl DocumentView {
             return;
         };
         if !self.showing_reply() {
-            self.set_view_mode(Some(CompareMode::Reply), window, cx);
+            self.show_reply(window, cx);
         }
         let id = UNRESOLVED_ID | range.start as u64;
         if let Some(editor) = self.compare.as_ref().map(|c| c.reply_editor().clone()) {

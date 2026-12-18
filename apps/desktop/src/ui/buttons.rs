@@ -9,7 +9,6 @@ pub fn action_control(
     label: impl Into<gpui::SharedString>,
     theme: Theme,
     enabled: bool,
-    primary: bool,
 ) -> Control {
     let p = theme.pdf_style();
     control(id, label, theme, enabled)
@@ -17,7 +16,6 @@ pub fn action_control(
         .py_1()
         .border_1()
         .border_color(p.border)
-        .when(primary, |v| outlined(v, theme))
 }
 
 /// The prominent-action look shared by primary and floating buttons: an
@@ -152,7 +150,7 @@ pub fn key_hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-/// A header icon control, a tool's height,, quieter than [`icon_button`].
+/// A header icon control, a tool's height.
 pub fn header_icon(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,

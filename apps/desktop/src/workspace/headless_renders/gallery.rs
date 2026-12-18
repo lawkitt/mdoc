@@ -67,8 +67,8 @@ impl Gallery {
                     .into_any_element(),
                 ui::filled_button("g-filled-off", "Copy for AI", theme, false).into_any_element(),
                 ui::primary_button("g-primary", "Find names", theme, true).into_any_element(),
-                ui::action_control("g-action", "Move…", theme, true, false).into_any_element(),
-                ui::action_control("g-action-off", "Move…", theme, false, false).into_any_element(),
+                ui::action_control("g-action", "Move…", theme, true).into_any_element(),
+                ui::action_control("g-action-off", "Move…", theme, false).into_any_element(),
                 ui::destructive_button("g-destructive", "Delete", theme, true).into_any_element(),
                 ui::destructive_button("g-destructive-off", "Delete", theme, false)
                     .into_any_element(),
@@ -230,7 +230,6 @@ impl Gallery {
                 "g-menu-paste",
                 "Paste AI reply",
                 None,
-                None,
                 theme,
                 false,
                 Some("Find names first.".into()),
@@ -255,7 +254,7 @@ impl Gallery {
                     .gap_2()
                     .pt_2()
                     .child(
-                        ui::action_control("g-dialog-cancel", "Cancel", theme, true, false)
+                        ui::action_control("g-dialog-cancel", "Cancel", theme, true)
                             .h(px(tokens::CONTROL_HEIGHT))
                             .flex()
                             .items_center(),

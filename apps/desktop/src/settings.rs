@@ -32,7 +32,6 @@ pub(crate) use state::Category;
 /// The page's title bar.
 pub(crate) const SETTINGS_TITLE: &str = text::SETTINGS;
 pub(crate) use view::block_document_commands;
-pub use view::control;
 
 actions!(
     model_settings,

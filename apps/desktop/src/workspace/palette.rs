@@ -18,7 +18,6 @@ actions!(
     [
         OpenPalette,
         PaletteUp,
-        PalettePrevious,
         PaletteDown,
         PaletteConfirm,
         PaletteClose,

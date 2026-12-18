@@ -6,8 +6,8 @@ use crate::{
         comparison::{Config, Input},
         text,
     },
-    settings::control,
     ui,
+    ui::action_control as control,
     ui::style,
     workspace::{self, Close, Quit, Settings},
 };

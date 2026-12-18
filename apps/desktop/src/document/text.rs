@@ -517,7 +517,7 @@ pub(crate) fn find_counter(
                 if matches == 1 { "match" } else { "matches" }
             )
         } else {
-            ui::position_announcement("Match", position, matches)
+            ui::text::position_of("Match", position, matches)
         };
         (format!("{position} / {matches}"), spoken.into())
     }

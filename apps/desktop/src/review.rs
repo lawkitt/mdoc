@@ -68,8 +68,6 @@ actions!(
         PiiPreviousChoice,
         PiiOpenChoice,
         PiiClosePopup,
-        ExpandAllIdentities,
-        CollapseAllIdentities,
         PanelUp,
         PanelDown,
         PanelFirst,
@@ -84,8 +82,6 @@ actions!(
         PanelCollapse,
         PanelKeep,
         ApplyThis,
-        ApplySame,
-        ApplyAll,
         KeepThis,
         KeepSame,
         KeepAll,
@@ -473,8 +469,5 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", PiiNextChoice, Some("PiiChooser && !UiMenu")),
         KeyBinding::new("up", PiiPreviousChoice, Some("PiiChooser && !UiMenu")),
         KeyBinding::new("enter", PiiOpenChoice, Some("PiiChooser && !UiMenu")),
-        // In the popup's and panel's menus ↑ ↓ move between rows, like Tab.
-        KeyBinding::new("up", crate::ui::PreviousControl, Some("PiiMenu")),
-        KeyBinding::new("down", crate::ui::NextControl, Some("PiiMenu")),
     ]);
 }

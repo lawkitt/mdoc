@@ -208,8 +208,7 @@ impl Workspace {
             || self.keychain.explainer
     }
 
-    /// The badge's click, and the rail's while it counts: the newest
-    /// arrival opens.
+    /// The badge's click: the newest arrival opens.
     pub(in crate::workspace) fn open_newest(
         &mut self,
         window: &mut Window,

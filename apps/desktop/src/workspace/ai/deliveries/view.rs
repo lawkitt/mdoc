@@ -1,4 +1,4 @@
-//! Deliveries' view: the AI card's badge and the rail's. A click opens the
+//! Deliveries' view: the AI card's badge. A click opens the
 //! newest through the owner.
 use crate::ui;
 use crate::workspace::Workspace;

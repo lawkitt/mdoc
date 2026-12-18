@@ -86,7 +86,7 @@ pub(crate) fn preview_runs(preview: &Preview, theme: Theme) -> Vec<(Range<usize>
                 (
                     start..end,
                     HighlightStyle {
-                        color: alias.then(|| theme.applied_text()),
+                        color: alias.then(|| theme.applied()),
                         background_color: alias.then(|| theme.applied().opacity(0.16)),
                         font_weight: bold.then_some(FontWeight::SEMIBOLD),
                         font_style: italic.then_some(FontStyle::Italic),

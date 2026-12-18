@@ -266,7 +266,6 @@ impl DocumentView {
                 ui::menu_row_because(
                     id,
                     crate::ai::ask::label(with),
-                    None,
                     Some(with == last),
                     theme,
                     enabled,
@@ -322,7 +321,6 @@ impl DocumentView {
                             crate::ui::text::CANCEL,
                             theme,
                             true,
-                            false,
                         )
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "ask-unfiled-cancel".into())
@@ -337,7 +335,6 @@ impl DocumentView {
                                 crate::ai::ask::MOVE_AND_SHARE,
                                 theme,
                                 true,
-                                false,
                             )
                             .rounded(px(crate::ui::tokens::RADIUS_CONTROL)),
                             None => ui::primary_button(

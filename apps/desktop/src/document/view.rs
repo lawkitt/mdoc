@@ -2,9 +2,9 @@
 //! the Markdown and Original panes side by side, the notices, and the
 //! keys and menu commands the tab answers.
 use super::{
-    ClosePdf, DismissImportWarning, DocumentView, ExportMarkdown, ExtractNative, Inspector,
-    OcrState, OpenSourceReply, RunOcr, Save, ShowEditView, ShowNotes, ShowOriginalView,
-    ShowPseudonymizedView, ShowReplacements, ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
+    DocumentView, ExportMarkdown, ExtractNative, Inspector, OcrState, OpenSourceReply, RunOcr,
+    Save, ShowEditView, ShowNotes, ShowOriginalView, ShowPseudonymizedView, ShowReplacements,
+    ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
     text::{self, find_counter},
 };
 use crate::{
@@ -27,8 +27,8 @@ pub(crate) fn button(label: &'static str, action: impl gpui::Action, theme: Them
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }
 
-/// The widest the Markdown reading column gets at 100%.
-/// The prose measure: about 70 characters of 16 px text.
+/// The widest the Markdown reading column gets at 100%: about 70
+/// characters of 16 px text.
 pub(crate) const READING_WIDTH: f32 = 620.;
 
 impl DocumentView {
@@ -546,20 +546,6 @@ impl Render for DocumentView {
                 }
             }))
             .on_action(
-                cx.listener(|this, _: &crate::review::ExpandAllIdentities, _, cx| {
-                    if this.replacements_open() {
-                        this.set_all_identities_expanded(true, cx)
-                    }
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::review::CollapseAllIdentities, _, cx| {
-                    if this.replacements_open() {
-                        this.set_all_identities_expanded(false, cx)
-                    }
-                }),
-            )
-            .on_action(
                 cx.listener(|this, _: &crate::document::CompareOriginal, window, cx| {
                     this.toggle_pair(crate::document::comparing::Pair::Original, window, cx)
                 }),
@@ -616,7 +602,6 @@ impl Render for DocumentView {
             .on_action(cx.listener(|this, _: &PiiPreviousCandidate, window, cx| {
                 this.step_pii_highlight(true, false, window, cx)
             }))
-            .on_action(cx.listener(Self::setup_ocr))
             .on_action(
                 cx.listener(|this, _: &RunOcr, window, cx| this.ocr_action(false, window, cx)),
             )
@@ -625,10 +610,6 @@ impl Render for DocumentView {
                     this.ocr_action(true, window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &DismissImportWarning, _, cx| {
-                this.session.warning = None;
-                cx.notify();
-            }))
             .on_action(cx.listener(|_, _: &New, _, cx| {
                 cx.emit(workspace::TabEvent::Tabs(workspace::TabsEvent::New))
             }))
@@ -638,15 +619,6 @@ impl Render for DocumentView {
                     this.export_markdown(window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &ClosePdf, window, cx| {
-                this.toggle_preview(window, cx);
-                if this.lifecycle.source_only() {
-                    window.focus(&this.focus, cx);
-                } else {
-                    window.focus(&this.editor.read(cx).focus_handle(cx), cx);
-                }
-                cx.notify();
-            }))
             .on_action(cx.listener(Self::find_markdown))
             .on_action(cx.listener(Self::find_replace_markdown))
             .on_action(cx.listener(Self::replace_next_markdown))
@@ -723,7 +695,7 @@ fn search_bar_toggle(
             .text_color(ink),
         false => search_bar_button(id, content, label, shortcut, theme),
     }
-    .aria_toggled(toggled(on))
+    .aria_toggled((on).into())
 }
 
 fn search_bar_control(
@@ -761,13 +733,5 @@ pub(super) const fn chord(mac: &'static str, other: &'static str) -> &'static st
         mac
     } else {
         other
-    }
-}
-
-pub(super) fn toggled(on: bool) -> gpui::Toggled {
-    if on {
-        gpui::Toggled::True
-    } else {
-        gpui::Toggled::False
     }
 }

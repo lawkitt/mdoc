@@ -157,14 +157,13 @@ pub fn menu_row(
 pub fn menu_row_because(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
-    shortcut: Option<gpui::SharedString>,
     checked: Option<bool>,
     theme: Theme,
     enabled: bool,
     reason: Option<gpui::SharedString>,
 ) -> Control {
     menu_row_with(
-        id, None, label, shortcut, checked, theme, enabled, reason, false,
+        id, None, label, None, checked, theme, enabled, reason, false,
     )
 }
 

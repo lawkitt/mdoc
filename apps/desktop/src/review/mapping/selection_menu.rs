@@ -113,7 +113,7 @@ impl DocumentView {
                     }));
                 [
                     super::popup_render::starts_group(category)
-                        .then(|| self.menu_rule().into_any_element()),
+                        .then(|| crate::ui::menu_divider(self.theme.get()).into_any_element()),
                     Some(row.into_any_element()),
                 ]
                 .into_iter()

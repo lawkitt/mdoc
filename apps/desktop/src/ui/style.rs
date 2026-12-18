@@ -69,9 +69,8 @@ pub fn app_appearance(choice: ThemeChoice) -> Option<gpui::WindowAppearance> {
     }
 }
 
-/// A Project's mark: neutral, like the rest of the chrome. Colour belongs
-/// to names (decision 36).
 /// A Project's mark beside its name: a folder, in the muted ink (#1435).
+/// Colour belongs to names (decision 36).
 pub fn project_icon(theme: Theme) -> gpui::Svg {
     use gpui::{Styled, px};
     gpui::svg()
@@ -177,11 +176,6 @@ impl Theme {
 
     /// A replaced name: the one blue (decision 3).
     pub fn applied(self) -> Hsla {
-        self.palette().replaced
-    }
-
-    /// Replaced alias text on its own blue tint: 4.5:1 on the tint.
-    pub fn applied_text(self) -> Hsla {
         self.palette().replaced
     }
 

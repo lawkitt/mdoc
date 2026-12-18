@@ -4,18 +4,10 @@
 //! stays listed, unticked, and undo brings its tick back.
 use super::KeptName;
 use crate::review::text;
-use crate::{document::DocumentView, review::APPLIED_ID};
+use crate::{document::DocumentView, review::APPLIED_ID, ui::Check};
 use gpui::Context;
 use mdoc_pii::decisions::{Decision, Mentions};
 use std::{ops::Range, sync::Arc};
-
-/// What a row's checkbox shows.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in crate::review) enum Tick {
-    On,
-    Off,
-    Mixed,
-}
 
 impl DocumentView {
     /// An entity's live mentions: pending (variant, range) and applied ids.
@@ -66,13 +58,13 @@ impl DocumentView {
     }
 
     /// The checkbox state of an entity row.
-    pub(in crate::review) fn entity_tick(&self, id: u64) -> Tick {
+    pub(in crate::review) fn entity_tick(&self, id: u64) -> Check {
         let live = !self.identity_occurrences(id).is_empty();
         let kept = !self.kept_of(id).is_empty();
         match (live, kept) {
-            (true, false) => Tick::On,
-            (true, true) => Tick::Mixed,
-            _ => Tick::Off,
+            (true, false) => Check::On,
+            (true, true) => Check::Mixed,
+            _ => Check::Off,
         }
     }
 
@@ -168,8 +160,8 @@ impl DocumentView {
     /// A click or Space on an entity row's checkbox.
     pub(in crate::review) fn toggle_entity(&mut self, id: u64, cx: &mut Context<Self>) {
         match self.entity_tick(id) {
-            Tick::On => self.untick(id, None, cx),
-            Tick::Off | Tick::Mixed => self.retick(id, cx),
+            Check::On => self.untick(id, None, cx),
+            Check::Off | Check::Mixed => self.retick(id, cx),
         }
     }
 

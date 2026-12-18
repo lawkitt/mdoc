@@ -147,11 +147,6 @@ pub fn live_text(
         .a11y_synthetic_children(|tree| tree.parent_node().set_live(gpui::accesskit::Live::Polite))
 }
 
-/// What a screen reader says for a "4/6" position: "Mention 4 of 6".
-pub fn position_announcement(noun: &str, position: usize, total: usize) -> String {
-    text::position_of(noun, position, total)
-}
-
 /// Real byte counts only: the caller must not pass stale counts from a
 /// verification/runtime phase.
 pub fn progress_bar(received: u64, total: u64, theme: Theme) -> gpui::Div {

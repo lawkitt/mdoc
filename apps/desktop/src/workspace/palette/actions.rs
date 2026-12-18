@@ -426,12 +426,11 @@ impl Workspace {
 
     pub(in crate::workspace) fn palette_confirm(
         &mut self,
-        index: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let rows = self.palette_rows(cx);
-        let index = index.or(self.palette.palette.as_ref().map(|p| p.selected));
+        let index = self.palette.palette.as_ref().map(|p| p.selected);
         let Some(row) = index.and_then(|i| rows.into_iter().nth(i)) else {
             return;
         };

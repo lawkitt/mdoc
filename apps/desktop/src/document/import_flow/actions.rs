@@ -2,7 +2,7 @@
 //! the background run and the model setup, and applies each effect the
 //! conversion's state returns.
 use super::ImportEffect;
-use crate::document::{Background, DocumentView, Next, OcrState, SetupOcr, text};
+use crate::document::{Background, DocumentView, Next, OcrState, text};
 use crate::workspace::{self, Import};
 use gpui::{App, Context, Window};
 use mdoc_import::{import, model_work, ocr, recognition};
@@ -265,26 +265,6 @@ impl DocumentView {
                 }
             }
         }
-    }
-
-    pub(in crate::document) fn setup_ocr(
-        &mut self,
-        _: &SetupOcr,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.lifecycle.prompting()
-            || self.import.busy()
-            || self.ocr_state.busy()
-            || self.import.slot_busy()
-            || !ocr::SUPPORTED
-        {
-            return;
-        }
-        if self.installed_for(self.recognition_model(), cx).is_some() {
-            return;
-        }
-        self.begin_ocr_setup(window, cx);
     }
 
     fn begin_ocr_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {

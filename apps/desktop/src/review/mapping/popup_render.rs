@@ -679,7 +679,7 @@ impl DocumentView {
                         .child(
                             crate::ui::live_text(
                                 "direct-position",
-                                crate::ui::position_announcement(
+                                crate::ui::text::position_of(
                                     text::MENTION,
                                     index + 1,
                                     mentions.len(),
@@ -1208,7 +1208,7 @@ impl DocumentView {
         let (escape, outside) = (back.clone(), back.clone());
         menu.menu_focus(
             group,
-            "UiPanel UiMenu PiiMenu",
+            "UiPanel UiMenu MenuList",
             cx,
             move |this, window, cx| {
                 if close(this, window, cx) {
@@ -1297,13 +1297,7 @@ impl DocumentView {
         let label = label.into();
         self.menu_control(id, enabled, cx)
             .aria_label(label.clone())
-            .when_some(checked, |v, checked| {
-                v.aria_toggled(if checked {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
-            })
+            .when_some(checked, |v, checked| v.aria_toggled(checked.into()))
             .w_full()
             .flex()
             .items_center()
@@ -1339,11 +1333,7 @@ impl DocumentView {
         let theme = self.theme.get();
         self.menu_control(id, enabled, cx)
             .aria_label(category.label())
-            .aria_toggled(if checked {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
+            .aria_toggled(checked.into())
             .w_full()
             .flex()
             .items_center()
@@ -1368,11 +1358,6 @@ impl DocumentView {
                     .text_ellipsis()
                     .child(category.label()),
             )
-    }
-    /// The hairline between a menu's groups.
-    pub(super) fn menu_rule(&self) -> gpui::Div {
-        let palette = self.theme.get().pdf_style();
-        div().h(px(1.)).my_1().mx_2().bg(palette.border)
     }
     fn menu_heading(&self, text: &'static str) -> gpui::Div {
         div()
@@ -1399,13 +1384,7 @@ impl DocumentView {
             menu,
             &self.pii.mapping.popup_menu_focus,
             &back,
-            // A panel menu opened over the popup closes first (#92).
-            |this, window, cx| {
-                !this.close_panel_menu(window, cx) && {
-                    this.pii.mapping.close_pickers();
-                    true
-                }
-            },
+            Self::close_picker,
             cx,
         )
         .children(
@@ -1432,7 +1411,8 @@ impl DocumentView {
                             window.focus(&this.pii.focus, cx);
                         }));
                     [
-                        starts_group(category).then(|| self.menu_rule().into_any_element()),
+                        starts_group(category)
+                            .then(|| crate::ui::menu_divider(self.theme.get()).into_any_element()),
                         Some(row.into_any_element()),
                     ]
                     .into_iter()
@@ -1583,13 +1563,7 @@ impl DocumentView {
             self.menu_surface("direct-alias-menu"),
             &self.pii.mapping.alias_menu_focus,
             &field,
-            // A panel menu opened over the popup closes first (#92).
-            |this, window, cx| {
-                !this.close_panel_menu(window, cx) && {
-                    this.pii.mapping.close_pickers();
-                    true
-                }
-            },
+            Self::close_picker,
             cx,
         )
         .when(changed && !draft.is_empty(), |v| {
@@ -1612,7 +1586,7 @@ impl DocumentView {
                 .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
         )
         // The name it stands for now, ticked, before the others.
-        .child(self.menu_rule())
+        .child(crate::ui::menu_divider(self.theme.get()))
         .child(self.menu_heading(text::SAME_AS))
         .children(self.selected_entity().map(|current| {
             self.menu_row(
@@ -1741,13 +1715,7 @@ impl DocumentView {
             menu,
             &mapping.popup_menu_focus,
             &back,
-            // A panel menu opened over the popup closes first (#92).
-            |this, window, cx| {
-                !this.close_panel_menu(window, cx) && {
-                    this.pii.mapping.close_pickers();
-                    true
-                }
-            },
+            Self::close_picker,
             cx,
         )
         .child(self.menu_heading(text::BELONGS_TO))
@@ -1855,11 +1823,7 @@ impl DocumentView {
                 .key_context("UiControl PiiScope")
                 .role(gpui::Role::RadioButton)
                 .aria_label(label.clone())
-                .aria_toggled(if on {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
+                .aria_toggled(on.into())
                 .h(px(24.))
                 .flex()
                 .items_center()
