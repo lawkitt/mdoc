@@ -1,15 +1,17 @@
-//! Home: its view with the drop zone, the quick actions and the Continue
+//! Home: the library (#1435), the empty Vault's drop zone and Continue
 //! strip, whose rows, like the palette's search over the Vault, are read
 //! from the manifest's summaries in memory, so no document record is opened.
 //! The owner's state, view, actions and words each have their file.
 
 mod actions;
+mod library;
 mod state;
 mod text;
 mod view;
 
 pub(super) use state::{
-    Card, STRIP_CARDS, Strip, age, day_of, needs_review, now, proposals, search, strip,
+    Card, Library, ProjectCard, Strip, age, day_of, library, needs_review, now, proposals, search,
+    strip,
 };
 
 use gpui::actions;
@@ -29,6 +31,23 @@ pub(in crate::workspace) struct Home {
         std::cell::RefCell<std::collections::HashMap<String, gpui::FocusHandle>>,
     /// The pointer is over Home's "Documents stay on this Mac".
     pub(in crate::workspace) local_note_hover: bool,
+    /// The Projects section shows all its cards, not its first two rows.
+    pub(in crate::workspace) projects_expanded: bool,
+    /// The library's width at its last frame, for its columns.
+    pub(in crate::workspace) grid_width: std::rc::Rc<std::cell::Cell<f32>>,
+    /// Renders: `drop` stays with no drag under way.
+    #[cfg(feature = "headless-renders")]
+    pub(in crate::workspace) hold_drop: bool,
+}
+
+impl Home {
+    /// Whether `drop` outlasts the drag, as only a render needs.
+    pub(in crate::workspace) fn drop_held(&self) -> bool {
+        #[cfg(feature = "headless-renders")]
+        return self.hold_drop;
+        #[cfg(not(feature = "headless-renders"))]
+        false
+    }
 }
 
 impl Home {
@@ -39,6 +58,10 @@ impl Home {
             home_scroll: gpui::ScrollHandle::new(),
             card_focus: Default::default(),
             local_note_hover: false,
+            projects_expanded: false,
+            grid_width: Default::default(),
+            #[cfg(feature = "headless-renders")]
+            hold_drop: false,
         }
     }
 }

@@ -149,5 +149,5 @@ pub(crate) const SAVED_WITH_DIFFERENT_KEY: &str = "Your documents were saved wit
                  Home to open them.";
 pub(crate) const NEEDS_KEYCHAIN: &str = "Your documents need Keychain access to open.";
 pub(crate) const TRY_AGAIN: &str = "Try again…";
-pub(crate) const LOCKED: &str = "Your documents are locked. Unlock them to open them.";
+pub(crate) const LOCKED: &str = "Your Vault is locked.";
 pub(crate) const UNLOCK: &str = "Unlock…";

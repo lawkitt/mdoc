@@ -15,6 +15,8 @@ pub(in crate::workspace) enum MenuOf {
     Tab(u64),
     Project(String),
     Reply(String),
+    /// Home's Add: documents, a Project or a reply (#1435).
+    HomeAdd,
 }
 
 /// The open menu.
@@ -147,6 +149,7 @@ impl Workspace {
             MenuOf::Tab(tab) => self.document_menu_list(Err(*tab), menu, cx),
             MenuOf::Project(project) => self.project_menu_list(project, cx),
             MenuOf::Reply(reply) => self.reply_menu_list(reply, cx),
+            MenuOf::HomeAdd => self.home_add_menu_list(),
         };
         let theme = self.window.theme.get();
         let workspace = cx.entity().downgrade();

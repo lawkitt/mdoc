@@ -40,13 +40,7 @@ impl Workspace {
                     .py_1()
                     .rounded(px(crate::ui::tokens::RADIUS_ROW))
                     .hover(move |v| v.bg(palette.placeholder_bg))
-                    .child(
-                        div()
-                            .size(px(8.))
-                            .flex_shrink_0()
-                            .rounded_full()
-                            .bg(style::project_mark(theme)),
-                    )
+                    .child(style::project_icon(theme))
                     .child(
                         crate::ui::focus_ring(
                             gpui::SharedString::from(format!("open-project-{}", summary.id)),

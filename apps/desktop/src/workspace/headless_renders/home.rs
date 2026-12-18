@@ -1,4 +1,5 @@
-//! Home's Continue strip, with cards and with nothing to review, and the
+//! Home as the library (#1435): full, narrow, with many Projects, its Add
+//! menu, empty and locked; Continue with nothing to review; and the
 //! palette searching titles and Project names. They run on a Vault of their
 //! own, so earlier scenes' documents don't crowd the strip; the fixture
 //! Vault comes back after.
@@ -22,6 +23,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             .map(|project| project.id)
             .map_err(|e| e.to_string())
     };
+    // Oldest first: the newest Project leads the library.
+    project("Employment claim")?;
     let smith = project("Smith v Jones")?;
     let lease = project("Lease review")?;
     let document = |title: &str, project: Option<&str>, kind: SourceKind| {
@@ -57,6 +60,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     // Same second or not, newest first and by title agree.
     document("Witness statement", Some(&smith), SourceKind::Pdf)?;
     document("Lease agreement", Some(&lease), SourceKind::Pdf)?;
+    document(
+        "Notes from the first call with the landlord's agent about the deposit",
+        None,
+        SourceKind::Markdown,
+    )?;
 
     // Earlier scenes' writes land in the fixture Vault before it steps aside.
     flush(d)?;
@@ -70,6 +78,26 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         fixture
     })?;
     d.capture("home-strip")?;
+    // Files over the library: where they go, and files it can't open.
+    d.change(|w, _, cx| {
+        w.home.hold_drop = true;
+        w.home.drop = Some(2);
+        cx.notify();
+    })?;
+    d.capture("home-drop")?;
+    d.change(|w, _, cx| {
+        w.home.drop = Some(0);
+        cx.notify();
+    })?;
+    d.capture("home-drop-refused")?;
+    d.change(|w, _, cx| {
+        w.home.hold_drop = false;
+        w.home.drop = None;
+        cx.notify();
+    })?;
+    d.resize(720., 480.)?;
+    d.capture_with("home-library-narrow", json!({"viewport": [720.0, 480.0]}))?;
+    d.resize(super::WIDTH, super::HEIGHT)?;
 
     d.change(|w, window, cx| {
         w.open_palette(window, cx);
@@ -101,6 +129,64 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         cx.notify();
     })?;
     d.capture("home-strip-empty")?;
+
+    // Nine Projects: two rows, then Show all.
+    let many = Vault::open(dir.path().join("many"), &[7; 32]).map_err(|e| e.to_string())?;
+    for name in [
+        "Probate",
+        "Tenancy",
+        "Planning appeal",
+        "Supplier dispute",
+        "Licensing",
+        "Employment claim",
+        "Smith v Jones",
+        "Lease review",
+        "Data request",
+    ] {
+        many.create_project(NewProject {
+            name: name.into(),
+            colour: None,
+            pinned: false,
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    d.change(move |w, _, cx| {
+        w.restore_vault_for_render(Arc::new(many));
+        w.projects.clear();
+        w.load_projects(cx);
+        cx.notify();
+    })?;
+    d.capture("home-projects-many")?;
+    d.change(|w, window, cx| {
+        let at = gpui::point(gpui::px(super::WIDTH - 32.), gpui::px(126.));
+        w.open_object_menu(
+            crate::workspace::object_menu::MenuOf::HomeAdd,
+            at,
+            true,
+            window,
+            cx,
+        );
+    })?;
+    d.capture("home-add-menu")?;
+    d.change(|w, window, cx| w.close_object_menu(false, window, cx))?;
+
+    // Nothing in the Vault: the drop zone.
+    let none = Vault::open(dir.path().join("none"), &[7; 32]).map_err(|e| e.to_string())?;
+    d.change(move |w, _, cx| {
+        w.restore_vault_for_render(Arc::new(none));
+        w.projects.clear();
+        w.load_projects(cx);
+        cx.notify();
+    })?;
+    d.capture("home-empty")?;
+
+    // Locked: the title and one line, nothing from the Vault.
+    d.change(|w, _, cx| {
+        w.vault.opened(crate::workspace::vault::Opening::MayAsk);
+        w.projects.clear();
+        cx.notify();
+    })?;
+    d.capture("home-locked")?;
 
     d.change(move |w, _, cx| {
         if let Some(fixture) = fixture {

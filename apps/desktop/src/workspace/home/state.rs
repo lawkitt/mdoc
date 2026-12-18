@@ -4,11 +4,14 @@
 
 use super::text;
 use crate::app::clock;
-use mdoc_vault::{DocumentSummary, ProjectSummary, ReplySummary};
+use mdoc_vault::{DocumentSummary, ProjectSummary, ReplyOwner, ReplySummary};
 use std::{cmp::Reverse, collections::HashMap};
 
-/// How many cards the Continue strip shows.
+/// How many rows Continue shows.
 pub(in crate::workspace) const STRIP_CARDS: usize = 3;
+
+/// How long a saved reply stays in Continue: a week (#1435).
+pub(in crate::workspace) const REPLY_RECENT: u64 = 7 * 86_400;
 
 /// How many documents a palette search lists.
 pub(in crate::workspace) const SEARCH_LIMIT: usize = 50;
@@ -45,7 +48,7 @@ impl Card {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::workspace) struct Strip {
-    /// Shown at all: the Vault holds a document or a reply.
+    /// Shown at all: something needs review or a reply was saved lately.
     pub(in crate::workspace) shown: bool,
     pub(in crate::workspace) cards: Vec<Card>,
     /// Every document that needs review, shown or not.
@@ -73,13 +76,14 @@ pub(in crate::workspace) fn proposals(
         .filter(|&n| n > 0)
 }
 
-/// The Continue strip: documents that need review and saved replies,
-/// newest first, at most [`STRIP_CARDS`]. `live` holds each live view's
-/// proposals left, by document id.
+/// Continue: documents that need review and replies saved in the last
+/// [`REPLY_RECENT`] before `now`, newest first, at most [`STRIP_CARDS`].
+/// `live` holds each live view's proposals left, by document id.
 pub(in crate::workspace) fn strip(
     documents: &[DocumentSummary],
     replies: &[ReplySummary],
     live: &HashMap<String, usize>,
+    now: u64,
 ) -> Strip {
     let mut cards: Vec<Card> = documents
         .iter()
@@ -92,14 +96,104 @@ pub(in crate::workspace) fn strip(
         })
         .collect();
     let need_review = cards.len();
-    cards.extend(replies.iter().cloned().map(Card::Reply));
+    cards.extend(
+        (replies.iter())
+            .filter(|reply| now.saturating_sub(reply.created) <= REPLY_RECENT)
+            .cloned()
+            .map(Card::Reply),
+    );
     // Stable: equal times keep documents before replies, each in the
     // Vault's order.
     cards.sort_by_key(|card| Reverse(card.at()));
     cards.truncate(STRIP_CARDS);
     Strip {
-        shown: !documents.is_empty() || !replies.is_empty(),
+        shown: !cards.is_empty(),
         cards,
+        need_review,
+    }
+}
+
+/// A Project as Home's library draws it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct ProjectCard {
+    pub(in crate::workspace) summary: ProjectSummary,
+    pub(in crate::workspace) documents: usize,
+    pub(in crate::workspace) replies: usize,
+    pub(in crate::workspace) need_review: usize,
+    /// Its last change, or its members' or replies' if later.
+    pub(in crate::workspace) updated: u64,
+}
+
+/// Home's library: the Projects in the sidebar's order, the Unfiled
+/// documents newest first, and how many documents need review in all.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::workspace) struct Library {
+    pub(in crate::workspace) projects: Vec<ProjectCard>,
+    /// Each Unfiled document, with whether it needs review.
+    pub(in crate::workspace) unfiled: Vec<(DocumentSummary, bool)>,
+    pub(in crate::workspace) documents: usize,
+    pub(in crate::workspace) need_review: usize,
+}
+
+impl Library {
+    /// Nothing at all to show: the empty Vault's invitation instead.
+    pub(in crate::workspace) fn is_empty(&self) -> bool {
+        self.projects.is_empty() && self.unfiled.is_empty()
+    }
+}
+
+/// The library of `projects` (in their shown order), `documents` and
+/// `replies`; `needs` says whether a document needs review.
+pub(in crate::workspace) fn library(
+    projects: &[ProjectSummary],
+    documents: &[DocumentSummary],
+    replies: &[ReplySummary],
+    needs: impl Fn(&DocumentSummary) -> bool,
+) -> Library {
+    let mut cards: Vec<ProjectCard> = (projects.iter())
+        .map(|summary| ProjectCard {
+            summary: summary.clone(),
+            documents: 0,
+            replies: 0,
+            need_review: 0,
+            updated: summary.updated,
+        })
+        .collect();
+    let at: HashMap<&str, usize> = (projects.iter().enumerate())
+        .map(|(i, project)| (project.id.as_str(), i))
+        .collect();
+    let mut unfiled = Vec::new();
+    let mut need_review = 0;
+    let mut home_of: HashMap<&str, usize> = HashMap::new();
+    for summary in documents {
+        let needs = needs(summary);
+        need_review += usize::from(needs);
+        match (summary.project.as_deref()).and_then(|id| at.get(id)) {
+            Some(&i) => {
+                let card = &mut cards[i];
+                card.documents += 1;
+                card.need_review += usize::from(needs);
+                card.updated = card.updated.max(summary.updated);
+                home_of.insert(&summary.id, i);
+            }
+            None => unfiled.push((summary.clone(), needs)),
+        }
+    }
+    for reply in replies {
+        let i = match &reply.owner {
+            ReplyOwner::Project(id) => at.get(id.as_str()).copied(),
+            ReplyOwner::Document(id) => home_of.get(id.as_str()).copied(),
+        };
+        if let Some(i) = i {
+            cards[i].replies += 1;
+            cards[i].updated = cards[i].updated.max(reply.created);
+        }
+    }
+    unfiled.sort_by_key(|(summary, _)| Reverse(summary.updated));
+    Library {
+        projects: cards,
+        unfiled,
+        documents: documents.len(),
         need_review,
     }
 }

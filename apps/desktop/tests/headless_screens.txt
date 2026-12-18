@@ -152,9 +152,16 @@ narrow-minimum
 narrow-minimum-sidebar
 sidebar-hidden
 home-strip
+home-drop
+home-drop-refused
+home-library-narrow
 palette-search-title
 palette-search-project
 home-strip-empty
+home-projects-many
+home-add-menu
+home-empty
+home-locked
 review-scanning
 review-long-counts
 home-vault-unavailable

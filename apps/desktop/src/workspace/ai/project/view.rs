@@ -52,7 +52,6 @@ impl Workspace {
         let card = match shared {
             Some(project) => {
                 let id = project.id.clone();
-                let color = style::project_mark(theme);
                 card.child(
                     div()
                         .flex()
@@ -69,7 +68,7 @@ impl Workspace {
                                 .gap_2()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().flex_shrink_0().size(px(8.)).rounded_full().bg(color))
+                                .child(style::project_icon(theme))
                                 .child(div().min_w_0().truncate().child(project.name.clone()))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.show_project_page(&id, Place::Header, window, cx)
@@ -121,7 +120,6 @@ impl Workspace {
         let rows = (prompt.choices.iter().enumerate()).filter_map(|(index, id)| {
             let project = self.projects.project(id)?;
             let selected = index == prompt.chosen;
-            let color = style::project_mark(theme);
             Some(
                 ui::control(
                     SharedString::from(format!("ai-share-choice-{index}")),
@@ -152,7 +150,7 @@ impl Workspace {
                             v.child(div().size(px(6.)).rounded_full().bg(p.header_fg))
                         }),
                 )
-                .child(div().flex_shrink_0().size(px(8.)).rounded_full().bg(color))
+                .child(style::project_icon(theme))
                 .child(div().min_w_0().truncate().child(project.name.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_ai_share(index, cx))),
             )

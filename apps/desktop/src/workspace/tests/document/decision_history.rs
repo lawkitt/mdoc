@@ -34,6 +34,7 @@ fn decision_history_restore_from_home_and_session_snapshot_stays_private(cx: &mu
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 owes ORG_1.".into(),
     ));
+    click_toolbar(cx, "home-add");
     click_toolbar(cx, "home-restore");
     // The reply is saved and shown restored on its page.
     tabs.read_with(cx, |tabs, _| {

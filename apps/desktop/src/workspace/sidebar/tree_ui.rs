@@ -296,13 +296,7 @@ impl Workspace {
                 }
             })),
         )
-        .child(
-            div()
-                .size(px(crate::ui::tokens::DOT))
-                .flex_shrink_0()
-                .rounded_full()
-                .bg(theme.sidebar_dot()),
-        )
+        .child(crate::ui::style::project_icon(theme).text_color(theme.sidebar_dot()))
         .child(
             div()
                 .flex_1()

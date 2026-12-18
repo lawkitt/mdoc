@@ -14,7 +14,7 @@ mod moves;
 pub(super) mod new_project;
 pub(super) mod project_page;
 mod state;
-mod text;
+pub(in crate::workspace) mod text;
 mod view;
 
 use crate::ui::text_field;

@@ -152,12 +152,7 @@ impl DocumentView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .size(px(8.))
-                                    .rounded_full()
-                                    .bg(style::project_mark(theme)),
-                            )
+                            .child(style::project_icon(theme))
                             .child(div().flex_1().truncate().child(link.name.clone()))
                             .into_any_element(),
                         None if !movable => {

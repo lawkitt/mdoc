@@ -55,7 +55,7 @@ impl Render for Workspace {
             self.window.live_view_menu = views.clone();
             cx.defer(move |cx| crate::commands::menus::set_live_views(&views, cx));
         }
-        if !cx.has_active_drag() && self.home.drop.is_some() {
+        if !cx.has_active_drag() && self.home.drop.is_some() && !self.home.drop_held() {
             self.home.drop = None;
         }
         // Notices wait behind the header's bell; a new one opens it, and so

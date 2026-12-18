@@ -100,11 +100,11 @@ renders show the screens. Terms are in
 
 ## Home and search
 
-- Home is a launcher: drop zone, New document, Paste text, Paste AI reply,
-  Replace known names in clipboard, and the Continue strip. It lists no Projects or
-  recent files.
-- The Continue strip shows documents that need review and saved replies,
-  newest first, three cards. A document needs review until it is saved
+- Home is the library under Add: Continue, Projects as folder cards (two
+  rows, then Show all), Unfiled documents as cards. An empty Vault shows the
+  drop zone; a locked one, Unlock.
+- Continue shows documents needing review and replies saved this week,
+  newest first, three rows. A document needs review until it is saved
   Ready, or while a live view has proposals; one kept from AI never does.
 - The palette searches titles and Project names from the manifest; every
   query word must match. Title prefixes rank first, then word starts, then

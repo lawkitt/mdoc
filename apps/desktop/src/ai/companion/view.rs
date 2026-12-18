@@ -107,13 +107,7 @@ impl CompanionView {
             .gap_2();
         let line = match &self.content.shared {
             Some(project) => line
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .size(px(crate::ui::tokens::DOT))
-                        .rounded_full()
-                        .bg(style::project_mark(theme)),
-                )
+                .child(style::project_icon(theme))
                 .child(
                     div()
                         .flex_1()

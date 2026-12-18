@@ -30,6 +30,7 @@ use actions::check_ocr;
 mod ai;
 pub(crate) use ai::companion::{CompanionContent, CompanionProposal, ReviewMark, ReviewStep};
 mod app_actions;
+mod cards;
 pub(crate) use app_actions::bind as bind_app_actions;
 #[cfg(all(
     debug_assertions,

@@ -65,7 +65,7 @@ fn pseudonymize_clipboard_leaves_the_vault_unchanged(cx: &mut TestAppContext) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "Call Anna Petrova at Northwind Traders Ltd.".into(),
     ));
-    click_toolbar(cx, "home-clipboard");
+    cx.dispatch_action(PseudonymizeClipboard);
     settle(cx);
     cx.update(|_, cx| {
         assert_eq!(
@@ -104,7 +104,7 @@ fn home_clipboard_actions_use_the_active_documents_mapping(cx: &mut TestAppConte
     let source = active(&tabs, cx);
     click_toolbar(cx, "sidebar-home");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("Call Anna Petrova.".into()));
-    click_toolbar(cx, "home-clipboard");
+    cx.dispatch_action(PseudonymizeClipboard);
     cx.update(|_, cx| {
         assert!(!tabs.read(cx).showing_home(cx));
         assert_eq!(
@@ -117,6 +117,7 @@ fn home_clipboard_actions_use_the_active_documents_mapping(cx: &mut TestAppConte
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 owes ORG_1.".into(),
     ));
+    click_toolbar(cx, "home-add");
     click_toolbar(cx, "home-restore");
     cx.update(|_, cx| {
         let w = tabs.read(cx);

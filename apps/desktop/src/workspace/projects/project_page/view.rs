@@ -13,10 +13,7 @@ use gpui::{AnyElement, Context, Focusable, SharedString, Window, div, prelude::*
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{DocumentSummary, Project, ReplySummary};
 
-/// The page's one column, the same for every segment and layout (#1434).
-const PAGE_WIDTH: f32 = 880.;
-/// A card's title line; it keeps two.
-const CARD_TITLE_LINE: f32 = 19.;
+use crate::workspace::cards::{Controls, DocumentCard, LIBRARY_WIDTH as PAGE_WIDTH};
 /// The list's columns after the title.
 const LIST_TYPE_WIDTH: f32 = 92.;
 const LIST_STATUS_WIDTH: f32 = 104.;
@@ -228,44 +225,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let page = self.project_ui.page.as_ref().unwrap();
-        let id = id.into();
-        let focus = (page.controls.borrow_mut())
-            .entry(id.to_string())
-            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
-            .clone();
-        let open = self.object_menu.as_ref().is_some_and(|menu| menu.of == of);
-        // Its menu hangs from its right edge, as the document's ⋯ does.
-        let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
-        let drawn = bounds.clone();
-        ui::reveal_focus(
-            ui::header_menu_icon(
-                id.clone(),
-                label,
-                ui::Icon::More,
-                self.window.theme.get(),
-                open,
-            )
-            .track_focus(&focus)
-            .when(cfg!(test), |v| v.debug_selector(move || id.to_string()))
-            .when_some(row.filter(|_| !open), |v, row| {
-                v.opacity(0.75)
-                    .group_hover(row, |v| v.opacity(1.))
-                    .focus(|v| v.opacity(1.))
-            })
-            .child(
-                gpui::canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0(),
-            )
-            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
-                cx.stop_propagation();
-                let b = bounds.get();
-                let at = gpui::point(b.right(), b.bottom());
-                this.open_object_menu(of.clone(), at, true, window, cx)
-            })),
-            focus,
-            page.scroll.clone(),
-        )
+        let controls = Controls {
+            focus: &page.controls,
+            scroll: page.scroll.clone(),
+        };
+        self.object_more(id, label, of, row, &controls, cx)
     }
 
     pub(in crate::workspace) fn page_control(
@@ -568,7 +532,7 @@ impl Workspace {
             if as_list {
                 u16::from(super::state::compact_list(width))
             } else {
-                super::state::grid_columns(width)
+                crate::workspace::cards::grid_columns(width)
             }
         };
         let drawn_shape = shape(width);
@@ -587,7 +551,7 @@ impl Workspace {
                 .grid()
                 .grid_cols(drawn_shape)
                 .gap_3()
-                .children(shown.iter().map(|member| self.document_card(member, cx)))
+                .children(shown.iter().map(|member| self.member_card(member, cx)))
         };
         let drawn = page.grid_width.clone();
         div()
@@ -613,155 +577,32 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The focus of a member's card or row, kept across frames.
-    fn member_focus(&self, index: usize, cx: &mut Context<Self>) -> gpui::FocusHandle {
-        let page = self.project_ui.page.as_ref().unwrap();
-        (page.controls.borrow_mut())
-            .entry(format!("project-document-{index}"))
-            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
-            .clone()
-    }
-
     /// Its review status: an amber dot and "Needs review", or a muted
-    /// "Ready". In a column, `slot` keeps the dot's place for both.
+    /// "Reviewed". In a column, `slot` keeps the dot's place for both.
     fn member_status(&self, member: &Member, slot: bool) -> gpui::Div {
-        let theme = self.window.theme.get();
-        let p = theme.pdf_style();
-        let row = div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .flex_shrink_0()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL));
-        let dot = div()
-            .flex_shrink_0()
-            .size(px(crate::ui::tokens::NOTICE_DOT))
-            .rounded_full();
-        if member.needs_review {
-            row.text_color(p.header_fg)
-                .child(dot.bg(theme.proposed()))
-                .child(text::NEEDS_REVIEW)
-        } else {
-            row.text_color(p.header_muted)
-                .when(slot, |v| v.child(dot))
-                .child(text::REVIEWED)
-        }
+        self.review_status(member.needs_review, slot)
     }
 
-    /// A member as a card: its type and ⋯ over a two-line title, its
-    /// status and day along the bottom.
-    fn document_card(&self, member: &Member, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+    /// A member as a card, as Home draws an Unfiled document.
+    fn member_card(&self, member: &Member, cx: &mut Context<Self>) -> AnyElement {
         let page = self.project_ui.page.as_ref().unwrap();
-        let index = member.index;
-        let row = SharedString::from(format!("project-document-row-{index}"));
-        let of = MenuOf::Document(member.document.clone());
-        let target = self.menu_on(&of);
-        let focus = self.member_focus(index, cx);
-        let title = member.summary.title.clone();
-        let (open, menu_of) = (member.document.clone(), of.clone());
-        let label = text::card_label(
-            &title,
-            kind_word(member.summary),
-            member.needs_review,
-            &member.day,
-        );
-        ui::reveal_focus(
-            ui::focus_ring(
-                SharedString::from(format!("project-document-{index}")),
-                theme,
-            )
-            .when(cfg!(test), move |v| {
-                v.debug_selector(move || format!("project-document-{index}"))
-            })
-            .group(row.clone())
-            .role(gpui::Role::Button)
-            .aria_label(label)
-            .key_context("UiControl")
-            .track_focus(&focus)
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
-            .border_1()
-            .border_color(p.border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.placeholder_bg))
-            .when(target, |v| v.bg(p.placeholder_bg))
-            .tooltip(ui::style::tooltip(title.to_string(), theme))
-            .on_mouse_down(
-                gpui::MouseButton::Right,
-                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    window.prevent_default();
-                    this.open_object_menu(menu_of.clone(), event.position, false, window, cx);
-                }),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_project_member(open.clone(), window, cx)
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(crate::ui::tokens::ROW_BUTTON))
-                    .child(crate::workspace::sidebar::tree_ui::kind_icon(
-                        SharedString::from(format!("project-document-kind-{index}")),
-                        ui::Icon::Document,
-                        crate::workspace::sidebar::tree_ui::kind_label(member.summary),
-                        theme,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(p.header_muted)
-                            .child(kind_word(member.summary)),
-                    )
-                    .child(
-                        self.page_more(
-                            format!("project-document-menu-{index}"),
-                            text::actions_for_document(&title),
-                            of,
-                            Some(row),
-                            cx,
-                        )
-                        .flex_shrink_0(),
-                    ),
-            )
-            .child(
-                div()
-                    .h(px(2. * CARD_TITLE_LINE))
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
-                    .line_height(px(CARD_TITLE_LINE))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(p.header_fg)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(title),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(self.member_status(member, false))
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(p.header_muted)
-                            .child(member.day.clone()),
-                    ),
-            ),
-            focus,
-            page.scroll.clone(),
+        let controls = Controls {
+            focus: &page.controls,
+            scroll: page.scroll.clone(),
+        };
+        self.document_card(
+            DocumentCard {
+                prefix: "project-document",
+                index: member.index,
+                document: member.document.clone(),
+                summary: member.summary,
+                needs_review: member.needs_review,
+                day: member.day.clone(),
+            },
+            &controls,
+            |this, document, window, cx| this.open_project_member(document, window, cx),
+            cx,
         )
-        .into_any_element()
     }
 
     /// A member as a row: the same facts as its card, in columns.

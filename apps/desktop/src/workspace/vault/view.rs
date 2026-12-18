@@ -209,8 +209,8 @@ impl Workspace {
                 .when(cfg!(test), |v| v.debug_selector(|| "home-locked".into()))
                 .flex()
                 .items_center()
-                .gap_2()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+                .gap_3()
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
                 .text_color(p.secondary)
                 .child(
                     gpui::svg()
@@ -221,7 +221,10 @@ impl Workspace {
                 )
                 .child(text::LOCKED)
                 .child(
-                    ui::link_button("unlock-vault", text::UNLOCK, theme, true)
+                    ui::action_control("unlock-vault", text::UNLOCK, theme, true, true)
+                        .h(px(ui::tokens::CONTROL_HEIGHT))
+                        .flex()
+                        .items_center()
                         .when(cfg!(test), |v| v.debug_selector(|| "unlock-vault".into()))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.unlock_projects(window, cx)),

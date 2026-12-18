@@ -71,6 +71,17 @@ pub fn app_appearance(choice: ThemeChoice) -> Option<gpui::WindowAppearance> {
 
 /// A Project's mark: neutral, like the rest of the chrome. Colour belongs
 /// to names (decision 36).
+/// A Project's mark beside its name: a folder, in the muted ink (#1435).
+pub fn project_icon(theme: Theme) -> gpui::Svg {
+    use gpui::{Styled, px};
+    gpui::svg()
+        .data(super::Icon::Folder.data())
+        .size(px(14.))
+        .flex_shrink_0()
+        .text_color(theme.palette().secondary)
+}
+
+/// The ink of a Project's name where it stands as a label.
 pub fn project_mark(theme: Theme) -> Hsla {
     theme.palette().secondary
 }

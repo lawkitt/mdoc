@@ -3,10 +3,66 @@
 
 /// The header's title.
 pub(crate) const HOME: &str = "Home";
-/// The greeting over the drop zone.
-pub(crate) const HELLO: &str = "Hello";
-/// The line under the greeting.
-pub(crate) const PREPARE_FOR_AI: &str = "What would you like to prepare for AI?";
+/// The library's title (#1435).
+pub(crate) const LIBRARY: &str = "Library";
+/// The library's line under its title: "3 Projects · 7 documents · 2 need
+/// review", each part only when there is one.
+pub(crate) fn library_summary(projects: usize, documents: usize, need_review: usize) -> String {
+    let mut parts = Vec::new();
+    match projects {
+        0 => {}
+        1 => parts.push("1 Project".to_string()),
+        n => parts.push(format!("{n} Projects")),
+    }
+    parts.push(match documents {
+        1 => "1 document".to_string(),
+        n => format!("{n} documents"),
+    });
+    if need_review > 0 {
+        parts.push(self::need_review(need_review));
+    }
+    parts.join(" · ")
+}
+/// The Add button and its menu.
+pub(crate) const ADD: &str = "Add";
+pub(crate) const ADD_MENU: &str = "Add documents, a Project or a reply";
+pub(crate) const PASTE_AS_DOCUMENT: &str = "Paste text as new document";
+pub(crate) const NEW_PROJECT: &str = crate::commands::table::NEW_PROJECT.label;
+/// The library's sections.
+pub(crate) const PROJECTS: &str = "Projects";
+/// The Projects section's link past its first rows, and back.
+pub(crate) fn show_all(n: usize) -> String {
+    format!("Show all {n}")
+}
+pub(crate) const SHOW_FEWER: &str = "Show fewer";
+/// A Project card's counts: "5 documents · 1 reply".
+pub(crate) fn project_counts(documents: usize, replies: usize) -> String {
+    let documents = match documents {
+        0 => "No documents".to_string(),
+        1 => "1 document".to_string(),
+        n => format!("{n} documents"),
+    };
+    match replies {
+        0 => documents,
+        1 => format!("{documents} · 1 reply"),
+        n => format!("{documents} · {n} replies"),
+    }
+}
+/// A Project card's status with nothing to review.
+pub(crate) const ALL_REVIEWED: &str = "All reviewed";
+/// A Project card as a screen reader reads it.
+pub(crate) fn project_card_label(name: &str, counts: &str, status: &str, day: &str) -> String {
+    format!("{name}, Project, {counts}, {status}, changed {day}")
+}
+/// The empty library's heading and line.
+pub(crate) const ADD_FIRST_DOCUMENT: &str = "Add your first document";
+/// The drop pill while files are dragged over a full library.
+pub(crate) fn add_files(n: usize) -> String {
+    match n {
+        1 => "Add 1 file to Unfiled".to_string(),
+        n => format!("Add {n} files to Unfiled"),
+    }
+}
 
 /// The banner after an update installed.
 pub(crate) fn installed(version: impl std::fmt::Display) -> String {
@@ -27,8 +83,6 @@ pub(crate) fn drop_files(n: usize) -> String {
         n => format!("Drop {n} files"),
     }
 }
-/// The drop zone's title at rest.
-pub(crate) const DROP_DOCUMENTS_HERE: &str = "Drop documents here";
 /// The drop zone's button.
 pub(crate) const OPEN_FILES: &str = crate::commands::table::OPEN.label;
 /// The drop zone's line under the supported formats.
@@ -58,13 +112,11 @@ pub(crate) fn local_note(machine: &str) -> String {
 pub(crate) const NEW_DOCUMENT: &str = crate::commands::table::NEW.label;
 pub(crate) const PASTE_TEXT: &str = "Paste text";
 pub(crate) const PASTE_AI_REPLY: &str = crate::commands::table::PASTE_AI_REPLY.label;
-pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str =
-    crate::commands::table::PSEUDONYMIZE_CLIPBOARD.label;
 
 /// The Continue strip's label.
 pub(crate) const CONTINUE: &str = "Continue";
-/// The strip's count with cards shown and none needing review.
-pub(crate) const NOTHING_NEEDS_REVIEW: &str = "Nothing needs review";
+/// Its label while every row needs review.
+pub(crate) const CONTINUE_REVIEWING: &str = "Continue reviewing";
 /// The strip's count of documents needing review beyond those shown.
 pub(crate) fn need_review(n: usize) -> String {
     match n {
@@ -72,30 +124,13 @@ pub(crate) fn need_review(n: usize) -> String {
         n => format!("{n} need review"),
     }
 }
-/// The strip with no card to show.
-pub(crate) const NOTHING_NEEDS_REVIEW_SENTENCE: &str = "Nothing needs review.";
 /// A card's place for a document in no Project.
 pub(crate) const UNFILED: &str = "Unfiled";
-/// A document card's status: how many proposals wait.
-pub(crate) fn to_review(n: usize) -> String {
-    match n {
-        1 => "1 place to review".to_string(),
-        n => format!("{n} places to review"),
-    }
-}
-/// A document card's status before its first review.
-pub(crate) const NOT_REVIEWED: &str = "Not reviewed";
-/// A reply card's badge.
-pub(crate) const REPLY: &str = "Reply";
 /// A reply card's status.
 pub(crate) const SAVED_REPLY: &str = "Saved reply";
 /// A card as a screen reader reads it.
 pub(crate) fn card_label(title: &str, place: &str, status: &str, age: &str) -> String {
     format!("{title}, {place}, {status}, {age}")
-}
-/// A card's status line.
-pub(crate) fn card_status(status: &str, age: &str) -> String {
-    format!("{status} · {age}")
 }
 
 /// How long ago, under an hour, a day and a week.

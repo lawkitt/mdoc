@@ -42,12 +42,6 @@ impl Segment {
     }
 }
 
-/// How many card columns fit `width` points: cards at least 248 wide with
-/// 12 between, one to three, so two-line titles stay readable.
-pub(super) fn grid_columns(width: f32) -> u16 {
-    (((width + 12.) / 260.).floor() as u16).clamp(1, 3)
-}
-
 /// Whether the list's rows at `width` points put type, status and day
 /// under the title: its columns and controls take about 380, and a title
 /// needs room beside them.
