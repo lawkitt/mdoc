@@ -39,7 +39,7 @@ stop_agent() {
 }
 
 prepare() {
-  local tool bin=$home/cargo/bin user_bin=${CARGO_HOME:-$HOME/.cargo}/bin ndk
+  local bin=$home/cargo/bin user_bin=${CARGO_HOME:-$HOME/.cargo}/bin ndk
   env -u GH_TOKEN -u GITHUB_TOKEN PATH="$path" gh auth status >/dev/null 2>&1 ||
     die "gh has no login of its own: run gh auth login without GH_TOKEN set"
   mkdir -p "$home/runner/scripts" "$home/state" "$bin"
@@ -55,16 +55,15 @@ prepare() {
       --no-modify-path --profile minimal --default-toolchain none
     rm -f "$home/rustup-init"
   fi
-  # Saves building them: setup.sh replaces one at another version.
-  for tool in just cargo-nextest cargo-deny cargo-packager actionlint shfmt; do
-    [ -x "$bin/$tool" ] || [ ! -x "$user_bin/$tool" ] || cp "$user_bin/$tool" "$bin/"
-  done
   ndk=$(android_home)/ndk
   if [ ! -d "$home/android/ndk" ] && [ -d "$ndk" ]; then
     mkdir -p "$home/android"
     # A copy-on-write clone: no download, no disk.
     cp -Rc "$ndk" "$home/android/ndk"
   fi
+  # Builds the pinned tools here, not in the first job. Not copied from this
+  # user's: cargo refuses to replace a binary it did not install.
+  CARGO_HOME=$home/cargo RUSTUP_HOME=$home/rustup PATH=$bin:$path bash "$home/mdoc/scripts/setup.sh"
   echo "prepared $home"
 }
 

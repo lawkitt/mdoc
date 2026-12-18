@@ -587,6 +587,7 @@ if [ "$behavior" = slow ]; then
   touch "$FAKE/stall"
   sleep 120
 fi
+[ "$behavior" != badsetup ] || exit 1
 # A download that fails once.
 if [ "$behavior" = setupflake ] && [ ! -e "$FAKE/setup-flaked" ]; then
   touch "$FAKE/setup-flaked"
@@ -865,11 +866,12 @@ mhome=$LOCAL_CI_HOME/queue-macos
 lost=$(prefix=mac/main/ qc 41 lost src/lib.rs)
 hosted=$(prefix=mac/main/ qc 42 hosted src/lib.rs)
 sleeper=$(prefix=mac/main/ qc 43 sleeper src/lib.rs)
+badsetup=$(prefix=mac/main/ qc 40 badsetup src/lib.rs)
 mdocs=$(prefix=mac/main/ qc 44 docs docs/a.md)
 mfork=$(prefix=mac/main/ qc 45 mfork src/lib.rs)
-for n in 41 42 43 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+for n in 40 41 42 43 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
 echo "45 User true" >>"$FAKE/prs.tsv"
-printf '%s\n' "completed success runner 0" "completed cancelled none 0" | tee "$FAKE/hosted-$lost" "$FAKE/hosted-$sleeper" >"$FAKE/hosted-$mfork"
+printf '%s\n' "completed success runner 0" "completed cancelled none 0" | tee "$FAKE/hosted-$lost" "$FAKE/hosted-$sleeper" "$FAKE/hosted-$badsetup" >"$FAKE/hosted-$mfork"
 printf '%s\n' "completed success runner 0" "completed success runner 0" >"$FAKE/hosted-$hosted"
 git clone --quiet "$FAKE_ORIGIN" "$mhome/mdoc"
 GH_TOKEN=secret QUEUE_CI_PREFIXES=mac/main/ run_once macos "$tmp/mac.log"
@@ -878,6 +880,7 @@ check "with what hosted ci/macos runs" [ "$(ran lost)" = "setup lint test-tier-s
 check "on half the cores" grep -q "^lost test-tier-rust .* threads=5/5/5 " "$FAKE/just.log"
 check "without this user's GitHub login, on an empty profile" \
   grep -q "^lost test-tier-rust .* token= gh=$mhome/no-login profile=$mhome/empty-profile$" "$FAKE/just.log"
+check "a setup that fails is no result" has "$badsetup" "$M" "error	Runner error (exit 5); see the log	*"
 check "a sleep ends a job without a result" has "$sleeper" "$M" "error	Stopped: this Mac slept	*"
 for c in "$hosted" "$mdocs" "$mfork"; do
   check "nothing is posted or built for one hosted CI decides (${c:0:7})" not grep -q "^$c" "$FAKE/statuses.tsv"

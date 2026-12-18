@@ -828,7 +828,8 @@ unbox_job() {
 # Runs in the background in its own process group; output goes to log.txt.
 # Exit 0 passed, 1 a step failed (named in .step), 3 the checkout failed, 4
 # the Android step's device failed (android-check.sh exit 75: CI's emulator
-# did not boot or stopped answering), the runner's own trouble.
+# did not boot or stopped answering), the runner's own trouble, 5 the Mac's
+# setup failed.
 job() { # sha dir clean-reason
   set +m
   local sha=$1 dir=$2 why=$3 step start rc kb
@@ -907,6 +908,8 @@ job() { # sha dir clean-reason
       echo "$(label "$step"): passed in $(duration $((${EPOCHSECONDS:-$(date +%s)} - start)))" >>"$dir/summary.txt"
     else
       echo "$(label "$step"): failed (exit $rc) after $(duration $((${EPOCHSECONDS:-$(date +%s)} - start)))" >>"$dir/summary.txt"
+      # The Mac's own tools or network, not the commit: hosted CI decides.
+      [ "$job $step" != "macos setup" ] || exit 5
       exit 1
     fi
   done
