@@ -199,8 +199,14 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)
         });
     })?;
-    // A step to a name past the edge scrolls its table there: in a column
-    // wider than the window, then in the last of many.
+    // A step to a name past the edge scrolls there, by the card and by the
+    // keys: low in a cell taller than the window, in a column wider than it,
+    // then in the last of many columns.
+    let tall = format!(
+        "| Anna Petrova | Role |\n| --- | --- |\n| one |{} Anna Petrova |\n",
+        " Supplementary<br>".repeat(40)
+    );
+    step_past_the_edge(d, &tall)?;
     let one = "<!-- table:grid cols=120,1000 -->\n| Anna Petrova | Role |\n| --- | --: |\n\
                | one | Anna Petrova |\n";
     step_past_the_edge(d, one)?;
@@ -221,7 +227,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.resize(1100., 760.)
 }
 
-/// Open `text`, and step its name's card from the first place to the second.
+/// Open `text`, and step between its name's two places.
 fn step_past_the_edge(d: &mut Driver, text: &str) -> Result<()> {
     let text = format!("# Wide\n\n{text}");
     d.change(|w, window, cx| {
@@ -247,15 +253,25 @@ fn step_past_the_edge(d: &mut Driver, text: &str) -> Result<()> {
             v.review_changed(cx);
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.close_replacements(window, cx);
-            let id = v.pii.review().applied()[0].id;
+            let first = &v.pii.review().applied()[0];
+            let (id, at) = (first.id, first.range.start);
+            v.editor.update(cx, |e, cx| e.set_cursor(at, cx));
             v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
         });
     })?;
     d.settle()?;
-    d.change(|w, window, cx| {
-        let view = w.active_view().unwrap();
-        view.update(cx, |v, cx| v.render_card_step("next", window, cx));
-    })?;
-    d.settle()?;
-    super::focus::card_shows(d)
+    let step = |d: &mut Driver, keys: bool| {
+        d.change(|w, window, cx| {
+            w.active_view().unwrap().update(cx, |v, cx| match keys {
+                true => v.step_pii_highlight(false, false, window, cx),
+                false => v.render_card_step("next", window, cx),
+            });
+        })?;
+        d.settle()?;
+        super::focus::card_shows(d)
+    };
+    // By the keys to the second place, then by the card back and there.
+    step(d, true)?;
+    step(d, false)?;
+    step(d, false)
 }

@@ -490,20 +490,10 @@ impl DocumentView {
             let (id, offset) = (*id, range.start);
             self.editor
                 .update(cx, |editor, cx| editor.set_cursor(offset, cx));
-            if let Some(top) = self.editor.read(cx).offset_screen_top(offset) {
-                let viewport = self.scroll.bounds();
-                let delta = top - viewport.top() - px(24.);
-                let mut scroll = self.scroll.offset();
-                scroll.y = (scroll.y - delta).clamp(-self.scroll.max_offset().y, px(0.));
-                self.scroll.set_offset(scroll);
-            }
             self.activate_annotation(id, window, cx);
-            let weak = cx.entity().downgrade();
-            window.on_next_frame(move |window, _| {
-                window.on_next_frame(move |_, cx| {
-                    let _ = weak.update(cx, |_, cx| cx.notify());
-                });
-            });
+            if self.active_annotation() == Some(id) {
+                self.reveal_identity_mention(id, offset, window, cx);
+            }
         }
     }
     /// Pseudonymize has run in this tab, so manual additions are offered. A

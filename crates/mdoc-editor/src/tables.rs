@@ -36,6 +36,34 @@ impl EditorState {
         Some(Bounds::new(point(left, top), size(width, height)))
     }
 
+    /// Where annotation `id` at `offset` is drawn in its table cell, from the
+    /// editor's own top-left, also where it is scrolled out of view and not
+    /// painted. `None` outside a table, or once the text changed since the
+    /// last paint.
+    pub fn table_text_bounds(
+        &self,
+        id: u64,
+        offset: usize,
+        window: &mut Window,
+    ) -> Option<Bounds<Pixels>> {
+        if self.last_paint_gen != self.content_gen {
+            return None;
+        }
+        let bounds = self.last_bounds?;
+        let (row, col) = self.row_col(offset);
+        let table = self.table_rows.get(row)?.as_ref()?;
+        let end = (self.annotations.iter())
+            .find(|a| a.id == id && a.range.contains(&offset))
+            .map_or(col, |a| col + (a.range.end - offset));
+        let font = (self.paint_font.clone()).unwrap_or_else(|| window.text_style().font());
+        let left = self.table_left(table, row, &bounds) - bounds.left();
+        let text = cell_range_boxes(table, col..end, left, &font, self.font_size, window)
+            .into_iter()
+            .reduce(|all, row| all.union(&row))?;
+        let top = *self.line_tops.get(row)? + px(6.);
+        Some(Bounds::new(text.origin + point(px(0.), top), text.size))
+    }
+
     /// Scroll a wide table sideways so annotation `id` at `offset` shows: its
     /// whole cell, or where that is wider than the view, the annotated text.
     pub fn reveal_in_table(
@@ -48,22 +76,16 @@ impl EditorState {
         let (Some(cell), Some(bounds)) = (self.table_cell_bounds(offset), self.last_bounds) else {
             return;
         };
-        let (row, col) = self.row_col(offset);
+        let (row, _) = self.row_col(offset);
         let Some(table) = self.table_rows.get(row).and_then(Option::as_ref) else {
             return;
         };
         let (mut left, mut right) = (cell.left(), cell.right());
-        if cell.size.width > bounds.size.width {
-            let end = (self.annotations.iter())
-                .find(|a| a.id == id && a.range.contains(&offset))
-                .map_or(col, |a| col + (a.range.end - offset));
-            let font = (self.paint_font.clone()).unwrap_or_else(|| window.text_style().font());
-            let origin = self.table_left(table, row, &bounds) - bounds.left();
-            let boxes = cell_range_boxes(table, col..end, origin, &font, self.font_size, window);
-            if let Some(text) = boxes.into_iter().reduce(|all, row| all.union(&row)) {
-                let pad = px(TABLE_CELL_PAD);
-                (left, right) = (text.left() - pad, text.right() + pad);
-            }
+        if cell.size.width > bounds.size.width
+            && let Some(text) = self.table_text_bounds(id, offset, window)
+        {
+            let pad = px(TABLE_CELL_PAD);
+            (left, right) = (text.left() - pad, text.right() + pad);
         }
         let past = right - bounds.size.width;
         let by = if left < px(0.) {

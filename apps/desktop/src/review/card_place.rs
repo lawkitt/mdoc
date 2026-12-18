@@ -20,6 +20,9 @@ pub(crate) struct Place {
     pub room: Pixels,
 }
 
+/// The least of a card worth showing: its name and a row, then scrolling.
+const USABLE: Pixels = px(120.);
+
 /// Between the card and the view's edge.
 const MARGIN: Pixels = px(8.);
 
@@ -91,27 +94,17 @@ pub(crate) fn place(
             room: view.bottom() - MARGIN - spot.top(),
         };
     }
-    // Not even that: on the roomier side of the name, scrolling.
-    let (under, over) = (
-        view.bottom() - MARGIN - name.bottom() - gap,
-        name.top() - gap - view.top() - MARGIN,
-    );
+    // Not even that: on the roomier side of the name, scrolling, and over
+    // the name's end there only as far as a usable card needs.
+    let least = USABLE.min(card.height);
+    let (from, until) = (view.top() + MARGIN, view.bottom() - MARGIN);
+    let (under, over) = (until - name.bottom() - gap, name.top() - gap - from);
     let up = over > under;
+    let room = under.max(over).max(least);
     Place {
         side: None,
-        at: point(
-            x,
-            if up {
-                name.top() - gap
-            } else {
-                name.bottom() + gap
-            },
-        ),
+        at: point(x, if up { from + room } else { until - room }),
         up,
-        // A name that fills the view leaves none: over it, then.
-        room: match under.max(over) {
-            room if room > px(0.) => room,
-            _ => px(60.),
-        },
+        room,
     }
 }

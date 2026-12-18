@@ -453,7 +453,12 @@ impl DocumentView {
                 .border_b_1()
                 .border_color(palette.border)
                 .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
-                .child(div().min_w_0().text_color(palette.header_muted).child(says))
+                .child(
+                    ui::live_text("compare-waits", says)
+                        .min_w_0()
+                        .text_color(palette.header_muted)
+                        .child(says),
+                )
                 .child(
                     ui::control("leave-compare", text::STOP_COMPARING, theme, true)
                         .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
