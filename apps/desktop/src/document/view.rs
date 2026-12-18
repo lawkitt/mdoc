@@ -454,6 +454,7 @@ impl Render for DocumentView {
                 })))
             .when(!detached, |v| v.child(div().track_focus(&self.toolbar_region).key_context("ToolbarRegion").child(self.header(window, cx))))
             .child(div().track_focus(&self.controls_region).key_context("ToolbarRegion").flex().flex_col().flex_shrink_0()
+            .children(self.waiting_line(window, cx))
             .when(!self.lifecycle.source_only() && self.import.busy(), |v| v.child(
                 ui::activity("document-work-activity", if matches!(self.ocr_state, OcrState::Installing) || self.import.setting_up() { text::SETTING_UP_TEXT_RECOGNITION } else if self.import.recognizing() { text::RECOGNIZING_TEXT } else { text::CONVERTING_TO_MARKDOWN }, theme)
                     .px_3().py_2().border_b_1().border_color(palette.border)))
@@ -576,7 +577,7 @@ impl Render for DocumentView {
             // View › Edit, Original and Pseudonymized: the view switcher's
             // segments.
             .on_action(cx.listener(|this, _: &ShowEditView, window, cx| {
-                this.show_reading_view(crate::document::ReadingView::Text, window, cx)
+                this.choose_view(crate::document::ReadingView::Text, window, cx)
             }))
             // Original is the source file's own page; without one the
             // switcher has no Original either.
@@ -585,11 +586,11 @@ impl Render for DocumentView {
                     || this.preview.source().is_some()
                     || this.preview.failed()
                 {
-                    this.show_reading_view(crate::document::ReadingView::Original, window, cx)
+                    this.choose_view(crate::document::ReadingView::Original, window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowPseudonymizedView, window, cx| {
-                this.show_reading_view(crate::document::ReadingView::ForAi, window, cx)
+                this.choose_view(crate::document::ReadingView::ForAi, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowReplacements, window, cx| {
                 this.show_replacements(window, cx)

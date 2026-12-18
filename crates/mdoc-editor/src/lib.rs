@@ -1386,6 +1386,24 @@ impl EditorState {
         Some(Bounds::new(bounds.origin - origin, bounds.size))
     }
 
+    /// Where all of annotation `id`'s rows sit, and what a card about it
+    /// should leave readable: its table cell, or those rows again. From the
+    /// editor's own top-left, as [`Self::local_annotation_bounds`].
+    pub fn annotation_surroundings(
+        &self,
+        id: u64,
+        offset: usize,
+    ) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
+        let first = self.local_annotation_bounds(id, offset)?;
+        let bounds = self.last_bounds?;
+        let name = (self.annotation_bounds.iter())
+            .filter(|(key, _)| *key == id && self.annotation_revision == self.content_gen)
+            .map(|(_, row)| Bounds::new(row.origin - bounds.origin, row.size))
+            .fold(first, |all, row| all.union(&row));
+        let cell = self.table_cell_bounds(offset);
+        Some((name, cell.map_or(name, |cell| cell.union(&name))))
+    }
+
     /// Where `offset` was last painted, from the editor's own top-left (see
     /// [`Self::local_annotation_bounds`]).
     pub fn local_offset_bounds(&self, offset: usize) -> Option<Bounds<Pixels>> {

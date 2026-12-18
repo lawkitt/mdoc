@@ -213,12 +213,16 @@ project-ask-menu
 table-names
 table-names-menu
 table-names-for-ai
+table-name-card
+table-name-wide
 focus-text
 focus-for-ai
 focus-original
 compare-menu
 compare-original
 compare-for-ai
+compare-waits
+compare-waits-panel
 focus-narrow
 focus-outline
 link-card

@@ -18,6 +18,9 @@ use gpui::{
 use mdoc_pii::Category;
 use std::{ops::Range, sync::Arc, time::Duration};
 
+/// Above and below what the name card holds.
+const CARD_PAD: gpui::Pixels = px(12.);
+
 /// The quiet button look: a thin border, regular weight.
 fn secondary(v: crate::ui::Control, theme: crate::ui::style::Theme) -> crate::ui::Control {
     v.px_3()
@@ -354,16 +357,14 @@ impl DocumentView {
             .map(|_| self.known_person_name(id))
             .filter(|name| *name != original.as_ref() && *name != alias);
 
-        // Geometry, in the editor's own coordinates. The card keeps its
-        // mention's line visible, flips above when there is more room there,
-        // and hides (keeping its state) while the mention is scrolled out of
+        // Geometry, in the editor's own coordinates. The card leaves its
+        // name's cell or lines readable where there is room (`card_place`),
+        // and hides (keeping its state) while the name is scrolled out of
         // view.
         let editor = self.editor.read(cx);
-        // Just under (or over) the name's own row, so the notch points at
-        // it and the lines beyond stay readable.
         let line = (editor.base_line_height() * 0.25).max(px(8.));
         let hidden = editor.annotation_is_hidden(annotation);
-        let local = editor.local_annotation_bounds(annotation, range.start);
+        let local = editor.annotation_surroundings(annotation, range.start);
         if local.is_some() {
             self.pii.popup_anchor.set(local);
         }
@@ -376,31 +377,35 @@ impl DocumentView {
         // the keys) but invisible, never drawn at a guessed spot.
         let placed = local.or(self.pii.popup_anchor.get()).zip(layer);
         let (anchor, (layer, scrolled)) = placed.unwrap_or_default();
-        let view = self.scroll.bounds();
         let origin = layer + (self.scroll.offset() - scrolled);
-        let top = origin.y + anchor.top();
-        let bottom = origin.y + anchor.bottom();
-        let offscreen = placed.is_none() || bottom < view.top() || top > view.bottom();
+        let view = self.scroll.bounds();
+        let view = gpui::Bounds::new(view.origin - origin, view.size);
+        let (name, around) = anchor;
+        let offscreen =
+            placed.is_none() || name.bottom() < view.top() || name.top() > view.bottom();
         let measured = self.pii.popup_size.get();
-        let bar = measured.height;
-        let room_below = view.bottom() - bottom - line - px(4.);
-        let room_above = top - line - view.top() - px(4.);
-        let below = room_below >= bar || room_below >= room_above;
-        // The card fits its content, capped at the view.
-        let max_width = (view.size.width - px(8.)).max(px(120.));
-        let width = measured.width.min(max_width);
-        let left_min = view.left() + px(4.) - origin.x;
-        let left_max = (view.right() - width - px(4.) - origin.x).max(left_min);
-        let x = anchor.left().clamp(left_min, left_max);
-        let (corner, y) = if offscreen {
+        // The card fits its content, capped at the view; all of it counts,
+        // also what scrolls.
+        let max_width = (view.size.width - px(16.)).max(px(120.));
+        // The scroll range counts the card's padding once too often.
+        let scrolls = (self.pii.popup_scroll.max_offset().y - CARD_PAD * 2.).max(px(0.));
+        let size = gpui::size(measured.width.min(max_width), measured.height + scrolls);
+        let last = (self.pii.popup_side.get())
+            .filter(|(_, size)| *size == view.size)
+            .map(|(side, _)| side);
+        let place = crate::review::card_place::place(name, around, view, size, line, last);
+        if !offscreen {
+            (self.pii.popup_side).set(place.side.map(|side| (side, view.size)));
+        }
+        let height = place.room;
+        let (corner, x, y) = if offscreen {
             // Out of the window entirely, so its hitbox covers nothing.
-            (gpui::Anchor::TopLeft, px(-100_000.))
-        } else if below {
-            (gpui::Anchor::TopLeft, anchor.bottom() + line)
+            (gpui::Anchor::TopLeft, place.at.x, px(-100_000.))
+        } else if place.up {
+            (gpui::Anchor::BottomLeft, place.at.x, place.at.y)
         } else {
-            (gpui::Anchor::BottomLeft, anchor.top() - line)
+            (gpui::Anchor::TopLeft, place.at.x, place.at.y)
         };
-        let height = (if below { room_below } else { room_above }).max(px(60.));
         // Re-recorded by whichever menu paints this frame.
         mapping.menu_bounds.set(None);
         let mut panel = crate::ui::panel("direct-replacement-popup", theme)
@@ -425,8 +430,7 @@ impl DocumentView {
             .overflow_y_scroll()
             .track_scroll(&self.pii.popup_scroll)
             .px(px(14.))
-            .pt(px(12.))
-            .pb(px(12.))
+            .py(CARD_PAD)
             .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .border_color(theme.popup_border())
             .shadow(crate::ui::tokens::floating_shadow(theme))
@@ -1112,7 +1116,7 @@ impl DocumentView {
                             if this.active_annotation() == Some(annotation)
                                 && (resized
                                     || moved
-                                    || editor.local_annotation_bounds(annotation, range.start)
+                                    || editor.annotation_surroundings(annotation, range.start)
                                         != Some(anchor))
                             {
                                 cx.notify();

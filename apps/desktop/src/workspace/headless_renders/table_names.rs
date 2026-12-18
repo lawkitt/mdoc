@@ -176,5 +176,86 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         let view = w.active_view().unwrap();
         view.update(cx, |v, cx| v.show_for_ai(false, window, cx));
-    })
+    })?;
+    // The smallest window: the card of a name inside a cell that wraps.
+    d.resize(720., 480.)?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let row = v.editor.read(cx).text().find("| Adviser").expect("the row");
+            let id = (v.pii.review().applied().iter())
+                .find(|a| a.range.start > row && a.step.original() == "Northwind Traders Ltd")
+                .expect("the name")
+                .id;
+            v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+        });
+    })?;
+    d.settle()?;
+    super::focus::card_shows(d)?;
+    d.capture_with("table-name-card", json!({"viewport": [720., 480.]}))?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap();
+        view.update(cx, |v, cx| {
+            v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)
+        });
+    })?;
+    // A step to a name past the edge scrolls its table there: in a column
+    // wider than the window, then in the last of many.
+    let one = "<!-- table:grid cols=120,1000 -->\n| Anna Petrova | Role |\n| --- | --: |\n\
+               | one | Anna Petrova |\n";
+    step_past_the_edge(d, one)?;
+    let many = format!(
+        "| Anna Petrova |{}\n|{}\n| one |{} Anna Petrova |\n",
+        " Supplementary |".repeat(9),
+        " --- |".repeat(10),
+        " Supplementary |".repeat(8),
+    );
+    step_past_the_edge(d, &many)?;
+    d.capture_with("table-name-wide", json!({"viewport": [720., 480.]}))?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap();
+        view.update(cx, |v, cx| {
+            v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)
+        });
+    })?;
+    d.resize(1100., 760.)
+}
+
+/// Open `text`, and step its name's card from the first place to the second.
+fn step_past_the_edge(d: &mut Driver, text: &str) -> Result<()> {
+    let text = format!("# Wide\n\n{text}");
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(&text, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let found = (text.match_indices("Anna Petrova"))
+                .map(|(at, name)| Detection {
+                    range: at..at + name.len(),
+                    category: Category::Person,
+                    score: 1.,
+                    recognizer: Recognizer::Model,
+                })
+                .collect();
+            v.pii.set_reviewing(true);
+            (v.pii.review_mut().ingest(&text, found)).expect("the names");
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.close_replacements(window, cx);
+            let id = v.pii.review().applied()[0].id;
+            v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap();
+        view.update(cx, |v, cx| v.render_card_step("next", window, cx));
+    })?;
+    d.settle()?;
+    super::focus::card_shows(d)
 }

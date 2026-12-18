@@ -712,6 +712,9 @@ impl DocumentView {
         self.remember_active_replacement(cx);
         window.focus(&self.pii.focus, cx);
         let revision = self.editor.read(cx).revision();
+        (self.editor).update(cx, |editor, cx| {
+            editor.reveal_in_table(annotation, offset, window, cx)
+        });
         self.reveal_popup_mention(annotation, offset, revision, cx);
         let weak = cx.entity().downgrade();
         window.on_next_frame(move |window, cx| {
@@ -724,6 +727,9 @@ impl DocumentView {
                 if this.comparing_texts() {
                     this.reveal_in_compare(offset, cx);
                 } else {
+                    (this.editor).update(cx, |editor, cx| {
+                        editor.reveal_in_table(annotation, offset, window, cx)
+                    });
                     this.reveal_popup_mention(annotation, offset, revision, cx);
                 }
                 let weak = cx.entity().downgrade();
@@ -750,7 +756,7 @@ impl DocumentView {
         {
             return;
         }
-        let Some(anchor) = editor.local_annotation_bounds(annotation, offset) else {
+        let Some((anchor, _)) = editor.annotation_surroundings(annotation, offset) else {
             // Unlike offset_screen_top, this rejects a layout from before an
             // edit. Enter's rebased byte offset must use the new layout.
             return;

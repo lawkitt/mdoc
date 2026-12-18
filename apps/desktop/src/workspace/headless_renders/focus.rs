@@ -169,6 +169,16 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     on_view(d, |v, window, cx| v.show_pair(Pair::ForAi, window, cx))?;
     d.capture_with("compare-for-ai", json!({}))?;
     restore(d)?;
+    // No room for two: Text alone, and the header says the pair waits.
+    d.resize(720., 480.)?;
+    d.capture_with("compare-waits", json!({"viewport": [720., 480.]}))?;
+    d.resize(1100., 760.)?;
+    restore(d)?;
+    // Or the panel takes the room.
+    on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
+    d.capture_with("compare-waits-panel", json!({}))?;
+    on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
+    restore(d)?;
     on_view(d, |v, window, cx| v.leave_pair(window, cx))?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
@@ -242,6 +252,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.close_replacements(window, cx);
+            v.scroll.set_offset(gpui::Point::default());
             let applied = v.pii.review().applied();
             let maya = (applied.iter())
                 .find(|a| a.step.original() == "Maya Bennett")
@@ -256,6 +267,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
         });
     })?;
+    d.settle()?;
+    card_shows(d)?;
     d.capture_with("focus-name-card", json!({}))?;
     // Its alias menu: a new alias, then names of its category, the rest
     // behind one row (#1432).
@@ -271,6 +284,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         d.change(move |w, window, cx| {
             w.active_view().unwrap().update(cx, |v, cx| {
                 v.render_card_step("close", window, cx);
+                v.scroll.set_offset(gpui::Point::default());
                 let id = (v.pii.review().applied().iter())
                     .find(|a| a.step.original() == wording)
                     .unwrap_or_else(|| panic!("{wording}"))
@@ -281,6 +295,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     };
     open(d, "Flat 3, 41 Larch Road, Bristol BS6 9ZY")?;
     d.resize(720., 480.)?;
+    d.settle()?;
+    card_shows(d)?;
     d.capture_with("name-card-narrow", json!({"viewport": [720., 480.]}))?;
     d.resize(1100., 760.)?;
     open(d, "Ms Bennett")?;
@@ -566,4 +582,20 @@ fn small_window(d: &mut Driver) -> Result<()> {
     sidebar(d)?;
     d.resize(1100., 760.)?;
     names(d)
+}
+
+/// The open card's name is in view, and so its card.
+pub(super) fn card_shows(d: &mut Driver) -> Result<()> {
+    d.change(|w, _, cx| {
+        let view = w.active_view().unwrap().read(cx);
+        let editor = view.editor.read(cx);
+        let name = (editor.active_annotation())
+            .filter(|id| !editor.annotation_is_hidden(*id))
+            .and_then(|id| editor.annotation_bounds(id));
+        let shown = view.scroll.bounds();
+        match name.is_some_and(|name| shown.contains(&name.center())) {
+            true => Ok(()),
+            false => Err("the name card's name is out of view".into()),
+        }
+    })?
 }

@@ -3,6 +3,7 @@
 //! The review's state on a tab, its popup and its keys; what it does is
 //! in `actions`, its highlights in `highlights`, its toolbar in `view`.
 mod actions;
+mod card_place;
 mod chooser;
 mod compare;
 mod decisions;
@@ -146,7 +147,11 @@ pub(crate) struct ReviewUi {
     popup_scroll: gpui::ScrollHandle,
     /// The popup's last measured anchor. Right after an edit the editor has
     /// not measured the new chip yet; holding this keeps the popup in place.
-    popup_anchor: Cell<Option<gpui::Bounds<Pixels>>>,
+    popup_anchor: Cell<Option<(gpui::Bounds<Pixels>, gpui::Bounds<Pixels>)>>,
+    /// The side of its name the open card took, in a view of this size: it
+    /// keeps that side while it fits, so a step or a question doesn't move
+    /// the card.
+    popup_side: Cell<Option<(card_place::Side, gpui::Size<Pixels>)>>,
     /// The text shows For AI: aliases as they leave, read-only. Otherwise
     /// it is Text, each replaced name drawn in its real wording.
     for_ai: bool,
@@ -228,6 +233,7 @@ impl ReviewUi {
             popup_previous: None,
             popup_scroll: gpui::ScrollHandle::new(),
             popup_anchor: Cell::new(None),
+            popup_side: Cell::new(None),
             for_ai: false,
             popup_layer: Default::default(),
             popup_size: Rc::new(Cell::new(gpui::size(px(480.), px(36.)))),
@@ -393,6 +399,7 @@ impl ReviewUi {
         self.enter_applies = false;
         self.popup_anchor.set(None);
         if self.popup.is_none() {
+            self.popup_side.set(None);
             self.popup_previous = previous_focus;
         }
         self.popup = Some(popup);

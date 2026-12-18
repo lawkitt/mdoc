@@ -23,6 +23,66 @@ impl EditorState {
         table_left_x(bounds.origin.x, bounds.size.width, total, sx, t.rtl)
     }
 
+    /// The table cell holding `offset`, from the editor's own top-left.
+    pub(crate) fn table_cell_bounds(&self, offset: usize) -> Option<Bounds<Pixels>> {
+        let bounds = self.last_bounds?;
+        let (row, col) = self.row_col(offset);
+        let table = self.table_rows.get(row)?.as_ref()?;
+        let at = table_cell_at(table, col);
+        let left = self.table_left(table, row, &bounds) - bounds.left()
+            + col_offset(&table.col_widths, table.cells.len(), at, table.rtl);
+        let width = cell_span_width(&table.col_widths, table.cells.len(), at);
+        let (top, height) = (*self.line_tops.get(row)?, *self.line_heights.get(row)?);
+        Some(Bounds::new(point(left, top), size(width, height)))
+    }
+
+    /// Scroll a wide table sideways so annotation `id` at `offset` shows: its
+    /// whole cell, or where that is wider than the view, the annotated text.
+    pub fn reveal_in_table(
+        &mut self,
+        id: u64,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(cell), Some(bounds)) = (self.table_cell_bounds(offset), self.last_bounds) else {
+            return;
+        };
+        let (row, col) = self.row_col(offset);
+        let Some(table) = self.table_rows.get(row).and_then(Option::as_ref) else {
+            return;
+        };
+        let (mut left, mut right) = (cell.left(), cell.right());
+        if cell.size.width > bounds.size.width {
+            let end = (self.annotations.iter())
+                .find(|a| a.id == id && a.range.contains(&offset))
+                .map_or(col, |a| col + (a.range.end - offset));
+            let font = (self.paint_font.clone()).unwrap_or_else(|| window.text_style().font());
+            let origin = self.table_left(table, row, &bounds) - bounds.left();
+            let boxes = cell_range_boxes(table, col..end, origin, &font, self.font_size, window);
+            if let Some(text) = boxes.into_iter().reduce(|all, row| all.union(&row)) {
+                let pad = px(TABLE_CELL_PAD);
+                (left, right) = (text.left() - pad, text.right() + pad);
+            }
+        }
+        let past = right - bounds.size.width;
+        let by = if left < px(0.) {
+            left
+        } else if past > px(0.) {
+            past.min(left)
+        } else {
+            return;
+        };
+        let header = table_header_row(table, row);
+        let total: Pixels = table.col_widths.iter().copied().sum();
+        let now = self.table_sx(header, total, bounds.size.width);
+        let to = if table.rtl { now - by } else { now + by };
+        let max = (total - bounds.size.width).max(px(0.));
+        self.table_scroll_x
+            .insert(header, f32::from(to.clamp(px(0.), max)));
+        cx.notify();
+    }
+
     /// The clamped horizontal scroll of the table headed at `header_row`.
     pub(crate) fn table_sx(&self, header_row: usize, total: Pixels, avail: Pixels) -> Pixels {
         let max = f32::from((total - avail).max(px(0.)));

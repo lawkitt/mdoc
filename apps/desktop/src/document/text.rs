@@ -97,8 +97,13 @@ pub(crate) const COMPARE: &str = "Compare";
 pub(crate) const PAIR_ORIGINAL: &str = "Text + Original";
 pub(crate) const PAIR_FOR_AI: &str = "Text + For AI";
 pub(crate) const STOP_COMPARING: &str = "Stop comparing";
-/// The lit Compare button while the open pair has no room.
-pub(crate) const COMPARE_WAITS: &str = "No room for two columns. Click to stop comparing.";
+/// Under the header while the open pair has no room.
+pub(crate) const WIDEN_FOR_AI: &str = "Widen the window to see Text and For AI side by side.";
+pub(crate) const WIDEN_FOR_ORIGINAL: &str =
+    "Widen the window to see Text and Original side by side.";
+pub(crate) const CLOSE_PANEL_FOR_AI: &str = "Close the panel to see Text and For AI side by side.";
+pub(crate) const CLOSE_PANEL_FOR_ORIGINAL: &str =
+    "Close the panel to see Text and Original side by side.";
 /// For AI's line above the outgoing text: its state first, then counts.
 pub(crate) const READY_TO_COPY: &str = "Ready to copy";
 pub(crate) const NOT_READY_TO_COPY: &str = "Not ready to copy";
