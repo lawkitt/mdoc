@@ -59,6 +59,11 @@
 # never runs on the PC. Whichever result finished first counts. A renamed
 # file counts in the areas of both its old and its new path.
 #
+# The other way round for macOS (#1940): hosted ci/macos comes first, and the
+# maintainer's Mac takes a commit no hosted runner took, posting
+# `ci/macos (Mac)`. The result that finished first counts (mac_job). While
+# the Mac's heartbeat is fresh, a commit out of hosted tries waits for it.
+#
 # With no hosted workflow to fall back to (GitHub has none of that name, or
 # it is disabled), the job fails at once and says why, rather than
 # leaving the group to the queue's 2-hour timeout: for third-party code, a
@@ -601,6 +606,26 @@ pc_job() { # pc-status-line hosted-verdict hosted-dispatched third-party commit-
   fi
 }
 
+# The Mac's say on ci/macos (#1940): `<verdict> Mac <url>` when its result
+# finished before any hosted one, or when it is still testing a commit whose
+# hosted tries are used up; else nothing, and hosted_verdict's line stands.
+mac_job() { # mac-status-line hosted-verdict-line now
+  local state at url hv h2 h3
+  read -r state at url <<<"$1"
+  read -r hv h2 h3 _ <<<"$2"
+  case "$state $hv" in
+    *" skipped" | none* | error*) ;;
+    "success success" | "success failure" | "failure success" | "failure failure")
+      [ "$at" -ge "${h3:-0}" ] || echo "$state Mac $url"
+      ;;
+    success* | failure*) echo "$state Mac $url" ;;
+    # `infra <run> <attempt> ...`: with tries left, the run is re-run.
+    "pending infra")
+      if [ "$h3" -gt "$reruns" ] && [ $((($3 - at) / 60)) -lt "$silent_min" ]; then echo "pending Mac $url"; fi
+      ;;
+  esac
+}
+
 # Whether a hosted fallback workflow can be dispatched: 0 yes, 1 no (GitHub
 # has none, or it is disabled: sets no_hosted to why), 2 could not tell.
 hosted_ready() { # workflow
@@ -1080,6 +1105,13 @@ queue_pass() {
               }
               [ -z "$u" ] || line=$u
               read -r v u _ <<<"$line"
+            fi
+          fi
+          if [ "$job" = macos ] && [ "$third" = false ]; then
+            mline=$(mac_job "$(status_of 'ci/macos (Mac)' <<<"$status")" "$line" "$t")
+            if [ -n "$mline" ]; then
+              lines+="$job $mline"$'\n'
+              continue
             fi
           fi
           case "$v" in

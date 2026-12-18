@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: QUEUE_CI_JOB=windows|android scripts/queue-runner.sh [run|once|status]
+# Usage: QUEUE_CI_JOB=windows|android|macos scripts/queue-runner.sh [run|once|status|stop|pause|resume]
 #
 # The PC's runner for merge-queue commits. One job per instance:
 # QUEUE_CI_JOB=windows posts ci/windows (scripts/setup.sh, just lint, just
@@ -14,7 +14,16 @@
 # heads or main: polled every 30 s with this machine's gh login, oldest
 # first, one at a time.
 #
-# scripts/ci/merge-gate.sh reads its statuses (its header and pc_job):
+# QUEUE_CI_JOB=macos is the maintainer's Mac, a fallback for hosted ci/macos
+# (#1940): it posts `ci/macos (Mac)` and takes a commit only once a hosted
+# desktop job has waited 6 minutes for a runner, or was dropped without one.
+# It runs at low priority on half the cores, with its own tools and without
+# this user's GitHub login (mac_env), and starts no job on battery, under the
+# disk floor, at a load of 20 or more, or while paused (`pause`, which also
+# stops a running job; `resume`). A job the Mac slept through is an error, not
+# a result. It posts nothing for a commit it does not test: hosted CI does.
+#
+# scripts/ci/merge-gate.sh reads its statuses (its header, pc_job and mac_job):
 #   - a commit outside the job's area: success "Not affected: no core or
 #     <area> change", or "Docs only", from the diff, without a build;
 #   - a group holding a fork or bot PR: nothing; merge-gate runs it hosted
@@ -55,8 +64,10 @@
 #   once    the loop until nothing is queued or running, then exit
 #   status  the runner's status file and recent log
 #   stop    stop the runner, its job and everything under them
+#   pause   (macos) start no job and stop the running one, until resume
 #
-# Installed by scripts/ci/queue-runner-setup.ps1 as a copy in
+# Installed by scripts/ci/queue-runner-setup.ps1 (the Mac:
+# scripts/ci/queue-runner-mac.sh) as a copy in
 # $QUEUE_CI_HOME/runner/scripts/, which replaces itself with main's
 # queue-runner.sh and lib.sh when idle and they differ. Settings are the
 # QUEUE_CI_* variables in config(), also read from $QUEUE_CI_HOME/runner.env.
@@ -71,8 +82,8 @@ every_area='core desktop recognition ios android ci'
 config() {
   job=${QUEUE_CI_JOB:-}
   case "$job" in
-    windows | android) ;;
-    *) die "set QUEUE_CI_JOB to windows or android" ;;
+    windows | android | macos) ;;
+    *) die "set QUEUE_CI_JOB to windows, android or macos" ;;
   esac
   if [ -z "${LOCAL_CI_HOME:-}" ]; then
     if [ "$(platform)" = windows-x64 ]; then LOCAL_CI_HOME=/e/ci; else LOCAL_CI_HOME=$HOME/ci; fi
@@ -85,6 +96,7 @@ config() {
     set +a
   fi
   context=ci/$job
+  [ "$job" != macos ] || context='ci/macos (Mac)'
   repo=${QUEUE_CI_REPO:-lawkitt/mdoc}
   prefixes=${QUEUE_CI_PREFIXES:-gh-readonly-queue/main/ ci-shadow/main/}
   checkout=$home/mdoc
@@ -114,7 +126,14 @@ config() {
   case "$job" in
     windows) area=desktop steps='setup lint test' limit_s=${QUEUE_CI_TIMEOUT:-1800} ;;
     android) area=android steps='setup android' limit_s=${QUEUE_CI_TIMEOUT:-2400} ;;
+    # What hosted ci/macos runs (ci-desktop.yml). An hour: half the cores,
+    # and the first build is cold.
+    macos) area=desktop steps='setup lint scripts ffi test' limit_s=${QUEUE_CI_TIMEOUT:-3600} ;;
   esac
+  # How long a hosted desktop job may wait for a runner before the Mac takes
+  # the commit, and the load at which the Mac starts none.
+  hosted_wait_s=${QUEUE_CI_HOSTED_WAIT:-360}
+  max_load=${QUEUE_CI_MAX_LOAD:-20}
   # A stopped job's processes found by command line, not by parent: CI's
   # emulator (scripts/android/android-emulator.sh ci), started in the
   # background, outlives its parent and a stopped job (#1554).
@@ -133,6 +152,8 @@ config() {
   # The tailnet page: `tailscale serve` must list /ci (the web task of
   # scripts/ci/queue-runner-setup.ps1 sets it); status.txt checks every 10 min.
   tailscale_cmd=${QUEUE_CI_TAILSCALE:-tailscale}
+  # The Mac's results stay on the Mac.
+  [ "$job" != macos ] || tailscale_cmd=''
   tailnet_s=600
 }
 
@@ -165,6 +186,8 @@ label() {
     checkout) echo checkout ;;
     setup) echo scripts/setup.sh ;;
     test) echo "just test-tier rust" ;;
+    scripts) echo "just test-tier scripts" ;;
+    ffi) echo "just mobile --ffi" ;;
     *) echo "just $1" ;;
   esac
 }
@@ -317,6 +340,10 @@ settle() { # branch sha
     text="Not affected: no core or $area change"
   fi
   if [ -n "$text" ]; then
+    if [ "$job" = macos ]; then
+      mark_done "$sha"
+      return 0
+    fi
     post "$sha" success "$text"
     ! $post_ok || mark_done "$sha"
     return 0
@@ -359,6 +386,9 @@ poll() {
   listed=$listing
   polled=true
   [ -z "$run_pid" ] || is_listed "$run_sha" || stop_dropped
+  if [ "$job" = macos ] && [ -n "$run_pid" ] && [ "$(hosted_need "$run_sha")" = decided ]; then
+    stop_mac "hosted CI finished first"
+  fi
   # Commits that left the queue leave the build queue.
   while read -r ct n sha branch; do
     [ -z "$sha" ] || ! is_listed "$sha" || kept+="$ct $n $sha $branch"$'\n'
@@ -396,6 +426,111 @@ unreachable() { # why
     offline_since=${EPOCHSECONDS:-$(date +%s)} offline_at=$utc
   fi
   offline_why=$1
+}
+
+# --- the Mac, a fallback for hosted ci/macos (#1940) ----------------------------
+
+# The hosted desktop jobs of a commit's Queue run, the latest try of each:
+# `<status> <conclusion> <runner|none> <created, epoch>`. Nothing before the
+# run has them. False when GitHub cannot be read.
+hosted_parts() { # sha
+  local run
+  run=$(bounded gh api "repos/$repo/actions/workflows/queue.yml/runs?head_sha=$1&per_page=1" --jq '.workflow_runs[0].id // empty') || return 1
+  [ -n "$run" ] || return 0
+  bounded gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[]
+    | select(.name | test("ci/macos \\((checks|tests)\\)$"))
+    | "\(.status) \(.conclusion // "-") \(if (.runner_name // "") == "" then "none" else "runner" end) \(.created_at | fromdateiso8601)"'
+}
+
+# Whether a commit needs this Mac: `decided` when its hosted desktop jobs
+# passed or one failed, `due` when one has waited hosted_wait_s for a runner
+# or was dropped without one, else `wait` (also when GitHub cannot be read).
+hosted_need() { # sha
+  local parts
+  parts=$(hosted_parts "$1") || parts=''
+  awk -v t="${EPOCHSECONDS:-$(date +%s)}" -v w="$hosted_wait_s" '
+    NF == 0 { next }
+    { n++ }
+    $2 == "success" { ok++ }
+    $2 == "failure" || $2 == "timed_out" { bad = 1 }
+    $3 == "none" && ($2 == "cancelled" || ($1 != "completed" && t - $4 >= w)) { due = 1 }
+    END { if (bad || (n > 1 && ok == n)) print "decided"; else if (due) print "due"; else print "wait" }' <<<"$parts"
+}
+
+# Why this Mac starts no job now, or nothing.
+mac_blocked() {
+  local load free
+  if [ -e "$state/paused" ]; then
+    echo "paused"
+    return 0
+  fi
+  if [[ $(pmset -g batt 2>/dev/null) != *"'AC Power'"* ]]; then
+    echo "not on AC power"
+    return 0
+  fi
+  # "{ 2.25 1.92 1.83 }"; a comma in some locales.
+  load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print int($2) }')
+  if [ "${load:-0}" -ge "$max_load" ]; then
+    echo "load $load; a job starts below $max_load"
+    return 0
+  fi
+  free=$(disk_free_gb)
+  [ "${free:-0}" -ge "$min_free_gb" ] || echo "${free:-?} GB free; a job starts at $min_free_gb GB"
+}
+
+# When this Mac last woke, in epoch seconds.
+mac_woke() { sysctl -n kern.waketime 2>/dev/null | sed -nE 's/^\{ sec = ([0-9]+).*/\1/p'; }
+
+# What the job's steps run with: the runner's own Rust and tools, so a
+# commit's setup.sh never replaces this user's; no GitHub login, by token,
+# gh's config, git's credential helper or the SSH agent; an empty mdoc
+# profile; half the cores. A guard against accidents, not a sandbox.
+mac_env() {
+  local cores
+  cores=$(sysctl -n hw.ncpu 2>/dev/null) || cores=8
+  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SSH_AUTH_SOCK
+  export GH_CONFIG_DIR=$home/no-login GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+  export CARGO_HOME=$home/cargo RUSTUP_HOME=$home/rustup MDOC_ANDROID_HOME=$home/android PATH=$home/cargo/bin:$PATH
+  export MDOC_DEV_PROFILE=$home/empty-profile
+  export CARGO_BUILD_JOBS=$((cores / 2)) NEXTEST_TEST_THREADS=$((cores / 2)) RUST_TEST_THREADS=$((cores / 2))
+  rm -rf "${home:?}/no-login" "${home:?}/empty-profile"
+  mkdir -p "$GH_CONFIG_DIR" "$MDOC_DEV_PROFILE"
+}
+
+# Ends the running job without a result: merge-gate goes by hosted CI.
+stop_mac() { # why
+  log "${run_sha:0:7}: stopping its job: $1"
+  echo "queue-runner: stopped: $1" >>"$run_dir/log.txt"
+  kill_job "$run_pid"
+  finish error "Stopped: $1"
+}
+
+# Starts the oldest queued commit hosted CI has no runner for. One hosted CI
+# has decided is done with.
+start_next_mac() {
+  local ct n sha branch why
+  waiting=''
+  while read -r ct n sha branch; do
+    [ -n "$sha" ] || continue
+    case "$(hosted_need "$sha")" in
+      decided)
+        log "${sha:0:7} $branch: hosted CI decided it"
+        mark_done "$sha"
+        unqueue "$sha"
+        ;;
+      due)
+        why=$(mac_blocked)
+        if [ -n "$why" ]; then
+          waiting="${sha:0:7} has no hosted runner, but this Mac starts no job: $why"
+          return 1
+        fi
+        unqueue "$sha"
+        start_job "$branch" "$sha"
+        return 0
+        ;;
+    esac
+  done <<<"$(queue_sorted)"
+  return 1
 }
 
 # --- the job ----------------------------------------------------------------
@@ -704,6 +839,7 @@ job() { # sha dir clean-reason
   fi
   cd "$checkout" || exit 3
   unset CARGO_TARGET_DIR RUSTFLAGS MDOC_HEADLESS_ARTIFACTS
+  [ "$job" != macos ] || mac_env
   printf 'checkout %s\n' "${EPOCHSECONDS:-$(date +%s)}" >"$dir/.step"
   if [ -z "$why" ] && [ -d target ]; then
     kb=$(dir_kb target)
@@ -756,6 +892,9 @@ job() { # sha dir clean-reason
         fi
         ;;
       android) MDOC_ANDROID_JOB=always just android || rc=$? ;;
+      # Under Apple's bash 3.2, as hosted.
+      scripts) PATH=/bin:$PATH just test-tier scripts || rc=$? ;;
+      ffi) just mobile --ffi || rc=$? ;;
       *) just "$step" || rc=$? ;;
     esac
     # The Android job's Gradle reports and test results, passed or failed.
@@ -801,6 +940,7 @@ EOF
   job "$sha" "$run_dir" "$why" </dev/null >"$run_dir/log.txt" 2>&1 &
   run_pid=$!
   set +m
+  [ "$job" != macos ] || renice -n 10 -p "$run_pid" >/dev/null 2>&1 || true
   echo "$run_pid" >"$state/job.pid"
   if $boxed && ! box_job "$run_pid" "$run_dir"; then
     log "${sha:0:7}: could not put its job in a Windows job object: $(head -n 1 "$state/box.log" 2>/dev/null | tr -d '\r')"
@@ -911,9 +1051,21 @@ finish() { # state description
 }
 
 check_job() {
-  local step now rc=0 elapsed tests first more
+  local step now rc=0 elapsed tests first more woke
   now=${EPOCHSECONDS:-$(date +%s)}
   elapsed=$((now - run_start))
+  if [ "$job" = macos ]; then
+    if [ -e "$state/paused" ]; then
+      stop_mac "this Mac's runner is paused"
+      return 0
+    fi
+    # Its tests time out over a sleep, which says nothing of the commit.
+    woke=$(mac_woke)
+    if [ "${woke:-0}" -gt "$run_start" ]; then
+      stop_mac "this Mac slept"
+      return 0
+    fi
+  fi
   if kill -0 "$run_pid" 2>/dev/null; then
     read -r step _ 2>/dev/null <"$run_dir/.step" || step=$run_step
     if [ "$elapsed" -gt "$limit_s" ]; then
@@ -990,11 +1142,20 @@ stop_dropped() {
 # length, since a queue entry's commit builds on the one before it.
 queue_sorted() { awk 'NF' <<<"$queued" | sort -n -k1,1 -k2,2; }
 
+unqueue() { # sha
+  queued=$(grep -vF " $1 " <<<"$queued" || true)
+  [ -z "$queued" ] || queued+=$'\n'
+}
+
 # Starts the oldest queued commit. Below the disk floor it says so once per
 # commit: a pending status that is not refreshed, so after 10 minutes
 # merge-gate counts the PC as off and runs the job hosted.
 start_next() {
   [ -n "$queued" ] || return 1
+  if [ "$job" = macos ]; then
+    start_next_mac
+    return
+  fi
   local ct n sha branch free
   read -r ct n sha branch <<<"$(queue_sorted | head -n 1)"
   free=$(disk_free_gb)
@@ -1008,8 +1169,7 @@ start_next() {
     return 1
   fi
   waiting=''
-  queued=$(grep -vF " $sha " <<<"$queued" || true)
-  [ -z "$queued" ] || queued+=$'\n'
+  unqueue "$sha"
   start_job "$branch" "$sha"
 }
 
@@ -1104,6 +1264,7 @@ write_status() {
     else
       echo "queue: ${q:-empty}"
     fi
+    [ ! -e "$state/paused" ] || echo "paused: no job starts until queue-runner.sh resume"
     [ -z "$waiting" ] || echo "waiting: $waiting"
     [ -z "$unsettled" ] || echo "retrying: $unsettled"
     [ -z "${update_failed:-}" ] || echo "outdated: could not update from main@${update_failed:0:7}"
@@ -1175,7 +1336,7 @@ on_exit() {
 
 cmd_run() { # run|once
   local mode=$1 now
-  [ -d "$checkout/.git" ] || die "no CI checkout at $checkout; install with scripts/ci/queue-runner-setup.ps1"
+  [ -d "$checkout/.git" ] || die "no CI checkout at $checkout; install with scripts/ci/queue-runner-setup.ps1 (the Mac: queue-runner-mac.sh)"
   mkdir -p "$out" "$state"
   lock
   if [ "$mode" = run ] && [ -z "${QUEUE_CI_FOREGROUND:-}" ]; then
@@ -1253,6 +1414,18 @@ cmd_stop() {
   echo "$context runner: stopped"
 }
 
+cmd_pause() { # pause|resume
+  [ "$job" = macos ] || die "only the macos job pauses"
+  mkdir -p "$state"
+  if [ "$1" = pause ]; then
+    : >"$state/paused"
+    echo "$context runner: paused; a running job stops within seconds"
+  else
+    rm -f "$state/paused"
+    echo "$context runner: resumed"
+  fi
+}
+
 cmd_status() {
   local age served=0 rc=0
   if [ "$(platform)" = windows-x64 ] && command -v schtasks >/dev/null; then
@@ -1281,7 +1454,7 @@ cmd_status() {
         rc=1
       fi
       ;;
-    2) echo "tailnet: no $tailscale_cmd here; /ci not checked" ;;
+    2) [ "$job" = macos ] || echo "tailnet: no $tailscale_cmd here; /ci not checked" ;;
     *)
       echo "unhealthy: tailscale serve does not list /ci, so the results are not on the tailnet;" \
         "restart the 'mdoc queue CI web' task, or run: tailscale serve --bg --set-path /ci http://127.0.0.1:8787"
@@ -1310,7 +1483,8 @@ main() {
     run | once) cmd_run "${1:-run}" ;;
     status) cmd_status ;;
     stop) cmd_stop ;;
-    *) die "unknown command '$1' (run, once, status, stop)" ;;
+    pause | resume) cmd_pause "$1" ;;
+    *) die "unknown command '$1' (run, once, status, stop, pause, resume)" ;;
   esac
 }
 

@@ -683,6 +683,61 @@ run_state="completed 3"
 queue_once
 eq "$(cat "$reran")" ""
 eq "$(cat "$posted")" "qqqq failure Failed: ios (no macOS runner, 3 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
+# The Mac's fallback for ci/macos (#1940): its result against the hosted one.
+now=1000000 reruns_was=$reruns reruns=2
+mac() { mac_job "$1" "$2" "$now"; }
+eq "$(mac "success 900 https://m" "pending - 0")" "success Mac https://m"
+eq "$(mac "failure 900 -" "pending - 0")" "failure Mac -"
+eq "$(mac "success 900 -" "infra 7 1 no_macOS_runner https://r")" "success Mac -"
+# Both finished: the earlier one counts.
+eq "$(mac "success 900 -" "failure https://h 950")" "success Mac -"
+eq "$(mac "failure 900 -" "success https://h 950")" "failure Mac -"
+eq "$(mac "failure 900 -" "success https://h 850")" ""
+# Still testing: hosted CI keeps its tries; out of them, the gate waits while
+# the heartbeat is fresh.
+eq "$(mac "pending 999900 -" "infra 7 2 no_macOS_runner https://r")" ""
+eq "$(mac "pending 999900 -" "infra 7 3 no_macOS_runner https://r")" "pending Mac -"
+eq "$(mac "pending 999300 -" "infra 7 3 no_macOS_runner https://r")" ""
+eq "$(mac "pending 999900 -" "failure https://h 950")" ""
+# No result of its own: hosted CI decides.
+eq "$(mac "error 900 -" "infra 7 3 no_macOS_runner https://r")$(mac "none 0 -" "pending - 0")$(mac "success 900 -" "skipped - 0")" ""
+reruns=$reruns_was
+# A queue commit whose ci/macos never got a runner passes on the Mac's result.
+saved_checks=$(declare -f fetch_check_runs) saved_status=$(declare -f fetch_status) saved_jobs=$(declare -f fetch_run_jobs)
+fetch_check_runs() {
+  printf '{"check_runs": [
+    {"id": 901, "name": "macos / ci/macos", "status": "completed", "conclusion": "cancelled", "html_url": "%s", "completed_at": "2026-11-02T11:30:00Z"},
+    {"id": 3, "name": "detection / ci/detection", "status": "completed", "conclusion": "success", "html_url": "https://d", "completed_at": "2026-11-02T11:21:00Z"},
+    {"id": 6, "name": "ios / ci/ios", "status": "completed", "conclusion": "success", "html_url": "https://ios", "completed_at": "2026-11-02T11:30:00Z"}]}\n' "$url901"
+}
+fetch_run_jobs() { jobs_json "$(job 901 "macos / ci/macos" "$never")"; }
+fetch_status() {
+  printf '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"},
+    {"context": "ci/macos (Mac)", "state": "%s", "updated_at": "2026-11-02T11:50:00Z", "target_url": null}]}\n' "$mac_state"
+}
+mac_state=success run_state="completed 1"
+queue_once
+eq "$(cat "$reran")" ""
+eq "$(cat "$posted")" "qqqq success Passed: macos (Mac), windows (PC), ios (hosted), detection (hosted); paused: android"
+mac_state=failure
+queue_once
+eq "$(cat "$posted")" "qqqq failure Failed: macos (Mac); passed: windows (PC), ios (hosted), detection (hosted)"
+# Its own trouble is no result: the hosted job is re-run.
+mac_state=error
+queue_once
+eq "$(cat "$reran")" 900
+eq "$(cat "$posted")" "qqqq pending Waiting: macos; passed: windows (PC), ios (hosted), detection (hosted)"
+# Never for a fork's or bot's commit.
+saved_pr=$(declare -f fetch_pr)
+fetch_pr() { echo "Bot false"; }
+mac_state=success
+queue_once
+if grep -q "macos (Mac)" "$posted"; then fail "the Mac's result counted for third-party code"; fi
+eval "$saved_pr"
+eval "$saved_checks"
+eval "$saved_status"
+eval "$saved_jobs"
+echo "ok: ci/macos takes the Mac's result when hosted CI has none, or a later one"
 # A job that ran and failed fails at once, never re-run.
 ios_conclusion=failure ios901=$ran run_state="completed 1"
 queue_once

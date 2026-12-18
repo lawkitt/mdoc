@@ -91,7 +91,7 @@ mins_ago() { date -v-"$1"M +%Y%m%d%H%M 2>/dev/null || date -d "$1 minutes ago" +
   source scripts/queue-runner.sh
   check "the steps read as their commands" [ "$(label setup), $(label lint), $(label test), $(label android)" = "scripts/setup.sh, just lint, just test-tier rust, just android" ]
   check "durations read as minutes and seconds" [ "$(duration 1805)" = 30m05s ]
-  for j in windows android; do
+  for j in windows android macos; do
     (
       # Not /e/ci: on the PC that is the installed runners' home, whose
       # runner.env config() reads.
@@ -99,6 +99,7 @@ mins_ago() { date -v-"$1"M +%Y%m%d%H%M 2>/dev/null || date -d "$1 minutes ago" +
       config
       case "$j" in
         windows) want="ci/windows desktop setup lint test 1800" ;;
+        macos) want="ci/macos (Mac) desktop setup lint scripts ffi test 3600" ;;
         *) want="ci/android android setup android 2400" ;;
       esac
       check "the $j job's context, area, steps and limit" [ "$context $area $steps $limit_s" = "$want" ]
@@ -108,7 +109,7 @@ mins_ago() { date -v-"$1"M +%Y%m%d%H%M 2>/dev/null || date -d "$1 minutes ago" +
         [ "$heartbeat_s $min_free_gb $target_max_gb $out_max_kb" = "240 40 60 $((20 * 1048576))" ]
     )
   done
-  check "no job is refused" eval '! (QUEUE_CI_JOB=macos config) 2>/dev/null'
+  check "no job is refused" eval '! (QUEUE_CI_JOB=linux config) 2>/dev/null'
 
   # nextest's failing tests, once each, without colours, retry counts or its
   # progress counter, which it pads with spaces ("( 958/1944)").
@@ -343,13 +344,49 @@ EOF
   printf '%s\n' "running: abc1234 gh-readonly-queue/main/pr-1-abc, just android for 3m00s" >"$android_status"
   touch -t "$(mins_ago 5)" "$android_status"
   check "a stopped runner's stale status: full width" not android_running
+
+  # The Mac's fallback (#1940): what the hosted jobs' rows say, and what
+  # keeps the Mac from starting a job.
+  # shellcheck disable=SC2329 # called by hosted_need
+  hosted_parts() { printf '%s\n' "$rows"; }
+  # shellcheck disable=SC2034 # read by hosted_need
+  hosted_wait_s=360
+  now=$(date +%s)
+  need() { # want row...
+    local want=$1
+    shift
+    rows=$(printf '%s\n' "$@")
+    check "hosted jobs $(sed "s/ $((now - 400))/ 400s/g; s/ $now/ 0s/g" <<<"$*"): $want" [ "$(hosted_need abc)" = "$want" ]
+  }
+  need wait ""
+  need wait "queued - none $now" "queued - none $now"
+  need due "queued - none $((now - 400))" "in_progress - runner $((now - 400))"
+  need due "completed cancelled none $now" "completed success runner $now"
+  need wait "completed cancelled runner $now" "in_progress - runner $((now - 400))"
+  need wait "completed success runner $now" "queued - none $now"
+  need decided "completed success runner $now" "completed success runner $now"
+  need decided "completed failure runner $now" "queued - none $((now - 400))"
+  # shellcheck disable=SC2034 # read by mac_blocked
+  state=$tmp/mac-state home=$tmp min_free_gb=0 max_load=20 power="'AC Power'" busy=3
+  mkdir -p "$state"
+  # shellcheck disable=SC2329 # called by mac_blocked
+  pmset() { echo "Now drawing from $power"; }
+  # shellcheck disable=SC2329 # called by mac_blocked
+  sysctl() { echo "{ $busy.50 1.00 1.00 }"; }
+  check "on power and idle the Mac starts a job" [ -z "$(mac_blocked)" ]
+  check "not at a high load" [ "$(busy=20 && mac_blocked)" = "load 20; a job starts below 20" ]
+  check "not on battery" [ "$(power="'Battery Power'" && mac_blocked)" = "not on AC power" ]
+  # shellcheck disable=SC2016 # expands in the eval
+  check "not below the disk floor" eval '[[ $(min_free_gb=100000000 && mac_blocked) == *"a job starts at 100000000 GB" ]]'
+  : >"$state/paused"
+  check "not while paused" [ "$(mac_blocked)" = paused ]
   exit "$failures"
 ) || failures=$((failures + $?))
 
 # --- fakes ------------------------------------------------------------------------
 
 mkdir -p "$tmp/bin"
-export FAKE="$tmp/fake" FAKE_ORIGIN="$tmp/origin.git"
+export FAKE="$tmp/fake" FAKE_ORIGIN="$tmp/origin.git" RUNNER_UNDER_TEST=$PWD/scripts/queue-runner.sh
 mkdir -p "$FAKE"
 : >"$FAKE/statuses.tsv"
 : >"$FAKE/just.log"
@@ -391,6 +428,15 @@ case "$1" in
     p=${1#*/git/matching-refs/heads/}
     git --git-dir="$FAKE_ORIGIN" for-each-ref --format='%(refname:lstrip=2) %(objectname)' "refs/heads/${p%/}"
     ;;
+  # The Queue run of a commit is named by the commit; its desktop jobs' rows.
+  */actions/workflows/queue.yml/runs*)
+    h=${1#*head_sha=}
+    echo "${h%%&*}"
+    ;;
+  */actions/runs/*/jobs*)
+    h=${1#*/actions/runs/}
+    cat "$FAKE/hosted-${h%%/*}" 2>/dev/null || true
+    ;;
   */pulls/*)
     # GitHub cannot be reached for this PR the first $(cat pr-down-N) reads.
     down=$FAKE/pr-down-${1##*/}
@@ -418,7 +464,8 @@ target=gone
 cmd="$*"
 cmd=${cmd// /-}
 echo "${behavior:-none} $cmd renders=${MDOC_HEADLESS_ARTIFACTS:-} job=${MDOC_ANDROID_JOB:-} target=$target" \
-  "threads=${CARGO_BUILD_JOBS:-}/${NEXTEST_TEST_THREADS:-}/${RUST_TEST_THREADS:-}" >>"$FAKE/just.log"
+  "threads=${CARGO_BUILD_JOBS:-}/${NEXTEST_TEST_THREADS:-}/${RUST_TEST_THREADS:-}" \
+  "token=${GH_TOKEN:+set} gh=${GH_CONFIG_DIR:-} profile=${MDOC_DEV_PROFILE:-}" >>"$FAKE/just.log"
 [ -z "${CARGO_TARGET_DIR:-}" ] || exit 8
 drop_branch() {
   local r
@@ -455,6 +502,15 @@ case "$behavior $cmd" in
     git --git-dir="$FAKE_ORIGIN" update-ref refs/heads/main "$(git rev-parse HEAD)"
     drop_branch
     sleep 120
+    ;;
+  # The Mac sleeps, or is paused, while this job runs.
+  "sleeper lint")
+    echo $(($(date +%s) + 5)) >"$FAKE/woke"
+    sleep 50
+    ;;
+  "pausing lint")
+    QUEUE_CI_JOB=macos bash "$RUNNER_UNDER_TEST" pause
+    sleep 50
     ;;
   # A new runner reaches main while this job runs.
   "bump lint") git --git-dir="$FAKE_ORIGIN" update-ref refs/heads/main "$(cat "$FAKE/next-main")" ;;
@@ -666,7 +722,7 @@ check "it was pending from the start" grep -q "^$pass	$W	pending	Running checkou
 check "setup, lint, then the Rust tests, not the script suites" [ "$(ran pass)" = "setup lint test-tier-rust " ]
 check "lint gets no renders" grep -q "^pass lint renders= job=" "$FAKE/just.log"
 check "test writes its renders in the run folder" grep -q "^pass test-tier-rust renders=$wout/${pass:0:7}/renders job=" "$FAKE/just.log"
-check "at full width with no Android job beside it" grep -q "^pass test-tier-rust .* threads=// *$" "$FAKE/just.log"
+check "at full width with no Android job beside it" grep -q "^pass test-tier-rust .* threads=// " "$FAKE/just.log"
 check "which a passing job deletes" [ ! -e "$wout/${pass:0:7}/renders" ]
 check "saying so in the summary" grep -q "^upkeep: deleted renders/ (the job passed)" "$wout/${pass:0:7}/summary.txt"
 check "the log and summary are kept" eval '[ -s "$wout/${pass:0:7}/log.txt" ] && grep -q "^result: success" "$wout/${pass:0:7}/summary.txt"'
@@ -786,6 +842,58 @@ check "a core change runs it" has "$toolchain" "$A" "success	Passed in *"
 check "the Android runner posts no ci/windows status" [ "$(grep -c "	$W	" "$FAKE/statuses.tsv")" = "$wposts" ]
 check "nor builds the desktop commits" [ -z "$(ran pass)$(ran fail)" ]
 
+# --- the Mac, a fallback for hosted ci/macos (#1940) ----------------------------
+
+: >"$FAKE/just.log"
+M='ci/macos (Mac)'
+cat >"$tmp/bin/pmset" <<'EOF'
+#!/usr/bin/env bash
+echo "Now drawing from 'AC Power'"
+EOF
+cat >"$tmp/bin/sysctl" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  vm.loadavg) echo "{ 1.00 1.00 1.00 }" ;;
+  hw.ncpu) echo 10 ;;
+  kern.waketime) echo "{ sec = $(cat "$FAKE/woke" 2>/dev/null || echo 0), usec = 1 } Thu Jan  1 00:00:00 2026" ;;
+esac
+EOF
+chmod +x "$tmp/bin/pmset" "$tmp/bin/sysctl"
+# One whose hosted job was dropped without a runner, one hosted CI passed,
+# one the Mac sleeps through, one no desktop job needs, a fork's.
+mhome=$LOCAL_CI_HOME/queue-macos
+lost=$(prefix=mac/main/ qc 41 lost src/lib.rs)
+hosted=$(prefix=mac/main/ qc 42 hosted src/lib.rs)
+sleeper=$(prefix=mac/main/ qc 43 sleeper src/lib.rs)
+mdocs=$(prefix=mac/main/ qc 44 docs docs/a.md)
+mfork=$(prefix=mac/main/ qc 45 mfork src/lib.rs)
+for n in 41 42 43 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+echo "45 User true" >>"$FAKE/prs.tsv"
+printf '%s\n' "completed success runner 0" "completed cancelled none 0" | tee "$FAKE/hosted-$lost" "$FAKE/hosted-$sleeper" >"$FAKE/hosted-$mfork"
+printf '%s\n' "completed success runner 0" "completed success runner 0" >"$FAKE/hosted-$hosted"
+git clone --quiet "$FAKE_ORIGIN" "$mhome/mdoc"
+GH_TOKEN=secret QUEUE_CI_PREFIXES=mac/main/ run_once macos "$tmp/mac.log"
+check "the Mac tests a commit hosted CI had no runner for" has "$lost" "$M" "success	Passed in *"
+check "with what hosted ci/macos runs" [ "$(ran lost)" = "setup lint test-tier-scripts mobile---ffi test-tier-rust " ]
+check "on half the cores" grep -q "^lost test-tier-rust .* threads=5/5/5 " "$FAKE/just.log"
+check "without this user's GitHub login, on an empty profile" \
+  grep -q "^lost test-tier-rust .* token= gh=$mhome/no-login profile=$mhome/empty-profile$" "$FAKE/just.log"
+check "a sleep ends a job without a result" has "$sleeper" "$M" "error	Stopped: this Mac slept	*"
+for c in "$hosted" "$mdocs" "$mfork"; do
+  check "nothing is posted or built for one hosted CI decides (${c:0:7})" not grep -q "^$c" "$FAKE/statuses.tsv"
+done
+check "nor built" [ -z "$(ran hosted)$(ran docs)$(ran mfork)" ]
+# Paused mid-job: it stops, without a result.
+pausing=$(prefix=mac/main/ qc 46 pausing src/lib.rs)
+echo "46 User false" >>"$FAKE/prs.tsv"
+cp "$FAKE/hosted-$lost" "$FAKE/hosted-$pausing"
+QUEUE_CI_PREFIXES=mac/main/ run_once macos "$tmp/pause.log"
+check "a pause ends the running job without a result" has "$pausing" "$M" "error	Stopped: this Mac's runner is paused	*"
+check "and status.txt says paused" grep -q "^paused: " "$LOCAL_CI_HOME/out/queue-macos/status.txt"
+QUEUE_CI_JOB=macos bash scripts/queue-runner.sh resume >/dev/null
+check "resume lifts it" [ ! -e "$mhome/state/paused" ]
+rm -f "$tmp/bin/pmset" "$tmp/bin/sysctl"
+
 # --- files a stopped job still holds ----------------------------------------------
 
 # The checkout cannot clean at first (on Windows, a killed Gradle's open
@@ -837,8 +945,8 @@ check "saying so in the summary and the log, with its age" \
   eval 'grep -qx "upkeep: removed a stale index.lock (age 1[56] min)" "$LOCAL_CI_HOME/out/queue-stale/${stale:0:7}/summary.txt" &&
   grep -q "upkeep: removed a stale index.lock (age 1[56] min)" "$LOCAL_CI_HOME/out/queue-stale/${stale:0:7}/log.txt"'
 check "with no retry" not grep -q "^checkout: failed once" "$LOCAL_CI_HOME/out/queue-stale/${stale:0:7}/summary.txt"
-check "beside an Android step the Rust tests keep to 12 threads" grep -q "^stale test-tier-rust .* threads=12/12/12$" "$FAKE/just.log"
-check "and lint is not capped" grep -q "^stale lint .* threads=//$" "$FAKE/just.log"
+check "beside an Android step the Rust tests keep to 12 threads" grep -q "^stale test-tier-rust .* threads=12/12/12 " "$FAKE/just.log"
+check "and lint is not capped" grep -q "^stale lint .* threads=// " "$FAKE/just.log"
 check "which the summary says" grep -qx "test: 12 threads, beside ci/android's Android step" "$LOCAL_CI_HOME/out/queue-stale/${stale:0:7}/summary.txt"
 
 # --- a fresh index.lock --------------------------------------------------------------
@@ -1043,7 +1151,7 @@ skip_why=''
 ) || failures=$((failures + $?))
 
 if [ "$failures" -gt 0 ]; then
-  for f in windows android disk lone held stale fresh daemon update; do
+  for f in windows android mac pause disk lone held stale fresh daemon update; do
     echo "--- $f runner log" >&2
     cat "$tmp/$f.log" >&2 2>/dev/null || true
   done

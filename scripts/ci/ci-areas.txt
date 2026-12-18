@@ -113,6 +113,7 @@ core                  scripts/dev/doctor.sh
 ci                    scripts/ci/merge-gate.sh
 ci                    scripts/queue-runner.sh
 ci                    scripts/ci/queue-runner-setup.ps1
+ci                    scripts/ci/queue-runner-mac.sh
 ci                    scripts/ci/ci-*.sh
 ci                    scripts/release/ci-apple-credentials.sh
 ci                    scripts/ci/deny-ci.sh
