@@ -59,8 +59,8 @@ pub(crate) const ADD_FIRST_DOCUMENT: &str = "Add your first document";
 /// The drop pill while files are dragged over a full library.
 pub(crate) fn add_files(n: usize) -> String {
     match n {
-        1 => "Add 1 file to Unfiled".to_string(),
-        n => format!("Add {n} files to Unfiled"),
+        1 => "Drop 1 file into Unfiled".to_string(),
+        n => format!("Drop {n} files into Unfiled"),
     }
 }
 
