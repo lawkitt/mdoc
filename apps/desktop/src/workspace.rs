@@ -63,6 +63,7 @@ pub(crate) use home::ShowHome;
 pub(crate) use notices::CloseNotices;
 pub(crate) use palette::{OpenPalette, PALETTE, PaletteClose};
 pub(crate) use shelf_source::{ClipboardNames, ClipboardSource};
+pub(crate) use sidebar::state::MIN_TEXT;
 mod sidebar;
 mod text;
 mod toasts;
@@ -516,6 +517,10 @@ impl Workspace {
                 .current
                 .as_ref()
                 .and_then(|preferences| preferences.general.sidebar_width),
+        );
+        sidebar.restore_panel_width(
+            (preferences.borrow().current.as_ref())
+                .and_then(|preferences| preferences.general.panel_width),
         );
         let mut this = Self {
             window: window::WindowState {

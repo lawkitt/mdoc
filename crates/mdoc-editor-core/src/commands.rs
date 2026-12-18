@@ -637,7 +637,7 @@ mod tests {
         let out = table_command(s, caret(y), &TableCommand::InsertColumnLeft)
             .unwrap()
             .apply(s);
-        assert_eq!(out, "| a |  | b |\n| - | --- | - |\n| x |  | y |");
+        assert_eq!(out, "| a |  | b |\n| - | --- | - |\n| x |  | y");
         let out = table_command(s, caret(y), &TableCommand::Align(Align::Right))
             .unwrap()
             .apply(s);

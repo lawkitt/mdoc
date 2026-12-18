@@ -4,12 +4,13 @@
 //! and then only in its gutters, never over a cell.
 
 use crate::tables::{TABLE_GUTTER, col_offset, table_visible_band};
-use crate::{CellAlign, EDGE, EditorState, TableRow};
+use crate::{CellAlign, EDGE, EditKind, EditorState, TableRow, markdown_syntax};
 use gpui::{
     Anchor, AnyElement, Bounds, Context, CursorStyle, Hitbox, HitboxBehavior, Hsla, IntoElement,
     MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window, div, fill, point, prelude::*,
     px, rgb, rgba, size,
 };
+use mdoc_editor_core::tables as table_rules;
 
 /// A command on the table, or the row or column, that holds the caret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,42 +357,68 @@ impl EditorState {
 
     /// Whether the caret is in a table whose commands can run.
     pub fn can_edit_table(&self) -> bool {
-        !self.read_only && self.caret_table_cell_pos().is_some()
+        !self.read_only && self.table_allows(CopyTable)
+    }
+
+    /// Whether a selection starts or ends in a table, and not all of it is
+    /// in that one.
+    pub(crate) fn selection_leaves_table(&self) -> bool {
+        let data = self.scan_data();
+        let table = |at| (data.blocks().table_at(self.row_col(at).0)).map(|t| t.lines.start);
+        table(self.selected_range.start) != table(self.selected_range.end)
     }
 
     /// Run `action` on the caret's table, one undo step.
     pub(crate) fn edit_table(&mut self, action: TableAction, cx: &mut Context<Self>) {
         self.close_menus();
+        if !self.table_allows(action) || (self.read_only && action != CopyTable) {
+            return;
+        }
+        // Its own undo step, also beside typing or another command.
+        self.history.set_last_edit(EditKind::Other);
         match action {
             InsertRowAbove => self.insert_table_row(false, cx),
             InsertRowBelow => self.insert_table_row(true, cx),
             DuplicateRow => self.duplicate_table_row(cx),
             DeleteRow => self.delete_table_row(cx),
-            InsertColumnLeft => self.insert_table_column(false, cx),
-            InsertColumnRight => self.insert_table_column(true, cx),
+            InsertColumnLeft => self.edit_table_columns(Some(false), cx),
+            InsertColumnRight => self.edit_table_columns(Some(true), cx),
             AlignLeft => self.set_caret_table_align(CellAlign::Left, cx),
             AlignCenter => self.set_caret_table_align(CellAlign::Center, cx),
             AlignRight => self.set_caret_table_align(CellAlign::Right, cx),
-            DeleteColumn => self.delete_table_column(cx),
+            DeleteColumn => self.edit_table_columns(None, cx),
             CopyTable => self.copy_table(cx),
             DeleteTable => self.delete_table(cx),
         }
+        self.history.set_last_edit(EditKind::Other);
         self.reveal_caret = true;
         cx.notify();
     }
 
-    /// Whether `action` would change the caret's table: its header row stays
-    /// first and is never deleted, nor is the last column.
+    /// Whether `action` would change the caret's table: the selection is in
+    /// the one row, column or table it acts on, the header row stays first
+    /// and is never deleted, nor is the last column.
     fn table_allows(&self, action: TableAction) -> bool {
-        let (Some((row, ..)), Some(region)) =
-            (self.caret_table_cell_pos(), self.caret_table_region())
-        else {
+        let data = self.scan_data();
+        let cell = |at| table_rules::cell_pos(&self.content, data.blocks(), at);
+        let (Some((row, col, _)), Some((last_row, last_col, _)), Some(region)) = (
+            cell(self.selected_range.start),
+            cell(self.selected_range.end),
+            self.caret_table_region(),
+        ) else {
             return false;
         };
+        if self.selection_leaves_table() {
+            return false;
+        }
         match action {
-            InsertRowAbove | DeleteRow => row != region.lines.start,
-            DeleteColumn => region.aligns.len() > 1,
-            _ => true,
+            InsertRowAbove | DeleteRow => row == last_row && row != region.lines.start,
+            InsertRowBelow | DuplicateRow => row == last_row,
+            DeleteColumn => col == last_col && region.aligns.len() > 1,
+            InsertColumnLeft | InsertColumnRight | AlignLeft | AlignCenter | AlignRight => {
+                col == last_col
+            }
+            CopyTable | DeleteTable => true,
         }
     }
 
@@ -416,13 +443,26 @@ impl EditorState {
         let (row, cell) = match part {
             TablePart::Row(row) => (row, caret.map_or(0, |(_, cell, _)| cell)),
             TablePart::Column(header, col) => {
-                let lines = (self.scan_data().blocks().table_at(header)).map(|t| t.lines.clone());
-                let here = caret.map(|(row, ..)| row);
-                let row = here.filter(|row| lines.is_some_and(|lines| lines.contains(row)));
-                (row.unwrap_or(header), col)
+                // A row that has the column, the caret's if it can be: in a
+                // shorter one the command would act on another column.
+                let data = self.scan_data();
+                let has = |row: &usize| {
+                    let line = self.content.split('\n').nth(*row).unwrap_or_default();
+                    *row != header + 1 && markdown_syntax::table_cell_ranges(line).len() > col
+                };
+                let lines = (data.blocks().table_at(header)).map(|t| t.lines.clone());
+                let row = lines.and_then(|lines| {
+                    let here = caret.map(|(row, ..)| row).filter(|row| lines.contains(row));
+                    here.into_iter().chain(lines).find(has)
+                });
+                let Some(row) = row else { return true };
+                (row, col)
             }
         };
-        if caret.is_none_or(|(at, in_cell, _)| (at, in_cell) != (row, cell)) {
+        // A selection goes too: it may reach into other rows and columns.
+        if !self.selected_range.is_empty()
+            || caret.is_none_or(|(at, in_cell, _)| (at, in_cell) != (row, cell))
+        {
             let offset = self.caret_pos_for_cell(row, cell, 0);
             self.move_to(offset, cx);
         }

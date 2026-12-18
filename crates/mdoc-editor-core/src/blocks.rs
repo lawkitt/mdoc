@@ -20,6 +20,15 @@ pub fn fence_parity(lines: &[&str]) -> Vec<bool> {
     fence_odd
 }
 
+/// The tables of `source`, whose lines are `lines`: one written inside a
+/// fenced code block is an example, not a table.
+pub fn drawn_tables(source: &str, lines: &[&str]) -> Vec<TableRegion> {
+    let fenced = fence_parity(lines);
+    let mut tables = table_regions(source);
+    tables.retain(|table| !fenced[table.lines.start]);
+    tables
+}
+
 /// A borrowed view of one source's block structure. The desktop editor lends
 /// its per-revision scan; a stateless caller lends a [`BlockScan`].
 #[derive(Clone, Copy)]
@@ -101,7 +110,7 @@ impl BlockScan {
         BlockScan {
             fence_odd: fence_parity(&lines),
             math: math_regions(source),
-            tables: table_regions(source),
+            tables: drawn_tables(source, &lines),
         }
     }
 

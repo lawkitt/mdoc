@@ -308,6 +308,10 @@ pub struct GeneralConfig {
     /// none: the default. The window clamps it to its range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<u16>,
+    /// The side panel's width in points, from dragging its edge; none: a
+    /// share of the document's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_width: Option<u16>,
     /// "💬 N" in the Source header: comments show beside the page. On by
     /// default; never per document.
     #[serde(default = "on")]
@@ -345,6 +349,7 @@ impl Default for GeneralConfig {
             menu_bar_note_shown: false,
             shelf_drag_hint_shown: false,
             sidebar_width: None,
+            panel_width: None,
             show_comments: true,
             show_hidden_text: false,
             recovery_key_nudge_dismissed: false,

@@ -1382,6 +1382,12 @@ impl EditorState {
         (!self.layout_is_stale()).then(|| Bounds::new(bounds.origin - origin, bounds.size))
     }
 
+    /// The offset of the text at window-space `position`, as a click there
+    /// would find it.
+    pub fn offset_at(&self, position: Point<Pixels>) -> usize {
+        self.index_for_mouse_position(position)
+    }
+
     /// The base text line height of the last paint.
     pub fn base_line_height(&self) -> Pixels {
         self.line_height
@@ -1599,7 +1605,7 @@ impl EditorState {
             generation: self.content_gen,
             ordered,
             ordered_lists,
-            tables: markdown_syntax::table_regions(&self.content),
+            tables: mdoc_editor_core::blocks::drawn_tables(&self.content, &lines),
             mermaid: markdown_syntax::mermaid_blocks(&self.content),
             math: markdown_syntax::math_regions(&self.content),
             alert_folds: markdown_syntax::alert_fold_regions(&self.content),
@@ -4433,10 +4439,13 @@ impl Render for EditorState {
                         }))
                 };
                 // In a table its own commands stand where Turn into would.
+                // A selection that runs over a table's edge gets neither: they
+                // would act on one end of it.
                 let cell = self
                     .caret_table_cell_pos()
                     .map(|(row, cell, _)| (row, cell));
                 let block_rows = match cell {
+                    _ if self.selection_leaves_table() => vec![],
                     Some((row, col)) => {
                         use table_menu::{TableAction, TablePart};
                         vec![

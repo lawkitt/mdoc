@@ -145,6 +145,8 @@ mod tests;
 pub(super) struct MappingUi {
     /// Open, but waiting for the sidebar to close in a small window.
     pub(super) aside: std::cell::Cell<bool>,
+    /// The width the user dragged the panel to, the window's own.
+    pub(super) width: std::cell::Cell<Option<f32>>,
     pub open: bool,
     projection: std::cell::RefCell<Option<Arc<panel::PanelProjection>>>,
     entries_cache: std::cell::RefCell<Option<panel::EntriesCache>>,
@@ -459,6 +461,7 @@ impl MappingUi {
         Self {
             open: false,
             aside: Default::default(),
+            width: Default::default(),
             projection: Default::default(),
             entries_cache: Default::default(),
             scope: Scope::Entity,

@@ -7,6 +7,10 @@ use gpui::{AnyElement, Context, Hsla, SharedString, Window, div, prelude::*, px,
 use mdoc_store::settings;
 use std::ops::Range;
 
+/// The side panel's width range.
+const MIN_PANEL: f32 = 260.;
+const MAX_PANEL: f32 = 480.;
+
 impl DocumentView {
     /// The panel while the selected model is missing: consent, progress and
     /// retry in place of the review.
@@ -265,11 +269,30 @@ impl DocumentView {
     }
     /// The panel's width while it shows.
     pub(crate) fn panel_width(&self, window: &Window) -> gpui::Pixels {
-        px(Self::panel_width_in(self.chrome_width(window)))
+        px(Self::panel_width_in(
+            self.chrome_width(window),
+            self.pii.mapping.width.get(),
+        ))
     }
-    /// Its width in a document view `width` wide.
-    pub(crate) fn panel_width_in(width: f32) -> f32 {
-        (width * 0.4).clamp(260., 380.)
+    /// Its width in a document view `width` wide: the one `dragged` to, as
+    /// far as the text keeps its least, else a share.
+    pub(crate) fn panel_width_in(width: f32, dragged: Option<f32>) -> f32 {
+        let most = (width - crate::workspace::MIN_TEXT).clamp(MIN_PANEL, MAX_PANEL);
+        dragged
+            .unwrap_or_else(|| (width * 0.4).min(380.))
+            .clamp(MIN_PANEL, most)
+    }
+    pub(crate) fn set_panel_width(&self, dragged: Option<f32>) {
+        self.pii.mapping.width.set(dragged);
+    }
+    /// The panel in the window; its left edge drags its width.
+    pub(crate) fn panel_bounds(&self, window: &Window) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let view = self.view_bounds.get();
+        self.panel_drawn().then(|| {
+            let width = self.panel_width(window);
+            let at = gpui::point(view.right() - width, view.top());
+            gpui::Bounds::new(at, gpui::size(width, view.size.height))
+        })
     }
     /// The panel stands beside text only, never the Original alone: a click
     /// in it must not change the view (#1436).

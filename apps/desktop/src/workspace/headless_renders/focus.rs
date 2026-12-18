@@ -392,32 +392,39 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
 }
 
 /// The panes in a small window: one at a time beside the text, the one
-/// opened last, and the line being read stays where it was.
+/// opened last, and what is being read stays where it was.
 fn small_window(d: &mut Driver) -> Result<()> {
-    use gpui::px;
-    // Where the heading the reader is at stands, from the view's top.
-    let at = |d: &mut Driver| {
-        d.change(|w, _, cx| {
+    use gpui::{Pixels, px};
+    // Where `words` stand in the text being read, from the view's top.
+    let at = |d: &mut Driver, words: &str| {
+        let words = words.to_string();
+        d.change(move |w, _, cx| {
             let view = w.active_view().unwrap().read(cx);
-            let editor = view.editor.read(cx);
-            let row = (editor.text().lines())
-                .position(|line| line == "## Terms")
-                .expect("the heading");
-            editor.painted_bounds().expect("painted").top() + editor.line_tops()[row]
-                - view.scroll.bounds().top()
+            let (editor, scroll) = match view.compare.as_ref().filter(|_| view.comparing_texts()) {
+                Some(state) => state.for_ai_column(),
+                None => (&view.editor, &view.scroll),
+            };
+            let editor = editor.read(cx);
+            let offset = editor.text().find(&words).expect("the words");
+            editor.offset_screen_top(offset).expect("painted") - scroll.bounds().top()
         })
     };
-    let stays = |d: &mut Driver, step: &str| {
-        let now = at(d)?;
-        match (now - px(40.)).abs() < px(1.5) {
+    let stays = |d: &mut Driver, words: &str, was: Pixels, step: &str| {
+        let now = at(d, words)?;
+        match (now - was).abs() < px(1.5) {
             true => Ok(()),
-            false => Err(format!("{step} moved the heading from 40 to {now:?}")),
+            false => Err(format!("{step} moved {words:?} from {was:?} to {now:?}")),
         }
     };
-    let panel = |d: &mut Driver| {
+    let view = |d: &mut Driver,
+                act: &dyn Fn(
+        &mut crate::document::DocumentView,
+        &mut gpui::Window,
+        &mut gpui::Context<crate::document::DocumentView>,
+    )| {
         d.change(|w, window, cx| {
             let view = w.active_view().unwrap();
-            view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));
+            view.update(cx, |v, cx| act(v, window, cx));
         })?;
         d.settle()
     };
@@ -428,26 +435,86 @@ fn small_window(d: &mut Driver) -> Result<()> {
         d.settle()
     };
     d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
-    let now = at(d)?;
+    let (terms, top) = ("## Terms", px(40.));
+    let now = at(d, terms)?;
     d.change(|w, _, cx| {
         let scroll = w.active_view().unwrap().read(cx).scroll.clone();
         let offset = scroll.offset();
-        scroll.set_offset(gpui::point(offset.x, offset.y - (now - px(40.))));
+        scroll.set_offset(gpui::point(offset.x, offset.y - (now - top)));
     })?;
     d.settle()?;
-    stays(d, "the scroll")?;
-    panel(d)?;
-    stays(d, "Names")?;
+    stays(d, terms, top, "the scroll")?;
+    // A comparison that gives way to the text, and comes back.
+    d.resize(1400., 760.)?;
+    view(d, &|v, window, cx| {
+        v.show_pair(crate::document::comparing::Pair::ForAi, window, cx)
+    })?;
+    d.settle()?;
+    stays(d, terms, top, "Compare")?;
+    d.resize(900., 760.)?;
+    stays(d, terms, top, "a window too small to compare")?;
+    d.resize(1400., 760.)?;
+    stays(d, terms, top, "comparing again")?;
+    view(d, &|v, window, cx| v.leave_pair(window, cx))?;
+    d.settle()?;
+    d.resize(1100., 760.)?;
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
+    stays(d, terms, top, "leaving Compare")?;
+    let names = |d: &mut Driver| view(d, &|v, window, cx| v.toggle_replacements_panel(window, cx));
+    names(d)?;
+    stays(d, terms, top, "Names")?;
     d.resize(720., 480.)?;
-    stays(d, "the small window")?;
+    stays(d, terms, top, "the small window")?;
+    sidebar(d)?;
+    stays(d, terms, top, "the sidebar")?;
+    // Its Names wait, and come back as the sidebar closes.
+    sidebar(d)?;
+    stays(d, terms, top, "Names again")?;
+    d.resize(1100., 760.)?;
+    stays(d, terms, top, "the wide window")?;
+    // The name under review holds its place as the panel closes on it.
+    let clause = "to her professional";
+    view(d, &|v, _, cx| {
+        let ids: Vec<u64> = (v.pii.review().applied().iter())
+            .map(|name| crate::review::APPLIED_ID | name.id)
+            .collect();
+        v.editor.update(cx, |editor, cx| {
+            let below = editor
+                .offset_screen_top(editor.text().find(clause).unwrap())
+                .unwrap();
+            let name = (ids.iter().copied())
+                .find(|id| (editor.annotation_bounds(*id)).is_some_and(|b| b.bottom() > below))
+                .expect("a name there");
+            editor.set_active_annotation(Some(name), cx);
+        })
+    })?;
+    let was = at(d, clause)?;
+    names(d)?;
+    stays(d, clause, was, "closing Names")?;
+    // So does the caret in the middle of a paragraph that wraps anew.
+    view(d, &|v, window, cx| {
+        v.editor.update(cx, |editor, cx| {
+            let at = editor.text().find(clause).expect("the clause");
+            editor.set_cursor(at, cx);
+            editor.focus(window, cx);
+        })
+    })?;
+    let was = at(d, clause)?;
+    d.resize(720., 760.)?;
+    stays(d, clause, was, "wrapping the caret's paragraph")?;
+    d.resize(720., 480.)?;
+    names(d)?;
+    // A capture walks the Tab order, which would indent the caret's item.
+    let off_the_text = |d: &mut Driver| d.change(|w, window, cx| window.focus(&w.window.focus, cx));
+    off_the_text(d)?;
     d.capture_with(
         "small-names",
         json!({"viewport": [720., 480.], "sidebar_expanded": false}),
     )?;
     sidebar(d)?;
+    off_the_text(d)?;
     d.capture_with("small-sidebar", json!({"viewport": [720., 480.]}))?;
-    // Its Names wait, and come back as the sidebar closes or room returns.
     sidebar(d)?;
     d.resize(1100., 760.)?;
-    panel(d)
+    names(d)
 }

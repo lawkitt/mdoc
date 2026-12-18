@@ -7,13 +7,18 @@
 use std::ops::Range;
 
 use mdoc_markdown::syntax::{TableStyle, table_marker_text, table_style_marker};
-use mdoc_markdown::tables::{Align, TableRegion, table_cell_ranges, table_cells};
+use mdoc_markdown::tables::{Align, TableRegion, table_cell_ranges, table_cell_spans, table_cells};
 
 use crate::Blocks;
 use crate::text::{line_end, line_starts, row_col};
 
 /// One edit with the caret after it.
 pub type TableEdit = (Range<usize>, String, usize);
+
+/// A column's edits, one a row and in order, with the caret after them: the
+/// text of every other cell stays untouched, and with it what a host tracks
+/// there (its replaced names).
+pub type ColumnEdits = (Vec<(Range<usize>, String)>, usize);
 
 /// A column edit applied to every row of a table (insert/delete a cell at index).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,39 +327,71 @@ pub fn rewrite_marker(
     Some((range, new, caret))
 }
 
-/// Rewrite every row of the table holding line `row` to insert/delete a
-/// cell, normalizing cell spacing. `None` (no edit) outside a table or when
-/// a delete would remove the last column.
+/// The edits that insert or delete a cell in every row of the table holding
+/// line `row`. A row too short to have the cell stays as it is. `None` (no
+/// edit) outside a table or when a delete would remove the last column.
+fn column_edits(
+    source: &str,
+    blocks: Blocks,
+    row: usize,
+    edit: ColEdit,
+) -> Option<Vec<(Range<usize>, String)>> {
+    let (header, sep, end, cols) = table_block(blocks, row)?;
+    if cols <= 1 && matches!(edit, ColEdit::Delete(_)) {
+        return None;
+    }
+    let starts = line_starts(source);
+    let edits: Vec<_> = (header..end)
+        .filter_map(|row| {
+            let line = &source[starts[row]..line_end(source, row)];
+            let cells = table_cell_spans(line);
+            let new = if row == sep { " --- |" } else { "  |" };
+            let (range, text) = match edit {
+                ColEdit::Insert(at) if at < cells.len() => {
+                    (cells[at].start..cells[at].start, new.to_string())
+                }
+                ColEdit::Insert(at) if at == cells.len() => {
+                    let end = line.trim_end().len();
+                    // A last cell left without its closing pipe gets one.
+                    let open = cells.last().is_some_and(|cell| cell.end >= end);
+                    (end..end, format!("{}{new}", if open { " |" } else { "" }))
+                }
+                ColEdit::Delete(0) if cells.len() == 1 => (cells[0].clone(), "  ".into()),
+                ColEdit::Delete(at) => {
+                    let cell = cells.get(at)?;
+                    let pipe = usize::from(line[cell.end..].starts_with('|'));
+                    (cell.start..cell.end + pipe, String::new())
+                }
+                ColEdit::Insert(_) => return None,
+            };
+            Some((starts[row] + range.start..starts[row] + range.end, text))
+        })
+        .collect();
+    (!edits.is_empty()).then_some(edits)
+}
+
+fn applied_all(source: &str, edits: &[(Range<usize>, String)]) -> String {
+    let (mut out, mut from) = (String::with_capacity(source.len()), 0);
+    for (range, text) in edits {
+        out.push_str(&source[from..range.start]);
+        out.push_str(text);
+        from = range.end;
+    }
+    out + &source[from..]
+}
+
+/// [`column_edits`] as one edit of the whole table.
 pub fn rewrite_table_columns(
     source: &str,
     blocks: Blocks,
     row: usize,
     edit: ColEdit,
 ) -> Option<(Range<usize>, String)> {
-    let (header, sep, end, _cols) = table_block(blocks, row)?;
-    let lines: Vec<&str> = source.split('\n').collect();
-    let mut new_rows: Vec<String> = Vec::with_capacity(end - header);
-    for (i, &line) in lines[header..end].iter().enumerate() {
-        let is_sep = header + i == sep;
-        let mut cells: Vec<String> = table_cells(line).iter().map(|s| (*s).to_string()).collect();
-        match edit {
-            ColEdit::Insert(at) => cells.insert(
-                at.min(cells.len()),
-                if is_sep { "---".into() } else { String::new() },
-            ),
-            ColEdit::Delete(c) => {
-                if cells.len() <= 1 || c >= cells.len() {
-                    return None; // never delete the last column
-                }
-                cells.remove(c);
-            }
-        }
-        new_rows.push(format!("| {} |", cells.join(" | ")));
-    }
-    let starts = line_starts(source);
-    let block_start = starts[header];
-    let block_end = line_end(source, end - 1);
-    Some((block_start..block_end, new_rows.join("\n")))
+    let edits = column_edits(source, blocks, row, edit)?;
+    let range = edits.first()?.0.start..edits.last()?.0.end;
+    let new = applied_all(source, &edits);
+    let text = new[range.start..new.len() - (source.len() - range.end)].to_string();
+    Some((range, text))
 }
 
 /// Insert an empty column left/right of the caret's column (a cell added to
@@ -366,22 +403,23 @@ pub fn insert_column(
     blocks: Blocks,
     cursor: usize,
     right: bool,
-) -> Option<TableEdit> {
+) -> Option<ColumnEdits> {
     let (row, _, _) = cell_pos(source, blocks, cursor)?;
     let cell = caret_column(source, blocks, cursor)?;
     let at = if right { cell + 1 } else { cell };
-    let (range, text) = rewrite_table_columns(source, blocks, row, ColEdit::Insert(at))?;
-    let caret = caret_pos_for_cell(&applied(source, &range, &text), row, at, 0);
-    Some((range, text, caret))
+    let edits = column_edits(source, blocks, row, ColEdit::Insert(at))?;
+    let caret = caret_pos_for_cell(&applied_all(source, &edits), row, at, 0);
+    Some((edits, caret))
 }
 
 /// Delete the caret's column from every row; the caret stays near where the
 /// column was. `None` outside a table, or on the last remaining column.
-pub fn delete_column(source: &str, blocks: Blocks, cursor: usize) -> Option<TableEdit> {
-    let (row, cell, in_cell) = cell_pos(source, blocks, cursor)?;
-    let (range, text) = rewrite_table_columns(source, blocks, row, ColEdit::Delete(cell))?;
-    let caret = caret_pos_for_cell(&applied(source, &range, &text), row, cell, in_cell);
-    Some((range, text, caret))
+pub fn delete_column(source: &str, blocks: Blocks, cursor: usize) -> Option<ColumnEdits> {
+    let (row, _, in_cell) = cell_pos(source, blocks, cursor)?;
+    let cell = caret_column(source, blocks, cursor)?;
+    let edits = column_edits(source, blocks, row, ColEdit::Delete(cell))?;
+    let caret = caret_pos_for_cell(&applied_all(source, &edits), row, cell, in_cell);
+    Some((edits, caret))
 }
 
 /// The source of `region` with any `<!-- table:STYLE -->` marker above it

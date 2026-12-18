@@ -821,33 +821,24 @@ impl EditorState {
         table_rules::caret_pos_for_cell(&self.content, row, cell, in_cell)
     }
 
-    /// Insert an empty column left/right of the caret's column (a cell added to
-    /// every row; the separator gets a default-left marker). The caret stays in its
-    /// cell. No-op outside a table.
-    pub(crate) fn insert_table_column(&mut self, right: bool, cx: &mut Context<Self>) {
-        if let Some(edit) = table_rules::insert_column(
-            &self.content,
-            self.scan_data().blocks(),
-            self.cursor_offset(),
-            right,
-        ) {
-            self.apply_table_edit(edit);
-            self.emit_changed(cx);
-            cx.notify();
-        }
-    }
-
-    /// Delete the caret's column from every row; the caret stays near where the
-    /// column was. No-op outside a table, or on the last remaining column.
-    pub(crate) fn delete_table_column(&mut self, cx: &mut Context<Self>) {
-        if let Some(edit) = table_rules::delete_column(
-            &self.content,
-            self.scan_data().blocks(),
-            self.cursor_offset(),
-        ) {
-            self.apply_table_edit(edit);
-            self.emit_changed(cx);
-            cx.notify();
+    /// Insert an empty column left/right of the caret's column, or delete the
+    /// caret's, as one undo step that leaves every other cell untouched.
+    /// No-op outside a table, or deleting the last remaining column.
+    pub(crate) fn edit_table_columns(
+        &mut self,
+        insert_right: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        let (data, cursor) = (self.scan_data(), self.cursor_offset());
+        let edits = match insert_right {
+            Some(right) => table_rules::insert_column(&self.content, data.blocks(), cursor, right),
+            None => table_rules::delete_column(&self.content, data.blocks(), cursor),
+        };
+        if let Some((edits, caret)) = edits
+            && self.replace_ranges(self.content_gen, &edits, cx)
+        {
+            self.selected_range = caret..caret;
+            self.selection_reversed = false;
         }
     }
 }
