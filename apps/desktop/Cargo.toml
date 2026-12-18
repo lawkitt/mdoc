@@ -72,7 +72,7 @@ objc2 = "0.6"
 raw-window-handle = "0.6"
 # The companion's system-wide hotkey (src/ai/companion/hotkey.rs, ADR 0128).
 # macOS only: the Windows companion is not built yet.
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 
 [target.'cfg(windows)'.dependencies]
 # The headless renderer.
