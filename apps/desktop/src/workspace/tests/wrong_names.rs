@@ -1103,7 +1103,10 @@ impl Run<'_> {
                 mdoc_vault::Owner::Project(project.clone()),
             ))
         });
-        let mut identities: Vec<_> = (identities.unwrap_or_default().into_iter())
+        // A link can pass through a name with no wording, one that came
+        // with a move: the group is read through every row.
+        let rows = identities.unwrap_or_default();
+        let mut identities: Vec<_> = (rows.iter())
             .filter(|identity| !identity.originals.is_empty())
             .collect();
         if identities.is_empty() {
@@ -1114,9 +1117,9 @@ impl Run<'_> {
         let mut forgotten: BTreeSet<usize> = BTreeSet::new();
         // Forget takes the names linked with it too (#1527 Decision 16): its
         // whole group, through links either way.
-        let root = self.root_in(&identities, &target.id);
+        let root = self.root_in(&rows, &target.id);
         for identity in &identities {
-            if self.root_in(&identities, &identity.id) == root {
+            if self.root_in(&rows, &identity.id) == root {
                 forgotten.extend(
                     (identity.originals.iter())
                         .filter_map(|o| NAMES.iter().position(|(name, _)| name == o)),

@@ -1,0 +1,1 @@
+(710000117, &[op(Mark, 0, 3, true), op(Mark, 0, 4, true), op(Mark, 2, 2, true), op(Mark, 2, 4, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(Merge, 2, 2, true), op(Forget, 2, 3, true), ])
