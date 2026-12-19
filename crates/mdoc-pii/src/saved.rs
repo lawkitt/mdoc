@@ -578,13 +578,19 @@ impl Review {
 
     /// Before `plans` are committed, a replaced mention they move to a
     /// name outside its group, one none of whose names holds its wording,
-    /// gives that name the wording, as [`Review::choose_names`] gives a
-    /// pending mention's: its replacement is then saved under it (#1971).
-    /// Undo takes back the mention's reference, and the wording stays
-    /// (names-actions.md, Undo). The first name the door refuses is the
-    /// error.
+    /// gives that name the wording its table holds now, as
+    /// [`Review::choose_names`] gives a pending mention's: its replacement
+    /// is then saved under it (#1971). Undo takes back the mention's
+    /// reference, and the wording stays (names-actions.md, Undo).
+    ///
+    /// A mention of a forgotten name is refused, as its New alias is
+    /// ([`Review::split_wording`]), and so is a move to a name its door no
+    /// longer has or forgot: each before anything is written. A write the
+    /// door refuses after that is the error; a wording written before it
+    /// stays, unused, as an Undo leaves one.
     pub fn name_moves(&mut self, plans: &[ReplacementPlan]) -> Result<(), String> {
         let names = self.step_names(plans);
+        let door = self.names.names.clone();
         let mut moves = Vec::new();
         for (plan, (name, pinned)) in plans.iter().zip(names) {
             let Some(applied) = self.tracking.at(&plan.range) else {
@@ -596,12 +602,19 @@ impl Review {
             let Some(key) = (self.identity(plan.identity)).map(|i| i.key.clone()) else {
                 continue;
             };
-            if !key.is_empty() {
-                moves.push((key, Arc::<str>::from(applied.step.original())));
+            if key.is_empty() {
+                continue;
+            }
+            let wording = self.split_wording(applied)?;
+            match door.name(&key) {
+                Some(target) if target.forgotten => return Err(crate::NAME_FORGOTTEN.into()),
+                Some(_) => moves.push((key, wording)),
+                None => return Err("Identity is no longer available.".into()),
             }
         }
         for (key, wording) in moves {
-            (self.names.names.add_wording(&key, &wording)).map_err(|e| e.to_string())?;
+            door.add_wording(&key, &wording)
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }

@@ -805,3 +805,46 @@ fn same_as_on_a_replaced_mention_of_one_category_saves(cx: &mut gpui::TestAppCon
 fn same_as_on_a_replaced_mention_of_another_category_saves(cx: &mut gpui::TestAppContext) {
     same_as_on_a_replaced_mention_saves(Category::Organization, cx);
 }
+
+/// #1971's review: the card's Same as, this mention only, on a replaced
+/// mention whose name was forgotten in the list is refused, as its New
+/// alias is: its wording comes back into no name, and the text stays.
+#[gpui::test]
+fn same_as_on_a_forgotten_name_s_replaced_mention_is_refused(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        let source = "Ann met Lee.";
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.review = Default::default();
+        app.pii.reviewing = true;
+        let found = ["Ann", "Lee"]
+            .map(|wording| {
+                let start = source.find(wording).unwrap();
+                mdoc_pii::Detection {
+                    range: start..start + wording.len(),
+                    category: Category::Person,
+                    score: 0.9,
+                    recognizer: mdoc_pii::Recognizer::Model,
+                }
+            })
+            .to_vec();
+        app.pii.review.ingest(source, found).unwrap();
+        app.apply_aliases(cx);
+        let [ann, lee] = [0, 1].map(|at| app.pii.review.applied()[at].clone());
+        let door = app.pii.review.names();
+        door.forget(&ann.step.name.as_ref().unwrap().name).unwrap();
+        let text = app.editor.read(cx).text().to_owned();
+        app.pii.review.refresh(&text);
+        app.select_occurrence(Selection::Applied(ann.id), cx);
+        app.pii.mapping.set_scope(Scope::Mention);
+        app.link_to_entity(lee.step.identity, cx);
+        assert_eq!(app.pii.error.as_deref(), Some(mdoc_pii::NAME_FORGOTTEN));
+        assert_eq!(app.editor.read(cx).text(), text);
+        let held = door.names();
+        assert!(
+            held.iter()
+                .all(|n| n.wordings.iter().all(|(_, w)| &**w != "Ann")),
+            "{held:?}"
+        );
+    });
+}

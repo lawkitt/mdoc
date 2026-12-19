@@ -209,6 +209,12 @@ impl ReviewText {
                     .filter(|p| assigned.contains_key(&(p.range.start, p.range.end)))
                     .collect();
                 if !plans.is_empty() {
+                    // Each owner's name gets the new words, or the step
+                    // is refused and nothing changes (#1971).
+                    let chosen: Vec<_> = (plans.iter())
+                        .map(|p| (p.range.clone(), p.identity))
+                        .collect();
+                    (document.review.choose_names(&chosen)).map_err(CoreError::review)?;
                     let edits: Vec<_> = plans
                         .iter()
                         .map(|p| SourceEdit {

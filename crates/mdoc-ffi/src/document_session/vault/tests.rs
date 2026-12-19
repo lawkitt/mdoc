@@ -2359,3 +2359,199 @@ fn same_as_on_one_replaced_mention_follows_merges_elsewhere() {
         saves_as_lee_s(&vault, &session);
     }
 }
+
+/// #1971's review: "Ann met Lee." replaced and saved in a Project.
+fn ann_and_lee_saved() -> (Scratch, Arc<Vault>, String, Arc<DocumentSession>, String) {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let (session, saved) = saved(
+        &vault,
+        Some(&project),
+        "Ann met Lee.",
+        &["Ann", "Lee"],
+        "Letter",
+    );
+    (scratch, vault, project, session, saved.id)
+}
+
+/// Same as Lee on the first replaced mention, refused, with `message`
+/// where given: nothing changes, and it still saves.
+fn same_as_lee_refused(vault: &Arc<Vault>, session: &DocumentSession, message: Option<&str>) {
+    let view = session.snapshot().unwrap();
+    let at = |last: bool| {
+        let mut mentions = view.mentions.iter().collect::<Vec<_>>();
+        mentions.sort_by_key(|m| m.range.start);
+        *(if last {
+            mentions.last()
+        } else {
+            mentions.first()
+        })
+        .unwrap()
+    };
+    let same = ReviewAction::SameAs {
+        mention: at(false).id,
+        scope: crate::document_session::review::Scope::This,
+        target: at(true).identity.unwrap(),
+    };
+    let refused = session.review(same).unwrap_err();
+    if let Some(message) = message {
+        assert_eq!(refused.to_string(), message);
+    }
+    let after = session.snapshot().unwrap();
+    assert_eq!((&after.text, &after.mentions), (&view.text, &view.mentions));
+    assert_eq!(after.undo_step, view.undo_step);
+    session.save_into_vault(vault.clone()).expect("the save");
+}
+
+/// A forgotten name's replaced mention is not moved by Same as: its
+/// wording would come back into the name it moves to (Decision 16).
+#[test]
+fn same_as_on_a_forgotten_name_s_mention_is_refused() {
+    for (follow, reopen) in [(true, false), (false, false), (true, true)] {
+        let (_scratch, vault, project, session, id) = ann_and_lee_saved();
+        let ann = name_of(&vault, &project, "Ann");
+        forget_group(&vault, &project, &ann).unwrap();
+        if follow {
+            session.follow_names().unwrap();
+        }
+        let session = if reopen {
+            reopened(&vault, &id).0
+        } else {
+            session
+        };
+        same_as_lee_refused(&vault, &session, Some("This name was forgotten."));
+        // Its wording, and no alias as one, comes back into no name.
+        let held = table(&vault, mdoc_vault::Owner::Project(project.clone()));
+        let back = |(_, w): &(String, String)| w.contains("Ann") || w.contains("PERSON_");
+        assert!(!held.iter().any(back), "{held:?}");
+    }
+}
+
+/// A move to a name forgotten since, before the document followed, is
+/// refused before anything is written.
+#[test]
+fn same_as_to_a_name_forgotten_since_changes_nothing() {
+    let (_scratch, vault, project, session, _) = ann_and_lee_saved();
+    forget_group(&vault, &project, &name_of(&vault, &project, "Lee")).unwrap();
+    same_as_lee_refused(&vault, &session, None);
+    let held = table(&vault, mdoc_vault::Owner::Project(project));
+    assert!(held.iter().all(|(_, w)| w != "Lee|Ann"), "{held:?}");
+}
+
+/// After Fix the words elsewhere narrowed "Mr Ann Lee" to "Ann Lee", Same
+/// as Bob gives Bob the wording shown, never the erased one.
+#[test]
+fn same_as_after_words_narrowed_elsewhere_moves_the_wording_shown() {
+    for reopen in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let (letter, _) = saved(
+            &vault,
+            Some(&project),
+            "Mr Ann Lee signed.",
+            &["Mr Ann Lee"],
+            "Letter",
+        );
+        let (claim, claim_id) = saved(
+            &vault,
+            Some(&project),
+            "Mr Ann Lee paid Bob.",
+            &["Mr Ann Lee", "Bob"],
+            "Claim",
+        );
+        let mention = letter.snapshot().unwrap().mentions[0].id;
+        let narrow = ReviewAction::FixWords {
+            mention,
+            words: TextRange { start: 3, end: 10 },
+        };
+        letter.review(narrow).unwrap();
+        letter.save_into_vault(vault.clone()).unwrap();
+        claim.follow_names().unwrap();
+        let claim = if reopen {
+            reopened(&vault, &claim_id.id).0
+        } else {
+            claim
+        };
+        let view = claim.snapshot().unwrap();
+        let alias = |alias: &str| {
+            let m = view
+                .mentions
+                .iter()
+                .find(|m| m.alias.as_deref() == Some(alias))
+                .unwrap();
+            (m.id, m.identity.unwrap())
+        };
+        let (ann, bob) = (alias("PERSON_1"), alias("PERSON_2"));
+        let same = ReviewAction::SameAs {
+            mention: ann.0,
+            scope: crate::document_session::review::Scope::This,
+            target: bob.1,
+        };
+        claim.review(same).unwrap();
+        claim.save_into_vault(vault.clone()).expect("the save");
+        let held = table(&vault, mdoc_vault::Owner::Project(project.clone()));
+        assert!(
+            held.iter().all(|(_, w)| !w.contains("Mr Ann Lee")),
+            "{held:?}"
+        );
+        assert!(
+            held.iter()
+                .any(|(_, w)| w.split('|').eq(["Bob", "Ann Lee"])),
+            "{held:?}"
+        );
+    }
+}
+
+/// Fix the words on a mention whose wording also stands, replaced, under
+/// another name gives that name the new words: the document still saves.
+#[test]
+fn fix_the_words_beside_a_mention_moved_to_another_name_saves() {
+    let text = "Ann Smith met Lee. Ann Smith left.";
+    for moved in ["Same as", "New alias"] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let (session, _) = saved(&vault, Some(&project), text, &["Ann", "Lee"], "Letter");
+        let view = session.snapshot().unwrap();
+        let first = nth(&view, "Ann", 0).0;
+        let action = match moved {
+            "Same as" => ReviewAction::SameAs {
+                mention: first,
+                scope: crate::document_session::review::Scope::This,
+                target: nth(&view, "Lee", 0).1,
+            },
+            _ => ReviewAction::NewAlias { mention: first },
+        };
+        let view = session.review(action).unwrap();
+        session
+            .save_into_vault(vault.clone())
+            .expect("the save before");
+        let last = view
+            .mentions
+            .iter()
+            .max_by_key(|m| m.range.start)
+            .unwrap()
+            .id;
+        let draft = session.fix_words_draft(last).unwrap();
+        let words = TextRange {
+            start: draft.wording.start,
+            end: draft.wording.end + " Smith".len() as u64,
+        };
+        let view = session
+            .review(ReviewAction::FixWords {
+                mention: last,
+                words,
+            })
+            .unwrap();
+        assert!(
+            view.mentions
+                .iter()
+                .all(|m| m.original == "Ann Smith" || m.original == "Lee")
+        );
+        session
+            .save_into_vault(vault.clone())
+            .expect("{moved}: the save after");
+    }
+}
