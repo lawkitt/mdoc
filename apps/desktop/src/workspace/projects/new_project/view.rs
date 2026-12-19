@@ -113,7 +113,6 @@ impl Workspace {
                                         crate::ui::text::CANCEL,
                                         theme,
                                         true,
-                                        false,
                                     )
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "new-project-cancel".into())

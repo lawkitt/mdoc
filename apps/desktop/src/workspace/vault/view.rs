@@ -137,7 +137,6 @@ impl Workspace {
                                         crate::ui::text::NOT_NOW,
                                         theme,
                                         true,
-                                        false,
                                     )
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "keychain-not-now".into())
@@ -230,7 +229,7 @@ impl Workspace {
                     text::LOCKED
                 })
                 .child(
-                    ui::action_control(
+                    ui::primary_button(
                         "unlock-vault",
                         if denied {
                             text::TRY_AGAIN
@@ -238,7 +237,6 @@ impl Workspace {
                             text::UNLOCK
                         },
                         theme,
-                        true,
                         true,
                     )
                     .h(px(ui::tokens::CONTROL_HEIGHT))

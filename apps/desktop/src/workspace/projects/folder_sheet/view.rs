@@ -44,11 +44,7 @@ impl Workspace {
                 })
                 .role(gpui::Role::CheckBox)
                 .aria_label(spoken)
-                .aria_toggled(if row.ticked {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
+                .aria_toggled(row.ticked.into())
                 .track_focus(&focus.rows[index].clone().tab_stop(index == sheet.cursor()))
                 .tab_index(0)
                 // One Tab stop for the list: the cursor's row.
@@ -188,7 +184,6 @@ impl Workspace {
                                         crate::ui::text::CANCEL,
                                         theme,
                                         true,
-                                        false,
                                     )
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "folder-cancel".into())
@@ -203,7 +198,6 @@ impl Workspace {
                                         text::OPEN_FILES,
                                         theme,
                                         enabled,
-                                        false,
                                     )
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "folder-open-files".into())

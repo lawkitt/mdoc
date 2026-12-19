@@ -33,6 +33,7 @@ fn type_at(review: &mut Review, text: &mut String, at: usize, insert: &str, revi
         &EditorTransaction {
             revision,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before: revision - 1,
                 after: revision,
                 edits: vec![SourceEdit {
@@ -53,6 +54,7 @@ fn travel(review: &mut Review, to: &str, revision: u64, after: u64) {
         &EditorTransaction {
             revision,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before: revision - 1,
                 after,
                 edits: Vec::new(),

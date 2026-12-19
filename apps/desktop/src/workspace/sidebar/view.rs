@@ -99,7 +99,7 @@ pub(in crate::workspace) fn sidebar_toggle(
     } else {
         text::EXPAND_SIDEBAR
     };
-    // Quiet, like every other rail and title-bar icon.
+    // Quiet, like every other title-bar icon.
     ui::header_icon_untipped("sidebar-toggle", label, ui::Icon::Sidebar, theme, false)
         .tooltip(style::tooltip(
             crate::commands::shortcuts::tip(label, &ToggleSidebar),
@@ -406,8 +406,8 @@ impl Workspace {
             )
             .into_any_element()
     }
-    /// A small section label, e.g. "Open" over tabs without a Project.
-    pub(in crate::workspace) fn section_label(&self, label: &'static str) -> AnyElement {
+    /// The label over the Projects.
+    pub(in crate::workspace) fn projects_label(&self) -> AnyElement {
         let p = self.window.theme.get().sidebar_palette();
         div()
             .px_2()
@@ -415,7 +415,7 @@ impl Workspace {
             .pb_1()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
-            .child(label)
+            .child(super::text::PROJECTS)
             .into_any_element()
     }
     /// The update card and the Settings · theme · Help row.

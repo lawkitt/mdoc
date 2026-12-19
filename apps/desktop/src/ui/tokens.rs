@@ -140,9 +140,8 @@ pub struct Palette {
     /// The primary button, and the text on it.
     pub primary: Hsla,
     pub on_primary: Hsla,
-    /// A replaced name: its text and its tint.
+    /// A replaced name.
     pub replaced: Hsla,
-    pub replaced_bg: Hsla,
     /// A find match, and the current one.
     pub find: Hsla,
     pub find_current: Hsla,
@@ -171,7 +170,6 @@ const LIGHT: Palette = Palette {
     primary: grey(0x171717),
     on_primary: grey(0xffffff),
     replaced: grey(0x1d4ed8),
-    replaced_bg: grey(0xe8effd),
     find: Hsla {
         h: 0.09,
         s: 0.95,
@@ -204,7 +202,6 @@ const DARK: Palette = Palette {
     primary: grey(0xe8e8e8),
     on_primary: grey(0x171717),
     replaced: grey(0x93b8ff),
-    replaced_bg: grey(0x1b2a4a),
     find: Hsla {
         h: 0.09,
         s: 0.95,
@@ -233,8 +230,6 @@ pub fn palette(theme: Theme) -> Palette {
 }
 
 impl Palette {
-    /// A tint laid over `surface`, as one opaque colour: for the places
-    /// that need a solid fill (a selected sidebar row, a tooltip).
     /// A destructive button's fill: its red, faint.
     pub fn destructive_soft(self) -> Hsla {
         let dark = self.ground.l < 0.5;
@@ -244,13 +239,13 @@ impl Palette {
         }
     }
 
+    /// A tint laid over `surface`, as one opaque colour: for the places
+    /// that need a solid fill (a selected sidebar row, a tooltip).
     pub fn over(self, surface: Hsla, tint: Hsla) -> Hsla {
         blend(surface, tint)
     }
 }
 
-/// The floating surface's shadow: a half-point ring and a soft drop,
-/// instead of a border and a hard shadow.
 /// A card at rest in a page: the hairline ring and a 1–2 px drop, as
 /// Quiet.md's frame edge.
 pub fn frame_shadow(theme: Theme) -> Vec<BoxShadow> {
@@ -276,6 +271,8 @@ pub fn frame_shadow(theme: Theme) -> Vec<BoxShadow> {
     ]
 }
 
+/// The floating surface's shadow: a half-point ring and a soft drop,
+/// instead of a border and a hard shadow.
 pub fn floating_shadow(theme: Theme) -> Vec<BoxShadow> {
     let p = palette(theme);
     vec![
@@ -543,8 +540,6 @@ mod contrast_tests {
             for bg in [p.page, p.floating] {
                 check("replaced on its surface", p.replaced, bg, 4.5);
             }
-            check("replaced on its tint", p.replaced, p.replaced_bg, 4.5);
-            check("text on its replaced tint", p.text, p.replaced_bg, 4.5);
             for bg in [p.page, p.floating] {
                 let soft = blend(bg, p.destructive_soft());
                 check("destructive on its soft fill", p.destructive, soft, 4.5);

@@ -1,4 +1,4 @@
-//! The sidebar's words: the rail and panel controls, the tree's rows and
+//! The sidebar's words: the panel controls, the tree's rows and
 //! menus, the delete question, navigation's stops and the switcher, with their
 //! counts worded here.
 use std::fmt::Display;
@@ -29,7 +29,7 @@ pub(crate) const DELETE: &str = "Delete";
 pub(crate) const BACK: &str = "Back";
 pub(crate) const FORWARD: &str = "Forward";
 pub(crate) const HOME: &str = "Home";
-/// The foot's Settings row and the rail's Settings button.
+/// The foot's Settings row.
 pub(crate) const SETTINGS: &str = crate::commands::table::SETTINGS.label;
 /// The tree's sections, and the button that adds a Project.
 pub(crate) const PROJECTS: &str = "Projects";

@@ -2,9 +2,9 @@
 //! the Markdown and Original panes side by side, the notices, and the
 //! keys and menu commands the tab answers.
 use super::{
-    ClosePdf, DismissImportWarning, DocumentView, ExportMarkdown, ExtractNative, Inspector,
-    OcrState, OpenSourceReply, RunOcr, Save, ShowEditView, ShowNotes, ShowOriginalView,
-    ShowPseudonymizedView, ShowReplacements, ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
+    DocumentView, ExportMarkdown, ExtractNative, Inspector, OcrState, OpenSourceReply, RunOcr,
+    Save, ShowEditView, ShowNotes, ShowOriginalView, ShowPseudonymizedView, ShowReplacements,
+    ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
     text::{self, find_counter},
 };
 use crate::{
@@ -27,8 +27,8 @@ pub(crate) fn button(label: &'static str, action: impl gpui::Action, theme: Them
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }
 
-/// The widest the Markdown reading column gets at 100%.
-/// The prose measure: about 70 characters of 16 px text.
+/// The widest the Markdown reading column gets at 100%: about 70
+/// characters of 16 px text.
 pub(crate) const READING_WIDTH: f32 = 620.;
 
 impl DocumentView {
@@ -115,31 +115,25 @@ impl Render for DocumentView {
         .w(px(20.))
         .aria_expanded(self.search.replace_open())
         .on_click(cx.listener(|this, _, window, cx| this.toggle_markdown_replace(window, cx)));
-        let match_case = search_bar_button(
+        let match_case = search_bar_toggle(
+            self.search.match_case(),
             "markdown-search-match-case",
             "Aa",
             text::MATCH_CASE,
             chord("⌥⌘C", "Alt+C"),
             theme,
         )
-        .aria_toggled(toggled(self.search.match_case()))
-        .when(self.search.match_case(), |view| {
-            view.bg(palette.placeholder_bg).text_color(theme.accent())
-        })
         .on_click(cx.listener(|this, _, window, cx| {
             this.toggle_markdown_match_case(&ToggleMarkdownMatchCase, window, cx)
         }));
-        let whole_word = search_bar_button(
+        let whole_word = search_bar_toggle(
+            self.search.whole_word(),
             "markdown-search-whole-word",
             div().underline().child("ab"),
             text::WHOLE_WORD,
             chord("⌥⌘W", "Alt+W"),
             theme,
         )
-        .aria_toggled(toggled(self.search.whole_word()))
-        .when(self.search.whole_word(), |view| {
-            view.bg(palette.placeholder_bg).text_color(theme.accent())
-        })
         .on_click(cx.listener(|this, _, window, cx| {
             this.toggle_markdown_whole_word(&ToggleMarkdownWholeWord, window, cx)
         }));
@@ -460,6 +454,7 @@ impl Render for DocumentView {
                 })))
             .when(!detached, |v| v.child(div().track_focus(&self.toolbar_region).key_context("ToolbarRegion").child(self.header(window, cx))))
             .child(div().track_focus(&self.controls_region).key_context("ToolbarRegion").flex().flex_col().flex_shrink_0()
+            .children(self.waiting_line(window, cx))
             .when(!self.lifecycle.source_only() && self.import.busy(), |v| v.child(
                 ui::activity("document-work-activity", if matches!(self.ocr_state, OcrState::Installing) || self.import.setting_up() { text::SETTING_UP_TEXT_RECOGNITION } else if self.import.recognizing() { text::RECOGNIZING_TEXT } else { text::CONVERTING_TO_MARKDOWN }, theme)
                     .px_3().py_2().border_b_1().border_color(palette.border)))
@@ -498,7 +493,7 @@ impl Render for DocumentView {
                 .children(self.replacements_panel(window, cx))
                 .when(self.lifecycle.source_only() && show_markdown, |row| row.child(div().id("conversion-pane").flex_1().min_w_0().p_6().flex().items_center().justify_center().overflow_y_scroll()
                     .child(self.conversion_card(window, cx))))
-                .when(self.preview.visible() && !narrow_preview, |row| row.child(div().id("preview-divider").when(cfg!(test), |v| v.debug_selector(|| "preview-divider".into())).w(px(6.)).h_full().flex_shrink_0().cursor(gpui::CursorStyle::ResizeLeftRight).bg(palette.border)
+                .when(self.preview.visible() && !narrow_preview, |row| row.child(div().id("preview-divider").when(cfg!(test), |v| v.debug_selector(|| "preview-divider".into())).w(px(6.)).h_full().flex_shrink_0().cursor(gpui::CursorStyle::ResizeLeftRight).hover(|v| v.bg(palette.border))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| { this.split_dragging = true; cx.notify(); }))))
                 .when(show_original && self.preview.pdf().is_none(), |row| row.child(div().track_focus(&self.preview_region).when(!narrow_preview, |v| v.w(px(content_width * (1. - split)))).when(narrow_preview, |v| v.flex_1()).h_full().border_l_1().border_color(palette.border)
                     .flex().flex_col().items_center().justify_center().text_color(palette.header_muted)
@@ -551,20 +546,6 @@ impl Render for DocumentView {
                 }
             }))
             .on_action(
-                cx.listener(|this, _: &crate::review::ExpandAllIdentities, _, cx| {
-                    if this.replacements_open() {
-                        this.set_all_identities_expanded(true, cx)
-                    }
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::review::CollapseAllIdentities, _, cx| {
-                    if this.replacements_open() {
-                        this.set_all_identities_expanded(false, cx)
-                    }
-                }),
-            )
-            .on_action(
                 cx.listener(|this, _: &crate::document::CompareOriginal, window, cx| {
                     this.toggle_pair(crate::document::comparing::Pair::Original, window, cx)
                 }),
@@ -582,7 +563,7 @@ impl Render for DocumentView {
             // View › Edit, Original and Pseudonymized: the view switcher's
             // segments.
             .on_action(cx.listener(|this, _: &ShowEditView, window, cx| {
-                this.show_reading_view(crate::document::ReadingView::Text, window, cx)
+                this.choose_view(crate::document::ReadingView::Text, window, cx)
             }))
             // Original is the source file's own page; without one the
             // switcher has no Original either.
@@ -591,11 +572,11 @@ impl Render for DocumentView {
                     || this.preview.source().is_some()
                     || this.preview.failed()
                 {
-                    this.show_reading_view(crate::document::ReadingView::Original, window, cx)
+                    this.choose_view(crate::document::ReadingView::Original, window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowPseudonymizedView, window, cx| {
-                this.show_reading_view(crate::document::ReadingView::ForAi, window, cx)
+                this.choose_view(crate::document::ReadingView::ForAi, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowReplacements, window, cx| {
                 this.show_replacements(window, cx)
@@ -621,7 +602,6 @@ impl Render for DocumentView {
             .on_action(cx.listener(|this, _: &PiiPreviousCandidate, window, cx| {
                 this.step_pii_highlight(true, false, window, cx)
             }))
-            .on_action(cx.listener(Self::setup_ocr))
             .on_action(
                 cx.listener(|this, _: &RunOcr, window, cx| this.ocr_action(false, window, cx)),
             )
@@ -630,10 +610,6 @@ impl Render for DocumentView {
                     this.ocr_action(true, window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &DismissImportWarning, _, cx| {
-                this.session.warning = None;
-                cx.notify();
-            }))
             .on_action(cx.listener(|_, _: &New, _, cx| {
                 cx.emit(workspace::TabEvent::Tabs(workspace::TabsEvent::New))
             }))
@@ -643,15 +619,6 @@ impl Render for DocumentView {
                     this.export_markdown(window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &ClosePdf, window, cx| {
-                this.toggle_preview(window, cx);
-                if this.lifecycle.source_only() {
-                    window.focus(&this.focus, cx);
-                } else {
-                    window.focus(&this.editor.read(cx).focus_handle(cx), cx);
-                }
-                cx.notify();
-            }))
             .on_action(cx.listener(Self::find_markdown))
             .on_action(cx.listener(Self::find_replace_markdown))
             .on_action(cx.listener(Self::replace_next_markdown))
@@ -705,6 +672,39 @@ pub(super) fn search_bar_button(
     shortcut: &'static str,
     theme: Theme,
 ) -> ui::Control {
+    let hover = theme.pdf_style().placeholder_bg;
+    search_bar_control(id, content, label, shortcut, theme).hover(move |view| view.bg(hover))
+}
+
+/// A search option. On, it has an edge, and a fill darker than a button's
+/// under the pointer.
+fn search_bar_toggle(
+    on: bool,
+    id: &'static str,
+    content: impl IntoElement,
+    label: &'static str,
+    shortcut: &'static str,
+    theme: Theme,
+) -> ui::Control {
+    let palette = theme.pdf_style();
+    let ink = palette.header_fg;
+    match on {
+        true => search_bar_control(id, content, label, shortcut, theme)
+            .bg(ink.opacity(0.16))
+            .border_color(palette.header_muted)
+            .text_color(ink),
+        false => search_bar_button(id, content, label, shortcut, theme),
+    }
+    .aria_toggled((on).into())
+}
+
+fn search_bar_control(
+    id: &'static str,
+    content: impl IntoElement,
+    label: &'static str,
+    shortcut: &'static str,
+    theme: Theme,
+) -> ui::Control {
     let palette = theme.pdf_style();
     crate::ui::focus_ring(id, theme)
         .when(cfg!(test), |v| v.debug_selector(move || id.into()))
@@ -716,13 +716,14 @@ pub(super) fn search_bar_button(
         .tooltip(style::tooltip(format!("{label}  {shortcut}"), theme))
         .flex_shrink_0()
         .rounded(px(crate::ui::tokens::RADIUS_ROW))
-        .px_2()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .px(px(7.))
         .h(px(28.))
         .flex()
         .items_center()
         .cursor_pointer()
         .text_color(palette.header_muted)
-        .hover(|view| view.bg(palette.placeholder_bg))
         .child(content)
 }
 
@@ -732,13 +733,5 @@ pub(super) const fn chord(mac: &'static str, other: &'static str) -> &'static st
         mac
     } else {
         other
-    }
-}
-
-pub(super) fn toggled(on: bool) -> gpui::Toggled {
-    if on {
-        gpui::Toggled::True
-    } else {
-        gpui::Toggled::False
     }
 }

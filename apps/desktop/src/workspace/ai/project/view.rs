@@ -1,4 +1,4 @@
-//! The AI project's view: the sidebar's indicator and the rail's icon, the
+//! The AI project's view: the sidebar's indicator, the
 //! share prompt, the Project page's AI line and its activity. It calls
 //! the owner's methods, never the Vault.
 use crate::workspace::ai::text;
@@ -194,7 +194,6 @@ impl Workspace {
                             crate::ui::text::NOT_NOW,
                             theme,
                             true,
-                            false,
                         )
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "ai-share-not-now".into())

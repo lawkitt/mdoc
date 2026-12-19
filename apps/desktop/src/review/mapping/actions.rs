@@ -712,7 +712,10 @@ impl DocumentView {
         self.remember_active_replacement(cx);
         window.focus(&self.pii.focus, cx);
         let revision = self.editor.read(cx).revision();
-        self.reveal_popup_mention(annotation, offset, revision, cx);
+        (self.editor).update(cx, |editor, cx| {
+            editor.reveal_in_table(annotation, offset, window, cx)
+        });
+        self.reveal_popup_mention(annotation, offset, revision, window, cx);
         let weak = cx.entity().downgrade();
         window.on_next_frame(move |window, cx| {
             let _ = weak.update(cx, |this, cx| {
@@ -724,14 +727,17 @@ impl DocumentView {
                 if this.comparing_texts() {
                     this.reveal_in_compare(offset, cx);
                 } else {
-                    this.reveal_popup_mention(annotation, offset, revision, cx);
+                    (this.editor).update(cx, |editor, cx| {
+                        editor.reveal_in_table(annotation, offset, window, cx)
+                    });
+                    this.reveal_popup_mention(annotation, offset, revision, window, cx);
                 }
                 let weak = cx.entity().downgrade();
-                window.on_next_frame(move |_, cx| {
+                window.on_next_frame(move |window, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         // Enter changed the text: the first frame paints its
                         // new layout before we can fit the next proposal.
-                        this.reveal_popup_mention(annotation, offset, revision, cx);
+                        this.reveal_popup_mention(annotation, offset, revision, window, cx);
                         cx.notify();
                     });
                 });
@@ -741,7 +747,14 @@ impl DocumentView {
     }
 
     /// Fit the mention and its bar on whichever side needs the least scroll.
-    fn reveal_popup_mention(&self, annotation: u64, offset: usize, revision: u64, cx: &App) {
+    fn reveal_popup_mention(
+        &self,
+        annotation: u64,
+        offset: usize,
+        revision: u64,
+        window: &mut Window,
+        cx: &App,
+    ) {
         let editor = self.editor.read(cx);
         if editor.revision() != revision
             || self.active_annotation() != Some(annotation)
@@ -750,7 +763,11 @@ impl DocumentView {
         {
             return;
         }
-        let Some(anchor) = editor.local_annotation_bounds(annotation, offset) else {
+        // In a table the name's own rows, which a tall cell may not have
+        // painted yet.
+        let Some(anchor) = (editor.table_text_bounds(annotation, offset, window))
+            .or_else(|| Some(editor.annotation_surroundings(annotation, offset)?.0))
+        else {
             // Unlike offset_screen_top, this rejects a layout from before an
             // edit. Enter's rebased byte offset must use the new layout.
             return;

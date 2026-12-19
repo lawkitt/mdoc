@@ -19,6 +19,11 @@ pub struct Link {
 }
 
 impl Link {
+    /// Whether it is a link of the text at `revision`.
+    pub(crate) fn is_of(&self, revision: u64) -> bool {
+        self.revision == revision
+    }
+
     /// An address written out in the text: its words are the address.
     pub fn is_bare(&self) -> bool {
         self.range == self.text

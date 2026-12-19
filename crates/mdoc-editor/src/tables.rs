@@ -10,6 +10,7 @@ use gpui::{
     WrappedLine, fill, point, px, size,
 };
 use mdoc_editor_core::tables as table_rules;
+use mdoc_history::Copied;
 use std::ops::Range;
 
 impl EditorState {
@@ -18,12 +19,90 @@ impl EditorState {
     /// hit-tests, caret, selection, affordances).
     pub(crate) fn table_left(&self, t: &TableRow, row: usize, bounds: &Bounds<Pixels>) -> Pixels {
         let total: Pixels = t.col_widths.iter().copied().sum();
-        let sx = self.table_sx(
-            table_header_row(t, row),
-            total,
-            bounds.size.width - px(TABLE_GUTTER),
-        );
+        let sx = self.table_sx(table_header_row(t, row), total, bounds.size.width);
         table_left_x(bounds.origin.x, bounds.size.width, total, sx, t.rtl)
+    }
+
+    /// The table cell holding `offset`, from the editor's own top-left.
+    pub(crate) fn table_cell_bounds(&self, offset: usize) -> Option<Bounds<Pixels>> {
+        let bounds = self.last_bounds?;
+        let (row, col) = self.row_col(offset);
+        let table = self.table_rows.get(row)?.as_ref()?;
+        let at = table_cell_at(table, col);
+        let left = self.table_left(table, row, &bounds) - bounds.left()
+            + col_offset(&table.col_widths, table.cells.len(), at, table.rtl);
+        let width = cell_span_width(&table.col_widths, table.cells.len(), at);
+        let (top, height) = (*self.line_tops.get(row)?, *self.line_heights.get(row)?);
+        Some(Bounds::new(point(left, top), size(width, height)))
+    }
+
+    /// Where annotation `id` at `offset` is drawn in its table cell, from the
+    /// editor's own top-left, also where it is scrolled out of view and not
+    /// painted. `None` outside a table, or once the text changed since the
+    /// last paint.
+    pub fn table_text_bounds(
+        &self,
+        id: u64,
+        offset: usize,
+        window: &mut Window,
+    ) -> Option<Bounds<Pixels>> {
+        if self.last_paint_gen != self.content_gen {
+            return None;
+        }
+        let bounds = self.last_bounds?;
+        let (row, col) = self.row_col(offset);
+        let table = self.table_rows.get(row)?.as_ref()?;
+        let end = (self.annotations.iter())
+            .find(|a| a.id == id && a.range.contains(&offset))
+            .map_or(col, |a| col + (a.range.end - offset));
+        let font = (self.paint_font.clone()).unwrap_or_else(|| window.text_style().font());
+        let left = self.table_left(table, row, &bounds) - bounds.left();
+        let text = cell_range_boxes(table, col..end, left, &font, self.font_size, window)
+            .into_iter()
+            .reduce(|all, row| all.union(&row))?;
+        let top = *self.line_tops.get(row)? + px(6.);
+        Some(Bounds::new(text.origin + point(px(0.), top), text.size))
+    }
+
+    /// Scroll a wide table sideways so annotation `id` at `offset` shows: its
+    /// whole cell, or where that is wider than the view, the annotated text.
+    pub fn reveal_in_table(
+        &mut self,
+        id: u64,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(cell), Some(bounds)) = (self.table_cell_bounds(offset), self.last_bounds) else {
+            return;
+        };
+        let (row, _) = self.row_col(offset);
+        let Some(table) = self.table_rows.get(row).and_then(Option::as_ref) else {
+            return;
+        };
+        let (mut left, mut right) = (cell.left(), cell.right());
+        if cell.size.width > bounds.size.width
+            && let Some(text) = self.table_text_bounds(id, offset, window)
+        {
+            let pad = px(TABLE_CELL_PAD);
+            (left, right) = (text.left() - pad, text.right() + pad);
+        }
+        let past = right - bounds.size.width;
+        let by = if left < px(0.) {
+            left
+        } else if past > px(0.) {
+            past.min(left)
+        } else {
+            return;
+        };
+        let header = table_header_row(table, row);
+        let total: Pixels = table.col_widths.iter().copied().sum();
+        let now = self.table_sx(header, total, bounds.size.width);
+        let to = if table.rtl { now - by } else { now + by };
+        let max = (total - bounds.size.width).max(px(0.));
+        self.table_scroll_x
+            .insert(header, f32::from(to.clamp(px(0.), max)));
+        cx.notify();
     }
 
     /// The clamped horizontal scroll of the table headed at `header_row`.
@@ -85,7 +164,7 @@ impl EditorState {
             return;
         }
         let total: Pixels = t.col_widths.iter().copied().sum();
-        let avail = bounds.size.width - px(TABLE_GUTTER);
+        let avail = bounds.size.width;
         if total <= avail {
             if dbg {
                 eprintln!("wheel: fits total={total:?} avail={avail:?}");
@@ -150,14 +229,11 @@ impl EditorState {
             return None;
         }
         let bounds = self.last_bounds.as_ref()?;
-        let rel = point(
-            position.x - bounds.left() - px(TABLE_GUTTER),
-            position.y - bounds.top(),
-        );
+        let rel_y = position.y - bounds.top();
         let mut row = self.wrapped.len() - 1;
         for i in 0..self.wrapped.len() {
             let h = self.line_h(i) * self.row_span(i) as f32;
-            if rel.y < self.line_tops[i] + h {
+            if rel_y < self.line_tops[i] + h {
                 row = i;
                 break;
             }
@@ -167,7 +243,7 @@ impl EditorState {
             return None;
         }
         // A scrolled wide table: the pointer maps to content shifted left.
-        let rel = point(position.x - self.table_left(t, row, bounds), rel.y);
+        let rel = point(position.x - self.table_left(t, row, bounds), rel_y);
         // Measure at the last paint's font + size — the style stack is unwound
         // during event dispatch, so `text_style()` here reports the root style.
         let font = self
@@ -682,6 +758,12 @@ impl EditorState {
         ) else {
             return;
         };
+        // The copy keeps what the row's names are.
+        let (row, _) = self.row_col(self.cursor_offset());
+        self.history.copying(vec![Copied {
+            from: self.line_starts()[row]..self.line_end(row),
+            to: edit.0.start + 1,
+        }]);
         self.apply_table_edit(edit);
         self.emit_changed(cx);
         cx.notify();
@@ -1222,12 +1304,10 @@ pub(crate) struct TableThumb {
 /// The table content's LEFT x, given the note column's `origin`/`width`, the
 /// table's `total` width and its already-clamped horizontal scroll `sx`.
 ///
-/// LTR sits `TABLE_GUTTER` in from the left edge (the row handles live in that
-/// gutter) and scrolls leftward. An RTL table mirrors it (#66): the grid hugs
-/// the RIGHT edge with the gutter on the other side — the reader's
-/// `.mr(22).ml_auto()` — and its scroll reveals content to the left. Either
-/// way the visible band is `TABLE_GUTTER` narrower than the note column, so
-/// [`EditorState::table_sx`]'s clamp is direction-agnostic.
+/// LTR starts at the column's left edge, level with the text, and scrolls
+/// leftward. An RTL table mirrors it (#66): the grid hugs the RIGHT edge and
+/// its scroll reveals content to the left. Either way the row handles live
+/// in the page's margin beside the grid, `TABLE_GUTTER` wide.
 ///
 /// The single source for every x on a table: paint, hit-tests, the caret,
 /// the resize bands and the add/delete affordances all derive from it, so
@@ -1240,20 +1320,9 @@ pub(crate) fn table_left_x(
     rtl: bool,
 ) -> Pixels {
     if rtl {
-        origin + width - px(TABLE_GUTTER) - total + sx
+        origin + width - total + sx
     } else {
-        origin + px(TABLE_GUTTER) - sx
-    }
-}
-
-/// The x band a table is visible in: the note column less its gutter, on the
-/// side [`table_left_x`] put the gutter. Clamps the scroll thumb's track and a
-/// wide table's selection highlight.
-pub(crate) fn table_visible_band(origin: Pixels, width: Pixels, rtl: bool) -> (Pixels, Pixels) {
-    if rtl {
-        (origin, origin + width - px(TABLE_GUTTER))
-    } else {
-        (origin + px(TABLE_GUTTER), origin + width)
+        origin - sx
     }
 }
 

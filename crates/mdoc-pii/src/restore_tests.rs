@@ -182,6 +182,7 @@ pub(crate) fn apply_pending(review: &mut Review, source: &str, revision: u64) ->
         &EditorTransaction {
             revision,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before: revision - 1,
                 after: revision,
                 edits: plans

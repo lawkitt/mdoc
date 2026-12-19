@@ -185,7 +185,7 @@ impl DocumentView {
                 })
                 .child(
                     ui::card_actions().child(
-                        crate::settings::control(
+                        crate::ui::action_control(
                             "cancel-ocr-setup",
                             crate::ui::text::CANCEL,
                             theme,
@@ -270,11 +270,7 @@ impl DocumentView {
                     crate::ui::focus_ring(("recognition-language", index), theme)
                         .role(gpui::Role::RadioButton)
                         .aria_label(label.clone())
-                        .aria_toggled(if selected {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
+                        .aria_toggled(selected.into())
                         .key_context("UiControl")
                         .tab_index(0)
                         .tab_stop(!disabled)
@@ -285,7 +281,7 @@ impl DocumentView {
                         .border_color(if selected { accent } else { palette.border })
                         .when(selected, |v| v.bg(gpui::Hsla { a: 0.08, ..accent }))
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                        .text_color(if selected { accent } else { palette.header_fg })
+                        .text_color(palette.header_fg)
                         .when(!disabled, |v| v.cursor_pointer())
                         .when(disabled, |v| v.opacity(0.45))
                         .child(label)
@@ -325,7 +321,7 @@ impl DocumentView {
                             }),
                     )
                     .child(
-                        crate::settings::control(
+                        crate::ui::action_control(
                             "extract-native",
                             text::USE_NATIVE_TEXT_ONLY,
                             theme,

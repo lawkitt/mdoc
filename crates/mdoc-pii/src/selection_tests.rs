@@ -121,6 +121,7 @@ fn accepting_a_selection_replaces_its_proposals_alone() {
         &EditorTransaction {
             revision: 1,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before: 0,
                 after: 1,
                 edits: (planned.plans.iter())
@@ -154,6 +155,7 @@ fn text_changed_since_its_scan_is_not_clean() {
         &EditorTransaction {
             revision: 2,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before: 1,
                 after: 2,
                 edits: vec![SourceEdit {

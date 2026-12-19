@@ -357,6 +357,7 @@ impl ReviewText {
         let transaction = EditorTransaction {
             revision: self.transaction,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before,
                 after,
                 edits: Vec::new(),

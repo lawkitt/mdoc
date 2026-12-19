@@ -255,7 +255,7 @@ pub(super) fn replaced_mark(
         color: gpui::transparent_black(),
         active_color: Hsla { a: 0.14, ..accent },
         border: gpui::transparent_black(),
-        text_color: for_ai.then(|| theme.applied_text()),
+        text_color: for_ai.then(|| theme.applied()),
         underline: (!for_ai).then_some(accent),
         line: mdoc_editor::UnderlineLine::Hairline,
     }
@@ -268,8 +268,7 @@ pub(crate) fn name_underline(theme: crate::ui::style::Theme) -> Hsla {
     let blue = theme.applied();
     match theme {
         crate::ui::style::Theme::Dark => Hsla {
-            s: blue.s * 0.72,
-            l: blue.l - 0.07,
+            s: blue.s * 0.85,
             ..blue
         },
         // Light: quieter at rest, so a page of names doesn't read as

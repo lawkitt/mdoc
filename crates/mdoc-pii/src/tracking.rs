@@ -1,7 +1,7 @@
 //! Live occurrence provenance and a reversible metadata journal. A saved
 //! review (`saved`) keeps the provenance, never the journal.
 use super::Category;
-use mdoc_history::{EditorTransaction, SourceEdit, inverse_edits};
+use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit, inverse_edits};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -158,6 +158,29 @@ fn carry(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
         }
     }
     Some(range.start.saturating_add_signed(delta)..range.end.saturating_add_signed(delta))
+}
+/// What `items` hold whole inside a copied text, again where its copy is:
+/// those an edit `moved` (their old place is gone) and those it doubled.
+fn copied<T: Clone>(
+    items: &[T],
+    change: &HistoryChange,
+    range: impl Fn(&mut T) -> &mut Range<usize>,
+) -> (Vec<T>, Vec<T>) {
+    let (mut moved, mut doubled) = (Vec::new(), Vec::new());
+    for copy in &change.copies {
+        for item in items {
+            let mut item = item.clone();
+            let span = range(&mut item);
+            if copy.from.start <= span.start && span.end <= copy.from.end {
+                let gone = (change.edits.iter())
+                    .any(|e| e.range.start < span.end && span.start < e.range.end);
+                let start = copy.to + (span.start - copy.from.start);
+                *span = start..start + span.len();
+                if gone { &mut moved } else { &mut doubled }.push(item);
+            }
+        }
+    }
+    (moved, doubled)
 }
 fn merge<T>(items: &mut Vec<T>, added: Vec<T>, key: impl Fn(&T) -> usize) {
     if added.is_empty() {
@@ -448,17 +471,42 @@ impl Tracking {
             if !change.edits.is_empty() {
                 branch |= self.head != change.before;
                 self.head = change.after;
+                // What moved stays the same occurrence, for Undo and Forget
+                // to know it by. A double is a new one, and a Keep is only
+                // ever for its own occurrence: its double is asked about.
+                let (mut added, doubled) = copied(&self.applied, change, |o| &mut o.range);
+                for mut double in doubled {
+                    double.id = self.id();
+                    added.push(double);
+                }
+                added.sort_by_key(|o| o.range.start);
+                let (mut added_assignments, doubled) =
+                    copied(&self.assignments, change, |o| &mut o.range);
+                for mut double in doubled {
+                    double.id = self.id();
+                    added_assignments.push(double);
+                }
+                added_assignments.sort_by_key(|o| o.range.start);
+                let (mut added_keeps, _) = copied(&self.exclusions, change, |o| &mut o.range);
+                added_keeps.sort_by_key(|o| o.range.start);
                 let removed = rebase(&mut self.applied, &change.edits, |o| &mut o.range);
                 let removed_keeps = rebase(&mut self.exclusions, &change.edits, |o| &mut o.range);
                 let removed_assignments =
                     rebase(&mut self.assignments, &change.edits, |o| &mut o.range);
+                merge(&mut self.applied, added.clone(), |o| o.range.start);
+                merge(&mut self.exclusions, added_keeps.clone(), |o| o.range.start);
+                merge(&mut self.assignments, added_assignments.clone(), |o| {
+                    o.range.start
+                });
                 let mut delta = Delta {
                     removed_assignments,
                     before: change.before,
                     edits: change.edits.clone(),
                     removed,
                     removed_keeps,
-                    ..Default::default()
+                    added,
+                    added_keeps,
+                    added_assignments,
                 };
                 // A state another still leaves from (one Redo reaches,
                 // after an edit outside Undo) stays: composing it away

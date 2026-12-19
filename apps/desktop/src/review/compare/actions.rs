@@ -135,32 +135,19 @@ impl DocumentView {
         self.refresh_compare(window, cx);
         cx.notify();
     }
-    /// The view switcher's choice: `None` is Edit.
-    pub(crate) fn set_view_mode(
-        &mut self,
-        mode: Option<CompareMode>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match mode {
-            None => {
-                if self.compare.is_some() {
-                    self.close_compare(window, cx);
-                }
-            }
-            Some(CompareMode::Reply) if !self.reply.exists() => {}
-            Some(mode) if mode != CompareMode::Reply && !self.has_applied_aliases() => {}
-            Some(mode) => {
-                if self.compare.is_none() {
-                    self.open_compare(mode, window, cx);
-                }
-                if let Some(state) = self.compare.as_mut() {
-                    state.mode = mode;
-                }
-                self.refresh_compare(window, cx);
-                cx.notify();
-            }
+    /// The restored reply, in place of the text.
+    pub(in crate::review) fn show_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.reply.exists() {
+            return;
         }
+        if self.compare.is_none() {
+            self.open_compare(CompareMode::Reply, window, cx);
+        }
+        if let Some(state) = self.compare.as_mut() {
+            state.mode = CompareMode::Reply;
+        }
+        self.refresh_compare(window, cx);
+        cx.notify();
     }
     pub(crate) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(state) = self.compare.take()

@@ -1,7 +1,7 @@
 //! The AI project in the window: the one Project AI apps read, only while
 //! "AI connector (preview)" is on.
 //!
-//! - the AI project is always shown: the sidebar's foot (or the rail) and
+//! - the AI project is always shown: the sidebar's foot and
 //!   its Project page name it, with Stop sharing;
 //! - an AI app asking while nothing is shared brings a prompt to share
 //!   the Project last viewed, or another; only its Share shares, so the

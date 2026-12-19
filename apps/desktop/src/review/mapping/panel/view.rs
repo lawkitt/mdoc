@@ -53,7 +53,7 @@ impl DocumentView {
             ))
             .child(
                 ui::card_actions().child(
-                    crate::settings::control(
+                    crate::ui::action_control(
                         "cancel-pii-setup",
                         crate::ui::text::CANCEL,
                         theme,
@@ -95,7 +95,7 @@ impl DocumentView {
                             )),
                         )
                         .child(
-                            crate::settings::control(
+                            crate::ui::action_control(
                                 "pii-setup-cancel",
                                 crate::ui::text::CANCEL,
                                 theme,

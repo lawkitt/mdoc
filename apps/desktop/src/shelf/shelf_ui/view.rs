@@ -181,11 +181,7 @@ impl ShelfView {
                     .flex()
                     .items_center()
                     .role(gpui::Role::RadioButton)
-                    .aria_toggled(if chosen {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
+                    .aria_toggled(chosen.into())
                     .when(chosen, |v| v.bg(theme.sidebar_selected()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.choose(picked.clone(), window, cx)

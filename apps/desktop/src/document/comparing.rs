@@ -412,8 +412,65 @@ impl DocumentView {
         self.original_selected = false;
     }
 
-    /// The button beside the view switch, lit while a pair waits for room.
-    /// `None` with nothing to compare or a window too narrow to.
+    /// A view from the switch or the View menu. A pair waiting for room
+    /// keeps waiting when the view it shows is chosen again.
+    pub(super) fn choose_view(
+        &mut self,
+        view: ReadingView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let waits = self.pair().is_some() && self.pair_shown(window).is_none();
+        if !waits || self.reading_view() != view {
+            self.show_reading_view(view, window, cx);
+        }
+    }
+
+    /// Under the header while a pair waits for room: what brings the other
+    /// column back, and the way out.
+    pub(super) fn waiting_line(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let pair = (self.pair()).filter(|_| self.pair_shown(window).is_none())?;
+        let theme = self.theme.get();
+        let palette = theme.pdf_style();
+        let says = match (self.could_compare(window), pair) {
+            (true, Pair::Original) => text::CLOSE_PANEL_FOR_ORIGINAL,
+            (true, Pair::ForAi) => text::CLOSE_PANEL_FOR_AI,
+            (false, Pair::Original) => text::WIDEN_FOR_ORIGINAL,
+            (false, Pair::ForAi) => text::WIDEN_FOR_AI,
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_6()
+                .py(px(2.))
+                .border_b_1()
+                .border_color(palette.border)
+                .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
+                .child(
+                    ui::live_text("compare-waits", says)
+                        .min_w_0()
+                        .text_color(palette.header_muted)
+                        .child(says),
+                )
+                .child(
+                    ui::control("leave-compare", text::STOP_COMPARING, theme, true)
+                        .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
+                        .track_focus(&self.comparing.button)
+                        .on_click(cx.listener(|this, _, window, cx| this.leave_pair(window, cx))),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The button beside the view switch. `None` with nothing to compare, a
+    /// window too narrow to, or a pair that waits (`waiting_line`).
     pub(super) fn compare_button(
         &self,
         window: &Window,
@@ -421,18 +478,7 @@ impl DocumentView {
     ) -> Option<gpui::AnyElement> {
         let theme = self.theme.get();
         if self.pair().is_some() {
-            return Some(
-                ui::header_icon(
-                    "header-compare",
-                    text::COMPARE_WAITS,
-                    ui::Icon::Compare,
-                    theme,
-                    true,
-                )
-                .track_focus(&self.comparing.button)
-                .on_click(cx.listener(|this, _, window, cx| this.leave_pair(window, cx)))
-                .into_any_element(),
-            );
+            return None;
         }
         if !self.could_compare(window) {
             return None;

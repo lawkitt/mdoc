@@ -97,8 +97,13 @@ pub(crate) const COMPARE: &str = "Compare";
 pub(crate) const PAIR_ORIGINAL: &str = "Text + Original";
 pub(crate) const PAIR_FOR_AI: &str = "Text + For AI";
 pub(crate) const STOP_COMPARING: &str = "Stop comparing";
-/// The lit Compare button while the open pair has no room.
-pub(crate) const COMPARE_WAITS: &str = "No room for two columns. Click to stop comparing.";
+/// Under the header while the open pair has no room.
+pub(crate) const WIDEN_FOR_AI: &str = "Widen the window to see Text and For AI side by side.";
+pub(crate) const WIDEN_FOR_ORIGINAL: &str =
+    "Widen the window to see Text and Original side by side.";
+pub(crate) const CLOSE_PANEL_FOR_AI: &str = "Close the panel to see Text and For AI side by side.";
+pub(crate) const CLOSE_PANEL_FOR_ORIGINAL: &str =
+    "Close the panel to see Text and Original side by side.";
 /// For AI's line above the outgoing text: its state first, then counts.
 pub(crate) const READY_TO_COPY: &str = "Ready to copy";
 pub(crate) const NOT_READY_TO_COPY: &str = "Not ready to copy";
@@ -130,7 +135,7 @@ pub(crate) fn left_out(line: impl Display) -> String {
 
 pub(crate) const HIDE_REPLACEMENTS: &str = "Hide names";
 pub(crate) const SHOW_REPLACEMENTS: &str = "Show names";
-pub(crate) const MORE_ACTIONS: &str = "More actions";
+pub(crate) const MORE_ACTIONS: &str = "Document actions";
 /// Why a menu row is off.
 pub(crate) const CONVERT_FIRST: &str = "Convert the document to text first.";
 pub(crate) const AVAILABLE_ONCE_LOADED: &str = "Available once the document has loaded.";
@@ -512,7 +517,7 @@ pub(crate) fn find_counter(
                 if matches == 1 { "match" } else { "matches" }
             )
         } else {
-            ui::position_announcement("Match", position, matches)
+            ui::text::position_of("Match", position, matches)
         };
         (format!("{position} / {matches}"), spoken.into())
     }
@@ -693,15 +698,17 @@ pub(crate) fn still_to_decide(names: usize) -> String {
         n => format!("{n} names still need a decision"),
     }
 }
+/// Above the note that goes before the text, in For AI.
+pub(crate) const INCLUDED_IN_COPY: &str = "Included when you copy";
 /// The For AI pending link's action word.
 pub(crate) const REVIEW_LINK: &str = "Review";
 
 // ---- The sample's guide (#1437) -------------------------------------------
 
-pub(crate) const SAMPLE_REPLACED: &str = "This fictional agreement is ready to try. Underlined details are replaced when you copy for AI.";
+pub(crate) const SAMPLE_REPLACED: &str =
+    "A fictional agreement. Copy for AI replaces the underlined details.";
 pub(crate) const PREVIEW_FOR_AI: &str = "Preview for AI";
-pub(crate) const SAMPLE_RESTORE: &str =
-    "This is what the AI would see. Open the sample reply to see the original names restored.";
+pub(crate) const SAMPLE_RESTORE: &str = "This is what the AI would see.";
 /// After Copy for AI, in Text or For AI.
-pub(crate) const SAMPLE_COPIED: &str = "Copied. Now see how mdoc restores the original names.";
+pub(crate) const SAMPLE_COPIED: &str = "Copied. See how the names are restored.";
 pub(crate) const VIEW_SAMPLE_REPLY: &str = "View sample reply";

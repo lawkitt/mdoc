@@ -3,8 +3,8 @@
 //! Original; "Replace N and Copy" in the right-click menu while proposals
 //! are pending in it. Hand copies are the
 //! user's own copies, not exits (`exits.rs`).
+use crate::review::restored_clipboard::is_restored;
 use crate::workspace::tests::*;
-use crate::{review::CompareMode, review::restored_clipboard::is_restored};
 use mdoc_editor::EditorState;
 use mdoc_pii::Category::{Organization, Person};
 use std::ops::Range;
@@ -238,9 +238,7 @@ fn a_kept_name_and_a_document_never_scanned_copy_marked(cx: &mut TestAppContext)
 fn original_marks_a_copy_holding_a_restored_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (_tabs, cx, view) = replaced(cx, dir.path());
-    view.update_in(cx, |view, window, cx| {
-        view.set_view_mode(Some(CompareMode::Side), window, cx)
-    });
+    view.update_in(cx, |view, window, cx| view.open_side(window, cx));
     cx.run_until_parked();
     let (original, _) = columns(&view, cx);
     assert_eq!(original.read_with(cx, |e, _| e.text().to_owned()), TEXT);

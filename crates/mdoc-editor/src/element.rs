@@ -7,7 +7,7 @@ use crate::table_menu::{TableControl, TableLayout, TablePart, paint_controls};
 use crate::tables::{
     ColResizeGrip, TABLE_CELL_PAD, TABLE_GUTTER, TableColResize, TableThumb, cell_range_boxes,
     cell_span_width, col_offset, fit_table_widths, line_local_names, paint_table_row,
-    table_caret_pos, table_column_widths, table_row_wrap_rows, table_visible_band,
+    table_caret_pos, table_column_widths, table_row_wrap_rows,
 };
 use crate::{
     AnnotationFlash, Block, BlockChipFn, BlockImageFn, BlockImg, CARET_WIDTH, CHECKBOX_SCALE,
@@ -862,15 +862,20 @@ impl Element for EditorElement {
                     point(left - g, top - g),
                     size(width + g * 2., (bottom - top) + g * 2.),
                 );
-                // Clip to the viewport: a scrolled wide table's CONTENT rect
-                // slides left with its scroll offset, but the visible grid
-                // stays put — hover and the wheel target what's on screen.
-                table_zones.push((zone.intersect(&bounds), tbl_header));
+                // Clip to the column and its margins: a scrolled wide table's
+                // CONTENT rect slides left with its scroll offset, but the
+                // visible grid stays put — hover and the wheel target what's
+                // on screen.
+                let column = Bounds::new(
+                    bounds.origin - point(g, px(0.)),
+                    bounds.size + size(g * 2., px(0.)),
+                );
+                table_zones.push((zone.intersect(&column), tbl_header));
 
                 // The scroll thumb under a wide table: geometry + a
                 // hand-cursor hitbox here; paint draws it and mouse-down
                 // drags it (see `on_mouse_down`).
-                let avail = bounds.size.width - px(TABLE_GUTTER);
+                let avail = bounds.size.width;
                 if width > avail
                     && top < window.content_mask().bounds.bottom()
                     && bottom > window.content_mask().bounds.top()
@@ -878,11 +883,10 @@ impl Element for EditorElement {
                     let th_w = (avail / f32::from(width) * f32::from(avail)).max(px(24.));
                     let range = f32::from(width - avail);
                     let sx = editor.table_sx(tbl_header, width, avail);
-                    // Track left is FIXED (the gutter edge) — `left` is the
-                    // scrolled content edge and would drift the thumb. An RTL
-                    // table's band sits on the other side and its scroll runs
-                    // the other way, so the thumb starts at the track's right.
-                    let (track, _) = table_visible_band(bounds.origin.x, bounds.size.width, t.rtl);
+                    // Track left is FIXED — `left` is the scrolled content
+                    // edge and would drift the thumb. An RTL table scrolls
+                    // the other way, so its thumb starts at the track's right.
+                    let track = bounds.origin.x;
                     let frac = f32::from(sx) / range;
                     let frac = if t.rtl { 1. - frac } else { frac };
                     let th_x = track + (avail - th_w) * frac;
@@ -1070,8 +1074,7 @@ impl Element for EditorElement {
                         // Clamp to the table's visible band — a wide
                         // (scrolling) table's cells extend past the
                         // viewport, but its highlight must not.
-                        let (vis_l, vis_r) =
-                            table_visible_band(bounds.left(), bounds.size.width, t.rtl);
+                        let (vis_l, vis_r) = (bounds.left(), bounds.right());
                         let mut band = |lo: Pixels, hi: Pixels, y: Pixels, h: Pixels| {
                             let (lo, hi) = (lo.max(vis_l), hi.min(vis_r));
                             if hi > lo {
@@ -1260,7 +1263,7 @@ impl Element for EditorElement {
                     }
                     if let Some(t) = tables.get(row).and_then(Option::as_ref) {
                         let left = editor.table_left(t, row, &bounds);
-                        let band = table_visible_band(bounds.left(), bounds.size.width, t.rtl);
+                        let band = (bounds.left(), bounds.right());
                         let top = bounds.top() + line_tops[row] + px(6.);
                         let cols = rs - line_start..re - line_start;
                         quads.extend(
@@ -1637,6 +1640,28 @@ impl Element for EditorElement {
                         annotations.push(quad);
                     }
                 }
+            }
+        }
+        // The link under the pointer: its pale line at full strength.
+        let hovered = (editor.link_hover.as_ref())
+            .filter(|link| link.is_of(editor.content_gen) && !link.text.is_empty());
+        if let Some(link) = hovered {
+            let style = window.text_style();
+            let fs = style.font_size.to_pixels(window.rem_size());
+            let font = window.text_system().resolve_font(&style.font());
+            let ascent = window.text_system().ascent(font, fs);
+            let descent = window.text_system().descent(font, fs).abs();
+            let quads = annotation_quads(link.text.start, link.text.end, text_color, window);
+            // Scrolling moves the words from under a still pointer.
+            let mouse = window.mouse_position();
+            let under = quads.iter().any(|quad| quad.bounds.contains(&mouse));
+            for quad in quads.into_iter().filter(|_| under) {
+                let b = quad.bounds;
+                let y = gpui::underline_y_offset(b.size.height, ascent, descent);
+                annotations.push(gpui::fill(
+                    Bounds::new(point(b.left(), b.top() + y), size(b.size.width, px(2.))),
+                    text_color,
+                ));
             }
         }
         let mut outlines = Vec::new();
@@ -2456,13 +2481,11 @@ impl Element for EditorElement {
                 // A wide table keeps natural columns, scrolled by sx and
                 // clipped to the viewport — rows paint shifted under a mask.
                 let table_w: Pixels = t.col_widths.iter().copied().sum();
-                let avail = bounds.size.width - px(TABLE_GUTTER);
-                // The clip band, on the side this table's gutter ISN'T (#66).
-                let (tleft, _) = table_visible_band(origin.x, bounds.size.width, t.rtl);
+                let avail = bounds.size.width;
                 let content_left = self.editor.read(cx).table_left(t, i, &bounds);
                 let g = px(TABLE_GUTTER);
                 let mask = gpui::ContentMask {
-                    bounds: Bounds::new(point(tleft, origin.y - g), size(avail, *lh + g * 2.)),
+                    bounds: Bounds::new(point(origin.x, origin.y - g), size(avail, *lh + g * 2.)),
                 };
                 // The header row paints the whole table's rounded outer border
                 // (one box around all its rows, matching the reading view) — for
@@ -2484,7 +2507,7 @@ impl Element for EditorElement {
                     }
                     let border_mask = gpui::ContentMask {
                         bounds: Bounds::new(
-                            point(tleft, origin.y - g),
+                            point(origin.x, origin.y - g),
                             size(avail, total_h + g * 2.),
                         ),
                     };
@@ -2794,6 +2817,49 @@ impl Element for EditorElement {
                         cx.notify();
                     });
                     cx.stop_propagation();
+                }
+            });
+        }
+        // A table's row controls are in the margin too, and the first "+" for
+        // a column is half there: their press and hover.
+        let margin = move |at: &gpui::Point<Pixels>| !bounds.contains(at);
+        let in_margin: Vec<Hitbox> = (prepaint.table_controls.iter())
+            .filter(|control| {
+                margin(&control.bounds.origin) || margin(&control.bounds.bottom_right())
+            })
+            .map(|control| control.hit.clone())
+            .collect();
+        if !in_margin.is_empty() {
+            let editor = self.editor.clone();
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Bubble
+                    && e.button == MouseButton::Left
+                    && margin(&e.position)
+                    && in_margin.iter().any(|hit| hit.is_hovered(window))
+                {
+                    let pressed = editor.update(cx, |ed, cx| {
+                        !ed.layout_is_stale() && {
+                            window.focus(&ed.focus_handle, cx);
+                            ed.menu = None;
+                            ed.press_table_control(e.position, cx)
+                        }
+                    });
+                    if pressed {
+                        cx.stop_propagation();
+                    }
+                }
+            });
+        }
+        if !prepaint.table_zones.is_empty() || self.editor.read(cx).link_hover.is_some() {
+            let editor = self.editor.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Bubble && margin(&e.position) {
+                    editor.update(cx, |ed, cx| {
+                        ed.hover_table_controls(e.position, cx);
+                        if ed.link_hover.take().is_some() {
+                            cx.notify();
+                        }
+                    });
                 }
             });
         }
@@ -3504,7 +3570,7 @@ fn shape_document(
                             {
                                 fit_table_widths(
                                     &mut widths,
-                                    (available - px(TABLE_GUTTER)).max(px(1.)),
+                                    available.max(px(1.)),
                                     base_font_size,
                                 );
                             }

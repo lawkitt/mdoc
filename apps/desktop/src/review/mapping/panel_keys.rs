@@ -108,20 +108,19 @@ impl DocumentView {
         }
     }
 
-    /// Apply, keep or undo the active mention in `scope`, as one undo step.
-    /// Applied mentions only take Keep (as Undo, back to proposed). Shared by
+    /// Keep the active mention in `scope`, as one undo step; an applied one
+    /// goes back to proposed. Shared by
     /// the panel and the popup (D12, D13).
     pub(in crate::review) fn decide(
         &mut self,
         scope: Scope,
-        keep: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(annotation) = self.active_annotation() else {
             return false;
         };
-        if annotation & KEPT_ID != 0 || (annotation & APPLIED_ID != 0 && !keep) {
+        if annotation & KEPT_ID != 0 {
             return false;
         }
         let previous = self.pii.mapping.scope;
@@ -129,10 +128,8 @@ impl DocumentView {
         if annotation & APPLIED_ID != 0 {
             let (_, applied) = self.scoped_mentions();
             self.undo_replacements(applied.into_iter().collect(), cx);
-        } else if keep {
-            self.keep_originals(window, cx);
         } else {
-            self.replace_in_scope(cx);
+            self.keep_originals(window, cx);
         }
         // The key names its own scope; the segment keeps showing the chosen
         // one.
@@ -147,14 +144,18 @@ impl DocumentView {
             .active_annotation()
             .is_some_and(|a| a & APPLIED_ID != 0)
         {
-            self.decide(scope, true, window, cx);
+            self.decide(scope, window, cx);
         } else {
             self.keep_asking(scope, window, cx);
         }
     }
-    /// A decision on the panel's keyboard row. The selection stays on the
-    /// mention acted on; a kept mention leaves the list, so its group header
-    /// takes the cursor.
+    /// Close the popup's picker; a panel menu opened over it goes first (#92).
+    pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        !self.close_panel_menu(window, cx) && {
+            self.pii.mapping.close_pickers();
+            true
+        }
+    }
     /// Escape closes an open row or filter menu before anything else (#92).
     /// Focus left on one of its items returns to the list; the search field
     /// and the mention popup keep theirs.
@@ -174,10 +175,12 @@ impl DocumentView {
         cx.notify();
         true
     }
+    /// A decision on the panel's keyboard row. The selection stays on the
+    /// mention acted on; a kept mention leaves the list, so its group header
+    /// takes the cursor.
     pub(super) fn panel_decide(
         &mut self,
         scope: Scope,
-        keep: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -207,8 +210,8 @@ impl DocumentView {
             return;
         };
         let index = before.iter().position(|(a, _)| *a == annotation);
-        let kept = keep && annotation & APPLIED_ID == 0;
-        if !self.decide(scope, keep, window, cx) {
+        let kept = annotation & APPLIED_ID == 0;
+        if !self.decide(scope, window, cx) {
             return;
         }
         // Keep hands focus to the editor for the popup; the panel keeps it.
@@ -246,7 +249,7 @@ impl DocumentView {
     fn panel_toggle(&mut self, keep_only: bool, window: &mut Window, cx: &mut Context<Self>) {
         match self.pii.mapping.cursor {
             Some(PanelCursor::Header(id)) => {
-                if !keep_only || self.entity_tick(id) != super::checklist::Tick::Off {
+                if !keep_only || self.entity_tick(id) != crate::ui::Check::Off {
                     if keep_only {
                         self.untick(id, None, cx);
                     } else {
@@ -389,18 +392,6 @@ impl DocumentView {
             .on_action(
                 cx.listener(|this, _: &crate::review::ApplyThis, window, cx| {
                     this.apply_and_advance(window, cx);
-                    cx.stop_propagation();
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::review::ApplySame, window, cx| {
-                    this.decide(Scope::Wording, false, window, cx);
-                    cx.stop_propagation();
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::review::ApplyAll, window, cx| {
-                    this.decide(Scope::Entity, false, window, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -554,11 +545,11 @@ impl DocumentView {
         };
         if panel {
             self.panel_select_mention(annotation, cx);
-            self.panel_decide(scope, true, window, cx);
+            self.panel_decide(scope, window, cx);
         } else if annotation & APPLIED_ID != 0 || scope == Scope::Mention {
             self.pii.dismiss_popup();
             self.sync_replacement_annotation(annotation, cx);
-            self.decide(scope, true, window, cx);
+            self.decide(scope, window, cx);
         } else {
             // A Keep beyond one place asks on the name's card first, as the
             // card's own Keep does (#1432 review).

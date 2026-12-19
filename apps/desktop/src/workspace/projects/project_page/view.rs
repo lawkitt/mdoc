@@ -659,7 +659,6 @@ impl Workspace {
             .flex_shrink_0();
         let icon = crate::workspace::sidebar::tree_ui::kind_icon(
             SharedString::from(format!("project-document-kind-{index}")),
-            ui::Icon::Document,
             crate::workspace::sidebar::tree_ui::kind_label(member.summary),
             theme,
         );

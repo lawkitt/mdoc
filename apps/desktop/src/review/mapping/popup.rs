@@ -1129,6 +1129,7 @@ impl DocumentView {
                 self.pii.mapping.close_pickers();
             }
             "keep" => self.toggle_replace(window, cx),
+            "next" => self.step_identity_occurrence(Step::Next, window, cx),
             "ask-keep" => self.keep_asking(self.pii.mapping.scope, window, cx),
             _ => self.undo_last_step(window, cx),
         }

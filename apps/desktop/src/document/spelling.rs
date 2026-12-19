@@ -25,7 +25,6 @@ pub(crate) struct SpellState {
     off_here: bool,
     /// The dictionaries are still parsing; nothing is flagged yet.
     loading: bool,
-    menu_open: bool,
     /// Words ignored in this document ("Ignore in this document"). Session-only.
     ignored: HashSet<String>,
     ignored_generation: u64,
@@ -277,7 +276,6 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         self.spelling.off_here = !self.spelling.off_here;
-        self.spelling.menu_open = false;
         self.schedule_spellcheck(false, cx);
         cx.notify();
     }
@@ -303,7 +301,6 @@ impl DocumentView {
     /// Select the next (or previous) flagged word after the selection,
     /// wrapping around, and scroll it into view.
     fn step_misspelling(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.spelling.menu_open = false;
         let editor = self.editor.read(cx);
         let selection = editor.selection();
         let ranges: Vec<_> = editor

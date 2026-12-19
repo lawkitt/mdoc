@@ -107,6 +107,7 @@ fn desktop_apply_all(review: &mut Review, source: &str, history: u64) -> String 
         &EditorTransaction {
             revision: history,
             changes: vec![HistoryChange {
+                copies: vec![],
                 before: history - 1,
                 after: history,
                 edits: plans

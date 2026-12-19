@@ -200,7 +200,7 @@ impl Workspace {
             ))
             .child(layer(
                 include_bytes!("../../../resources/ui/drop-disc.svg"),
-                if active { accent } else { p.header_fg },
+                p.header_fg,
             ))
             .child(layer(
                 include_bytes!("../../../resources/ui/drop-lock.svg"),
@@ -258,7 +258,7 @@ impl Workspace {
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(if active { accent } else { p.header_fg })
+                    .text_color(p.header_fg)
                     .child(title),
             )
             .child(

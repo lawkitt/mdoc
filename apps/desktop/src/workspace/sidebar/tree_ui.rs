@@ -70,7 +70,6 @@ pub(in crate::workspace) fn shared_titles<'a>(
 /// in the tooltip and the name a screen reader reads (#1357 decision 12).
 pub(in crate::workspace) fn kind_icon(
     id: impl Into<gpui::ElementId>,
-    icon: ui::Icon,
     name: &'static str,
     theme: crate::workspace::Theme,
 ) -> gpui::Stateful<gpui::Div> {
@@ -85,7 +84,7 @@ pub(in crate::workspace) fn kind_icon(
         .tooltip(ui::style::tooltip(name.to_string(), theme))
         .child(
             gpui::svg()
-                .data(icon.data())
+                .data(ui::Icon::Document.data())
                 .size(px(crate::ui::tokens::ICON))
                 .text_color(p.header_muted),
         )
@@ -105,13 +104,13 @@ impl Workspace {
     }
     // ---- Drawing ----------------------------------------------------------------
 
-    /// The tree's rows for the expanded sidebar or the rail's reveal.
+    /// The tree's rows.
     pub(in crate::workspace) fn tree_view(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.window.theme.get();
         let palette = theme.sidebar_palette();
         if !self.tree_has_vault() {
             return vec![
-                self.section_label(super::text::PROJECTS),
+                self.projects_label(),
                 div()
                     .px_2()
                     .py_1()
@@ -410,7 +409,6 @@ impl Workspace {
         })
         .child(kind_icon(
             gpui::SharedString::from(format!("tree-kind-{}", document.id)),
-            ui::Icon::Document,
             kind_label(document),
             theme,
         ))

@@ -471,7 +471,7 @@ try {
     Set-Content -LiteralPath $third -Value "$sharedHeading`n`n$name" -NoNewline
     [Mdoc.Native]::OpenAs($third, $progId)
     Wait-Document $sharedTitle 'opened from the shell'
-    Click-Control '^More actions$'
+    Click-Control '^Document actions$'
     Click-Control '^Move to Project…'
     Click-Control '^Move to New Project$'
     Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null

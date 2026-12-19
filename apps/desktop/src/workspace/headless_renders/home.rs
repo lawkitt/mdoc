@@ -272,7 +272,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         if let Some(view) = w.active_view() {
             view.update(cx, |v, cx| {
                 v.copied_for_ai = true;
-                cx.notify();
+                v.show_copy_feedback(cx);
             });
         }
     })?;

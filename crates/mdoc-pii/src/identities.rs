@@ -2254,6 +2254,7 @@ mod tests {
                 .on_transaction(&mdoc_history::EditorTransaction {
                     revision: n,
                     changes: vec![mdoc_history::HistoryChange {
+                        copies: vec![],
                         before: n - 1,
                         after: n,
                         edits: vec![mdoc_history::SourceEdit {

@@ -57,10 +57,8 @@ pub(crate) use view::READING_WIDTH;
 actions!(
     mdoc,
     [
-        SetupOcr,
         RunOcr,
         ExtractNative,
-        DismissImportWarning,
         Save,
         ExportMarkdown,
         CopyMarkdown,
@@ -78,7 +76,6 @@ actions!(
         OriginalFitWidth,
         OriginalFitPage,
         OriginalPaper,
-        ClosePdf,
         CompareOriginal,
         EditLink,
         SaveLink,

@@ -3,7 +3,7 @@
 //! the host's commands. Nothing shows until the pointer is over the table,
 //! and then only in its gutters, never over a cell.
 
-use crate::tables::{TABLE_GUTTER, col_offset, table_visible_band};
+use crate::tables::{TABLE_GUTTER, col_offset};
 use crate::{CellAlign, EDGE, EditKind, EditorState, TableRow, markdown_syntax};
 use gpui::{
     Anchor, AnyElement, Bounds, Context, CursorStyle, Hitbox, HitboxBehavior, Hsla, IntoElement,
@@ -150,7 +150,7 @@ impl TableLayout<'_> {
     /// The rect of `part` in the grid, clipped to what shows of a wide table.
     pub(crate) fn part(&self, part: TablePart) -> Option<Bounds<Pixels>> {
         let head = self.rows.get(self.header)?.as_ref()?;
-        let (from, to) = table_visible_band(self.bounds.left(), self.bounds.size.width, head.rtl);
+        let (from, to) = (self.bounds.left(), self.bounds.right());
         let width: Pixels = head.col_widths.iter().copied().sum();
         let (top, bottom) = self.extent()?;
         let rect = match part {
@@ -192,7 +192,7 @@ impl TableLayout<'_> {
         let held = shown.iter().find(|(_, bounds, _)| bounds.contains(&mouse));
         let mouse = held.map_or(mouse, |(_, bounds, _)| bounds.center());
         let side = px(CONTROL);
-        let (from, to) = table_visible_band(self.bounds.left(), self.bounds.size.width, head.rtl);
+        let (from, to) = (self.bounds.left(), self.bounds.right());
         let width: Pixels = head.col_widths.iter().copied().sum();
         let (left, right) = (self.left.max(from), (self.left + width).min(to));
         let gutter = if head.rtl { right } else { left - side };
@@ -420,6 +420,11 @@ impl EditorState {
             }
             CopyTable | DeleteTable => true,
         }
+    }
+
+    /// Whether a table handle's menu is open.
+    pub fn table_menu_open(&self) -> bool {
+        self.table_menu.is_some()
     }
 
     /// A press on a gutter control: its menu, or a new row or column with

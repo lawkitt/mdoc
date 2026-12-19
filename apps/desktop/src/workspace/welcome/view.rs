@@ -145,25 +145,6 @@ impl Workspace {
                         .text_color(p.header_muted)
                         .child(text::KEYCHAIN),
                 )
-                .child(
-                    div()
-                        .id("welcome-keychain-preview")
-                        .role(gpui::Role::Image)
-                        .aria_label(crate::workspace::vault::text::PREVIEW_LABEL)
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_2()
-                        .pt_1()
-                        .child(
-                            div()
-                                .text_size(size(TEXT_SMALL))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(p.header_muted)
-                                .child(text::PREVIEW_CAPTION),
-                        )
-                        .child(crate::workspace::vault::keychain_preview(theme, cx)),
-                )
         });
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
         div()

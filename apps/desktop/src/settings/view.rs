@@ -1,4 +1,4 @@
-//! The Settings dialog as drawn: its frame, the category list, the rows and
+//! The Settings page as drawn: its frame, the category list, the rows and
 //! switches every page uses, and the General, Detection, Recognition,
 //! Spelling and About pages.
 use super::{
@@ -27,15 +27,6 @@ pub(crate) fn block_document_commands<E: gpui::InteractiveElement>(element: E) -
         .on_action(|_: &Save, _, cx| cx.stop_propagation())
         .on_action(|_: &ExportMarkdown, _, cx| cx.stop_propagation())
         .on_action(|_: &Import, _, cx| cx.stop_propagation())
-}
-
-pub fn control(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<gpui::SharedString>,
-    theme: Theme,
-    enabled: bool,
-) -> ui::Control {
-    ui::action_control(id, label, theme, enabled, false)
 }
 
 pub(super) fn quiet_control(
@@ -98,7 +89,12 @@ impl Panel {
         cx: &App,
     ) -> ui::Control {
         let id = id.into();
-        self.reveal(id.clone(), control(id, label, theme, enabled), enabled, cx)
+        self.reveal(
+            id.clone(),
+            ui::action_control(id, label, theme, enabled),
+            enabled,
+            cx,
+        )
     }
 
     pub(super) fn scrolled_quiet(
@@ -498,11 +494,7 @@ impl Panel {
             .when(cfg!(test), |v| v.debug_selector(move || id.into()))
             .role(gpui::Role::Switch)
             .aria_label(label)
-            .aria_toggled(if on {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
+            .aria_toggled(on.into())
             .p_0()
             .rounded_full()
             .child(ui::switch(on, theme, cx))
@@ -515,9 +507,8 @@ impl Panel {
     }
 
     /// One choice of a segmented control (Appearance, Resolution). The
-    /// selected choice is filled with the accent, so it never reads as the
-    /// focused one, which only gains the outside ring. The caller
-    /// adds the label.
+    /// selected choice is a raised surface; the focused one gains the
+    /// outside ring. The caller adds the label.
     pub(super) fn segment(
         &self,
         id: impl Into<gpui::ElementId>,
@@ -530,11 +521,7 @@ impl Panel {
         let segment = ui::focus_ring(id.clone(), theme)
             .role(gpui::Role::RadioButton)
             .aria_label(label)
-            .aria_toggled(if selected {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
+            .aria_toggled(selected.into())
             .key_context("UiControl")
             .tab_index(0)
             .tab_stop(true)

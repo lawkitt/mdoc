@@ -1,7 +1,7 @@
 //! The AI project in the window, with "AI connector
 //! (preview)" on: the share prompt after an AI app asked, the indicator
-//! with the Project shared (the sidebar's foot, the Project page's chip
-//! and the collapsed rail), the badge after a delivery and its Reply page,
+//! with the Project shared (the sidebar's foot and the Project page's
+//! chip), the badge after a delivery and its Reply page,
 //! and the Project page's AI activity. The AI app's calls go
 //! through the connector's own handler, with no listener; notifications
 //! go to a recorder. It leaves the setting off and the fixture as it found

@@ -1544,6 +1544,7 @@ fn an_alias_typed_over_leaves_nothing_off() {
             &mdoc_history::EditorTransaction {
                 revision: 1,
                 changes: vec![mdoc_history::HistoryChange {
+                    copies: vec![],
                     before: 0,
                     after: 1,
                     edits: vec![mdoc_history::SourceEdit {

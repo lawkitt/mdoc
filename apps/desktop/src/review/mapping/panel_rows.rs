@@ -1,7 +1,6 @@
 //! The Replacements panel's rows: group headers and mention rows.
 use super::{
     DropTarget, PanelCursor, PanelDrag, PanelMenu,
-    checklist::Tick,
     panel::{PanelEntry, PanelItem, ROW_HEIGHT, ReplacementRow},
 };
 use crate::review::text;
@@ -228,14 +227,14 @@ impl DocumentView {
         &self,
         id: impl Into<gpui::ElementId>,
         name: String,
-        tick: Tick,
+        tick: ui::Check,
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme.get();
         // In a Project nothing unticks a tick, as there is no Keep there
         // (#1429): its place stays, empty. A Keep left over still ticks.
-        if tick == Tick::On && self.project.link().is_some() {
+        if tick == ui::Check::On && self.project.link().is_some() {
             let placeholder = ui::checkbox(ui::Check::On, theme);
             return div().id(id).flex_shrink_0().invisible().child(placeholder);
         }
@@ -243,20 +242,9 @@ impl DocumentView {
             .id(id)
             .role(gpui::Role::CheckBox)
             .aria_label(name)
-            .aria_toggled(match tick {
-                Tick::On => gpui::Toggled::True,
-                Tick::Off => gpui::Toggled::False,
-                Tick::Mixed => gpui::Toggled::Mixed,
-            })
+            .aria_toggled(tick.toggled())
             .flex_shrink_0()
-            .child(ui::checkbox(
-                match tick {
-                    Tick::On => ui::Check::On,
-                    Tick::Off => ui::Check::Off,
-                    Tick::Mixed => ui::Check::Mixed,
-                },
-                theme,
-            ))
+            .child(ui::checkbox(tick, theme))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
@@ -279,7 +267,7 @@ impl DocumentView {
         let mapping = &self.pii.mapping;
         let expanded = mapping.expanded.contains(&id);
         let tick = row.tick();
-        let kept_only = tick == Tick::Off;
+        let kept_only = tick == ui::Check::Off;
         // "Link to ALIAS" while another group's row is dragged here.
         let link_hint = (cx.has_active_drag() || mapping.key_moving)
             && mapping.drop_target == Some(DropTarget::Entity(id))
@@ -515,7 +503,7 @@ impl DocumentView {
                 self.tick_box(
                     SharedString::from(format!("kept-tick-{start}")),
                     text::replace_word(&word),
-                    Tick::Off,
+                    ui::Check::Off,
                     cx,
                     move |this, cx| this.retick_mention(id, tick_range.clone(), cx),
                 )
@@ -643,7 +631,7 @@ impl DocumentView {
             self.tick_box(
                 SharedString::from(format!("mention-tick-{annotation}")),
                 text::replace_word(&word),
-                Tick::On,
+                ui::Check::On,
                 cx,
                 move |this, cx| this.toggle_mention(annotation, cx),
             )

@@ -12,16 +12,15 @@ pub(crate) fn page_of(page: u8, pages: u8) -> String {
 
 // ---- Page 1 ----------------------------------------------------------------
 
-pub(crate) const TITLE: &str = "Use AI without sharing real names";
+pub(crate) const TITLE: &str = "Replace names before sharing with AI";
 pub(crate) const FIND: &str = "Find names and identifiers on this computer.";
 pub(crate) const CHECK: &str = "Review what gets replaced before you copy.";
 pub(crate) const RESTORE: &str = "Paste the AI's reply to restore the real names.";
 /// The Keychain panel (macOS).
-pub(crate) const PRIVATE: &str = "Keep your documents private";
-pub(crate) const KEYCHAIN: &str = "mdoc encrypts your documents using a key stored in your Mac's \
-                                   Keychain. When you continue, macOS may ask for your login \
-                                   password. Choose Always Allow to avoid repeated prompts.";
-pub(crate) const PREVIEW_CAPTION: &str = "Example macOS prompt";
+pub(crate) const PRIVATE: &str = "Document encryption";
+pub(crate) const KEYCHAIN: &str = "mdoc stores your encryption key in your Mac's Keychain. If \
+                                   macOS asks for your login password to use it, choose \
+                                   Always Allow so it stops asking.";
 /// After the macOS dialog was declined.
 pub(crate) const DENIED: &str = "Keychain access was denied. Allow access to continue.";
 pub(crate) const CONTINUE: &str = "Continue";

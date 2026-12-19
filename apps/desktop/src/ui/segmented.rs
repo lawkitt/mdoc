@@ -46,11 +46,7 @@ pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::State
         .id(label)
         .role(gpui::Role::RadioButton)
         .aria_label(label)
-        .aria_toggled(if selected {
-            gpui::Toggled::True
-        } else {
-            gpui::Toggled::False
-        })
+        .aria_toggled(selected.into())
         .tab_stop(true)
         .key_context("UiControl")
         .child(label);

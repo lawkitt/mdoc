@@ -477,7 +477,6 @@ impl CompanionView {
                     ui::copy_label(copied, text::COPY),
                     theme,
                     true,
-                    false,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.copy_reply(window, cx))),
             )
@@ -492,7 +491,6 @@ impl CompanionView {
                     },
                     theme,
                     !reply.saved && !reply.saving,
-                    false,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.save_reply(cx))),
             );
