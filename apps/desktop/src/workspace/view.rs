@@ -391,6 +391,11 @@ impl Workspace {
                         };
                         let width = (panel.right() - event.event.position.x) / px(1.);
                         let view = view.read(cx).chrome_width(window);
+                        // Beside the sidebar it stops where that would hide.
+                        let width = match this.sidebar.visible() {
+                            true => width.min((view - crate::workspace::MIN_TEXT).floor()),
+                            false => width,
+                        };
                         let width =
                             crate::document::DocumentView::panel_width_in(view, Some(width));
                         this.sidebar.resize_panel_to(width);
