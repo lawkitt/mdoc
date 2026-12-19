@@ -481,6 +481,10 @@ struct Written {
     /// Names forgotten while it was a member: its text may keep their old
     /// aliases, which nothing restores, though they are marked again.
     forgotten: BTreeSet<usize>,
+    /// The names each Project forgot while it was out of it: the Undo of a
+    /// move brings it back there with them forgotten (names-moves.md,
+    /// Undo), so its marks of them from before count no more.
+    forgotten_away: BTreeMap<String, BTreeSet<usize>>,
     /// Whom its copies for AI sent each alias for, read from each copied
     /// text slot by slot as it left.
     handed: Handed,
@@ -491,6 +495,16 @@ impl Written {
     /// whose mark the Undo took back is taken back (Decision 55).
     fn took_back(&mut self, before: &BTreeSet<usize>) {
         self.taken_back.extend(before.difference(&self.marked));
+    }
+
+    /// It knows `names` no more, in its history too, until marked or found
+    /// again.
+    fn forget(&mut self, names: &BTreeSet<usize>) {
+        for marked in std::iter::once(&mut self.marked).chain(self.marked_at.values_mut()) {
+            marked.retain(|name| !names.contains(name));
+        }
+        self.found.retain(|name| !names.contains(name));
+        self.forgotten.extend(names);
     }
 }
 
@@ -659,6 +673,8 @@ struct Run<'a> {
     /// Each document's place before an Undo of a move: one refused
     /// (#1527 Decision 20) moves nothing.
     undoing: Option<Vec<(String, Option<String>)>>,
+    /// Whether the last step was an Undo of a move.
+    undid_move: bool,
 }
 
 impl Run<'_> {
@@ -753,6 +769,7 @@ impl Run<'_> {
                 _ => false,
             };
         }
+        self.undid_move = op.kind == UndoMove;
         match op.kind {
             Mark => self.mark(document, op.b as usize % 6)?,
             Cancel => self.cancel(),
@@ -1129,13 +1146,13 @@ impl Run<'_> {
         // marked or found again.
         for written in &mut self.world.documents {
             if project_of(written).as_ref() == Some(&project) {
-                for marked in
-                    std::iter::once(&mut written.marked).chain(written.marked_at.values_mut())
-                {
-                    marked.retain(|name| !forgotten.contains(name));
+                written.forget(&forgotten);
+                // Marked again, each is a new name, which an Undo keeps.
+                for away in written.forgotten_away.values_mut() {
+                    away.retain(|name| !forgotten.contains(name));
                 }
-                written.found.retain(|name| !forgotten.contains(name));
-                written.forgotten.extend(&forgotten);
+            } else {
+                (written.forgotten_away.entry(project.clone()).or_default()).extend(&forgotten);
             }
         }
     }
@@ -2134,6 +2151,13 @@ impl Run<'_> {
                 // A move clears what an Undo took back (names-moves.md).
                 self.world.documents[d].taken_back.clear();
                 // It brings the names its new Project forgot as forgotten.
+                if let Some(Some(now)) = now {
+                    let written = &mut self.world.documents[d];
+                    let away = written.forgotten_away.remove(now).unwrap_or_default();
+                    if self.undid_move {
+                        written.forget(&away);
+                    }
+                }
                 if let Some(gone) = now.and_then(|now| self.world.forgotten_in.get(now.as_ref()?)) {
                     let written = &mut self.world.documents[d];
                     let brought = written.names.iter().filter(|name| gone.contains(name));
@@ -2604,6 +2628,7 @@ fn run_in(
                     merged_at: HashMap::new(),
                     carried: BTreeSet::new(),
                     forgotten: BTreeSet::new(),
+                    forgotten_away: BTreeMap::new(),
                     handed: Handed::new(),
                 });
             }
@@ -2615,6 +2640,7 @@ fn run_in(
             settled: true,
             ended: false,
             undoing: None,
+            undid_move: false,
         };
         this.park();
         this.follow_history();

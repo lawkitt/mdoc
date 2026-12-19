@@ -1,0 +1,5 @@
+# Boris marked in a document moved out to a new Project, forgotten in the
+# Project it left, then the move undone: he comes back forgotten
+# (names-moves.md, Undo), but the search still counted the old mark, so
+# it took another member's Copy for AI for a leak (#1952).
+(61000050, &[op(Mark, 0, 2, true), op(Mark, 1, 0, true), op(Mark, 1, 0, true), op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(Mark, 2, 3, true), op(Mark, 2, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 1, 0, true), op(Apply, 0, 0, true), op(CopyOut, 0, 0, true), op(Forget, 2, 11, true), op(Apply, 2, 0, false), op(Move, 0, 0, true), op(UndoMove, 0, 0, true), op(Reopen, 0, 0, true), op(UndoMove, 0, 0, true), op(CopyOut, 2, 0, true), ])
