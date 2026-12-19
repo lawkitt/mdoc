@@ -1508,6 +1508,17 @@ impl Review {
         Ok(moved)
     }
     /// The identity whose key is `key`, preferring one with mentions.
+    /// [`Self::identity_by_key`] for every key at once: one walk of its
+    /// identities for many lookups.
+    pub(crate) fn identities_by_key(&self) -> HashMap<String, u64> {
+        let mut by_key = HashMap::new();
+        for id in (self.active_identities().into_iter()).chain(self.identities.ids()) {
+            if let Some(identity) = self.identity(id) {
+                by_key.entry(identity.key.clone()).or_insert(id);
+            }
+        }
+        by_key
+    }
     pub(crate) fn identity_by_key(&self, key: &str) -> Option<u64> {
         let active = self.active_identities();
         active

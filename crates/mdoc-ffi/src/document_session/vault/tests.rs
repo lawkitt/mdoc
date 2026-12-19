@@ -2195,8 +2195,10 @@ fn acts_on_bob_alone(setup: impl Fn() -> Undone) {
         assert_eq!(view.text, "PERSON_1 met Bob. PERSON_1 left.");
         let id = session.save_into_vault(vault.clone()).unwrap().id;
         // A kept name leaves it not ready; Not a name leaves it ready.
-        if let Ok(for_ai) = vault.text_for_ai(id) {
-            assert!(!for_ai.contains("Ann"), "{for_ai}");
+        match (not_a_name, vault.text_for_ai(id)) {
+            (true, Ok(for_ai)) => assert!(!for_ai.contains("Ann"), "{for_ai}"),
+            (true, Err(refused)) => panic!("Not a name leaves it ready: {refused:?}"),
+            (false, _) => {}
         }
     }
 }

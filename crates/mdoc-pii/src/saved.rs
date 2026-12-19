@@ -773,22 +773,24 @@ impl Review {
         // as in the table now, read again each time: a regroup takes back
         // its own move once the table undoes the link. One with no name
         // here, a forgotten one or none that reads, follows its
-        // identity's group.
+        // identity's group. Its identities are walked once, and each name
+        // read from the door once, however many places it has.
+        let by_key = self.identities_by_key();
+        let read = |key: &str| by_key.get(key).copied();
+        let mut own_of: HashMap<&str, Option<u64>> = HashMap::new();
         let identities: Vec<u64> = (self.tracking.applied.iter())
             .map(|applied| {
                 let step = &applied.step;
-                let read = |key: &str| {
-                    self.identity_by_key(key)
-                        .filter(|id| self.identity(*id).is_some())
-                };
-                let forgotten = |name: &&NameRef| door.name(&name.name).is_none_or(|n| n.forgotten);
-                let own = (step.name.as_ref())
-                    .filter(|name| !forgotten(name))
-                    .and_then(|name| {
-                        (door.shown(&name.name))
-                            .and_then(|group| read(&group.id))
-                            .or_else(|| read(&name.name))
-                    });
+                let own = (step.name.as_ref()).and_then(|name| {
+                    *(own_of.entry(name.name.as_str())).or_insert_with(|| {
+                        let known = door.name(&name.name).is_some_and(|n| !n.forgotten);
+                        known.then(|| {
+                            (door.shown(&name.name))
+                                .and_then(|group| read(&group.id))
+                                .or_else(|| read(&name.name))
+                        })?
+                    })
+                });
                 own.unwrap_or_else(|| self.shown_as(step.identity))
             })
             .collect();
