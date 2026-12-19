@@ -134,7 +134,9 @@ impl LocalNames {
         })
     }
 
-    pub fn learn_given(&self, given: impl IntoIterator<Item = (Category, u64)>) {
+    /// Numbers given up to these, as if names had taken them (tests).
+    #[cfg(test)]
+    pub(crate) fn learn_given(&self, given: impl IntoIterator<Item = (Category, u64)>) {
         let mut table = self.lock();
         for (category, number) in given {
             table.give(category, number);
@@ -153,20 +155,6 @@ impl LocalNames {
         let mut aliases: Vec<String> = self.lock().aliases.keys().cloned().collect();
         aliases.sort();
         aliases
-    }
-
-    /// A new name of `category` that holds an alias and no wording yet: a
-    /// mapping's new identity, its id and alias.
-    pub fn issue(&self, category: Category) -> Option<(NameId, String)> {
-        let mut table = self.lock();
-        let alias = table.next_alias(category)?;
-        let id = super::new_key();
-        table.push(Name {
-            id: id.clone(),
-            ..Name::alias_only(alias.clone(), category)
-        });
-        table.revision += 1;
-        Some((id, alias))
     }
 
     /// `review` asks this table from now on, which keeps every alias its
@@ -873,8 +861,6 @@ mod tests {
         let made = names.new_name(Category::Person, &["Boris"], None).unwrap();
         assert_eq!(names.name(&made[0].name).unwrap().alias, "PERSON_3");
         assert_eq!(names.alias_holder("PERSON_2").map(|id| id.len()), Some(32));
-        let (_, alias) = names.issue(Category::Person).unwrap();
-        assert_eq!(alias, "PERSON_4");
     }
 
     #[test]
