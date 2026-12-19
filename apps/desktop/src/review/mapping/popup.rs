@@ -188,7 +188,7 @@ impl DocumentView {
         result.sort_by_key(|(_, range)| range.start);
         result
     }
-    pub(super) fn active_replacement_range(&self) -> Option<Range<usize>> {
+    pub(in crate::review) fn active_replacement_range(&self) -> Option<Range<usize>> {
         match self.pii.mapping.selected.as_ref()? {
             Selection::Candidate { range, .. } => Some(range.clone()),
             Selection::Applied(id) => self

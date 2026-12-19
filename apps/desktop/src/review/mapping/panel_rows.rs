@@ -604,6 +604,10 @@ impl DocumentView {
                 .clone()
         };
         let (before, word, after) = self.readable_mention(&range, cx);
+        let (first, words, room) = match before.split_once(" · ") {
+            Some((first, words)) => (Some(format!("{first} · ")), words.to_owned(), 0.3),
+            None => (None, before.clone(), 0.45),
+        };
         let colors = RowColors::new(theme);
         let state = if applied {
             theme.applied()
@@ -639,16 +643,37 @@ impl DocumentView {
                 v.debug_selector(move || format!("mention-tick-{annotation}"))
             }),
         )
-        .child(div().min_w_0().flex_1().text_ellipsis().child(
-            StyledText::new(format!("{before}{word}{after}")).with_highlights([(
-                before.len()..before.len() + word.len(),
-                HighlightStyle {
-                    color: Some(state),
-                    font_weight: Some(gpui::FontWeight::MEDIUM),
-                    ..Default::default()
-                },
-            )]),
-        ))
+        // Cut at both ends, so the name shows, and a table row's first cell.
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .whitespace_nowrap()
+                .children(first.map(|first| {
+                    (div().flex_shrink_0().max_w(gpui::relative(0.3)))
+                        .truncate()
+                        .child(first)
+                }))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .max_w(gpui::relative(room))
+                        .overflow_hidden()
+                        .text_ellipsis_start()
+                        .child(words),
+                )
+                .child(div().min_w_0().flex_1().truncate().child(
+                    StyledText::new(format!("{word}{after}")).with_highlights([(
+                        0..word.len(),
+                        HighlightStyle {
+                            color: Some(state),
+                            font_weight: Some(gpui::FontWeight::MEDIUM),
+                            ..Default::default()
+                        },
+                    )]),
+                )),
+        )
         // A mention row opens the popup on that mention.
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_from_panel(annotation, window, cx);

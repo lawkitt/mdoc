@@ -996,12 +996,18 @@ pub static SHORTCUTS: &[Shortcut] = &[
     row(
         Editor,
         text::NEXT_PROPOSAL,
-        &[on!(Pii, EDITOR, &["alt-down"], pii::PiiNextCandidate)],
+        &[
+            on!(Pii, EDITOR, &["alt-down"], pii::PiiNextCandidate),
+            on!(Pii, Some(pii::STEP), &["alt-down"], pii::PiiNextCandidate),
+        ],
     ),
     row(
         Editor,
         text::PREVIOUS_PROPOSAL,
-        &[on!(Pii, EDITOR, &["alt-up"], pii::PiiPreviousCandidate)],
+        &[
+            on!(Pii, EDITOR, &["alt-up"], pii::PiiPreviousCandidate),
+            on!(Pii, Some(pii::STEP), &["alt-up"], pii::PiiPreviousCandidate),
+        ],
     ),
     row(
         Editor,

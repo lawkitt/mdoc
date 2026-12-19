@@ -453,7 +453,55 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     hover(d, row)?;
     press(d, row, MouseButton::Left)?;
     d.capture_with("table-context-menu", json!({}))?;
-    d.key("escape")
+    // Insert row below, with frames drawn before the button comes up.
+    let before = text(d)?;
+    let insert = point(at.x + px(168.), at.y - px(74.));
+    hover(d, insert)?;
+    press(d, insert, MouseButton::Left)?;
+    d.cx.update_window(d.window, |_, window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                button: MouseButton::Left,
+                position: insert,
+                modifiers: Default::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    d.settle()?;
+    if text(d)?.len() <= before.len() {
+        return Err("a slow press on Insert row below adds no row".into());
+    }
+    restore(d)?;
+    // By the keys alone: past Paste to Row, into its rows and back, then a
+    // choice, after which the text has the focus again.
+    let at = cell(d)?;
+    let before = text(d)?;
+    press(d, at, MouseButton::Right)?;
+    let keys = |d: &mut Driver, keys: &[&str]| {
+        for key in keys {
+            d.key(key)?;
+            d.settle()?;
+        }
+        Ok::<_, String>(())
+    };
+    keys(d, &["backspace", "delete", "down", "tab"])?;
+    keys(d, &["right", "left", "enter", "down"])?;
+    d.capture_with("table-menu-keys", json!({}))?;
+    if text(d)? != before {
+        return Err("a key of the menu reached the text".into());
+    }
+    keys(d, &["enter"])?;
+    let focused = d.change(|w, window, cx| {
+        let editor = w.active_view().unwrap().read(cx).editor.clone();
+        gpui::Focusable::focus_handle(editor.read(cx), cx).is_focused(window)
+    })?;
+    if text(d)?.len() <= before.len() || !focused {
+        return Err("Return adds no row, or the text lost the focus".into());
+    }
+    restore(d)
 }
 
 /// The panes in a small window: one at a time beside the text, the one
@@ -593,9 +641,12 @@ pub(super) fn card_shows(d: &mut Driver) -> Result<()> {
             .filter(|id| !editor.annotation_is_hidden(*id))
             .and_then(|id| editor.annotation_bounds(id));
         let shown = view.scroll.bounds();
-        match name.is_some_and(|name| shown.contains(&name.center())) {
-            true => Ok(()),
-            false => Err("the name card's name is out of view".into()),
+        if !name.is_some_and(|name| shown.contains(&name.center())) {
+            return Err("the name card's name is out of view".into());
+        }
+        match view.pii.card_cut() {
+            false => Ok(()),
+            true => Err("the name card is cut".into()),
         }
     })?
 }

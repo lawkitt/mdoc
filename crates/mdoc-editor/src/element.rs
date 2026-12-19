@@ -1486,8 +1486,9 @@ impl Element for EditorElement {
                     {
                         continue;
                     }
+                    // The active one has its outline.
                     let color = if editor.annotation_hover == Some(annotation.id)
-                        || editor.annotation_active == Some(annotation.id)
+                        && editor.annotation_active != Some(annotation.id)
                     {
                         annotation.active_color
                     } else {
@@ -1588,6 +1589,16 @@ impl Element for EditorElement {
                                 ..Edges::all(px(0.))
                             };
                             quad.border_color = underline;
+                        }
+                    }
+                    // The one whose card is open stands out from its likes.
+                    if editor.annotation_active == Some(annotation.id)
+                        && let Some(ink) = annotation.underline
+                    {
+                        for quad in &mut quads {
+                            quad.corner_radii = Corners::all(px(3.));
+                            quad.border_widths = Edges::all(px(1.));
+                            quad.border_color = ink;
                         }
                     }
                     if let [chip] = quads.as_slice() {

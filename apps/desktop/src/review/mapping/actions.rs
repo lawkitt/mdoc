@@ -3,7 +3,7 @@
 use super::{Applying, MappingAction, MappingChange, Popup, Scope, Selection};
 use crate::document::DocumentView;
 use crate::review::{APPLIED_ID, KEPT_ID, text};
-use gpui::{App, Context, Focusable, Window, px};
+use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{Category, decisions::Decision};
 use mdoc_pii::{decisions::Mentions, tracking::ReplacementPlan};
 use std::sync::Arc;
@@ -695,7 +695,6 @@ impl DocumentView {
         self.leave_original(window, cx);
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
         self.activate_annotation(annotation, window, cx);
-        self.reveal_identity_mention(annotation, offset, window, cx);
     }
 
     /// Show the active `annotation` at `offset` with its popup, as
@@ -716,33 +715,42 @@ impl DocumentView {
             editor.reveal_in_table(annotation, offset, window, cx)
         });
         self.reveal_popup_mention(annotation, offset, revision, window, cx);
-        let weak = cx.entity().downgrade();
-        window.on_next_frame(move |window, cx| {
-            let _ = weak.update(cx, |this, cx| {
-                if this.editor.read(cx).revision() != revision
-                    || this.active_annotation() != Some(annotation)
-                {
-                    return;
-                }
-                if this.comparing_texts() {
-                    this.reveal_in_compare(offset, cx);
-                } else {
-                    (this.editor).update(cx, |editor, cx| {
-                        editor.reveal_in_table(annotation, offset, window, cx)
-                    });
-                    this.reveal_popup_mention(annotation, offset, revision, window, cx);
-                }
-                let weak = cx.entity().downgrade();
-                window.on_next_frame(move |window, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        // Enter changed the text: the first frame paints its
-                        // new layout before we can fit the next proposal.
-                        this.reveal_popup_mention(annotation, offset, revision, window, cx);
-                        cx.notify();
-                    });
+        self.reveal_until_settled((annotation, offset, revision), None, 8, window, cx);
+    }
+
+    /// Again on the next frames, until one lays the card and the view out as
+    /// the one before: an edit's new text, the card's own rows and a panel
+    /// that opens with it each take a frame. Then the scrolling is the
+    /// reader's.
+    fn reveal_until_settled(
+        &self,
+        mention: (u64, usize, u64),
+        last: Option<[Size<Pixels>; 2]>,
+        tries: u8,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (annotation, offset, revision) = mention;
+        cx.on_next_frame(window, move |this, window, cx| {
+            if this.editor.read(cx).revision() != revision
+                || this.active_annotation() != Some(annotation)
+                || this.pii.popup.is_none()
+            {
+                return;
+            }
+            if this.comparing_texts() {
+                this.reveal_in_compare(offset, cx);
+            } else {
+                (this.editor).update(cx, |editor, cx| {
+                    editor.reveal_in_table(annotation, offset, window, cx)
                 });
-                cx.notify();
-            });
+                this.reveal_popup_mention(annotation, offset, revision, window, cx);
+            }
+            cx.notify();
+            let now = [this.pii.card_size(), this.scroll.bounds().size];
+            if last != Some(now) && tries > 0 {
+                this.reveal_until_settled(mention, Some(now), tries - 1, window, cx);
+            }
         });
     }
 
@@ -784,9 +792,23 @@ impl DocumentView {
         let bottom = origin.y + anchor.bottom();
         let view = self.scroll.bounds();
         let gap = editor.base_line_height().max(px(12.)) * 1.25;
-        let bar = self.pii.popup_size.get().height;
+        let bar = self.pii.card_size().height;
         let low = view.top();
         let high = view.bottom();
+        // The whole card has a place where the name stands: nothing moves.
+        let local = gpui::Bounds::new(view.origin - origin, view.size);
+        if top >= low && bottom <= high {
+            let gap = (editor.base_line_height() * 0.25).max(px(8.));
+            let around = (editor.annotation_surroundings(annotation, offset))
+                .map_or(anchor, |(_, around)| around);
+            let card = self.pii.card_size();
+            let place = crate::review::card_place::place(anchor, around, local, card, gap, None);
+            if place.room >= card.height {
+                return;
+            }
+        }
+        // What the document can still scroll either way.
+        let (up, down) = (-self.scroll.max_offset().y - current.y, -current.y);
         // Valid shifts for placing the bar below / above, including the
         // clear neighbouring line. Zero wins when already visible.
         let shift = [
@@ -794,6 +816,7 @@ impl DocumentView {
             (low + px(4.) + gap + bar - top, high - bottom),
         ]
         .into_iter()
+        .map(|(min, max)| (min.max(up), max.min(down)))
         .filter(|(min, max)| min <= max)
         .map(|(min, max)| px(0.).clamp(min, max))
         .min_by(|a, b| f32::from(*a).abs().total_cmp(&f32::from(*b).abs()))

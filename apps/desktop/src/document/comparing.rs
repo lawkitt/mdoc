@@ -412,20 +412,6 @@ impl DocumentView {
         self.original_selected = false;
     }
 
-    /// A view from the switch or the View menu. A pair waiting for room
-    /// keeps waiting when the view it shows is chosen again.
-    pub(super) fn choose_view(
-        &mut self,
-        view: ReadingView,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let waits = self.pair().is_some() && self.pair_shown(window).is_none();
-        if !waits || self.reading_view() != view {
-            self.show_reading_view(view, window, cx);
-        }
-    }
-
     /// Under the header while a pair waits for room: what brings the other
     /// column back, and the way out.
     pub(super) fn waiting_line(

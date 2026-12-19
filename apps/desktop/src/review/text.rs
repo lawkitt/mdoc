@@ -493,9 +493,9 @@ pub(super) fn keep_all(places: usize) -> String {
 pub(super) fn same_as_name(name: impl Display) -> String {
     format!("Same as {name}")
 }
-/// "Place 2 of 9": where the card's mention is among its name's.
+/// "2 of 9": where the card's mention is among its name's.
 pub(super) fn place_of(at: usize, of: usize) -> String {
-    format!("Place {at} of {of}")
+    format!("{at} of {of}")
 }
 pub(super) fn replaced_with(alias: impl Display) -> String {
     format!("Replaced with {alias}")

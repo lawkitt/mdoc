@@ -7,8 +7,7 @@ use crate::tables::{TABLE_GUTTER, col_offset};
 use crate::{CellAlign, EDGE, EditKind, EditorState, TableRow, markdown_syntax};
 use gpui::{
     Anchor, AnyElement, Bounds, Context, CursorStyle, Hitbox, HitboxBehavior, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window, div, fill, point, prelude::*,
-    px, rgb, rgba, size,
+    Pixels, Point, SharedString, Window, div, fill, point, prelude::*, px, rgb, rgba, size,
 };
 use mdoc_editor_core::tables as table_rules;
 
@@ -331,18 +330,27 @@ pub(crate) fn paint_controls(
 }
 
 /// A popover menu's colours, from the host's theme.
-struct Look {
-    bg: Hsla,
-    border: Hsla,
-    fg: Hsla,
-    hover: Hsla,
-    divider: Hsla,
-    danger: Hsla,
-    text: f32,
+#[derive(Clone, Copy)]
+pub(crate) struct Look {
+    pub(crate) bg: Hsla,
+    pub(crate) border: Hsla,
+    pub(crate) fg: Hsla,
+    pub(crate) hover: Hsla,
+    pub(crate) divider: Hsla,
+    pub(crate) danger: Hsla,
+    pub(crate) text: f32,
+}
+
+impl Look {
+    /// The row the keys are on: plainer than the one under the pointer or
+    /// with its flyout open.
+    pub(crate) fn keys(&self) -> Hsla {
+        self.fg.opacity(0.16)
+    }
 }
 
 impl EditorState {
-    fn menu_look(&self) -> Look {
+    pub(crate) fn menu_look(&self) -> Look {
         let style = self.markdown_style.as_ref();
         Look {
             bg: style.map_or(rgb(0x26262b).into(), |s| s.popover_bg),
@@ -510,12 +518,21 @@ impl EditorState {
         } else {
             look.fg
         };
-        div()
-            .id(("table-action", action as usize))
-            .flex_shrink_0()
-            .px(px(10.))
-            .py(px(3.))
-            .flex()
+        let row = if allowed {
+            self.menu_row(
+                ("table-action", action as usize),
+                action.label(),
+                cx,
+                move |editor, _, cx| editor.edit_table(action, cx),
+            )
+        } else {
+            div()
+                .id(("table-action", action as usize))
+                .flex_shrink_0()
+                .px(px(10.))
+                .py(px(3.))
+        };
+        row.flex()
             .flex_row()
             .items_center()
             .justify_between()
@@ -523,15 +540,6 @@ impl EditorState {
             .text_color(if allowed { fg } else { look.fg.opacity(0.4) })
             .child(SharedString::new_static(action.label()))
             .children(checked.then(|| div().text_size(px(11.)).child("\u{2713}")))
-            .when(allowed, |row| {
-                row.hover(move |s| s.bg(look.hover)).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |editor, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        editor.edit_table(action, cx);
-                    }),
-                )
-            })
             .into_any_element()
     }
 
@@ -568,35 +576,19 @@ impl EditorState {
             }
             TablePart::Column(..) => (beside.origin - point(gap, px(0.)), Anchor::TopRight),
         };
-        let look = self.menu_look();
         let rows = self.table_items(part, cx);
-        let menu = div()
-            .id("table-menu")
-            .occlude()
+        let menu = self
+            .menu_box("table-menu", cx)
             .min_w(px(180.))
-            .cursor(CursorStyle::Arrow)
-            .bg(look.bg)
-            .border_1()
-            .border_color(look.border)
-            .rounded(px(6.))
-            .shadow_md()
             .overflow_hidden()
-            .text_color(look.fg)
-            .text_size(px(look.text))
-            .flex()
-            .flex_col()
             .py(px(4.))
-            .on_mouse_down_out(cx.listener(|editor, _: &MouseDownEvent, _, cx| {
-                editor.table_menu = None;
-                cx.notify();
-            }))
             .children(rows);
         Some(gpui::deferred(
             gpui::anchored()
                 .position(anchor)
                 .anchor(corner)
                 .snap_to_window_with_margin(EDGE)
-                .child(menu),
+                .child(self.menu_keys(div(), cx).child(menu)),
         ))
     }
 }

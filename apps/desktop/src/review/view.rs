@@ -20,6 +20,19 @@ impl ReviewUi {
             self.popup_scroll.clone(),
         )
     }
+    /// The card's size with all its rows, also those that scroll.
+    pub(super) fn card_size(&self) -> gpui::Size<gpui::Pixels> {
+        let size = self.popup_size.get();
+        gpui::size(size.width, size.height + self.card_rows_hidden())
+    }
+    fn card_rows_hidden(&self) -> gpui::Pixels {
+        self.popup_scroll.max_offset().y
+    }
+    /// Some of the card's rows are scrolled away.
+    #[cfg(feature = "headless-renders")]
+    pub(crate) fn card_cut(&self) -> bool {
+        self.card_rows_hidden() > px(0.5)
+    }
     pub(super) fn popup_control_focus(
         &self,
         id: impl Into<gpui::ElementId>,

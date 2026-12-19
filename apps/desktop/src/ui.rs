@@ -22,8 +22,7 @@ pub(crate) mod tokens;
 
 use crate::ui::style::Theme;
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, FocusHandle, KeyBinding, Window, actions, div,
-    prelude::*, px,
+    Animation, AnimationExt, AnyElement, App, FocusHandle, KeyBinding, actions, div, prelude::*, px,
 };
 use std::time::Duration;
 
@@ -230,31 +229,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(bindings);
 }
 
-pub fn cycle(window: &mut Window, cx: &mut App, group: Option<&FocusHandle>, backwards: bool) {
-    let start = window.focused(cx);
-    let mut seen = Vec::new();
-    // One full lap of the window's Tab stops at most; with no stop inside
-    // `group`, focus goes back where it was. Stop at any repeat, not only
-    // the first stop: a handle tracked by two elements leaves a duplicate
-    // stop, and the walk from it never comes back to where it began.
-    loop {
-        if backwards {
-            window.focus_prev(cx);
-        } else {
-            window.focus_next(cx);
-        }
-        if group.is_none_or(|group| group.contains_focused(window, cx)) {
-            return;
-        }
-        match window.focused(cx) {
-            Some(now) if !seen.contains(&now) => seen.push(now),
-            _ => break,
-        }
-    }
-    if let Some(start) = start {
-        window.focus(&start, cx);
-    }
-}
+pub use mdoc_editor::cycle_focus as cycle;
 
 #[derive(Clone, Copy)]
 pub enum Icon {

@@ -563,7 +563,7 @@ impl Render for DocumentView {
             // View › Edit, Original and Pseudonymized: the view switcher's
             // segments.
             .on_action(cx.listener(|this, _: &ShowEditView, window, cx| {
-                this.choose_view(crate::document::ReadingView::Text, window, cx)
+                this.show_reading_view(crate::document::ReadingView::Text, window, cx)
             }))
             // Original is the source file's own page; without one the
             // switcher has no Original either.
@@ -572,11 +572,11 @@ impl Render for DocumentView {
                     || this.preview.source().is_some()
                     || this.preview.failed()
                 {
-                    this.choose_view(crate::document::ReadingView::Original, window, cx)
+                    this.show_reading_view(crate::document::ReadingView::Original, window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowPseudonymizedView, window, cx| {
-                this.choose_view(crate::document::ReadingView::ForAi, window, cx)
+                this.show_reading_view(crate::document::ReadingView::ForAi, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowReplacements, window, cx| {
                 this.show_replacements(window, cx)

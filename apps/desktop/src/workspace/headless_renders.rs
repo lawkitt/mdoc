@@ -172,8 +172,12 @@ impl Driver {
         Ok(())
     }
 
-    /// One step of settling, not drawn.
+    /// One step of settling, not drawn. Nothing here runs a display's
+    /// frames, so what the last one left for the next runs now.
     fn tick(&mut self) {
+        let _ = (self.cx).update_window(self.window, |_, window, cx| {
+            window.simulate_next_frame(cx);
+        });
         self.cx.run_until_parked();
         self.cx.advance_clock(Duration::from_millis(25));
     }

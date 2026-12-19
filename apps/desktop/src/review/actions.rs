@@ -338,6 +338,10 @@ impl DocumentView {
             .set_offset(gpui::point(px(0.), px(0.)));
         self.remember_active_replacement(cx);
         window.focus(&self.pii.focus, cx);
+        // Room for the whole card beside its name.
+        if let Some(name) = self.active_replacement_range() {
+            self.reveal_identity_mention(id, name.start, window, cx);
+        }
         cx.notify();
     }
     /// Show the document's earliest pending proposal, as a shelf click on a
@@ -454,7 +458,11 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let cursor = self.editor.read(cx).cursor();
+        // From the name an open card shows, wherever in it the caret is.
+        let cursor = (matches!(self.pii.popup, Some(Popup::Selection)))
+            .then(|| self.active_replacement_range())
+            .flatten()
+            .map_or_else(|| self.editor.read(cx).cursor(), |name| name.start);
         let mut mentions: Vec<_> = self
             .pii
             .review
@@ -491,9 +499,6 @@ impl DocumentView {
             self.editor
                 .update(cx, |editor, cx| editor.set_cursor(offset, cx));
             self.activate_annotation(id, window, cx);
-            if self.active_annotation() == Some(id) {
-                self.reveal_identity_mention(id, offset, window, cx);
-            }
         }
     }
     /// Pseudonymize has run in this tab, so manual additions are offered. A

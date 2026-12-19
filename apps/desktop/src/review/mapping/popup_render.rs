@@ -18,8 +18,10 @@ use gpui::{
 use mdoc_pii::Category;
 use std::{ops::Range, sync::Arc, time::Duration};
 
-/// Above and below what the name card holds.
+/// The name card's padding above its rows and under its decision.
 const CARD_PAD: gpui::Pixels = px(12.);
+/// Between the card's rows.
+const CARD_GAP: gpui::Pixels = px(6.);
 
 /// The quiet button look: a thin border, regular weight.
 fn secondary(v: crate::ui::Control, theme: crate::ui::style::Theme) -> crate::ui::Control {
@@ -198,13 +200,43 @@ impl DocumentView {
         {
             return Default::default();
         }
-        let (start, end) = snippet_bounds(source, range);
-        fn clean(value: &str) -> String {
+        let (mut start, mut end) = snippet_bounds(source, range);
+        // Its own line, unless the name is all it says.
+        let line = source[..range.start].rfind('\n').map_or(0, |at| at + 1)
+            ..(source[range.end..].find('\n')).map_or(source.len(), |at| range.end + at);
+        let says = |text: &str| text.chars().any(char::is_alphabetic);
+        if says(&source[line.start..range.start]) || says(&source[range.end..line.end]) {
+            (start, end) = (start.max(line.start), end.min(line.end));
+        }
+        // In a table, its cell after the row's first one, which says whose
+        // row it is; in the first cell, what follows it.
+        let in_table = source[line.start..].trim_start().starts_with('|');
+        let bar = if in_table { " · " } else { "" };
+        let mut label = "";
+        if in_table {
+            let bars = |range: Range<usize>| -> Vec<usize> {
+                (source[range.clone()].match_indices('|'))
+                    .map(|(at, _)| range.start + at)
+                    .filter(|&at| !source[..at].ends_with('\\'))
+                    .collect()
+            };
+            let cells = bars(line.start..range.start);
+            if let (Some(&first), Some(&second), Some(&own)) =
+                (cells.first(), cells.get(1), cells.last())
+            {
+                label = &source[first..=second];
+                start = start.max(own + 1);
+                let next = bars(range.end..line.end).first().copied();
+                end = end.min(next.unwrap_or(line.end));
+            }
+        }
+        let clean = |value: &str| {
             static TAGS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
             let value = TAGS
-                .get_or_init(|| regex::Regex::new(r"<[^>]*>").unwrap())
+                // Tags, and a table's line of dashes under its header.
+                .get_or_init(|| regex::Regex::new(r"<[^>]*>|(?m:^[ \t|:-]*-[ \t|:-]*$)").unwrap())
                 .replace_all(value, " ");
-            let value = value.replace(['*', '`', '|', '\\', '#'], "");
+            let value = value.replace(['*', '`', '\\', '#'], "").replace('|', bar);
             // Line breaks, blank lines and the gaps left by stripped markup
             // read as one space, so a snippet across blocks has no holes.
             let mut out = String::with_capacity(value.len());
@@ -217,12 +249,19 @@ impl DocumentView {
                     out.push(c);
                 }
             }
+            // An empty cell.
+            while out.contains("· ·") {
+                out = out.replace("· ·", "·");
+            }
             out
-        }
+        };
+        let edge = [' ', '·'];
         (
-            clean(&source[start..range.start]).trim_start().to_string(),
+            (clean(&format!("{label}{}", &source[start..range.start])))
+                .trim_start_matches(edge)
+                .to_string(),
             clean(&source[range.clone()]),
-            clean(&source[range.end..end]).trim_end().to_string(),
+            (clean(&source[range.end..end]).trim_end_matches(edge)).to_string(),
         )
     }
     fn popup_control(
@@ -241,19 +280,29 @@ impl DocumentView {
             cx,
         )
     }
-    /// A floating-menu row: focusable, but it sits outside the card's scroll
-    /// area, so focusing it must not scroll the card (and shift the menu
-    /// between press and release, dropping the click).
+    /// A floating-menu row.
     pub(super) fn menu_control(
         &self,
         id: impl Into<gpui::ElementId>,
         enabled: bool,
         cx: &App,
     ) -> crate::ui::Control {
+        self.fixed_control(id, "", enabled, cx)
+    }
+    /// A control outside the card's scrolling rows: focusing it must not
+    /// scroll them (and shift it between press and release, dropping the
+    /// click).
+    fn fixed_control(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
         let id = id.into();
         let debug = id.to_string();
         let focus = self.pii.popup_control_focus(id.clone(), cx);
-        crate::ui::control(id, "", self.theme.get(), enabled)
+        crate::ui::control(id, label, self.theme.get(), enabled)
             .when(cfg!(test), |v| v.debug_selector(move || debug.clone()))
             .track_focus(&focus)
     }
@@ -383,13 +432,10 @@ impl DocumentView {
         let (name, around) = anchor;
         let offscreen =
             placed.is_none() || name.bottom() < view.top() || name.top() > view.bottom();
-        let measured = self.pii.popup_size.get();
-        // The card fits its content, capped at the view; all of it counts,
-        // also what scrolls.
+        // The card fits its content, capped at the view.
         let max_width = (view.size.width - px(16.)).max(px(120.));
-        // The scroll range counts the card's padding once too often.
-        let scrolls = (self.pii.popup_scroll.max_offset().y - CARD_PAD * 2.).max(px(0.));
-        let size = gpui::size(measured.width.min(max_width), measured.height + scrolls);
+        let size = self.pii.card_size();
+        let size = gpui::size(size.width.min(max_width), size.height);
         let last = (self.pii.popup_side.get())
             .filter(|(_, size)| *size == view.size)
             .map(|(side, _)| side);
@@ -408,7 +454,7 @@ impl DocumentView {
         };
         // Re-recorded by whichever menu paints this frame.
         mapping.menu_bounds.set(None);
-        let mut panel = crate::ui::panel("direct-replacement-popup", theme)
+        let panel = crate::ui::panel("direct-replacement-popup", theme)
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "pseudonym-popup".into())
             })
@@ -427,16 +473,11 @@ impl DocumentView {
             // card doesn't sink into it.
             .bg(theme.palette().floating)
             .max_h(height)
-            .overflow_y_scroll()
-            .track_scroll(&self.pii.popup_scroll)
-            .px(px(14.))
-            .py(CARD_PAD)
             .rounded(px(crate::ui::tokens::RADIUS_CARD))
             .border_color(theme.popup_border())
             .shadow(crate::ui::tokens::floating_shadow(theme))
             .flex()
             .flex_col()
-            .gap(px(6.))
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             // Hidden by opacity, not visibility: a hidden element skips paint,
             // where its key and action listeners register.
@@ -520,10 +561,72 @@ impl DocumentView {
                     }
                     this.close_pii_popup(&PiiClosePopup, window, cx);
                 }),
-            )
-            // The name card, top to bottom (#1432): the wording, whole, and
-            // ×; its category and state; where it is among its places; what
-            // AI sees; where a decision applies; the decision.
+            );
+        // Its place among this name's places, to step through them.
+        let stepper = (mentions.len() > 1 && doubt.is_none()).then(|| {
+            let step = |id: &'static str, sign: &'static str, label, tip: String, step: Step| {
+                self.popup_control(id, sign, true, cx)
+                    .size(px(24.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .aria_label(label)
+                    .tooltip(crate::ui::style::tooltip(tip, theme))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.step_identity_occurrence(step, window, cx)
+                    }))
+            };
+            let (previous, next) = (
+                text::previous_mention_of(&alias),
+                text::next_mention_of(&alias),
+            );
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .h(px(24.))
+                .gap(px(2.))
+                .child(step(
+                    "direct-prev",
+                    "‹",
+                    text::PREVIOUS_MENTION,
+                    previous,
+                    Step::Previous,
+                ))
+                .child(
+                    crate::ui::live_text(
+                        "direct-position",
+                        crate::ui::text::position_of(text::MENTION, index + 1, mentions.len()),
+                    )
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "direct-position".into())
+                    })
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                    .text_color(palette.header_muted)
+                    .child(text::place_of(index + 1, mentions.len())),
+                )
+                .child(step(
+                    "direct-next",
+                    "›",
+                    text::NEXT_MENTION,
+                    next,
+                    Step::Next,
+                ))
+        });
+        // The name card, top to bottom (#1432): the wording, whole, its
+        // place among the name's places, and ×; its category and state; where
+        // a decision applies; what AI sees. Without room these scroll.
+        let rows = div()
+            .id("name-card-rows")
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.pii.popup_scroll)
+            .px(px(14.))
+            .pt(CARD_PAD)
+            .pb(CARD_GAP)
+            .flex()
+            .flex_col()
+            .gap(CARD_GAP)
             .child(
                 div()
                     .flex_shrink_0()
@@ -532,12 +635,19 @@ impl DocumentView {
                     .gap(px(8.))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_wrap()
+                            .gap_x(px(8.))
+                    .child(
+                        div()
                             .id("direct-original")
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "pseudonym-original".into())
                             })
-                            .flex_1()
-                            .min_w_0()
+                            .flex_grow(1.)
+                            .max_w_full()
                             .pt(px(2.))
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                             .line_height(px(21.))
@@ -546,9 +656,16 @@ impl DocumentView {
                             // Wrapped, never cut: the wording is what is decided.
                             .child(title),
                     )
+                            // Beside the name; under one that needs the width.
+                            .children(stepper),
+                    )
                     .child(
                         self.popup_control("direct-close", "×", true, cx)
                             .flex_shrink_0()
+                            .size(px(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .aria_label(text::CLOSE_REPLACEMENT_POPUP)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_pii_popup(&PiiClosePopup, window, cx)
@@ -648,65 +765,6 @@ impl DocumentView {
                                 } else {
                                     text::NEEDS_REVIEW
                                 }),
-                        ),
-                )
-            })
-            // Its place among this name's places, to step through them.
-            .when(mentions.len() > 1 && doubt.is_none(), |v| {
-                v.child(
-                    div()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .h(px(28.))
-                        .gap(px(8.))
-                        .ml(px(-6.))
-                        .child(
-                            self.popup_control("direct-prev", "‹", true, cx)
-                                .size(px(24.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .aria_label(text::PREVIOUS_MENTION)
-                                .tooltip(crate::ui::style::tooltip(
-                                    text::previous_mention_of(&alias),
-                                    theme,
-                                ))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.step_identity_occurrence(Step::Previous, window, cx)
-                                })),
-                        )
-                        .child(
-                            crate::ui::live_text(
-                                "direct-position",
-                                crate::ui::text::position_of(
-                                    text::MENTION,
-                                    index + 1,
-                                    mentions.len(),
-                                ),
-                            )
-                            .flex_shrink_0()
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "direct-position".into())
-                            })
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(palette.header_muted)
-                            .child(text::place_of(index + 1, mentions.len())),
-                        )
-                        .child(
-                            self.popup_control("direct-next", "›", true, cx)
-                                .size(px(24.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .aria_label(text::NEXT_MENTION)
-                                .tooltip(crate::ui::style::tooltip(
-                                    text::next_mention_of(&alias),
-                                    theme,
-                                ))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.step_identity_occurrence(Step::Next, window, cx)
-                                })),
                         ),
                 )
             })
@@ -867,7 +925,15 @@ impl DocumentView {
             )
             .when_some(doubt.clone(), |v, doubt| {
                 v.child(self.doubt_choice(&doubt, &alias, enabled, cx))
-            })
+            });
+        // The decision, always in reach.
+        let foot = div()
+            .flex_shrink_0()
+            .px(px(14.))
+            .pb(CARD_PAD - if doubt.is_some() { CARD_GAP } else { px(0.) })
+            .flex()
+            .flex_col()
+            .gap(CARD_GAP)
             .when(doubt.is_none(), |v| {
                 v.child({
                     // The decision, one per state (#1432): to decide, Keep or
@@ -885,15 +951,12 @@ impl DocumentView {
                     // The row never overflows the card: the long primary
                     // shrinks, its label cut short as a last resort.
                     let primary = |id: &'static str, label: String, on: bool| {
-                        self.pii.reveal_popup_control(
-                            id,
-                            crate::ui::filled_button(id, "", theme, on)
-                                .aria_label(label)
-                                .min_w_0()
-                                .child(div().min_w_0().truncate().child(text::REPLACE))
-                                .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
-                            cx,
-                        )
+                        crate::ui::filled_button(id, "", theme, on)
+                            .aria_label(label)
+                            .min_w_0()
+                            .child(div().min_w_0().truncate().child(text::REPLACE))
+                            .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
+                            .track_focus(&self.pii.popup_control_focus(id, cx))
                     };
                     // A way back: plain text in the ink, a button by its
                     // height and the control's own hover fill.
@@ -912,7 +975,7 @@ impl DocumentView {
                     let in_project = self.project.link().is_some();
                     let keep = if in_project {
                         secondary(
-                            self.popup_control(
+                            self.fixed_control(
                                 "direct-not-a-name-button",
                                 text::NOT_A_NAME,
                                 enabled && pending > 0,
@@ -924,7 +987,7 @@ impl DocumentView {
                         .on_click(cx.listener(|this, _, window, cx| this.not_a_name(window, cx)))
                     } else {
                         secondary(
-                            self.popup_control(
+                            self.fixed_control(
                                 "direct-keep",
                                 text::KEEP_AS_WRITTEN,
                                 enabled && pending + replaced > 0,
@@ -969,7 +1032,7 @@ impl DocumentView {
                                         .child(text::keep_everywhere(places)),
                                 )
                                 .child(
-                                    quiet(self.popup_control(
+                                    quiet(self.fixed_control(
                                         "direct-keep-cancel",
                                         crate::ui::text::CANCEL,
                                         true,
@@ -982,7 +1045,7 @@ impl DocumentView {
                                 .child(div().flex_1())
                                 .child(
                                     secondary(
-                                        self.popup_control(
+                                        self.fixed_control(
                                             "direct-keep-confirm",
                                             text::keep_all(places),
                                             enabled,
@@ -999,7 +1062,7 @@ impl DocumentView {
                             } else if cancel {
                                 // A just-made selection is backed out, not kept.
                                 v.child(
-                                    quiet(self.popup_control(
+                                    quiet(self.fixed_control(
                                         "direct-cancel-addition",
                                         crate::ui::text::CANCEL,
                                         enabled,
@@ -1014,15 +1077,19 @@ impl DocumentView {
                                 // Replaced already: nothing to offer but Cancel.
                                 .when(pending > 0, |v| {
                                     v.child(
-                                        primary("direct-apply", text::replace_in(self.replace_count(pending)), enabled)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.replace_in_scope(cx)
-                                            })),
+                                        primary(
+                                            "direct-apply",
+                                            text::replace_in(self.replace_count(pending)),
+                                            enabled,
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
+                                        ),
                                     )
                                 })
                             } else if kept {
                                 v.child(
-                                    quiet(self.popup_control(
+                                    quiet(self.fixed_control(
                                         "direct-keep",
                                         text::REVIEW_AGAIN,
                                         enabled && kept_here > 0,
@@ -1048,7 +1115,7 @@ impl DocumentView {
                                 let undo: std::collections::HashSet<u64> =
                                     scoped_applied.iter().copied().collect();
                                 v.child(
-                                    quiet(self.popup_control(
+                                    quiet(self.fixed_control(
                                         "direct-undo",
                                         text::REVIEW_AGAIN,
                                         enabled,
@@ -1068,10 +1135,14 @@ impl DocumentView {
                                 .when(!in_project, |v| v.child(keep))
                             } else {
                                 v.child(keep).child(div().flex_1()).child(
-                                    primary("direct-apply", text::replace_in(self.replace_count(pending)), enabled)
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
-                                        ),
+                                    primary(
+                                        "direct-apply",
+                                        text::replace_in(self.replace_count(pending)),
+                                        enabled,
+                                    )
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
+                                    ),
                                 )
                             }
                         })
@@ -1101,7 +1172,7 @@ impl DocumentView {
         // another view) do not keep a stale anchor.
         let weak = cx.entity().downgrade();
         let measured = self.pii.popup_size.clone();
-        panel = panel.relative().child(
+        let panel = panel.relative().child(rows).child(foot).child(
             gpui::canvas(
                 move |bounds, window, _| {
                     let resized = measured.replace(bounds.size) != bounds.size;

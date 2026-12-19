@@ -473,15 +473,16 @@ impl DocumentView {
             (ReadingView::Original, text::VIEW_ORIGINAL),
             (ReadingView::ForAi, text::VIEW_FOR_AI),
         ];
-        let segment = |view: ReadingView, label: &'static str, cx: &mut Context<Self>| {
-            ui::segment(label, view == current, theme)
-                .when(cfg!(test), |v| {
-                    v.debug_selector(move || format!("view-{label}"))
-                })
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.choose_view(view, window, cx)),
-                )
-        };
+        let segment =
+            |view: ReadingView, label: &'static str, cx: &mut Context<Self>| {
+                ui::segment(label, view == current, theme)
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(move || format!("view-{label}"))
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_reading_view(view, window, cx)
+                    }))
+            };
         let shown: Vec<_> = views
             .into_iter()
             .filter(|(view, _)| *view != ReadingView::Original || has_preview)
