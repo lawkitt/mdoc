@@ -1,0 +1,5 @@
+# A reply filled in while Boris was linked to Clara, that link undone, then
+# Clara linked to Anna: PERSON_1 is Clara's own alias, so it restores Anna,
+# whom she shows as (names-replies.md), but the search took it for a wrong
+# name in Boris's slot (#1953).
+(72000153, &[op(Mark, 0, 4, true), op(Mark, 0, 2, true), op(Mark, 0, 1, true), op(Apply, 0, 0, true), op(Mark, 0, 3, true), op(Merge, 0, 7, true), op(FillBox, 0, 0, true), op(Undo, 0, 0, true), op(Mark, 0, 0, true), op(Merge, 0, 7, true), ])
