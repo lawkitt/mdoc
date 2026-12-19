@@ -154,7 +154,8 @@ pub(super) struct IdentityStore {
 impl IdentityStore {
     /// A store from a saved review: its identities, the wording links,
     /// Keep choices, links propagation made and marks that count every
-    /// mention, and the wording index. Undo starts afresh.
+    /// mention, the wording index and each wording's source. Undo starts
+    /// afresh.
     pub(super) fn restored(
         definitions: Vec<Identity>,
         links: Vec<(u64, u64)>,
@@ -162,6 +163,7 @@ impl IdentityStore {
         automatic: Vec<u64>,
         every_mention: Vec<u64>,
         normalized: Vec<(Category, String, u64)>,
+        sources: Vec<(Arc<str>, crate::names::NameRef)>,
     ) -> Self {
         Self {
             definitions: (definitions.into_iter())
@@ -172,6 +174,7 @@ impl IdentityStore {
                 kept: kept.into_iter().collect(),
                 automatic: automatic.into_iter().collect(),
                 every_mention: every_mention.into_iter().collect(),
+                sources: sources.into_iter().collect(),
                 ..IdentityPolicy::default()
             }),
             index: (normalized.into_iter())

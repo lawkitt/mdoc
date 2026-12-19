@@ -1817,6 +1817,17 @@ fn a_name_its_door_lacks_shows_no_alias() {
 /// table unmerges Alex.
 #[test]
 fn a_hand_linked_wording_keeps_its_name_through_merges() {
+    hand_linked_through_merges(false);
+}
+
+/// The stage's third reading, item 2: so too when the document was saved
+/// and reopened between the link and the merges.
+#[test]
+fn a_hand_linked_wording_keeps_its_name_through_merges_after_a_reopen() {
+    hand_linked_through_merges(true);
+}
+
+fn hand_linked_through_merges(reopened: bool) {
     let text = "Al met Alex, Bob and Carol.";
     let mut review = Review::default();
     review.refresh(text);
@@ -1833,6 +1844,24 @@ fn a_hand_linked_wording_keeps_its_name_through_merges() {
     let key = |review: &Review, id: u64| review.identity(id).unwrap().key.clone();
     let (alex_key, bob_key) = (key(&review, alex), key(&review, bob));
     door.add_wording(&bob_key, "Al").unwrap();
+    let (alex, bob, carol) = if reopened {
+        let saved = review.save_names(text).unwrap();
+        review = Review::restore_names(saved, text, door.clone(), 0).unwrap();
+        let by_key = |key: &str| {
+            (review.identities.ids())
+                .find(|id| review.identity(*id).is_some_and(|i| i.key == key))
+                .unwrap()
+        };
+        let carol_key = door
+            .names()
+            .into_iter()
+            .find(|n| n.wordings.iter().any(|(_, w)| &**w == "Carol"))
+            .unwrap()
+            .id;
+        (by_key(&alex_key), by_key(&bob_key), by_key(&carol_key))
+    } else {
+        (alex, bob, carol)
+    };
     review.merge_identity(alex, carol).unwrap();
     review.merge_identity(bob, carol).unwrap();
     let saved = review.save_names(text).unwrap();

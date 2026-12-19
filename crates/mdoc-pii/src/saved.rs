@@ -989,7 +989,13 @@ impl SavedReview {
         let (mut keep, mut automatic, mut every_mention) = (Vec::new(), Vec::new(), Vec::new());
         let mut variants = Vec::new();
         let mut targets: HashMap<u64, (u64, u64)> = HashMap::new();
+        // Each named wording's source is the name it was saved under: the
+        // name it last joined, a hand link's included.
+        let mut sources: Vec<(Arc<str>, NameRef)> = Vec::new();
         for (wording, original) in &kept {
+            if let Some(name) = &wording.name {
+                sources.push((original.as_str().into(), name.clone()));
+            }
             let (own, target, category, replacement) = match &wording.name {
                 Some(name) => {
                     let named = store.identity(&name.name);
@@ -1189,6 +1195,7 @@ impl SavedReview {
                 automatic,
                 every_mention,
                 normalized,
+                sources,
             ),
             text_tokens: crate::discovery::alias_tokens(text),
             discovery_version: 0,
