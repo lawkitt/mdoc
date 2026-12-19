@@ -1850,6 +1850,17 @@ impl Review {
     pub fn source(&self) -> &str {
         &self.source
     }
+    /// The names its identities are handles on, in every state its Undo
+    /// and Redo reach, not only the current one.
+    pub fn every_name(&self) -> Vec<crate::names::NameId> {
+        let mut keys: Vec<String> = (self.identities.definitions.values())
+            .map(|defined| defined.key.clone())
+            .filter(|key| !key.is_empty())
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.new_identity_with(category, None)
     }

@@ -1603,3 +1603,54 @@ fn a_narrowing_is_not_proposed_again_in_another_document() {
     let restored = claim.restore_reply("PERSON_1 paid.".into()).unwrap().text;
     assert_eq!(restored, "Ann Lee paid.");
 }
+
+/// The stage's second reading, finding 5: a change to one mention, undone
+/// before the document's first save into the Vault and done again after
+/// it, names the mention as before, and Replace all and the save go on.
+fn redo_after_the_first_save(action: impl Fn(u64) -> ReviewAction) {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("Ann met Bob. Ann left.", "Letter");
+    let view = propose(&session, &["Ann", "Bob"]);
+    let second = (view.mentions.iter())
+        .filter(|mention| mention.original == "Ann")
+        .nth(1)
+        .unwrap()
+        .id;
+    let view = session.review(action(second)).unwrap();
+    let aliases = |view: &ReviewSnapshot| -> Vec<Option<String>> {
+        view.mentions.iter().map(|m| m.alias.clone()).collect()
+    };
+    let before = aliases(&view);
+    session.undo().unwrap();
+    session.save_into_vault(vault.clone()).unwrap();
+    let view = session.redo().unwrap();
+    assert_eq!(aliases(&view), before, "redo");
+    session.replace_all().expect("Replace all");
+    session
+        .save_pending_into_vault(vault.clone())
+        .expect("the save");
+}
+
+#[test]
+fn a_new_alias_for_one_mention_redone_after_the_first_save_keeps_it() {
+    redo_after_the_first_save(|mention| ReviewAction::NewAlias { mention });
+}
+
+#[test]
+fn a_rename_of_one_mention_redone_after_the_first_save_keeps_it() {
+    redo_after_the_first_save(|mention| ReviewAction::Rename {
+        mention,
+        scope: crate::document_session::review::Scope::This,
+        alias: "WITNESS".into(),
+    });
+}
+
+#[test]
+fn a_category_of_one_mention_redone_after_the_first_save_keeps_it() {
+    redo_after_the_first_save(|mention| ReviewAction::SetCategory {
+        mention,
+        scope: crate::document_session::review::Scope::This,
+        category: Category::Organization,
+    });
+}

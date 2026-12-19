@@ -161,9 +161,12 @@ impl ReviewText {
         // none, and discovery stays owed as it was.
         let held = !door.names().names().is_empty();
         let saved = self.saved_review()?;
-        // What the review refers to comes, with the names on its links: a
-        // mark Undo took back left its name in the stand-in only.
+        // What the review refers to comes, and the names its Undo and
+        // Redo states reach (a change undone before this save and done
+        // again after it), with the names on their links: a mark Undo
+        // took back left its name in the stand-in only.
         let mut used = referred(&saved);
+        used.extend(self.review.every_name());
         let all = mdoc_pii::names::Names::names(local.as_ref());
         loop {
             let linked: Vec<String> = (all.iter())
