@@ -365,6 +365,10 @@ impl ReviewText {
             retained: self.retained(),
         };
         self.review.on_transaction(&transaction, &self.text);
+        // The state reached shows its names as the table groups them now,
+        // as the desktop's render after travel does: a merge undone here
+        // that the table also holds no longer shows the other's alias.
+        self.review.regroup();
         // Desktop rediscovers proposals after travel (its `Changed`).
         self.refresh();
     }

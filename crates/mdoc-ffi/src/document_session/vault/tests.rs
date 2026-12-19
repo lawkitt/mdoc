@@ -1766,3 +1766,80 @@ fn a_same_as_across_categories_is_refused_and_changes_nothing() {
     assert_eq!(table(&vault, owner()), names);
     assert!(!session.has_unsaved_changes(), "nothing to save");
 }
+
+/// The stage's third reading, finding 1: a merge of Ann into Bob, undone
+/// after the table took it, shows Ann as herself again, and an action on
+/// Ann acts on Ann alone. `follow`: the merge is made after the first
+/// save and the table followed before the Undo.
+fn merge_undone_after_the_table_took_it(
+    follow: bool,
+) -> (Scratch, Arc<Vault>, Arc<DocumentSession>) {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("Ann met Bob. Ann left.", "Letter");
+    let view = propose(&session, &["Ann", "Bob"]);
+    let identity = |wording: &str| {
+        (view.mentions.iter())
+            .find(|mention| mention.original == wording)
+            .and_then(|mention| mention.identity)
+            .unwrap()
+    };
+    if follow {
+        session.save_into_vault(vault.clone()).unwrap();
+    }
+    let link = ReviewAction::Link {
+        from: identity("Ann"),
+        into: identity("Bob"),
+    };
+    session.review(link).unwrap();
+    if follow {
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        session.follow_names().unwrap();
+    } else {
+        session.save_into_vault(vault.clone()).unwrap();
+    }
+    let view = session.undo().unwrap();
+    let aliases: Vec<_> = (view.mentions.iter())
+        .map(|mention| mention.alias.as_deref().unwrap_or_default())
+        .collect();
+    assert_eq!(aliases, ["PERSON_1", "PERSON_2", "PERSON_1"]);
+    (scratch, vault, session)
+}
+
+#[test]
+fn a_merge_undone_after_the_first_save_shows_each_its_own_alias() {
+    let (_scratch, _, session) = merge_undone_after_the_table_took_it(false);
+    let view = session.replace_all().unwrap();
+    assert_eq!(view.text, "PERSON_1 met PERSON_2. PERSON_1 left.");
+}
+
+#[test]
+fn a_merge_undone_after_the_table_was_followed_shows_each_its_own_alias() {
+    let (_scratch, _, session) = merge_undone_after_the_table_took_it(true);
+    let view = session.replace_all().unwrap();
+    assert_eq!(view.text, "PERSON_1 met PERSON_2. PERSON_1 left.");
+}
+
+/// Keep all on Ann after the Undo keeps Ann only: Bob is still replaced
+/// in the text an AI reads.
+#[test]
+fn keep_all_after_an_undone_merge_keeps_only_that_name() {
+    let (_scratch, vault, session) = merge_undone_after_the_table_took_it(false);
+    let view = session.snapshot().unwrap();
+    let ann = (view.mentions.iter())
+        .find(|mention| mention.original == "Ann")
+        .unwrap()
+        .id;
+    session
+        .review(ReviewAction::Keep {
+            mention: ann,
+            scope: crate::document_session::review::Scope::All,
+        })
+        .unwrap();
+    let view = session.replace_all().unwrap();
+    assert_eq!(view.text, "Ann met PERSON_2. Ann left.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let id = vault.documents()[0].id.clone();
+    let for_ai = vault.text_for_ai(id).unwrap();
+    assert!(!for_ai.contains("Bob"), "{for_ai}");
+}
