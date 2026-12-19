@@ -159,14 +159,14 @@ renders show the screens. Terms are in
   no call for a window's sharing type.
 - GPUI upkeep: `just gpui-upstream` reports the locked and candidate
   families, upstream changes and the patches to re-port or retire. Read it
-  weekly; decide an upgrade monthly or for a relevant fix, in its own PR
-  through the checks it lists.
+  weekly; upgrade monthly or for a fix, in its own PR through its
+  checks.
 
 ## Focus and theme
 
 - Every control is reachable and activated by keyboard alone on both
-  platforms, without a screen reader or Full Keyboard Access.
+  platforms, without a screen reader or Full Keyboard Access. ⇧F10 (⌃↩,
+  Menu) opens the right-click menu at the caret.
 - Text reaches 4.5:1 and essential non-text 3:1 on every ground it is drawn
-  on, in both themes; a new colour joins `style::contrast_tests` in the same
-  change.
+  on, in both themes; a new colour joins `style::contrast_tests`.
 - Animation honours Reduce Motion and refreshes at most 30 fps.

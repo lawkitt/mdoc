@@ -208,7 +208,53 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.close_pii_popup(&crate::review::PiiClosePopup, window, cx)
         });
     })?;
+    menu_from_afar(d)?;
     d.resize(1100., 760.)
+}
+
+/// The menu by key, for a selection many screens away, which comes back into
+/// view first; then from the last row of a menu taller than its room round
+/// to its formatting.
+fn menu_from_afar(d: &mut Driver) -> Result<()> {
+    d.resize(720., 300.)?;
+    let text = "The parties met on Monday and agreed the terms below.\n\n".repeat(200);
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(&text, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap().clone();
+        let (editor, scroll) = {
+            let view = view.read(cx);
+            (view.editor.clone(), view.scroll.clone())
+        };
+        editor.update(cx, |e, cx| {
+            let at = text.len() / 2 + 4;
+            e.set_selection(at..at + 7, cx);
+            e.focus(window, cx);
+        });
+        scroll.set_offset(Default::default());
+        window.refresh();
+    })?;
+    d.settle()?;
+    d.key("shift-f10")?;
+    d.settle()?;
+    let in_text = d.change(|w, window, cx| {
+        let editor = w.active_view().unwrap().read(cx).editor.clone();
+        gpui::Focusable::focus_handle(editor.read(cx), cx).is_focused(window)
+    })?;
+    if in_text {
+        return Err("the key opens no menu".into());
+    }
+    for key in ["up", "down"] {
+        d.key(key)?;
+        d.settle()?;
+    }
+    d.capture_with("text-menu-key", json!({"viewport": [720., 300.]}))?;
+    d.key("escape")
 }
 
 /// A press and its release at `at`, each with frames drawn after it.

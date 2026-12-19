@@ -183,8 +183,6 @@ impl EditorState {
         let focus = (self.menu_focus.rows.borrow_mut().entry(id.clone()))
             .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
             .clone();
-        let reveal = self.menu_focus.reveal.clone();
-        let scroll = self.menu.as_ref().map(|menu| menu.scroll.clone());
         div()
             .id(id)
             .role(Role::MenuItem)
@@ -198,23 +196,28 @@ impl EditorState {
             .border_color(gpui::transparent_black())
             .hover(move |s| s.bg(look.hover))
             .focus_visible(move |s| s.bg(look.hover).border_color(look.keys()).rounded(px(4.)))
-            .children(scroll.map(|scroll| {
-                let reveal = move |row: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-                    if !focus.is_focused(window) || !reveal.take() {
-                        return;
-                    }
-                    // With its border and the padding past the last row.
-                    let row = row.dilate(px(5.));
-                    let (view, at) = (scroll.bounds(), scroll.offset());
-                    let by = (view.top() - row.top()).max(px(0.))
-                        + (view.bottom() - row.bottom()).min(px(0.));
-                    if by != px(0.) {
-                        scroll.set_offset(point(at.x, at.y + by));
-                        window.on_next_frame(|window, _| window.refresh());
-                    }
-                };
-                gpui::canvas(reveal, |_, _, _, _| {}).absolute().inset_0()
-            }))
+            .children(self.reveal_stops(vec![focus]))
+    }
+
+    /// Scrolls the menu to its parent once the keys reach one of `stops`.
+    fn reveal_stops(&self, stops: Vec<FocusHandle>) -> Option<impl IntoElement + use<>> {
+        let scroll = self.menu.as_ref()?.scroll.clone();
+        let reveal = self.menu_focus.reveal.clone();
+        let reveal = move |row: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+            if !stops.iter().any(|stop| stop.is_focused(window)) || !reveal.take() {
+                return;
+            }
+            // With its border and the padding past the last row.
+            let row = row.dilate(px(5.));
+            let (view, at) = (scroll.bounds(), scroll.offset());
+            let by =
+                (view.top() - row.top()).max(px(0.)) + (view.bottom() - row.bottom()).min(px(0.));
+            if by != px(0.) {
+                scroll.set_offset(point(at.x, at.y + by));
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        };
+        Some(gpui::canvas(reveal, |_, _, _, _| {}).absolute().inset_0())
     }
 
     fn menu_choice(
@@ -422,6 +425,8 @@ impl EditorState {
         };
         let (next, last) = (along(1), along(4));
         div()
+            .relative()
+            .children(self.reveal_stops(self.menu_focus.formats.to_vec()))
             .flex_shrink_0()
             .flex()
             .flex_row()

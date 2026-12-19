@@ -711,6 +711,8 @@ pub struct EditorState {
     autoscroll: Option<ScrollHandle>,
     /// A keyboard change moved the caret: reveal it after the next paint.
     reveal_caret: bool,
+    /// The right-click menu opens once the caret is in view.
+    menu_waits: bool,
     /// Scrolls while a mouse selection is held near a viewport edge.
     drag_autoscroll: Option<Task<()>>,
     /// Font size from the last paint. Hit-testing that runs during event
@@ -948,6 +950,7 @@ impl EditorState {
             line_height: px(20.),
             autoscroll: None,
             reveal_caret: false,
+            menu_waits: false,
             drag_autoscroll: None,
             font_size: px(16.),
             paint_font: None,
@@ -2751,26 +2754,37 @@ impl EditorState {
         self.open_menu_at(word, offset, anchor, MenuSide::Pointer, cx);
     }
 
-    /// The right-click menu by key: for the selection or the word at the
-    /// caret, and clear of the caret's line.
+    /// The right-click menu by key, once the caret is in view.
     fn open_menu(&mut self, _: &OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
-        let selection = self.selected_range.clone();
-        if self.layout_is_stale() || self.read_only && selection.is_empty() {
+        if self.read_only && self.selected_range.is_empty() {
             return;
         }
+        let shown = !self.layout_is_stale()
+            && self.caret_rect(window).is_some_and(|caret| {
+                (self.autoscroll.as_ref().map(ScrollHandle::bounds))
+                    .is_none_or(|view| view.top() <= caret.top() && caret.bottom() <= view.bottom())
+            });
+        if shown {
+            self.open_menu_at_caret(window, cx);
+        } else {
+            self.menu_waits = true;
+            self.reveal_caret = true;
+            cx.notify();
+        }
+    }
+
+    /// For the selection or the word at the caret, and clear of the caret's
+    /// line.
+    fn open_menu_at_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = self.selected_range.clone();
         self.fit_caret_in_table(window, cx);
-        let Some(mut caret) = self.caret_rect(window) else {
+        let Some(caret) = self.caret_rect(window) else {
             return;
         };
-        if let Some(scroll) = self.autoscroll.clone() {
-            let (view, before) = (scroll.bounds(), scroll.offset());
-            if caret.top() < view.top() || caret.bottom() > view.bottom() {
-                self.fit_caret(window, cx);
-                caret.origin += scroll.offset() - before;
-            }
-        }
         let (row, _) = self.row_col(self.cursor_offset());
-        if selection.is_empty() && self.image_row_range(row).is_some() {
+        let on_image = self.image_rects.iter().any(|&(line, _)| line == row)
+            && self.image_row_range(row).is_some();
+        if selection.is_empty() && on_image {
             self.menus_at = None;
             self.image_menu = Some((row, caret.origin));
             cx.notify();
@@ -3432,9 +3446,15 @@ impl EditorState {
     fn fit_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fit_caret_in_table(window, cx);
         let Some(scroll) = self.autoscroll.clone() else {
+            if std::mem::take(&mut self.menu_waits) {
+                self.open_menu_at_caret(window, cx);
+            }
             return;
         };
-        let Some(caret) = self.caret_rect(window) else {
+        // A row far out of view isn't shaped: first the row, then the caret.
+        let shaped = self.caret_rect(window);
+        let Some(caret) = shaped.or_else(|| self.caret_row_bounds()) else {
+            self.menu_waits = false;
             return;
         };
         let viewport = scroll.bounds();
@@ -3452,8 +3472,19 @@ impl EditorState {
         offset.y = offset.y.clamp(-scroll.max_offset().y, px(0.));
         if offset != scroll.offset() {
             scroll.set_offset(offset);
+            self.reveal_caret |= shaped.is_none() || self.menu_waits;
+            cx.notify();
             window.refresh();
+        } else if std::mem::take(&mut self.menu_waits) {
+            self.open_menu_at_caret(window, cx);
         }
+    }
+
+    /// The top line of the caret's row, whether shaped or not.
+    fn caret_row_bounds(&self) -> Option<Bounds<Pixels>> {
+        let (row, _) = self.row_col(self.cursor_offset());
+        let at = self.last_bounds?.origin + point(px(0.), *self.line_tops.get(row)?);
+        Some(Bounds::new(at, size(px(0.), self.line_height)))
     }
 
     /// Scroll while a mouse selection is held near a viewport edge, every frame
