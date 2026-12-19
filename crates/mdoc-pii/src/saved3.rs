@@ -753,10 +753,39 @@ impl Review {
     /// unmerged or forgotten shows as itself (#1696).
     pub fn regroup(&mut self) {
         let door = self.names.names.clone();
-        self.grouped = (self.identities.ids())
-            .filter_map(|id| self.identity(id).map(|i| i.key.clone()))
-            .filter(|key| door.shown(key).is_some_and(|group| group.id != *key))
+        let groups: Vec<(u64, String, NameView)> = (self.identities.ids())
+            .filter_map(|id| {
+                let key = self.identity(id)?.key.clone();
+                let group = door.shown(&key).filter(|group| group.id != key)?;
+                Some((id, key, group))
+            })
             .collect();
+        self.grouped = groups.iter().map(|(_, key, _)| key.clone()).collect();
+        let before = std::mem::take(&mut self.roots);
+        let mut roots = HashMap::new();
+        for (id, _, group) in groups {
+            let root = match self.identity_by_key(&group.id) {
+                Some(root) => root,
+                // Its text holds only the linked name's wordings.
+                None => self.add_identity(group.category, None, group.id, group.alias),
+            };
+            roots.insert(id, root);
+        }
+        if roots != before {
+            self.revision.advance();
+            self.roots = roots;
+            self.sync_identity_variants();
+        } else {
+            self.roots = before;
+        }
+        // The places already replaced are its group's too; each keeps the
+        // name it was taken from, which an Unmerge gives it back to.
+        for applied in &mut self.tracking.applied {
+            if let Some(root) = self.roots.get(&applied.step.identity) {
+                Arc::make_mut(&mut applied.step).identity = *root;
+                self.revision.advance();
+            }
+        }
         // A name forgotten since, here or elsewhere, keeps its aliases in
         // the table: none is an earlier alias here (Decision 16, #1696). A
         // merge may have brought one in from an identity this review still

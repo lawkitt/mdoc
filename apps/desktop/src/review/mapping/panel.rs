@@ -254,6 +254,14 @@ impl DocumentView {
         projection
     }
 
+    /// Each row's name, alias and places (tests).
+    #[cfg(test)]
+    pub(crate) fn names_listed(&self, cx: &App) -> Vec<(String, String, usize)> {
+        (self.replacement_projection(cx).rows.iter())
+            .map(|row| (row.original.to_string(), row.alias.clone(), row.mentions))
+            .collect()
+    }
+
     /// Entity ids in the panel's row order (category, then entity).
     pub(super) fn panel_entity_order(&self, cx: &App) -> Vec<u64> {
         self.replacement_projection(cx)

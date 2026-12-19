@@ -785,7 +785,7 @@ fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
         plans,
         [
             (0..4, alex.alias.clone(), alex.key.clone()),
-            (9..13, alex.alias.clone(), other.key.clone()),
+            (9..13, alex.alias.clone(), alex.key.clone()),
         ]
     );
     // Applied and saved, the pinned occurrence is still its own name's.

@@ -269,7 +269,7 @@ impl Review {
         let mut wordings: Vec<Arc<str>> = Vec::new();
         for exclusion in self.tracking.exclusions.iter().filter(|e| !e.silent) {
             let listed = match exclusion.identity {
-                Some(id) => self.identity_count(id) == 0,
+                Some(id) => self.identity_count(self.shown_as(id)) == 0,
                 None => {
                     let wording = exclusion.original.as_ref();
                     !self.candidates().iter().any(|c| {

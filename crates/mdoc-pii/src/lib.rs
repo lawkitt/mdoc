@@ -227,6 +227,9 @@ pub struct Review {
     /// merge another document makes after shows once this review follows
     /// it.
     grouped: HashSet<String>,
+    /// The identity here of the name each identity of `grouped` shows as:
+    /// its mentions are that one's (#1438).
+    roots: HashMap<u64, u64>,
     /// The wordings whose mark here an Undo took back, until a mark of
     /// one again (#1527 Decision 55): saved as `left_off`. Outside the
     /// undo history, as an Undo writes it.
@@ -532,7 +535,10 @@ impl Review {
             .exclusions
             .iter()
             .filter(|e| !e.silent)
-            .map(|e| (e.range.clone(), e.original.clone(), e.identity))
+            .map(|e| {
+                let identity = e.identity.map(|id| self.shown_as(id));
+                (e.range.clone(), e.original.clone(), identity)
+            })
             .collect()
     }
     /// Where mentions were marked Not a name.
@@ -548,6 +554,7 @@ impl Review {
     /// out of the Project. A homonym's other identity is not this one.
     pub fn not_a_name_wordings(&self) -> Vec<(Option<u64>, Arc<str>)> {
         let shown = |identity: Option<u64>, wording: &str| {
+            let identity = identity.map(|id| self.shown_as(id));
             self.candidates().iter().any(|c| {
                 self.variant(c.variant)
                     .is_some_and(|v| v.original.as_ref() == wording)
@@ -555,11 +562,11 @@ impl Review {
             }) || self.applied().iter().any(|a| {
                 a.step.original_shared().as_ref() == wording
                     && Some(a.step.identity).filter(|id| *id != 0) == identity
-            }) || self
-                .tracking
-                .exclusions
-                .iter()
-                .any(|e| !e.silent && e.original.as_ref() == wording && e.identity == identity)
+            }) || self.tracking.exclusions.iter().any(|e| {
+                !e.silent
+                    && e.original.as_ref() == wording
+                    && e.identity.map(|id| self.shown_as(id)) == identity
+            })
         };
         let mut wordings: Vec<(Option<u64>, Arc<str>)> = (self.identities.dropped().iter())
             .map(|(owner, wording)| (Some(*owner), wording.clone()))
@@ -1856,26 +1863,12 @@ impl Review {
                 Ok(ReplacementPlan {
                     range: range.clone(),
                     before: group.original.clone(),
-                    after: self.shown_alias(identity),
+                    after: identity.alias.as_str().into(),
                     category: identity.category,
                     identity: identity.id,
                 })
             })
             .collect()
-    }
-    /// The alias `identity` shows as: its group's, its name merged into
-    /// another in the table, so a mention pinned to a name merged since
-    /// takes the group's alias while it keeps its own name (#1653, item 3).
-    fn shown_alias(&self, identity: &Identity) -> Arc<str> {
-        let group = (!identity.key.is_empty())
-            .then(|| self.names.names.shown(&identity.key))
-            .flatten()
-            .filter(|group| group.id != identity.key)
-            .filter(|_| self.grouped.contains(&identity.key));
-        group.map_or_else(
-            || identity.alias.as_str().into(),
-            |group| group.alias.into(),
-        )
     }
     /// Re-alias applied mentions whose identity alias changed since application.
     pub fn alias_corrections(&self, source: &str) -> Result<Vec<ReplacementPlan>, String> {
@@ -1900,7 +1893,7 @@ impl Review {
                         .and_then(|group| self.identity_by_key(&group.id))
                         .or_else(|| self.identity_by_key(&name.name))
                 })
-                .unwrap_or(step.identity);
+                .unwrap_or_else(|| self.shown_as(step.identity));
             let Some(identity) = self.identity(id) else {
                 continue;
             };
@@ -1911,7 +1904,7 @@ impl Review {
                     Some(shown) => Arc::from(shown.alias),
                     None => continue,
                 },
-                None => self.shown_alias(identity),
+                None => identity.alias.as_str().into(),
             };
             if applied.step.after != after {
                 plans.push(ReplacementPlan {

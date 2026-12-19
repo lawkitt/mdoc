@@ -254,13 +254,17 @@ fn two_merges_of_one_name_into_different_names_settle_on_the_first(cx: &mut Test
     let (first, second) = (m.first.clone(), m.second.clone());
     assert_eq!(m.text(&first), "ORG_1, ORG_2 and ORG_3 paid.");
     assert_eq!(m.text(&second), "ORG_3, ORG_2 and ORG_1 met.");
-    for (view, into) in [(&first, "ORG_2"), (&second, "ORG_3")] {
-        view.update(m.cx, |view, cx| {
-            let review = view.pii.review();
-            let from = crate::names::called(review, "ORG_1").unwrap();
-            let into = crate::names::called(review, into).unwrap();
-            view.merge_identities(from, into, cx);
-        });
+    // Each is chosen before either is made.
+    let chosen = [(&first, "ORG_2"), (&second, "ORG_3")].map(|(view, into)| {
+        let called = |alias| {
+            view.read_with(m.cx, |view, _| {
+                crate::names::called(view.pii.review(), alias).unwrap()
+            })
+        };
+        (view, called("ORG_1"), called(into))
+    });
+    for (view, from, into) in chosen {
+        view.update(m.cx, |view, cx| view.merge_identities(from, into, cx));
     }
     m.settle();
     let names = m.names();
@@ -991,4 +995,71 @@ fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext
     assert_eq!(m.names().len(), 1, "the merge stands");
     assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
     assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+}
+
+/// The last look at #1438: a document that follows a link made in another,
+/// or that is opened again after one, lists the linked name once, under
+/// the alias its text shows, and apart again once the link is undone.
+#[gpui::test]
+fn a_linked_name_is_listed_once_under_the_alias_its_text_shows(cx: &mut TestAppContext) {
+    // The second document has only the short name.
+    let mut m = members(
+        cx,
+        ["Mia, or Maya Bennett, paid.", "Mia wrote. Mia left."],
+        &[("Mia", Person)],
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    let listed = |m: &mut Members<'_>, view: &Entity<DocumentView>| {
+        view.read_with(m.cx, |view, cx| view.names_listed(cx))
+    };
+    let row = |name: &str, alias: &str, places| (name.to_string(), alias.to_string(), places);
+    assert_eq!(m.text(&second), "PERSON_1 wrote. PERSON_1 left.");
+    m.mark(&first, "Maya Bennett");
+    m.apply(&first);
+    let maya = (m.text(&first).split(' ').nth(2).unwrap())
+        .trim_end_matches(',')
+        .to_string();
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = crate::names::called(review, "PERSON_1").unwrap();
+        let into = crate::names::called(review, &maya).unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&second), format!("{maya} wrote. {maya} left."));
+    assert_eq!(listed(&mut m, &second), [row("Mia", &maya, 2)]);
+
+    let id = first.read_with(m.cx, |view, _| view.session.document.id().unwrap());
+    let tab = m.first_tab;
+    m.tabs
+        .update_in(m.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    m.cx.run_until_parked();
+    let mdoc_store::document_id::DocumentId::Vault(document) = id.clone();
+    m.tabs.update_in(m.cx, |tabs, window, cx| {
+        tabs.open_vault_document(document, window, cx)
+    });
+    m.cx.run_until_parked();
+    let tabs = m.tabs.clone();
+    let tab = (m.cx).update(|_, cx| tabs.read(cx).find_document(&id, None, cx).unwrap());
+    let first = view_of(&tabs, m.cx, tab);
+    assert_eq!(m.text(&first), format!("{maya}, or {maya}, paid."));
+    assert_eq!(listed(&mut m, &first), [row("Mia", &maya, 2)]);
+
+    let (tabs, project) = (m.tabs.clone(), m.project.clone());
+    (m.cx).update(|_, cx| {
+        let table = tabs.read(cx).project_names(&project).unwrap();
+        let table: &dyn crate::names::Names = &*table;
+        let mia = (table.names().into_iter())
+            .find(|name| name.merged_into.is_some())
+            .unwrap();
+        table.unmerge(&mia.id).unwrap();
+    });
+    tabs.update(m.cx, |tabs, cx| tabs.project_names_changed(&project, cx));
+    m.settle();
+    assert_eq!(m.text(&first), format!("PERSON_1, or {maya}, paid."));
+    assert_eq!(
+        listed(&mut m, &first),
+        [row("Mia", "PERSON_1", 1), row("Maya Bennett", &maya, 1)]
+    );
+    assert_eq!(listed(&mut m, &second), [row("Mia", "PERSON_1", 2)]);
 }

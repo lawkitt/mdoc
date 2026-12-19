@@ -331,6 +331,7 @@ impl Review {
             awaiting_discovery: saved.awaiting_discovery,
             scanned: Default::default(),
             grouped: Default::default(),
+            roots: Default::default(),
             left_off: Default::default(),
         };
         match names {

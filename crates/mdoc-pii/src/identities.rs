@@ -775,6 +775,8 @@ impl Review {
     /// identity of one, now or at any point of undo history, is forgotten
     /// here too, its replaced occurrences kept (Decision 16).
     pub fn follow_forgotten(&mut self) {
+        // A name merged into a forgotten one is itself again first.
+        self.regroup();
         // From one read of the table: a key only an undo state shows is
         // one of them too.
         let keys: Vec<String> = (self.names.names.names().into_iter())
@@ -904,6 +906,12 @@ impl Review {
             .find_map(|g| self.identities.policy.variants.get(&g.id).copied())
             .or_else(|| self.variant(group).map(|g| g.identity))
             .filter(|id| self.identities.get(*id).is_some())
+            .map(|id| self.shown_as(id))
+    }
+    /// The identity here whose name identity `id` shows as, once this
+    /// review followed the link ([`Self::regroup`]): itself when none.
+    pub(super) fn shown_as(&self, id: u64) -> u64 {
+        self.roots.get(&id).copied().unwrap_or(id)
     }
     fn variant_lineage(&self, group: u64) -> impl Iterator<Item = &super::Variant> {
         std::iter::successors(self.variant(group), |g| {
@@ -913,7 +921,7 @@ impl Review {
     pub fn occurrence_identity(&self, group: u64, range: &Range<usize>) -> Option<u64> {
         self.tracking
             .assignment(range)
-            .map(|a| a.identity)
+            .map(|a| self.shown_as(a.identity))
             .or_else(|| self.variant_identity(group))
     }
     pub fn identity_snapshot(&self) -> IdentitySnapshot {
