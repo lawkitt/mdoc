@@ -235,10 +235,13 @@ fn by_name(
     };
     // The keys to look for a wording under: an identity's own, then those
     // merged into it.
+    let merged: HashMap<u64, Vec<String>> = (store.ids())
+        .map(|id| (id, review.merged_keys(id)))
+        .collect();
     let keys_of = |id: u64| -> Vec<&str> {
         key(id)
             .into_iter()
-            .chain(store.absorbed(id).iter().map(String::as_str))
+            .chain(merged.get(&id).into_iter().flatten().map(String::as_str))
             .collect()
     };
     // The live name that holds `text` first; never a forgotten one.
@@ -534,19 +537,14 @@ impl Review {
     }
 
     /// The keys of identity `identity`'s names: its own, then those merged
-    /// into it here, then those its table shows as it.
-    fn group_keys(&self, identity: u64) -> Vec<&str> {
-        let own = self.identity(identity).map(|i| i.key.as_str());
+    /// into it, then those its table shows as it.
+    fn group_keys(&self, identity: u64) -> Vec<String> {
+        let own = self.identity(identity).map(|i| i.key.clone());
         let shown = (self.roots.iter())
             .filter(|(_, root)| **root == identity)
-            .filter_map(|(id, _)| self.identity(*id).map(|i| i.key.as_str()));
+            .filter_map(|(id, _)| self.identity(*id).map(|i| i.key.clone()));
         (own.into_iter())
-            .chain(
-                self.identities
-                    .absorbed(identity)
-                    .iter()
-                    .map(String::as_str),
-            )
+            .chain(self.merged_keys(identity))
             .chain(shown)
             .filter(|key| !key.is_empty())
             .collect()
@@ -565,7 +563,9 @@ impl Review {
             .zip(door.shown(name))
             .is_some_and(|(group, shown)| group.id == shown.id);
         let own = self.identity(identity).is_some_and(|i| i.key == name);
-        own || shown || (!self.grouped.contains(name) && self.group_keys(identity).contains(&name))
+        own || shown
+            || (!self.grouped.contains(name)
+                && (self.group_keys(identity).iter()).any(|key| key == name))
     }
 
     /// The name each of `plans`' steps takes its occurrence from, read

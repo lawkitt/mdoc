@@ -13,13 +13,14 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// A review's identity: its handle on one name of its door, read from
+/// that name. `alias`, `category` and `custom_alias` are the name's; an
+/// identity with no name (`key` empty: the door could not write it) keeps
+/// those it was made with.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub id: u64,
-    /// The identity's id in its Project or Unfiled mapping: everything that
-    /// crosses between this review and the mapping names the identity by
-    /// it.
-    #[serde(default)]
+    /// Its name's id in its door's table.
     pub key: String,
     pub alias: String,
     pub category: Category,
@@ -41,10 +42,11 @@ pub struct IdentityPolicy {
     /// those after its labels (#466), and of an ordinary word, at a
     /// sentence's start too; undone with the mark.
     every_mention: HashSet<u64>,
-    /// The merge record: the keys of identities merged into this one, for
-    /// the old mapping sync to fold in. Follows undo, so an undone merge
-    /// names none. Goes with #1624, as `retired`.
-    absorbed: HashMap<u64, Vec<String>>,
+    /// Variants a merge linked, each to the identity it linked them to:
+    /// their own identities' names are that one's here while the link
+    /// stands, and come apart once the door's table no longer shows them
+    /// as one ([`Review::drop_undone_links`]). Follows undo.
+    merged: HashMap<u64, u64>,
     /// Wordings an identity lost to Not a name whose mark was made again
     /// for someone new: still taken out of that identity on save.
     dropped: Vec<(u64, Arc<str>)>,
@@ -191,23 +193,11 @@ impl IdentityStore {
             dropped.push((id, wording));
         }
     }
-    pub(super) fn absorbed(&self, id: u64) -> &[String] {
-        self.policy.absorbed.get(&id).map_or(&[], Vec::as_slice)
-    }
-    /// Note `keys` as merged into identity `id`, as part of the current
-    /// undo step. Never its own key: an identity absorbing itself would
-    /// count as merged into itself (property test seed 4164).
-    pub(super) fn absorb(&mut self, id: u64, keys: impl IntoIterator<Item = String>) {
-        let own = self.get(id).map(|i| i.key.clone());
-        let absorbed = Arc::make_mut(&mut self.policy)
-            .absorbed
-            .entry(id)
-            .or_default();
-        for key in keys {
-            if Some(&key) != own.as_ref() && !absorbed.contains(&key) {
-                absorbed.push(key);
-            }
-        }
+    /// The identity a merge linked variant `group` to, while that link
+    /// stands.
+    pub(super) fn merged(&self, group: u64) -> Option<u64> {
+        let target = *self.policy.merged.get(&group)?;
+        (self.policy.variants.get(&group) == Some(&target)).then_some(target)
     }
     pub(crate) fn normalized_identity(&self, value: &str, category: Category) -> Option<u64> {
         self.index
@@ -246,7 +236,8 @@ impl IdentityStore {
         Some(self.shown.get(&id).unwrap_or(defined))
     }
     /// Each identity as it reads now: its definition, the policy's marks,
-    /// then its name in `door`, else what the old mapping sync gave it.
+    /// then its name in `door`. One with no name there reads as it was
+    /// made: a proposal whose name the door could not write.
     fn show(&mut self, door: &dyn Names) {
         let policy = &self.policy;
         self.shown = (self.definitions.iter())
@@ -719,7 +710,9 @@ impl Review {
         let scrub = |policy: &mut IdentitySnapshot| {
             let policy = Arc::make_mut(policy);
             policy.owners.remove(&id);
-            policy.absorbed.remove(&id);
+            policy
+                .merged
+                .retain(|group, target| !groups.contains(group) && *target != id);
             policy.dropped.retain(|(owner, _)| *owner != id);
             policy
                 .variants
@@ -760,30 +753,58 @@ impl Review {
     pub(super) fn own_occurrence(&self, group: u64, range: &Range<usize>) -> Option<u64> {
         (self.tracking.assignment(range).map(|a| a.identity)).or_else(|| self.own_identity(group))
     }
-    /// A link made here and undone in the table since, by another document
-    /// or its Project, leaves each place not yet replaced its own name's.
+    /// A merge made here and undone in the table since, by another
+    /// document or its Project, leaves each place not yet replaced its own
+    /// name's. One linked here only, across categories, is no table's.
     pub(super) fn drop_undone_links(&mut self) {
         let door = self.names.names.clone();
-        let undone: Vec<(u64, u64, String)> = (self.variants().iter())
+        let undone: Vec<u64> = (self.variants().iter())
             .filter_map(|variant| {
-                let target = *self.identities.policy.variants.get(&variant.id)?;
+                let target = self.identities.merged(variant.id)?;
                 let own = self.identity(variant.identity)?;
                 let into = self.identity(target)?;
-                // One linked here only, across categories, is no table's.
-                let merged = own.category == into.category
-                    && self.identities.absorbed(target).contains(&own.key);
                 let (own_group, group) = (door.shown(&own.key)?, door.shown(&into.key)?);
-                (merged && own_group.id != group.id).then(|| (variant.id, target, own.key.clone()))
+                (own.category == into.category && own_group.id != group.id).then_some(variant.id)
             })
             .collect();
-        for (variant, target, key) in undone {
+        for variant in undone {
             self.revision.advance();
             let policy = Arc::make_mut(&mut self.identities.policy);
             policy.variants.remove(&variant);
-            if let Some(absorbed) = policy.absorbed.get_mut(&target) {
-                absorbed.retain(|other| *other != key);
+            policy.merged.remove(&variant);
+        }
+    }
+    /// The keys of the names merged into identity `id`'s: those its door
+    /// links into it, link by link, then those of the identities a merge
+    /// here linked to it. Never its own.
+    pub(crate) fn merged_keys(&self, id: u64) -> Vec<String> {
+        let Some(own) = self.identity(id).map(|i| i.key.clone()) else {
+            return Vec::new();
+        };
+        let table = self.names.names.names();
+        let mut keys: Vec<String> = Vec::new();
+        let mut at = 0;
+        let mut into = vec![own.clone()];
+        while at < into.len() {
+            for name in &table {
+                if name.merged_into.as_ref() == Some(&into[at]) && !into.contains(&name.id) {
+                    into.push(name.id.clone());
+                    keys.push(name.id.clone());
+                }
+            }
+            at += 1;
+        }
+        for variant in self.variants() {
+            if self.identities.merged(variant.id) == Some(id)
+                && let Some(seed) = self.identity(variant.identity)
+                && !seed.key.is_empty()
+                && seed.key != own
+                && !keys.contains(&seed.key)
+            {
+                keys.push(seed.key.clone());
             }
         }
+        keys
     }
 
     /// The identity here whose name identity `id` shows as, once this
@@ -1245,9 +1266,7 @@ impl Review {
         let in_other_group = |other: u64| {
             (self.identity(other)).is_some_and(|o| {
                 (self.identities.ids()).any(|holder| {
-                    holder != other
-                        && holder != id
-                        && self.identities.absorbed(holder).contains(&o.key)
+                    holder != other && holder != id && self.merged_keys(holder).contains(&o.key)
                 })
             })
         };
@@ -1794,26 +1813,21 @@ impl Review {
     /// retires and keeps restoring. All or nothing: an
     /// error leaves the identities as they were.
     pub fn merge_identity(&mut self, from: u64, target: u64) -> Result<(), String> {
-        self.merge_identity_as(from, target, true)
+        self.merge_identity_as(from, target)
     }
-    fn merge_identity_as(&mut self, from: u64, target: u64, authored: bool) -> Result<(), String> {
+    fn merge_identity_as(&mut self, from: u64, target: u64) -> Result<(), String> {
         self.revision.advance();
         if from == target {
             return Ok(());
         }
         let old = self.identity_snapshot();
-        let merged = self.merge_identity_into(from, target, authored);
+        let merged = self.merge_identity_into(from, target);
         if merged.is_err() {
             self.restore_identity_snapshot(old);
         }
         merged
     }
-    fn merge_identity_into(
-        &mut self,
-        from: u64,
-        target: u64,
-        authored: bool,
-    ) -> Result<(), String> {
+    fn merge_identity_into(&mut self, from: u64, target: u64) -> Result<(), String> {
         let into = self
             .identity(target)
             .ok_or("Identity is no longer available.")?
@@ -1832,43 +1846,41 @@ impl Review {
         if owns && !owner {
             return Err("Choose a person or organization as owner.".into());
         }
-        // Its door links the names; one it shows as one already, or does
-        // not hold, is linked here only (the old mapping sync's, #1624).
-        if authored {
-            // Two categories the door does not link (change the category
-            // first, docs/specs/names-actions.md): linked here only, as
-            // before, until the merge dialog asks (#1597).
-            match self.names.names.merge(&key, &into) {
-                Ok(step) => self.record(step),
-                // Merged elsewhere since, or not written: nothing changes.
-                Err(NameError::Merged(_)) => {
-                    return Err("That name is merged into another already.".into());
-                }
-                // Linked here only: two categories, or a name its door
-                // does not hold or forgot.
-                Err(NameError::OtherCategory | NameError::Unknown(_) | NameError::Forgotten(_)) => {
-                }
-                // Any other refusal changes nothing (round 3, finding 1).
-                Err(NameError::SameGroup) => {
-                    return Err("These names are one already.".into());
-                }
-                Err(refused) => return Err(refused.to_string()),
+        // Its door links the names. Two categories it does not link
+        // (docs/specs/names-actions.md) are linked here only, by their
+        // wordings.
+        match self.names.names.merge(&key, &into) {
+            Ok(step) => self.record(step),
+            // Merged elsewhere since, or not written: nothing changes.
+            Err(NameError::Merged(_)) => {
+                return Err("That name is merged into another already.".into());
             }
+            // Linked here only: two categories, or a name its door
+            // does not hold or forgot.
+            Err(NameError::OtherCategory | NameError::Unknown(_) | NameError::Forgotten(_)) => {}
+            // Any other refusal changes nothing (round 3, finding 1).
+            Err(NameError::SameGroup) => {
+                return Err("These names are one already.".into());
+            }
+            Err(refused) => return Err(refused.to_string()),
         }
-        // Its mapping folds `from` in by its key.
-        let absorbed = (self.identity(from).map(|i| i.key.clone()).into_iter())
-            .chain(self.identities.absorbed(from).iter().cloned())
-            .filter(|key| !key.is_empty())
-            .collect::<Vec<_>>();
-        self.identities.absorb(target, absorbed);
-        let groups: Vec<_> = self
-            .variants()
-            .iter()
+        // Its own wordings, and those an earlier merge gave it, are
+        // marked as the merge's, so an Unmerge in the table elsewhere takes
+        // them back.
+        let groups: Vec<(u64, bool)> = (self.variants().iter())
             .filter(|g| self.variant_identity(g.id) == Some(from))
-            .map(|g| g.id)
+            .map(|g| {
+                let ours = g.identity == from || self.identities.merged(g.id) == Some(from);
+                (g.id, ours)
+            })
             .collect();
-        for group in groups {
+        for (group, ours) in groups {
             self.link_variant(group, target)?;
+            if ours {
+                Arc::make_mut(&mut self.identities.policy)
+                    .merged
+                    .insert(group, target);
+            }
         }
         let owners: Vec<_> = self
             .active_identities()

@@ -1,8 +1,6 @@
-//! [`LocalNames`]: a table of names in memory, one per owner, that stands
-//! in for the Vault's door until the desktop and the ffi hold the Vault's
-//! own (#1597 swaps in `VaultNames` and `names_of`, and deletes this type;
-//! #1527 Decision 93). It takes names under the ids their mapping gave and
-//! the numbers it gave, so a review never gives an alias the mapping holds.
+//! [`LocalNames`]: a table of names in memory, the door of a review that
+//! has no Vault table yet (`Review::default`, and a desktop document not
+//! in the Vault). A review names through it as through the Vault's.
 //!
 //! Its rules follow docs/specs/names.md in short. Like `VaultNames` it
 //! keeps a `changed` revision per name, and `undo` and `redo` refuse a

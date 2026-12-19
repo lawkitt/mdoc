@@ -17,8 +17,7 @@ pub struct Step {
     pub predecessor: Option<Arc<Step>>,
     /// The name whose wording `original` is, as the door numbered it when
     /// this step was taken: what a save by name restores it to, even once
-    /// that name is forgotten. Kept in memory only; format 2 does not
-    /// write it.
+    /// that name is forgotten.
     pub name: Option<crate::names::NameRef>,
     /// `name` is its pinned mention's, not its wording's: a later step
     /// carries it whatever its wording's name becomes (#1653).
