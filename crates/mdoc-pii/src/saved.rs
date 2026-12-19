@@ -265,13 +265,17 @@ fn by_name(
     let mut dropped = std::collections::HashSet::new();
     let wordings = (review.variants().iter())
         .filter_map(|variant| {
-            // A wording a merge here linked is looked for first in the
-            // name it was in before the merge.
-            let mut keys: Vec<&str> = (key(variant.identity))
-                .filter(|_| store.merged(variant.id).is_some())
+            // A wording is looked for first in the name it last joined, a
+            // hand link's included, while that name is in its group; then,
+            // for one a merge here linked, in the name it was in before.
+            let target = named(variant);
+            let mut keys: Vec<&str> = (review.wording_source(&variant.original))
+                .map(|source| source.name.as_str())
+                .filter(|source| review.in_group(target, source))
                 .into_iter()
                 .collect();
-            keys.extend(keys_of(named(variant)));
+            keys.extend(key(variant.identity).filter(|_| store.merged(variant.id).is_some()));
+            keys.extend(keys_of(target));
             keys.extend(key(variant.identity));
             let name = refer(&keys, &variant.original);
             // A forgotten name's wording: written as no name, it would come

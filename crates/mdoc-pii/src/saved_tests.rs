@@ -1823,3 +1823,35 @@ fn a_name_its_door_lacks_shows_no_alias() {
     assert!(plans.iter().all(|plan| *plan.after != *alias), "{plans:?}");
     assert!(review.render(text).iter().all(|(_, shown)| *shown != alias));
 }
+
+/// Stage 0's second reading, finding 3: a wording linked by hand to Alex,
+/// which an older name also holds, is saved under Alex's name after Alex
+/// and that name are merged into another, so it is Alex's again once the
+/// table unmerges Alex.
+#[test]
+fn a_hand_linked_wording_keeps_its_name_through_merges() {
+    let text = "Al met Alex, Bob and Carol.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let named = |review: &mut Review, range: Range<usize>| {
+        let variant = review.add_manual(text, range, Category::Person).unwrap();
+        (variant, review.variant_identity(variant).unwrap())
+    };
+    let (_, bob) = named(&mut review, 13..16);
+    let (_, alex) = named(&mut review, 7..11);
+    let (_, carol) = named(&mut review, 21..26);
+    let (al, _) = named(&mut review, 0..2);
+    review.assign_variant(al, alex).unwrap();
+    let door = door(&review);
+    let key = |review: &Review, id: u64| review.identity(id).unwrap().key.clone();
+    let (alex_key, bob_key) = (key(&review, alex), key(&review, bob));
+    door.add_wording(&bob_key, "Al").unwrap();
+    review.merge_identity(alex, carol).unwrap();
+    review.merge_identity(bob, carol).unwrap();
+    let saved = review.save_names(text).unwrap();
+    door.unmerge(&alex_key).unwrap();
+    let restored = Review::restore_names(saved, text, door.clone(), 0).unwrap();
+    let plans = restored.pending_plans(text, &HashMap::new()).unwrap();
+    let al_plan = plans.iter().find(|plan| plan.range == (0..2)).unwrap();
+    assert_eq!(key(&restored, al_plan.identity), alex_key);
+}
