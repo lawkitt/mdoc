@@ -4219,12 +4219,6 @@ fn a_mark_made_again_after_not_a_name_keeps_the_old_decision() {
     assert_eq!(review.not_a_name_pairs(), [(old_key, "Ann".to_string())]);
 }
 
-/// The property test's seed 277: Anna is merged into Boris, so Boris keeps
-/// Anna's alias as an earlier one, and the review then numbers from a
-/// mapping that never had the merge (its Project deleted, the document
-/// Unfiled). A scan rebuilds the review's taken aliases from its text; the
-/// next new name is still never given an alias an identity here holds,
-
 /// #1596: the index that finds a wording's identity reads the door: a
 /// wording another document gave the name since names it here too.
 #[test]
@@ -4250,8 +4244,6 @@ fn the_index_reads_its_names_wordings_from_the_door() {
         (key.as_str(), "PERSON_4")
     );
 }
-
-/// Review of #1626, finding 2: a review that leaves a shared door for
 
 /// Review of #1626, findings 4 and 5: a rename to an alias another
 /// member's name holds is refused, but a name takes back its own earlier
@@ -4569,10 +4561,6 @@ fn a_category_step_refuses_a_group_that_changed() {
     assert_eq!(names.name(&ann).unwrap().category, Category::Email);
 }
 
-/// #1632's review, round 2, finding 4: a fresh door takes a mapping's
-
-/// #1632's review, round 3, finding 2: adopting a mapping again leaves a
-
 /// Two reviews of one owner, attached to its names for good.
 fn two_members(first: &str, second: &str) -> (Review, Review, Arc<crate::local_names::LocalNames>) {
     let door = crate::local_names::LocalNames::new();
@@ -4603,8 +4591,6 @@ fn a_scan_takes_the_name_another_member_gave_its_wording() {
     let (ann, also) = (identity(&one), identity(&two));
     assert_eq!((also.key, also.alias), (ann.key, ann.alias));
 }
-
-/// Rollup #1630, finding 2: a forgotten name takes no wording back when
 
 /// #1650's review, finding 2: a wording two names that show apart hold
 /// is a name of its own, though the index has it under one of them.
