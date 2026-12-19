@@ -666,35 +666,11 @@ fn middle_click_keep_of_all_places_asks_first(cx: &mut gpui::TestAppContext) {
     });
 }
 
-/// Escape closes the card after a click on its Replace, whose button the
-/// click takes away.
+/// From the text to a name, its card and back by keys: a search decides only
+/// the name it shows, and Esc works after a click on Replace, whose button
+/// the click takes away.
 #[gpui::test]
-fn escape_closes_the_card_after_replace_is_clicked(cx: &mut gpui::TestAppContext) {
-    let (app, cx) = crate::document::tests::boot(cx);
-    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
-    let (_, initials) = app.update(cx, |app, cx| seed(app, "Павлова М.С. пишет.", cx));
-    app.update_in(cx, |app, window, cx| {
-        let range = app.pii.review.variant(initials).unwrap().mentions[0].clone();
-        let annotation = app.pii.review.annotation_id(initials, &range).unwrap();
-        app.activate_annotation(annotation, window, cx);
-    });
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let replace = cx.debug_bounds("direct-apply").expect("the card's Replace");
-    cx.simulate_click(replace.center(), Default::default());
-    cx.run_until_parked();
-    app.update(cx, |app, cx| {
-        assert_eq!(app.editor.read(cx).text(), "ORG_1 пишет.")
-    });
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
-    app.update(cx, |app, _| assert!(app.pii.popup.is_none(), "Escape"));
-}
-
-/// From the text to a name, its card, Replace, and back, without a mouse.
-#[gpui::test]
-fn a_name_is_reviewed_by_keyboard_alone(cx: &mut gpui::TestAppContext) {
+fn names_are_reviewed_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     app.update(cx, |app, cx| {
@@ -703,30 +679,31 @@ fn a_name_is_reviewed_by_keyboard_alone(cx: &mut gpui::TestAppContext) {
     app.update_in(cx, |app, window, cx| {
         window.focus(&app.editor.read(cx).focus_handle(cx), cx)
     });
-    let mut press = |keys: &str| {
+    let draw = |cx: &mut gpui::VisualTestContext| {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.simulate_keystrokes(keys);
-        cx.run_until_parked();
-        app.read_with(cx, |app, cx| {
-            (
-                app.pii.popup.is_some(),
-                app.editor.read(cx).text().to_owned(),
-            )
-        })
     };
-    let written = "Павлова М.С. пишет. marina@example.invalid";
-    press("secondary-j");
-    press("down");
-    assert_eq!(press("enter"), (true, written.into()), "the card opens");
-    assert_eq!(press("escape"), (false, written.into()), "and closes");
-    press("up");
-    press("enter");
-    // Enter replaces and goes on to the next name; Esc, to the list, then
-    // to the text, where typing lands after the name.
-    let replaced = "ORG_1 пишет. marina@example.invalid";
-    assert_eq!(press("enter"), (true, replaced.into()));
-    assert_eq!(press("escape"), (false, replaced.into()));
-    press("escape");
-    assert_eq!(press("!").1, format!("{replaced}!"));
+    let press = |cx: &mut gpui::VisualTestContext, keys: &[&str]| {
+        for key in keys {
+            draw(cx);
+            cx.simulate_keystrokes(key);
+        }
+        draw(cx);
+        app.read_with(cx, |app, cx| app.editor.read(cx).text().to_owned())
+    };
+    // The list, its search, the one name found, its card, Replace.
+    let keys = ["secondary-j", "up", "m", "a", "r", "down", "enter", "enter"];
+    assert_eq!(press(cx, &keys), "Павлова М.С. пишет. EMAIL_1");
+    // Out of the card, the search cleared, and to the other name's card.
+    press(cx, &["escape", "up", "escape"]);
+    press(cx, &["down", "up", "enter"]);
+    let replace = cx.debug_bounds("direct-apply").expect("the card's Replace");
+    cx.simulate_click(replace.center(), Default::default());
+    assert_eq!(press(cx, &[]), "ORG_1 пишет. EMAIL_1");
+    // To the list, then to the text after the name, where typing goes.
+    assert_eq!(
+        press(cx, &["escape", "escape", "!"]),
+        "ORG_1! пишет. EMAIL_1"
+    );
+    assert!(cx.debug_bounds("identity-panel").is_some(), "still open");
 }

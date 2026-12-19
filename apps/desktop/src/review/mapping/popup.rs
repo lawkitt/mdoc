@@ -1183,6 +1183,7 @@ impl DocumentView {
         self.pii.mapping.set_scope(scope);
         self.toggle_replace(window, cx);
         self.pii.mapping.set_scope(shown);
+        self.focus_card(window, cx);
     }
     /// How many places Replace changes in the shown scope: its proposals
     /// and the kept places it proposes again.

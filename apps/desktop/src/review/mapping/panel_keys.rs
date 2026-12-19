@@ -107,22 +107,62 @@ impl DocumentView {
             .unwrap_or(0)
     }
 
-    /// Gives a list that has the keys a row to show them on, once there is
-    /// one: a scan may still be finding them.
+    /// A list that has the keys has them on a row it shows: a scan may still
+    /// be finding the first, and a filter or a fold may hide the one they
+    /// were on, which no key may then decide.
     pub(crate) fn land_in_names(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(place) = self.pii.mapping.landing else {
-            return;
-        };
-        let rows = self.names_rows(cx);
         if !self.pii.mapping.focus.is_focused(window) {
             self.pii.mapping.landing = None;
-        } else if let Some(last) = rows.len().checked_sub(1) {
-            self.pii.mapping.landing = None;
-            match self.pii.mapping.cursor {
-                Some(row) if rows.contains(&row) => self.reveal_cursor_row(cx),
-                _ => self.set_cursor(rows[place.min(last)], cx),
-            }
+            return;
         }
+        let rows = self.names_rows(cx);
+        let cursor = self.pii.mapping.cursor;
+        if cursor.is_some_and(|row| rows.contains(&row)) {
+            if self.pii.mapping.landing.take().is_some() {
+                self.reveal_cursor_row(cx);
+            }
+            return;
+        }
+        self.pii.mapping.cursor = None;
+        let Some(last) = rows.len().checked_sub(1) else {
+            return;
+        };
+        let place = self.pii.mapping.landing.take();
+        // A folded name's place hands the keys to the name.
+        let name = (cursor.filter(|_| place.is_none()))
+            .and(self.selected_entity())
+            .map(PanelCursor::Header)
+            .filter(|row| rows.contains(row));
+        self.set_cursor(
+            name.unwrap_or(rows[place.unwrap_or_default().min(last)]),
+            cx,
+        );
+    }
+
+    /// Esc in the panel: an open menu or a keyboard move ends first, then a
+    /// search is cleared; else back to the text, the panel still open.
+    pub(super) fn panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if self.close_panel_menu(window, cx) {
+            return;
+        }
+        let mapping = &mut self.pii.mapping;
+        if mapping.key_moving {
+            mapping.key_moving = false;
+            mapping.dragging = None;
+            mapping.drop_target = None;
+            cx.notify();
+            return;
+        }
+        let search = mapping.search.clone();
+        if search.read(cx).focus_handle(cx).is_focused(window)
+            && !search.read(cx).value().is_empty()
+        {
+            search.update(cx, |search, cx| search.set_value(String::new(), cx));
+        } else {
+            window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+        }
+        cx.notify();
     }
 
     /// The card opened from the list closes: the keys return to its place's
@@ -337,9 +377,7 @@ impl DocumentView {
             .on_action(
                 cx.listener(|this, _: &crate::review::PanelEnterList, window, cx| {
                     window.focus(&this.pii.mapping.focus, cx);
-                    if this.pii.mapping.cursor.is_none() {
-                        this.move_cursor(|_, _| Some(0), window, cx);
-                    }
+                    this.pii.mapping.landing = Some(0);
                     cx.notify();
                 }),
             )
@@ -353,31 +391,7 @@ impl DocumentView {
             )
             .on_action(
                 cx.listener(|this, _: &crate::review::PanelEscape, window, cx| {
-                    cx.stop_propagation();
-                    if this.close_panel_menu(window, cx) {
-                        return;
-                    }
-                    // Esc while ⌥ is held cancels a keyboard move.
-                    if this.pii.mapping.key_moving {
-                        let mapping = &mut this.pii.mapping;
-                        mapping.key_moving = false;
-                        mapping.dragging = None;
-                        mapping.drop_target = None;
-                        cx.notify();
-                        return;
-                    }
-                    // Esc goes back to the text, the panel still open; in a
-                    // search it first clears what is typed.
-                    let search = this.pii.mapping.search.clone();
-                    if search.read(cx).focus_handle(cx).is_focused(window)
-                        && !search.read(cx).value().is_empty()
-                    {
-                        search.update(cx, |search, cx| search.set_value(String::new(), cx));
-                    } else {
-                        window.focus(&this.editor.read(cx).focus_handle(cx), cx);
-                    }
-                    cx.notify();
-                    cx.stop_propagation();
+                    this.panel_escape(window, cx)
                 }),
             )
             .on_action(
@@ -409,9 +423,13 @@ impl DocumentView {
                     };
                     if let Some(annotation) = place {
                         this.open_from_panel(annotation, window, cx);
-                        this.pii.mapping.cursor = cursor;
-                        cx.notify();
+                    } else if let Some(PanelCursor::Header(id)) = cursor
+                        && let Some((range, _)) = this.kept_of(id).into_iter().next()
+                    {
+                        this.open_kept_row(range.start, window, cx);
                     }
+                    this.pii.mapping.cursor = cursor;
+                    cx.notify();
                 }),
             )
             .on_action(cx.listener(|this, _: &crate::review::PanelExpand, _, cx| {

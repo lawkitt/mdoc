@@ -1,11 +1,8 @@
 use crate::{
     bind_app_keys,
     document::search_session::ReplaceNextMarkdown,
-    document::{CopyMarkdown, DocumentView, ExportMarkdown, Next, Save, bind_markdown_search_keys},
-    review,
+    document::{CopyMarkdown, DocumentView, ExportMarkdown, Next, Save},
     review::PiiApplyAll,
-    ui,
-    ui::text_field,
     workspace,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
@@ -18,15 +15,9 @@ mod import_flow;
 use crate::test_support::converted;
 
 pub(crate) fn boot(cx: &mut TestAppContext) -> (Entity<DocumentView>, &mut VisualTestContext) {
-    cx.update(mdoc_editor::bind_keys);
-    cx.update(ui::bind_keys);
-    cx.update(gpui_pdf::bind_keys);
+    // The app's own order: between equal bindings the later one wins.
+    cx.update(crate::bind_all_keys);
     cx.update(workspace::bind_app_actions);
-    cx.update(text_field::bind_keys);
-    cx.update(review::bind_keys);
-    cx.update(crate::settings::bind_keys);
-    // After the global ⌘↩ (Apply all), as in main, so find fields win.
-    cx.update(bind_markdown_search_keys);
     let (tabs, cx) = cx.add_window_view(|window, cx| {
         let mut tabs = workspace::Workspace::empty(window, cx);
         tabs.restore(session_store::Session::default(), window, cx);

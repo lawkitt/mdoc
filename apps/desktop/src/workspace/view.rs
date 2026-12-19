@@ -147,7 +147,10 @@ impl Render for Workspace {
             // From the Library, where no document hears it.
             .on_action(
                 cx.listener(|this, _: &crate::document::GoToNames, window, cx| {
-                    if let Some(view) = this.active_view().filter(|_| !this.showing_overview(cx)) {
+                    if !this.modal_open(cx)
+                        && let Some(view) =
+                            this.active_view().filter(|_| !this.showing_overview(cx))
+                    {
                         view.update(cx, |view, cx| view.go_to_names(window, cx));
                     }
                 }),
