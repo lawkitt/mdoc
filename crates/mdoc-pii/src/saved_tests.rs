@@ -1700,3 +1700,48 @@ fn a_merged_occurrence_reopens_claiming_only_its_groups_alias() {
     assert_eq!(holders.count(), 1, "{claims:?}");
     assert!(reopened.render(&text).is_empty());
 }
+
+/// PR #1965's review, finding 1: a pending mention of a name merged here
+/// reopens under that name, not under another merged name that holds the
+/// same wording, once the table unmerges it.
+#[test]
+fn a_pending_mention_of_a_merged_name_reopens_under_its_own_name() {
+    let source = "Bob met Alex, Alex and Carol.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let named = |review: &mut Review, range: Range<usize>| {
+        let variant = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(variant).unwrap()
+    };
+    let bob = named(&mut review, 0..3);
+    let alex = named(&mut review, 8..12);
+    let carol = named(&mut review, 23..28);
+    review.commit_assignment(0, 14..18, bob);
+    let plans: Vec<_> = (review.pending_plans(source, &HashMap::new()).unwrap())
+        .into_iter()
+        .filter(|plan| plan.range == (14..18))
+        .collect();
+    let text = review.rewrite(source, &plans, 0);
+    let door = door(&review);
+    let alex_key = review.identity(alex).unwrap().key.clone();
+    let bob_key = review.identity(bob).unwrap().key.clone();
+    assert!(held(door.as_ref(), &bob_key).contains(&"Alex".to_string()));
+    review.merge_identity(alex, carol).unwrap();
+    review.merge_identity(bob, carol).unwrap();
+    let saved = review.save_names(&text).unwrap();
+    door.unmerge(&alex_key).unwrap();
+    let restored = Review::restore_names(saved, &text, door.clone(), 0).unwrap();
+    let pending: Vec<(Range<usize>, NameId)> = (restored
+        .pending_plans(&text, &HashMap::new())
+        .unwrap()
+        .into_iter())
+    .filter(|plan| text[plan.range.clone()] == *"Alex")
+    .map(|plan| {
+        (
+            plan.range,
+            restored.identity(plan.identity).unwrap().key.clone(),
+        )
+    })
+    .collect();
+    assert_eq!(pending, [(8..12, alex_key)]);
+}

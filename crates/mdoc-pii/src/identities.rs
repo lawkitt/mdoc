@@ -77,6 +77,8 @@ pub(super) struct SetAside {
     assigned: Option<u64>,
     automatic: bool,
 }
+/// The names a door links into each name, by that name's id.
+type Links = HashMap<String, Vec<String>>;
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
 #[derive(Default)]
 pub(super) struct IdentityStore {
@@ -101,6 +103,9 @@ pub(super) struct IdentityStore {
     refused: Vec<NameError>,
     /// The door revision whose wordings the index holds.
     indexed: Option<u64>,
+    /// The names its door links into each name, by that name's id, as of
+    /// a door revision ([`Review::merged_keys`]).
+    links: std::sync::Mutex<Option<(u64, Arc<Links>)>>,
 }
 impl IdentityStore {
     /// A store from a saved review: its identities, the wording links,
@@ -778,33 +783,83 @@ impl Review {
     /// links into it, link by link, then those of the identities a merge
     /// here linked to it. Never its own.
     pub(crate) fn merged_keys(&self, id: u64) -> Vec<String> {
+        let seeds = self.merge_seeds(Some(id));
+        self.merged_keys_with(id, &self.links(), seeds.get(&id))
+    }
+
+    /// [`Self::merged_keys`] of every identity, reading its door once.
+    pub(crate) fn every_merged_keys(&self) -> HashMap<u64, Vec<String>> {
+        let links = self.links();
+        let seeds = self.merge_seeds(None);
+        (self.identities.ids())
+            .map(|id| (id, self.merged_keys_with(id, &links, seeds.get(&id))))
+            .collect()
+    }
+
+    fn merged_keys_with(&self, id: u64, links: &Links, seeds: Option<&Vec<String>>) -> Vec<String> {
         let Some(own) = self.identity(id).map(|i| i.key.clone()) else {
             return Vec::new();
         };
-        let table = self.names.names.names();
         let mut keys: Vec<String> = Vec::new();
         let mut at = 0;
         let mut into = vec![own.clone()];
         while at < into.len() {
-            for name in &table {
-                if name.merged_into.as_ref() == Some(&into[at]) && !into.contains(&name.id) {
-                    into.push(name.id.clone());
-                    keys.push(name.id.clone());
+            for name in links.get(&into[at]).into_iter().flatten() {
+                if !into.contains(name) {
+                    into.push(name.clone());
+                    keys.push(name.clone());
                 }
             }
             at += 1;
         }
-        for variant in self.variants() {
-            if self.identities.merged(variant.id) == Some(id)
-                && let Some(seed) = self.identity(variant.identity)
-                && !seed.key.is_empty()
-                && seed.key != own
-                && !keys.contains(&seed.key)
-            {
-                keys.push(seed.key.clone());
+        for seed in seeds.into_iter().flatten() {
+            if *seed != own && !keys.contains(seed) {
+                keys.push(seed.clone());
             }
         }
         keys
+    }
+
+    /// The names of the wordings a merge here linked, by the identity it
+    /// linked them to: `only`'s, else every identity's.
+    fn merge_seeds(&self, only: Option<u64>) -> HashMap<u64, Vec<String>> {
+        let mut seeds: HashMap<u64, Vec<String>> = HashMap::new();
+        for variant in self.variants() {
+            let Some(target) = self.identities.merged(variant.id) else {
+                continue;
+            };
+            if only.is_some_and(|only| only != target) {
+                continue;
+            }
+            if let Some(seed) = self.identity(variant.identity)
+                && !seed.key.is_empty()
+            {
+                seeds.entry(target).or_default().push(seed.key.clone());
+            }
+        }
+        seeds
+    }
+
+    /// The names its door links into each name, read once per revision.
+    fn links(&self) -> Arc<Links> {
+        let door = self.names.names.as_ref();
+        let revision = door.revision();
+        let mut cached =
+            (self.identities.links.lock()).unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, links)) = cached.as_ref()
+            && *at == revision
+        {
+            return links.clone();
+        }
+        let mut links = Links::new();
+        for name in door.names() {
+            if let Some(into) = name.merged_into {
+                links.entry(into).or_default().push(name.id);
+            }
+        }
+        let links = Arc::new(links);
+        *cached = Some((revision, links.clone()));
+        links
     }
 
     /// The identity here whose name identity `id` shows as, once this
@@ -1855,9 +1910,11 @@ impl Review {
             Err(NameError::Merged(_)) => {
                 return Err("That name is merged into another already.".into());
             }
-            // Linked here only: two categories, or a name its door
-            // does not hold or forgot.
-            Err(NameError::OtherCategory | NameError::Unknown(_) | NameError::Forgotten(_)) => {}
+            // Linked here only: two categories.
+            Err(NameError::OtherCategory) => {}
+            Err(NameError::Unknown(_) | NameError::Forgotten(_)) => {
+                return Err("Identity is no longer available.".into());
+            }
             // Any other refusal changes nothing (round 3, finding 1).
             Err(NameError::SameGroup) => {
                 return Err("These names are one already.".into());

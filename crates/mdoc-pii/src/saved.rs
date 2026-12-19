@@ -235,9 +235,7 @@ fn by_name(
     };
     // The keys to look for a wording under: an identity's own, then those
     // merged into it.
-    let merged: HashMap<u64, Vec<String>> = (store.ids())
-        .map(|id| (id, review.merged_keys(id)))
-        .collect();
+    let merged = review.every_merged_keys();
     let keys_of = |id: u64| -> Vec<&str> {
         key(id)
             .into_iter()
@@ -267,7 +265,13 @@ fn by_name(
     let mut dropped = std::collections::HashSet::new();
     let wordings = (review.variants().iter())
         .filter_map(|variant| {
-            let mut keys = keys_of(named(variant));
+            // A wording a merge here linked is looked for first in the
+            // name it was in before the merge.
+            let mut keys: Vec<&str> = (key(variant.identity))
+                .filter(|_| store.merged(variant.id).is_some())
+                .into_iter()
+                .collect();
+            keys.extend(keys_of(named(variant)));
             keys.extend(key(variant.identity));
             let name = refer(&keys, &variant.original);
             // A forgotten name's wording: written as no name, it would come
