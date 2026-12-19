@@ -342,10 +342,9 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    /// The row the keys are on: plainer than the one under the pointer or
-    /// with its flyout open.
+    /// The outline of the row the keys are on, 3:1 against its fill.
     pub(crate) fn keys(&self) -> Hsla {
-        self.fg.opacity(0.16)
+        self.fg.opacity(0.7)
     }
 }
 

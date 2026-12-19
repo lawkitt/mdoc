@@ -2,7 +2,7 @@
 //! selecting mentions, and every mapping change, applied as one undo step.
 use super::{Applying, MappingAction, MappingChange, Popup, Scope, Selection};
 use crate::document::DocumentView;
-use crate::review::{APPLIED_ID, KEPT_ID, text};
+use crate::review::{APPLIED_ID, KEPT_ID, card_place, text};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{Category, decisions::Decision};
 use mdoc_pii::{decisions::Mentions, tracking::ReplacementPlan};
@@ -794,37 +794,43 @@ impl DocumentView {
         let top = origin.y + anchor.top();
         let bottom = origin.y + anchor.bottom();
         let view = self.scroll.bounds();
-        let gap = editor.base_line_height().max(px(12.)) * 1.25;
+        let line = editor.base_line_height().max(px(12.));
+        let gap = (line * 0.25).max(px(8.));
         let bar = self.pii.card_size().height;
         let low = view.top();
         let high = view.bottom();
         // The whole card has a place where the name stands: nothing moves.
         let local = gpui::Bounds::new(view.origin - origin, view.size);
         if top >= low && bottom <= high {
-            let gap = (editor.base_line_height() * 0.25).max(px(8.));
             let around = (editor.annotation_surroundings(annotation, offset))
                 .map_or(anchor, |(_, around)| around);
             let card = self.pii.card_size();
-            let place = crate::review::card_place::place(anchor, around, local, card, gap, None);
+            let place = card_place::place(anchor, around, local, card, gap, None);
             if place.room >= card.height {
                 return;
             }
         }
         // What the document can still scroll either way.
         let (up, down) = (-self.scroll.max_offset().y - current.y, -current.y);
-        // Valid shifts for placing the bar below / above, including the
-        // clear neighbouring line. Zero wins when already visible.
-        let shift = [
-            (low - top, high - px(4.) - gap - bar - bottom),
-            (low + px(4.) + gap + bar - top, high - bottom),
-        ]
-        .into_iter()
-        .map(|(min, max)| (min.max(up), max.min(down)))
-        .filter(|(min, max)| min <= max)
-        .map(|(min, max)| px(0.).clamp(min, max))
-        .min_by(|a, b| f32::from(*a).abs().total_cmp(&f32::from(*b).abs()))
-        // An unusually tall mention cannot fit with its bar: show its start.
-        .unwrap_or(low - top);
+        // Valid shifts for placing the bar below / above. Zero wins when
+        // already visible.
+        let shift = |gap: Pixels, margin: Pixels| {
+            [
+                (low - top, high - margin - gap - bar - bottom),
+                (low + margin + gap + bar - top, high - bottom),
+            ]
+            .into_iter()
+            .map(|(min, max)| (min.max(up), max.min(down)))
+            .filter(|(min, max)| min <= max)
+            .map(|(min, max)| px(0.).clamp(min, max))
+            .min_by(|a, b| f32::from(*a).abs().total_cmp(&f32::from(*b).abs()))
+        };
+        // With the neighbouring line clear, else as close as the card goes.
+        let shift = shift(line * 1.25, card_place::MARGIN)
+            .or_else(|| shift(gap, card_place::MARGIN))
+            // An unusually tall mention cannot fit with its bar: show its
+            // start.
+            .unwrap_or(low - top);
         if shift != px(0.) {
             self.scroll.set_offset(gpui::point(
                 current.x,

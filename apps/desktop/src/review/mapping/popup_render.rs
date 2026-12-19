@@ -201,16 +201,17 @@ impl DocumentView {
             return Default::default();
         }
         let (mut start, mut end) = snippet_bounds(source, range);
-        // Its own line, unless the name is all it says.
+        // Its own line, unless the name is all it says; a table row always.
         let line = source[..range.start].rfind('\n').map_or(0, |at| at + 1)
             ..(source[range.end..].find('\n')).map_or(source.len(), |at| range.end + at);
+        let in_table = source[line.start..].trim_start().starts_with('|');
         let says = |text: &str| text.chars().any(char::is_alphabetic);
-        if says(&source[line.start..range.start]) || says(&source[range.end..line.end]) {
+        if in_table || says(&source[line.start..range.start]) || says(&source[range.end..line.end])
+        {
             (start, end) = (start.max(line.start), end.min(line.end));
         }
         // In a table, its cell after the row's first one, which says whose
         // row it is; in the first cell, what follows it.
-        let in_table = source[line.start..].trim_start().starts_with('|');
         let bar = if in_table { " · " } else { "" };
         let mut label = "";
         if in_table {

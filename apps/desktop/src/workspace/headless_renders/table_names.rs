@@ -142,7 +142,15 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })
     .map_err(|e| e.to_string())?;
     d.capture_with("table-names-menu", json!({}))?;
+    // Taller than its window, as with a misspelled word's rows: from its
+    // first row, where the Tab walk ended, ↑ goes to the last, which scrolls
+    // into view.
+    d.resize(720., 300.)?;
+    d.key("up")?;
+    d.settle()?;
+    d.capture_with("table-menu-tall", json!({"viewport": [720., 300.]}))?;
     d.key("escape")?;
+    d.resize(1100., 760.)?;
     d.change(|w, window, cx| {
         let view = w.active_view().unwrap();
         view.update(cx, |v, cx| v.show_for_ai(true, window, cx));

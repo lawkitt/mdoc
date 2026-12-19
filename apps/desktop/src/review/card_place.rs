@@ -24,7 +24,7 @@ pub(crate) struct Place {
 const USABLE: Pixels = px(120.);
 
 /// Between the card and the view's edge.
-const MARGIN: Pixels = px(8.);
+pub(crate) const MARGIN: Pixels = px(8.);
 
 /// Place a card of size `card` for `name`, `around` it what should stay
 /// readable, all in the coordinates of `view`, `gap` apart. `last` is the

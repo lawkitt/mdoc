@@ -6,6 +6,7 @@ use crate::table_menu::{TableAction, TablePart};
 use gpui::{AnyElement, Div, ElementId, KeyBinding, Role, Stateful, actions};
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
 };
 
@@ -46,8 +47,9 @@ pub(crate) struct MenuFocus {
     flyout: FocusHandle,
     /// The formatting buttons: one stop, ← and → between them.
     formats: [FocusHandle; 5],
-    /// The suggestions' rows, which scroll.
-    suggestions: RefCell<Vec<FocusHandle>>,
+    rows: RefCell<HashMap<ElementId, FocusHandle>>,
+    /// The keys moved: the row they are on scrolls into view.
+    reveal: Rc<Cell<bool>>,
     /// The row the keys opened the flyout from.
     from: Option<FocusHandle>,
     /// Where the flyout was drawn.
@@ -61,7 +63,8 @@ impl MenuFocus {
             menu: cx.focus_handle(),
             flyout: cx.focus_handle(),
             formats: std::array::from_fn(|i| cx.focus_handle().tab_index(0).tab_stop(i == 0)),
-            suggestions: Default::default(),
+            rows: Default::default(),
+            reveal: Default::default(),
             from: None,
             flyout_at: Default::default(),
         }
@@ -87,16 +90,10 @@ impl EditorState {
 
     fn step_menu(&self, backwards: bool, window: &mut Window, cx: &mut App) {
         let focus = &self.menu_focus;
-        let group = match focus.flyout.contains_focused(window, cx) {
-            true => &focus.flyout,
-            false => &focus.menu,
-        };
+        let flyout = focus.flyout.contains_focused(window, cx);
+        let group = if flyout { &focus.flyout } else { &focus.menu };
         cycle_focus(window, cx, Some(group), backwards);
-        let suggestions = focus.suggestions.borrow();
-        let row = suggestions.iter().position(|row| row.is_focused(window));
-        if let Some((menu, row)) = self.menu.as_ref().zip(row) {
-            menu.scroll.scroll_to_item(row);
-        }
+        focus.reveal.set(!flyout);
     }
 
     /// From the flyout back to its row, if the keys are in it.
@@ -176,15 +173,48 @@ impl EditorState {
         cx: &mut Context<Self>,
         run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
+        let row = self.focus_row(id.into(), cx);
+        self.menu_choice(row, label, cx, run)
+    }
+
+    /// A row the keys can stand on, outlined there and scrolled into view.
+    fn focus_row(&self, id: ElementId, cx: &mut Context<Self>) -> Stateful<Div> {
         let look = self.menu_look();
-        self.menu_choice(div().id(id).role(Role::MenuItem), label, cx, run)
-            .tab_index(0)
-            // A list's height limit must not squeeze its rows.
+        let focus = (self.menu_focus.rows.borrow_mut().entry(id.clone()))
+            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+            .clone();
+        let reveal = self.menu_focus.reveal.clone();
+        let scroll = self.menu.as_ref().map(|menu| menu.scroll.clone());
+        div()
+            .id(id)
+            .role(Role::MenuItem)
+            .track_focus(&focus)
+            .relative()
+            // The menu's height limit must not squeeze its rows.
             .flex_shrink_0()
-            .px(px(10.))
-            .py(px(3.))
+            .px(px(9.))
+            .py(px(2.))
+            .border_1()
+            .border_color(gpui::transparent_black())
             .hover(move |s| s.bg(look.hover))
-            .focus_visible(move |s| s.bg(look.keys()))
+            .focus_visible(move |s| s.bg(look.hover).border_color(look.keys()).rounded(px(4.)))
+            .children(scroll.map(|scroll| {
+                let reveal = move |row: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+                    if !focus.is_focused(window) || !reveal.take() {
+                        return;
+                    }
+                    // With its border and the padding past the last row.
+                    let row = row.dilate(px(5.));
+                    let (view, at) = (scroll.bounds(), scroll.offset());
+                    let by = (view.top() - row.top()).max(px(0.))
+                        + (view.bottom() - row.bottom()).min(px(0.));
+                    if by != px(0.) {
+                        scroll.set_offset(point(at.x, at.y + by));
+                        window.on_next_frame(|window, _| window.refresh());
+                    }
+                };
+                gpui::canvas(reveal, |_, _, _, _| {}).absolute().inset_0()
+            }))
     }
 
     fn menu_choice(
@@ -241,18 +271,10 @@ impl EditorState {
             });
             cx.notify();
         };
-        div()
-            .id(id)
-            .role(Role::MenuItem)
+        self.focus_row(id.into(), cx)
             .aria_label(label)
             .aria_expanded(open)
-            .tab_index(0)
-            .flex_shrink_0()
-            .px(px(10.))
-            .py(px(3.))
-            .hover(move |s| s.bg(look.hover))
             .when(open, |s| s.bg(look.hover))
-            .focus_visible(move |s| s.bg(look.keys()))
             .flex()
             .flex_row()
             .items_center()
@@ -373,7 +395,7 @@ impl EditorState {
                     // The fill says the format is on; the keys draw a line.
                     .border_1()
                     .border_color(gpui::transparent_black())
-                    .focus_visible(move |s| s.border_color(look.fg.opacity(0.6)))
+                    .focus_visible(move |s| s.border_color(look.keys()))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -400,6 +422,7 @@ impl EditorState {
         };
         let (next, last) = (along(1), along(4));
         div()
+            .flex_shrink_0()
             .flex()
             .flex_row()
             .items_center()
@@ -447,8 +470,8 @@ impl EditorState {
             copy_action,
         } = self.menu.clone()?;
         let look = self.menu_look();
-        let rule = || div().h(px(1.)).bg(look.border);
-        let group = || div().flex().flex_col().py(px(4.));
+        let rule = || div().flex_shrink_0().h(px(1.)).bg(look.border);
+        let group = || div().flex_shrink_0().flex().flex_col().py(px(4.));
         let edits = !self.read_only;
         let has_sel = !self.selected_range.is_empty();
         let count = suggestions.len();
@@ -474,39 +497,30 @@ impl EditorState {
                 .child(label)
             })
             .collect();
-        let mut handles = self.menu_focus.suggestions.borrow_mut();
-        handles.resize_with(count, || cx.focus_handle().tab_index(0).tab_stop(true));
-        let rows: Vec<_> = (suggestions.into_iter().zip(handles.iter()).enumerate())
-            .map(|(i, (word, focus))| {
+        let rows: Vec<_> = (suggestions.into_iter().enumerate())
+            .map(|(i, word)| {
                 let (range, new) = (range.clone(), word.to_string());
                 let id = ("suggestion-row", i);
                 self.menu_row(id, word.clone(), cx, move |editor, window, cx| {
                     editor.apply_suggestion(range.clone(), &new, window, cx);
                 })
-                .track_focus(focus)
                 .child(word)
             })
             .collect();
-        // A thin scrollbar thumb, shown when the list overflows ~6 rows, so
-        // the scroll is visible.
-        const ROW_H: f32 = 24.0;
-        const PAD: f32 = 4.0;
-        const MAX_H: f32 = 180.0;
-        let rows_h = count as f32 * ROW_H;
-        let view_h = MAX_H - 2.0 * PAD;
+        // A thin scrollbar thumb, shown when the window is too small for the
+        // menu, so the scroll is visible.
+        let (view_h, hidden) = (scroll.bounds().size.height, scroll.max_offset().y);
         let mut thumb_c =
             (self.markdown_style.as_ref()).map_or(rgba(0xffffff66).into(), |s| s.marker);
         thumb_c.a = 0.5;
-        let thumb = (rows_h > view_h).then(|| {
-            let scrolled = (-f32::from(scroll.offset().y)).clamp(0.0, rows_h - view_h);
-            let thumb_h = (view_h * view_h / rows_h).max(24.0);
-            let thumb_top = PAD + scrolled / (rows_h - view_h) * (view_h - thumb_h);
+        let thumb = (hidden > px(0.)).then(|| {
+            let thumb_h = (view_h * (view_h / (view_h + hidden))).max(px(24.));
             div()
                 .absolute()
-                .top(px(thumb_top))
+                .top((view_h - thumb_h) * (-scroll.offset().y / hidden))
                 .right(px(2.))
                 .w(px(6.))
-                .h(px(thumb_h))
+                .h(thumb_h)
                 .rounded(px(3.))
                 .bg(thumb_c)
         });
@@ -626,7 +640,8 @@ impl EditorState {
                     true => beside.right(gpui::relative(1.)).mr(px(2.)),
                     false => beside.left(gpui::relative(1.)).ml(px(2.)),
                 })
-                .bottom(px(below * 24.))
+                // Its row's place, less what is scrolled out below.
+                .bottom(px(below * 24.) - scroll.max_offset().y - scroll.offset().y)
                 .child(
                     gpui::anchored()
                         .anchor(corner)
@@ -642,35 +657,34 @@ impl EditorState {
             .min_w(px(150.))
             // Clip rows + thumb to the rounded box.
             .overflow_hidden()
-            .children(host_item.map(|item| group().child(item)))
-            .children(has_host.then(rule))
-            .children(strip)
-            .children((edits && has_sel).then(rule))
-            .children((count > 0).then(|| {
-                // Shows ~6 rows, the rest scroll.
+            .child(
                 div()
-                    .id("suggestion-menu")
-                    .max_h(px(MAX_H))
+                    .id("context-menu-rows")
+                    .max_h(window.viewport_size().height - EDGE * 2. - px(2.))
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .flex()
                     .flex_col()
-                    .py(px(PAD))
-                    .children(rows)
-            }))
-            .children(status.map(|label| {
-                div()
-                    .px(px(10.))
-                    .py(px(7.))
-                    .text_color(look.fg.opacity(0.55))
-                    .child(label)
-            }))
-            .children((count > 0 || status.is_some()).then(rule))
-            .children(has_words.then(|| group().children(word_rows)))
-            .children(has_words.then(rule))
-            .child(group().children(clipboard))
-            .children(edits.then(rule))
-            .children(edits.then(|| group().children(block_rows)))
+                    .children(host_item.map(|item| group().child(item)))
+                    .children(has_host.then(rule))
+                    .children(strip)
+                    .children((edits && has_sel).then(rule))
+                    .children((count > 0).then(|| group().children(rows)))
+                    .children(status.map(|label| {
+                        div()
+                            .flex_shrink_0()
+                            .px(px(10.))
+                            .py(px(7.))
+                            .text_color(look.fg.opacity(0.55))
+                            .child(label)
+                    }))
+                    .children((count > 0 || status.is_some()).then(rule))
+                    .children(has_words.then(|| group().children(word_rows)))
+                    .children(has_words.then(rule))
+                    .child(group().children(clipboard))
+                    .children(edits.then(rule))
+                    .children(edits.then(|| group().children(block_rows))),
+            )
             .children(thumb);
         // On a window-space top layer that takes the pointer, so a scroll
         // over it doesn't scroll the page.

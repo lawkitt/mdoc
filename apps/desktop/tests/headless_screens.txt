@@ -212,6 +212,7 @@ ask-unfiled
 project-ask-menu
 table-names
 table-names-menu
+table-menu-tall
 table-names-for-ai
 table-name-card
 table-name-wide
