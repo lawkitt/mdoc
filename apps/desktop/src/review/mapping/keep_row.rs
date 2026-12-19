@@ -43,10 +43,8 @@ impl DocumentView {
         });
         self.pii.mapping.cursor = Some(PanelCursor::Header(name));
         window.focus(&self.pii.popup_control_focus(CANCEL, cx), cx);
-        let last = (self.replacement_entries(cx).iter())
-            .rposition(|(_, item)| matches!(item, PanelItem::KeepAnswers(_)));
-        if let Some(last) = last {
-            (self.pii.mapping.list_scroll).scroll_to_item(last, gpui::ScrollStrategy::Nearest);
+        if let Some(answers) = self.keep_answers_at(cx) {
+            (self.pii.mapping.list_scroll).scroll_to_item(answers, gpui::ScrollStrategy::Nearest);
         }
         cx.notify();
     }
@@ -71,14 +69,41 @@ impl DocumentView {
         }
     }
 
-    /// A question its buttons no longer have the keys for is withdrawn.
-    pub(super) fn withdraw_list_keep(&mut self, window: &Window, cx: &App) {
-        if self.pii.mapping.list_keep.is_some()
-            && ![CANCEL, KEEP]
-                .iter()
-                .any(|id| self.pii.popup_control_focus(*id, cx).is_focused(window))
-        {
+    /// The question's buttons in the list, while it still holds.
+    fn keep_answers_at(&self, cx: &App) -> Option<usize> {
+        (self.replacement_entries(cx).iter())
+            .position(|(_, item)| matches!(item, PanelItem::KeepAnswers(_)))
+    }
+
+    /// Whether the list draws the row: only then can a button in it have
+    /// the keys.
+    fn row_drawn(&self, index: usize) -> bool {
+        let state = self.pii.mapping.list_scroll.0.borrow();
+        if state.deferred_scroll_to_item.is_some() {
+            return true;
+        }
+        let height = px(super::panel::ROW_HEIGHT);
+        let top = height * index as f32 + state.base_handle.offset().y;
+        top + height > px(0.) && top < state.base_handle.bounds().size.height
+    }
+
+    /// Withdraw the question once the keys have left its buttons, and take
+    /// them back to the list when the buttons go instead: an undo answered
+    /// it, or it scrolled away. Called while rendering.
+    pub(super) fn withdraw_list_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pii.mapping.list_keep.is_none() {
+            return;
+        }
+        let keys = [CANCEL, KEEP]
+            .iter()
+            .any(|id| self.pii.popup_control_focus(*id, cx).is_focused(window));
+        if !keys {
             self.pii.mapping.list_keep = None;
+        } else if !self
+            .keep_answers_at(cx)
+            .is_some_and(|at| self.row_drawn(at))
+        {
+            self.close_list_keep(window, cx);
         }
     }
 

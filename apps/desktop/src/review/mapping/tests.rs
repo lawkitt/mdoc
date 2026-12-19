@@ -708,39 +708,47 @@ fn names_are_reviewed_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     assert!(cx.debug_bounds("identity-panel").is_some(), "still open");
 }
 
-/// Unticking a name in the list, by ⌫, Space or its checkbox, would show it
-/// in the AI copy in every place: nothing is kept until Keep all is pressed,
-/// and Esc leaves the keys on the name.
+/// Unticking a replaced name in the list, by ⌫, Space or its checkbox, would
+/// show it in the AI copy in every place: the copy changes only after Keep,
+/// and an undo under the question leaves the keys in the list.
 #[gpui::test]
 fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     let source = "Павлова М.С. пишет. Павлова М.С. звонит.";
     app.update(cx, |app, cx| seed(app, source, cx));
-    app.update_in(cx, |app, window, cx| app.go_to_names(window, cx));
+    app.update_in(cx, |app, window, cx| {
+        app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        app.go_to_names(window, cx)
+    });
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let press = |cx: &mut gpui::VisualTestContext, keys: &[&'static str]| {
         for key in keys {
             cx.simulate_keystrokes(key);
             // A focused button is pressed on release.
-            let keystroke = gpui::Keystroke::parse(key).unwrap();
-            cx.simulate_event(gpui::KeyUpEvent { keystroke });
+            if let Ok(keystroke) = gpui::Keystroke::parse(key) {
+                cx.simulate_event(gpui::KeyUpEvent { keystroke });
+            }
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
         }
-        app.read_with(cx, |app, _| app.pii.review.kept_mentions().len())
+        app.read_with(cx, |app, cx| app.text_for_ai(cx).contains("Павлова"))
     };
-    assert_eq!(press(cx, &["backspace", "backspace"]), 0);
-    assert_eq!(press(cx, &["escape", "space", "enter"]), 0, "Cancel has it");
+    assert!(!press(cx, &["backspace", "backspace"]));
+    assert!(!press(cx, &["escape", "space", "enter"]), "Cancel");
     let tick = app.read_with(cx, |app, cx| {
         let (row, _) = &app.replacement_entries(cx)[0];
         Box::leak(format!("entity-tick-{}", row.id).into_boxed_str())
     });
     let tick = cx.debug_bounds(tick).expect("the name's checkbox");
     cx.simulate_click(tick.center(), Default::default());
-    assert_eq!(press(cx, &[]), 0);
-    assert_eq!(press(cx, &["tab", "enter"]), 2, "Keep all keeps");
-    // The keys are back on the name: Space ticks it again.
-    assert_eq!(press(cx, &["space"]), 0);
+    assert!(!press(cx, &[]));
+    assert!(press(cx, &["tab", "enter"]), "Keep both");
+    assert!(!press(cx, &["secondary-z"]));
+    assert!(press(cx, &["backspace", "secondary-shift-z"]));
+    // To the text, after the name, where typing goes.
+    press(cx, &["escape", "!"]);
+    let typed = app.read_with(cx, |app, cx| app.text_for_ai(cx).contains('!'));
+    assert!(typed, "Esc goes on from the list");
 }

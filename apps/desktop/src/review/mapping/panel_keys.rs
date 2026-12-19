@@ -112,7 +112,7 @@ impl DocumentView {
     /// A list that has the keys has them on a row it shows: a scan may still
     /// be finding the first, and a filter or a fold may hide the one they
     /// were on, which no key may then decide.
-    pub(crate) fn land_in_names(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn land_in_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.withdraw_list_keep(window, cx);
         if !self.pii.mapping.focus.is_focused(window) {
             self.pii.mapping.landing = None;
@@ -632,7 +632,12 @@ impl DocumentView {
         } else {
             // A Keep beyond one place asks on the name's card first, as the
             // card's own Keep does (#1432 review).
-            self.activate_annotation(annotation, window, cx);
+            // From the list, a comparison over the text closes for the card.
+            if panel {
+                self.open_from_panel(annotation, window, cx);
+            } else {
+                self.activate_annotation(annotation, window, cx);
+            }
             self.keep_asking(scope, window, cx);
             if self.pii.mapping.confirm_keep.is_none() {
                 self.pii.dismiss_popup();
