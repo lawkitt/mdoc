@@ -38,7 +38,7 @@ impl Workspace {
         .children(
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
         );
-        let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
+        let header = ui::title_bar(bar, None, window, theme);
         let content = match &page.loaded {
             Ok(reply) => self.reply_content(reply, cx),
             Err(error) => div()

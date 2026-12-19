@@ -130,7 +130,6 @@ impl Workspace {
             return self.home_view(window, cx);
         };
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
         let detached = self.window.title.detached.get();
         let bar = ui::title_drag(
             div()
@@ -153,7 +152,7 @@ impl Workspace {
         .children(
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
         );
-        let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
+        let header = ui::title_bar(bar, None, window, theme);
         let content = self.unlocked_project_page(&project, window, cx);
         let body = div()
             .id("project-page-scroll")

@@ -409,7 +409,6 @@ impl Workspace {
     /// categories itself while the sidebar is collapsed (#1430).
     fn settings_page_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let p = theme.pdf_style();
         let detached = self.window.title.detached.get();
         let inline = !self.sidebar.visible();
         self.settings
@@ -436,7 +435,7 @@ impl Workspace {
         .children(
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
         );
-        let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
+        let header = ui::title_bar(bar, None, window, theme);
         let body = div().flex_1().min_h_0().child(self.settings.clone());
         div()
             .size_full()
