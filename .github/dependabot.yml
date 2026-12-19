@@ -19,6 +19,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # The 14-day publish-age rule (deny.toml): a younger release waits.
+    # Security updates are not held back.
+    cooldown:
+      default-days: 14
     # Cargo accepts only `auto` or `lockfile-only` here, so a bump the manifest
     # does not allow can still arrive as a lockfile-only PR: `just lint` runs
     # `cargo metadata --locked` and fails it (ADR 0053).
@@ -36,9 +40,15 @@ updates:
       - dependency-name: "gpui-component"
       - dependency-name: "gpui-kit-assets"
       - dependency-name: "gpui-fps"
+      # mdoc-import's HEIC reader shares GPUI's `windows`: it moves with GPUI.
+      - dependency-name: "windows"
       # Exact-pinned: preview rendering changes between releases (ADR 0053).
       - dependency-name: "docxide-pdf"
     groups:
+      # gpui-pdf's hayro and mdoc-import's hayro-ccitt (a decoder hayro already
+      # brings) move together, or the tree holds two hayro-ccitts.
+      hayro:
+        patterns: ["hayro*"]
       # One PR for the routine patch/minor sweep instead of a dozen; majors
       # still come through individually so they get a proper look.
       cargo-minor:
@@ -54,6 +64,8 @@ updates:
     directories: ["/", "/.github/actions/setup"]
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 14
     groups:
       actions-all:
         patterns: ["*"]
