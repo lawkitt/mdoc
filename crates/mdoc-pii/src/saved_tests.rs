@@ -1745,3 +1745,61 @@ fn a_pending_mention_of_a_merged_name_reopens_under_its_own_name() {
     .collect();
     assert_eq!(pending, [(8..12, alex_key)]);
 }
+
+/// PR #1965's first review, finding 1: a proposal of a name its table had
+/// merged into B, merged here with B into C, is its own name's again once
+/// the table unmerges it elsewhere.
+#[test]
+fn a_proposal_of_a_name_merged_in_its_table_follows_an_unmerge_after_a_merge_here() {
+    let text = "Ann met Bob and Cy.";
+    let door = door(&Review::default());
+    let [ann, bob, cy] = ["Ann", "Bob", "Cy"].map(|wording| {
+        door.new_name(Category::Person, &[wording], None).unwrap()[0]
+            .name
+            .clone()
+    });
+    door.merge(&ann, &bob).unwrap();
+    let mut review = Review::default();
+    review.set_names(door.clone());
+    review.refresh(text);
+    assert_eq!(review.propose_known(text), 3);
+    let identity = |review: &Review, key: &str| {
+        (review.identities.ids())
+            .find(|id| review.identity(*id).is_some_and(|i| i.key == key))
+            .unwrap()
+    };
+    let (from, into) = (identity(&review, &bob), identity(&review, &cy));
+    review.merge_identity(from, into).unwrap();
+    review.rendering(text).unwrap();
+    door.unmerge(&ann).unwrap();
+    review.rendering(text).unwrap();
+    let plans = review.pending_plans(text, &HashMap::new()).unwrap();
+    let ann_plan = plans.iter().find(|plan| plan.range == (0..3)).unwrap();
+    assert_eq!(*ann_plan.after, *door.name(&ann).unwrap().alias);
+}
+
+/// PR #1965's first review, finding 3: an occurrence split off as an
+/// organization and merged here into a person (two categories, linked
+/// here only) keeps its name when its pin moves to that person: the
+/// person's name in the table gains no wording.
+#[test]
+fn a_split_occurrence_merged_across_categories_writes_no_wording_to_its_target() {
+    let text = "Jordan met Jordan and Lee.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let person = |review: &mut Review, range| {
+        let variant = review.add_manual(text, range, Category::Person).unwrap();
+        review.variant_identity(variant).unwrap()
+    };
+    person(&mut review, 0..6);
+    let lee = person(&mut review, 22..25);
+    let split = review.new_identity(Category::Organization);
+    review.commit_assignment(0, 11..17, split);
+    let door = door(&review);
+    let lee_key = review.identity(lee).unwrap().key.clone();
+    review.merge_identity(split, lee).unwrap();
+    for (range, into) in crate::tests::merged_pins(&review, &[(split, lee)]) {
+        review.commit_assignment(1, range, into);
+    }
+    assert_eq!(held(door.as_ref(), &lee_key), ["Lee"]);
+}
