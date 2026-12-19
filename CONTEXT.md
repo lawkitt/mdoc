@@ -24,7 +24,8 @@ from native text, OCR or both.
 **Copy text** copies it exactly.
 
 **Copy for AI**: copying the full current Markdown with an alias-only note
-asking the AI to keep aliases exactly.
+asking the AI to keep aliases exactly. UI text calls what leaves **the AI
+copy**.
 
 **Restore**: replacing aliases in a pasted AI reply with the primary
 wordings of its mapping. UI label: **Paste AI Reply** (Title Case in menus).
@@ -32,8 +33,8 @@ wordings of its mapping. UI label: **Paste AI Reply** (Title Case in menus).
 **Reply box**: the Share panel's "AI reply" field: a paste restores at once
 and is saved as an **AI reply** once it settles.
 
-**Reply view**: the view switcher's read-only Reply segment, restoring the
-box's reply live.
+**Reply view**: the reply box's reply restored live over the document,
+read-only; iPhone's Reply pane.
 
 **Reply page**: a saved AI reply, read-only, restored afresh each time it
 shows.
@@ -43,8 +44,7 @@ shows.
 **Unresolved token**: an alias-shaped token in AI output that matches no
 identity of the mapping, such as an invented `PERSON_9`.
 
-**Home**: the page shown with no document: drop zone, quick actions and the
-**Continue** strip.
+**Home**: the library page: **Continue**, Projects and Unfiled documents.
 
 **Command palette**: the ⌘K search over actions, titles and Project names.
 
@@ -52,9 +52,8 @@ identity of the mapping, such as an invented `PERSON_9`.
 text** (syntax hidden); a match that **crosses formatting** spans several
 source ranges.
 
-**Document header**: the title-bar row above a document.
-
-**Project tree**: the sidebar's stable tree of Projects, each expandable to its documents, and Unfiled; desktop's only document navigation.
+**Project tree**: the sidebar's Projects, each expandable to its documents,
+and Unfiled. UI label: **Library**, beside the document's **Outline**.
 
 ## Models and processing
 
@@ -74,8 +73,6 @@ dictionary they need.
 
 **Setup consent card**: the inline first-use prompt naming a missing model
 and its download size. Avoid "setup wizard".
-
-**State card**: the centered Markdown-pane card of an unconverted document.
 
 **Model comparison**: isolated sequential QA runs on one captured input; each
 keeps a **configuration snapshot** of its model and settings.
@@ -204,14 +201,15 @@ person represents an organization.
 
 **Review candidate**: a detected span proposed for replacement.
 
-**Replacements panel**: the searchable overview beside the editor, grouped by
-entity.
+**Replacements panel**: the searchable list of names beside the editor. UI
+label: **Names**, in the side panel with Share and Notes.
 
-**Triage focus**: focus moving to the next undecided mention after a
-decision.
+**Name card**: what a click on a name in the text opens to decide it.
 
-**Scope**: This mention, Same wording or Entire entity; the reach of one
-alias, category, Apply, Undo or Keep action.
+**Possible match**: a mention that may be someone else, decided on its card.
+
+**Scope**: the reach of one alias, category, Apply, Undo or Keep action. UI
+labels: **All N places**, **Only here**; the keys add same wording.
 
 **Manual addition**: selected missed text made a proposal. UI label:
 **Replace · Person ▾**, a split pill.
@@ -219,11 +217,9 @@ alias, category, Apply, Undo or Keep action.
 **Other category**: the manual-only neutral category with `REDACTED_n`
 aliases.
 
-**Undo replacement**: applied text back to a proposal, alias kept; UI label **Review again**.
-**Keep original**: an Unfiled Keep restoring the original.
-
-**Close review**: hiding candidate highlights while keeping edits; it does not
-establish safe sharing.
+**Undo replacement**: applied text back to a proposal, alias kept; UI label
+**Review again**. **Keep original**: an Unfiled name left in the AI copy; UI
+label **Keep as written**.
 
 ## Spelling
 
@@ -248,8 +244,7 @@ dictionaries, never names.
 **Empty page**: the immediately writable empty Markdown view, also a
 file-drop zone.
 
-**Rail** and **hover reveal**: the collapsed sidebar's icon strip, and the
-Project tree that slides out over the editor on hover.
+**Focus** (desktop): the sidebar and side panel step aside for the text.
 
 **Back/Forward**: per-window history of the documents, Home, Project pages
 and Reply pages viewed.

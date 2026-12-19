@@ -28,7 +28,6 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Desktop:** system-wide hotkeys for Replace Known Names in Clipboard, Restore Clipboard and the shelf, and Open at login.
 - **Desktop:** a localized UI, Russian first; decide first who words the strings that cross FFI.
 - **Desktop:** the spell checker skips names, mentions and aliases, so "Маришей" gets no underline.
-- **Desktop:** measure the sidebar's hover reveal in a native build; over 16.7 ms a frame, try GPUI Fast.
 - **Desktop:** Word export of a restored reply, a delivered document or any export, with no original file involved; `wordcraft-validate` checks the output.
 - **Desktop:** drag a document row out of the Windows companion ([#1260](https://github.com/lawkitt/mdoc/issues/1260)).
 - **Connector:** a call that waits for review, once every host allows more than a minute per tool call.
