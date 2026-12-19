@@ -1683,6 +1683,7 @@ fn a_same_as_across_categories_is_refused_and_changes_nothing() {
         .unwrap();
     let ((_, ann), (_, bob)) = (mention(&view, "Ann"), mention(&view, "Bob"));
     session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(!session.has_unsaved_changes());
     let names = table(&vault, owner());
     let error = session
         .review(ReviewAction::Link {
@@ -1696,4 +1697,5 @@ fn a_same_as_across_categories_is_refused_and_changes_nothing() {
     );
     assert_eq!(session.snapshot().unwrap(), view);
     assert_eq!(table(&vault, owner()), names);
+    assert!(!session.has_unsaved_changes(), "nothing to save");
 }

@@ -345,7 +345,11 @@ impl ReviewText {
             match self.prepare_mapping_change(&action, &source) {
                 Ok(change) => change,
                 Err(error) => {
-                    self.review.restore_identity_snapshot(old);
+                    // A refusal that changed nothing leaves the document
+                    // as it was, its revision included.
+                    if !Arc::ptr_eq(&old, &self.review.identity_snapshot()) {
+                        self.review.restore_identity_snapshot(old);
+                    }
                     return Err(CoreError::review(error));
                 }
             };

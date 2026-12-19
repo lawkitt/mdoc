@@ -1874,3 +1874,43 @@ fn a_merge_across_categories_is_refused_and_changes_nothing() {
     assert_eq!(plans(&review), before);
     assert_eq!(review.save_names(text).unwrap().assignments.len(), 1);
 }
+
+/// The stage's third reading, item 1: a link made here and undone in the
+/// table, then one of the two names recategorized there, leaves each
+/// mention its own name's alias: (proposed, own) for Ann, then for Bob.
+fn unlinked_then_recategorized(ann_moves: bool) -> [(String, String); 2] {
+    let text = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let [ann, bob] = [0..3, 8..11].map(|range| {
+        let variant = review.add_manual(text, range, Category::Person).unwrap();
+        review.variant_identity(variant).unwrap()
+    });
+    let door = door(&review);
+    let key = |id: u64| review.identity(id).unwrap().key.clone();
+    let keys = [key(ann), key(bob)];
+    review.merge_identity(ann, bob).unwrap();
+    review.rendering(text).unwrap();
+    door.unmerge(&keys[0]).unwrap();
+    let moved = &keys[if ann_moves { 0 } else { 1 }];
+    door.set_category(moved, Category::Organization).unwrap();
+    review.rendering(text).unwrap();
+    let plans = review.pending_plans(text, &HashMap::new()).unwrap();
+    let proposed = |start: usize| {
+        (plans.iter().find(|plan| plan.range.start == start))
+            .unwrap()
+            .after
+            .to_string()
+    };
+    let own = |key: &str| door.name(key).unwrap().alias;
+    [(proposed(0), own(&keys[0])), (proposed(8), own(&keys[1]))]
+}
+
+#[test]
+fn a_link_undone_in_the_table_then_its_name_recategorized_gives_each_its_own_alias() {
+    for ann_moves in [true, false] {
+        for (proposed, own) in unlinked_then_recategorized(ann_moves) {
+            assert_eq!(proposed, own, "Ann recategorized: {ann_moves}");
+        }
+    }
+}

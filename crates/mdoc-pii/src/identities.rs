@@ -121,6 +121,8 @@ pub(super) struct SetAside {
 }
 /// The names a door links into each name, by that name's id.
 type Links = HashMap<String, Vec<String>>;
+/// A merge of two categories, refused (Decision 48 of #1527).
+const OTHER_CATEGORY: &str = "Give both the same category first, then merge them.";
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
 #[derive(Default)]
 pub(super) struct IdentityStore {
@@ -814,7 +816,7 @@ impl Review {
     }
     /// A merge made here and undone in the table since, by another
     /// document or its Project, leaves each place not yet replaced its own
-    /// name's. One linked here only, across categories, is no table's.
+    /// name's.
     pub(super) fn drop_undone_links(&mut self) {
         let door = self.names.names.clone();
         let undone: Vec<u64> = (self.variants().iter())
@@ -823,7 +825,7 @@ impl Review {
                 let own = self.identity(variant.identity)?;
                 let into = self.identity(target)?;
                 let (own_group, group) = (door.shown(&own.key)?, door.shown(&into.key)?);
-                (own.category == into.category && own_group.id != group.id).then_some(variant.id)
+                (own_group.id != group.id).then_some(variant.id)
             })
             .collect();
         for variant in undone {
@@ -1941,6 +1943,15 @@ impl Review {
         self.merge_identity_as(from, target)
     }
     fn merge_identity_as(&mut self, from: u64, target: u64) -> Result<(), String> {
+        // Two categories are never one name (Decision 48 of #1527): the
+        // user changes one first (docs/specs/names-actions.md). Refused
+        // before anything, the document's revision included.
+        let category = |id: u64| self.identity(id).map(|identity| identity.category);
+        if let (Some(from), Some(target)) = (category(from), category(target))
+            && from != target
+        {
+            return Err(OTHER_CATEGORY.into());
+        }
         self.revision.advance();
         if from == target {
             return Ok(());
@@ -1970,13 +1981,6 @@ impl Review {
             .any(|id| id != from && self.identity(id).is_some_and(|i| i.owner == Some(from)));
         if owns && !owner {
             return Err("Choose a person or organization as owner.".into());
-        }
-        // Two categories are never one name (Decision 48 of #1527): the
-        // user changes one first (docs/specs/names-actions.md).
-        const OTHER_CATEGORY: &str = "Give both the same category first, then merge them.";
-        let category = |id: u64| self.identity(id).map(|identity| identity.category);
-        if category(from) != category(target) {
-            return Err(OTHER_CATEGORY.into());
         }
         // Its door links the names.
         match self.names.names.merge(&key, &into) {
