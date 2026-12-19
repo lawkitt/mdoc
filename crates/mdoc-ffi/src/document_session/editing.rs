@@ -4,7 +4,6 @@
 //! changed (`mdoc_pii` `edited`). Each edit returns a small `Typed`, never the
 //! whole snapshot: the view already shows the text. The save that follows
 //! is `save_pending`'s, as after a review tap.
-use super::review::FormatEdit;
 pub use super::review::Typed;
 use super::{DocumentSession, JobProgress, JobStage, ReviewSnapshot, no_document, span};
 use crate::{CoreError, editor::EditorEdit, setup::DetectorPaths, text::TextRange};
@@ -29,15 +28,11 @@ impl DocumentSession {
     pub fn format_text(&self, edits: Vec<EditorEdit>) -> Result<Typed, CoreError> {
         let edits: Vec<_> = edits
             .into_iter()
-            .map(|edit| FormatEdit {
-                range: span(edit.range),
-                text: edit.text,
-                copied: edit.copied.map(span),
-            })
+            .map(|edit| (span(edit.range), edit.text))
             .collect();
         let mut guard = self.lock_document();
         let document = guard.as_mut().ok_or_else(no_document)?;
-        document.review.format_edit(edits)
+        document.review.format_edit(&edits)
     }
 
     /// The next typed edit starts an undo step of its own: the caret moved
@@ -291,68 +286,6 @@ mod tests {
         );
         // Nothing owed: the snapshot as it is.
         assert_eq!(session.scan_edits(None, None).unwrap(), done);
-    }
-
-    /// A duplicated table row keeps its names: the copy's aliases are
-    /// replaced mentions, not bare text, through Undo, Redo and a save.
-    #[test]
-    fn a_duplicated_row_keeps_its_names() {
-        let scratch = Scratch::new();
-        let vault = Vault::open(scratch.path().display().to_string(), vec![3; 32]).unwrap();
-        let session = DocumentSession::new();
-        let text = "| Who | For |\n| --- | --- |\n| Ann Lee | Northwind Ltd |\n\nAnn Lee signed.\n";
-        session.import_text(text.into(), "Deal".into()).unwrap();
-        for (name, category) in [
-            ("Ann Lee", super::super::Category::Person),
-            ("Northwind Ltd", super::super::Category::Organization),
-        ] {
-            session
-                .add_selection(at(text, name), Some(category))
-                .unwrap();
-        }
-        let replaced = session.replace_all().unwrap();
-        let row = "| PERSON_1 | ORG_1 |\n";
-        assert!(replaced.text.contains(row), "{}", replaced.text);
-        // Each replaced mention's alias in the text and its real name.
-        let names = |snapshot: &ReviewSnapshot| -> Vec<(String, String)> {
-            (snapshot.mentions.iter())
-                .filter(|m| m.state == MentionState::Replaced)
-                .map(|m| {
-                    let range = m.range.start as usize..m.range.end as usize;
-                    (snapshot.text[range].to_owned(), m.original.clone())
-                })
-                .collect()
-        };
-        let pair = |alias: &str, name: &str| (alias.to_owned(), name.to_owned());
-        let (ann, org) = (pair("PERSON_1", "Ann Lee"), pair("ORG_1", "Northwind Ltd"));
-        let once = [ann.clone(), org.clone(), ann.clone()];
-        let twice = [ann.clone(), org.clone(), ann.clone(), org, ann];
-        assert_eq!(names(&replaced), once);
-
-        let change = crate::editor::editor_table_command(
-            replaced.text.clone(),
-            at(&replaced.text, "ORG_1"),
-            crate::editor::EditorTableCommand::DuplicateRow,
-        )
-        .unwrap();
-        session.format_text(change.edits).unwrap();
-        let doubled = session.discover().unwrap();
-        assert_eq!(
-            doubled.text,
-            replaced.text.replace(row, &format!("{row}{row}"))
-        );
-        assert_eq!(names(&doubled), twice);
-
-        let undone = session.review(ReviewAction::Undo).unwrap();
-        assert_eq!(undone.text, replaced.text);
-        assert_eq!(names(&undone), once);
-        let redone = session.review(ReviewAction::Redo).unwrap();
-        assert_eq!(redone.text, doubled.text);
-        assert_eq!(names(&redone), twice);
-
-        let id = session.save_into_vault(vault.clone()).unwrap().id;
-        let reopened = DocumentSession::new().open_from_vault(vault, id).unwrap();
-        assert_eq!(names(&reopened), twice);
     }
 
     #[test]

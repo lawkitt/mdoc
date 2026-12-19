@@ -12,7 +12,6 @@
 //! once it is exported; until then it lives here, its one place.
 use super::{Focus, ReviewText, Step, StepKind};
 use crate::CoreError;
-use mdoc_history::Copied;
 use mdoc_pii::{Detection, DiscoveryInput, DiscoveryResult, EditedText};
 use std::ops::Range;
 
@@ -44,14 +43,6 @@ pub struct Typed {
     pub broke_alias: bool,
     pub can_undo: bool,
     pub can_redo: bool,
-}
-
-/// One of a command's edits, in the offsets of the text before any of them.
-pub struct FormatEdit {
-    pub range: Range<usize>,
-    pub text: String,
-    /// Where the end of `text` is copied from, if it is.
-    pub copied: Option<Range<usize>>,
 }
 
 impl Run {
@@ -130,48 +121,31 @@ impl ReviewText {
     /// offsets of the text before any of them): a "Formatting" step of its
     /// own, which typing never joins. Edits that change nothing make no
     /// step. Refuses edits outside the text, inside a character or out of
-    /// order, and a copy of other text.
-    pub fn format_edit(&mut self, edits: Vec<FormatEdit>) -> Result<Typed, CoreError> {
+    /// order.
+    pub fn format_edit(&mut self, edits: &[(Range<usize>, String)]) -> Result<Typed, CoreError> {
         let mut end = 0;
-        for edit in &edits {
-            let FormatEdit {
-                range,
-                text,
-                copied,
-            } = edit;
+        for (range, _) in edits {
             if range.start < end
                 || range.start > range.end
                 || range.end > self.text.len()
                 || !self.text.is_char_boundary(range.start)
                 || !self.text.is_char_boundary(range.end)
-                || copied.as_ref().is_some_and(|from| {
-                    !(self.text.get(from.clone())).is_some_and(|copy| text.ends_with(copy))
-                })
             {
                 return Err(CoreError::invalid("The edit is not in the text."));
             }
             end = range.end;
         }
         let applied = self.review.applied().len();
-        let (mut made, mut copies, mut delta) = (Vec::new(), Vec::new(), 0isize);
-        for edit in edits {
-            if self.text.get(edit.range.clone()) == Some(edit.text.as_str()) {
-                continue;
-            }
-            let end = edit.range.start.saturating_add_signed(delta) + edit.text.len();
-            copies.extend(edit.copied.map(|from| Copied {
-                to: end - from.len(),
-                from,
-            }));
-            delta += edit.text.len() as isize - edit.range.len() as isize;
-            made.push((edit.range, edit.text));
-        }
-        let edits = made;
+        let edits: Vec<(Range<usize>, String)> = edits
+            .iter()
+            .filter(|(range, text)| self.text.get(range.clone()) != Some(text.as_str()))
+            .cloned()
+            .collect();
         let new_step = !edits.is_empty();
         if new_step {
             let step = Step::new(StepKind::Formatting, String::new(), Focus::default());
             self.step(step, |document, _| {
-                document.commit_copying(&edits, copies);
+                document.commit_checked(&edits);
                 Ok(())
             })?;
         }
