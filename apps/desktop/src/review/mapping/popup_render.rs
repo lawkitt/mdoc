@@ -293,7 +293,7 @@ impl DocumentView {
     /// A control outside the card's scrolling rows: focusing it must not
     /// scroll them (and shift it between press and release, dropping the
     /// click).
-    fn fixed_control(
+    pub(super) fn fixed_control(
         &self,
         id: impl Into<gpui::ElementId>,
         label: impl Into<SharedString>,

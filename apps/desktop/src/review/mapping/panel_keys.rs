@@ -61,6 +61,8 @@ impl DocumentView {
             PanelItem::Header => Some(PanelCursor::Header(row.id)),
             PanelItem::Mention(annotation, _) => Some(PanelCursor::Mention(*annotation)),
             PanelItem::Category { .. }
+            | PanelItem::KeepQuestion(_)
+            | PanelItem::KeepAnswers(_)
             | PanelItem::Kept(_)
             | PanelItem::Doubt(..)
             | PanelItem::Hint(_) => None,
@@ -100,7 +102,7 @@ impl DocumentView {
             .collect()
     }
 
-    fn cursor_place(&self, cx: &App) -> usize {
+    pub(super) fn cursor_place(&self, cx: &App) -> usize {
         let cursor = self.pii.mapping.cursor;
         (self.names_rows(cx).iter())
             .position(|row| Some(*row) == cursor)
@@ -111,6 +113,7 @@ impl DocumentView {
     /// be finding the first, and a filter or a fold may hide the one they
     /// were on, which no key may then decide.
     pub(crate) fn land_in_names(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.withdraw_list_keep(window, cx);
         if !self.pii.mapping.focus.is_focused(window) {
             self.pii.mapping.landing = None;
             return;
@@ -143,7 +146,7 @@ impl DocumentView {
     /// search is cleared; else back to the text, the panel still open.
     pub(super) fn panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        if self.close_panel_menu(window, cx) {
+        if self.close_panel_menu(window, cx) || self.close_list_keep(window, cx) {
             return;
         }
         let mapping = &mut self.pii.mapping;
@@ -325,13 +328,15 @@ impl DocumentView {
     /// mention's checkbox. The cursor stays on the row.
     fn panel_toggle(&mut self, keep_only: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.pii.mapping.landing = Some(self.cursor_place(cx));
+        // First: the list's question takes the focus to its Cancel.
+        window.focus(&self.pii.mapping.focus, cx);
         match self.pii.mapping.cursor {
             Some(PanelCursor::Header(id)) => {
                 if !keep_only || self.entity_tick(id) != crate::ui::Check::Off {
                     if keep_only {
-                        self.untick(id, None, cx);
+                        self.untick_asking(id, window, cx);
                     } else {
-                        self.toggle_entity(id, cx);
+                        self.toggle_entity(id, window, cx);
                     }
                 }
             }
@@ -345,7 +350,6 @@ impl DocumentView {
             }
             None => {}
         }
-        window.focus(&self.pii.mapping.focus, cx);
         cx.notify();
     }
 
@@ -617,10 +621,11 @@ impl DocumentView {
             (true, false) => Scope::Wording,
             _ => Scope::Mention,
         };
-        if panel {
+        let at_once = annotation & APPLIED_ID != 0 || scope == Scope::Mention;
+        if panel && at_once {
             self.panel_select_mention(annotation, cx);
             self.panel_decide(scope, window, cx);
-        } else if annotation & APPLIED_ID != 0 || scope == Scope::Mention {
+        } else if at_once {
             self.pii.dismiss_popup();
             self.sync_replacement_annotation(annotation, cx);
             self.decide(scope, window, cx);

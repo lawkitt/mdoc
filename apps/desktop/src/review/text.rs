@@ -482,13 +482,20 @@ pub(super) const REPLACED: &str = "Replaced";
 pub(super) const SUGGESTED: &str = "Suggested";
 pub(super) const FOR_AI: &str = "For AI";
 pub(super) const VISIBLE_IN_AI_COPY: &str = "Visible in the AI copy";
-/// A Keep that reaches several places asks first.
+/// A Keep that reaches several places asks first, on the card and in the
+/// list.
 pub(super) fn keep_everywhere(places: usize) -> String {
-    format!("All {places} places will show the original wording in the AI copy.")
+    match places {
+        2 => "The AI copy will show this name in both places.".into(),
+        _ => format!("The AI copy will show this name in all {places} places."),
+    }
 }
-/// The confirmation's Keep, saying how far it reaches.
+/// The question's Keep, saying how far it reaches.
 pub(super) fn keep_all(places: usize) -> String {
-    format!("Keep all {places}")
+    match places {
+        2 => "Keep both".into(),
+        _ => format!("Keep all {places}"),
+    }
 }
 pub(super) fn same_as_name(name: impl Display) -> String {
     format!("Same as {name}")

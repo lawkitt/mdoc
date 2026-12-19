@@ -5,7 +5,7 @@
 use super::KeptName;
 use crate::review::text;
 use crate::{document::DocumentView, review::APPLIED_ID, ui::Check};
-use gpui::Context;
+use gpui::{Context, Window};
 use mdoc_pii::decisions::{Decision, Mentions};
 use std::{ops::Range, sync::Arc};
 
@@ -30,6 +30,12 @@ impl DocumentView {
             }
         }
         (pending, applied)
+    }
+
+    /// How many places unticking the name would keep.
+    pub(super) fn places_to_keep(&self, id: u64) -> usize {
+        let (pending, applied) = self.entity_mentions(id, None);
+        pending.len() + applied.len()
     }
 
     /// Every kept mention with the entity it belongs to. When the review no
@@ -158,9 +164,14 @@ impl DocumentView {
     }
 
     /// A click or Space on an entity row's checkbox.
-    pub(in crate::review) fn toggle_entity(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(in crate::review) fn toggle_entity(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.entity_tick(id) {
-            Check::On => self.untick(id, None, cx),
+            Check::On => self.untick_asking(id, window, cx),
             Check::Off | Check::Mixed => self.retick(id, cx),
         }
     }

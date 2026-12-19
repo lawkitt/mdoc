@@ -9,6 +9,7 @@ use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 mod actions;
 mod checklist;
+mod keep_row;
 mod merge_hint;
 mod panel;
 mod panel_keys;
@@ -158,6 +159,8 @@ pub(super) struct MappingUi {
     /// Keep as written asked to confirm, for this card's mention: a Keep
     /// that reaches several places says what leaves first (#1432).
     pub(super) confirm_keep: Option<KeepAsk>,
+    /// The same question asked in the list, under a name.
+    list_keep: Option<keep_row::ListKeep>,
     /// Inside the alias menu: it stays open while focus is in it, so Tab
     /// reaches its rows from the field.
     pub(super) alias_menu_focus: FocusHandle,
@@ -470,6 +473,7 @@ impl MappingUi {
             scope: Scope::Entity,
             pickers: Pickers::default(),
             confirm_keep: None,
+            list_keep: None,
             target_index: None,
             target_scroll: gpui::UniformListScrollHandle::new(),
             field_error: None,

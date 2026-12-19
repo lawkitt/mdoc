@@ -144,10 +144,10 @@ renders show the screens. Terms are in
   tip says only the state.
 - The name card (336 pt) hides least of its name's table cell;
   opening scrolls to fit it. It shows the wording, "n of N",
-  the category, state and scope, and an alias button with whose name it
-  stands for. Its footer, always in view, is Keep or Review again, then
-  Keep or Replace; only Replace is filled. Keeping in several places asks first.
-  Esc returns to the text or list.
+  category, state, scope, and the alias with whose it is. Its footer, always
+  in view, is Keep or Review again, then Keep or Replace; only Replace is
+  filled. Esc returns to the text or list.
+- Keeping in several places, on card or list, asks first.
 - The alias menu lists New alias, the current name ticked, its category's
   names by their fullest wording, then Other categories.
 

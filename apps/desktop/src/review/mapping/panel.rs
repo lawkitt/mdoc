@@ -72,6 +72,7 @@ pub(super) struct EntriesCache {
     query: String,
     expanded: HashSet<u64>,
     dismissed: usize,
+    keep: Option<super::keep_row::ListKeep>,
     entries: Arc<[PanelEntry]>,
 }
 
@@ -97,6 +98,10 @@ pub(super) enum PanelItem {
     /// "Looks like … · Merge ×" under the header. Not a keyboard
     /// row: its Merge and × are Tab stops.
     Hint(Arc<MergeHint>),
+    /// The question before its name is kept in this many places, then its
+    /// buttons: two lines, as every row is as tall.
+    KeepQuestion(usize),
+    KeepAnswers(usize),
 }
 impl PanelItem {
     pub(super) fn mention(&self) -> Option<u64> {
@@ -310,6 +315,7 @@ impl DocumentView {
     pub(super) fn replacement_entries(&self, cx: &App) -> Arc<[PanelEntry]> {
         let mapping = &self.pii.mapping;
         let query = self.replacement_query(cx);
+        let keep = self.list_keep(cx);
         let revision = (self.pii.review.revision(), self.editor.read(cx).revision());
         if let Some(cached) = mapping.entries_cache.borrow().as_ref()
             && cached.revision == revision
@@ -317,6 +323,7 @@ impl DocumentView {
             && cached.query == query
             && cached.expanded == mapping.expanded
             && cached.dismissed == mapping.dismissed_hint_count()
+            && cached.keep == keep
         {
             return cached.entries.clone();
         }
@@ -335,6 +342,10 @@ impl DocumentView {
                 entries.push(((*row).clone(), PanelItem::Category { entities, mentions }));
             }
             entries.push(((*row).clone(), PanelItem::Header));
+            if let Some(ask) = keep.filter(|ask| ask.name == row.id) {
+                entries.push(((*row).clone(), PanelItem::KeepQuestion(ask.places)));
+                entries.push(((*row).clone(), PanelItem::KeepAnswers(ask.places)));
+            }
             for hint in projection.hints.get(&row.id).into_iter().flatten() {
                 if !(self.hint_names(hint)).is_some_and(|(a, b)| mapping.hint_dismissed(&a, &b)) {
                     entries.push(((*row).clone(), PanelItem::Hint(hint.clone())));
@@ -374,6 +385,7 @@ impl DocumentView {
             filter: mapping.filter,
             expanded: mapping.expanded.clone(),
             dismissed: mapping.dismissed_hint_count(),
+            keep,
             entries: entries.clone(),
         });
         entries

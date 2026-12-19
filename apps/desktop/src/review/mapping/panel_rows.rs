@@ -198,6 +198,8 @@ impl DocumentView {
             PanelItem::Kept(range) => self.kept_row(base, &row, range, cx),
             PanelItem::Doubt(range, name) => self.doubt_row(base, range, &name, cx),
             PanelItem::Hint(hint) => self.hint_row(index, hint, cx),
+            PanelItem::KeepQuestion(places) => self.keep_question_row(index, places),
+            PanelItem::KeepAnswers(places) => self.keep_answers_row(index, places, cx),
         }
     }
 
@@ -255,7 +257,7 @@ impl DocumentView {
         name: String,
         tick: ui::Check,
         cx: &mut Context<Self>,
-        toggle: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        toggle: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme.get();
         // In a Project nothing unticks a tick, as there is no Keep there
@@ -275,7 +277,7 @@ impl DocumentView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 window.focus(&this.pii.mapping.focus, cx);
-                toggle(this, cx);
+                toggle(this, window, cx);
             }))
     }
 
@@ -457,7 +459,7 @@ impl DocumentView {
                 text::replace_with(&row.original, &row.alias),
                 tick,
                 cx,
-                move |this, cx| this.toggle_entity(id, cx),
+                move |this, window, cx| this.toggle_entity(id, window, cx),
             )
             .when(cfg!(test), |v| {
                 v.debug_selector(move || format!("entity-tick-{id}"))
@@ -525,7 +527,7 @@ impl DocumentView {
                     text::replace_word(&word),
                     ui::Check::Off,
                     cx,
-                    move |this, cx| this.retick_mention(id, tick_range.clone(), cx),
+                    move |this, _, cx| this.retick_mention(id, tick_range.clone(), cx),
                 )
                 .when(cfg!(test), |v| {
                     v.debug_selector(move || format!("kept-tick-{start}"))
@@ -657,7 +659,7 @@ impl DocumentView {
                 text::replace_word(&word),
                 ui::Check::On,
                 cx,
-                move |this, cx| this.toggle_mention(annotation, cx),
+                move |this, _, cx| this.toggle_mention(annotation, cx),
             )
             .when(cfg!(test), |v| {
                 v.debug_selector(move || format!("mention-tick-{annotation}"))

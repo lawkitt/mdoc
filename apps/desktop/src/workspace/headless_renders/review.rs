@@ -269,7 +269,14 @@ fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         d.capture(scene)?;
         undo_to(d, view, before)?;
     }
-    Ok(())
+    // ⌫ on a name in two places asks under it.
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
+    d.settle()?;
+    d.key("secondary-up")?;
+    d.key("backspace")?;
+    d.capture("names-keep-asks")?;
+    d.key("escape")?;
+    undo_to(d, view, before)
 }
 
 /// Apply all, then Before/After.
