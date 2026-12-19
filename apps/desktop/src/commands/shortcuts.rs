@@ -664,6 +664,18 @@ pub static SHORTCUTS: &[Shortcut] = &[
     ),
     row(
         Editor,
+        text::RIGHT_CLICK_MENU,
+        &[on!(
+            Editor,
+            EDITOR,
+            &["ctrl-enter", "shift-f10"],
+            mdoc_editor::OpenMenu
+        )
+        // Ctrl+Enter replaces all names there.
+        .other(&["shift-f10", "menu"])],
+    ),
+    row(
+        Editor,
         text::BOLD,
         &[on!(Editor, EDITOR, &["mod-b"], mdoc_editor::Bold).also(&["cmd-b", "ctrl-b"])],
     ),

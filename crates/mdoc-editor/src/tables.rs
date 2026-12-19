@@ -73,6 +73,18 @@ impl EditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let text = self.table_text_bounds(id, offset, window);
+        self.reveal_table_cell(offset, text, cx);
+    }
+
+    /// Scroll a wide table sideways so the cell at `offset` shows, or where
+    /// that is wider than the view, `text` in it.
+    pub(crate) fn reveal_table_cell(
+        &mut self,
+        offset: usize,
+        text: Option<Bounds<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
         let (Some(cell), Some(bounds)) = (self.table_cell_bounds(offset), self.last_bounds) else {
             return;
         };
@@ -81,9 +93,7 @@ impl EditorState {
             return;
         };
         let (mut left, mut right) = (cell.left(), cell.right());
-        if cell.size.width > bounds.size.width
-            && let Some(text) = self.table_text_bounds(id, offset, window)
-        {
+        if let Some(text) = text.filter(|_| cell.size.width > bounds.size.width) {
             let pad = px(TABLE_CELL_PAD);
             (left, right) = (text.left() - pad, text.right() + pad);
         }

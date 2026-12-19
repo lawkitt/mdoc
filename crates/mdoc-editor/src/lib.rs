@@ -123,6 +123,7 @@ actions!(
         ClearFormatting,
         InsertDivider,
         InsertTable,
+        OpenMenu,
         Dismiss,
     ]
 );
@@ -188,6 +189,7 @@ pub fn key_bindings(mac: bool) -> Vec<KeyBinding> {
         KeyBinding::new("cmd-u", Underline, ctx),
         KeyBinding::new("ctrl-u", Underline, ctx),
         KeyBinding::new("escape", Dismiss, ctx),
+        KeyBinding::new("shift-f10", OpenMenu, ctx),
     ];
     bindings.extend(context_menu::key_bindings());
     if mac {
@@ -205,6 +207,8 @@ pub fn key_bindings(mac: bool) -> Vec<KeyBinding> {
             KeyBinding::new("alt-backspace", DeleteWordLeft, ctx),
             KeyBinding::new("alt-delete", DeleteToWordEnd, ctx),
             KeyBinding::new("cmd-backspace", DeleteToLineStart, ctx),
+            // The system's own key for it, which needs no fn.
+            KeyBinding::new("ctrl-enter", OpenMenu, ctx),
         ]);
     } else {
         // Windows and Linux caret moves; macOS keeps ⌥ for words.
@@ -223,6 +227,7 @@ pub fn key_bindings(mac: bool) -> Vec<KeyBinding> {
             KeyBinding::new("ctrl-insert", Copy, ctx),
             KeyBinding::new("shift-insert", Paste, ctx),
             KeyBinding::new("shift-delete", Cut, ctx),
+            KeyBinding::new("menu", OpenMenu, ctx),
         ]);
     }
     bindings
@@ -312,8 +317,9 @@ pub struct Diagnostic {
 /// An open right-click suggestions menu for a diagnostic.
 #[derive(Clone)]
 struct DiagMenu {
-    /// Popup top-left, in window space (rendered on a deferred/anchored layer).
+    /// In window space (rendered on a deferred/anchored layer).
     anchor: Point<Pixels>,
+    side: MenuSide,
     /// The diagnostic's byte range, replaced when a suggestion is chosen.
     range: Range<usize>,
     suggestions: Vec<SharedString>,
@@ -325,6 +331,15 @@ struct DiagMenu {
     flyout: Option<Flyout>,
     /// The host's copy item for the selection, asked when the menu opened.
     copy_action: Option<MenuCopyAction>,
+}
+
+/// How the right-click menu stands at its anchor.
+#[derive(Clone, Copy)]
+enum MenuSide {
+    /// At the pointer, moved to fit the window.
+    Pointer,
+    /// With this corner beside the caret's line, which it never covers.
+    Caret(gpui::Anchor),
 }
 
 /// The room a menu keeps from the window's edges.
@@ -2732,9 +2747,63 @@ impl EditorState {
             self.move_to(offset, cx);
         }
         self.focus(window, cx);
-        // Suggestions when the click lands on a flagged word; the clipboard
-        // verbs (Cut / Copy / Paste) ride along either way.
-        let diagnostic = self.diagnostic_at(offset).map(|d| d.range.clone());
+        let word = self.diagnostic_at(offset).map(|d| d.range.clone());
+        self.open_menu_at(word, offset, anchor, MenuSide::Pointer, cx);
+    }
+
+    /// The right-click menu by key: for the selection or the word at the
+    /// caret, and clear of the caret's line.
+    fn open_menu(&mut self, _: &OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = self.selected_range.clone();
+        if self.layout_is_stale() || self.read_only && selection.is_empty() {
+            return;
+        }
+        self.fit_caret_in_table(window, cx);
+        let Some(mut caret) = self.caret_rect(window) else {
+            return;
+        };
+        if let Some(scroll) = self.autoscroll.clone() {
+            let (view, before) = (scroll.bounds(), scroll.offset());
+            if caret.top() < view.top() || caret.bottom() > view.bottom() {
+                self.fit_caret(window, cx);
+                caret.origin += scroll.offset() - before;
+            }
+        }
+        let (row, _) = self.row_col(self.cursor_offset());
+        if selection.is_empty() && self.image_row_range(row).is_some() {
+            self.menus_at = None;
+            self.image_menu = Some((row, caret.origin));
+            cx.notify();
+            return;
+        }
+        let (corner, anchor) = match caret.center().y * 2. > window.viewport_size().height {
+            true => (
+                gpui::Anchor::BottomLeft,
+                caret.origin - point(px(0.), px(4.)),
+            ),
+            false => (
+                gpui::Anchor::TopLeft,
+                caret.bottom_left() + point(px(0.), px(4.)),
+            ),
+        };
+        // The word all of the selection is in; the caret after a word's last
+        // letter is still at it.
+        let word = (self.diagnostics.iter())
+            .map(|d| d.range.clone())
+            .find(|word| word.start <= selection.start && selection.end <= word.end);
+        self.open_menu_at(word, selection.start, anchor, MenuSide::Caret(corner), cx);
+    }
+
+    fn open_menu_at(
+        &mut self,
+        diagnostic: Option<Range<usize>>,
+        offset: usize,
+        anchor: Point<Pixels>,
+        side: MenuSide,
+        cx: &mut Context<Self>,
+    ) {
+        // Suggestions for a flagged word; the clipboard verbs (Cut / Copy /
+        // Paste) ride along either way.
         self.suggest_task = None;
         let mut suggesting = false;
         if let (Some(range), Some(provider)) = (diagnostic.clone(), self.suggest.as_ref()) {
@@ -2758,6 +2827,7 @@ impl EditorState {
         self.menus_at = None;
         self.menu = Some(DiagMenu {
             anchor,
+            side,
             range,
             suggestions: Vec::new(),
             suggesting,
@@ -3341,17 +3411,30 @@ impl EditorState {
 
     // --- Autoscroll ----------------------------------------------
 
+    /// The same sideways, for the caret's cell in a wide table.
+    fn fit_caret_in_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(mut caret), Some(bounds)) = (self.table_caret_bounds(window), self.last_bounds)
+        {
+            caret.origin -= bounds.origin;
+            self.reveal_table_cell(self.cursor_offset(), Some(caret), cx);
+        }
+    }
+
+    /// The caret as laid out, also in a table's cell.
+    fn caret_rect(&self, window: &mut Window) -> Option<Bounds<Pixels>> {
+        self.table_caret_bounds(window)
+            .or_else(|| self.bounds_for_offset(self.cursor_offset()))
+    }
+
     /// Scroll the host view the least that shows the caret row with up to three
     /// base line heights of context (Zed's `Fit`). Runs after a paint, so the
     /// layout is the one the keyboard change produced.
-    fn fit_caret(&mut self, window: &mut Window) {
+    fn fit_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fit_caret_in_table(window, cx);
         let Some(scroll) = self.autoscroll.clone() else {
             return;
         };
-        let Some(caret) = self
-            .table_caret_bounds(window)
-            .or_else(|| self.bounds_for_offset(self.cursor_offset()))
-        else {
+        let Some(caret) = self.caret_rect(window) else {
             return;
         };
         let viewport = scroll.bounds();
@@ -4128,6 +4211,7 @@ impl Render for EditorState {
             .on_action(cx.listener(Self::show_character_palette))
             .on_action(cx.listener(revealing(Self::undo)))
             .on_action(cx.listener(revealing(Self::redo)))
+            .on_action(cx.listener(Self::open_menu))
             .on_action(cx.listener(Self::dismiss))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_down))

@@ -3113,7 +3113,7 @@ impl Element for EditorElement {
         {
             let editor = self.editor.clone();
             window.defer(cx, move |window, cx| {
-                editor.update(cx, |editor, _| editor.fit_caret(window));
+                editor.update(cx, |editor, cx| editor.fit_caret(window, cx));
             });
         }
     }

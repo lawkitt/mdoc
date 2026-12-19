@@ -142,6 +142,7 @@ pub(crate) const NEW_PARAGRAPH: &str = "New paragraph";
 pub(crate) const LINE_BREAK: &str = "Line break";
 pub(crate) const INDENT: &str = "Indent";
 pub(crate) const OUTDENT: &str = "Outdent";
+pub(crate) const RIGHT_CLICK_MENU: &str = "Right-click menu";
 pub(crate) const BOLD: &str = "Bold";
 pub(crate) const ITALIC: &str = "Italic";
 pub(crate) const UNDERLINE: &str = "Underline";

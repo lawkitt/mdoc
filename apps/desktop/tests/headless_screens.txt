@@ -235,6 +235,7 @@ table-row-menu
 table-column-menu
 table-context-menu
 table-menu-keys
+text-menu-key
 small-names
 small-sidebar
 focus-mode

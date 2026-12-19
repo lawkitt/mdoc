@@ -462,6 +462,7 @@ impl EditorState {
     ) -> Option<impl IntoElement> {
         let DiagMenu {
             anchor,
+            side,
             range,
             suggestions,
             suggesting,
@@ -469,6 +470,12 @@ impl EditorState {
             flyout,
             copy_action,
         } = self.menu.clone()?;
+        let height = window.viewport_size().height;
+        let (menu_corner, room) = match side {
+            MenuSide::Pointer => (gpui::Anchor::TopLeft, height - EDGE),
+            MenuSide::Caret(gpui::Anchor::BottomLeft) => (gpui::Anchor::BottomLeft, anchor.y),
+            MenuSide::Caret(corner) => (corner, height - anchor.y),
+        };
         let look = self.menu_look();
         let rule = || div().flex_shrink_0().h(px(1.)).bg(look.border);
         let group = || div().flex_shrink_0().flex().flex_col().py(px(4.));
@@ -660,7 +667,7 @@ impl EditorState {
             .child(
                 div()
                     .id("context-menu-rows")
-                    .max_h(window.viewport_size().height - EDGE * 2. - px(2.))
+                    .max_h(room - EDGE - px(2.))
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .flex()
@@ -690,6 +697,7 @@ impl EditorState {
         // over it doesn't scroll the page.
         Some(gpui::deferred(
             gpui::anchored()
+                .anchor(menu_corner)
                 .position(anchor)
                 .snap_to_window_with_margin(EDGE)
                 .child(

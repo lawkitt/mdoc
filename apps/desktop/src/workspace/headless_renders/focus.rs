@@ -475,13 +475,14 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
         return Err("a slow press on Insert row below adds no row".into());
     }
     restore(d)?;
-    // By the keys alone: past Paste to Row, into its rows and back, then a
-    // choice, after which the text has the focus again. In the smallest
-    // window.
+    // By the keys alone, from the menu's own key: past Paste to Row, into
+    // its rows and back, then a choice, after which the text has the focus
+    // again. In the smallest window.
     d.resize(720., 480.)?;
-    let at = cell(d)?;
+    cell(d)?;
     let before = text(d)?;
-    press(d, at, MouseButton::Right)?;
+    d.key("shift-f10")?;
+    d.settle()?;
     let keys = |d: &mut Driver, keys: &[&str]| {
         for key in keys {
             d.key(key)?;
@@ -503,6 +504,27 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     if text(d)?.len() <= before.len() || !focused {
         return Err("Return adds no row, or the text lost the focus".into());
     }
+    restore(d)?;
+    // For a selection scrolled out of sight, which comes back with it.
+    d.change(|w, window, cx| {
+        let view = w.active_view().unwrap().clone();
+        let (editor, scroll) = {
+            let view = view.read(cx);
+            (view.editor.clone(), view.scroll.clone())
+        };
+        editor.update(cx, |e, cx| {
+            let at = e.text().find("confidential,").expect("the words");
+            e.set_selection(at..at + 12, cx);
+            e.focus(window, cx);
+        });
+        scroll.set_offset(point(px(0.), px(0.)));
+        window.refresh();
+    })?;
+    d.settle()?;
+    d.key("shift-f10")?;
+    d.settle()?;
+    d.capture_with("text-menu-key", json!({"viewport": [720., 480.]}))?;
+    d.key("escape")?;
     d.resize(1100., 760.)?;
     restore(d)
 }
