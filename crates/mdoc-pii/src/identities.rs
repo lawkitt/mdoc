@@ -288,6 +288,10 @@ impl IdentityStore {
             .filter_map(|id| self.get(id))
             .map(|i| i.alias.as_str())
     }
+    /// Whether identity `id` is the review's: made and not forgotten.
+    pub(super) fn defined(&self, id: u64) -> bool {
+        self.definitions.contains_key(&id)
+    }
     fn get(&self, id: u64) -> Option<&Identity> {
         // Removing a definition is irreversible, including for old snapshots.
         self.definitions.get(&id)?;
@@ -804,10 +808,12 @@ impl Review {
     /// The identity variant `group` is of, whatever its name shows as: what
     /// its occurrences are saved under.
     pub(super) fn own_identity(&self, group: u64) -> Option<u64> {
+        // One whose name its door lacks stays its own: its mentions stay
+        // open rather than drop out of the review.
         self.variant_lineage(group)
             .find_map(|g| self.identities.policy.variants.get(&g.id).copied())
             .or_else(|| self.variant(group).map(|g| g.identity))
-            .filter(|id| self.identities.get(*id).is_some())
+            .filter(|id| self.identities.defined(*id))
     }
     /// [`Self::own_identity`] of the mention at `range`: what a Keep of it
     /// is recorded under, so an unlink leaves it its own name's.
@@ -1819,6 +1825,7 @@ impl Review {
         // at the next refresh, here only those below.
         self.identities.show(self.names.names.as_ref());
         self.identities.indexed = None;
+        *(self.identities.links.lock()).unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         let known: Vec<(u64, String, Category)> = (self.identities.ids())
             .filter_map(|id| (self.identities.get(id)).map(|i| (id, i.key.clone(), i.category)))
             .filter(|(_, key, _)| !key.is_empty())

@@ -1817,11 +1817,22 @@ fn a_name_its_door_lacks_shows_no_alias() {
     review.set_names(door(&Review::default()));
     review.refresh(text);
     assert_eq!(review.identity(ann), None);
+    // Its mention stays open, so its document cannot leave as reviewed.
+    let open: Vec<Range<usize>> = (review.candidates().iter())
+        .map(|candidate| candidate.range.clone())
+        .collect();
+    assert_eq!(open, [0..3]);
     let plans = review
         .pending_plans(text, &HashMap::new())
         .unwrap_or_default();
     assert!(plans.iter().all(|plan| *plan.after != *alias), "{plans:?}");
     assert!(review.render(text).iter().all(|(_, shown)| *shown != alias));
+    // Apply refuses rather than write it under no alias, and a save keeps
+    // the mention a proposal.
+    assert!(review.pending_plans(text, &HashMap::new()).is_err());
+    let saved = review.save_names(text).unwrap();
+    let pending: Vec<Range<usize>> = saved.pending.iter().map(|m| m.range.clone()).collect();
+    assert_eq!(pending, [0..3]);
 }
 
 /// Stage 0's second reading, finding 3: a wording linked by hand to Alex,
