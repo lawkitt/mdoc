@@ -768,17 +768,6 @@ impl Review {
                 self.revision.advance();
             }
         }
-        // A name forgotten since, here or elsewhere, keeps its aliases in
-        // the table: none is an earlier alias here (Decision 16, #1696). A
-        // merge may have brought one in from an identity this review still
-        // had; kept, every join would number its holder again (#1533).
-        let forgotten: Vec<String> = (door.names().into_iter())
-            .filter(|name| name.forgotten)
-            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
-            .collect();
-        if self.identities.drop_retired(&forgotten) {
-            self.revision.advance();
-        }
     }
 
     /// For each replaced occurrence whose text is not the alias of the

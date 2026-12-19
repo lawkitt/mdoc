@@ -241,11 +241,9 @@ pub struct Review {
 #[derive(Clone)]
 struct Door {
     names: Arc<dyn names::Names>,
-    /// The same table when it is a [`local_names::LocalNames`], which takes
-    /// names and aliases the review brings from its mapping by hand.
+    /// The same table when it is a [`local_names::LocalNames`], which
+    /// takes the aliases its text holds and gives a name an alias alone.
     local: Option<Arc<local_names::LocalNames>>,
-    /// The table is the review's alone, not its owner's.
-    own: bool,
 }
 impl Default for Door {
     fn default() -> Self {
@@ -253,7 +251,6 @@ impl Default for Door {
         Self {
             names: local.clone(),
             local: Some(local),
-            own: true,
         }
     }
 }

@@ -17,7 +17,7 @@ use super::{
     restore::{MAX_ALIAS_NUMBER, parse_alias},
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -65,20 +65,6 @@ struct Table {
     given: HashMap<Category, u64>,
 }
 
-/// A name as [`LocalNames::adopt`] takes it from a review's identities:
-/// under its id, with its aliases, wordings and the ids merged into it.
-/// The review's own identities go with #1700, and this with them.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Taught {
-    pub(crate) id: String,
-    pub(crate) absorbed: Vec<String>,
-    pub(crate) alias: String,
-    pub(crate) previous: Vec<String>,
-    pub(crate) category: Category,
-    pub(crate) custom: bool,
-    pub(crate) originals: Vec<Arc<str>>,
-}
-
 /// The door over a table in memory: see the module's comment.
 #[derive(Debug, Default)]
 pub struct LocalNames {
@@ -88,82 +74,6 @@ pub struct LocalNames {
 impl LocalNames {
     pub fn new() -> Arc<Self> {
         Arc::default()
-    }
-
-    /// `names` under their ids, each with its aliases and wordings; an id
-    /// held already takes the aliases and wordings it lacks, but for a
-    /// forgotten one, which takes no wording. The ids merged into a name
-    /// new to it are linked into it.
-    pub(crate) fn adopt(&self, names: &[Taught]) {
-        let mut table = self.lock();
-        let mut new = HashSet::new();
-        let mut taught = false;
-        for name in names.iter().filter(|name| !name.id.is_empty()) {
-            let at = match table.at.get(&name.id) {
-                Some(&at) => at,
-                None => table.push_new(
-                    &mut new,
-                    Name {
-                        id: name.id.clone(),
-                        alias: name.alias.clone(),
-                        custom: name.custom,
-                        earlier: Vec::new(),
-                        category: name.category,
-                        wordings: Vec::new(),
-                        merged_into: None,
-                        changed: 0,
-                    },
-                ),
-            };
-            for alias in std::iter::once(&name.alias).chain(&name.previous) {
-                table.hold(at, alias);
-            }
-            // A forgotten name stays forgotten: no wording of it comes
-            // back (rollup #1630, finding 2).
-            if table.names[at].forgotten() {
-                continue;
-            }
-            for wording in &name.originals {
-                if table.names[at].number_of(wording).is_none() {
-                    table.names[at].wordings.push(Some(wording.clone()));
-                    taught = true;
-                }
-            }
-        }
-        // A name new to it is linked as its mapping links it, a fresh
-        // table's every name (#1632's review, round 2, finding 4). A name
-        // it held keeps its links: its own merges and unmerges are newer
-        // than the mapping's (round 3, finding 2).
-        for name in names.iter().filter(|name| !name.id.is_empty()) {
-            let Some(&root) = table.at.get(&name.id) else {
-                continue;
-            };
-            for absorbed in name.absorbed.iter().filter(|id| !id.is_empty()) {
-                if !table.at.contains_key(absorbed) {
-                    let held = &table.names[root];
-                    let linked = Name {
-                        id: absorbed.clone(),
-                        alias: held.alias.clone(),
-                        custom: held.custom,
-                        earlier: Vec::new(),
-                        category: held.category,
-                        wordings: Vec::new(),
-                        merged_into: None,
-                        changed: 0,
-                    };
-                    table.push_new(&mut new, linked);
-                }
-                if new.contains(absorbed) {
-                    // One it shows apart in another category stays.
-                    let _ = table.link(absorbed, &name.id);
-                }
-            }
-        }
-        // A wording or name it took is a change an open review's index
-        // follows (#1650's review, finding 3).
-        if taught || !new.is_empty() {
-            table.revision += 1;
-        }
     }
 
     /// Aliases held now or before by names it does not know: each is
@@ -176,6 +86,34 @@ impl LocalNames {
                 table.push(Name::alias_only(alias, category));
             }
         }
+    }
+
+    /// `names` as they are, under their ids, where it holds none of them
+    /// yet: a table a test starts from.
+    #[cfg(test)]
+    pub(crate) fn put(&self, names: &[NameView]) {
+        let mut table = self.lock();
+        for view in names {
+            if table.at.contains_key(&view.id) {
+                continue;
+            }
+            let slots = (view.wordings.iter().map(|(n, _)| *n as usize + 1).max()).unwrap_or(0);
+            let mut wordings = vec![None; slots];
+            for (n, wording) in &view.wordings {
+                wordings[*n as usize] = Some(wording.clone());
+            }
+            table.push(Name {
+                id: view.id.clone(),
+                alias: view.alias.clone(),
+                custom: view.custom,
+                earlier: view.earlier.clone(),
+                category: view.category,
+                wordings,
+                merged_into: view.merged_into.clone(),
+                changed: 0,
+            });
+        }
+        table.revision += 1;
     }
 
     /// A new name holding `alias` and no wording, unless a name holds it.
@@ -233,32 +171,13 @@ impl LocalNames {
         Some((id, alias))
     }
 
-    /// `review` asks this table from now on, which first takes every name
-    /// and alias the review holds, as it was asking before.
+    /// `review` asks this table from now on, which keeps every alias its
+    /// text holds off the names it makes.
     pub fn attach(self: &Arc<Self>, review: &mut Review) {
-        self.attach_as(review, false);
-    }
-
-    /// [`Self::attach`]; `own`: the table is the review's alone (one it
-    /// was restored or moved with), whose names the next table it takes
-    /// learns too. A shared table's other names stay with their owner.
-    pub(crate) fn attach_as(self: &Arc<Self>, review: &mut Review, own: bool) {
-        self.adopt(&review.held_names());
         self.learn(review.text_tokens.iter().cloned());
-        if review.names.own
-            && let Some(local) = &review.names.local
-        {
-            let before = local.names();
-            self.adopt(&(before.iter().map(taught).collect::<Vec<_>>()));
-            let given = (before.iter())
-                .flat_map(|n| std::iter::once(&n.alias).chain(&n.earlier))
-                .filter_map(|alias| parse_alias(alias));
-            self.learn_given(given.collect::<Vec<_>>());
-        }
         review.set_door(super::Door {
             names: self.clone(),
             local: Some(self.clone()),
-            own,
         });
     }
 
@@ -339,19 +258,6 @@ fn checks(kind: &NameStepKind, prior: &HashMap<NameId, u64>, at: u64) -> Vec<Nam
         .collect()
 }
 
-/// A view as `adopt` takes it.
-fn taught(view: &NameView) -> Taught {
-    Taught {
-        id: view.id.clone(),
-        absorbed: Vec::new(),
-        alias: view.alias.clone(),
-        previous: view.earlier.clone(),
-        category: view.category,
-        custom: view.custom,
-        originals: view.wordings.iter().map(|(_, w)| w.clone()).collect(),
-    }
-}
-
 impl Name {
     fn alias_only(alias: String, category: Category) -> Self {
         Self {
@@ -382,11 +288,6 @@ impl Name {
 }
 
 impl Table {
-    /// [`Self::push`], noting `name` as new.
-    fn push_new(&mut self, new: &mut HashSet<NameId>, name: Name) -> usize {
-        new.insert(name.id.clone());
-        self.push(name)
-    }
     /// Each name's `changed`, by id.
     fn changed(&self) -> HashMap<NameId, u64> {
         (self.names.iter())
@@ -417,17 +318,6 @@ impl Table {
         }
         self.names.push(name);
         at
-    }
-    /// `alias` becomes an earlier alias of name `at`, unless a name holds it.
-    fn hold(&mut self, at: usize, alias: &str) {
-        if self.aliases.contains_key(alias) {
-            return;
-        }
-        self.aliases.insert(alias.to_string(), at);
-        self.names[at].earlier.push(alias.to_string());
-        if let Some((category, number)) = parse_alias(alias) {
-            self.give(category, number);
-        }
     }
     fn give(&mut self, category: Category, number: u64) {
         let given = self.given.entry(category).or_default();
@@ -987,39 +877,6 @@ mod tests {
         assert_eq!(names.alias_holder("PERSON_2").map(|id| id.len()), Some(32));
         let (_, alias) = names.issue(Category::Person).unwrap();
         assert_eq!(alias, "PERSON_4");
-    }
-
-    #[test]
-    fn adopted_names_keep_their_ids_aliases_and_wordings() {
-        let names = LocalNames::new();
-        let boris = Taught {
-            id: "b".repeat(32),
-            absorbed: Vec::new(),
-            alias: "PERSON_7".into(),
-            previous: vec!["BORIS".into()],
-            category: Category::Person,
-            custom: false,
-            originals: vec![Arc::from("Boris")],
-        };
-        names.adopt(std::slice::from_ref(&boris));
-        let view = names.name(&boris.id).unwrap();
-        assert_eq!(
-            (view.alias.as_str(), view.earlier.as_slice()),
-            ("PERSON_7", &["BORIS".to_string()][..])
-        );
-        assert_eq!(names.alias_holder("BORIS"), Some(boris.id.clone()));
-        assert_eq!(
-            names.next_alias(Category::Person).as_deref(),
-            Some("PERSON_8")
-        );
-        let named = names.name_wordings(&[(Category::Person, "Boris")]).unwrap();
-        assert_eq!(
-            named,
-            [Named::One(NameRef {
-                name: boris.id.clone(),
-                wording: 0
-            })]
-        );
     }
 
     #[test]

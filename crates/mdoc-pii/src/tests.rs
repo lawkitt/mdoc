@@ -47,30 +47,16 @@ pub(crate) fn views_of(here: &[crate::restore::Here]) -> Vec<crate::names::NameV
         .collect()
 }
 
-/// `names` taught to `review`'s door, when it is one in memory, each with the names
-/// merged into it, then their wordings proposed where `source` holds
-/// them: a review that lacks its table's names (tests).
+/// `names` put in `review`'s door, when it is one in memory, then their
+/// wordings proposed where `source` holds them: a review that lacks its
+/// table's names (tests).
 pub(crate) fn seeded(
     review: &mut Review,
     names: &[crate::names::NameView],
     source: &str,
 ) -> Vec<u64> {
-    let taught: Vec<crate::local_names::Taught> = (names.iter())
-        .map(|name| crate::local_names::Taught {
-            id: name.id.clone(),
-            absorbed: (names.iter())
-                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
-                .map(|other| other.id.clone())
-                .collect(),
-            alias: name.alias.clone(),
-            previous: name.earlier.clone(),
-            category: name.category,
-            custom: name.custom,
-            originals: name.wordings.iter().map(|(_, w)| w.clone()).collect(),
-        })
-        .collect();
     if let Some(local) = &review.names.local {
-        local.adopt(&taught);
+        local.put(names);
     }
     review.seed_proposing(names, source).0
 }
@@ -4238,36 +4224,6 @@ fn a_mark_made_again_after_not_a_name_keeps_the_old_decision() {
 /// mapping that never had the merge (its Project deleted, the document
 /// Unfiled). A scan rebuilds the review's taken aliases from its text; the
 /// next new name is still never given an alias an identity here holds,
-/// current or earlier.
-#[test]
-fn a_new_name_never_takes_an_alias_a_merged_name_holds() {
-    let source = "Boris Ivanov met Anna Petrova and Clara Moss.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let mark = |review: &mut Review, name: &str| {
-        let at = source.find(name).unwrap();
-        let group = review
-            .add_manual(source, at..at + name.len(), Category::Person)
-            .unwrap();
-        review.variant_identity(group).unwrap()
-    };
-    let boris = mark(&mut review, "Boris Ivanov");
-    let anna = mark(&mut review, "Anna Petrova");
-    assert_eq!(review.identity(anna).unwrap().alias, "PERSON_2");
-    review.merge_identity(anna, boris).unwrap();
-    review.refresh(source);
-    // The door of a mapping that knows Boris only.
-    let names = crate::local_names::LocalNames::new();
-    names.learn(["PERSON_1".to_string()]);
-    names.attach(&mut review);
-    assert_ne!(review.next_alias(Category::Person), "PERSON_2");
-    let clara = mark(&mut review, "Clara Moss");
-    let alias = review.identity(clara).unwrap().alias.clone();
-    assert!(
-        !["PERSON_1", "PERSON_2"].contains(&alias.as_str()),
-        "{alias}"
-    );
-}
 
 /// #1596: the index that finds a wording's identity reads the door: a
 /// wording another document gave the name since names it here too.
@@ -4296,26 +4252,6 @@ fn the_index_reads_its_names_wordings_from_the_door() {
 }
 
 /// Review of #1626, finding 2: a review that leaves a shared door for
-/// another takes its own names there, not the other names of the first.
-#[test]
-fn a_review_takes_only_its_own_names_to_its_next_door() {
-    let first = crate::local_names::LocalNames::new();
-    let mut other = Review::default();
-    first.attach(&mut other);
-    (other.add_manual("Zed paid.", 0..3, Category::Person)).unwrap();
-    let mut review = Review::default();
-    first.attach(&mut review);
-    let ann = (review.add_manual("Ann signed.", 0..3, Category::Person)).unwrap();
-    let ann = review
-        .identity(review.variant_identity(ann).unwrap())
-        .unwrap()
-        .key
-        .clone();
-    let next = crate::local_names::LocalNames::new();
-    next.attach(&mut review);
-    assert!(next.name(&ann).is_some());
-    assert!(!(next.names().iter()).any(|name| name.wordings.iter().any(|(_, w)| &**w == "Zed")));
-}
 
 /// Review of #1626, findings 4 and 5: a rename to an alias another
 /// member's name holds is refused, but a name takes back its own earlier
@@ -4393,8 +4329,7 @@ fn a_renames_undo_and_redo_go_through_the_door() {
 }
 
 /// #1621: an Undo of a merge unlinks the names in the door and gives the
-/// merged name back its earlier aliases: its name's `earlier` and the
-/// merge record's.
+/// merged name back its alias and earlier aliases.
 #[test]
 fn an_undone_merge_gives_back_the_earlier_aliases() {
     let (mut review, ann, bob) = ann_and_bob();
@@ -4404,8 +4339,6 @@ fn an_undone_merge_gives_back_the_earlier_aliases() {
     review.merge_identity(bob, ann).unwrap();
     let merged = review.identity_snapshot();
     assert!(review.names().name(&bob_key).unwrap().merged_into.is_some());
-    let held = review.earlier_aliases(ann);
-    assert!(held.contains(&"WITNESS".to_string()), "{held:?}");
     review.restore_identity_snapshot(before);
     assert_eq!(review.names().name(&bob_key).unwrap().merged_into, None);
     assert_eq!(review.identity(bob).unwrap().alias, "WITNESS");
@@ -4637,59 +4570,8 @@ fn a_category_step_refuses_a_group_that_changed() {
 }
 
 /// #1632's review, round 2, finding 4: a fresh door takes a mapping's
-/// links with its names, so a stale merge is refused after a reopen.
-#[test]
-fn a_fresh_door_keeps_the_mappings_links() {
-    use crate::local_names::{LocalNames, Taught};
-    let name = |id: &str, alias: &str, absorbed: &[&str], originals: &[&str]| Taught {
-        id: id.into(),
-        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: originals.iter().map(|&o| Arc::from(o)).collect(),
-    };
-    let names = LocalNames::new();
-    names.adopt(&[
-        name("mia", "PERSON_2", &["ann"], &["Mia Fox", "Ann Lee"]),
-        name("kim", "PERSON_3", &[], &["Kim Ray"]),
-    ]);
-    assert_eq!(names.shown("ann").unwrap().id, "mia");
-    assert!(matches!(
-        names.merge("ann", "kim"),
-        Err(NameError::Merged(_))
-    ));
-    names.set_category("mia", Category::Organization).unwrap();
-    assert_eq!(names.name("ann").unwrap().category, Category::Organization);
-}
 
 /// #1632's review, round 3, finding 2: adopting a mapping again leaves a
-/// name it holds as its own links have it: an unmerge since stands.
-#[test]
-fn adopting_again_keeps_an_unmerge() {
-    use crate::local_names::{LocalNames, Taught};
-    let name = |id: &str, alias: &str, absorbed: &[&str], wording: &str| Taught {
-        id: id.into(),
-        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec![Arc::from(wording)],
-    };
-    let mapping = [
-        name("mia", "PERSON_2", &["ann"], "Mia Fox"),
-        name("ann", "PERSON_1", &[], "Ann Lee"),
-    ];
-    let names = LocalNames::new();
-    names.adopt(&mapping);
-    assert_eq!(names.name("ann").unwrap().alias, "PERSON_1");
-    assert_eq!(names.shown("ann").unwrap().id, "mia");
-    names.unmerge("ann").unwrap();
-    names.adopt(&mapping);
-    assert_eq!(names.name("ann").unwrap().merged_into, None);
-}
 
 /// Two reviews of one owner, attached to its names for good.
 fn two_members(first: &str, second: &str) -> (Review, Review, Arc<crate::local_names::LocalNames>) {
@@ -4723,29 +4605,6 @@ fn a_scan_takes_the_name_another_member_gave_its_wording() {
 }
 
 /// Rollup #1630, finding 2: a forgotten name takes no wording back when
-/// its door adopts the name again (a member's review that still had it).
-#[test]
-fn a_forgotten_name_adopted_again_stays_forgotten() {
-    let door = crate::local_names::LocalNames::new();
-    let made = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
-    let key = made[0].name.clone();
-    door.forget(&key).unwrap();
-    let alias = door.name(&key).unwrap().alias;
-    door.adopt(&[crate::local_names::Taught {
-        id: key.clone(),
-        absorbed: Vec::new(),
-        alias,
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec!["Ann Lee".into()],
-    }]);
-    assert!(door.name(&key).unwrap().forgotten);
-    let named = door
-        .name_wordings(&[(Category::Person, "Ann Lee")])
-        .unwrap();
-    assert!(matches!(&named[0], crate::names::Named::One(r) if r.name != key));
-}
 
 /// #1650's review, finding 2: a wording two names that show apart hold
 /// is a name of its own, though the index has it under one of them.
