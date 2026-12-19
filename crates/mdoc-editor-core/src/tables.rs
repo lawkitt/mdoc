@@ -330,7 +330,7 @@ pub fn rewrite_marker(
 /// The edits that insert or delete a cell in every row of the table holding
 /// line `row`. A row too short to have the cell stays as it is. `None` (no
 /// edit) outside a table or when a delete would remove the last column.
-fn column_edits(
+pub fn column_edits(
     source: &str,
     blocks: Blocks,
     row: usize,
@@ -370,7 +370,7 @@ fn column_edits(
     (!edits.is_empty()).then_some(edits)
 }
 
-fn applied_all(source: &str, edits: &[(Range<usize>, String)]) -> String {
+pub(crate) fn applied_all(source: &str, edits: &[(Range<usize>, String)]) -> String {
     let (mut out, mut from) = (String::with_capacity(source.len()), 0);
     for (range, text) in edits {
         out.push_str(&source[from..range.start]);
@@ -378,20 +378,6 @@ fn applied_all(source: &str, edits: &[(Range<usize>, String)]) -> String {
         from = range.end;
     }
     out + &source[from..]
-}
-
-/// [`column_edits`] as one edit of the whole table.
-pub fn rewrite_table_columns(
-    source: &str,
-    blocks: Blocks,
-    row: usize,
-    edit: ColEdit,
-) -> Option<(Range<usize>, String)> {
-    let edits = column_edits(source, blocks, row, edit)?;
-    let range = edits.first()?.0.start..edits.last()?.0.end;
-    let new = applied_all(source, &edits);
-    let text = new[range.start..new.len() - (source.len() - range.end)].to_string();
-    Some((range, text))
 }
 
 /// Insert an empty column left/right of the caret's column (a cell added to

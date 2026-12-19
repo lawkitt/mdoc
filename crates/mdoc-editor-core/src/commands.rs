@@ -415,9 +415,9 @@ pub fn table_command(
         TableCommand::InsertRowBelow => table_rules::insert_row(source, blocks, caret, true),
         TableCommand::DeleteRow => table_rules::delete_row(source, blocks, caret),
         TableCommand::DuplicateRow => table_rules::duplicate_row(source, blocks, caret),
-        TableCommand::InsertColumnLeft => column_edit(source, blocks, caret, Some(false)),
-        TableCommand::InsertColumnRight => column_edit(source, blocks, caret, Some(true)),
-        TableCommand::DeleteColumn => column_edit(source, blocks, caret, None),
+        TableCommand::InsertColumnLeft => return column_edit(source, blocks, caret, Some(false)),
+        TableCommand::InsertColumnRight => return column_edit(source, blocks, caret, Some(true)),
+        TableCommand::DeleteColumn => return column_edit(source, blocks, caret, None),
         TableCommand::Align(align) => {
             let (row, _, _) = table_rules::cell_pos(source, blocks, caret)?;
             if !blocks.row_in_table_cell(row) {
@@ -448,7 +448,7 @@ fn column_edit(
     blocks: Blocks,
     caret: usize,
     insert_right: Option<bool>,
-) -> Option<TableEdit> {
+) -> Option<EditResult> {
     let cell = cells::cell_at(source, caret)?;
     let row = row_col(source, caret).0;
     let (edit, column, into) = match insert_right {
@@ -464,10 +464,16 @@ fn column_edit(
             caret.saturating_sub(cell.content.start),
         ),
     };
-    let (range, text) = table_rules::rewrite_table_columns(source, blocks, row, edit)?;
-    let edited = source[..range.start].to_owned() + &text + &source[range.end..];
+    let edits = table_rules::column_edits(source, blocks, row, edit)?;
+    let edited = table_rules::applied_all(source, &edits);
     let caret = table_rules::caret_pos_for_cell(&edited, row, column, into);
-    Some((range, text, caret))
+    let edits = (edits.into_iter())
+        .map(|(range, text)| crate::Edit { range, text })
+        .collect();
+    Some(EditResult {
+        edits,
+        selection: caret..caret,
+    })
 }
 
 /// Tab, ⇧Tab or an arrow key in a rendered table: the caret to

@@ -288,6 +288,70 @@ mod tests {
         assert_eq!(session.scan_edits(None, None).unwrap(), done);
     }
 
+    /// A column added to or taken from a table leaves the other cells' names
+    /// as they are: replaced mentions, not bare aliases, through Undo and
+    /// Redo.
+    #[test]
+    fn column_commands_keep_the_tables_names() {
+        use crate::editor::{EditorTableCommand, editor_table_command};
+        let text = "| Who | For | When |\n| --- | --- | --- |\n| Ann Lee | Northwind Ltd | May |\n\nAnn Lee signed.\n";
+        // Each replaced mention's text and its real name.
+        let names = |snapshot: &ReviewSnapshot| -> Vec<(String, String)> {
+            (snapshot.mentions.iter())
+                .filter(|m| m.state == MentionState::Replaced)
+                .map(|m| {
+                    let range = m.range.start as usize..m.range.end as usize;
+                    (snapshot.text[range].to_owned(), m.original.clone())
+                })
+                .collect()
+        };
+        let pair = |alias: &str, name: &str| (alias.to_owned(), name.to_owned());
+        let (ann, org) = (pair("PERSON_1", "Ann Lee"), pair("ORG_1", "Northwind Ltd"));
+        let all = [ann.clone(), org, ann.clone()];
+        for (command, row, left) in [
+            (
+                EditorTableCommand::InsertColumnLeft,
+                "| PERSON_1 |  | ORG_1 | May |",
+                &all[..],
+            ),
+            (
+                EditorTableCommand::InsertColumnRight,
+                "| PERSON_1 | ORG_1 |  | May |",
+                &all[..],
+            ),
+            (
+                EditorTableCommand::DeleteColumn,
+                "| PERSON_1 | May |",
+                &[ann.clone(), ann.clone()][..],
+            ),
+        ] {
+            let session = DocumentSession::new();
+            session.import_text(text.into(), "Deal".into()).unwrap();
+            for (name, category) in [
+                ("Ann Lee", super::super::Category::Person),
+                ("Northwind Ltd", super::super::Category::Organization),
+            ] {
+                session
+                    .add_selection(at(text, name), Some(category))
+                    .unwrap();
+            }
+            let replaced = session.replace_all().unwrap();
+            assert_eq!(names(&replaced), all);
+            let caret = at(&replaced.text, "ORG_1");
+            let change = editor_table_command(replaced.text.clone(), caret, command).unwrap();
+            session.format_text(change.edits).unwrap();
+            let edited = session.discover().unwrap();
+            assert!(edited.text.contains(row), "{command:?}: {}", edited.text);
+            assert_eq!(names(&edited), left, "{command:?}");
+            let undone = session.review(ReviewAction::Undo).unwrap();
+            assert_eq!(undone.text, replaced.text);
+            assert_eq!(names(&undone), all, "{command:?} undone");
+            let redone = session.review(ReviewAction::Redo).unwrap();
+            assert_eq!(redone.text, edited.text);
+            assert_eq!(names(&redone), left, "{command:?} redone");
+        }
+    }
+
     #[test]
     fn edits_outside_the_text_are_refused() {
         let session = DocumentSession::new();
