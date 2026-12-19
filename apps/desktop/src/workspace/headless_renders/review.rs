@@ -36,6 +36,7 @@ pub(super) fn scenes(
                 .review_mut()
                 .ingest(&text, detections.to_vec())
                 .expect("fixture review");
+            v.pii.add_scan(Default::default());
             v.review_changed(cx);
             v.toggle_replacements_panel(window, cx);
         })
