@@ -369,6 +369,21 @@ impl ReviewText {
         self.refresh();
     }
 
+    /// After its first save took it onto a table: the Undo and Redo
+    /// states that refer to a name the table did not take go, so neither
+    /// reaches a mention with no name; the other steps stay.
+    pub(super) fn drop_states_lacking_names(&mut self) {
+        let histories: Vec<u64> = (self.undo.iter().chain(&self.redo))
+            .map(|state| state.history)
+            .collect();
+        let lacking = self.review.states_lacking_names(&histories);
+        if lacking.is_empty() {
+            return;
+        }
+        self.undo.retain(|state| !lacking.contains(&state.history));
+        self.redo.retain(|state| !lacking.contains(&state.history));
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

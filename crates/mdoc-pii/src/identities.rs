@@ -1834,16 +1834,34 @@ impl Review {
     pub fn source(&self) -> &str {
         &self.source
     }
-    /// The names its identities are handles on, in every state its Undo
-    /// and Redo reach, not only the current one.
-    pub fn every_name(&self) -> Vec<crate::names::NameId> {
-        let mut keys: Vec<String> = (self.identities.definitions.values())
-            .map(|defined| defined.key.clone())
-            .filter(|key| !key.is_empty())
+    /// Of editor states `histories`, those that refer to an identity whose
+    /// name its door lacks (a pin, a replaced occurrence, a link or an
+    /// owner): Undo or Redo to one would show a mention with no name.
+    pub fn states_lacking_names(&self, histories: &[u64]) -> Vec<u64> {
+        let lacking: HashSet<u64> = (self.identities.ids())
+            .filter(|id| self.identities.get(*id).is_none())
             .collect();
-        keys.sort();
-        keys.dedup();
-        keys
+        if lacking.is_empty() {
+            return Vec::new();
+        }
+        (histories.iter().copied())
+            .filter(|history| {
+                let (applied, assignments) = self.tracking.at_state(*history);
+                let policy =
+                    (self.identities.history.get(history)).unwrap_or(&self.identities.policy);
+                (applied.iter().map(|applied| applied.step.identity))
+                    .chain(assignments.iter().map(|pin| pin.identity))
+                    .chain(policy.variants.values().copied())
+                    .chain(
+                        policy
+                            .owners
+                            .iter()
+                            .flat_map(|(id, owner)| [Some(*id), *owner])
+                            .flatten(),
+                    )
+                    .any(|id| lacking.contains(&id))
+            })
+            .collect()
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.new_identity_with(category, None)

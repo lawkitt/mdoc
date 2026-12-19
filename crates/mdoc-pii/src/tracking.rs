@@ -80,7 +80,7 @@ pub(super) struct Exclusion {
     /// Not a name: excluded like a Keep, but shown nowhere.
     pub silent: bool,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Delta {
     before: u64,
     edits: Vec<SourceEdit>,
@@ -91,7 +91,7 @@ struct Delta {
     removed_assignments: Vec<Assignment>,
     added_assignments: Vec<Assignment>,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Tracking {
     pub applied: Vec<Applied>,
     pub assignments: Vec<Assignment>,
@@ -555,6 +555,13 @@ impl Tracking {
         }
         self.index();
         true
+    }
+    /// Its replaced occurrences and pins at editor state `history`, as a
+    /// travel there would leave them, read without travelling.
+    pub(crate) fn at_state(&self, history: u64) -> (Vec<Applied>, Vec<Assignment>) {
+        let mut there = self.clone();
+        there.travel(history);
+        (there.applied, there.assignments)
     }
     fn travel(&mut self, target: u64) {
         let current = self.current.unwrap_or(target);

@@ -1604,41 +1604,47 @@ fn a_narrowing_is_not_proposed_again_in_another_document() {
     assert_eq!(restored, "Ann Lee paid.");
 }
 
-/// The stage's second reading, finding 5: a change to one mention, undone
-/// before the document's first save into the Vault and done again after
-/// it, names the mention as before, and Replace all and the save go on.
+/// The stage's second reading, finding 5, and third reading, item 3: a
+/// change to one mention, undone before the document's first save into
+/// the Vault, made a name the table does not take. Redo does not offer it
+/// after the save, every mention keeps a name, and Replace all and the
+/// save go on.
 fn redo_after_the_first_save(action: impl Fn(u64) -> ReviewAction) {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let session = session("Ann met Bob. Ann left.", "Letter");
     let view = propose(&session, &["Ann", "Bob"]);
-    let second = (view.mentions.iter())
-        .filter(|mention| mention.original == "Ann")
-        .nth(1)
-        .unwrap()
-        .id;
-    let view = session.review(action(second)).unwrap();
-    let aliases = |view: &ReviewSnapshot| -> Vec<Option<String>> {
-        view.mentions.iter().map(|m| m.alias.clone()).collect()
-    };
-    let before = aliases(&view);
+    session.review(action(nth(&view, "Ann", 1).0)).unwrap();
     session.undo().unwrap();
     session.save_into_vault(vault.clone()).unwrap();
-    let view = session.redo().unwrap();
-    assert_eq!(aliases(&view), before, "redo");
+    let view = session.snapshot().unwrap();
+    assert!(
+        !view.can_redo,
+        "Redo would bring back a name the table lacks"
+    );
+    assert!(view.mentions.iter().all(|m| m.alias.is_some()));
     session.replace_all().expect("Replace all");
     session
         .save_pending_into_vault(vault.clone())
         .expect("the save");
 }
 
+/// The nth mention of `wording`: its id and its identity.
+fn nth(view: &ReviewSnapshot, wording: &str, n: usize) -> (u64, u64) {
+    (view.mentions.iter())
+        .filter(|mention| mention.original == wording)
+        .nth(n)
+        .map(|mention| (mention.id, mention.identity.unwrap()))
+        .unwrap()
+}
+
 #[test]
-fn a_new_alias_for_one_mention_redone_after_the_first_save_keeps_it() {
+fn a_new_alias_for_one_mention_undone_before_the_first_save_is_not_redone() {
     redo_after_the_first_save(|mention| ReviewAction::NewAlias { mention });
 }
 
 #[test]
-fn a_rename_of_one_mention_redone_after_the_first_save_keeps_it() {
+fn a_rename_of_one_mention_undone_before_the_first_save_is_not_redone() {
     redo_after_the_first_save(|mention| ReviewAction::Rename {
         mention,
         scope: crate::document_session::review::Scope::This,
@@ -1647,12 +1653,73 @@ fn a_rename_of_one_mention_redone_after_the_first_save_keeps_it() {
 }
 
 #[test]
-fn a_category_of_one_mention_redone_after_the_first_save_keeps_it() {
+fn a_category_of_one_mention_undone_before_the_first_save_is_not_redone() {
     redo_after_the_first_save(|mention| ReviewAction::SetCategory {
         mention,
         scope: crate::document_session::review::Scope::This,
         category: Category::Organization,
     });
+}
+
+/// The stage's third reading, item 3: Undo after the first save skips the
+/// state whose name the table did not take, and every mention keeps a
+/// name.
+#[test]
+fn undo_after_the_first_save_skips_a_name_the_table_did_not_take() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("Ann met Bob. Ann left.", "Letter");
+    let view = propose(&session, &["Ann", "Bob"]);
+    let (_, ann) = nth(&view, "Ann", 0);
+    let view = (session.review(ReviewAction::NewAlias {
+        mention: nth(&view, "Ann", 1).0,
+    }))
+    .unwrap();
+    session
+        .review(ReviewAction::SameAs {
+            mention: nth(&view, "Ann", 1).0,
+            scope: crate::document_session::review::Scope::This,
+            target: ann,
+        })
+        .unwrap();
+    session.save_into_vault(vault.clone()).unwrap();
+    assert!(
+        session.snapshot().unwrap().can_undo,
+        "the step before stays"
+    );
+    let view = session.undo().unwrap();
+    assert!(view.mentions.iter().all(|m| m.alias.is_some()), "{view:?}");
+    session.replace_all().expect("Replace all");
+    session
+        .save_pending_into_vault(vault.clone())
+        .expect("the save");
+}
+
+/// The stage's third reading, item 3: a New alias undone in a document
+/// before it joined a Project that knows Ann leaves Ann the Project's
+/// alias, not a new one.
+#[test]
+fn a_new_alias_undone_before_joining_a_project_leaves_the_project_s_alias() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(&vault, Some(&project.id), "Ann signed.", &["Ann"], "First");
+    let session = session("Ann met Bob. Ann left.", "Letter");
+    let view = propose(&session, &["Ann", "Bob"]);
+    (session.review(ReviewAction::NewAlias {
+        mention: nth(&view, "Ann", 1).0,
+    }))
+    .unwrap();
+    session.undo().unwrap();
+    session
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    session.save_into_vault(vault.clone()).unwrap();
+    let view = session.replace_all().unwrap();
+    assert_eq!(view.text, "PERSON_1 met PERSON_2. PERSON_1 left.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let (next, _) = saved(&vault, Some(&project.id), "Ann paid.", &["Ann"], "Next");
+    assert_eq!(next.snapshot().unwrap().text, "PERSON_1 paid.");
 }
 
 /// Decision 48 of #1527, for documents too (the maintainer, 2026-12-19): a
