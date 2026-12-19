@@ -1,6 +1,6 @@
 //! The Replacements panel's rows: group headers and mention rows.
 use super::{
-    DropTarget, PanelCursor, PanelDrag, PanelMenu,
+    DropTarget, PanelDrag, PanelMenu,
     panel::{PanelEntry, PanelItem, ROW_HEIGHT, ReplacementRow},
 };
 use crate::review::text;
@@ -118,11 +118,26 @@ fn guide(color: Hsla) -> gpui::Div {
         .bg(color)
 }
 
+/// The ring round the list's current row, over it: as far before its
+/// `content` whether that is a name or, past the guide, one of its places.
+fn ring(content: f32, color: Hsla) -> gpui::Div {
+    div()
+        .absolute()
+        .top(px(1.))
+        .bottom(px(1.))
+        .left(px(content - 8.))
+        .right(px(4.))
+        .rounded(px(crate::ui::tokens::RADIUS_ROW))
+        .border_color(color)
+        .border_2()
+}
+
 impl DocumentView {
     pub(super) fn panel_row(
         &self,
         index: usize,
         (row, mention): PanelEntry,
+        keys: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id;
@@ -130,6 +145,16 @@ impl DocumentView {
         let hover = RowColors::new(self.theme.get()).hover;
         let selected = matches!(mention, PanelItem::Mention(annotation, _)
             if self.mention_selected(annotation));
+        // The row the keys are on is ringed while the list has them.
+        let at = Self::cursor_of(&(row.clone(), mention.clone()))
+            .is_some_and(|at| keys && self.pii.mapping.cursor == Some(at));
+        let ring = at.then(|| {
+            let content = match mention {
+                PanelItem::Mention(..) => MENTION_INSET,
+                _ => ROW_INSET,
+            };
+            ring(content, self.theme.get().focus_ring())
+        });
         // Flat, full-width rows: the list cursor drives the keyboard.
         let base = div()
             .id(SharedString::from(format!("replacement-entry-{index}")))
@@ -143,6 +168,7 @@ impl DocumentView {
             .flex()
             .items_center()
             .gap_2()
+            .children(ring)
             // Every row of a group accepts drops for that group.
             .drag_over::<PanelDrag>(move |s, drag, _, _| {
                 if drag.identity() == id {
@@ -422,12 +448,6 @@ impl DocumentView {
             v.debug_selector(move || format!("identity-{id}"))
         })
         .px(px(ROW_INSET))
-        // The keyboard row is outlined, so it never reads as selected.
-        .when(mapping.cursor == Some(PanelCursor::Header(id)), |v| {
-            v.border_1()
-                .border_color(palette.header_muted)
-                .rounded(px(crate::ui::tokens::RADIUS_ROW))
-        })
         .when(mapping.key_moving && link_hint, |v| {
             v.border_1().border_color(palette.header_muted)
         })

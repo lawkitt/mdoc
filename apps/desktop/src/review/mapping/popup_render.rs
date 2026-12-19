@@ -1084,7 +1084,10 @@ impl DocumentView {
                                             enabled,
                                         )
                                         .on_click(
-                                            cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
+                                            cx.listener(|this, _, window, cx| {
+                                                this.replace_in_scope(cx);
+                                                this.focus_card(window, cx)
+                                            }),
                                         ),
                                     )
                                 })
@@ -1098,7 +1101,10 @@ impl DocumentView {
                                     ))
                                     .aria_label(text::review_again_in(kept_here))
                                     .on_click(cx.listener(
-                                        |this, _, window, cx| this.toggle_replace(window, cx),
+                                        |this, _, window, cx| {
+                                            this.toggle_replace(window, cx);
+                                            this.focus_card(window, cx)
+                                        },
                                     )),
                                 )
                                 .child(div().flex_1())
@@ -1109,7 +1115,10 @@ impl DocumentView {
                                         enabled && kept_here > 0,
                                     )
                                     .on_click(cx.listener(
-                                        |this, _, window, cx| this.replace_kept(window, cx),
+                                        |this, _, window, cx| {
+                                            this.replace_kept(window, cx);
+                                            this.focus_card(window, cx)
+                                        },
                                     )),
                                 )
                             } else if replaced > 0 && pending == 0 {
@@ -1127,8 +1136,9 @@ impl DocumentView {
                                         theme,
                                     ))
                                     .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.undo_replacements(undo.clone(), cx)
+                                        move |this, _, window, cx| {
+                                            this.undo_replacements(undo.clone(), cx);
+                                            this.focus_card(window, cx)
                                         },
                                     )),
                                 )
@@ -1141,9 +1151,12 @@ impl DocumentView {
                                         text::replace_in(self.replace_count(pending)),
                                         enabled,
                                     )
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.replace_in_scope(cx)),
-                                    ),
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.replace_in_scope(cx);
+                                            this.focus_card(window, cx)
+                                        },
+                                    )),
                                 )
                             }
                         })

@@ -1274,6 +1274,13 @@ impl DocumentView {
         }
         self.restore_active_replacement(active, &edits, cx);
     }
+    /// The card takes the focus back from a button its own action replaced:
+    /// left on that button, no key would reach the card.
+    pub(super) fn focus_card(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pii.popup.is_some() {
+            window.focus(&self.pii.focus, cx);
+        }
+    }
     pub(super) fn escape_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A panel menu opened over the popup is the top layer (#92).
         if self.close_panel_menu(window, cx) {

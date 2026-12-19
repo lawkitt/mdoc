@@ -132,7 +132,7 @@ renders show the screens. Terms are in
   and never blocks startup.
 - Nothing downloads until the user clicks Download and install.
 - mdoc never restarts unasked; Restart to update goes through the ordinary
-  quit and its prompts.
+  quit.
 
 ## Review
 
@@ -147,7 +147,7 @@ renders show the screens. Terms are in
   the category, state and scope, and an alias button with whose name it
   stands for. Its footer, always in view, is Keep or Review again, then
   Keep or Replace; only Replace is filled. Keeping in several places asks first.
-  Esc puts the caret after the name.
+  Esc returns to the text or list.
 - The alias menu lists New alias, the current name ticked, its category's
   names by their fullest wording, then Other categories.
 
@@ -159,14 +159,13 @@ renders show the screens. Terms are in
   no call for a window's sharing type.
 - GPUI upkeep: `just gpui-upstream` reports the locked and candidate
   families, upstream changes and the patches to re-port or retire. Read it
-  weekly; upgrade monthly or for a fix, in its own PR through its
-  checks.
+  weekly; upgrade monthly or for a fix, in its own PR.
 
 ## Focus and theme
 
 - Every control is reachable and activated by keyboard alone on both
-  platforms, without a screen reader or Full Keyboard Access. ⇧F10 (⌃↩,
-  Menu) opens the right-click menu at the caret.
+  platforms, without a screen reader or Full Keyboard Access. ⌘J goes
+  to the Names list. ⇧F10 (⌃↩, Menu) opens the right-click menu at the caret.
 - Text reaches 4.5:1 and essential non-text 3:1 on every ground it is drawn
   on, in both themes; a new colour joins `style::contrast_tests`.
 - Animation honours Reduce Motion and refreshes at most 30 fps.

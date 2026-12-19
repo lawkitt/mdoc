@@ -167,10 +167,15 @@ impl DocumentView {
     pub(crate) fn pseudonymize(
         &mut self,
         _: &Pseudonymize,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.start_pii_scan(cx);
+        // Asked for by key, menu or palette: the keys go where the names
+        // come, once, so a scan never takes them from the text later.
+        if self.replacements_open() {
+            self.go_to_names(window, cx);
+        }
     }
     /// The toolbar scans once, then shows or hides the existing review.
     /// What this document shows, for a crash report: words and numbers only,
@@ -970,12 +975,16 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let name = self.selected_entity();
         let previous = self.pii.close_popup();
         // The next popup starts on the whole entity again.
         self.pii.mapping.set_scope(mapping::Scope::Entity);
         self.editor
             .update(cx, |e, cx| e.set_active_annotation(None, cx));
         if let Some(focus) = previous {
+            if focus == self.pii.mapping.focus {
+                self.keep_names_row(name, cx);
+            }
             window.focus(&focus, cx);
         } else {
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);

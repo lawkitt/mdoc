@@ -66,7 +66,7 @@ actions!(
         ShowEditView,
         ShowOriginalView,
         ShowPseudonymizedView,
-        ShowReplacements,
+        GoToNames,
         ShowNotes,
         OpenSourceReply,
         ZoomIn,

@@ -199,6 +199,9 @@ pub(super) struct MappingUi {
     pub(super) kept_names: std::collections::HashMap<Arc<str>, KeptName>,
     pub(super) filter: PanelFilter,
     pub(super) cursor: Option<PanelCursor>,
+    /// The list has the keys and wants a row: the one at the cursor, else
+    /// the one at this place, once there is any.
+    pub(super) landing: Option<usize>,
     /// A ⌥↑/↓ move is held: `dragging`/`drop_target` describe it.
     pub(super) key_moving: bool,
     /// The selection came from the panel: no popup.
@@ -494,6 +497,7 @@ impl MappingUi {
             kept_names: Default::default(),
             filter: PanelFilter::All,
             cursor: None,
+            landing: None,
             key_moving: false,
             panel_selected: false,
             panel_menu: None,

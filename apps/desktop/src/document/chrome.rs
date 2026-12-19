@@ -277,6 +277,11 @@ impl DocumentView {
             || self.preview.source().is_some()
             || self.preview.failed();
         let reviewable = self.can_show_replacements();
+        let panel = if self.panel_drawn() {
+            text::HIDE_REPLACEMENTS
+        } else {
+            text::SHOW_REPLACEMENTS
+        };
         let name = self.display_name();
         // Right after Move to New Project the Project's name is ready to
         // edit here (#1313): Enter, Tab or a click away saves, Esc keeps it.
@@ -400,17 +405,21 @@ impl DocumentView {
                 reviewable && self.reading_view() != ReadingView::Original,
                 |v| {
                     v.child(
-                        ui::header_icon(
+                        ui::header_icon_untipped(
                             "header-panel",
-                            if self.panel_drawn() {
-                                text::HIDE_REPLACEMENTS
-                            } else {
-                                text::SHOW_REPLACEMENTS
-                            },
+                            panel,
                             ui::Icon::PanelRight,
                             theme,
                             self.panel_drawn(),
                         )
+                        .tooltip(crate::ui::style::tooltip(
+                            if self.panel_drawn() {
+                                panel.into()
+                            } else {
+                                crate::commands::shortcuts::tip(panel, &crate::document::GoToNames)
+                            },
+                            theme,
+                        ))
                         .when(cfg!(test), |v| v.debug_selector(|| "header-panel".into()))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_replacements_panel(window, cx)

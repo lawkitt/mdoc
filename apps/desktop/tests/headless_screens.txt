@@ -14,6 +14,8 @@ mention-popup
 selection-pill
 selection-category-menu
 copy-menu-replace
+names-keys
+names-keys-place
 setup-consent
 setup-consent-fp32
 settings-general

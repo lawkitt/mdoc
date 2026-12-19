@@ -347,7 +347,7 @@ fn undecided_beside_the_panel(d: &mut Driver) -> Result<()> {
             (v.pii.review_mut().ingest(text, found)).expect("the names");
             v.pii.add_scan(Default::default());
             v.review_changed(cx);
-            v.show_replacements(window, cx);
+            v.go_to_names(window, cx);
         });
     })?;
     d.settle()?;

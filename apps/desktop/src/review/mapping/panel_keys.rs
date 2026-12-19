@@ -56,7 +56,7 @@ impl DocumentView {
         }
     }
 
-    fn cursor_of((row, item): &super::panel::PanelEntry) -> Option<PanelCursor> {
+    pub(super) fn cursor_of((row, item): &super::panel::PanelEntry) -> Option<PanelCursor> {
         match item {
             PanelItem::Header => Some(PanelCursor::Header(row.id)),
             PanelItem::Mention(annotation, _) => Some(PanelCursor::Mention(*annotation)),
@@ -74,11 +74,7 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rows: Vec<PanelCursor> = self
-            .replacement_entries(cx)
-            .iter()
-            .filter_map(Self::cursor_of)
-            .collect();
+        let rows = self.names_rows(cx);
         if rows.is_empty() {
             return;
         }
@@ -95,6 +91,49 @@ impl DocumentView {
             return;
         };
         self.set_cursor(rows[next], cx);
+    }
+
+    /// The list's rows the keys can stand on.
+    fn names_rows(&self, cx: &App) -> Vec<PanelCursor> {
+        (self.replacement_entries(cx).iter())
+            .filter_map(Self::cursor_of)
+            .collect()
+    }
+
+    fn cursor_place(&self, cx: &App) -> usize {
+        let cursor = self.pii.mapping.cursor;
+        (self.names_rows(cx).iter())
+            .position(|row| Some(*row) == cursor)
+            .unwrap_or(0)
+    }
+
+    /// Gives a list that has the keys a row to show them on, once there is
+    /// one: a scan may still be finding them.
+    pub(crate) fn land_in_names(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(place) = self.pii.mapping.landing else {
+            return;
+        };
+        let rows = self.names_rows(cx);
+        if !self.pii.mapping.focus.is_focused(window) {
+            self.pii.mapping.landing = None;
+        } else if let Some(last) = rows.len().checked_sub(1) {
+            self.pii.mapping.landing = None;
+            match self.pii.mapping.cursor {
+                Some(row) if rows.contains(&row) => self.reveal_cursor_row(cx),
+                _ => self.set_cursor(rows[place.min(last)], cx),
+            }
+        }
+    }
+
+    /// The card opened from the list closes: the keys return to its place's
+    /// row, or its name's when that is folded.
+    pub(in crate::review) fn keep_names_row(&mut self, name: Option<u64>, cx: &mut Context<Self>) {
+        let rows = self.names_rows(cx);
+        let mapping = &mut self.pii.mapping;
+        if !mapping.cursor.is_some_and(|row| rows.contains(&row)) {
+            mapping.cursor = name.map(PanelCursor::Header);
+        }
+        mapping.landing = Some(0);
     }
 
     fn set_cursor(&mut self, cursor: PanelCursor, cx: &mut Context<Self>) {
@@ -184,6 +223,7 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let place = self.cursor_place(cx);
         let (identity, on_header) = match self.pii.mapping.cursor {
             Some(PanelCursor::Mention(annotation)) => {
                 if self.active_annotation() != Some(annotation) {
@@ -218,11 +258,7 @@ impl DocumentView {
         window.focus(&self.pii.mapping.focus, cx);
         let after = self.identity_occurrences(identity);
         // Only rows the panel's filter still shows can hold the cursor.
-        let shown: Vec<PanelCursor> = self
-            .replacement_entries(cx)
-            .iter()
-            .filter_map(Self::cursor_of)
-            .collect();
+        let shown = self.names_rows(cx);
         match index.and_then(|i| after.get(i)) {
             // Apply and Undo leave the mention in place under a new id.
             Some((annotation, _))
@@ -238,6 +274,7 @@ impl DocumentView {
             }
             _ => {
                 self.pii.mapping.cursor = None;
+                self.pii.mapping.landing = Some(place);
                 self.pii.mapping.panel_selected = false;
                 cx.notify();
             }
@@ -247,6 +284,7 @@ impl DocumentView {
     /// Space (or ⌫ to only untick) on the keyboard row: an entity's or a
     /// mention's checkbox. The cursor stays on the row.
     fn panel_toggle(&mut self, keep_only: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.pii.mapping.landing = Some(self.cursor_place(cx));
         match self.pii.mapping.cursor {
             Some(PanelCursor::Header(id)) => {
                 if !keep_only || self.entity_tick(id) != crate::ui::Check::Off {
@@ -328,14 +366,17 @@ impl DocumentView {
                         cx.notify();
                         return;
                     }
-                    // Esc in the list returns to search; from search it closes.
-                    let search = this.pii.mapping.search.read(cx).focus_handle(cx);
-                    if search.is_focused(window) {
-                        this.close_replacements(window, cx);
+                    // Esc goes back to the text, the panel still open; in a
+                    // search it first clears what is typed.
+                    let search = this.pii.mapping.search.clone();
+                    if search.read(cx).focus_handle(cx).is_focused(window)
+                        && !search.read(cx).value().is_empty()
+                    {
+                        search.update(cx, |search, cx| search.set_value(String::new(), cx));
                     } else {
-                        window.focus(&search, cx);
-                        cx.notify();
+                        window.focus(&this.editor.read(cx).focus_handle(cx), cx);
                     }
+                    cx.notify();
                     cx.stop_propagation();
                 }),
             )
@@ -349,15 +390,30 @@ impl DocumentView {
                     this.panel_toggle(true, window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &crate::review::PanelOpen, _, cx| {
-                if let Some(PanelCursor::Header(id)) = this.pii.mapping.cursor
-                    && let Some((annotation, _)) = this.identity_occurrences(id).into_iter().next()
-                {
-                    this.panel_select_mention(annotation, cx);
-                    this.pii.mapping.cursor = Some(PanelCursor::Header(id));
-                    cx.notify();
-                }
-            }))
+            // Enter opens the name's card, as a click on the row does; Esc
+            // there comes back to the row.
+            .on_action(
+                cx.listener(|this, _: &crate::review::PanelOpen, window, cx| {
+                    let cursor = this.pii.mapping.cursor;
+                    let place = match cursor {
+                        Some(PanelCursor::Header(id)) => {
+                            // The place last shown, else the first.
+                            let places = this.identity_occurrences(id);
+                            let last = this.pii.mapping.remembered.get(&id);
+                            (places.iter().find(|(_, range)| Some(&range.start) == last))
+                                .or(places.first())
+                                .map(|(annotation, _)| *annotation)
+                        }
+                        Some(PanelCursor::Mention(annotation)) => Some(annotation),
+                        None => None,
+                    };
+                    if let Some(annotation) = place {
+                        this.open_from_panel(annotation, window, cx);
+                        this.pii.mapping.cursor = cursor;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &crate::review::PanelExpand, _, cx| {
                 if let Some(PanelCursor::Header(id)) = this.pii.mapping.cursor {
                     this.pii.mapping.expanded.insert(id);

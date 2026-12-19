@@ -144,6 +144,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ui::PreviousRegion, window, cx| {
                 this.cycle_region(true, window, cx)
             }))
+            // From the Library, where no document hears it.
+            .on_action(
+                cx.listener(|this, _: &crate::document::GoToNames, window, cx| {
+                    if let Some(view) = this.active_view().filter(|_| !this.showing_overview(cx)) {
+                        view.update(cx, |view, cx| view.go_to_names(window, cx));
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &ui::FocusEditor, window, cx| {
                 this.escape_to_editor(window, cx)
             }))
