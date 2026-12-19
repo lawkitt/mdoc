@@ -998,10 +998,10 @@ fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext
 }
 
 /// The last look at #1438: a document that follows a link made in another,
-/// or that is opened again after one, lists the linked name once, under
-/// the alias its text shows, and apart again once the link is undone.
+/// or that is opened again after one, has the linked name under the alias
+/// its text shows alone, and apart again once the link is undone.
 #[gpui::test]
-fn a_linked_name_is_listed_once_under_the_alias_its_text_shows(cx: &mut TestAppContext) {
+fn a_linked_name_goes_by_the_alias_its_text_shows_alone(cx: &mut TestAppContext) {
     // The second document has only the short name.
     let mut m = members(
         cx,
@@ -1009,10 +1009,13 @@ fn a_linked_name_is_listed_once_under_the_alias_its_text_shows(cx: &mut TestAppC
         &[("Mia", Person)],
     );
     let (first, second) = (m.first.clone(), m.second.clone());
-    let listed = |m: &mut Members<'_>, view: &Entity<DocumentView>| {
-        view.read_with(m.cx, |view, cx| view.names_listed(cx))
+    // Its places by alias: what the list shows a row for.
+    let places = |m: &mut Members<'_>, view: &Entity<DocumentView>, alias: &str| {
+        view.read_with(m.cx, |view, _| {
+            let review = view.pii.review();
+            crate::names::called(review, alias).map_or(0, |id| review.identity_count(id))
+        })
     };
-    let row = |name: &str, alias: &str, places| (name.to_string(), alias.to_string(), places);
     assert_eq!(m.text(&second), "PERSON_1 wrote. PERSON_1 left.");
     m.mark(&first, "Maya Bennett");
     m.apply(&first);
@@ -1027,7 +1030,8 @@ fn a_linked_name_is_listed_once_under_the_alias_its_text_shows(cx: &mut TestAppC
     });
     m.settle();
     assert_eq!(m.text(&second), format!("{maya} wrote. {maya} left."));
-    assert_eq!(listed(&mut m, &second), [row("Mia", &maya, 2)]);
+    assert_eq!(places(&mut m, &second, &maya), 2);
+    assert_eq!(places(&mut m, &second, "PERSON_1"), 0);
 
     let id = first.read_with(m.cx, |view, _| view.session.document.id().unwrap());
     let tab = m.first_tab;
@@ -1043,7 +1047,8 @@ fn a_linked_name_is_listed_once_under_the_alias_its_text_shows(cx: &mut TestAppC
     let tab = (m.cx).update(|_, cx| tabs.read(cx).find_document(&id, None, cx).unwrap());
     let first = view_of(&tabs, m.cx, tab);
     assert_eq!(m.text(&first), format!("{maya}, or {maya}, paid."));
-    assert_eq!(listed(&mut m, &first), [row("Mia", &maya, 2)]);
+    assert_eq!(places(&mut m, &first, &maya), 2);
+    assert_eq!(places(&mut m, &first, "PERSON_1"), 0);
 
     let (tabs, project) = (m.tabs.clone(), m.project.clone());
     (m.cx).update(|_, cx| {
@@ -1057,9 +1062,7 @@ fn a_linked_name_is_listed_once_under_the_alias_its_text_shows(cx: &mut TestAppC
     tabs.update(m.cx, |tabs, cx| tabs.project_names_changed(&project, cx));
     m.settle();
     assert_eq!(m.text(&first), format!("PERSON_1, or {maya}, paid."));
-    assert_eq!(
-        listed(&mut m, &first),
-        [row("Mia", "PERSON_1", 1), row("Maya Bennett", &maya, 1)]
-    );
-    assert_eq!(listed(&mut m, &second), [row("Mia", "PERSON_1", 2)]);
+    assert_eq!(places(&mut m, &first, "PERSON_1"), 1);
+    assert_eq!(places(&mut m, &first, &maya), 1);
+    assert_eq!(places(&mut m, &second, "PERSON_1"), 2);
 }

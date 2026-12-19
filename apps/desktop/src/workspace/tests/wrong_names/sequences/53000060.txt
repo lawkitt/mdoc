@@ -1,0 +1,4 @@
+# Two documents' own Annas linked when both joined one Project, then one
+# moved out: the name hers showed as came with no wording, and the
+# search could not tell whose it was (#1952).
+(53000060, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 2, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(Mark, 2, 0, true), op(Merge, 2, 0, true), ])

@@ -425,3 +425,50 @@ fn step_past_the_edge(d: &mut Driver, text: &str) -> Result<()> {
     step(d, false)?;
     step(d, false)
 }
+
+const LINKED: &str = "Maya Bennett signed the agreement on 4 May. Bennett pays the fee.
+
+Ms Kaur wrote to Mia the same day. Bennett answered for Mia.
+";
+
+/// The Names list of a document that followed links made elsewhere: one
+/// row for the person three wordings stand for.
+pub(super) fn linked(d: &mut Driver) -> Result<()> {
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(LINKED, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let review = v.pii.review_mut();
+            let names = ["Maya Bennett", "Bennett pays", "Mia", "Ms Kaur"].map(|name| {
+                let at = LINKED.find(name).expect("the name");
+                let wording = name.strip_suffix(" pays").unwrap_or(name);
+                let range = at..at + wording.len();
+                let made = review.add_manual(LINKED, range, Category::Person);
+                let id = review.variant_identity(made.expect("a name")).unwrap();
+                review.identity(id).unwrap().key.clone()
+            });
+            v.pii.set_reviewing(true);
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            let table = v.pii.review().names();
+            for name in &names[1..3] {
+                if table.shown(name).is_some_and(|shown| shown.id == *name) && *name != names[0] {
+                    table.merge(name, &names[0]).expect("linked");
+                }
+            }
+            v.follow_names(cx);
+            if !v.replacements_open() {
+                v.toggle_replacements_panel(window, cx);
+            }
+            v.inspector = crate::document::Inspector::Review;
+        });
+    })?;
+    d.settle()?;
+    d.capture_with("linked-names", json!({}))
+}

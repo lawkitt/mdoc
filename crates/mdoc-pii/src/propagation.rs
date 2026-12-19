@@ -2354,9 +2354,10 @@ impl Review {
             && self.mark_priority(v) == 0
             && v.identity == v.id
             && !self.tracking.uses_identity(v.identity)
-            && self.variants().iter().all(|other| {
-                other.id == v.id || self.variant_identity(other.id) != Some(v.identity)
-            })
+            && self
+                .variants()
+                .iter()
+                .all(|other| other.id == v.id || self.own_identity(other.id) != Some(v.identity))
     }
 }
 

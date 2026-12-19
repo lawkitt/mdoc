@@ -219,6 +219,7 @@ table-name-card
 table-name-wide
 table-name-undecided
 text-menu-key
+linked-names
 focus-text
 focus-for-ai
 focus-original

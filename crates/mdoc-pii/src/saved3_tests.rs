@@ -797,6 +797,137 @@ fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
     assert_eq!(again.save_names(&text).unwrap().applied, saved.applied);
 }
 
+/// "Mia wrote." with Mia proposed, as saved; the table it names in, and
+/// the keys of Mia and of Maya Bennett, whom the text does not name.
+fn mia_proposed() -> (SavedReview, Arc<dyn Names>, NameId, NameId) {
+    let mut review = Review::default();
+    review.refresh("Mia wrote.");
+    let mia = (review.add_manual("Mia wrote.", 0..3, Category::Person)).unwrap();
+    let mia = review.variant_identity(mia).unwrap();
+    let mia = review.identity(mia).unwrap().key.clone();
+    let door = door(&review);
+    let maya = (door.new_name(Category::Person, &["Maya Bennett"], None)).unwrap();
+    let saved = review.save_names("Mia wrote.").unwrap();
+    (saved, door, mia, maya[0].name.clone())
+}
+
+/// Review of #1952, finding 1: a proposal applied after its name was linked
+/// elsewhere saves under its own name.
+#[test]
+fn a_proposal_linked_elsewhere_since_the_open_applies_and_saves_as_its_own_name() {
+    let (saved, door, mia, maya) = mia_proposed();
+    let mut review = Review::restore_names(saved, "Mia wrote.", door.clone(), 0).unwrap();
+    door.merge(&mia, &maya).unwrap();
+    review.rendering("Mia wrote.").unwrap();
+    let pending = (review.pending_plans("Mia wrote.", &HashMap::new())).unwrap();
+    let text = review.rewrite("Mia wrote.", &pending, 1);
+    assert_eq!(text, format!("{} wrote.", door.name(&maya).unwrap().alias));
+    let saved = review.save_names(&text).expect("the document saves");
+    assert_eq!(saved.applied[0].name.name, mia);
+}
+
+/// Review of #1952, finding 3: a proposal opened while its name was linked
+/// is its own name's again once the link is undone.
+#[test]
+fn a_proposal_opened_linked_takes_its_own_alias_once_unlinked() {
+    let (saved, door, mia, maya) = mia_proposed();
+    door.merge(&mia, &maya).unwrap();
+    let mut review = Review::restore_names(saved, "Mia wrote.", door.clone(), 0).unwrap();
+    door.unmerge(&mia).unwrap();
+    review.rendering("Mia wrote.").unwrap();
+    let pending = (review.pending_plans("Mia wrote.", &HashMap::new())).unwrap();
+    assert_eq!(*pending[0].after, *door.name(&mia).unwrap().alias);
+}
+
+/// A place kept, and a new spelling found, while the name was linked are
+/// its own name's once the link is undone.
+#[test]
+fn a_keep_and_a_spelling_made_while_linked_stay_the_names_own() {
+    let (saved, door, mia, maya) = mia_proposed();
+    door.merge(&mia, &maya).unwrap();
+    let mut review = Review::restore_names(saved, "Mia wrote.", door.clone(), 0).unwrap();
+    let text = "Mia wrote. MIA left.";
+    review.refresh(text);
+    let first = review.candidates()[0].variant;
+    review.keep(first, Some(0..3));
+    door.unmerge(&mia).unwrap();
+    review.rendering(text).unwrap();
+    let key = |id: u64| review.identity(id).unwrap().key.clone();
+    let kept = review.kept_mentions();
+    assert_eq!(kept[0].2.map(key), Some(mia.clone()));
+    let pending = review.pending_plans(text, &HashMap::new()).unwrap();
+    assert!(pending.iter().all(|plan| key(plan.identity) == mia));
+    assert_eq!(door.name(&maya).unwrap().wordings.len(), 1);
+}
+
+/// A link made in an open document and undone elsewhere: the places not
+/// yet replaced take their own alias, never the other name's.
+#[test]
+fn a_name_linked_here_takes_its_own_alias_once_unlinked_elsewhere() {
+    let text = "Mia met Maya Bennett.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let [mia, maya] = [0..3, 8..20].map(|range| {
+        let made = review.add_manual(text, range, Category::Person).unwrap();
+        review.variant_identity(made).unwrap()
+    });
+    let key = review.identity(mia).unwrap().key.clone();
+    let door = door(&review);
+    review.merge_identity(mia, maya).unwrap();
+    review.rendering(text).unwrap();
+    door.unmerge(&key).unwrap();
+    review.rendering(text).unwrap();
+    let plans = review.pending_plans(text, &HashMap::new()).unwrap();
+    let aliases: Vec<&str> = plans.iter().map(|plan| &*plan.after).collect();
+    assert_eq!(aliases, ["PERSON_1", "PERSON_2"]);
+}
+
+/// Review of #1952, finding 2: a homonym reviewed again while its name is
+/// linked stays the other person's once the link is undone.
+#[test]
+fn a_homonym_reviewed_again_while_linked_stays_its_own_once_unlinked() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let alex = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let alex = review.variant_identity(alex).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, 9..13, other);
+    let door = door(&review);
+    let alex = review.identity(alex).unwrap().key.clone();
+    let other = review.identity(other).unwrap().key.clone();
+    door.merge(&other, &alex).unwrap();
+    review.rendering(source).unwrap();
+    let pending = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &pending, 1);
+    let second = review.applied()[1].range.clone();
+    let edits = [(second.clone(), "Alex".to_string())];
+    let restored = review.prepare_restore(&edits);
+    let mut reverted = text.clone();
+    reverted.replace_range(second.clone(), "Alex");
+    let transaction = mdoc_history::EditorTransaction {
+        revision: 3,
+        changes: vec![mdoc_history::HistoryChange {
+            copies: vec![],
+            before: 2,
+            after: 3,
+            edits: vec![mdoc_history::SourceEdit {
+                range: second,
+                new_len: "Alex".len(),
+            }],
+        }],
+        retained: vec![2, 3],
+    };
+    review.on_transaction(&transaction, &reverted);
+    review.commit_unapply(3, restored);
+    review.refresh(&reverted);
+    door.unmerge(&other).unwrap();
+    review.rendering(&reverted).unwrap();
+    let pending = review.pending_plans(&reverted, &HashMap::new()).unwrap();
+    let shown: Vec<_> = pending.iter().map(|plan| plan.after.to_string()).collect();
+    assert_eq!(shown, [door.name(&other).unwrap().alias]);
+}
+
 /// #1653, item 6: a wording saved with no name, and no other spelling of
 /// it, comes back as a proposal from its saved mentions and category; the
 /// text does not find it again.

@@ -551,9 +551,12 @@ impl Review {
     }
 
     /// The keys of identity `identity`'s names: its own, then those merged
-    /// into it.
+    /// into it here, then those its table shows as it.
     fn group_keys(&self, identity: u64) -> Vec<&str> {
         let own = self.identity(identity).map(|i| i.key.as_str());
+        let shown = (self.roots.iter())
+            .filter(|(_, root)| **root == identity)
+            .filter_map(|(id, _)| self.identity(*id).map(|i| i.key.as_str()));
         (own.into_iter())
             .chain(
                 self.identities
@@ -561,6 +564,7 @@ impl Review {
                     .iter()
                     .map(String::as_str),
             )
+            .chain(shown)
             .filter(|key| !key.is_empty())
             .collect()
     }
@@ -594,10 +598,17 @@ impl Review {
         let refer = |identity: u64, wording: &str| {
             (self.group_keys(identity).iter()).find_map(|key| number(door, key, wording))
         };
+        // The name a proposal is of, which may show as `identity`'s.
+        let own = |identity: u64, wording: &str| {
+            let id = self.own_identity(self.candidates.by_original(wording)?)?;
+            number(door, &self.identity(id)?.key, wording)
+                .filter(|own| self.in_group(identity, &own.name))
+        };
         let source = |identity: u64, wording: &str| {
             (self.wording_source(wording))
                 .filter(|source| self.in_group(identity, &source.name))
                 .cloned()
+                .or_else(|| own(identity, wording))
         };
         (plans.iter())
             .map(|plan| {
@@ -681,6 +692,7 @@ impl Review {
             step.name = taken.get(&applied.id).cloned();
             applied.step = Arc::new(step);
         }
+        review.regroup();
         // Each pin's name is the one of its identity's names holding its
         // wording: its own, else the one merged into it that it was
         // pinned under (#1670's review, finding 2).
@@ -752,6 +764,7 @@ impl Review {
     /// into another, there or elsewhere since, shows as its group; one
     /// unmerged or forgotten shows as itself (#1696).
     pub fn regroup(&mut self) {
+        self.drop_undone_links();
         let door = self.names.names.clone();
         let groups: Vec<(u64, String, NameView)> = (self.identities.ids())
             .filter_map(|id| {
@@ -762,7 +775,7 @@ impl Review {
             .collect();
         self.grouped = groups.iter().map(|(_, key, _)| key.clone()).collect();
         let before = std::mem::take(&mut self.roots);
-        let mut roots = HashMap::new();
+        let mut roots = BTreeMap::new();
         for (id, _, group) in groups {
             let root = match self.identity_by_key(&group.id) {
                 Some(root) => root,
@@ -994,9 +1007,9 @@ impl SavedReview {
         if !(pending.iter()).all(|c| text[c.range.clone()] == *texts[&c.variant]) {
             return Err(RestoreError::Mismatch);
         }
-        // Each kept wording names its own name's identity; one whose name
-        // shows as another, or that propagation linked, follows the policy
-        // to the identity it shows as, as a merge leaves it.
+        // Each kept wording names its own name's identity; one the user or
+        // propagation linked follows the policy to it. The name it shows as
+        // is the table's, read by `regroup`.
         let mut policy = SavedPolicy {
             edited: Vec::new(),
             variants: Vec::new(),
@@ -1010,26 +1023,18 @@ impl SavedReview {
         };
         let mut variants = Vec::new();
         let mut targets: HashMap<u64, (u64, u64)> = HashMap::new();
-        let mut absorbed: BTreeMap<u64, Vec<String>> = BTreeMap::new();
         for (wording, original) in &kept {
             let (own, target, category, replacement) = match &wording.name {
                 Some(name) => {
                     let named = store.identity(&name.name);
-                    let root = store.root(&name.name);
-                    let target = store.identity(&root);
-                    if target != named {
-                        let keys = absorbed.entry(target).or_default();
-                        if !keys.contains(&name.name) {
-                            keys.push(name.name.clone());
-                        }
-                    }
                     // A spelling the user moved keeps its seed, so the
                     // policy links it to the name it shows as.
                     let own = (wording.seed.as_ref())
                         .filter(|seed| live(&seed.name))
                         .map_or(named, |seed| store.identity(&seed.name));
+                    let root = store.root(&name.name);
                     let shown = store.view(&root);
-                    (own, target, shown.category, shown.alias)
+                    (own, named, shown.category, shown.alias)
                 }
                 None => {
                     let category = wording.category.expect("a proposal keeps its category");
@@ -1071,7 +1076,6 @@ impl SavedReview {
             }
         }
         policy.variants = links(&kept, &targets);
-        policy.absorbed = absorbed.into_iter().collect();
         // A replaced occurrence restores to its name's wording, or, the
         // name forgotten, to its own alias, which it shows as; its text may
         // still be the alias of a group it left (render's edit).

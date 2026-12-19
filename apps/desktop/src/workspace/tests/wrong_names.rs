@@ -938,8 +938,22 @@ impl Run<'_> {
         // links are taken only where the search's own merges join them:
         // to the name's own people, or, with none, to someone.
         let same = self.same(document);
+        let elsewhere: Vec<_> = (0..DOCUMENTS.len())
+            .filter_map(|other| self.view(other))
+            .collect::<Vec<_>>()
+            .iter()
+            .flat_map(|view| self.identities(view))
+            .collect();
         for side in [from, into] {
-            let own = names_of(side);
+            // One that came with a move for a name linked to it brought no
+            // wording: another table that holds its id says whose it is.
+            let own = match names_of(side) {
+                own if own.is_empty() => (elsewhere.iter())
+                    .filter(|e| e.id == side.id)
+                    .flat_map(names_of)
+                    .collect(),
+                own => own,
+            };
             for person in group_of(&identities, side) {
                 let joined = match own.is_empty() {
                     true => (0..same.len()).any(|p| p != person && same[p] == same[person]),

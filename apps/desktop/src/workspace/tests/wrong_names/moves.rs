@@ -238,10 +238,13 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
     let second = new_project(&tabs, cx, note);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     settle(cx);
-    let forgotten = (project_rows(&tabs, cx, &second).iter())
+    // The name the note's own Clara shows as.
+    let rows = project_rows(&tabs, cx, &second);
+    let clara = (rows.iter())
         .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
-        .expect("the second Project holds Clara")
-        .clone();
+        .expect("the second Project holds Clara");
+    let shown = clara.merged_into.as_ref().unwrap_or(&clara.id);
+    let forgotten = rows.iter().find(|i| i.id == *shown).unwrap().clone();
     tabs.update(cx, |tabs, cx| {
         tabs.forget_project_group(&second, &forgotten.id, cx)
     });

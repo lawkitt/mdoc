@@ -290,6 +290,13 @@ impl Review {
         let start = self.scan_start();
         self.forget_cancelled(&new);
         let existed = self.candidates.by_original(&new).is_some();
+        // The old wording's own name, when it only shows as `identity`.
+        let identity = identity.map(|id| {
+            (self.candidates.by_original(&change.old))
+                .and_then(|old| self.own_identity(old))
+                .filter(|own| self.shown_as(*own) == id)
+                .unwrap_or(id)
+        });
         let added = (self.add_seed_linked(&new, category, identity))
             .and_then(|id| self.erase_narrowed(id, change).map(|()| id));
         let id = match added {
@@ -323,7 +330,7 @@ impl Review {
         }
         self.refresh(source);
         if !kept.is_empty() {
-            let owner = self.variant_identity(id);
+            let owner = self.own_identity(id);
             self.tracking.keep_many(
                 kept.iter()
                     .map(|range| (change.range_at(range), new.clone(), owner)),
@@ -351,7 +358,7 @@ impl Review {
         if !change.narrows() {
             return Ok(());
         }
-        let Some(key) = (self.variant_identity(id))
+        let Some(key) = (self.own_identity(id))
             .and_then(|identity| self.identity(identity))
             .map(|identity| identity.key.clone())
             .filter(|key| !key.is_empty())
