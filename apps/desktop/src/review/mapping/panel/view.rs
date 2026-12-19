@@ -351,6 +351,12 @@ impl DocumentView {
         let count = entries.len();
         let bounds = mapping.bounds.clone();
         let busy = self.pii.scanning();
+        // Names the Project knows are no search of this document.
+        let find = if self.names_looked_for() {
+            text::RESCAN
+        } else {
+            crate::document::text::FIND_NAMES
+        };
         let pending = self.pii.review.remaining();
         let history = self.editor.read(cx).history_id();
         // The latest step's after-action notice, newest kind first.
@@ -685,7 +691,7 @@ impl DocumentView {
                                 )
                             })
                             .child(
-                                ui::link_button("review-rescan", text::RESCAN, theme, !busy)
+                                ui::link_button("review-rescan", find, theme, !busy)
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "review-rescan".into())
                                     })

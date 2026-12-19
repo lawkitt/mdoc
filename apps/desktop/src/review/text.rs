@@ -462,15 +462,18 @@ pub(super) fn share_status(
     } else {
         String::new()
     };
+    let unchecked = if scanned {
+        ""
+    } else {
+        " This document hasn't been checked for other names."
+    };
     match left {
-        0 if !scanned => {
-            format!("{applied} replaced{kept}. This document hasn't been checked for other names.")
-        }
-        0 => format!(
+        0 if scanned => format!(
             "{applied} replaced{kept}. Copy for AI uses the aliases; Text shows the real names so you can read."
         ),
-        1 => format!("{applied} replaced{kept}. 1 name not replaced."),
-        n => format!("{applied} replaced{kept}. {n} names not replaced."),
+        0 => format!("{applied} replaced{kept}.{unchecked}"),
+        1 => format!("{applied} replaced{kept}. 1 name not replaced.{unchecked}"),
+        n => format!("{applied} replaced{kept}. {n} names not replaced.{unchecked}"),
     }
 }
 
