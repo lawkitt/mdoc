@@ -71,7 +71,8 @@ fn a_resized_pane_keeps_its_page_and_place(cx: &mut gpui::TestAppContext) {
 }
 
 /// A pane so narrow that a short document nearly fits scrolls it to its
-/// end; wide again, it is back where the reader was.
+/// end; wide again, it is back where the reader was, unless they went to
+/// the end themselves.
 #[gpui::test]
 fn a_place_survives_a_pane_too_narrow_for_it(cx: &mut gpui::TestAppContext) {
     let bytes = pdf((0..2).map(|_| Page::default()).collect());
@@ -87,29 +88,45 @@ fn a_place_survives_a_pane_too_narrow_for_it(cx: &mut gpui::TestAppContext) {
             cx,
         )
     });
-    let mut into = |width: f32| {
-        cx.simulate_resize(size(px(width), px(700.)));
+    let settle = |cx: &mut gpui::VisualTestContext| {
         for _ in 0..3 {
             view.update(cx, |_, cx| cx.notify());
             cx.run_until_parked();
         }
-        view.update(cx, |v, cx| {
-            if v.fit_mode() != Some(FitMode::Width) {
-                v.fit_width(cx);
-            }
-            let layout = v.layout();
-            if layout.visible.0 <= 0. {
-                let top = layout.pages[0].0 + layout.page_width * 0.9 + layout.visible.1 / 4.;
-                v.reveal(top, top + 1., cx);
-            }
-            let layout = v.layout();
-            (layout.visible.0 - layout.pages[0].0) / layout.page_width
-        })
     };
-    into(700.);
-    let was = into(700.);
-    assert!(was > 0.8, "{was}");
-    assert!(into(420.) < was - 0.1, "the narrow pane holds that place");
-    let now = into(700.);
+    // How far into the first page the view starts, in page widths.
+    let into = |width: f32, cx: &mut gpui::VisualTestContext| {
+        cx.simulate_resize(size(px(width), px(700.)));
+        settle(cx);
+        let layout = view.read_with(cx, |v, _| v.layout());
+        layout.visible.0 / layout.page_width
+    };
+    let go = |page: f32, cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |v, cx| {
+            let layout = v.layout();
+            let top = layout.page_width * page + layout.visible.1 / 4.;
+            v.reveal(top, top + 1., cx);
+        });
+        settle(cx);
+    };
+    into(700., cx);
+    view.update(cx, |v, cx| {
+        if v.fit_mode() != Some(FitMode::Width) {
+            v.fit_width(cx);
+        }
+    });
+    go(0.9, cx);
+    let was = into(700., cx);
+    let end = into(420., cx);
+    assert!(end < was - 0.1, "the narrow pane holds {was}");
+    let now = into(700., cx);
     assert!((now - was).abs() < 0.02, "{was} became {now}");
+
+    into(420., cx);
+    view.update(cx, |v, cx| v.go_to_page(0, cx));
+    settle(cx);
+    go(2., cx);
+    assert!((into(420., cx) - end).abs() < 0.02, "not at the end");
+    let now = into(700., cx);
+    assert!(now > was + 0.1, "the end became {now}");
 }

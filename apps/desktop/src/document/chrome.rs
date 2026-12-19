@@ -689,11 +689,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-rescan",
                 Icon::Refresh,
-                if self.names_looked_for() {
-                    text::RESCAN
-                } else {
-                    text::FIND_NAMES
-                },
+                text::RESCAN,
                 2,
                 on(|this, window, cx| {
                     this.focus_text(window, cx);

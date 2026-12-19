@@ -352,7 +352,7 @@ impl DocumentView {
         let bounds = mapping.bounds.clone();
         let busy = self.pii.scanning();
         // Names the Project knows are no search of this document.
-        let find = if self.names_looked_for() {
+        let find = if self.names_searched() {
             text::RESCAN
         } else {
             crate::document::text::FIND_NAMES

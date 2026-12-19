@@ -1800,12 +1800,8 @@ impl PdfView {
         // What is at the top of the view stays there, or the end of the
         // document at its end. Pages scale with the zoom; the gaps don't.
         let (y, end) = (-self.scroll.offset().y, self.scroll.max_offset().y);
-        // Where the last zoom put it, or as near as a short document went:
-        // the reader has not moved, so that place still holds.
-        let held = self
-            .held
-            .filter(|(set, _)| y == *set || (*set > end && y >= end - px(1.)));
-        let place = held.map(|(_, place)| place).unwrap_or_else(|| {
+        self.check_held();
+        let place = self.held.map(|(_, place)| place).unwrap_or_else(|| {
             let page = self.current_page_index();
             let into = f32::from(y) - page_top_y(&self.dims, self.page_width(), page);
             Place {
@@ -1834,6 +1830,15 @@ impl PdfView {
             self.held = Some((px(y), place));
         }
         cx.notify();
+    }
+
+    /// The last zoom's place holds while the view is where it put it, or as
+    /// near as a short document goes; once the reader moves, it is gone.
+    fn check_held(&mut self) {
+        let (y, end) = (-self.scroll.offset().y, self.scroll.max_offset().y);
+        self.held = self
+            .held
+            .filter(|(set, _)| y == *set || (*set > end && y >= end - px(1.)));
     }
 
     /// Fit the page column to the viewport width. Sticky: re-fits as the
@@ -2705,6 +2710,7 @@ impl EventEmitter<PdfEvent> for PdfView {}
 impl Render for PdfView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_rail(cx);
+        self.check_held();
         // A sticky fit mode re-fits when the viewport size changes (window or
         // sidebar resize) — and computes the first real fit once layout exists.
         if self.fit.is_some() {
