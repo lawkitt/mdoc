@@ -100,9 +100,10 @@ extension DocumentViewModel {
     }
 
     /// A name dropped on another: it joins the target, which keeps its alias
-    /// and restore wording, and another category takes the target's (the
-    /// core's link, as desktop's drag, ADR 0025). One undo step, no
-    /// confirmation: "PERSON_3 is now PERSON_1 · Undo".
+    /// and restore wording (the core's link, as desktop's drag, ADR 0025).
+    /// One of another category is refused with the core's message, and
+    /// nothing changes. One undo step, no confirmation: "PERSON_3 is now
+    /// PERSON_1 · Undo".
     func dragMerge(_ dragged: IdentityID, into target: IdentityID) {
         guard canMerge(dragged, into: target) else { return }
         link(dragged, into: target) { from, into in String(localized: "\(from.alias) is now \(into.alias)") }

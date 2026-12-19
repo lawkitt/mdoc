@@ -4137,7 +4137,8 @@ fn redo_after_a_scan_is_the_users_mark_again() {
 
 /// Codex on #1465: a merge of a mark's identity is undone as it was made,
 /// though a scan found the wording in between; a second Undo shows the
-/// scan's proposal.
+/// scan's proposal. The mark takes the name's category: a merge across
+/// categories is refused.
 #[test]
 fn a_scan_keeps_a_marks_merge_undoable() {
     let source = "Northwind met Acme Ltd.";
@@ -4166,7 +4167,7 @@ fn a_scan_keeps_a_marks_merge_undoable() {
     let old = review.identity_snapshot();
     let at = source.find("Acme Ltd").unwrap()..source.len() - 1;
     let id = review
-        .add_manual(source, at.clone(), Category::Other)
+        .add_manual(source, at.clone(), Category::Person)
         .unwrap();
     review.commit_identity_snapshot(0, 1, old);
     let marked = alias(&review);
@@ -4184,7 +4185,7 @@ fn a_scan_keeps_a_marks_merge_undoable() {
     assert_eq!(alias(&review), merged);
     travel(&mut review, 2, 1);
     assert_eq!(alias(&review), marked);
-    assert_eq!(proposed(&review, "Acme Ltd").category, Category::Other);
+    assert_eq!(proposed(&review, "Acme Ltd").category, Category::Person);
     travel(&mut review, 1, 0);
     assert_eq!(
         proposed(&review, "Acme Ltd").category,

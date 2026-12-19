@@ -1654,3 +1654,46 @@ fn a_category_of_one_mention_redone_after_the_first_save_keeps_it() {
         category: Category::Organization,
     });
 }
+
+/// Decision 48 of #1527, for documents too (the maintainer, 2026-12-19): a
+/// Same as of two names of different categories is refused with its
+/// message, and the review, its Undo and the Vault's names stay as they
+/// were.
+#[test]
+fn a_same_as_across_categories_is_refused_and_changes_nothing() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("Ann met Bob. Ann left.", "Letter");
+    let view = propose(&session, &["Ann", "Bob"]);
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    let owner = || mdoc_vault::Owner::Document(saved.id.clone());
+    let mention = |view: &ReviewSnapshot, wording: &str| {
+        (view.mentions.iter())
+            .find(|mention| mention.original == wording)
+            .map(|mention| (mention.id, mention.identity.unwrap()))
+            .unwrap()
+    };
+    let (bob, _) = mention(&view, "Bob");
+    let view = session
+        .review(ReviewAction::SetCategory {
+            mention: bob,
+            scope: crate::document_session::review::Scope::All,
+            category: Category::Organization,
+        })
+        .unwrap();
+    let ((_, ann), (_, bob)) = (mention(&view, "Ann"), mention(&view, "Bob"));
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let names = table(&vault, owner());
+    let error = session
+        .review(ReviewAction::Link {
+            from: bob,
+            into: ann,
+        })
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Give both the same category first, then merge them."
+    );
+    assert_eq!(session.snapshot().unwrap(), view);
+    assert_eq!(table(&vault, owner()), names);
+}

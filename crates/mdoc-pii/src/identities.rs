@@ -89,11 +89,6 @@ pub struct IdentityPolicy {
     /// stands, and come apart once the door's table no longer shows them
     /// as one ([`Review::drop_undone_links`]). Follows undo.
     merged: HashMap<u64, u64>,
-    /// Identities a merge here linked to one of another category, each to
-    /// that one: no table links two categories, so the link is this
-    /// review's alone, and its names are the target's here (its pinned
-    /// occurrences included). Follows undo.
-    linked: HashMap<u64, u64>,
     /// Wordings an identity lost to Not a name whose mark was made again
     /// for someone new: still taken out of that identity on save.
     dropped: Vec<(u64, Arc<str>)>,
@@ -775,9 +770,6 @@ impl Review {
             policy
                 .merged
                 .retain(|group, target| !groups.contains(group) && *target != id);
-            policy
-                .linked
-                .retain(|from, target| *from != id && *target != id);
             policy.dropped.retain(|(owner, _)| *owner != id);
             policy
                 .variants
@@ -882,9 +874,8 @@ impl Review {
         keys
     }
 
-    /// The names of the wordings a merge here linked, then those of the
-    /// identities it linked across categories, by the identity it linked
-    /// them to: `only`'s, else every identity's.
+    /// The names of the wordings a merge here linked, by the identity it
+    /// linked them to: `only`'s, else every identity's.
     fn merge_seeds(&self, only: Option<u64>) -> HashMap<u64, Vec<String>> {
         let mut seeds: HashMap<u64, Vec<String>> = HashMap::new();
         for variant in self.variants() {
@@ -898,18 +889,6 @@ impl Review {
                 && !seed.key.is_empty()
             {
                 seeds.entry(target).or_default().push(seed.key.clone());
-            }
-        }
-        let mut linked: Vec<_> = self.identities.policy.linked.iter().collect();
-        linked.sort();
-        for (from, target) in linked {
-            if only.is_some_and(|only| only != *target) {
-                continue;
-            }
-            if let Some(linked) = self.identity(*from)
-                && !linked.key.is_empty()
-            {
-                seeds.entry(*target).or_default().push(linked.key.clone());
             }
         }
         seeds
@@ -1992,18 +1971,21 @@ impl Review {
         if owns && !owner {
             return Err("Choose a person or organization as owner.".into());
         }
-        // Its door links the names. Two categories it does not link
-        // (docs/specs/names-actions.md) are linked here only, by their
-        // wordings.
-        let mut here_only = false;
+        // Two categories are never one name (Decision 48 of #1527): the
+        // user changes one first (docs/specs/names-actions.md).
+        const OTHER_CATEGORY: &str = "Give both the same category first, then merge them.";
+        let category = |id: u64| self.identity(id).map(|identity| identity.category);
+        if category(from) != category(target) {
+            return Err(OTHER_CATEGORY.into());
+        }
+        // Its door links the names.
         match self.names.names.merge(&key, &into) {
             Ok(step) => self.record(step),
             // Merged elsewhere since, or not written: nothing changes.
             Err(NameError::Merged(_)) => {
                 return Err("That name is merged into another already.".into());
             }
-            // Linked here only: two categories.
-            Err(NameError::OtherCategory) => here_only = true,
+            Err(NameError::OtherCategory) => return Err(OTHER_CATEGORY.into()),
             Err(NameError::Unknown(_) | NameError::Forgotten(_)) => {
                 return Err("Identity is no longer available.".into());
             }
@@ -2039,17 +2021,6 @@ impl Review {
                     .merged
                     .insert(group, target);
             }
-        }
-        // What was linked here into it, and itself when the table refused
-        // the link, are the target's here from now on.
-        let policy = Arc::make_mut(&mut self.identities.policy);
-        for linked_to in policy.linked.values_mut() {
-            if *linked_to == from {
-                *linked_to = target;
-            }
-        }
-        if here_only {
-            policy.linked.insert(from, target);
         }
         let owners: Vec<_> = self
             .active_identities()

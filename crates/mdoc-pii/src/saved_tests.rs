@@ -1778,32 +1778,6 @@ fn a_proposal_of_a_name_merged_in_its_table_follows_an_unmerge_after_a_merge_her
     assert_eq!(*ann_plan.after, *door.name(&ann).unwrap().alias);
 }
 
-/// PR #1965's first review, finding 3: an occurrence split off as an
-/// organization and merged here into a person (two categories, linked
-/// here only) keeps its name when its pin moves to that person: the
-/// person's name in the table gains no wording.
-#[test]
-fn a_split_occurrence_merged_across_categories_writes_no_wording_to_its_target() {
-    let text = "Jordan met Jordan and Lee.";
-    let mut review = Review::default();
-    review.refresh(text);
-    let person = |review: &mut Review, range| {
-        let variant = review.add_manual(text, range, Category::Person).unwrap();
-        review.variant_identity(variant).unwrap()
-    };
-    person(&mut review, 0..6);
-    let lee = person(&mut review, 22..25);
-    let split = review.new_identity(Category::Organization);
-    review.commit_assignment(0, 11..17, split);
-    let door = door(&review);
-    let lee_key = review.identity(lee).unwrap().key.clone();
-    review.merge_identity(split, lee).unwrap();
-    for (range, into) in crate::tests::merged_pins(&review, &[(split, lee)]) {
-        review.commit_assignment(1, range, into);
-    }
-    assert_eq!(held(door.as_ref(), &lee_key), ["Lee"]);
-}
-
 /// A name the review's door lacks shows no alias the review once read for
 /// it: the review keeps no copy of it.
 #[test]
@@ -1867,4 +1841,36 @@ fn a_hand_linked_wording_keeps_its_name_through_merges() {
     let plans = restored.pending_plans(text, &HashMap::new()).unwrap();
     let al_plan = plans.iter().find(|plan| plan.range == (0..2)).unwrap();
     assert_eq!(key(&restored, al_plan.identity), alex_key);
+}
+
+/// Decision 48 of #1527, for documents too (the maintainer, 2026-12-19): a
+/// merge of two names of different categories is refused, and the review
+/// and its table stay as they were.
+#[test]
+fn a_merge_across_categories_is_refused_and_changes_nothing() {
+    let text = "Jordan met Jordan and Lee.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let person = review.add_manual(text, 22..25, Category::Person).unwrap();
+    let lee = review.variant_identity(person).unwrap();
+    review.add_manual(text, 0..6, Category::Person).unwrap();
+    let split = review.new_identity(Category::Organization);
+    review.commit_assignment(0, 11..17, split);
+    let door = door(&review);
+    let plans = |review: &Review| -> Vec<(Range<usize>, String)> {
+        (review
+            .pending_plans(text, &HashMap::new())
+            .unwrap()
+            .into_iter())
+        .map(|plan| (plan.range, plan.after.to_string()))
+        .collect()
+    };
+    let (table, before) = (door.names(), plans(&review));
+    assert_eq!(
+        review.merge_identity(split, lee),
+        Err("Give both the same category first, then merge them.".into())
+    );
+    assert_eq!(door.names(), table);
+    assert_eq!(plans(&review), before);
+    assert_eq!(review.save_names(text).unwrap().assignments.len(), 1);
 }
