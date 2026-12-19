@@ -62,7 +62,7 @@ impl Review {
         history: u64) -> Result<Self, RestoreError>;
     pub fn render(&self, text: &str) -> Vec<(Range<usize>, String)>;
 }
-pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
+pub enum RestoreError { Newer(u32), Mismatch, UnknownName(NameId) }
 ```
 
 - A saved review holds no alias and no wording as text: `"PERSON_1"` and
@@ -82,11 +82,6 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   link propagation made has none.
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
-- Format 2's `identities`, `steps`, `normalized`, `occupied_tokens`,
-  `reserved_tokens`, the policy's `edited`, `retired`, `primary`,
-  `absorbed` and `dropped`, a variant's `original` and `replacement`, and
-  its `category` once it has a name are not stored: each is read from
-  the table or the text.
 - `restore` checks that every range and cue position lies on character
   boundaries, that each list is in source order, that applied ranges do
   not overlap and each holds a `valid_replacement`, and that every id is a
@@ -94,7 +89,6 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - `UnknownName` and `Mismatch` open no review, and no save replaces a
   review that did not open, because it is the only record of what the
   document's aliases stand for.
-- Format 1 or 2 is `Unconverted`: no version reads it.
 - `render` gives, for each applied occurrence whose text is not the alias
   of the name it shows as, the edit that makes it so. A forgotten name
   shows as itself, so its occurrences keep its own alias.

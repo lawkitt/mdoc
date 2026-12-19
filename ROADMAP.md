@@ -27,14 +27,17 @@ wait until the maintainer resumes it.
 
 In this order:
 
-1. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
+1. **[Core rebuild](https://github.com/lawkitt/mdoc/milestone/26)**: the
+   core below the UI, rebuilt while a breaking change is free; 0.5.0's
+   acceptance run starts after it.
+2. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
    0.5.0.
-2. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**: on by
+3. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**: on by
    default for fresh installs only once its consent and delivery work lands,
    otherwise opt-in.
-3. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
+4. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
    once its form set passes.
-4. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
+5. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
    devices.
 
 Neither holds desktop 0.5.0:

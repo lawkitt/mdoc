@@ -158,7 +158,9 @@ impl VaultNames {
   stand-in implement `Names`.
 - A review holds an `Arc<dyn Names>` and no list of names: every alias,
   category, wording and link it shows is read through it, and its indexes
-  are built from it.
+  are built from it. Its identity is a handle on one name of the door.
+- A merge the door refuses as `OtherCategory` links only that review's
+  wordings: no table holds it.
 - `name` answers for a forgotten name too, with no wording; `alias_holder`
   answers for earlier aliases; `next_alias` previews and gives nothing.
 - Generated numbers stop at `MAX_ALIAS_NUMBER`, read or given; then
