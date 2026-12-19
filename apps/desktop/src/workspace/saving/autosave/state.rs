@@ -4,7 +4,6 @@
 
 use crate::workspace::saving::document_writer::DocumentWriter;
 use crate::workspace::saving::text;
-use mdoc_pii::saved::SavedReview;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{MoveUndo, NewDocument, ProjectDocuments, ReviewCounts};
 
@@ -105,10 +104,10 @@ pub(in crate::workspace) struct Save {
     /// A new document's title follows its first line.
     pub(super) title: Option<String>,
     /// Its review, whose ranges are in `markdown`.
-    pub(super) review: Option<SavedReview>,
+    pub(super) review: Option<mdoc_store::document::Review>,
     /// The same review as the Vault stores it (format 3), or why it
     /// can't be.
-    pub(super) stored: Result<Option<mdoc_pii::saved::v3::SavedReview>, String>,
+    pub(super) stored: Result<Option<mdoc_pii::saved::SavedReview>, String>,
     /// A conversion's notes, kept with its original.
     pub(super) notes: Option<Notes>,
     /// Scanned, and no proposals left: its text is Ready.

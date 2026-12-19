@@ -839,8 +839,8 @@ fn dana(text: &str) -> Vec<mdoc_pii::Detection> {
 }
 
 /// `review`'s positions moved `by` bytes on: text put before all of it.
-fn past(review: &mut mdoc_pii::saved::v3::SavedReview, by: usize) {
-    use mdoc_pii::saved::v3::Cue;
+fn past(review: &mut mdoc_pii::saved::SavedReview, by: usize) {
+    use mdoc_pii::saved::Cue;
     let on = |range: &mut std::ops::Range<usize>| *range = range.start + by..range.end + by;
     for wording in &mut review.wordings {
         wording.mentions.iter_mut().for_each(on);

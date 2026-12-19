@@ -10,7 +10,7 @@ use crate::{
     CoreError, ReviewError,
     vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
-use mdoc_pii::{names::NameId, saved::v3::SavedReview};
+use mdoc_pii::{names::NameId, saved::SavedReview};
 use mdoc_vault::{NewDocument, Owner, Project};
 use std::sync::{Arc, atomic::Ordering};
 

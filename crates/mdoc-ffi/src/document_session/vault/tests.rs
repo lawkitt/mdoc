@@ -185,7 +185,7 @@ fn a_review_saved_into_the_vault_reopens_as_it_was() {
     assert_eq!(reopened_view(after), reopened_view(before.clone()));
     assert!(!reopened.snapshot().unwrap().can_undo);
     // The same review, but for the next identity id a restore gives out.
-    let review = |session: &DocumentSession| mdoc_pii::saved::v3::SavedReview {
+    let review = |session: &DocumentSession| mdoc_pii::saved::SavedReview {
         next_id: 0,
         ..session.saved_review().unwrap()
     };
@@ -1405,7 +1405,7 @@ fn a_review_that_does_not_open_is_refused_and_kept() {
             let review = record.review.as_mut().unwrap();
             review.applied[0].name.name = "0123456789abcdef0123456789abcdef".into();
             // A range past the text, too.
-            review.applied.push(mdoc_pii::saved::v3::SavedApplied {
+            review.applied.push(mdoc_pii::saved::SavedApplied {
                 id: 9,
                 range: 100..108,
                 name: review.applied[0].name.clone(),

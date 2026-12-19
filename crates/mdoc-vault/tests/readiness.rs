@@ -213,8 +213,8 @@ fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
     let letter = document(&vault, Some(&project), text);
     let memo = document(&vault, Some(&project), "Grace signed.");
     let at = text.find("Grace").unwrap();
-    let review = mdoc_pii::saved::v3::SavedReview {
-        exclusions: vec![mdoc_pii::saved::v3::SavedExclusion {
+    let review = mdoc_pii::saved::SavedReview {
+        exclusions: vec![mdoc_pii::saved::SavedExclusion {
             id: 1,
             range: at..at + "Grace".len(),
             name: None,
@@ -429,7 +429,7 @@ fn a_share_name_holds_nothing_of_the_stored_title() {
 #[test]
 fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
     use mdoc_pii::names::{NameRef, Names};
-    use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
+    use mdoc_pii::saved::{SavedApplied, SavedReview};
     let folder = Folder::new();
     let vault = folder.open();
     let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
@@ -509,9 +509,9 @@ fn names_made_before_the_vault_join_the_owners_table() {
 
 /// A review over `text` whose one replaced occurrence, `range`, is name
 /// `name`'s wording 0.
-fn applied_review(range: std::ops::Range<usize>, name: &str) -> mdoc_pii::saved::v3::SavedReview {
-    mdoc_pii::saved::v3::SavedReview {
-        applied: vec![mdoc_pii::saved::v3::SavedApplied {
+fn applied_review(range: std::ops::Range<usize>, name: &str) -> mdoc_pii::saved::SavedReview {
+    mdoc_pii::saved::SavedReview {
+        applied: vec![mdoc_pii::saved::SavedApplied {
             id: 1,
             range,
             name: mdoc_pii::names::NameRef {
@@ -533,8 +533,8 @@ fn not_a_name_spares_only_its_own_occurrence() {
     let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova", "Grace"])]);
     let text = "A Grace period. Grace signed.";
     let letter = document(&vault, Some(&project), text);
-    let review = mdoc_pii::saved::v3::SavedReview {
-        exclusions: vec![mdoc_pii::saved::v3::SavedExclusion {
+    let review = mdoc_pii::saved::SavedReview {
+        exclusions: vec![mdoc_pii::saved::SavedExclusion {
             id: 1,
             range: 2..7,
             name: None,

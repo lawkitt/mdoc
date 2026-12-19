@@ -683,7 +683,7 @@ fn names_in_use_reads_another_handles_save() {
     use mdoc_pii::{
         Category,
         names::{NameRef, Names},
-        saved::v3::{SavedApplied, SavedReview},
+        saved::{SavedApplied, SavedReview},
     };
     use mdoc_vault::Owner;
     let folder = Folder::new();

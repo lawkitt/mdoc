@@ -5,7 +5,7 @@ use crate::{NameToken, ReplyOwner, names::Name};
 use mdoc_pii::{
     Category::{self, Person},
     names::WordingNo,
-    saved::v3::{SavedApplied, SavedWording},
+    saved::{SavedApplied, SavedWording},
 };
 
 /// A name of `category` holding `wordings`; `""` is an erased slot.

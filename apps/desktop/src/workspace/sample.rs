@@ -7,7 +7,7 @@
 use mdoc_pii::{
     Category,
     names::{NameRef, Names},
-    saved::v3::{SavedApplied, SavedReview},
+    saved::{SavedApplied, SavedReview},
 };
 use mdoc_vault::{
     DocumentOrigin, DocumentSummary, NewDocument, NewProject, NewReply, Owner, ReplyOwner,

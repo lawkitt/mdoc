@@ -565,106 +565,6 @@ fn a_forgotten_merged_occurrence_shows_its_own_alias() {
     assert_eq!(edits, [(0.."WITNESS".len(), own)]);
 }
 
-/// #1648's review, round 2, P1: an occurrence a merge moved to its group,
-/// whose own name was then forgotten alone, saves under that forgotten name.
-#[test]
-fn an_occurrence_merged_then_forgotten_alone_saves_under_its_own_name() {
-    let mut review = decided();
-    let door = door(&review);
-    let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
-    let from = review.identity_by_key(&person).unwrap();
-    let target = review.identity_by_key(&witness).unwrap();
-    review.merge_identity(from, target).unwrap();
-    door.forget(&person).unwrap();
-    // The merge's edit: a step after the first, naming the group.
-    let mut own = review.save();
-    let mut step = own.steps[own.applied[0].step].clone();
-    (step.predecessor, step.identity) = (Some(own.applied[0].step), target);
-    own.steps.push(step);
-    own.applied[0].step = own.steps.len() - 1;
-    let saved = by_name(&own, SOURCE, door.as_ref(), &review.taken()).unwrap();
-    assert_eq!(saved.applied[0].name.name, person);
-}
-
-/// #1648's review, round 2, P2: a key the door never numbered is no name of
-/// the table, so the review is written without it and still opens.
-#[test]
-fn a_key_the_table_lacks_is_written_as_no_name() {
-    let review = decided();
-    let mut own = review.save();
-    let kept = (own.exclusions.iter())
-        .find_map(|e| e.identity)
-        .expect("a Keep of a name");
-    let identity = own.identities.iter_mut().find(|i| i.id == kept).unwrap();
-    identity.key = "not-in-the-table".into();
-    let saved = by_name(&own, SOURCE, door(&review).as_ref(), &review.taken()).unwrap();
-    for (exclusion, written) in own.exclusions.iter().zip(&saved.exclusions) {
-        if exclusion.identity == Some(kept) {
-            assert_eq!(written.name, None);
-        }
-    }
-    Review::restore_names(saved, SOURCE, door(&review), 0).unwrap();
-}
-
-/// #1653 item 9, Decision 100: a spelling's own name is written as its id,
-/// whatever wordings it holds; a forgotten one is not written.
-#[test]
-fn a_spelling_s_own_name_is_written_as_its_id() {
-    let review = decided();
-    let door = door(&review);
-    let mut own = review.save();
-    let spelling = own.variants[0].original.clone();
-    let mut own_name_of = |key: NameId| {
-        let mut identity = own.identities[0].clone();
-        identity.id = own.identities.iter().map(|i| i.id).max().unwrap() + 1;
-        identity.key = key;
-        identity.owner = None;
-        own.variants[0].own = Some(identity.id);
-        own.identities.push(identity);
-        let saved = by_name(&own, SOURCE, door.as_ref(), &review.taken()).unwrap();
-        saved.wordings[0].own.clone()
-    };
-    let new = |alias: &str, wordings: &[&str]| {
-        let named = door.new_name(Category::Person, wordings, Some(alias));
-        named.unwrap()[0].name.clone()
-    };
-    let holds = new("HOLDS", &["Zed", &spelling]);
-    assert_eq!(
-        own_name_of(holds.clone()),
-        Some(holds),
-        "it holds the spelling"
-    );
-    let other = new("OTHER", &["Zed", "Zee"]);
-    assert_eq!(own_name_of(other.clone()), Some(other), "it holds others");
-    let forgotten = new("FORGOTTEN", &["Zed"]);
-    door.forget(&forgotten).unwrap();
-    assert_eq!(own_name_of(forgotten), None, "a forgotten name holds none");
-    // A live name with an alias and no wording (names.md).
-    review
-        .names
-        .local
-        .as_ref()
-        .unwrap()
-        .adopt(&[crate::local_names::Taught {
-            id: "alias-only".into(),
-            absorbed: Vec::new(),
-            alias: "ALIAS_ONLY".into(),
-            previous: Vec::new(),
-            category: Category::Person,
-            custom: true,
-            originals: Vec::new(),
-        }]);
-    assert!(
-        door.name("alias-only")
-            .is_some_and(|v| v.wordings.is_empty())
-    );
-    assert_eq!(
-        own_name_of("alias-only".into()),
-        Some("alias-only".into()),
-        "it holds none"
-    );
-}
-
 /// #1653, item 1: each occurrence saves under the name its step took it
 /// from, not the first forgotten name of its group.
 #[test]
@@ -1421,10 +1321,10 @@ fn birth_date() -> (&'static str, Review) {
     (source, review)
 }
 
-/// Each wording's cues, as format 2 keeps them.
+/// Each wording's cues, as the open review reads them.
 fn cues(review: &Review) -> Vec<Option<Vec<crate::discovery::Cue>>> {
-    (review.save().variants.into_iter())
-        .map(|variant| variant.cues)
+    (review.variants().iter())
+        .map(|variant| variant.cues.clone())
         .collect()
 }
 

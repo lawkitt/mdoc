@@ -25,7 +25,7 @@ use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
     names::{NameId, NameView, Translation},
-    saved::v3::SavedReview,
+    saved::SavedReview,
     tracking::ReplacementPlan,
 };
 use mdoc_vault::names::{Incoming, IncomingName};

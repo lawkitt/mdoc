@@ -7,13 +7,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// A review as its document keeps it, or why it cannot be kept by name.
+pub type Review = Result<mdoc_pii::saved::SavedReview, mdoc_pii::saved::Unrecorded>;
+
 #[derive(Default)]
 pub struct Document {
     /// The Vault document this is, once it was created.
     pub vault: Option<VaultId>,
     pub saved: String,
     /// A Vault document's review as last saved with `saved`.
-    pub review: Option<mdoc_pii::saved::SavedReview>,
+    pub review: Option<Review>,
     /// Whether that save recorded it Ready, and scanned.
     pub ready: bool,
     pub scanned: bool,

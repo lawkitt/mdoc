@@ -8,7 +8,6 @@ use super::state::{
 use crate::workspace::saving::text;
 use crate::workspace::{Workspace, saving::document_writer::Target};
 use gpui::{AppContext as _, Context, Window};
-use mdoc_pii::saved::SavedReview;
 use mdoc_store::{
     document::Document,
     document_id::{DocumentId, VaultId},
@@ -28,7 +27,7 @@ pub(in crate::workspace) fn ready_unwritten(
 pub(super) fn vault_save(
     view: &crate::document::DocumentView,
     text: String,
-    review: Option<SavedReview>,
+    review: Option<mdoc_store::document::Review>,
     cx: &gpui::App,
 ) -> Save {
     let names = view.pii.review();

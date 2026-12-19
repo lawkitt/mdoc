@@ -11,7 +11,7 @@ use crate::{
 };
 use mdoc_pii::{
     names::{NameError, Translation},
-    saved::v3::SavedReview,
+    saved::SavedReview,
 };
 use std::io;
 

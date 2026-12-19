@@ -1,7 +1,7 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
-use mdoc_pii::{Category, names::NameId, saved::v3::SavedReview};
+use mdoc_pii::{Category, names::NameId, saved::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 

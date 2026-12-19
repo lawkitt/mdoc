@@ -12,10 +12,12 @@ use mdoc_store::settings;
 use std::ops::Range;
 
 impl DocumentView {
-    /// The review as its document keeps it; `None` while it holds nothing.
-    pub(crate) fn saved_review(&self) -> Option<mdoc_pii::saved::SavedReview> {
-        let saved = self.pii.review.save();
-        (saved != Review::default().save()).then_some(saved)
+    /// The review as its document keeps it, over the text it last read, or
+    /// why it cannot be kept by name; `None` while it holds nothing.
+    pub(crate) fn saved_review(&self) -> Option<mdoc_store::document::Review> {
+        let review = &self.pii.review;
+        let saved = review.save_names(review.source());
+        (saved != Ok(mdoc_pii::saved::SavedReview::default())).then_some(saved)
     }
 
     /// A Vault document's stored review (format 3), back over the text it
@@ -27,7 +29,7 @@ impl DocumentView {
     /// replaces it (names-saved.md, `restore`).
     pub(crate) fn restore_stored_review(
         &mut self,
-        saved: mdoc_pii::saved::v3::SavedReview,
+        saved: mdoc_pii::saved::SavedReview,
         cx: &mut Context<Self>,
     ) {
         let editor = self.editor.read(cx);

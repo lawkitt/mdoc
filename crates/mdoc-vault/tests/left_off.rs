@@ -10,7 +10,7 @@ use common::Folder;
 use mdoc_pii::{
     Category, handoff,
     names::{NameRef, Names},
-    saved::v3::{SavedApplied, SavedExclusion, SavedReview, SavedWording},
+    saved::{SavedApplied, SavedExclusion, SavedReview, SavedWording},
 };
 use mdoc_vault::{NewReply, Owner, Readiness, ReplyOwner, Vault};
 

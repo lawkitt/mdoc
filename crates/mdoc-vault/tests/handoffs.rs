@@ -7,7 +7,7 @@ mod common;
 use common::{Folder, Person, new_document, new_project, person, seed};
 use mdoc_pii::Review;
 use mdoc_pii::names::{NameRef, Names};
-use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
+use mdoc_pii::saved::{SavedApplied, SavedReview};
 use mdoc_vault::{Owner, ProjectDocuments, Vault, VaultError};
 use std::ops::Range;
 
@@ -429,7 +429,7 @@ fn an_inflected_alias_two_places_handed_out_ties_them() {
 /// and so moves again.
 #[test]
 fn an_undone_move_leaves_a_review_that_opens() {
-    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+    use mdoc_pii::saved::{SavedMention, SavedWording};
     let folder = Folder::new();
     let vault = folder.open();
     let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
@@ -518,7 +518,7 @@ fn undone_pending_find(
     vault: &Vault,
     between: impl FnOnce(&mdoc_vault::VaultNames, &str),
 ) -> (String, mdoc_vault::Document) {
-    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+    use mdoc_pii::saved::{SavedMention, SavedWording};
     let to = new_project(vault, "Hart", &[person("PERSON_1", &["Bob Hart", "Bob"])]).id;
     let bob = holder(vault, &Owner::Project(to.clone()), "PERSON_1");
     let letter = vault

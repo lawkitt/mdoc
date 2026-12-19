@@ -38,7 +38,7 @@ pub(in crate::workspace) struct VaultLoaded {
     /// another handle changed since: the Project's open documents follow.
     reloaded: Option<String>,
     /// Its review as stored, by name in that table.
-    review: Option<mdoc_pii::saved::v3::SavedReview>,
+    review: Option<mdoc_pii::saved::SavedReview>,
     /// Its private notes.
     notes: String,
     /// The AI Reply it was promoted from.

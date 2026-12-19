@@ -912,8 +912,8 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
         let names = vault.names(&owner).unwrap();
         let anna = names.alias_holder("PERSON_1").unwrap();
         let name = names.add_wording(&anna, "Anna Petrova").unwrap();
-        let saved = mdoc_pii::saved::v3::SavedReview {
-            applied: vec![mdoc_pii::saved::v3::SavedApplied {
+        let saved = mdoc_pii::saved::SavedReview {
+            applied: vec![mdoc_pii::saved::SavedApplied {
                 id: 1,
                 range: 0..8,
                 name,

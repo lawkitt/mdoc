@@ -785,7 +785,7 @@ impl DocumentSession {
 impl DocumentSession {
     /// The open document's review, saved: what reopening it needs besides
     /// its text and whether it was scanned.
-    pub fn saved_review(&self) -> Result<mdoc_pii::saved::v3::SavedReview, CoreError> {
+    pub fn saved_review(&self) -> Result<mdoc_pii::saved::SavedReview, CoreError> {
         self.read_document(|document| document.review.saved_review())?
     }
 }

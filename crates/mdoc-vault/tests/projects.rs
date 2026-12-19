@@ -445,7 +445,7 @@ fn only_newer_text_or_review_refuses_a_stale_write() {
     assert_eq!(written.markdown, "PERSON_1 wrote again.");
     assert_eq!(written.notes, "Call the landlord.");
 
-    let review = mdoc_pii::saved::v3::SavedReview {
+    let review = mdoc_pii::saved::SavedReview {
         awaiting_discovery: true,
         ..Default::default()
     };

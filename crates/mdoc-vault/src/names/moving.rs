@@ -13,10 +13,7 @@ use crate::records::{HandedAlias, Handoff, Reply};
 use mdoc_pii::{
     Review,
     names::{NameError, NameId, NameRef, Translation},
-    saved::{
-        RestoreError,
-        v3::{SavedReview, SavedWording},
-    },
+    saved::{RestoreError, SavedReview, SavedWording},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 

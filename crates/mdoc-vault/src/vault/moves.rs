@@ -11,7 +11,7 @@ use crate::{
     records::{Document, NewProject, Project, ReplyOwner},
 };
 use mdoc_pii::names::{NameError, NameId, Translation};
-use mdoc_pii::saved::v3::SavedReview;
+use mdoc_pii::saved::SavedReview;
 use std::collections::BTreeSet;
 
 mod carried;

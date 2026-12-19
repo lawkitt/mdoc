@@ -823,7 +823,7 @@ fn a_move_keeps_the_name_a_merged_group_restores_as() {
 #[test]
 fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
     use mdoc_pii::names::NameRef;
-    use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
+    use mdoc_pii::saved::{SavedApplied, SavedReview};
     let folder = Folder::new();
     let vault = folder.open();
     let text = "PERSON_1 and PERSON_1.";

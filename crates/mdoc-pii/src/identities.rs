@@ -6,7 +6,6 @@ use super::{
     local_names::Taught,
     names::{NameError, Names},
     restore::{MAX_ALIAS_NUMBER, parse_alias},
-    saved::SavedPolicy,
     valid_replacement,
 };
 use std::{
@@ -88,12 +87,6 @@ pub(super) struct SetAside {
     automatic: bool,
 }
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
-/// `HashMap` entries sorted by key.
-fn sorted_pairs<V: Clone>(map: &HashMap<u64, V>) -> Vec<(u64, V)> {
-    let mut pairs: Vec<_> = map.iter().map(|(id, value)| (*id, value.clone())).collect();
-    pairs.sort_unstable_by_key(|(id, _)| *id);
-    pairs
-}
 #[derive(Default)]
 pub(super) struct IdentityStore {
     definitions: HashMap<u64, Arc<Identity>>,
@@ -121,102 +114,41 @@ pub(super) struct IdentityStore {
     indexed: Option<u64>,
 }
 impl IdentityStore {
-    /// Definitions as they read now, the current policy and the wording
-    /// index, as a saved review keeps them, sorted so equal stores save
-    /// equal values; `door` gives each its primary wording.
-    pub(super) fn saved(
-        &self,
-        door: &dyn Names,
-    ) -> (Vec<Identity>, SavedPolicy, Vec<(Category, String, u64)>) {
-        let mut definitions: Vec<_> = (self.ids())
-            .filter_map(|id| self.get(id).cloned())
-            .collect();
-        definitions.sort_by_key(|identity| identity.id);
-        let sorted = |set: &HashSet<u64>| {
-            let mut ids: Vec<_> = set.iter().copied().collect();
-            ids.sort_unstable();
-            ids
-        };
-        // A pin breaks ties among wordings: one a saved review gave, or
-        // the first of a name's several.
-        let several = |identity: &Identity| {
-            (!identity.key.is_empty())
-                .then(|| door.name(&identity.key))
-                .flatten()
-                .is_some_and(|name| name.wordings.len() > 1)
-        };
-        let mut primary: Vec<(u64, String)> = (definitions.iter())
-            .filter(|identity| self.pins.contains_key(&identity.id) || several(identity))
-            .filter_map(|identity| {
-                let wording = self.primary_wording(identity, door)?;
-                Some((identity.id, wording.to_string()))
-            })
-            .collect();
-        primary.sort_unstable();
-        let policy = &self.policy;
-        let policy = SavedPolicy {
-            edited: Vec::new(),
-            variants: sorted_pairs(&policy.variants),
-            kept: sorted_pairs(&policy.kept),
-            retired: sorted_pairs(&policy.retired),
-            primary,
-            automatic: sorted(&policy.automatic),
-            every_mention: sorted(&policy.every_mention),
-            absorbed: sorted_pairs(&policy.absorbed),
-            dropped: (policy.dropped.iter())
-                .map(|(id, wording)| (*id, wording.to_string()))
-                .collect(),
-        };
-        let mut normalized: Vec<_> = self
-            .index
-            .iter()
-            .map(|((category, key), id)| (*category, key.clone(), *id))
-            .collect();
-        normalized.sort_by(|a, b| (a.0 as u8, &a.1, a.2).cmp(&(b.0 as u8, &b.1, b.2)));
-        (definitions, policy, normalized)
-    }
-    /// A store from a saved review, with no policy history: undo starts
-    /// afresh. An edit a review saved before #1621 is its definition now.
+    /// A store from a saved review: its identities, the wording links,
+    /// Keep choices, links propagation made and marks that count every
+    /// mention, and the wording index. Undo starts afresh.
     pub(super) fn restored(
         definitions: Vec<Identity>,
-        policy: SavedPolicy,
+        links: Vec<(u64, u64)>,
+        kept: Vec<(u64, bool)>,
+        automatic: Vec<u64>,
+        every_mention: Vec<u64>,
         normalized: Vec<(Category, String, u64)>,
     ) -> Self {
-        let mut definitions: HashMap<u64, Arc<Identity>> = definitions
-            .into_iter()
-            .map(|identity| (identity.id, Arc::new(identity)))
-            .collect();
-        for identity in policy.edited {
-            if definitions.contains_key(&identity.id) {
-                definitions.insert(identity.id, Arc::new(identity));
-            }
-        }
-        let mut restored = Self {
-            definitions,
+        Self {
+            definitions: (definitions.into_iter())
+                .map(|identity| (identity.id, Arc::new(identity)))
+                .collect(),
             policy: Arc::new(IdentityPolicy {
-                variants: policy.variants.into_iter().collect(),
-                kept: policy.kept.into_iter().collect(),
-                retired: policy.retired.into_iter().collect(),
-                automatic: policy.automatic.into_iter().collect(),
-                every_mention: policy.every_mention.into_iter().collect(),
-                absorbed: policy.absorbed.into_iter().collect(),
-                dropped: (policy.dropped.into_iter())
-                    .map(|(id, wording)| (id, Arc::from(wording)))
-                    .collect(),
+                variants: links.into_iter().collect(),
+                kept: kept.into_iter().collect(),
+                automatic: automatic.into_iter().collect(),
+                every_mention: every_mention.into_iter().collect(),
                 ..IdentityPolicy::default()
             }),
-            index: normalized
-                .into_iter()
+            index: (normalized.into_iter())
                 .map(|(category, key, id)| ((category, key), id))
                 .collect(),
-            pins: (policy.primary.into_iter())
-                .map(|(id, wording)| (id, Arc::from(wording)))
-                .collect(),
             ..Self::default()
-        };
-        // A review saved before an identity's own key came off.
-        restored.drop_own_keys();
-        restored
+        }
+    }
+    /// The identity the user or propagation linked variant `group` to.
+    pub(super) fn link(&self, group: u64) -> Option<u64> {
+        self.policy.variants.get(&group).copied()
+    }
+    /// Variant `group`'s own Keep choice, where it made one.
+    pub(super) fn kept(&self, group: u64) -> Option<bool> {
+        self.policy.kept.get(&group).copied()
     }
     /// Identity `identity`'s primary wording: its name's first, else the
     /// one a saved review gave it.
@@ -1886,7 +1818,7 @@ impl Review {
                         wordings,
                     )]);
                 }
-                crate::saved::v3::number(door.as_ref(), &identity.key, wording)
+                crate::saved::number(door.as_ref(), &identity.key, wording)
             }
             Err(_) => None,
         };
@@ -2002,6 +1934,10 @@ impl Review {
     /// Its door: the names its identities' ids name.
     pub fn names(&self) -> Arc<dyn Names> {
         self.names.names.clone()
+    }
+    /// The text it last read.
+    pub fn source(&self) -> &str {
+        &self.source
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.new_identity_with(category, None)
