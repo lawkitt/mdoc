@@ -402,6 +402,14 @@ impl DocumentView {
                 return;
             }
         }
+        // A replaced mention moved to another name brings that name its
+        // wording, or nothing changes (#1971).
+        if let Err(error) = self.pii.review.name_moves(&plans) {
+            self.pii.review.restore_identity_snapshot(old);
+            self.pii.error = Some(error);
+            cx.notify();
+            return;
+        }
         let Some(after) = self.commit_plans(revision, &plans, Some(old), cx) else {
             self.pii.error = Some(text::REVIEW_THE_MAPPING_AGAIN.into());
             cx.notify();

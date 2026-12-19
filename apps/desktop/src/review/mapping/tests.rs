@@ -752,3 +752,56 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
     let typed = app.read_with(cx, |app, cx| app.text_for_ai(cx).contains('!'));
     assert!(typed, "Esc goes on from the list");
 }
+
+/// #1971: the card's Same as, this mention only, on a replaced "Ann", then
+/// the review's save, which the Vault save calls: it saves, and the
+/// mention is Lee's.
+fn same_as_on_a_replaced_mention_saves(category: Category, cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        let source = "Ann met Lee.";
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.review = Default::default();
+        app.pii.reviewing = true;
+        let found = [("Ann", category), ("Lee", Category::Person)]
+            .map(|(wording, category)| {
+                let start = source.find(wording).unwrap();
+                mdoc_pii::Detection {
+                    range: start..start + wording.len(),
+                    category,
+                    score: 0.9,
+                    recognizer: mdoc_pii::Recognizer::Model,
+                }
+            })
+            .to_vec();
+        app.pii.review.ingest(source, found).unwrap();
+        app.apply_aliases(cx);
+        let [ann, lee] = [0, 1].map(|at| app.pii.review.applied()[at].clone());
+        app.select_occurrence(Selection::Applied(ann.id), cx);
+        app.pii.mapping.set_scope(Scope::Mention);
+        app.link_to_entity(lee.step.identity, cx);
+        assert_eq!(app.pii.error, None);
+        let text = app.editor.read(cx).text().to_owned();
+        let saved = app.pii.review.save_names(&text).expect("the save");
+        let [ann, lee] = [0, 1].map(|at| saved.applied[at].name.clone());
+        let door = app.pii.review.names();
+        let shown = |name: &mdoc_pii::names::NameRef| door.shown(&name.name).map(|n| n.id);
+        assert_eq!(shown(&ann), shown(&lee));
+        let wording = door.name(&ann.name).unwrap().wordings;
+        assert!(
+            wording
+                .iter()
+                .any(|(n, w)| *n == ann.wording && &**w == "Ann")
+        );
+    });
+}
+
+#[gpui::test]
+fn same_as_on_a_replaced_mention_of_one_category_saves(cx: &mut gpui::TestAppContext) {
+    same_as_on_a_replaced_mention_saves(Category::Person, cx);
+}
+
+#[gpui::test]
+fn same_as_on_a_replaced_mention_of_another_category_saves(cx: &mut gpui::TestAppContext) {
+    same_as_on_a_replaced_mention_saves(Category::Organization, cx);
+}

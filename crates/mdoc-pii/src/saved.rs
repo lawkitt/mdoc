@@ -576,6 +576,36 @@ impl Review {
                 && (self.group_keys(identity).iter()).any(|key| key == name))
     }
 
+    /// Before `plans` are committed, a replaced mention they move to a
+    /// name outside its group, one none of whose names holds its wording,
+    /// gives that name the wording, as [`Review::choose_names`] gives a
+    /// pending mention's: its replacement is then saved under it (#1971).
+    /// Undo takes back the mention's reference, and the wording stays
+    /// (names-actions.md, Undo). The first name the door refuses is the
+    /// error.
+    pub fn name_moves(&mut self, plans: &[ReplacementPlan]) -> Result<(), String> {
+        let names = self.step_names(plans);
+        let mut moves = Vec::new();
+        for (plan, (name, pinned)) in plans.iter().zip(names) {
+            let Some(applied) = self.tracking.at(&plan.range) else {
+                continue;
+            };
+            if name.is_some() || pinned || self.same_group(plan.identity, applied.step.identity) {
+                continue;
+            }
+            let Some(key) = (self.identity(plan.identity)).map(|i| i.key.clone()) else {
+                continue;
+            };
+            if !key.is_empty() {
+                moves.push((key, Arc::<str>::from(applied.step.original())));
+            }
+        }
+        for (key, wording) in moves {
+            (self.names.names.add_wording(&key, &wording)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     /// The name each of `plans`' steps takes its occurrence from, read
     /// without writing, and whether it is a pinned mention's (#1653). A
     /// pinned mention's step takes its pin's name, and a step after one

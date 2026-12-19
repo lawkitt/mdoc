@@ -2217,3 +2217,145 @@ fn an_action_on_bob_after_a_merge_undone_in_another_document_leaves_ann_replaced
 fn an_action_on_bob_after_a_merge_undone_in_the_list_while_editing_leaves_ann_replaced() {
     acts_on_bob_alone(|| merged_elsewhere_while_editing(true));
 }
+
+/// #1971: Ann, found as `category`, and Lee replaced in a Project's
+/// document, then Same as Lee on Ann's first mention only.
+fn ann_made_lee(
+    category: Category,
+    text: &str,
+) -> (Scratch, Arc<Vault>, String, Arc<DocumentSession>) {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let session = session(text, "Letter");
+    session
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    propose(&session, &["Lee"]);
+    let ann = Candidate {
+        range: at(text, "Ann", 0),
+        category,
+        score: 0.9,
+    };
+    session.add_candidates(vec![ann]).unwrap();
+    let view = session.replace_all().unwrap();
+    let same = ReviewAction::SameAs {
+        mention: nth(&view, "Ann", 0).0,
+        scope: crate::document_session::review::Scope::This,
+        target: nth(&view, "Lee", 0).1,
+    };
+    session.review(same).unwrap();
+    is_lee_s(&session.snapshot().unwrap());
+    (scratch, vault, project.id, session)
+}
+
+/// The first "Ann" is Lee's: his identity and his alias.
+fn is_lee_s(view: &ReviewSnapshot) {
+    let (ann, lee) = (nth_mention(view, "Ann"), nth_mention(view, "Lee"));
+    assert_eq!(
+        (ann.identity, &ann.alias),
+        (lee.identity, &lee.alias),
+        "{view:?}"
+    );
+}
+
+fn nth_mention<'a>(
+    view: &'a ReviewSnapshot,
+    wording: &str,
+) -> &'a crate::document_session::snapshot::Mention {
+    view.mentions
+        .iter()
+        .find(|m| m.original == wording)
+        .unwrap()
+}
+
+/// It saves, and opens again with the first "Ann" Lee's and its own
+/// wording "Ann".
+fn saves_as_lee_s(vault: &Arc<Vault>, session: &DocumentSession) {
+    let saved = session.save_into_vault(vault.clone()).expect("the save");
+    let (_, view) = reopened(vault, &saved.id);
+    is_lee_s(&view);
+}
+
+#[test]
+fn same_as_on_one_replaced_mention_saves() {
+    for (category, text) in [
+        (Category::Person, "Ann met Lee."),
+        (Category::Person, "Ann met Lee. Ann left."),
+        (Category::Organization, "Ann met Lee."),
+        (Category::Organization, "Ann met Lee. Ann left."),
+    ] {
+        let (_scratch, vault, _, session) = ann_made_lee(category, text);
+        saves_as_lee_s(&vault, &session);
+        // A reply restores each alias to its group's primary wording
+        // (names-replies.md): Lee's group holds "Ann" too now, and "Lee"
+        // is as full and numbered first.
+        let reply = session
+            .restore_reply(session.copy_for_ai().unwrap())
+            .unwrap();
+        let replaced = text.replacen("Ann", "Lee", 1);
+        assert!(
+            reply.text.ends_with(&format!("\n\n{replaced}")),
+            "{reply:?}"
+        );
+        if text.ends_with("left.") {
+            let view = session.snapshot().unwrap();
+            let left = view
+                .mentions
+                .iter()
+                .filter(|m| m.original == "Ann")
+                .nth(1)
+                .unwrap();
+            assert_ne!(left.identity, nth_mention(&view, "Lee").identity);
+        }
+    }
+}
+
+#[test]
+fn same_as_on_one_replaced_mention_saves_after_undo_and_redo() {
+    let (_scratch, vault, _, session) = ann_made_lee(Category::Person, "Ann met Lee. Ann left.");
+    let view = session.undo().unwrap();
+    assert_eq!(view.text, "PERSON_2 met PERSON_1. PERSON_2 left.");
+    session
+        .save_into_vault(vault.clone())
+        .expect("the save after Undo");
+    let view = session.redo().unwrap();
+    is_lee_s(&view);
+    saves_as_lee_s(&vault, &session);
+}
+
+#[test]
+fn same_as_on_one_replaced_mention_follows_merges_elsewhere() {
+    let (_scratch, vault, project, session) =
+        ann_made_lee(Category::Person, "Ann met Lee. Ann left.");
+    session.save_into_vault(vault.clone()).unwrap();
+    let name = |wording: &str| {
+        (vault.project_names(project.clone()).unwrap().into_iter())
+            .find(|n| n.wordings.first().is_some_and(|w| w == wording))
+            .unwrap()
+            .id
+    };
+    let (ann, lee) = (name("Ann"), name("Lee"));
+    for (from, into) in [(&ann, &lee), (&lee, &ann)] {
+        vault
+            .merge_name(project.clone(), from.clone(), into.clone())
+            .unwrap();
+        session.follow_names().unwrap();
+        is_lee_s(&session.snapshot().unwrap());
+        session
+            .save_pending_into_vault(vault.clone())
+            .expect("the save after a merge");
+        vault.unmerge_name(project.clone(), from.clone()).unwrap();
+        session.follow_names().unwrap();
+        let view = session.snapshot().unwrap();
+        is_lee_s(&view);
+        let left = view
+            .mentions
+            .iter()
+            .filter(|m| m.original == "Ann")
+            .nth(1)
+            .unwrap();
+        assert_ne!(left.alias, nth_mention(&view, "Lee").alias, "{view:?}");
+        saves_as_lee_s(&vault, &session);
+    }
+}
