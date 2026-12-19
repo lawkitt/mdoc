@@ -382,6 +382,9 @@ struct Pasted {
     project: Option<String>,
     /// The names its tokens stand for: the slots that held an alias.
     tokens: BTreeSet<usize>,
+    /// Whose each alias it shows is ([`holders`]): a token names them,
+    /// through any merge of theirs since (names-replies.md).
+    holders: BTreeMap<String, BTreeSet<usize>>,
     /// [`Written::handed`] of its document when it was written: only those
     /// copies can it answer.
     handed: Handed,
@@ -955,19 +958,18 @@ impl Run<'_> {
         // links are taken only where the search's own merges join them:
         // to the name's own people, or, with none, to someone.
         let same = self.same(document);
-        let elsewhere: Vec<_> = (0..DOCUMENTS.len())
-            .filter_map(|other| self.view(other))
-            .collect::<Vec<_>>()
-            .iter()
-            .flat_map(|view| self.identities(view))
+        let held = self.held();
+        let elsewhere: Vec<_> = (held.names.values().chain(held.unfiled.values()))
+            .flatten()
             .collect();
         for side in [from, into] {
             // One that came with a move for a name linked to it brought no
             // wording: another table that holds its id says whose it is.
             let own = match names_of(side) {
                 own if own.is_empty() => (elsewhere.iter())
-                    .filter(|e| e.id == side.id)
-                    .flat_map(names_of)
+                    .filter(|row| row.id == side.id)
+                    .flat_map(|row| &row.originals)
+                    .filter_map(|o| NAMES.iter().position(|(name, _)| name == o))
                     .collect(),
                 own => own,
             };
@@ -1610,6 +1612,34 @@ impl Run<'_> {
     }
 }
 
+/// Whose each alias in `slots` is, `names` standing there. Where a merge
+/// of `merges` gave several people one alias, it is the alias of the one
+/// the others were merged into, whom a reply restores once the merge is
+/// undone (Decision 56).
+fn holders(
+    slots: &[(std::ops::Range<usize>, &str)],
+    names: &[usize],
+    merges: &BTreeSet<(usize, usize)>,
+) -> Result<BTreeMap<String, BTreeSet<usize>>, String> {
+    let mut holders: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    for ((_, slot), person) in slots.iter().zip(names) {
+        if name_in(slot)?.is_none() {
+            holders.entry(slot.to_string()).or_default().insert(*person);
+        }
+    }
+    for people in holders.values_mut() {
+        let away = |person: &usize| {
+            (merges.iter()).any(|(from, into)| from == person && people.contains(into))
+        };
+        let shown: BTreeSet<usize> = people.iter().copied().filter(|p| !away(p)).collect();
+        // Merged each into the other, by two members: either's alias.
+        if !shown.is_empty() {
+            *people = shown;
+        }
+    }
+    Ok(holders)
+}
+
 /// Which of [`NAMES`] are one person through `pairs`: each name's first of
 /// its kind.
 fn join(pairs: &BTreeSet<(usize, usize)>) -> [usize; 6] {
@@ -1972,6 +2002,9 @@ impl Run<'_> {
             .filter(|(slot, _)| name_in(slot) == Ok(None))
             .map(|(_, name)| *name)
             .collect();
+        let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
+        let merges = self.pairs_at(document, &places);
+        let holders = holders(&slots_of(&text).ok()?, &names, &merges).ok()?;
         let handed = self.world.documents[document].handed.clone();
         let project = self.place(document);
         (self.world.replies).push(Pasted {
@@ -1980,6 +2013,7 @@ impl Run<'_> {
             document,
             project,
             tokens,
+            holders,
             handed,
         });
         Some(written_with(&format!("Reply {tag}"), &slots))
@@ -2030,28 +2064,13 @@ impl Run<'_> {
     }
 
     /// `copied` left `document` for an AI: whom each alias in it stood for
-    /// is kept, read from its slots, for the replies that answer it. Where
-    /// a merge gave several people one alias, it is the alias of the one
-    /// the others were merged into, whom a reply restores once the merge
-    /// is undone (Decision 56).
+    /// is kept ([`holders`]) for the replies that answer it.
     fn handed_out(&mut self, document: usize, copied: &str) -> Result<(), String> {
         let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
         let merges = self.pairs_at(document, &places);
         let written = &mut self.world.documents[document];
-        let mut carried: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
-        for ((_, slot), person) in slots_of(copied)?.into_iter().zip(written.names) {
-            if name_in(slot)?.is_none() {
-                carried.entry(slot).or_default().insert(person);
-            }
-        }
-        for (alias, people) in carried {
-            let away = |person: &usize| {
-                (merges.iter()).any(|(from, into)| from == person && people.contains(into))
-            };
-            let shown: BTreeSet<usize> = people.iter().copied().filter(|p| !away(p)).collect();
-            // Merged each into the other, by two members: either's alias.
-            let shown = if shown.is_empty() { people } else { shown };
-            (written.handed.entry(alias.to_string()).or_default()).push(shown);
+        for (alias, shown) in holders(&slots_of(copied)?, &written.names, &merges)? {
+            written.handed.entry(alias).or_default().push(shown);
         }
         Ok(())
     }
@@ -2351,6 +2370,7 @@ impl Run<'_> {
             names,
             then,
             document,
+            holders,
             handed,
             ..
         } = self.world.replies[tag_of(text)?].clone();
@@ -2405,6 +2425,15 @@ impl Run<'_> {
                 None => BTreeSet::from([now[truth]]),
             };
             let by_then = sent.is_empty().then_some(then[truth]);
+            // Or, once that merge is undone, whoever the alias is of, as
+            // merges join them now.
+            let holder = (holders
+                .get(slot)
+                .filter(|_| sent.is_empty())
+                .into_iter()
+                .flatten())
+            .map(|person| now[*person])
+            .collect::<BTreeSet<_>>();
             let name = name_in(end)?;
             if by_now.is_empty() {
                 if name.is_some() {
@@ -2426,7 +2455,10 @@ impl Run<'_> {
                 no_one += usize::from(token);
                 continue;
             };
-            if !by_now.contains(&now[name]) && by_then != Some(then[name]) {
+            if !by_now.contains(&now[name])
+                && by_then != Some(then[name])
+                && !holder.contains(&now[name])
+            {
                 let stood: Vec<&str> = people.iter().map(|person| NAMES[*person].0).collect();
                 return Err(format!(
                     "{what} names {end} where {} stood: {text:?} restored to {restored:?}",
