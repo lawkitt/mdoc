@@ -1834,34 +1834,18 @@ impl Review {
     pub fn source(&self) -> &str {
         &self.source
     }
-    /// Of editor states `histories`, those that refer to an identity whose
-    /// name its door lacks (a pin, a replaced occurrence, a link or an
-    /// owner): Undo or Redo to one would show a mention with no name.
-    pub fn states_lacking_names(&self, histories: &[u64]) -> Vec<u64> {
-        let lacking: HashSet<u64> = (self.identities.ids())
-            .filter(|id| self.identities.get(*id).is_none())
-            .collect();
-        if lacking.is_empty() {
-            return Vec::new();
-        }
-        (histories.iter().copied())
-            .filter(|history| {
-                let (applied, assignments) = self.tracking.at_state(*history);
-                let policy =
-                    (self.identities.history.get(history)).unwrap_or(&self.identities.policy);
-                (applied.iter().map(|applied| applied.step.identity))
-                    .chain(assignments.iter().map(|pin| pin.identity))
-                    .chain(policy.variants.values().copied())
-                    .chain(
-                        policy
-                            .owners
-                            .iter()
-                            .flat_map(|(id, owner)| [Some(*id), *owner])
-                            .flatten(),
-                    )
-                    .any(|id| lacking.contains(&id))
-            })
-            .collect()
+    /// Whether an identity it defined has a name its door lacks: one
+    /// made in a stand-in that its table did not take. A forgotten name
+    /// is one the door still has.
+    pub fn lacks_a_name(&self) -> bool {
+        (self.identities.ids()).any(|id| self.identities.get(id).is_none())
+    }
+    /// Undo history starts over at editor state `history`, the current
+    /// one: what it kept for every other state goes. The review as it is
+    /// now stays.
+    pub fn start_history_at(&mut self, history: u64) {
+        self.identities.history.retain(|id, _| *id == history);
+        self.tracking.start_at(history);
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.new_identity_with(category, None)

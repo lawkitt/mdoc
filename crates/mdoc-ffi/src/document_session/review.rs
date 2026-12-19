@@ -145,8 +145,11 @@ impl ReviewText {
     /// Its names, made in a stand-in before it had a table, admitted into
     /// `door`'s table by `admit` (`Vault::admit_new`), which it asks from
     /// now on: its text takes the aliases they have there, and it reopens
-    /// over that table, Undo starting afresh. A review on a table already
-    /// just takes `door`.
+    /// over that table, Undo starting afresh. Only the names its state now
+    /// uses are admitted. A review that goes on over the table as it is
+    /// keeps its history unless the table lacks a name it made before;
+    /// then Undo starts over here too (the maintainer, 2026-12-20). A
+    /// review on a table already just takes `door`.
     pub(crate) fn adopt(
         &mut self,
         door: ReviewDoor,
@@ -181,10 +184,11 @@ impl ReviewText {
             .filter(|name| used.contains(&name.id))
             .collect();
         // Nothing to translate: the review goes on over the table as it
-        // is, its Undo and the scan and discovery it owes with it.
+        // is, the scan and discovery it owes with it, and its Undo unless
+        // a name it made is lacking.
         if names.is_empty() {
             self.set_door(door);
-            self.drop_states_lacking_names();
+            self.start_over_if_a_name_is_lacking();
             if held {
                 self.propose_door_names();
             }
@@ -213,7 +217,8 @@ impl ReviewText {
         self.set_door(door);
         // Every name kept its id and wording numbers and shows as it did
         // (an Unfiled first save): the review goes on over the table as it
-        // is, its Undo and the discovery it owes with it.
+        // is, the discovery it owes with it, and its Undo unless a name it
+        // made is lacking.
         let same = (by.names.iter()).all(|(was, is)| was == is)
             && (by.wordings.iter()).all(|(was, is)| was == is);
         if !(same && self.review.render(&self.text).is_empty()) {
@@ -226,7 +231,7 @@ impl ReviewText {
         } else {
             // Its names show as the groups the table put them in.
             self.review.regroup();
-            self.drop_states_lacking_names();
+            self.start_over_if_a_name_is_lacking();
         }
         if held {
             self.propose_door_names();

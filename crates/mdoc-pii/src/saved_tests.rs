@@ -1811,6 +1811,31 @@ fn a_name_its_door_lacks_shows_no_alias() {
     assert_eq!(pending, [(0, 3)]);
 }
 
+/// A name its table forgot is one the table has; a name its door does not
+/// hold is lacking (the maintainer's rule of 2026-12-20: only a lacking
+/// name starts the phones' Undo over at a first save).
+#[test]
+fn a_forgotten_name_is_not_lacking() {
+    let text = "Ann wrote.";
+    let marked = || {
+        let mut review = Review::default();
+        review.refresh(text);
+        let ann = review.add_manual(text, 0..3, Category::Person).unwrap();
+        let ann = review.variant_identity(ann).unwrap();
+        let key = review.identity(ann).unwrap().key.clone();
+        (review, key)
+    };
+    let (review, key) = marked();
+    // Forgotten elsewhere, not yet followed: the review still has it.
+    review.names().forget(&key).unwrap();
+    assert!(review.names().name(&key).unwrap().forgotten);
+    assert!(!review.lacks_a_name());
+    let (mut review, _) = marked();
+    assert!(!review.lacks_a_name());
+    review.set_names(door(&Review::default()));
+    assert!(review.lacks_a_name());
+}
+
 /// Stage 0's second reading, finding 3: a wording linked by hand to Alex,
 /// which an older name also holds, is saved under Alex's name after Alex
 /// and that name are merged into another, so it is Alex's again once the

@@ -80,7 +80,7 @@ pub(super) struct Exclusion {
     /// Not a name: excluded like a Keep, but shown nowhere.
     pub silent: bool,
 }
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Delta {
     before: u64,
     edits: Vec<SourceEdit>,
@@ -91,7 +91,7 @@ struct Delta {
     removed_assignments: Vec<Assignment>,
     added_assignments: Vec<Assignment>,
 }
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct Tracking {
     pub applied: Vec<Applied>,
     pub assignments: Vec<Assignment>,
@@ -556,13 +556,6 @@ impl Tracking {
         self.index();
         true
     }
-    /// Its replaced occurrences and pins at editor state `history`, as a
-    /// travel there would leave them, read without travelling.
-    pub(crate) fn at_state(&self, history: u64) -> (Vec<Applied>, Vec<Assignment>) {
-        let mut there = self.clone();
-        there.travel(history);
-        (there.applied, there.assignments)
-    }
     fn travel(&mut self, target: u64) {
         let current = self.current.unwrap_or(target);
         // A state on another branch (a correction made in place of a state
@@ -700,6 +693,12 @@ impl Tracking {
         };
         let theirs: HashSet<u64> = line(a).into_iter().collect();
         line(b).into_iter().find(|at| theirs.contains(at))
+    }
+    /// History starts over at `history`, the current state: no journal.
+    pub(crate) fn start_at(&mut self, history: u64) {
+        self.journal.clear();
+        self.oldest = history;
+        self.head = history;
     }
     fn prune(&mut self, retained: &[u64]) {
         // Each retained state's line is kept down to the state they all

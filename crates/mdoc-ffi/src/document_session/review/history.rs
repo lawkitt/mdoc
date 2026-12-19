@@ -373,19 +373,21 @@ impl ReviewText {
         self.refresh();
     }
 
-    /// After its first save took it onto a table: the Undo and Redo
-    /// states that refer to a name the table did not take go, so neither
-    /// reaches a mention with no name; the other steps stay.
-    pub(super) fn drop_states_lacking_names(&mut self) {
-        let histories: Vec<u64> = (self.undo.iter().chain(&self.redo))
-            .map(|state| state.history)
-            .collect();
-        let lacking = self.review.states_lacking_names(&histories);
-        if lacking.is_empty() {
+    /// After its first save took it onto a table that lacks a name it
+    /// made before (one the save did not store): Undo and Redo start over
+    /// here, as at a reopen. The text and the review as they are now stay,
+    /// and the next step can be undone. With no name lacking, the whole
+    /// history stays.
+    pub(super) fn start_over_if_a_name_is_lacking(&mut self) {
+        if !self.review.lacks_a_name() {
             return;
         }
-        self.undo.retain(|state| !lacking.contains(&state.history));
-        self.redo.retain(|state| !lacking.contains(&state.history));
+        self.undo.clear();
+        self.redo.clear();
+        self.step = None;
+        self.refused = None;
+        self.typing = super::typing::Run::None;
+        self.review.start_history_at(self.history);
     }
 
     pub fn can_undo(&self) -> bool {
