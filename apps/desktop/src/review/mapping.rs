@@ -9,6 +9,7 @@ use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 mod actions;
 mod checklist;
+mod keep_row;
 mod merge_hint;
 mod panel;
 mod panel_keys;
@@ -158,6 +159,8 @@ pub(super) struct MappingUi {
     /// Keep as written asked to confirm, for this card's mention: a Keep
     /// that reaches several places says what leaves first (#1432).
     pub(super) confirm_keep: Option<KeepAsk>,
+    /// The same question asked in the list, under a name.
+    list_keep: Option<keep_row::ListKeep>,
     /// Inside the alias menu: it stays open while focus is in it, so Tab
     /// reaches its rows from the field.
     pub(super) alias_menu_focus: FocusHandle,
@@ -199,6 +202,9 @@ pub(super) struct MappingUi {
     pub(super) kept_names: std::collections::HashMap<Arc<str>, KeptName>,
     pub(super) filter: PanelFilter,
     pub(super) cursor: Option<PanelCursor>,
+    /// The list has the keys and wants a row: the one at the cursor, else
+    /// the one at this place, once there is any.
+    pub(super) landing: Option<usize>,
     /// A ⌥↑/↓ move is held: `dragging`/`drop_target` describe it.
     pub(super) key_moving: bool,
     /// The selection came from the panel: no popup.
@@ -467,6 +473,7 @@ impl MappingUi {
             scope: Scope::Entity,
             pickers: Pickers::default(),
             confirm_keep: None,
+            list_keep: None,
             target_index: None,
             target_scroll: gpui::UniformListScrollHandle::new(),
             field_error: None,
@@ -494,6 +501,7 @@ impl MappingUi {
             kept_names: Default::default(),
             filter: PanelFilter::All,
             cursor: None,
+            landing: None,
             key_moving: false,
             panel_selected: false,
             panel_menu: None,

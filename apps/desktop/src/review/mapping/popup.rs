@@ -1183,6 +1183,7 @@ impl DocumentView {
         self.pii.mapping.set_scope(scope);
         self.toggle_replace(window, cx);
         self.pii.mapping.set_scope(shown);
+        self.focus_card(window, cx);
     }
     /// How many places Replace changes in the shown scope: its proposals
     /// and the kept places it proposes again.
@@ -1273,6 +1274,13 @@ impl DocumentView {
             self.flash_notice(cx);
         }
         self.restore_active_replacement(active, &edits, cx);
+    }
+    /// The card takes the focus back from a button its own action replaced:
+    /// left on that button, no key would reach the card.
+    pub(super) fn focus_card(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pii.popup.is_some() {
+            window.focus(&self.pii.focus, cx);
+        }
     }
     pub(super) fn escape_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A panel menu opened over the popup is the top layer (#92).

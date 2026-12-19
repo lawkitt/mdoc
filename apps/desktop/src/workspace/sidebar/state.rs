@@ -17,8 +17,9 @@ pub(in crate::workspace) const DEFAULT_WIDTH: f32 = 240.;
 /// Below this window width the sidebar collapses by itself.
 const NARROW_WINDOW: f32 = 900.;
 
-/// And where it and an open side panel would leave the text less than this.
-/// The first window's 1100 points still fit both, at the sidebar's widest.
+/// And where it and an open side panel would leave the text less than this,
+/// or each page of a comparison. The first window's 1100 points still fit
+/// both beside one text, at the sidebar's widest.
 pub(crate) const MIN_TEXT: f32 = 460.;
 
 /// What the workspace view carries out for a sidebar transition.
@@ -36,6 +37,8 @@ pub(in crate::workspace) struct SidePanel {
     pub(in crate::workspace) width: fn(f32, Option<f32>) -> f32,
     /// It waits for the sidebar to close.
     pub(in crate::workspace) aside: bool,
+    /// It stands beside two pages, not one text.
+    pub(in crate::workspace) pair: bool,
 }
 
 /// What [`Sidebar::settle`] found.
@@ -132,12 +135,17 @@ impl Sidebar {
         front: Option<gpui::EntityId>,
         panel: Option<SidePanel>,
     ) -> Settled {
-        let width = window_width - self.width;
-        let room = width
-            - panel
-                .as_ref()
-                .map_or(0., |panel| (panel.width)(width, self.panel_width));
-        self.narrow = window_width < NARROW_WINDOW || room < MIN_TEXT;
+        let beside = |width: f32| {
+            width
+                - panel
+                    .as_ref()
+                    .map_or(0., |panel| (panel.width)(width, self.panel_width))
+        };
+        // A pair that cannot show even without the sidebar is one text.
+        let pair = panel.as_ref().is_some_and(|panel| panel.pair)
+            && beside(window_width) >= crate::document::SIDE_BY_SIDE_WIDTH;
+        let least = if pair { 2. * MIN_TEXT } else { MIN_TEXT };
+        self.narrow = window_width < NARROW_WINDOW || beside(window_width - self.width) < least;
         self.most = self.narrow.then_some(window_width - MIN_TEXT);
         // Opened since the sidebar was, the panel takes its place; another
         // document's, open already, waits.

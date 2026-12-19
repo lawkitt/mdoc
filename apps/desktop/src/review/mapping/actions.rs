@@ -18,14 +18,22 @@ impl DocumentView {
                 || !self.pii.review().variants().is_empty()
                 || !self.pii.review().applied().is_empty())
     }
-    /// View › Show Names: open the panel when it can show; an open
-    /// panel stays as it is.
-    pub(crate) fn show_replacements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// View › Go to Names: the Names list, opened if needed, takes the keys
+    /// on the row it was on, else its first; wherever they were.
+    pub(crate) fn go_to_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_original(window, cx);
         self.set_panel_aside(false);
-        if !self.replacements_open() && self.can_show_replacements() {
+        if !self.can_show_replacements() {
+            return;
+        }
+        self.inspector = crate::document::Inspector::Review;
+        if !self.replacements_open() {
             self.toggle_replacements_panel(window, cx);
         }
+        self.pii.dismiss_popup();
+        self.pii.mapping.landing.get_or_insert(0);
+        window.focus(&self.pii.mapping.focus, cx);
+        cx.notify();
     }
     pub(crate) fn toggle_replacements_panel(
         &mut self,

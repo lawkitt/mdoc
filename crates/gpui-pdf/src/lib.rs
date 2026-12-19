@@ -730,6 +730,15 @@ const TOOLBAR_PAD_X: f32 = 8.;
 /// The one bar over the pages: title, tools and close.
 const BAR_HEIGHT: f32 = 38.;
 
+/// What is at the top of the view: the end of the document, or a page and
+/// how far into it, at zoom 1; before its top, in points.
+#[derive(Clone, Copy)]
+struct Place {
+    at_end: bool,
+    page: usize,
+    into: f32,
+}
+
 /// Automatic zoom-to-fit modes — see [`PdfView::fit_width`] / [`PdfView::fit_page`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FitMode {
@@ -1077,6 +1086,8 @@ pub struct PdfView {
     /// The smallest zoom a manual step may reach: [`MIN_ZOOM`], or the last
     /// fitted or restored zoom if lower, so zooming out can undo a zoom in.
     zoom_floor: f32,
+    /// The scroll the last zoom set, and the place it stands for.
+    held: Option<(Pixels, Place)>,
     /// Per-page clickable link annotations (internal page jumps + external URIs),
     /// extracted once on load. Overlaid as transparent click targets on each page.
     links: Vec<Vec<PdfLink>>,
@@ -1241,6 +1252,7 @@ impl PdfView {
             toolbar_width: Rc::new(std::cell::Cell::new(-1.)),
             more_open: false,
             zoom_floor: MIN_ZOOM,
+            held: None,
             more_focus: cx.focus_handle().tab_stop(true),
             more_bounds: Default::default(),
             menu_focus: Tool::ORDER
@@ -1788,14 +1800,21 @@ impl PdfView {
         // What is at the top of the view stays there, or the end of the
         // document at its end. Pages scale with the zoom; the gaps don't.
         let (y, end) = (-self.scroll.offset().y, self.scroll.max_offset().y);
-        let at_end = end > px(0.) && y >= end - px(1.);
-        let page = self.current_page_index();
-        let into = f32::from(y) - page_top_y(&self.dims, self.page_width(), page);
-        let scale = z / self.zoom;
+        self.check_held();
+        let place = self.held.map(|(_, place)| place).unwrap_or_else(|| {
+            let page = self.current_page_index();
+            let into = f32::from(y) - page_top_y(&self.dims, self.page_width(), page);
+            Place {
+                at_end: end > px(0.) && y >= end - px(1.),
+                page,
+                into: if into > 0. { into / self.zoom } else { into },
+            }
+        });
         self.zoom = z;
         self.generation = self.generation.wrapping_add(1);
         if !self.dims.is_empty() {
             let width = self.page_width();
+            let Place { at_end, page, into } = place;
             let y = match (at_end, page) {
                 (true, _) => {
                     let height =
@@ -1803,13 +1822,23 @@ impl PdfView {
                     (height - f32::from(self.scroll.bounds().size.height)).max(0.)
                 }
                 (_, 0) if into <= 0. => 0.,
-                _ if into > 0. => page_top_y(&self.dims, width, page) + into * scale,
+                _ if into > 0. => page_top_y(&self.dims, width, page) + into * z,
                 _ => page_top_y(&self.dims, width, page) + into,
             };
             self.scroll
                 .set_offset(point(self.scroll.offset().x, px(-y)));
+            self.held = Some((px(y), place));
         }
         cx.notify();
+    }
+
+    /// The last zoom's place holds while the view is where it put it, or as
+    /// near as a short document goes; once the reader moves, it is gone.
+    fn check_held(&mut self) {
+        let (y, end) = (-self.scroll.offset().y, self.scroll.max_offset().y);
+        self.held = self
+            .held
+            .filter(|(set, _)| y == *set || (*set > end && y >= end - px(1.)));
     }
 
     /// Fit the page column to the viewport width. Sticky: re-fits as the
@@ -2681,6 +2710,7 @@ impl EventEmitter<PdfEvent> for PdfView {}
 impl Render for PdfView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_rail(cx);
+        self.check_held();
         // A sticky fit mode re-fits when the viewport size changes (window or
         // sidebar resize) — and computes the first real fit once layout exists.
         if self.fit.is_some() {

@@ -587,6 +587,11 @@ pub static SHORTCUTS: &[Shortcut] = &[
     ),
     row(
         Everywhere,
+        table::GO_TO_NAMES.sheet,
+        &[cmd!(Pii, None, &["mod-j"], GO_TO_NAMES)],
+    ),
+    row(
+        Everywhere,
         text::APPLY_ALL_REPLACEMENTS,
         &[on!(Pii, None, &["mod-enter"], pii::PiiApplyAll)],
     ),
@@ -1169,7 +1174,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
     ),
     row(
         Panel,
-        text::REPLACEMENTS_BACK_TO_THE_FILTER_THEN_CLOSE,
+        text::REPLACEMENTS_BACK_TO_THE_TEXT,
         &[on!(Pii, Some("IdentityPanel"), &["escape"], pii::PanelEscape).also(&["alt-escape"])],
     ),
     row(
@@ -1179,7 +1184,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
     ),
     row(
         Panel,
-        text::REPLACEMENTS_GO_TO_THE_MENTION,
+        text::REPLACEMENTS_OPEN_THE_CARD,
         &[on!(Pii, Some(pii::LIST), &["enter"], pii::PanelOpen)],
     ),
     row(

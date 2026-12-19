@@ -2,9 +2,9 @@
 //! the Markdown and Original panes side by side, the notices, and the
 //! keys and menu commands the tab answers.
 use super::{
-    DocumentView, ExportMarkdown, ExtractNative, Inspector, OcrState, OpenSourceReply, RunOcr,
-    Save, ShowEditView, ShowNotes, ShowOriginalView, ShowPseudonymizedView, ShowReplacements,
-    ZOOM_STEP, ZoomIn, ZoomOut, ZoomReset,
+    DocumentView, ExportMarkdown, ExtractNative, GoToNames, Inspector, OcrState, OpenSourceReply,
+    RunOcr, Save, ShowEditView, ShowNotes, ShowOriginalView, ShowPseudonymizedView, ZOOM_STEP,
+    ZoomIn, ZoomOut, ZoomReset,
     text::{self, find_counter},
 };
 use crate::{
@@ -52,6 +52,7 @@ impl Render for DocumentView {
             self.ensure_notes_editor(window, cx);
         }
         self.release_closed_popup_focus(window, cx);
+        self.land_in_names(window, cx);
         // Derived display state; set_outlines only notifies on change.
         self.sync_scope_outlines(cx);
         // Loads and Settings changes reach spellcheck here (no-op otherwise).
@@ -578,9 +579,7 @@ impl Render for DocumentView {
             .on_action(cx.listener(|this, _: &ShowPseudonymizedView, window, cx| {
                 this.show_reading_view(crate::document::ReadingView::ForAi, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowReplacements, window, cx| {
-                this.show_replacements(window, cx)
-            }))
+            .on_action(cx.listener(|this, _: &GoToNames, window, cx| this.go_to_names(window, cx)))
             .on_action(cx.listener(|this, _: &ShowNotes, window, cx| {
                 if this.can_copy_markdown() && this.notes_available() {
                     this.show_notes(window, cx)

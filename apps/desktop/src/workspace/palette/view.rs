@@ -57,7 +57,7 @@ impl Workspace {
                 Command::Close | Command::CancelConversion => ui::Icon::Close,
                 Command::BeforeAfter | Command::CompareOriginal => ui::Icon::Compare,
                 Command::DecisionHistory => ui::Icon::Clock,
-                Command::Notes => ui::Icon::PanelRight,
+                Command::Notes | Command::GoToNames => ui::Icon::PanelRight,
                 Command::Format(_) => ui::Icon::Pencil,
                 Command::SourceReply => ui::Icon::Reply,
                 Command::Original(_) => ui::Icon::PanelRight,

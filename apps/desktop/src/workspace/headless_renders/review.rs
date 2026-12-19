@@ -36,6 +36,7 @@ pub(super) fn scenes(
                 .review_mut()
                 .ingest(&text, detections.to_vec())
                 .expect("fixture review");
+            v.pii.add_scan(Default::default());
             v.review_changed(cx);
             v.toggle_replacements_panel(window, cx);
         })
@@ -95,6 +96,7 @@ pub(super) fn scenes(
     })?;
     selection_pill(d, view)?;
     copy_menu(d, view)?;
+    names_keys(d, view)?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.pii.show_setup(true);
@@ -232,7 +234,13 @@ fn copy_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     }
     d.capture("copy-menu-replace")?;
     d.key("escape")?;
-    // The capture's Tab walk indents in the editor; undo restores it.
+    undo_to(d, view, before)?;
+    d.change(|_, _, cx| view.update(cx, |v, _| v.session.document.scanned = scanned))
+}
+
+/// A capture's Tab walk indents in the editor; undo takes it back to
+/// `before`.
+fn undo_to(d: &mut Driver, view: &Entity<DocumentView>, before: u64) -> Result<()> {
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             for _ in 0..8 {
@@ -243,9 +251,33 @@ fn copy_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
             }
             assert_eq!(v.editor.read(cx).history_id(), before, "Tab edits undone");
             v.editor.update(cx, |e, cx| e.set_cursor(0, cx));
-            v.session.document.scanned = scanned;
         })
     })
+}
+
+/// The keys in the Names list: on a place, then on the first name.
+fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    let before = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    for (scene, key) in [
+        ("names-keys-place", None),
+        ("names-keys", Some("secondary-up")),
+    ] {
+        d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
+        d.settle()?;
+        if let Some(key) = key {
+            d.key(key)?;
+        }
+        d.capture(scene)?;
+        undo_to(d, view, before)?;
+    }
+    // ⌫ on a name in two places asks under it.
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
+    d.settle()?;
+    d.key("secondary-up")?;
+    d.key("backspace")?;
+    d.capture("names-keep-asks")?;
+    d.key("escape")?;
+    undo_to(d, view, before)
 }
 
 /// Apply all, then Before/After.

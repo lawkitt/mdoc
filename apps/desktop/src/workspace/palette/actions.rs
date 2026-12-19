@@ -142,13 +142,22 @@ impl Workspace {
                 },
             ]);
             // Notes, and the reply a promoted document came from.
-            let (notes, source) = self.active_view().map_or((false, false), |view| {
+            let (names, notes, source) = self.active_view().map_or((false, false, false), |view| {
                 let view = view.read(cx);
                 (
+                    view.can_show_replacements(),
                     view.can_copy_markdown() && view.notes_available(),
                     view.from_reply.as_ref().is_some_and(|from| !from.gone),
                 )
             });
+            if names {
+                rows.push(Row {
+                    section: text::ACTIONS,
+                    label: table::GO_TO_NAMES.label.into(),
+                    detail: None,
+                    command: Command::GoToNames,
+                });
+            }
             if notes {
                 rows.push(Row {
                     section: text::ACTIONS,
@@ -454,6 +463,7 @@ impl Workspace {
             Command::OpenFiles => dispatch(window, cx, table::OPEN.action()),
             Command::PasteText => self.paste_as_new_tab(window, cx),
             Command::Pseudonymize => dispatch(window, cx, table::PSEUDONYMIZE.action()),
+            Command::GoToNames => dispatch(window, cx, table::GO_TO_NAMES.action()),
             Command::PseudonymizeClipboard => {
                 dispatch(window, cx, table::PSEUDONYMIZE_CLIPBOARD.action())
             }

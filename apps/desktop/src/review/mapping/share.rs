@@ -285,7 +285,7 @@ impl DocumentView {
             self.applied_name_count(cx)
         };
         let kept = self.kept_mention_count(cx);
-        share_status(names, pending, applied, kept, left, self.names_looked_for())
+        share_status(names, pending, applied, kept, left, self.names_searched())
     }
 
     /// The "AI reply" box under Copy for AI: pasting restores at

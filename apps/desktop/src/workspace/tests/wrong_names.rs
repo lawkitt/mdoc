@@ -3016,23 +3016,51 @@ fn parse(printed: &str) -> Option<(u64, Vec<Op>)> {
     Some((seed.parse().ok()?, ops))
 }
 
-#[test]
-fn every_sequence_found_stays_fixed() {
-    let recorded = recorded();
-    let fixed: Vec<_> = recorded.iter().filter(|r| r.open.is_none()).collect();
-    let failed: Vec<String> = (fixed.iter())
-        .filter_map(|r| {
-            let why = run(r.seed, &r.ops).err()?;
-            Some(format!("{}: {why}", r.file))
-        })
-        .collect();
-    assert!(
-        failed.is_empty(),
-        "{} of {} fail:\n{}",
-        failed.len(),
-        fixed.len(),
-        failed.join("\n")
-    );
+/// The sequences found, in parts that run side by side: one test over all
+/// of them passes nextest's two minutes on a hosted Windows runner.
+mod every_sequence_found_stays_fixed {
+    const PARTS: usize = 4;
+
+    #[test]
+    fn part_1() {
+        part(0);
+    }
+
+    #[test]
+    fn part_2() {
+        part(1);
+    }
+
+    #[test]
+    fn part_3() {
+        part(2);
+    }
+
+    #[test]
+    fn part_4() {
+        part(3);
+    }
+
+    fn part(part: usize) {
+        let recorded = super::recorded();
+        let fixed: Vec<_> = (recorded.iter().filter(|r| r.open.is_none()))
+            .skip(part)
+            .step_by(PARTS)
+            .collect();
+        let failed: Vec<String> = (fixed.iter())
+            .filter_map(|r| {
+                let why = super::run(r.seed, &r.ops).err()?;
+                Some(format!("{}: {why}", r.file))
+            })
+            .collect();
+        assert!(
+            failed.is_empty(),
+            "{} of {} fail:\n{}",
+            failed.len(),
+            fixed.len(),
+            failed.join("\n")
+        );
+    }
 }
 
 /// An open issue's sequence that passes is fixed: take its `open` away.

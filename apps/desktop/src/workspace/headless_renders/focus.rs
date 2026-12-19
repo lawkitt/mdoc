@@ -177,6 +177,13 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     // Or the panel takes the room.
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     d.capture_with("compare-waits-panel", json!({}))?;
+    // With room for the three once the Library folds, it does.
+    for (scene, width) in [("compare-names", 1440.), ("compare-names-least", 1160.)] {
+        d.resize(width, 860.)?;
+        d.capture_with(scene, json!({"viewport": [width, 860.]}))?;
+        restore(d)?;
+    }
+    d.resize(1100., 760.)?;
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     restore(d)?;
     on_view(d, |v, window, cx| v.leave_pair(window, cx))?;
@@ -572,12 +579,29 @@ fn small_window(d: &mut Driver) -> Result<()> {
     stays(d, terms, top, "a window too small to compare")?;
     d.resize(1400., 760.)?;
     stays(d, terms, top, "comparing again")?;
+    // Names beside the pair: the Library folds for it, and comes back.
+    let names = |d: &mut Driver| view(d, &|v, window, cx| v.toggle_replacements_panel(window, cx));
+    let library = |d: &mut Driver, shows: bool| {
+        d.change(move |w, window, cx| {
+            let pair = w.active_view().unwrap().read(cx).pair_shown(window);
+            match pair.is_some() && w.sidebar.visible() == shows {
+                true => Ok(()),
+                false => Err(format!("{pair:?} shown, the Library not {shows}")),
+            }
+        })?
+    };
+    library(d, true)?;
+    names(d)?;
+    library(d, false)?;
+    stays(d, terms, top, "Names beside a pair")?;
+    names(d)?;
+    library(d, true)?;
+    stays(d, terms, top, "Names closed beside a pair")?;
     view(d, &|v, window, cx| v.leave_pair(window, cx))?;
     d.settle()?;
     d.resize(1100., 760.)?;
     d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
     stays(d, terms, top, "leaving Compare")?;
-    let names = |d: &mut Driver| view(d, &|v, window, cx| v.toggle_replacements_panel(window, cx));
     names(d)?;
     stays(d, terms, top, "Names")?;
     d.resize(720., 480.)?;

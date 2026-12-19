@@ -97,7 +97,8 @@ pub(crate) const ORIGINAL_PAPER: &str = "Original paper or dark pages";
 pub(crate) const PSEUDONYMIZED: &str = "For AI";
 pub(crate) const COMPARE_ORIGINAL: &str = "Compare Text and Original";
 pub(crate) const SIDE_BY_SIDE: &str = "Compare Text and For AI";
-pub(crate) const SHOW_REPLACEMENTS: &str = "Show Names";
+pub(crate) const GO_TO_NAMES: &str = "Go to names";
+pub(crate) const GO_TO_NAMES_MENU: &str = "Go to Names";
 pub(crate) const NOTES: &str = "Notes";
 pub(crate) const OPEN_SOURCE_REPLY: &str = "Open the AI reply it came from";
 pub(crate) const OPEN_SOURCE_REPLY_MENU: &str = "Open the AI Reply It Came From";
@@ -236,23 +237,20 @@ pub(crate) const UNFILED_SELECT_THE_ROW_BELOW_TOO: &str = "Unfiled: select the r
 pub(crate) const UNFILED_DELETE_THE_SELECTED_DOCUMENTS: &str =
     "Unfiled: delete the selected documents";
 pub(crate) const SIDEBAR_THE_ROW_S_MENU: &str = "Sidebar: the row's menu";
-pub(crate) const REPLACEMENTS_PREVIOUS_ROW: &str = "Replacements: previous row";
-pub(crate) const REPLACEMENTS_NEXT_ROW: &str = "Replacements: next row";
-pub(crate) const REPLACEMENTS_FIRST_ROW: &str = "Replacements: first row";
-pub(crate) const REPLACEMENTS_LAST_ROW: &str = "Replacements: last row";
-pub(crate) const REPLACEMENTS_MOVE_TO_THE_GROUP_ABOVE: &str =
-    "Replacements: move to the group above";
-pub(crate) const REPLACEMENTS_MOVE_TO_THE_GROUP_BELOW: &str =
-    "Replacements: move to the group below";
-pub(crate) const REPLACEMENTS_BACK_TO_THE_FILTER_THEN_CLOSE: &str =
-    "Replacements: back to the filter, then close";
-pub(crate) const REPLACEMENTS_TICK_OR_UNTICK: &str = "Replacements: tick or untick";
-pub(crate) const REPLACEMENTS_GO_TO_THE_MENTION: &str = "Replacements: go to the mention";
-pub(crate) const REPLACEMENTS_SHOW_MENTIONS: &str = "Replacements: show mentions";
-pub(crate) const REPLACEMENTS_HIDE_MENTIONS: &str = "Replacements: hide mentions";
-pub(crate) const REPLACEMENTS_KEEP_THE_ORIGINAL: &str = "Replacements: keep the original";
+pub(crate) const REPLACEMENTS_PREVIOUS_ROW: &str = "Names: previous row";
+pub(crate) const REPLACEMENTS_NEXT_ROW: &str = "Names: next row";
+pub(crate) const REPLACEMENTS_FIRST_ROW: &str = "Names: first row";
+pub(crate) const REPLACEMENTS_LAST_ROW: &str = "Names: last row";
+pub(crate) const REPLACEMENTS_MOVE_TO_THE_GROUP_ABOVE: &str = "Names: move to the group above";
+pub(crate) const REPLACEMENTS_MOVE_TO_THE_GROUP_BELOW: &str = "Names: move to the group below";
+pub(crate) const REPLACEMENTS_BACK_TO_THE_TEXT: &str = "Names: back to the text";
+pub(crate) const REPLACEMENTS_TICK_OR_UNTICK: &str = "Names: tick or untick";
+pub(crate) const REPLACEMENTS_OPEN_THE_CARD: &str = "Names: open the name's card";
+pub(crate) const REPLACEMENTS_SHOW_MENTIONS: &str = "Names: show mentions";
+pub(crate) const REPLACEMENTS_HIDE_MENTIONS: &str = "Names: hide mentions";
+pub(crate) const REPLACEMENTS_KEEP_THE_ORIGINAL: &str = "Names: keep the original";
 pub(crate) const REPLACEMENTS_FROM_THE_FILTER_TO_THE_LIST: &str =
-    "Replacements: from the filter to the list";
+    "Names: from the filter to the list";
 pub(crate) const SOURCE_NEXT_PAGE: &str = "Original: next page";
 pub(crate) const SOURCE_PREVIOUS_PAGE: &str = "Original: previous page";
 pub(crate) const SOURCE_FIRST_PAGE: &str = "Original: first page";

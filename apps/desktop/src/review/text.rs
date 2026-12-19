@@ -462,13 +462,18 @@ pub(super) fn share_status(
     } else {
         String::new()
     };
+    let unchecked = if scanned {
+        ""
+    } else {
+        " This document hasn't been checked for other names."
+    };
     match left {
-        0 if !scanned => format!("{applied} replaced{kept}. Its names haven't been found yet."),
-        0 => format!(
+        0 if scanned => format!(
             "{applied} replaced{kept}. Copy for AI uses the aliases; Text shows the real names so you can read."
         ),
-        1 => format!("{applied} replaced{kept}. 1 name not replaced."),
-        n => format!("{applied} replaced{kept}. {n} names not replaced."),
+        0 => format!("{applied} replaced{kept}.{unchecked}"),
+        1 => format!("{applied} replaced{kept}. 1 name not replaced.{unchecked}"),
+        n => format!("{applied} replaced{kept}. {n} names not replaced.{unchecked}"),
     }
 }
 
@@ -482,13 +487,20 @@ pub(super) const REPLACED: &str = "Replaced";
 pub(super) const SUGGESTED: &str = "Suggested";
 pub(super) const FOR_AI: &str = "For AI";
 pub(super) const VISIBLE_IN_AI_COPY: &str = "Visible in the AI copy";
-/// A Keep that reaches several places asks first.
+/// A Keep that reaches several places asks first, on the card and in the
+/// list.
 pub(super) fn keep_everywhere(places: usize) -> String {
-    format!("All {places} places will show the original wording in the AI copy.")
+    match places {
+        2 => "The AI copy will show this name in both places.".into(),
+        _ => format!("The AI copy will show this name in all {places} places."),
+    }
 }
-/// The confirmation's Keep, saying how far it reaches.
+/// The question's Keep, saying how far it reaches.
 pub(super) fn keep_all(places: usize) -> String {
-    format!("Keep all {places}")
+    match places {
+        2 => "Keep both".into(),
+        _ => format!("Keep all {places}"),
+    }
 }
 pub(super) fn same_as_name(name: impl Display) -> String {
     format!("Same as {name}")

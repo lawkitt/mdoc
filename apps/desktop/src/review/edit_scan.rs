@@ -71,7 +71,13 @@ impl DocumentView {
     /// Reviewed needs it: an applied alias alone, such as a mark by hand,
     /// is no scan (#1821).
     pub(crate) fn names_looked_for(&self) -> bool {
-        !self.pii.scans().is_empty() || self.session.document.scanned || self.pii.edit_scan.whole
+        self.names_searched() || self.pii.edit_scan.whole
+    }
+
+    /// Whether a scan of all of it ran, not only came due: what the panel
+    /// says, since without a model a due scan never runs.
+    pub(super) fn names_searched(&self) -> bool {
+        !self.pii.scans().is_empty() || self.session.document.scanned
     }
 
     /// A Vault document just loaded, its review or names back: saved

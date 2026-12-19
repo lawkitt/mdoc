@@ -127,8 +127,21 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.show_text_for_card(window, cx);
         self.panel_select_mention(annotation, cx);
         self.activate_annotation(annotation, window, cx);
+    }
+
+    /// A card stands in the text: a comparison over it closes, the keys
+    /// staying where they were for the card to give back.
+    fn show_text_for_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comparing_texts() {
+            let from = window.focused(cx);
+            self.close_compare(window, cx);
+            if let Some(from) = from {
+                window.focus(&from, cx);
+            }
+        }
     }
 
     /// Expand or collapse every identity the panel lists. A mention under
@@ -270,6 +283,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         // Like a kept marker in the text: the popup opens on it, unticked.
+        self.show_text_for_card(window, cx);
         self.reveal_replacement_offset(start, cx);
         self.activate_annotation(KEPT_ID | start as u64, window, cx);
         cx.notify();

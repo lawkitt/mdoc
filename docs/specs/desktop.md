@@ -35,8 +35,8 @@ renders show the screens. Terms are in
   stepper.
 - Every header and ⋯ action is also in the palette and the menu bar.
 - Nothing rests over the text: floating controls hide or move clear of it.
-- In a small window the sidebar and side panel take turns, so nothing covers
-  the text.
+- Short of room for the text or a comparison, the sidebar and side panel
+  take turns.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -132,7 +132,7 @@ renders show the screens. Terms are in
   and never blocks startup.
 - Nothing downloads until the user clicks Download and install.
 - mdoc never restarts unasked; Restart to update goes through the ordinary
-  quit and its prompts.
+  quit.
 
 ## Review
 
@@ -144,10 +144,10 @@ renders show the screens. Terms are in
   tip says only the state.
 - The name card (336 pt) hides least of its name's table cell;
   opening scrolls to fit it. It shows the wording, "n of N",
-  the category, state and scope, and an alias button with whose name it
-  stands for. Its footer, always in view, is Keep or Review again, then
-  Keep or Replace; only Replace is filled. Keeping in several places asks first.
-  Esc puts the caret after the name.
+  category, state, scope, and the alias with whose it is. Its footer, always
+  in view, is Keep or Review again, then Keep or Replace; only Replace is
+  filled. Esc returns to the text or list.
+- Keeping in several places, on card or list, asks first.
 - The alias menu lists New alias, the current name ticked, its category's
   names by their fullest wording, then Other categories.
 
@@ -159,14 +159,13 @@ renders show the screens. Terms are in
   no call for a window's sharing type.
 - GPUI upkeep: `just gpui-upstream` reports the locked and candidate
   families, upstream changes and the patches to re-port or retire. Read it
-  weekly; upgrade monthly or for a fix, in its own PR through its
-  checks.
+  weekly; upgrade monthly or for a fix, in its own PR.
 
 ## Focus and theme
 
 - Every control is reachable and activated by keyboard alone on both
-  platforms, without a screen reader or Full Keyboard Access. ⇧F10 (⌃↩,
-  Menu) opens the right-click menu at the caret.
+  platforms, without a screen reader or Full Keyboard Access. ⌘J goes
+  to the Names list. ⇧F10 (⌃↩, Menu) opens the right-click menu at the caret.
 - Text reaches 4.5:1 and essential non-text 3:1 on every ground it is drawn
   on, in both themes; a new colour joins `style::contrast_tests`.
 - Animation honours Reduce Motion and refreshes at most 30 fps.

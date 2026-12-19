@@ -150,18 +150,21 @@ impl Workspace {
         self.focus_regions.order(home, document)
     }
 
-    /// F6 / Shift+F6: leave the focused region for the next one, landing on
-    /// the control last focused there, else its first control.
-    pub(crate) fn cycle_region(&mut self, backwards: bool, window: &mut Window, cx: &mut App) {
-        // Modal surfaces keep focus until closed.
-        if self.settings.read(cx).open
+    /// Modal surfaces keep focus until closed.
+    pub(in crate::workspace) fn modal_open(&self, cx: &App) -> bool {
+        self.settings.read(cx).open
             || self.project_ui.list_open
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
             || self.palette.palette.is_some()
             || self.palette.shortcuts.is_some()
-        {
+    }
+
+    /// F6 / Shift+F6: leave the focused region for the next one, landing on
+    /// the control last focused there, else its first control.
+    pub(crate) fn cycle_region(&mut self, backwards: bool, window: &mut Window, cx: &mut App) {
+        if self.modal_open(cx) {
             return;
         }
         let regions = self.regions(cx);
