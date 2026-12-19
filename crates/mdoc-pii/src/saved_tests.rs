@@ -1968,3 +1968,36 @@ fn a_link_undone_in_the_table_then_its_name_recategorized_gives_each_its_own_ali
         }
     }
 }
+
+/// #1971: a replaced mention moved to a name that refuses its wording
+/// gives the door's refusal, and that name stays without it.
+#[test]
+fn a_replaced_mention_moved_to_a_name_that_refuses_its_wording_is_refused() {
+    let source = "Ann met Lee.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (_, lee) = (mark(0..3), mark(8..11));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 1);
+    let ann = review.applied()[0].clone();
+    let to_lee = review.identity(lee).unwrap().clone();
+    let moved = ReplacementPlan {
+        range: ann.range.clone(),
+        before: ann.step.after.clone(),
+        after: to_lee.alias.as_str().into(),
+        category: to_lee.category,
+        identity: lee,
+    };
+    review.set_names(Arc::new(crate::tests::Refusing(
+        review.names(),
+        &["add_wording"],
+    )));
+    let refused = crate::names::NameError::Store("read-only".into()).to_string();
+    assert_eq!(review.name_moves(&[moved]), Err(refused));
+    assert_eq!(held(door(&review).as_ref(), &to_lee.key), ["Lee"]);
+    assert!(review.save_names(&text).is_ok());
+}
