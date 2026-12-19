@@ -228,6 +228,8 @@ compare-original
 compare-for-ai
 compare-waits
 compare-waits-panel
+compare-names
+compare-names-least
 focus-narrow
 focus-outline
 link-card

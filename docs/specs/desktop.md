@@ -35,8 +35,8 @@ renders show the screens. Terms are in
   stepper.
 - Every header and ⋯ action is also in the palette and the menu bar.
 - Nothing rests over the text: floating controls hide or move clear of it.
-- In a small window the sidebar and side panel take turns, so nothing covers
-  the text.
+- Short of room for the text or a comparison, the sidebar and side panel
+  take turns.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its

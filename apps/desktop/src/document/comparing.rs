@@ -268,20 +268,20 @@ impl DocumentView {
         }
     }
 
-    /// Room for two readable columns beside the panel, if it is open.
+    /// Room for two readable columns beside the panel, if it shows.
     fn room_to_compare(&self, window: &Window) -> bool {
-        let panel = if self.replacements_open() && self.can_copy_markdown() {
-            self.panel_width(window)
+        if self.panel_drawn() {
+            self.panel_fits_pair(window)
         } else {
-            px(0.)
-        };
-        self.chrome_width(window) - f32::from(panel) >= SIDE_BY_SIDE_WIDTH
+            self.could_compare(window)
+        }
     }
 
     /// The panel fits beside an open pair, so a name clicked there may open
-    /// it without the pair giving way.
+    /// it without the pair giving way. The sidebar folds for the three.
     pub(crate) fn panel_fits_pair(&self, window: &Window) -> bool {
-        self.chrome_width(window) - f32::from(self.panel_width(window)) >= SIDE_BY_SIDE_WIDTH
+        let width = f32::from(window.viewport_size().width);
+        width - self.panel_width_at(width) >= SIDE_BY_SIDE_WIDTH
     }
 
     /// Room for them once the panel closes, as opening a pair does.

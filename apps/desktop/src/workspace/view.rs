@@ -23,6 +23,7 @@ impl Workspace {
             panel.map(|(_, view)| crate::workspace::sidebar::state::SidePanel {
                 width: crate::document::DocumentView::panel_width_in,
                 aside: view.panel_aside(),
+                pair: view.pair().is_some(),
             }),
         );
         if let Some((_, view)) = view {

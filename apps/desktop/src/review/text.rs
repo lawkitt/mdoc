@@ -463,7 +463,9 @@ pub(super) fn share_status(
         String::new()
     };
     match left {
-        0 if !scanned => format!("{applied} replaced{kept}. Its names haven't been found yet."),
+        0 if !scanned => {
+            format!("{applied} replaced{kept}. This document hasn't been checked for other names.")
+        }
         0 => format!(
             "{applied} replaced{kept}. Copy for AI uses the aliases; Text shows the real names so you can read."
         ),

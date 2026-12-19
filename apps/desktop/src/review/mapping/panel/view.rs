@@ -269,10 +269,11 @@ impl DocumentView {
     }
     /// The panel's width while it shows.
     pub(crate) fn panel_width(&self, window: &Window) -> gpui::Pixels {
-        px(Self::panel_width_in(
-            self.chrome_width(window),
-            self.pii.mapping.width.get(),
-        ))
+        px(self.panel_width_at(self.chrome_width(window)))
+    }
+    /// The same in a document view `width` wide.
+    pub(crate) fn panel_width_at(&self, width: f32) -> f32 {
+        Self::panel_width_in(width, self.pii.mapping.width.get())
     }
     /// Its width in a document view `width` wide: the one `dragged` to, as
     /// far as the text keeps its least, else a share, which it always may.
