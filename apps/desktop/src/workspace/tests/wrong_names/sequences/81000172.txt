@@ -1,0 +1,5 @@
+# A document that left its Project keeps its name linked to the one the
+# Project holds for the same wording, whose wording only the Project's
+# table has. The check asked open documents for it, and a restart had
+# closed them; it reads the saved tables now.
+(81000172, &[op(Mark, 0, 3, true), op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(MoveNew, 1, 0, true), op(Restart, 1, 0, true), op(Merge, 1, 0, true), ])
