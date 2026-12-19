@@ -4,7 +4,10 @@
 use super::*;
 use crate::table_menu::{TableAction, TablePart};
 use gpui::{AnyElement, Div, ElementId, KeyBinding, Role, Stateful, actions};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 actions!(
     mdoc_editor,
@@ -43,6 +46,8 @@ pub(crate) struct MenuFocus {
     flyout: FocusHandle,
     /// The formatting buttons: one stop, ← and → between them.
     formats: [FocusHandle; 5],
+    /// The suggestions' rows, which scroll.
+    suggestions: RefCell<Vec<FocusHandle>>,
     /// The row the keys opened the flyout from.
     from: Option<FocusHandle>,
     /// Where the flyout was drawn.
@@ -56,6 +61,7 @@ impl MenuFocus {
             menu: cx.focus_handle(),
             flyout: cx.focus_handle(),
             formats: std::array::from_fn(|i| cx.focus_handle().tab_index(0).tab_stop(i == 0)),
+            suggestions: Default::default(),
             from: None,
             flyout_at: Default::default(),
         }
@@ -86,6 +92,11 @@ impl EditorState {
             false => &focus.menu,
         };
         cycle_focus(window, cx, Some(group), backwards);
+        let suggestions = focus.suggestions.borrow();
+        let row = suggestions.iter().position(|row| row.is_focused(window));
+        if let Some((menu, row)) = self.menu.as_ref().zip(row) {
+            menu.scroll.scroll_to_item(row);
+        }
     }
 
     /// From the flyout back to its row, if the keys are in it.
@@ -219,11 +230,14 @@ impl EditorState {
             }
             editor.menu_focus.from = window.focused(cx);
             window.focus(&editor.menu_focus.flyout, cx);
-            // Its rows are there once it has drawn.
-            cx.on_next_frame(window, |editor, window, cx| {
-                if editor.menu_focus.flyout.contains_focused(window, cx) {
-                    editor.step_menu(false, window, cx);
-                }
+            // The next frame draws its rows, after this first callback.
+            cx.on_next_frame(window, |_, window, cx| {
+                cx.on_next_frame(window, |editor, window, cx| {
+                    if editor.menu_focus.flyout.is_focused(window) {
+                        editor.step_menu(false, window, cx);
+                    }
+                });
+                cx.notify();
             });
             cx.notify();
         };
@@ -460,13 +474,16 @@ impl EditorState {
                 .child(label)
             })
             .collect();
-        let rows: Vec<_> = (suggestions.into_iter().enumerate())
-            .map(|(i, word)| {
+        let mut handles = self.menu_focus.suggestions.borrow_mut();
+        handles.resize_with(count, || cx.focus_handle().tab_index(0).tab_stop(true));
+        let rows: Vec<_> = (suggestions.into_iter().zip(handles.iter()).enumerate())
+            .map(|(i, (word, focus))| {
                 let (range, new) = (range.clone(), word.to_string());
                 let id = ("suggestion-row", i);
                 self.menu_row(id, word.clone(), cx, move |editor, window, cx| {
                     editor.apply_suggestion(range.clone(), &new, window, cx);
                 })
+                .track_focus(focus)
                 .child(word)
             })
             .collect();
@@ -584,25 +601,38 @@ impl EditorState {
             Flyout::Table(part) => self.table_items(part, cx),
         });
         let flyout = flyout_rows.map(|rows| {
-            // Beside the clipped menu and out of flow, so it can't grow the
-            // anchored bounds and move the menu from the window's edge.
-            self.menu_surface("menu-flyout")
+            let at = self.menu_focus.flyout_at.clone();
+            let surface = self
+                .menu_surface("menu-flyout")
                 .track_focus(&self.menu_focus.flyout)
-                .absolute()
-                .map(|flyout| match left {
-                    true => flyout.right(gpui::relative(1.)).mr(px(2.)),
-                    false => flyout.left(gpui::relative(1.)).ml(px(2.)),
-                })
-                .bottom(px(below * 24.))
                 .min_w(px(140.))
                 .py(px(4.))
                 .children(rows)
-                .child({
-                    let at = self.menu_focus.flyout_at.clone();
+                .child(
                     gpui::canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
                         .absolute()
-                        .inset_0()
+                        .inset_0(),
+                );
+            // From a point beside the clipped menu and out of flow, so it
+            // can't grow the anchored bounds and move the menu from the
+            // window's edge; itself kept in the window.
+            let corner = match left {
+                true => gpui::Anchor::BottomRight,
+                false => gpui::Anchor::BottomLeft,
+            };
+            div()
+                .absolute()
+                .map(|beside| match left {
+                    true => beside.right(gpui::relative(1.)).mr(px(2.)),
+                    false => beside.left(gpui::relative(1.)).ml(px(2.)),
                 })
+                .bottom(px(below * 24.))
+                .child(
+                    gpui::anchored()
+                        .anchor(corner)
+                        .snap_to_window_with_margin(EDGE)
+                        .child(surface),
+                )
         });
         let has_host = host_item.is_some();
         let has_words = !word_rows.is_empty();

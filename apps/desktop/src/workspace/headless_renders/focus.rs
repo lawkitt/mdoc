@@ -476,7 +476,9 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     }
     restore(d)?;
     // By the keys alone: past Paste to Row, into its rows and back, then a
-    // choice, after which the text has the focus again.
+    // choice, after which the text has the focus again. In the smallest
+    // window.
+    d.resize(720., 480.)?;
     let at = cell(d)?;
     let before = text(d)?;
     press(d, at, MouseButton::Right)?;
@@ -489,7 +491,7 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     };
     keys(d, &["backspace", "delete", "down", "tab"])?;
     keys(d, &["right", "left", "enter", "down"])?;
-    d.capture_with("table-menu-keys", json!({}))?;
+    d.capture_with("table-menu-keys", json!({"viewport": [720., 480.]}))?;
     if text(d)? != before {
         return Err("a key of the menu reached the text".into());
     }
@@ -501,6 +503,7 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     if text(d)?.len() <= before.len() || !focused {
         return Err("Return adds no row, or the text lost the focus".into());
     }
+    d.resize(1100., 760.)?;
     restore(d)
 }
 

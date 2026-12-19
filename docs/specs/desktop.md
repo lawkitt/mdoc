@@ -52,7 +52,8 @@ renders show the screens. Terms are in
   window and the view.
 - Settings is a page (#1430); Esc and Back restore focus.
 - The Original's one bar holds page, zoom and find; the rest is in ⋯.
-- Views compare only on purpose; without room, a line says how to get it.
+- Views compare only on purpose; without room, a line says how to get it
+  until a view is chosen.
   The Original alone has no panel.
 - For AI leads with its state.
 - Interface text size scales the app's text, not the document's.
@@ -141,11 +142,11 @@ renders show the screens. Terms are in
 - A name's line says its state: dotted for needs review, one blue hairline
   for replaced (none in For AI, where the alias shows), none for kept. Its
   tip says only the state.
-- The name card (336 pt, no tail) hides least of its name's table cell.
-  It shows the whole wording, the category and state, "Place n of N", the
-  scope, and the alias as a button with whose name it stands for. Its footer
-  is Keep · Replace, Review again · Keep, or Review again · Replace; only
-  Replace is filled, with no count. Keeping in several places asks first.
+- The name card (336 pt) hides least of its name's table cell;
+  opening scrolls to fit it. It shows the wording, "n of N",
+  the category, state and scope, and an alias button with whose name it
+  stands for. Its footer, always in view, is Keep or Review again, then
+  Keep or Replace; only Replace is filled. Keeping in several places asks first.
   Esc puts the caret after the name.
 - The alias menu lists New alias, the current name ticked, its category's
   names by their fullest wording, then Other categories.

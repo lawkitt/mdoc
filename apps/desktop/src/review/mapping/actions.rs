@@ -714,7 +714,6 @@ impl DocumentView {
         (self.editor).update(cx, |editor, cx| {
             editor.reveal_in_table(annotation, offset, window, cx)
         });
-        self.reveal_popup_mention(annotation, offset, revision, window, cx);
         self.reveal_until_settled((annotation, offset, revision), None, 8, window, cx);
     }
 
@@ -744,7 +743,11 @@ impl DocumentView {
                 (this.editor).update(cx, |editor, cx| {
                     editor.reveal_in_table(annotation, offset, window, cx)
                 });
-                this.reveal_popup_mention(annotation, offset, revision, window, cx);
+                // Not before the first draw: the card's size is then still
+                // the one before it.
+                if last.is_some() {
+                    this.reveal_popup_mention(annotation, offset, revision, window, cx);
+                }
             }
             cx.notify();
             let now = [this.pii.card_size(), this.scroll.bounds().size];

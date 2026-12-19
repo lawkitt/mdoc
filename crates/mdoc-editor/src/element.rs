@@ -1486,10 +1486,11 @@ impl Element for EditorElement {
                     {
                         continue;
                     }
-                    // The active one has its outline.
-                    let color = if editor.annotation_hover == Some(annotation.id)
-                        && editor.annotation_active != Some(annotation.id)
-                    {
+                    // The active one has its outline, or without a line to
+                    // take its colour from, the tint.
+                    let active = editor.annotation_active == Some(annotation.id);
+                    let hovered = editor.annotation_hover == Some(annotation.id);
+                    let color = if hovered && !active || active && annotation.underline.is_none() {
                         annotation.active_color
                     } else {
                         annotation.color

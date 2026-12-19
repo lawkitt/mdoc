@@ -71,32 +71,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             let editor = w.active_view().unwrap().read(cx).editor.read(cx);
             editor.annotation_bounds(id).expect("drawn").center()
         })?;
-        for press in [true, false] {
-            d.cx.update_window(d.window, |_, window, cx| {
-                window.simulate_mouse_move(at, cx);
-                let (button, modifiers) = (gpui::MouseButton::Left, Default::default());
-                window.dispatch_event(
-                    match press {
-                        true => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
-                            button,
-                            position: at,
-                            modifiers,
-                            click_count: 1,
-                            first_mouse: false,
-                        }),
-                        false => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
-                            button,
-                            position: at,
-                            modifiers,
-                            click_count: 1,
-                        }),
-                    },
-                    cx,
-                );
-            })
-            .map_err(|e| e.to_string())?;
-            d.settle()?;
-        }
+        click(d, at)?;
         d.change(|w, window, cx| {
             w.active_view().unwrap().update(cx, |v, cx| {
                 let found = v.editor.read(cx).active_annotation();
@@ -228,6 +203,37 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.resize(1100., 760.)
 }
 
+/// A press and its release at `at`, each with frames drawn after it.
+fn click(d: &mut Driver, at: gpui::Point<gpui::Pixels>) -> Result<()> {
+    for press in [true, false] {
+        d.cx.update_window(d.window, |_, window, cx| {
+            window.simulate_mouse_move(at, cx);
+            let (button, modifiers) = (gpui::MouseButton::Left, Default::default());
+            window.dispatch_event(
+                match press {
+                    true => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                        button,
+                        position: at,
+                        modifiers,
+                        click_count: 1,
+                        first_mouse: false,
+                    }),
+                    false => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                        button,
+                        position: at,
+                        modifiers,
+                        click_count: 1,
+                    }),
+                },
+                cx,
+            );
+        })
+        .map_err(|e| e.to_string())?;
+        d.settle()?;
+    }
+    Ok(())
+}
+
 /// Names to decide, their panel open, in the smallest window: each place's
 /// card is whole, opened by a press and by ⌥↓ from the card before.
 fn undecided_beside_the_panel(d: &mut Driver) -> Result<()> {
@@ -258,11 +264,16 @@ fn undecided_beside_the_panel(d: &mut Driver) -> Result<()> {
             v.pii.add_scan(Default::default());
             v.review_changed(cx);
             v.show_replacements(window, cx);
-            let id = v.pii.review().candidates()[1].id;
-            v.activate_annotation(id, window, cx);
         });
     })?;
     d.settle()?;
+    let second = d.change(|w, _, cx| {
+        let view = w.active_view().unwrap().read(cx);
+        let id = view.pii.review().candidates()[1].id;
+        let name = view.editor.read(cx).annotation_bounds(id);
+        name.expect("drawn").center()
+    })?;
+    click(d, second)?;
     super::focus::card_shows(d)?;
     for key in ["alt-down", "alt-down", "alt-down", "alt-up", "alt-up"] {
         let active = |d: &mut Driver| {
