@@ -13,10 +13,10 @@ use std::{
     sync::Arc,
 };
 
-/// A review's identity: its handle on one name of its door, read from
-/// that name. `alias`, `category` and `custom_alias` are the name's; an
-/// identity with no name (`key` empty: the door could not write it) keeps
-/// those it was made with.
+/// A review's identity as it reads now: its handle on one name of its
+/// door, built from that name. `alias`, `category` and `custom_alias` are
+/// the name's; an identity with no name (`key` empty: the door could not
+/// write it) shows those it was made with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub id: u64,
@@ -26,6 +26,48 @@ pub struct Identity {
     pub category: Category,
     pub owner: Option<u64>,
     pub custom_alias: bool,
+}
+/// What a review keeps of an identity: the name it is a handle on and the
+/// owner it was made with. Only one with no name keeps how it shows.
+#[derive(Clone, Debug)]
+struct Defined {
+    key: String,
+    owner: Option<u64>,
+    /// Alias, category and custom flag of an identity with no name.
+    unnamed: Option<(String, Category, bool)>,
+}
+impl Defined {
+    fn of(identity: Identity) -> Self {
+        let unnamed = (identity.key.is_empty()).then_some((
+            identity.alias,
+            identity.category,
+            identity.custom_alias,
+        ));
+        Self {
+            key: identity.key,
+            owner: identity.owner,
+            unnamed,
+        }
+    }
+    /// It as it reads in `door`, owned by `owner`: none when it has a name
+    /// the door lacks.
+    fn view(&self, id: u64, owner: Option<u64>, door: &dyn Names) -> Option<Identity> {
+        let (alias, category, custom_alias) = match &self.unnamed {
+            Some(unnamed) => unnamed.clone(),
+            None => {
+                let name = door.name(&self.key)?;
+                (name.alias, name.category, name.custom)
+            }
+        };
+        Some(Identity {
+            id,
+            key: self.key.clone(),
+            alias,
+            category,
+            owner,
+            custom_alias,
+        })
+    }
 }
 #[derive(Clone, Default)]
 pub struct IdentityPolicy {
@@ -87,10 +129,10 @@ type Links = HashMap<String, Vec<String>>;
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
 #[derive(Default)]
 pub(super) struct IdentityStore {
-    definitions: HashMap<u64, Arc<Identity>>,
-    /// Each identity as it reads now, where that is not its definition:
-    /// its name's alias, category and custom flag, and the policy's marks
-    /// ([`Review::show_names`]).
+    definitions: HashMap<u64, Arc<Defined>>,
+    /// Each identity as it reads now, built from its name in the door and
+    /// the policy's marks ([`Review::show_names`]); none for one whose
+    /// name the door lacks.
     shown: HashMap<u64, Arc<Identity>>,
     policy: IdentitySnapshot,
     /// Each wording of its identities in the door, by its normalized form
@@ -126,7 +168,7 @@ impl IdentityStore {
     ) -> Self {
         Self {
             definitions: (definitions.into_iter())
-                .map(|identity| (identity.id, Arc::new(identity)))
+                .map(|identity| (identity.id, Arc::new(Defined::of(identity))))
                 .collect(),
             policy: Arc::new(IdentityPolicy {
                 variants: links.into_iter().collect(),
@@ -228,9 +270,15 @@ impl IdentityStore {
             }
         }
     }
-    pub(crate) fn add(&mut self, identity: Identity) {
-        self.shown.remove(&identity.id);
-        self.definitions.insert(identity.id, Arc::new(identity));
+    /// Identity `identity`, as it reads in `door`.
+    pub(crate) fn add(&mut self, identity: Identity, door: &dyn Names) {
+        let id = identity.id;
+        let defined = Defined::of(identity);
+        match defined.view(id, defined.owner, door) {
+            Some(view) => self.shown.insert(id, Arc::new(view)),
+            None => self.shown.remove(&id),
+        };
+        self.definitions.insert(id, Arc::new(defined));
     }
     pub(crate) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.definitions.keys().copied()
@@ -242,29 +290,24 @@ impl IdentityStore {
     }
     fn get(&self, id: u64) -> Option<&Identity> {
         // Removing a definition is irreversible, including for old snapshots.
-        let defined = self.definitions.get(&id)?;
-        Some(self.shown.get(&id).unwrap_or(defined))
+        self.definitions.get(&id)?;
+        self.shown.get(&id).map(Arc::as_ref)
     }
-    /// Each identity as it reads now: its definition, the policy's marks,
-    /// then its name in `door`. One with no name there reads as it was
-    /// made: a proposal whose name the door could not write.
+    /// Each identity as it reads now: its name in `door` and the policy's
+    /// marks. One with no name reads as it was made (a proposal whose name
+    /// the door could not write); one whose name the door lacks does not
+    /// read at all.
     fn show(&mut self, door: &dyn Names) {
         let policy = &self.policy;
+        let before = std::mem::take(&mut self.shown);
         self.shown = (self.definitions.iter())
             .filter_map(|(id, defined)| {
-                let mut identity = defined.as_ref().clone();
-                if let Some(owner) = policy.owners.get(id) {
-                    identity.owner = *owner;
-                }
-                if let Some(name) = (!identity.key.is_empty())
-                    .then(|| door.name(&identity.key))
-                    .flatten()
-                {
-                    identity.alias = name.alias;
-                    identity.category = name.category;
-                    identity.custom_alias = name.custom;
-                }
-                (identity != **defined).then(|| (*id, Arc::new(identity)))
+                let owner = policy.owners.get(id).copied().unwrap_or(defined.owner);
+                let view = defined.view(*id, owner, door)?;
+                Some(match before.get(id) {
+                    Some(same) if **same == view => (*id, same.clone()),
+                    _ => (*id, Arc::new(view)),
+                })
             })
             .collect();
     }
@@ -711,7 +754,12 @@ impl Review {
         self.tracking.forget_identity(id, keep_applied);
         self.identities.definitions.remove(&id);
         self.identities.shown.remove(&id);
-        for identity in self.identities.definitions.values_mut() {
+        for defined in self.identities.definitions.values_mut() {
+            if defined.owner == Some(id) {
+                Arc::make_mut(defined).owner = None;
+            }
+        }
+        for identity in self.identities.shown.values_mut() {
             if identity.owner == Some(id) {
                 Arc::make_mut(identity).owner = None;
             }
@@ -1162,9 +1210,9 @@ impl Review {
         let identity = self.variant_identity(group);
         let original = self.variant(group).map(|v| v.original.clone());
         let base = self.variant(group).map(|v| v.identity);
-        // Its base as the undone steps leave it, not as edited since.
+        // Its base as its name reads now.
         let same = base
-            .and_then(|id| self.identities.definitions.get(&id))
+            .and_then(|id| self.identities.get(id))
             .is_some_and(|i| i.category == category);
         let same = same && link.is_none();
         let cancelled = self.cancelled_mark(group);
@@ -1767,7 +1815,9 @@ impl Review {
     pub(super) fn set_door(&mut self, door: super::Door) {
         self.revision.advance();
         self.names = door;
-        // Its names show at the next refresh: here they are only indexed.
+        // Its names read in it from now on; the index takes their wordings
+        // at the next refresh, here only those below.
+        self.identities.show(self.names.names.as_ref());
         self.identities.indexed = None;
         let known: Vec<(u64, String, Category)> = (self.identities.ids())
             .filter_map(|id| (self.identities.get(id)).map(|i| (id, i.key.clone(), i.category)))
@@ -1840,14 +1890,16 @@ impl Review {
     ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
-        self.identities.add(Identity {
+        let door = self.names.names.clone();
+        let identity = Identity {
             id,
             key,
             alias,
             category,
             owner: None,
             custom_alias: false,
-        });
+        };
+        self.identities.add(identity, door.as_ref());
         if let Some(wording) = wording {
             self.identities.index_wording(&wording, category, id, true);
         }

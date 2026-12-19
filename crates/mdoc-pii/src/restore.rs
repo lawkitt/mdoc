@@ -1559,14 +1559,16 @@ impl Review {
                 None => {
                     self.next_id += 1;
                     let id = self.next_id;
-                    self.identities.add(super::Identity {
+                    let identity = super::Identity {
                         id,
                         key: name.id.clone(),
                         alias: name.alias.clone(),
                         category: name.category,
                         owner: None,
                         custom_alias: name.custom,
-                    });
+                    };
+                    let door = self.names.names.clone();
+                    self.identities.add(identity, door.as_ref());
                     id
                 }
             };

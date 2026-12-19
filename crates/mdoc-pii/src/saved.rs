@@ -711,14 +711,15 @@ impl Review {
                         Some(held) => held,
                         None => review.issue(*category, Some(&wordings[0].1)),
                     };
-                    review.identities.add(Identity {
+                    let identity = Identity {
                         id: *id,
                         key,
                         alias,
                         category: *category,
                         owner: None,
                         custom_alias: false,
-                    });
+                    };
+                    review.identities.add(identity, door.as_ref());
                     *id
                 }
             };

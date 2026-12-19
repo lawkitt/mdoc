@@ -1702,14 +1702,16 @@ impl Review {
         let id = self.next_id;
         let identity = normalized.unwrap_or(id);
         if normalized.is_none() {
-            self.identities.add(Identity {
+            let door = self.names.names.clone();
+            let identity = Identity {
                 id,
                 key,
                 alias: replacement.clone(),
                 custom_alias: false,
                 category,
                 owner: None,
-            });
+            };
+            self.identities.add(identity, door.as_ref());
         }
         self.remember_normalized(original, category, identity);
         self.candidates.push(Variant {

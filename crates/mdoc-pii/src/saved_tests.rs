@@ -1803,3 +1803,23 @@ fn a_split_occurrence_merged_across_categories_writes_no_wording_to_its_target()
     }
     assert_eq!(held(door.as_ref(), &lee_key), ["Lee"]);
 }
+
+/// A name the review's door lacks shows no alias the review once read for
+/// it: the review keeps no copy of it.
+#[test]
+fn a_name_its_door_lacks_shows_no_alias() {
+    let text = "Ann wrote.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let ann = review.add_manual(text, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let alias = review.identity(ann).unwrap().alias.clone();
+    review.set_names(door(&Review::default()));
+    review.refresh(text);
+    assert_eq!(review.identity(ann), None);
+    let plans = review
+        .pending_plans(text, &HashMap::new())
+        .unwrap_or_default();
+    assert!(plans.iter().all(|plan| *plan.after != *alias), "{plans:?}");
+    assert!(review.render(text).iter().all(|(_, shown)| *shown != alias));
+}
