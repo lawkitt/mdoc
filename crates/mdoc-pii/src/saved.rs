@@ -769,11 +769,32 @@ impl Review {
         } else {
             self.roots = before;
         }
-        // The places already replaced are its group's too; each keeps the
-        // name it was taken from, which an Unmerge gives it back to.
-        for applied in &mut self.tracking.applied {
-            if let Some(root) = self.roots.get(&applied.step.identity) {
-                Arc::make_mut(&mut applied.step).identity = *root;
+        // Each place already replaced is the identity its own name shows
+        // as in the table now, read again each time: a regroup takes back
+        // its own move once the table undoes the link. One with no name
+        // here, a forgotten one or none that reads, follows its
+        // identity's group.
+        let identities: Vec<u64> = (self.tracking.applied.iter())
+            .map(|applied| {
+                let step = &applied.step;
+                let read = |key: &str| {
+                    self.identity_by_key(key)
+                        .filter(|id| self.identity(*id).is_some())
+                };
+                let forgotten = |name: &&NameRef| door.name(&name.name).is_none_or(|n| n.forgotten);
+                let own = (step.name.as_ref())
+                    .filter(|name| !forgotten(name))
+                    .and_then(|name| {
+                        (door.shown(&name.name))
+                            .and_then(|group| read(&group.id))
+                            .or_else(|| read(&name.name))
+                    });
+                own.unwrap_or_else(|| self.shown_as(step.identity))
+            })
+            .collect();
+        for (applied, identity) in self.tracking.applied.iter_mut().zip(identities) {
+            if applied.step.identity != identity {
+                Arc::make_mut(&mut applied.step).identity = identity;
                 self.revision.advance();
             }
         }

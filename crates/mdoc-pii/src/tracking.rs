@@ -694,6 +694,10 @@ impl Tracking {
         let theirs: HashSet<u64> = line(a).into_iter().collect();
         line(b).into_iter().find(|at| theirs.contains(at))
     }
+    /// The states its journal reaches, the current one included.
+    pub(crate) fn states_kept(&self) -> usize {
+        self.journal.len() + 1
+    }
     /// History starts over at `history`, the current state: no journal.
     pub(crate) fn start_at(&mut self, history: u64) {
         self.journal.clear();

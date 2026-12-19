@@ -1840,6 +1840,14 @@ impl Review {
     pub fn lacks_a_name(&self) -> bool {
         (self.identities.ids()).any(|id| self.identities.get(id).is_none())
     }
+    /// How many editor states it keeps anything for: the current one and
+    /// those Undo and Redo can still reach.
+    pub fn states_kept(&self) -> usize {
+        self.identities
+            .history
+            .len()
+            .max(self.tracking.states_kept())
+    }
     /// Undo history starts over at editor state `history`, the current
     /// one: what it kept for every other state goes. The review as it is
     /// now stays.

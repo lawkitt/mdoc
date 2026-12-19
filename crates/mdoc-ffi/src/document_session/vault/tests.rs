@@ -1681,6 +1681,12 @@ fn starts_over_at_the_first_save(session: &DocumentSession, vault: &Arc<Vault>) 
         "{after:?}"
     );
     assert!(!after.can_undo && !after.can_redo, "{after:?}");
+    // The review keeps nothing for the states before.
+    let kept = |session: &DocumentSession| {
+        let document = session.document.lock().unwrap();
+        document.as_ref().unwrap().review.review.states_kept()
+    };
+    assert_eq!(kept(session), 1);
     let undone = session.undo().unwrap();
     assert_eq!(
         (undone.text.as_str(), undone.refused.as_deref()),
@@ -2036,4 +2042,176 @@ fn keep_all_after_an_undone_merge_keeps_only_that_name() {
     let id = vault.documents()[0].id.clone();
     let for_ai = vault.text_for_ai(id).unwrap();
     assert!(!for_ai.contains("Bob"), "{for_ai}");
+}
+
+type Undone = (Scratch, Arc<Vault>, Arc<DocumentSession>, ReviewSnapshot);
+
+/// Every replaced mention of `view` is the person whose alias it shows.
+fn each_mention_its_person(view: &ReviewSnapshot) {
+    let alias = |identity: Option<u64>| {
+        (view.identities.iter())
+            .find(|row| Some(row.id) == identity)
+            .map(|row| row.alias.clone())
+    };
+    for mention in &view.mentions {
+        assert_eq!(alias(mention.identity), mention.alias, "{mention:?}");
+    }
+}
+
+/// The id of the name of `project` that holds `wording`.
+fn name_of(vault: &Vault, project: &str, wording: &str) -> String {
+    (vault.project_names(project.into()).unwrap().into_iter())
+        .find(|name| name.wordings.iter().any(|w| w == wording))
+        .unwrap()
+        .id
+}
+
+/// The last reading of stage 0: Ann merged into Bob here, a mention of
+/// Ann's replaced as Bob's, words typed and undone, then the merge taken
+/// back in the names list.
+fn merged_here_then_unmerged_in_the_list() -> Undone {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("P".into()).unwrap();
+    let session = session("Ann met Bob. Ann left.", "Letter");
+    session
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    let view = propose(&session, &["Ann", "Bob"]);
+    session.save_into_vault(vault.clone()).unwrap();
+    let (ann, bob) = (nth(&view, "Ann", 0), nth(&view, "Bob", 0));
+    let this = crate::document_session::review::Scope::This;
+    (session.review(ReviewAction::Keep {
+        mention: ann.0,
+        scope: this,
+    }))
+    .unwrap();
+    let view = (session.review(ReviewAction::Link {
+        from: ann.1,
+        into: bob.1,
+    }))
+    .unwrap();
+    let replace = ReviewAction::Replace {
+        mention: view.mentions[0].id,
+        scope: this,
+    };
+    let view = session.review(replace).unwrap();
+    let end = view.text.len() as u64;
+    (session.type_text(TextRange { start: end, end }, " End.".into())).unwrap();
+    session.end_typing();
+    session.undo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let ann = name_of(&vault, &project.id, "Ann");
+    vault.unmerge_name(project.id.clone(), ann).unwrap();
+    session.follow_names().unwrap();
+    let view = session.snapshot().unwrap();
+    (scratch, vault, session, view)
+}
+
+/// The same reading: words typed here, Ann merged into Bob by another
+/// document and both undone, or by the names list and taken back there,
+/// with this document's Undo in between; then it follows its table.
+fn merged_elsewhere_while_editing(in_the_list: bool) -> Undone {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("P".into()).unwrap();
+    let text = "Ann met Bob. Ann left.";
+    let (session, _) = saved(&vault, Some(&project.id), text, &["Ann", "Bob"], "Letter");
+    let other = (!in_the_list).then(|| {
+        let other = self::session("Bob wrote to Ann.", "Other");
+        other
+            .join_project(vault.clone(), project.id.clone())
+            .unwrap();
+        other.save_into_vault(vault.clone()).unwrap();
+        other
+    });
+    let end = session.snapshot().unwrap().text.len() as u64;
+    (session.type_text(TextRange { start: end, end }, " End.".into())).unwrap();
+    session.end_typing();
+    let (ann, bob) = (
+        name_of(&vault, &project.id, "Ann"),
+        name_of(&vault, &project.id, "Bob"),
+    );
+    match &other {
+        Some(other) => {
+            let view = other.snapshot().unwrap();
+            let link = ReviewAction::Link {
+                from: nth(&view, "Ann", 0).1,
+                into: nth(&view, "Bob", 0).1,
+            };
+            other.review(link).unwrap();
+        }
+        None => vault
+            .merge_name(project.id.clone(), ann.clone(), bob)
+            .unwrap(),
+    }
+    session.undo().unwrap();
+    match &other {
+        Some(other) => drop(other.undo().unwrap()),
+        None => vault.unmerge_name(project.id.clone(), ann).unwrap(),
+    }
+    session.follow_names().unwrap();
+    let view = session.snapshot().unwrap();
+    (scratch, vault, session, view)
+}
+
+#[test]
+fn a_merge_undone_in_the_list_after_an_undo_gives_each_mention_its_person() {
+    let (_scratch, _, _, view) = merged_here_then_unmerged_in_the_list();
+    each_mention_its_person(&view);
+    let aliases: Vec<_> = (view.mentions.iter())
+        .map(|m| (m.original.as_str(), m.alias.as_deref().unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        aliases,
+        [
+            ("Ann", "PERSON_1"),
+            ("Bob", "PERSON_2"),
+            ("Ann", "PERSON_1")
+        ]
+    );
+}
+
+/// Not a name or Keep on every Bob then acts on Bob alone, and the text
+/// for AI keeps Ann's alias.
+fn acts_on_bob_alone(setup: impl Fn() -> Undone) {
+    let all = crate::document_session::review::Scope::All;
+    for not_a_name in [true, false] {
+        let (_scratch, vault, session, view) = setup();
+        each_mention_its_person(&view);
+        let bob = nth(&view, "Bob", 0).0;
+        let action = match not_a_name {
+            true => ReviewAction::NotAName {
+                mention: bob,
+                scope: all,
+            },
+            false => ReviewAction::Keep {
+                mention: bob,
+                scope: all,
+            },
+        };
+        session.review(action).unwrap();
+        let view = session.replace_all().unwrap();
+        assert_eq!(view.text, "PERSON_1 met Bob. PERSON_1 left.");
+        let id = session.save_into_vault(vault.clone()).unwrap().id;
+        // A kept name leaves it not ready; Not a name leaves it ready.
+        if let Ok(for_ai) = vault.text_for_ai(id) {
+            assert!(!for_ai.contains("Ann"), "{for_ai}");
+        }
+    }
+}
+
+#[test]
+fn an_action_on_bob_after_an_unmerge_in_the_list_leaves_ann_replaced() {
+    acts_on_bob_alone(merged_here_then_unmerged_in_the_list);
+}
+
+#[test]
+fn an_action_on_bob_after_a_merge_undone_in_another_document_leaves_ann_replaced() {
+    acts_on_bob_alone(|| merged_elsewhere_while_editing(false));
+}
+
+#[test]
+fn an_action_on_bob_after_a_merge_undone_in_the_list_while_editing_leaves_ann_replaced() {
+    acts_on_bob_alone(|| merged_elsewhere_while_editing(true));
 }
