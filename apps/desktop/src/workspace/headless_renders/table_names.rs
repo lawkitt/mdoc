@@ -1,7 +1,7 @@
 //! Replaced names in table cells: in Text their real wording, wrapped, bold,
 //! right-to-left, over a `<br>`, in a link's address, in a header and in a row without its closing pipe; in For
 //! AI their aliases. Every name is invented.
-use super::{Driver, Result};
+use super::{Driver, HEIGHT, Result, WIDTH};
 use crate::review::PiiApplyAll;
 use mdoc_pii::{Category, Detection, Recognizer};
 use serde_json::json;
@@ -115,6 +115,36 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })
     .map_err(|e| e.to_string())?;
     d.capture_with("table-names", json!({}))?;
+    // With Names open in a window this wide, the sidebar leaves the table
+    // its room.
+    let was = d.change(|w, window, cx| {
+        let view = w.active_view().expect("the fixture document");
+        view.update(cx, |v, cx| {
+            let was = (v.replacements_open(), v.inspector);
+            if !was.0 {
+                v.toggle_replacements_panel(window, cx);
+            }
+            v.inspector = crate::document::Inspector::Review;
+            was
+        })
+    })?;
+    d.resize(965., 626.)?;
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
+    d.capture_with(
+        "table-names-narrow",
+        json!({"viewport": [965., 626.], "sidebar_expanded": false}),
+    )?;
+    d.resize(WIDTH, HEIGHT)?;
+    d.change(|w, window, cx| {
+        let view = w.active_view().expect("the fixture document");
+        view.update(cx, |v, cx| {
+            if !was.0 {
+                v.toggle_replacements_panel(window, cx);
+            }
+            v.inspector = was.1;
+        })
+    })?;
+    d.settle()?;
     // Right-click on a selection with a name: what each copy takes.
     let at = d.change(|w, _, cx| {
         let editor = w.active_view().unwrap().read(cx).editor.clone();

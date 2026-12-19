@@ -18,7 +18,8 @@ pub(in crate::workspace) const DEFAULT_WIDTH: f32 = 240.;
 const NARROW_WINDOW: f32 = 900.;
 
 /// And where it and an open side panel would leave the text less than this.
-pub(crate) const MIN_TEXT: f32 = 420.;
+/// The first window's 1100 points still fit both, at the sidebar's widest.
+pub(crate) const MIN_TEXT: f32 = 460.;
 
 /// What the workspace view carries out for a sidebar transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

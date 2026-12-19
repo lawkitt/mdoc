@@ -211,6 +211,7 @@ ask-menu
 ask-unfiled
 project-ask-menu
 table-names
+table-names-narrow
 table-names-menu
 table-menu-tall
 table-names-for-ai

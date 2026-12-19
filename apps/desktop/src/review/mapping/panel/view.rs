@@ -275,12 +275,11 @@ impl DocumentView {
         ))
     }
     /// Its width in a document view `width` wide: the one `dragged` to, as
-    /// far as the text keeps its least, else a share.
+    /// far as the text keeps its least, else a share, which it always may.
     pub(crate) fn panel_width_in(width: f32, dragged: Option<f32>) -> f32 {
-        let most = (width - crate::workspace::MIN_TEXT).clamp(MIN_PANEL, MAX_PANEL);
-        dragged
-            .unwrap_or_else(|| (width * 0.4).min(380.))
-            .clamp(MIN_PANEL, most)
+        let share = (width * 0.4).clamp(MIN_PANEL, 380.);
+        let most = (width - crate::workspace::MIN_TEXT).clamp(share, MAX_PANEL);
+        dragged.map_or(share, |dragged| dragged.clamp(MIN_PANEL, most))
     }
     pub(crate) fn set_panel_width(&self, dragged: Option<f32>) {
         self.pii.mapping.width.set(dragged);
