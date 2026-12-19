@@ -29,7 +29,11 @@ impl ReviewUi {
         self.popup_scroll.max_offset().y
     }
     /// Some of the card's rows are scrolled away.
-    #[cfg(feature = "headless-renders")]
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
     pub(crate) fn card_cut(&self) -> bool {
         self.card_rows_hidden() > px(0.5)
     }
