@@ -114,15 +114,25 @@ fn a_replaced_mention_of_a_corrected_name_opens_after_a_move() {
             opens(&of, &case);
         }
         let there = mdoc_vault::Owner::Project(other.clone());
-        let moved = (of.vault.move_document(of.id.clone(), Some(other))).expect(&case);
+        let moved = (of.vault.move_document(of.id.clone(), Some(other), vec![]))
+            .expect(&case)
+            .done()
+            .unwrap();
         opens(&of, &case);
         let mut words = vec!["Ann", "Lee Ray"];
         // Merged, the two Lees there are one name.
         words.extend((known && of.holds(there.clone()).len() == 3).then_some("Lee Ray"));
         assert_eq!(of.holds(there), words, "{case}");
-        of.vault.undo_move(moved.undo).expect(&case);
+        of.vault
+            .undo_move(moved.undo, vec![])
+            .expect(&case)
+            .done()
+            .unwrap();
         opens(&of, &case);
-        (of.vault.move_document(of.id.clone(), None)).expect(&case);
+        (of.vault.move_document(of.id.clone(), None, vec![]))
+            .expect(&case)
+            .done()
+            .unwrap();
         opens(&of, &case);
         let own = mdoc_vault::Owner::Document(of.id.clone());
         assert_eq!(of.holds(own), ["Ann", "Lee Ray"], "{case}");
@@ -137,9 +147,18 @@ fn a_found_mention_of_a_corrected_name_never_leaves_after_a_move() {
         let of = Corrected::new(false);
         of.correct();
         let other = of.vault.create_project("Other".into()).unwrap().id;
-        let moved = of.vault.move_document(of.id.clone(), Some(other)).unwrap();
+        let moved = of
+            .vault
+            .move_document(of.id.clone(), Some(other), vec![])
+            .unwrap()
+            .done()
+            .unwrap();
         if undone {
-            of.vault.undo_move(moved.undo).unwrap();
+            of.vault
+                .undo_move(moved.undo, vec![])
+                .unwrap()
+                .done()
+                .unwrap();
         }
         let (session, _) = reopened(&of.vault, &of.id);
         session.replace_all().unwrap();
@@ -172,12 +191,6 @@ fn a_corrected_mention_of_a_merged_name_shows_its_own_words() {
         let kept = claim.review(keep).unwrap().text;
         assert!(kept.starts_with("Ann paid "), "reopen {reopen}: {kept}");
     }
-}
-
-fn in_order(session: &DocumentSession) -> Vec<crate::document_session::Mention> {
-    let mut mentions = session.snapshot().unwrap().mentions;
-    mentions.sort_by_key(|m| m.range.start);
-    mentions
 }
 
 /// #1982, case 3: Ann merged into Lee, saved and reopened. Fix the words

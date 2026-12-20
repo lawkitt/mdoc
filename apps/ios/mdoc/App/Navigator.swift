@@ -41,6 +41,9 @@ enum Presentation: Identifiable {
     case moveToNewProject(DocumentID)
     /// Move to Project › All Projects…: every other Project, to move the document to.
     case chooseProject(DocumentID)
+    /// A move to a Project that forgot names the document restores: Move or
+    /// Cancel.
+    case moveForgotten(MoveQuestion)
     /// Share from a document's menu: the reviewed text.
     case share(ShareItems)
     case settings
@@ -65,6 +68,7 @@ enum Presentation: Identifiable {
         case .repeatedImport(let repeated): "repeated-import-\(repeated.id)"
         case .moveToNewProject(let id): "new-project-\(id.rawValue)"
         case .chooseProject(let id): "choose-project-\(id.rawValue)"
+        case .moveForgotten(let question): "move-forgotten-\(question.id)"
         case .share(let items): "share-\(items.id)"
         case .settings: "settings"
         case .intake(let intake): "intake-\(intake.rawValue)"
@@ -73,6 +77,31 @@ enum Presentation: Identifiable {
         case .refusal(let id, _): "refusal-\(id.rawValue)"
         case .error(let message): "error-\(message)"
         }
+    }
+}
+
+/// Names the user forgot in Project `place`, asked about before a document
+/// that restores them goes there.
+struct MoveQuestion {
+    enum Next {
+        case move(DocumentID, ProjectChoice)
+        case undo(ProjectMove)
+    }
+
+    let id = UUID()
+    var names: [ForgottenName]
+    var place: String
+    var next: Next
+
+    var title: String {
+        let names = names.map(\.text).formatted(.list(type: .and))
+        return String(localized: "You forgot \(names) in “\(place)”.")
+    }
+
+    var detail: String {
+        names.count == 1
+            ? String(localized: "If you move this document there, mdoc can't restore the name in it or in its replies. You can move the document back to restore it.")
+            : String(localized: "If you move this document there, mdoc can't restore these names in it or in its replies. You can move the document back to restore them.")
     }
 }
 

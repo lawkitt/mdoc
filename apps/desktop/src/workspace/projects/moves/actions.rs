@@ -8,9 +8,11 @@ use crate::workspace::{
     saving::autosave::{Op, Ran, Write},
     saving::document_writer::Target,
 };
-use gpui::{Context, Window};
+use gpui::{Context, PromptLevel, Window};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{MoveUndo, Moved, NewProject, ProjectDocuments, VaultError};
+use mdoc_vault::{
+    Move, MoveUndo, Moved, NewProject, ProjectDocuments, VaultError, names::AskedName,
+};
 
 /// What a move shows in its toast, and whether it can be undone.
 pub(in crate::workspace::projects) enum Moving {
@@ -38,7 +40,8 @@ impl Workspace {
         if self.project_of(document.as_str()) == to {
             return;
         }
-        self.queue_op(document, Op::Move { to }, window, cx);
+        let agreed = Vec::new();
+        self.queue_op(document, Op::Move { to, agreed }, window, cx);
     }
 
     /// Move a document by id, open or not: the Project page's Remove.
@@ -60,7 +63,8 @@ impl Workspace {
             self.move_tab(tab, to, window, cx);
             return;
         }
-        self.queue_op(document, Op::Move { to }, window, cx);
+        let agreed = Vec::new();
+        self.queue_op(document, Op::Move { to, agreed }, window, cx);
     }
 
     /// Move to New Project: a Project named after the document, holding it.
@@ -183,7 +187,12 @@ impl Workspace {
             self.finish_rename(false, window, cx);
         }
         self.project_ui.naming.remove(&document);
-        self.queue_op(document, Op::Undo { undo, made }, window, cx);
+        let op = Op::Undo {
+            undo,
+            made,
+            agreed: Vec::new(),
+        };
+        self.queue_op(document, op, window, cx);
         cx.notify();
     }
 
@@ -264,7 +273,7 @@ impl Workspace {
         // still being found included: the move numbers the document's names
         // against all of them (ADR 0130).
         let places = match &op {
-            Op::Move { to } => vec![from.clone(), to.clone()],
+            Op::Move { to, .. } => vec![from.clone(), to.clone()],
             Op::Undo { undo, .. } => vec![from.clone(), undo.project.clone()],
             _ => vec![from.clone()],
         };
@@ -273,8 +282,21 @@ impl Workspace {
         // shows.
         let mut gone = None;
         let mut leave_page = false;
+        // A question stops it: the user's Move queues it again.
+        let mut asked = None;
+        let mut done = |answer: Result<Move, VaultError>, again: Op| match answer {
+            Ok(Move::Done(moved)) => Some(Ok(*moved)),
+            Ok(Move::Asks(names)) => {
+                asked = Some((names, again));
+                None
+            }
+            Err(error) => Some(Err(error)),
+        };
         let (result, moving, made) = match op {
-            Op::Move { to } => (vault.move_document(id, to.as_deref()), Moving::Into, None),
+            Op::Move { to, agreed } => {
+                let answer = vault.move_document(id, to.as_deref(), &agreed);
+                (done(answer, Op::Move { to, agreed }), Moving::Into, None)
+            }
             Op::New {
                 name,
                 skip,
@@ -294,14 +316,14 @@ impl Workspace {
                 });
                 let made = (result.as_ref().ok())
                     .and_then(|moved| moved.project.as_ref().map(|p| p.id.clone()));
-                (result, Moving::New, made)
+                (Some(result), Moving::New, made)
             }
-            Op::Undo { undo, made } => {
-                let result = vault.undo_move(&undo);
+            Op::Undo { undo, made, agreed } => {
+                let answer = vault.undo_move(&undo, &agreed);
                 // A Project the move made goes with the undo, once empty:
                 // from the window too (#1337). A delete that failed after
                 // its record went counts as done.
-                if result.is_ok()
+                if matches!(answer, Ok(Move::Done(_)))
                     && let Some(made) = &made
                     && vault.documents_in(Some(made)).is_empty()
                     && (vault.delete_project(made, ProjectDocuments::Delete).is_ok()
@@ -312,13 +334,22 @@ impl Workspace {
                     self.project_gone(made, cx);
                     gone = Some(made.clone());
                 }
-                (result, Moving::Undo, None)
+                (
+                    done(answer, Op::Undo { undo, made, agreed }),
+                    Moving::Undo,
+                    None,
+                )
             }
             Op::Delete { .. } | Op::DeleteDocuments { .. } => {
                 unreachable!("deletes run as their own step")
             }
         };
-        match result {
+        if let Some((names, again)) = asked {
+            self.projects.moving.remove(&document);
+            self.ask_to_move(document, names, again, ask, window, cx);
+            return Ran::Ended;
+        }
+        match result.expect("a move that asked nothing") {
             Ok(moved) => {
                 // The order the rule forbids, for the test that must catch
                 // it: the tab is read after the move read the Vault.
@@ -417,6 +448,60 @@ impl Workspace {
         self.refresh_reply_page(cx);
         cx.notify();
         self.hold_for_reloads()
+    }
+
+    /// The Project `document` goes to forgot `names`, which it restores: Move
+    /// queues `op` again with them agreed to, and `ask`, the Ask waiting
+    /// for it. Anything else leaves the document where it is.
+    fn ask_to_move(
+        &mut self,
+        document: VaultId,
+        names: Vec<AskedName>,
+        mut op: Op,
+        ask: Option<mdoc_store::settings::AskWith>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (to, agreed) = match &mut op {
+            Op::Move { to, agreed } => (to.as_ref(), agreed),
+            Op::Undo { undo, agreed, .. } => (undo.project.as_ref(), agreed),
+            _ => unreachable!("only a move to a place asks"),
+        };
+        *agreed = names.iter().map(|name| name.id.clone()).collect();
+        let place = to
+            .and_then(|id| self.projects.project(id))
+            .map(|project| project.name.clone())
+            .unwrap_or_default();
+        let names: Vec<&str> = names.iter().map(|name| name.text.as_str()).collect();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &text::forgotten_there(&names, &place),
+            Some(text::forgotten_there_detail(names.len())),
+            &[
+                gpui::PromptButton::new(text::MOVE),
+                gpui::PromptButton::cancel(crate::ui::text::CANCEL),
+            ],
+            cx,
+        );
+        if let Some(tab) = self.find_document(&DocumentId::Vault(document.clone()), None, cx) {
+            self.autosave(tab, window, cx);
+        }
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await.ok() != Some(0) {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.projects.moving.contains(&document) {
+                    return;
+                }
+                if let Some(with) = ask {
+                    this.ai.ask.after_move(document.as_str(), with);
+                }
+                this.queue_op(document, op, window, cx);
+            });
+        })
+        .detach();
     }
 
     /// Every open member of `projects` whose names are still being found

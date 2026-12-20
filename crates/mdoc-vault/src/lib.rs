@@ -47,8 +47,8 @@ pub use records::{
 };
 pub use vault::{
     ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exported, Fault, FaultHook,
-    ManifestCheck, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments, ReadAt, Readiness,
-    ReplyChoice, ReplyHandle, Saved, Stage, StagedImport, Vault, WriteStep,
+    ManifestCheck, Move, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments, ReadAt,
+    Readiness, ReplyChoice, ReplyHandle, Saved, Stage, StagedImport, Vault, WriteStep,
 };
 
 use std::io;

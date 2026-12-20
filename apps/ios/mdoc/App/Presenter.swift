@@ -147,6 +147,7 @@ private struct Dialogs: ViewModifier {
                 Text("Your edits to it will be lost.")
             }
             .modifier(RefusalDialog(app: app))
+            .modifier(MoveForgottenDialog(app: app))
             .alert(
                 "Something went wrong",
                 isPresented: navigator.isPresenting { if case .error = $0 { true } else { false } },
@@ -182,6 +183,30 @@ private struct RefusalDialog: ViewModifier {
             Button(refused.refusal.dismissTitle, role: .cancel) { navigator.dismiss() }
         } message: { refused in
             Text(refused.refusal.detail)
+        }
+    }
+}
+
+/// A move to a Project that forgot names the document restores.
+private struct MoveForgottenDialog: ViewModifier {
+    let app: AppModel
+
+    private var navigator: Navigator { app.navigator }
+
+    private var question: MoveQuestion? {
+        if case .moveForgotten(let question) = navigator.presentation { question } else { nil }
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(
+            Text(question?.title ?? ""),
+            isPresented: navigator.isPresenting { if case .moveForgotten = $0 { true } else { false } },
+            presenting: question
+        ) { question in
+            Button("Cancel", role: .cancel) {}
+            Button("Move") { app.agree(to: question) }
+        } message: { question in
+            Text(question.detail)
         }
     }
 }

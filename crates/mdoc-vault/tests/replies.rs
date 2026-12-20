@@ -473,7 +473,11 @@ fn a_reply_restores_the_same_people_after_its_document_moves() {
             person("PERSON_2", &["Carl Diaz"]),
         ],
     );
-    vault.move_document(&note, Some(&memo.id)).unwrap();
+    vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), same);
     assert_eq!(
         ids(&vault.project_replies(&memo.id)),
@@ -488,14 +492,27 @@ fn a_reply_restores_the_same_people_after_its_document_moves() {
             person("PERSON_2", &["Dan Moss"]),
         ],
     );
-    vault.move_document(&note, Some(&brief.id)).unwrap();
+    vault
+        .move_document(&note, Some(&brief.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), same);
     assert!(vault.project_replies(&memo.id).is_empty());
-    vault.move_document(&note, None).unwrap();
+    vault
+        .move_document(&note, None, &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), same);
-    let undo = vault.move_document(&note, Some(&memo.id)).unwrap().undo;
+    let undo = vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap()
+        .undo;
     assert_eq!(restored(&vault, &reply.id), same);
-    vault.undo_move(&undo).unwrap();
+    vault.undo_move(&undo, &[]).unwrap().done().unwrap();
     assert_eq!(restored(&vault, &reply.id), same);
     drop(vault);
     assert_eq!(restored(&folder.open(), &reply.id), same);
@@ -522,7 +539,11 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     );
     // In the Memo, PERSON_1 is Bob.
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    vault.move_document(&note, Some(&memo.id)).unwrap();
+    vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     let from = SharedFrom::Document(note.clone());
     let edited = vault
         .update_shared_reply(
@@ -549,7 +570,11 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     let again = "PERSON_1 agrees.";
     assert_eq!(edit("PERSON_1 agrees."), again);
     let brief = new_project(&vault, "Brief", &[]);
-    vault.move_document(&note, Some(&brief.id)).unwrap();
+    vault
+        .move_document(&note, Some(&brief.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(vault.project_replies(&memo.id).is_empty());
     assert_eq!(
         ids(&vault.project_replies(&brief.id)),
@@ -578,7 +603,11 @@ fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
     assert_eq!(reply.owner, ReplyOwner::Project(memo.id.clone()));
     // In the Brief, PERSON_1 is Carl.
     let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
-    vault.move_document(&letter, Some(&brief.id)).unwrap();
+    vault
+        .move_document(&letter, Some(&brief.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     let edited = (vault.update_shared_reply(
         &reply.id,
         &from,
@@ -604,7 +633,11 @@ fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
     let again =
         (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1.".into())).unwrap();
     assert_eq!(again.id, edited.id);
-    vault.move_document(&letter, None).unwrap();
+    vault
+        .move_document(&letter, None, &[])
+        .unwrap()
+        .done()
+        .unwrap();
     let own =
         (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1!".into())).unwrap();
     assert_ne!(own.id, edited.id);
@@ -633,8 +666,16 @@ fn a_reply_saved_in_a_project_restores_after_its_document_leaves() {
     let followed = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
     let stays = save(&vault, ReplyOwner::Project(memo.id.clone()), "PERSON_2.");
     let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
-    vault.move_document(&letter, Some(&brief.id)).unwrap();
-    vault.move_document(&letter, None).unwrap();
+    vault
+        .move_document(&letter, Some(&brief.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
+    vault
+        .move_document(&letter, None, &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &followed.id), "Carl Diaz.");
     assert_eq!(restored(&vault, &stays.id), "Carl Diaz.");
     assert_eq!(ids(&vault.project_replies(&memo.id)), [stays.id]);
@@ -668,7 +709,11 @@ fn a_moved_document_brings_the_names_its_replies_need() {
         .unwrap();
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Carl Diaz"])]);
     let carl = id_of(&vault, &Owner::Project(memo.id.clone()), "PERSON_1");
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    let moved = vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), "Ann Lee, Bob Hart.");
     let there = Owner::Project(memo.id.clone());
     assert_eq!(
@@ -683,7 +728,7 @@ fn a_moved_document_brings_the_names_its_replies_need() {
     };
     assert_eq!(alias("Ann Lee"), "PERSON_3", "a fresh alias there");
     assert_eq!(alias("Bob Hart"), "PERSON_2", "an alias free there stays");
-    vault.undo_move(&moved.undo).unwrap();
+    vault.undo_move(&moved.undo, &[]).unwrap().done().unwrap();
     assert_eq!(restored(&vault, &reply.id), "Ann Lee, Bob Hart.");
     // Out of a Project by deleting it: the names its reply needs come along.
     let brief = new_project(
@@ -719,13 +764,17 @@ fn undoing_a_move_keeps_names_a_project_reply_is_bound_to() {
     );
     save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    let moved = vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     let reply = save(
         &vault,
         ReplyOwner::Project(memo.id.clone()),
         "PERSON_2 agreed.",
     );
-    vault.undo_move(&moved.undo).unwrap();
+    vault.undo_move(&moved.undo, &[]).unwrap().done().unwrap();
     assert_eq!(restored(&vault, &reply.id), "Ann Lee agreed.");
 }
 
@@ -749,7 +798,11 @@ fn reply_only_homonyms_stay_apart_through_a_move() {
         "PERSON_1, PERSON_2.",
     );
     let empty = new_project(&vault, "Empty", &[]);
-    vault.move_document(&note, Some(&empty.id)).unwrap();
+    vault
+        .move_document(&note, Some(&empty.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), "J. L. Penrow, M. K. Penrow.");
 }
 
@@ -769,7 +822,11 @@ fn a_reply_on_a_forgotten_name_restores_nothing_after_a_move() {
     let ann = id_of(&vault, &own, "PERSON_1");
     vault.names(&own).unwrap().forget(&ann).unwrap();
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    vault.move_document(&note, Some(&memo.id)).unwrap();
+    vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), "PERSON_1.");
     let held = vault
         .names(&Owner::Project(memo.id.clone()))
@@ -805,7 +862,11 @@ fn a_move_keeps_the_name_a_merged_group_restores_as() {
     );
     assert_eq!(restored(&vault, &reply.id), "Anna Petrova wrote.");
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    vault.move_document(&note, Some(&memo.id)).unwrap();
+    vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(restored(&vault, &reply.id), "Anna Petrova wrote.");
 }
 
@@ -856,10 +917,21 @@ fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
             person("PERSON_2", &["Anna Petrova"]),
         ],
     );
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    let moved = vault
+        .move_document(&note, Some(&memo.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(moved.apart);
     assert_eq!(moved.document.markdown, "PERSON_2 and PERSON_1.");
     let whole = new_project(&vault, "Whole", &[]);
     let note = unfiled(&vault, text, &[person("PERSON_1", &["Anna Petrova"])]);
-    assert!(!vault.move_document(&note, Some(&whole.id)).unwrap().apart);
+    assert!(
+        !vault
+            .move_document(&note, Some(&whole.id), &[])
+            .unwrap()
+            .done()
+            .unwrap()
+            .apart
+    );
 }

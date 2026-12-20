@@ -138,7 +138,11 @@ fn notes_follow_a_move() {
     session.set_notes(NOTES.into()).unwrap();
     session.save_pending_into_vault(vault.clone()).unwrap();
     let project = vault.create_project("Lee".into()).unwrap();
-    vault.move_document(id.clone(), Some(project.id)).unwrap();
+    vault
+        .move_document(id.clone(), Some(project.id), vec![])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(reopened(&vault, &id).notes(), NOTES);
 }
 

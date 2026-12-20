@@ -176,6 +176,42 @@ pub struct DocumentMove {
     pub apart: bool,
 }
 
+/// What a move answers.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one answer at a time crosses to the app"
+)]
+pub enum MoveAnswer {
+    Done {
+        moved: DocumentMove,
+    },
+    /// Nothing moved: the Project it goes to forgot these names, which
+    /// restore nothing there. The user's Move calls again with their ids.
+    Asks {
+        names: Vec<ForgottenThere>,
+    },
+}
+
+#[cfg(test)]
+impl MoveAnswer {
+    /// What it did, when it asked nothing.
+    pub(crate) fn done(self) -> Option<DocumentMove> {
+        match self {
+            Self::Done { moved } => Some(moved),
+            Self::Asks { .. } => None,
+        }
+    }
+}
+
+/// A name the document restores, forgotten where it goes.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ForgottenThere {
+    pub id: String,
+    /// Its fullest wording, else its alias.
+    pub text: String,
+}
+
 /// Whether a document may leave for an AI now (#1091 Decision 19).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Readiness {
@@ -363,19 +399,24 @@ impl Vault {
     /// Move document `id` into Project `project_id`, or Unfiled for
     /// `None`: its names line up with the ones there (a name known there
     /// takes its alias, a clashing alias the next unused number, the others
-    /// there are proposed), its text is rewritten with them, and its saved
-    /// review goes, as its ranges were of the old text. The Project it left
-    /// keeps its names. Refused for a document already there. A document
-    /// open in a `DocumentSession` is opened again afterwards.
+    /// there are proposed), its text and its review are rewritten with
+    /// them. The Project it left keeps its names. Refused for a document
+    /// already there. A document open in a `DocumentSession` is opened
+    /// again afterwards.
+    ///
+    /// Asks, and moves nothing, while the Project it goes to forgot a name
+    /// it restores that is not in `agreed`: the user's Move calls again
+    /// with the ids it asked about.
     pub fn move_document(
         &self,
         id: String,
         project_id: Option<String>,
-    ) -> Result<DocumentMove, CoreError> {
+        agreed: Vec<String>,
+    ) -> Result<MoveAnswer, CoreError> {
         let _writes = self.lock_writes();
         // The names its open sessions gave are in the table already.
-        let moved = self.store.move_document(&id, project_id.as_deref())?;
-        self.moved(moved)
+        let answer = (self.store).move_document(&id, project_id.as_deref(), &agreed)?;
+        self.answer(answer)
     }
 
     /// `move_document` into a new Project named `name`. Android's path
@@ -392,16 +433,17 @@ impl Vault {
 
     /// Undo of a move (`DocumentMove::undo`): the document moves back and
     /// its names take their old aliases there. The names the move added
-    /// where it went stay in that table.
-    pub fn undo_move(&self, undo: u64) -> Result<DocumentMove, CoreError> {
+    /// where it went stay in that table. Asks as `move_document` does, and
+    /// can then still be undone.
+    pub fn undo_move(&self, undo: u64, agreed: Vec<String>) -> Result<MoveAnswer, CoreError> {
         let _writes = self.lock_writes();
-        let back = self
-            .lock_undo()
-            .moves
-            .remove(&undo)
+        let back = (self.lock_undo().moves.remove(&undo))
             .ok_or_else(|| CoreError::invalid("That move can no longer be undone."))?;
-        let moved = self.store.undo_move(&back)?;
-        self.moved(moved)
+        let answer = self.store.undo_move(&back, &agreed)?;
+        if matches!(answer, mdoc_vault::Move::Asks(_)) {
+            self.lock_undo().moves.insert(undo, back);
+        }
+        self.answer(answer)
     }
 
     /// Whether document `id` may leave for an AI now, checked against its
@@ -517,6 +559,22 @@ impl Vault {
                 project.dismissed_hint_ids = dismissed;
             })?;
         self.moved(moved)
+    }
+
+    fn answer(&self, answer: mdoc_vault::Move) -> Result<MoveAnswer, CoreError> {
+        Ok(match answer {
+            mdoc_vault::Move::Done(moved) => MoveAnswer::Done {
+                moved: self.moved(*moved)?,
+            },
+            mdoc_vault::Move::Asks(names) => MoveAnswer::Asks {
+                names: (names.into_iter())
+                    .map(|name| ForgottenThere {
+                        id: name.id,
+                        text: name.text,
+                    })
+                    .collect(),
+            },
+        })
     }
 
     fn moved(&self, moved: Moved) -> Result<DocumentMove, CoreError> {

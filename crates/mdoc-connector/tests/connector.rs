@@ -130,13 +130,21 @@ fn no_read_reaches_another_project_or_unfiled() {
         }
     }
 
-    f.vault.move_document(&letter, Some(&other)).unwrap();
+    f.vault
+        .move_document(&letter, Some(&other), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(f.listed().is_empty());
     assert!(matches!(
         f.connector.get_document(CLAUDE, &letter, None),
         Err(ConnectorError::NotShared)
     ));
-    f.vault.move_document(&elsewhere, None).unwrap();
+    f.vault
+        .move_document(&elsewhere, None, &[])
+        .unwrap()
+        .done()
+        .unwrap();
     f.connector.share(&other).unwrap();
     assert!(matches!(
         f.connector.get_document(CLAUDE, &elsewhere, None),

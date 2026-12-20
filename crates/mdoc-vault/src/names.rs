@@ -26,7 +26,7 @@ pub use mdoc_pii::{
     local_names::LocalNames as MemoryNames,
     names::{Holds, Name, NamesTable, Standing, Wording},
 };
-pub use moving::{Carried, Carry, Refused, carry};
+pub use moving::{AskedName, Carried, Carry, Refused, asked, carry};
 pub use replies::TableReplies;
 use std::{
     fs::File,

@@ -41,8 +41,7 @@ pub(crate) struct ReplyBox {
     /// saved: none once that reply was deleted, so the text is not saved
     /// again until it changes.
     saved: Option<(Option<String>, u64)>,
-    /// The AI Reply as the Vault holds it, its tokens as read when saved
-    /// and translated by any move since.
+    /// The AI Reply as the Vault holds it, its tokens as read when saved.
     stored: Option<Stored>,
     /// Bumped whenever `stored` or `origin` changes.
     stored_at: u64,
@@ -137,8 +136,7 @@ impl ReplyBox {
         }
     }
 
-    /// The saved reply as the Vault holds it now, a move having translated
-    /// its tokens, with its owner's table read at that moment (`None`: the
+    /// The saved reply as the Vault holds it now, with its owner's table read at that moment (`None`: the
     /// door's) and whether an edit keeps it: kept only while it is the one
     /// this box saved.
     pub(crate) fn reread(&mut self, reply: Reply, names: Option<Vec<NameView>>, kept: bool) {

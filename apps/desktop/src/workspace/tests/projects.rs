@@ -1054,7 +1054,11 @@ fn an_unfiled_delete_never_takes_a_document_moved_into_a_project_while_it_asked(
     });
     cx.run_until_parked();
     // A folder sheet's Add to a Project ends while the question shows.
-    vault.move_document(&ids[1], Some(&project.id)).unwrap();
+    vault
+        .move_document(&ids[1], Some(&project.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     cx.simulate_prompt_answer("Delete");
     cx.run_until_parked();
     assert!(vault.document(&ids[0]).is_ok(), "nothing was deleted");
@@ -1345,7 +1349,9 @@ fn a_project_delete_that_finds_other_documents_writes_nothing(cx: &mut TestAppCo
     let members = cx.update(|_, cx| tabs.read(cx).project_members(&project));
     // Another handle moves a document in after the question.
     vault
-        .move_document(other_id.as_str(), Some(&project))
+        .move_document(other_id.as_str(), Some(&project), &[])
+        .unwrap()
+        .done()
         .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;

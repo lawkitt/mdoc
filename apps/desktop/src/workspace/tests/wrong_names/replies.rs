@@ -365,8 +365,8 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
 }
 
 /// Anna's document, Unfiled, and Boris's Project, where PERSON_1 is
-/// Boris and Anna has another id, so a move translates hers; then the box
-/// filled with "PERSON_1 replied." and saved.
+/// Boris and Anna another name, so a move gives hers a new alias; then the
+/// box filled with "PERSON_1 replied." and saved.
 fn anna_reply_and_boris_project(
     cx: &mut VisualTestContext,
     tabs: &Entity<Workspace>,
@@ -402,8 +402,7 @@ fn anna_reply_and_boris_project(
 }
 
 /// A reply saved, then its document moved into a Project where its alias
-/// is someone else's: it keeps the name its tokens bind, translated by the
-/// move, in the box, Copy reply and the Reply page alike (names-replies.md,
+/// is someone else's: it keeps the name its tokens bind, in the box, Copy reply and the Reply page alike (names-replies.md,
 /// Restoring; #1527 Decision 59; Codex on #1731, P1 3). An edit's token of
 /// that alias, which the move gave away, names no one, as its save does
 /// (#1826).
@@ -636,11 +635,12 @@ fn a_project_delete_failing_after_it_went_empties_the_boxes(cx: &mut TestAppCont
     assert_eq!(held, (String::new(), None), "the box is empty");
 }
 
-/// A reply saved in Unfiled, then its document moved back into a Project
-/// that forgot its name meanwhile: the move gives the name a new id and
-/// translates the reply's token, which the box reads (#1527 Decision 59).
+/// A reply saved in Unfiled, then its document moved into a Project whose
+/// user forgot its name meanwhile: the window asks, Cancel leaves the
+/// document where it is, Move takes it there, where the box and the Reply
+/// page restore no one; moved back, both restore again.
 #[gpui::test]
-fn a_saved_reply_reads_the_id_its_move_gave_its_name(cx: &mut TestAppContext) {
+fn a_move_where_a_name_was_forgotten_asks_and_a_move_back_restores_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -660,26 +660,31 @@ fn a_saved_reply_reads_the_id_its_move_gave_its_name(cx: &mut TestAppContext) {
         view.fill_reply("PERSON_1 replied.", window, cx)
     });
     settle(cx);
-    let anna = (
-        "PERSON_1 replied.".to_string(),
-        "Anna Petrova replied.".to_string(),
-    );
+    let read = |restored: &str| ("PERSON_1 replied.".to_string(), restored.to_string());
+    let anna = read("Anna Petrova replied.");
     assert_eq!(boxed(&view, cx), anna);
     let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
-    let ids = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        let reply = vault(tabs, cx).reply(&id).unwrap();
-        reply.bound_ids().join(" ")
-    };
-    let before = ids(&tabs, cx);
-    tabs.update(cx, |tabs, cx| {
+    let name = tabs.update(cx, |tabs, cx| {
         let names = tabs.project_names(&project).unwrap();
         let anna = crate::names::Names::alias_holder(&*names, "PERSON_1").unwrap();
         crate::names::Names::forget(&*names, &anna).unwrap();
         tabs.project_names_changed(&project, cx);
+        tabs.projects.project(&project).unwrap().name.clone()
     });
-    move_tab(&tabs, cx, tab, Some(&project));
+    for answer in ["Cancel", "Move"] {
+        move_tab(&tabs, cx, tab, Some(&project));
+        let (question, detail) = cx.pending_prompt().expect("it asks");
+        assert_eq!(question, format!("You forgot Anna Petrova in “{name}”."));
+        assert!(detail.starts_with("If you move this document there, mdoc can't restore the name"));
+        cx.simulate_prompt_answer(answer);
+        settle(cx);
+        let there = (answer == "Move").then(|| project.clone());
+        assert_eq!(project_of_tab(&tabs, cx, tab), there);
+    }
+    let view = active(&tabs, cx);
+    assert_eq!(boxed(&view, cx), read("PERSON_1 replied."), "the box there");
+    move_tab(&tabs, cx, tab, None);
     settle(cx);
-    assert_ne!(ids(&tabs, cx), before, "the move translated its token");
     let view = active(&tabs, cx);
     assert_eq!(boxed(&view, cx), anna, "the box");
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));

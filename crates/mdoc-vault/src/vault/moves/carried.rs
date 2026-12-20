@@ -1,16 +1,15 @@
 //! A move's names through the tables (docs/specs/names-moves.md, The
 //! move): what the document's review, its own replies and its handoffs use
 //! comes from the table it leaves into the table it joins, and the
-//! document, that table, the replies whose tokens changed and its handoffs
-//! are written as one commit.
+//! document, that table and its handoffs are written as one commit.
 use super::super::{Vault, WriteLock, commit::Entry, handoffs::HandoffsFile};
 use crate::{
     ObjectKind, VaultError,
-    names::{self, Carried, Carry, NamesTable, Owner, Refused, carry},
+    names::{self, AskedName, Carried, Carry, NamesTable, Owner, Refused, asked, carry},
     records::{Document, Project, Reply, ReplyOwner},
 };
 use mdoc_pii::{
-    names::{NameError, Translation},
+    names::{NameError, NameId},
     saved::SavedReview,
 };
 use std::io;
@@ -19,16 +18,17 @@ impl Vault {
     /// `document`'s names carried from the table it is in now into `to`'s,
     /// as stored, `review` being its saved review: nothing is written. An
     /// Unfiled document's own table is its `to` once it leaves a Project
-    /// (#1527 Decision 66); a new Project's is empty. `back`: for the Undo
-    /// of a move, the `back` that move returned. One of its replies that
-    /// cannot be read for now refuses the move.
+    /// (#1527 Decision 66); a new Project's is empty. `Err`: the names it
+    /// restores that `to` forgot, when one is not in `agreed`;
+    /// never when that is `None`. One of its
+    /// replies that cannot be read for now refuses the move.
     pub(super) fn carry_names(
         &self,
         document: &Document,
         review: &SavedReview,
         to: &Owner,
-        back: Option<&Translation>,
-    ) -> Result<Carry, VaultError> {
+        agreed: Option<&[NameId]>,
+    ) -> Result<Result<Carry, Vec<AskedName>>, VaultError> {
         let from = match &document.project {
             Some(project) => Owner::Project(project.clone()),
             None => Owner::Document(document.id.clone()),
@@ -46,18 +46,20 @@ impl Vault {
             handoffs: &handoffs,
             project: document.project.as_deref(),
         };
+        let asks = asked(&carried, &source, &joined);
+        if agreed.is_some_and(|agreed| asks.iter().any(|name| !agreed.contains(&name.id))) {
+            return Ok(Err(asks));
+        }
         let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
         let mut carry =
-            carry(carried, &source, joined, back, &mut new_id).map_err(
-                |refused| match refused {
-                    Refused::Names(error) => VaultError::Names(error.to_string()),
-                    Refused::Review(error) => VaultError::Names(error.to_string()),
-                },
-            )?;
+            carry(carried, &source, joined, &mut new_id).map_err(|refused| match refused {
+                Refused::Names(error) => VaultError::Names(error.to_string()),
+                Refused::Review(error) => VaultError::Names(error.to_string()),
+            })?;
         if matches!(to, Owner::Project(_)) {
             propose_kept(&mut carry)?;
         }
-        Ok(carry)
+        Ok(Ok(carry))
     }
 
     /// Every reply of `document`'s own, read now. One that cannot be read
@@ -73,10 +75,10 @@ impl Vault {
     }
 
     /// Write the moved `document`, as settled over its stored revision,
-    /// `made`, the new Project it joins, `to`'s table as `carried` left it,
-    /// the replies whose tokens it changed and its handoffs, in one commit;
-    /// the table and the handoffs only when they changed. The handle's door of `to` then shows the
-    /// table, before the lock is released. The document as written.
+    /// `made`, the new Project it joins, `to`'s table as `carried` left it
+    /// and its handoffs, in one commit; the table and the handoffs only
+    /// when they changed. The handle's door of `to` then shows the table,
+    /// before the lock is released. The document as written.
     pub(super) fn commit_carried(
         &self,
         lock: &WriteLock<'_>,
@@ -112,13 +114,6 @@ impl Vault {
         }
         if let Some(table) = &table {
             entries.push(put(ObjectKind::Names, to.id(), serde_json::to_vec(table))?);
-        }
-        for reply in &carried.replies {
-            entries.push(put(
-                ObjectKind::Reply,
-                &reply.id,
-                serde_json::to_vec(reply),
-            )?);
         }
         if let Some(handoffs) = &carried.handoffs {
             let file = HandoffsFile {

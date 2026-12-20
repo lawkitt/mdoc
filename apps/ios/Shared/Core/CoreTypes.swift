@@ -163,6 +163,20 @@ enum ProjectChoice: Hashable, Sendable {
     case existing(ProjectID)
 }
 
+/// What a move answers: where it took the document, or, with nothing moved,
+/// the names the document restores that the Project it goes to forgot.
+enum MoveOutcome: Hashable, Sendable {
+    case moved(ProjectMove)
+    case asks([ForgottenName])
+}
+
+/// A name the user forgot where a document goes.
+struct ForgottenName: Hashable, Sendable {
+    var id: String
+    /// Its fullest wording, else its alias.
+    var text: String
+}
+
 /// Where Move to Project took a document, for "Moved to <Project> · Undo".
 struct ProjectMove: Hashable, Sendable {
     var document: DocumentID

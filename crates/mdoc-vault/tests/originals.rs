@@ -355,14 +355,18 @@ fn an_unconverted_import_stays_so_until_its_text_is_saved() {
         })
         .unwrap();
     let moved = vault
-        .move_document(&document.id, Some(&project.id))
+        .move_document(&document.id, Some(&project.id), &[])
+        .unwrap()
+        .done()
         .unwrap();
     assert!(moved.document.unconverted);
     assert!(moved.document.revision > 1);
-    let back = vault.undo_move(&moved.undo).unwrap();
+    let back = vault.undo_move(&moved.undo, &[]).unwrap().done().unwrap();
     assert!(back.document.unconverted);
     vault
-        .move_document(&document.id, Some(&project.id))
+        .move_document(&document.id, Some(&project.id), &[])
+        .unwrap()
+        .done()
         .unwrap();
     (vault.delete_project(&project.id, mdoc_vault::ProjectDocuments::MoveToUnfiled)).unwrap();
     let reopened = folder.open().document(&document.id).unwrap();

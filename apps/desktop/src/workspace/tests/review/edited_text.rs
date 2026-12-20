@@ -177,7 +177,9 @@ fn a_document_moved_after_a_save_mid_edit_owes_a_scan(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
     written(cx);
     vault(&tabs, cx)
-        .move_document(document.as_str(), None)
+        .move_document(document.as_str(), None, &[])
+        .unwrap()
+        .done()
         .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_vault_document(document, window, cx)

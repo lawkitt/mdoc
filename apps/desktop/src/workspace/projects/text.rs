@@ -406,6 +406,28 @@ pub(crate) fn could_not_move_curly(title: &str, error: impl std::fmt::Display) -
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {
     format!("Could not move “{title}”: {error}")
 }
+/// Asks before a move to Project `place`, which forgot `names`.
+pub(crate) fn forgotten_there(names: &[&str], place: &str) -> String {
+    let names = match names {
+        [one] => one.to_string(),
+        [one, two] => format!("{one} and {two}"),
+        [more @ .., last] => format!("{}, and {last}", more.join(", ")),
+        [] => String::new(),
+    };
+    format!("You forgot {names} in “{place}”.")
+}
+/// What that move does, and how to take it back.
+pub(crate) fn forgotten_there_detail(names: usize) -> &'static str {
+    if names == 1 {
+        "If you move this document there, mdoc can't restore the name in it or in its replies. \
+         You can move the document back to restore it."
+    } else {
+        "If you move this document there, mdoc can't restore these names in it or in its replies. \
+         You can move the document back to restore them."
+    }
+}
+/// The question's button that moves it.
+pub(crate) const MOVE: &str = "Move";
 /// Where a document went, for the toast.
 pub(crate) const UNFILED: &str = "Unfiled";
 /// The toast after an Undo.

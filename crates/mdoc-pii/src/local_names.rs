@@ -125,6 +125,7 @@ fn alias_only(id: NameId, alias: String, category: Category) -> Name {
         category,
         wordings: Vec::new(),
         forgotten: false,
+        came_forgotten: false,
         merged_into: None,
         changed: 0,
     }

@@ -341,7 +341,7 @@ final class LibraryModel {
     /// Move to Project. A new Project is named as every new Project is (#677):
     /// trimmed, never blank (nil, nothing moves), and numbered when a Project
     /// has the name already.
-    func move(_ id: DocumentID, to target: ProjectChoice) throws -> ProjectMove? {
+    func move(_ id: DocumentID, to target: ProjectChoice, agreed: [String] = []) throws -> MoveOutcome? {
         var target = target
         if case .newProject(let name) = target {
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -349,12 +349,12 @@ final class LibraryModel {
             target = .newProject(name: Self.unusedName(name, among: projects.map(\.name)))
         }
         defer { refresh() }
-        return try library.moveDocument(id, to: target)
+        return try library.moveDocument(id, to: target, agreed: agreed)
     }
 
-    func undoMove(_ move: ProjectMove) throws -> ProjectMove {
+    func undoMove(_ move: ProjectMove, agreed: [String] = []) throws -> MoveOutcome {
         defer { refresh() }
-        return try library.undoMove(move)
+        return try library.undoMove(move, agreed: agreed)
     }
 
     /// A new document left empty goes, with the Project made for it

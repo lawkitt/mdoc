@@ -148,7 +148,11 @@ fn an_assignment_stands_across_an_edit_and_a_move() {
     );
 
     let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
-    vault.move_document(&document, Some(&to)).unwrap();
+    vault
+        .move_document(&document, Some(&to), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(
         restored(&vault, &id),
         "Anna Petrova agreed. Ask Anna Petrova."

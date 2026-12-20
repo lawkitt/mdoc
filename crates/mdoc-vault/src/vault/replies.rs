@@ -16,7 +16,7 @@ use crate::{
 };
 use mdoc_pii::{
     Category,
-    names::{NameError, NameId},
+    names::NameId,
     restore::{RestoredText, alias_key, parse_alias},
 };
 use std::{io, path::PathBuf};
@@ -278,8 +278,8 @@ impl Vault {
 
     /// Gives `alias` the name `name` in reply `id` alone (#1785): each of
     /// its tokens there that restores no one reads `name` from now on, as
-    /// a binding the reply was saved with does, so an edit keeps it and a
-    /// move translates it. The table, handoffs and other replies are left
+    /// a binding the reply was saved with does, so an edit and a move keep
+    /// it. The table, handoffs and other replies are left
     /// as they were. [`VaultError::NotAChoice`] for a name
     /// [`Self::reply_choices`] does not offer, or when no token of `alias`
     /// restores no one; nothing is written then.
@@ -400,14 +400,8 @@ impl Vault {
             replies: &named,
         };
         let mut own = NamesTable::default();
-        let mut new_id = || new_id().map_err(|e| NameError::Store(e.to_string()));
-        admit(
-            &Incoming::of(&from, &uses, None),
-            &mut own,
-            None,
-            &mut new_id,
-        )
-        .map_err(|error| VaultError::Names(error.to_string()))?;
+        admit(&Incoming::of(&from, &uses, &own), &mut own)
+            .map_err(|error| VaultError::Names(error.to_string()))?;
         own.revision = 1;
         let put = |kind, plain: Vec<u8>| CommitEntry::Put {
             kind,

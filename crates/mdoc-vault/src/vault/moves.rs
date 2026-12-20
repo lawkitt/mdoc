@@ -7,14 +7,33 @@ use crate::{
     VaultError,
     clock::now,
     is_id,
-    names::{self, Incoming, Owner, admit},
+    names::{self, AskedName, Incoming, Owner, admit},
     records::{Document, NewProject, Project, ReplyOwner},
 };
-use mdoc_pii::names::{NameError, NameId, Translation};
+use mdoc_pii::names::NameId;
 use mdoc_pii::saved::SavedReview;
 use std::collections::BTreeSet;
 
 mod carried;
+
+/// What a move answers.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Move {
+    Done(Box<Moved>),
+    /// Nothing is written: the Project it goes to forgot these names, and
+    /// the user has not agreed to each.
+    Asks(Vec<AskedName>),
+}
+
+impl Move {
+    /// What it did, when it asked nothing.
+    pub fn done(self) -> Option<Moved> {
+        match self {
+            Self::Done(moved) => Some(*moved),
+            Self::Asks(_) => None,
+        }
+    }
+}
 
 /// What a move did.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,11 +64,6 @@ pub struct MoveUndo {
     pub document: String,
     /// The Project it left; `None`: Unfiled.
     pub project: Option<String>,
-    /// The Project the move put it in; `None`: Unfiled.
-    pub went: Option<String>,
-    /// The move's translation, inverted: moving back carries it, so each
-    /// name returns to the id and numbers it had there (#1527 Decision 67).
-    pub back: Translation,
 }
 
 /// What deleting a Project does with its Documents.
@@ -78,22 +92,28 @@ enum Landing {
 
 impl Vault {
     /// Move a Document into Project `to`, or Unfiled for `None`. What its
-    /// review and its own replies use comes into the table it joins: a
-    /// name held there under the same id keeps it, a wording one name
-    /// there holds joins it, the rest arrive under fresh ids, a clashing
-    /// alias taking the next free number; its text is rewritten with the
-    /// aliases they have there. The table it left keeps every name.
-    /// Refused for a Document already there.
+    /// review and its own replies use comes into the table it joins, each
+    /// name under its own id, a clashing alias taking the next free number;
+    /// its text is rewritten with the aliases they have there. The table it
+    /// left keeps every name. Refused for a Document already there.
     ///
-    /// The Document, the new Project when the move makes one, the table it
-    /// joins and the replies whose tokens changed are written as one
-    /// commit: a failure or a crash leaves the move whole or not at all. A
-    /// copy of the Document saved after the move is skipped as stale: open
-    /// it again.
-    pub fn move_document(&self, document: &str, to: Option<&str>) -> Result<Moved, VaultError> {
+    /// It asks when a name live where it is, which its text or its replies
+    /// restore, is forgotten where it goes: `agreed` holds those the user
+    /// was told of, read under the write lock, so a Forget since asks again.
+    ///
+    /// The Document, the new Project when the move makes one and the table
+    /// it joins are written as one commit: a failure or a crash leaves the
+    /// move whole or not at all. A copy of the Document saved after the
+    /// move is skipped as stale: open it again.
+    pub fn move_document(
+        &self,
+        document: &str,
+        to: Option<&str>,
+        agreed: &[NameId],
+    ) -> Result<Move, VaultError> {
         let lock = self.write_lock()?;
         let target = to.map_or(Target::Unfiled, Target::Project);
-        self.move_locked(&lock, document, target, None)
+        self.move_locked(&lock, document, target, Some(agreed))
     }
 
     /// [`Self::move_document`] into a new Project, whose first write is in
@@ -118,18 +138,15 @@ impl Vault {
     ) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
         let target = Target::New(new, Box::new(setup));
-        self.move_locked(&lock, document, target, None)
+        self.move_unasked(&lock, document, target)
     }
 
     /// Undo a move: the Document moves back as [`Self::move_document`]
-    /// moves it, carrying the move's translation back, so each name
-    /// returns to the id it had there; a name the user changed meanwhile
-    /// moves as it is now. Every name the move brought stays where it
-    /// went, as replies saved there may name it. Never refused for what
-    /// changed since (docs/specs/names-moves.md, Undo): moved on since,
-    /// it moves back as an ordinary move; back already, it stays, and the
-    /// answer is where it is.
-    pub fn undo_move(&self, undo: &MoveUndo) -> Result<Moved, VaultError> {
+    /// moves it, and asks as it asks. Every name the move brought stays
+    /// where it went, as replies saved there may name it. Never refused for
+    /// what changed since (docs/specs/names-moves.md, Undo): back already,
+    /// it stays, and the answer is where it is.
+    pub fn undo_move(&self, undo: &MoveUndo, agreed: &[NameId]) -> Result<Move, VaultError> {
         let lock = self.write_lock()?;
         if !is_id(&undo.document) {
             return Err(VaultError::InvalidId);
@@ -139,26 +156,23 @@ impl Vault {
             let project = (stored.project.as_deref())
                 .map(|id| self.load_record::<Project>(id))
                 .transpose()?;
-            return Ok(Moved {
+            return Ok(Move::Done(Box::new(Moved {
                 undo: MoveUndo {
                     document: stored.id.clone(),
                     project: stored.project.clone(),
-                    went: stored.project.clone(),
-                    back: Translation::default(),
                 },
                 document: stored,
                 project,
                 left: None,
                 renumbered: 0,
                 apart: false,
-            });
+            })));
         }
-        let back = (stored.project == undo.went).then_some(&undo.back);
         let target = undo
             .project
             .as_deref()
             .map_or(Target::Unfiled, Target::Project);
-        self.move_locked(&lock, &undo.document, target, back)
+        self.move_locked(&lock, &undo.document, target, Some(agreed))
     }
 
     /// A review begun before the Vault (on a `MemoryNames`, or a phone's
@@ -166,9 +180,8 @@ impl Vault {
     /// Before the Vault): `incoming`, its names, admitted in one
     /// transaction under `.lock`, written whole or not at all, and shown by
     /// the owner's door. `owner` must stand: a new Unfiled Document's
-    /// record is made first. The answer maps every incoming id and wording,
-    /// for the review to be `translated`.
-    pub fn admit_new(&self, owner: &Owner, incoming: &Incoming) -> Result<Translation, VaultError> {
+    /// record is made first.
+    pub fn admit_new(&self, owner: &Owner, incoming: &Incoming) -> Result<(), VaultError> {
         if !is_id(owner.id()) {
             return Err(VaultError::InvalidId);
         }
@@ -176,9 +189,7 @@ impl Vault {
         names::check_owner(&self.access, owner, None)?;
         let stored = names::read_table(&self.access, owner)?;
         let mut table = stored.clone();
-        let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
-        let translation = admit(incoming, &mut table, None, &mut new_id)
-            .map_err(|error| VaultError::Names(error.to_string()))?;
+        admit(incoming, &mut table).map_err(|error| VaultError::Names(error.to_string()))?;
         if table != stored {
             table.revision = stored.revision + 1;
             if let Err(error) = names::write_table(&self.access, owner, &table) {
@@ -194,7 +205,7 @@ impl Vault {
         if let Some(door) = self.name_doors().get(owner) {
             door.publish(table);
         }
-        Ok(translation)
+        Ok(())
     }
 
     /// Delete a Project, first moving its Documents to Unfiled or deleting
@@ -286,7 +297,7 @@ impl Vault {
         for document in self.documents_in(Some(id)) {
             match documents {
                 ProjectDocuments::MoveToUnfiled => {
-                    self.move_locked(&lock, &document.id, Target::Unfiled, None)?;
+                    self.move_unasked(&lock, &document.id, Target::Unfiled)?;
                 }
                 ProjectDocuments::Delete => self.delete_document_locked(&lock, &document.id)?,
             }
@@ -302,13 +313,28 @@ impl Vault {
         Ok(true)
     }
 
+    /// A move to a table no list shows, so none forgot a name in it: a new
+    /// Project's, or an Unfiled document's own.
+    fn move_unasked(
+        &self,
+        lock: &WriteLock<'_>,
+        document: &str,
+        target: Target<'_>,
+    ) -> Result<Moved, VaultError> {
+        match self.move_locked(lock, document, target, None)? {
+            Move::Done(moved) => Ok(*moved),
+            Move::Asks(_) => unreachable!("it was not to ask"),
+        }
+    }
+
+    /// `agreed`: `None` asks nothing.
     fn move_locked(
         &self,
         lock: &WriteLock<'_>,
         document: &str,
         target: Target<'_>,
-        back: Option<&Translation>,
-    ) -> Result<Moved, VaultError> {
+        agreed: Option<&[NameId]>,
+    ) -> Result<Move, VaultError> {
         if !is_id(document) {
             return Err(VaultError::InvalidId);
         }
@@ -338,7 +364,10 @@ impl Vault {
             Landing::Unfiled => Owner::Document(stored.id.clone()),
         };
         let review = stored.review.clone().unwrap_or_default();
-        let carried = self.carry_names(&stored, &review, &to_owner, back)?;
+        let carried = match self.carry_names(&stored, &review, &to_owner, agreed)? {
+            Ok(carried) => carried,
+            Err(asks) => return Ok(Move::Asks(asks)),
+        };
         // A new Project keeps the dismissed hints between the names its
         // document marks, one merged away where it was too; its old
         // Project's other names, which the review knows of but its text
@@ -359,7 +388,7 @@ impl Vault {
         moved.ready_fingerprint = None;
         // And the user's check below the floor was of that text.
         moved.names_checked_by_hand = false;
-        // Its review comes along, translated with its text: Keeps, Not a
+        // Its review comes along, as it reads there: Keeps, Not a
         // name and the wording of each occurrence stay. One still finding
         // its names comes too (#1527 Decision 17: its Keeps survive), and
         // the next open scans again.
@@ -375,19 +404,17 @@ impl Vault {
             Landing::Unfiled => (None, None),
         };
         let moved = self.commit_carried(lock, moved, made.as_ref(), &to_owner, &carried)?;
-        Ok(Moved {
+        Ok(Move::Done(Box::new(Moved {
             undo: MoveUndo {
                 document: stored.id.clone(),
                 project: stored.project.clone(),
-                went: moved.project.clone(),
-                back: carried.back,
             },
             document: moved,
             project: joined,
             left,
             renumbered: carried.renumbered,
             apart: carried.apart,
-        })
+        })))
     }
 
     /// `document` as the next revision over its stored one, keeping the

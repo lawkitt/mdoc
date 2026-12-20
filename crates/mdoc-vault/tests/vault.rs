@@ -666,7 +666,11 @@ fn a_failed_move_in_a_project_delete_leaves_that_document() {
         }
         // The other went or stays, as the order had it; put it back.
         if vault.document(other).unwrap().project.is_none() {
-            vault.move_document(other, Some(&kept.id)).unwrap();
+            vault
+                .move_document(other, Some(&kept.id), &[])
+                .unwrap()
+                .done()
+                .unwrap();
         }
     }
     vault

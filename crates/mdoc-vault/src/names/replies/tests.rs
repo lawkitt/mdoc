@@ -25,6 +25,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
             })
             .collect(),
         forgotten,
+        came_forgotten: false,
         merged_into: None,
         changed: 1,
     }

@@ -144,7 +144,11 @@ fn a_delivery_naming_a_document_outside_the_ai_project_is_refused() {
     }
     assert!(f.vault.replies().is_empty());
 
-    f.vault.move_document(&letter, Some(&other)).unwrap();
+    f.vault
+        .move_document(&letter, Some(&other), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(matches!(
         f.deliver(reply(&[&letter], "PERSON_1 agrees.")),
         Err(ConnectorError::NotShared)
@@ -382,7 +386,11 @@ fn an_apps_delivery_names_only_what_that_app_read() {
     let f = fixture();
     let (_, letter) = f.shared_with_a_read_letter();
     let other = f.project("Other");
-    f.vault.move_document(&letter, Some(&other)).unwrap();
+    f.vault
+        .move_document(&letter, Some(&other), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     (f.vault.update_document(&letter, |d| d.set_ready(true))).unwrap();
     f.connector.share(&other).unwrap();
     f.read("ChatGPT", &letter);

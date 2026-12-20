@@ -102,6 +102,7 @@ impl NamesTable {
             category,
             wordings,
             forgotten: false,
+            came_forgotten: false,
             merged_into: None,
             changed,
         });
@@ -386,6 +387,7 @@ impl NamesTable {
         for at in self.reached(name) {
             let name = &mut self.names[at];
             name.wordings.clear();
+            name.came_forgotten &= name.forgotten;
             name.forgotten = true;
         }
         Ok(())

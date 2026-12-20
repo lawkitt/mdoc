@@ -1,6 +1,15 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "You forgot %@ in “%@”." : {
+
+    },
+    "If you move this document there, mdoc can't restore the name in it or in its replies. You can move the document back to restore it." : {
+
+    },
+    "If you move this document there, mdoc can't restore these names in it or in its replies. You can move the document back to restore them." : {
+
+    },
     "Only this reply changes. The names stay as they are." : {
 
     },

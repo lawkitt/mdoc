@@ -75,6 +75,7 @@ fn a_root_with_no_wording_stays_and_restores_its_members_fullest() {
             category: Category::Person,
             wordings: wordings.iter().map(|w| Wording::new(w)).collect(),
             forgotten: false,
+            came_forgotten: false,
             merged_into: into.map(Into::into),
             changed: 0,
         };

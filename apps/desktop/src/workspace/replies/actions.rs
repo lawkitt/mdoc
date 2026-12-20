@@ -295,9 +295,8 @@ impl Workspace {
     }
 
     /// `view`'s box reads its saved reply again, with its owner's table, as
-    /// the Vault holds them now: a move translated its tokens (#1527
-    /// Decision 59), or another handle changed the table. A reply deleted
-    /// since, with the Project that owned it, leaves the box's text
+    /// the Vault holds them now: its document moved, a Who is gave a token
+    /// its name, or another handle changed the table. A reply deleted since, with the Project that owned it, leaves the box's text
     /// unsaved, as a deletion here does.
     pub(in crate::workspace) fn reread_box_reply(
         &mut self,

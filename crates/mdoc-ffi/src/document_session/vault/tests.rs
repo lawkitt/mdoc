@@ -315,7 +315,10 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
             (vault.delete_project(project.id.clone(), ProjectDocuments::MoveToUnfiled)).unwrap();
             assert_eq!(vault.unfiled(), vec![listed(&vault)]);
         } else {
-            let moved = (vault.move_document(id.clone(), Some(other.id.clone()))).unwrap();
+            let moved = (vault.move_document(id.clone(), Some(other.id.clone()), vec![]))
+                .unwrap()
+                .done()
+                .unwrap();
             assert_eq!(moved.document, listed(&vault));
         }
         let moved = listed(&vault);
@@ -382,7 +385,10 @@ fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
         crate::vault::Readiness::Ready
     );
 
-    let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    let moved = (vault.move_document(id.clone(), Some(project.id.clone()), vec![]))
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(
         (moved.document.phase, moved.document.proposed),
         (DocumentPhase::Reviewing, 1)
@@ -932,7 +938,11 @@ fn a_move_takes_the_check_back() {
     );
     let id = session.save_into_vault(vault.clone()).unwrap().id;
     assert!(vault.store().document(&id).unwrap().names_checked_by_hand);
-    vault.move_document(id.clone(), Some(project)).unwrap();
+    vault
+        .move_document(id.clone(), Some(project), vec![])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(!vault.store().document(&id).unwrap().names_checked_by_hand);
     let (again, _) = reopened(&vault, &id);
     assert!(!again.names_checked());
@@ -1106,10 +1116,17 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
             .unwrap();
         let moved = vault
             .store()
-            .move_document(&saved.id, Some(&project.id))
+            .move_document(&saved.id, Some(&project.id), &[])
+            .unwrap()
+            .done()
             .unwrap();
         restores("moved");
-        vault.store().undo_move(&moved.undo).unwrap();
+        vault
+            .store()
+            .undo_move(&moved.undo, &[])
+            .unwrap()
+            .done()
+            .unwrap();
         restores("move undone");
         for round in ["reopened", "reopened again"] {
             session
@@ -1221,7 +1238,9 @@ fn a_move_or_a_first_join_takes_no_alias_a_member_holds_unsaved() {
     let (_, memo) = saved(&vault, None, "Bob Hart paid.", &["Bob Hart"], "Memo");
     assert_eq!(memo.review.text, "PERSON_1 paid.");
     vault
-        .move_document(memo.id.clone(), Some(project.id.clone()))
+        .move_document(memo.id.clone(), Some(project.id.clone()), vec![])
+        .unwrap()
+        .done()
         .unwrap();
     let moved = vault.store().document(&memo.id).unwrap().markdown;
     assert!(!moved.starts_with("PERSON_1 "), "{moved}");
@@ -1329,7 +1348,10 @@ fn a_saved_document_moved_away_names_nothing_in_the_project_it_left() {
     let text = "Ann Lee signed the lease with Acme.";
     let (session, stored) = saved(&vault, Some(&lease.id), text, &["Ann Lee"], "One");
     let elsewhere = self::vault(&scratch);
-    (elsewhere.move_document(stored.id.clone(), Some(other.id.clone()))).unwrap();
+    (elsewhere.move_document(stored.id.clone(), Some(other.id.clone()), vec![]))
+        .unwrap()
+        .done()
+        .unwrap();
     let acme = at(&session.snapshot().unwrap().text, "Acme", 0);
     let _ = session.add_selection(acme, Some(Category::Organization));
     let listed = vault.project_names(lease.id.clone()).unwrap();
@@ -1456,7 +1478,7 @@ fn a_replaced_occurrence_over_two_words_is_refused_before_it_is_rewritten() {
 /// Codex on #1693, finding 4: joining a Project proposes the names it
 /// knows also when the review's own names keep their ids and aliases.
 #[test]
-fn joining_proposes_the_projects_names_when_nothing_is_translated() {
+fn joining_proposes_the_projects_names_when_it_brings_none() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -2230,4 +2252,10 @@ fn an_action_on_bob_after_a_merge_undone_in_another_document_leaves_ann_replaced
 #[test]
 fn an_action_on_bob_after_a_merge_undone_in_the_list_while_editing_leaves_ann_replaced() {
     acts_on_bob_alone(|| merged_elsewhere_while_editing(true));
+}
+
+fn in_order(session: &DocumentSession) -> Vec<crate::document_session::Mention> {
+    let mut mentions = session.snapshot().unwrap().mentions;
+    mentions.sort_by_key(|m| m.range.start);
+    mentions
 }

@@ -286,7 +286,12 @@ fn a_move_during_the_save_writes_nothing() {
     let (moved, left) = (id.clone(), Arc::new(std::sync::Mutex::new(None)));
     let leaves = left.clone();
     *vault.during_save.lock().unwrap() = Some(Box::new(move || {
-        let record = moving.store().move_document(&moved, Some(&into)).unwrap();
+        let record = moving
+            .store()
+            .move_document(&moved, Some(&into), &[])
+            .unwrap()
+            .done()
+            .unwrap();
         *leaves.lock().unwrap() = Some(moving.store().document(&moved).unwrap().revision);
         drop(record);
     }));

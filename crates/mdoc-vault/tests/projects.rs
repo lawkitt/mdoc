@@ -224,7 +224,11 @@ fn an_unfiled_delete_stops_when_a_document_moved_into_a_project() {
     let project = new_project(&vault, "Lease");
     let asked = vec![first.clone(), second.clone()];
     // Moved in while the question was up, as a folder sheet finishing would.
-    vault.move_document(&second, Some(&project.id)).unwrap();
+    vault
+        .move_document(&second, Some(&project.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(!vault.delete_unfiled_documents(&asked).unwrap());
     assert_eq!(ids_in(&vault, None), vec![first.clone()]);
     assert_eq!(ids_in(&vault, Some(&project.id)), vec![second.clone()]);
@@ -330,13 +334,29 @@ fn undoing_a_move_is_never_refused_for_a_move_since() {
     let (a, document) = saved(&vault, "Nothing.", "A");
     let (b, _) = saved(&vault, "Nothing.", "B");
     let (c, _) = saved(&vault, "Nothing.", "C");
-    let first = vault.move_document(&document, Some(&b)).unwrap();
-    vault.move_document(&document, Some(&c)).unwrap();
-    let back = vault.undo_move(&first.undo).unwrap();
+    let first = vault
+        .move_document(&document, Some(&b), &[])
+        .unwrap()
+        .done()
+        .unwrap();
+    vault
+        .move_document(&document, Some(&c), &[])
+        .unwrap()
+        .done()
+        .unwrap();
+    let back = vault.undo_move(&first.undo, &[]).unwrap().done().unwrap();
     assert_eq!(back.document.project.as_deref(), Some(a.as_str()));
-    let second = vault.move_document(&document, Some(&b)).unwrap();
-    vault.move_document(&document, Some(&a)).unwrap();
-    let home = vault.undo_move(&second.undo).unwrap();
+    let second = vault
+        .move_document(&document, Some(&b), &[])
+        .unwrap()
+        .done()
+        .unwrap();
+    vault
+        .move_document(&document, Some(&a), &[])
+        .unwrap()
+        .done()
+        .unwrap();
+    let home = vault.undo_move(&second.undo, &[]).unwrap().done().unwrap();
     assert_eq!(home.document.project.as_deref(), Some(a.as_str()));
     assert_eq!(ids_in(&vault, Some(&a)), [document]);
 }
@@ -352,7 +372,11 @@ fn a_write_after_another_handle_moved_the_document_is_refused() {
     let lease = new_project(&mine, "Lease");
     let brief = new_project(&mine, "Brief");
     let id = new_document(&mine, Some(&lease.id), "Letter", "PERSON_1 wrote.");
-    theirs.move_document(&id, Some(&brief.id)).unwrap();
+    theirs
+        .move_document(&id, Some(&brief.id), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     let before = mine.document(&id).unwrap();
     let write = |place: Option<&str>| {
         let revision = mine.document(&id).unwrap().revision;
@@ -371,7 +395,11 @@ fn a_write_after_another_handle_moved_the_document_is_refused() {
 
     let written = write(Some(&brief.id)).unwrap();
     assert_eq!(written.markdown, "PERSON_1 wrote again.");
-    theirs.move_document(&id, None).unwrap();
+    theirs
+        .move_document(&id, None, &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(matches!(write(Some(&brief.id)), Err(VaultError::Moved)));
     write(None).unwrap();
 }

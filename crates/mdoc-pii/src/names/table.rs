@@ -32,6 +32,9 @@ pub struct Name {
     pub wordings: Vec<Wording>,
     /// Forgotten: it holds no wording, and takes none.
     pub forgotten: bool,
+    /// Forgotten elsewhere, not here: it came so, and a document that
+    /// brings it live makes it live.
+    pub came_forgotten: bool,
     pub merged_into: Option<NameId>,
     /// The revision of its last alias, category or link change.
     pub changed: u64,
@@ -129,6 +132,7 @@ impl Name {
                 })
                 .collect(),
             forgotten: view.forgotten,
+            came_forgotten: false,
             merged_into: view.merged_into.clone(),
             changed: 0,
         }
@@ -232,6 +236,12 @@ impl NamesTable {
             Some(name) if name.forgotten => Standing::Forgotten,
             Some(_) => Standing::Live,
         }
+    }
+
+    /// Whether `id` was forgotten here: a document that uses it live comes
+    /// here only once its user agreed.
+    pub fn forgot(&self, id: &str) -> bool {
+        (self.name(id)).is_some_and(|name| name.forgotten && !name.came_forgotten)
     }
 
     /// The primary wording of the group `id` shows in, with the name that

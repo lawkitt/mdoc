@@ -249,7 +249,11 @@ fn a_moved_document_is_not_ready_until_saved_ready_again() {
     let letter = document(&vault, Some(&from), "PERSON_1 signed.");
     save_ready(&vault, &letter);
 
-    vault.move_document(&letter, Some(&to)).unwrap();
+    vault
+        .move_document(&letter, Some(&to), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::NotReviewed);
     save_ready(&vault, &letter);
     assert_eq!(
@@ -352,7 +356,11 @@ fn text_for_ai_in_refuses_a_document_of_another_project_or_unfiled() {
             "{id}"
         );
     }
-    vault.move_document(&letter, Some(&other)).unwrap();
+    vault
+        .move_document(&letter, Some(&other), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     assert!(matches!(
         vault.text_for_ai_in(&shared, &letter),
         Err(VaultError::NotFound { .. })
@@ -467,8 +475,8 @@ fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
 
 /// Before the Vault (docs/specs/names-commit.md): names made in memory
 /// join a new Unfiled document's table, or a Project's, in one
-/// transaction; an alias held there is given up for one that is free, and
-/// the answer maps each incoming id and wording.
+/// transaction, under the ids they have; an alias held there is given up
+/// for one that is free.
 #[test]
 fn names_made_before_the_vault_join_the_owners_table() {
     use mdoc_vault::names::{Incoming, IncomingName};
@@ -481,28 +489,24 @@ fn names_made_before_the_vault_join_the_owners_table() {
             custom: false,
             category: Category::Person,
             forgotten: false,
-            wordings: vec![("made-with-it".into(), "Ann Lee".into())],
-            corrected: Vec::new(),
+            wordings: vec![mdoc_pii::names::Wording::new("Ann Lee")],
             merged_into: None,
         }],
     };
 
     let note = document(&vault, None, "");
     let own = Owner::Document(note.clone());
-    let by = vault.admit_new(&own, &incoming).unwrap();
+    vault.admit_new(&own, &incoming).unwrap();
     let names = vault.names(&own).unwrap().names();
     assert_eq!(names.len(), 1);
-    assert_eq!(by.names["made-in-memory"], names[0].id);
+    assert_eq!(names[0].id, "made-in-memory");
     assert_eq!(names[0].alias, "PERSON_1");
 
     let project = project_with(&vault, &[person("PERSON_1", &["Bob Hart"])]);
     let theirs = Owner::Project(project);
-    let by = vault.admit_new(&theirs, &incoming).unwrap();
+    vault.admit_new(&theirs, &incoming).unwrap();
     let names = vault.names(&theirs).unwrap().names();
-    let ann = names
-        .iter()
-        .find(|n| n.id == by.names["made-in-memory"])
-        .unwrap();
+    let ann = names.iter().find(|n| n.id == "made-in-memory").unwrap();
     assert_eq!(names.len(), 2);
     assert_ne!(ann.alias, "PERSON_1", "Bob holds it there");
 }

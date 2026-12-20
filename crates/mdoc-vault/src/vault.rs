@@ -15,7 +15,7 @@ mod staging;
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
 pub use deliveries::{Delivered, NewDelivery};
 pub use export::{Exported, ORIGINALS};
-pub use moves::{MoveUndo, Moved, ProjectDocuments};
+pub use moves::{Move, MoveUndo, Moved, ProjectDocuments};
 pub use readiness::{AiRead, AiText, ReadAt, Readiness};
 pub use replies::{ReplyChoice, ReplyHandle};
 pub use staging::StagedImport;

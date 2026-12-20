@@ -564,7 +564,7 @@ const WRITES: &[&str] = &[
 ];
 
 /// Receivers that are the window itself, whose methods of the same names
-/// queue jobs (`self.move_document(…)`), and files' own `flush`.
+/// queue jobs (`self.move_document(…, &[])`), and files' own `flush`.
 const NOT_THE_VAULT: &[&str] = &["self", "this", "tabs", "file", "pipe", "out", "stdout"];
 
 /// The job bodies, by file under `src/` and function.
@@ -623,7 +623,7 @@ fn vault_writes(text: &str) -> Vec<(String, String)> {
 /// window's own methods of the same names alone.
 #[test]
 fn the_writer_guard_finds_a_vault_write_through_any_name() {
-    let text = "fn run_op() {\n    vault.move_document(id, None);\n}\n\
+    let text = "fn run_op() {\n    vault.move_document(id, None, &[]);\n}\n\
                 fn sneaky(store: &Vault) {\n    store.update_document(id, |_| {});\n    \
                 store.update_document_at(id, None, |_| {});\n    \
                 self.vault.vault()?.set_notes(id, notes);\n    \

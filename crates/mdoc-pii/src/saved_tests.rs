@@ -350,24 +350,23 @@ fn a_renamed_or_merged_name_renders_its_alias_now() {
 }
 
 #[test]
-fn a_translated_review_reads_in_its_new_table() {
+fn a_moved_review_reads_in_its_new_table() {
     let review = decided();
     let saved = review.save_names(SOURCE).unwrap();
     let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
-    let mut by = Translation::default();
-    by.names.insert(person.clone(), "there-1".into());
-    by.names.insert(witness.clone(), "there-2".into());
     let mut marked = saved.clone();
-    marked.left_off.push(marked.applied[0].name.clone());
     marked.owners.push((witness.clone(), person.clone()));
     marked.owners.push((witness.clone(), "not-moved".into()));
-    let alias = |id: &str| (id == "there-1").then(|| "P_1".to_owned());
-    let (moved, text) = marked.translated(SOURCE, &by, &alias);
+    let alias = |id: &str| match id {
+        id if id == person => Some("P_1".to_owned()),
+        id if id == witness => Some("WITNESS".to_owned()),
+        _ => None,
+    };
+    let (moved, text) = marked.rendered(SOURCE, &NameRef::clone, &alias);
     assert_eq!(text, SOURCE.replacen("PERSON_1", "P_1", 1));
-    assert_eq!(moved.applied[0].name.name, "there-1");
+    assert_eq!(moved.applied[0].name, saved.applied[0].name);
     assert_eq!(moved.applied[0].range, 0..3);
-    assert!(moved.left_off.is_empty());
-    assert_eq!(moved.owners, [("there-2".to_owned(), "there-1".to_owned())]);
+    assert_eq!(moved.owners, [(witness.clone(), person.clone())]);
     let shift = "PERSON_1".len() - "P_1".len();
     for (before, after) in saved.wordings.iter().zip(&moved.wordings) {
         if before.mentions.is_empty() {
@@ -383,54 +382,24 @@ fn a_translated_review_reads_in_its_new_table() {
         );
     }
     for (before, after) in saved.exclusions.iter().zip(&moved.exclusions) {
-        let came = before.name.as_ref().and_then(|name| by.names.get(name));
-        assert_eq!(after.name.as_ref(), came);
+        let there = before.name.clone().filter(|name| alias(name).is_some());
+        assert_eq!(after.name, there);
     }
 }
 
-/// #1653, item 7: a translated review opens in its new table, where each
-/// name's id, its wordings' ids and its alias differ, and its replaced
-/// occurrences revert to the wordings they replaced.
+/// #1653, item 7: a review opens in another table, where each name's alias
+/// differs, and its replaced occurrences revert to the wordings they
+/// replaced.
 #[test]
-fn a_translated_review_reopens_and_reverts_in_its_new_table() {
+fn a_moved_review_reopens_and_reverts_in_its_new_table() {
     let review = decided();
     let saved = review.save_names(SOURCE).unwrap();
-    let here = door(&review);
-    let there = crate::local_names::LocalNames::new();
-    let mut referred: Vec<NameId> = (saved.wordings.iter())
-        .flat_map(|w| (w.name.iter().map(|r| r.name.clone())).chain(w.own.clone()))
-        .chain(saved.applied.iter().map(|a| a.name.name.clone()))
-        .chain(saved.assignments.iter().map(|a| a.name.clone()))
-        .chain(saved.exclusions.iter().filter_map(|e| e.name.clone()))
-        .collect();
-    referred.sort();
-    referred.dedup();
-    // Each name moves to a new id, under a new alias, with a filler first
-    // so each of its wordings takes a new id.
-    let mut by = Translation::default();
-    let mut aliases: HashMap<NameId, String> = HashMap::new();
-    for (n, id) in referred.iter().enumerate() {
-        let view = here.name(id).unwrap();
-        let filler = format!("Filler{n}");
-        let alias = format!("THERE_{n}");
-        let wordings: Vec<&str> = std::iter::once(filler.as_str())
-            .chain(view.wordings.iter().map(|(_, w)| w.as_ref()))
-            .collect();
-        let made = (there.new_name(view.category, &wordings, Some(&alias))).unwrap();
-        assert_ne!(made[0].name, *id);
-        by.names.insert(id.clone(), made[0].name.clone());
-        for ((number, _), new) in view.wordings.iter().zip(&made[1..]) {
-            assert_ne!(new.wording, *number);
-            let old = NameRef {
-                name: id.clone(),
-                wording: number.clone(),
-            };
-            by.wordings.insert(old, new.clone());
-        }
-        assert_ne!(view.alias, alias);
-        aliases.insert(made[0].name.clone(), alias);
+    let there = door(&review);
+    for (n, name) in there.names().into_iter().enumerate() {
+        there.rename(&name.id, &format!("THERE_{n}")).unwrap();
     }
-    let (moved, text) = saved.translated(SOURCE, &by, &|id| aliases.get(id).cloned());
+    let alias = |id: &str| there.name(id).map(|name| name.alias);
+    let (moved, text) = saved.rendered(SOURCE, &NameRef::clone, &alias);
     assert_ne!(text, SOURCE);
     let restored = Review::restore_names(round_trip(&moved), &text, there.clone(), 0).unwrap();
     assert_eq!(restored.render(&text), []);
@@ -1439,7 +1408,7 @@ fn a_reassignment_back_to_its_seed_survives_a_reopen() {
 /// keeps the label it read, never the new alias's: where the moved text
 /// reads it nowhere, the wording keeps no cues and counts every mention.
 #[test]
-fn a_translated_cue_never_reads_a_new_alias() {
+fn a_moved_cue_never_reads_a_new_alias() {
     let text = "PERSON_1 Ann came.";
     // Where "Ann" is.
     const ANN: std::ops::Range<usize> = 9..12;
@@ -1474,29 +1443,25 @@ fn a_translated_cue_never_reads_a_new_alias() {
         }],
         ..SavedReview::default()
     };
-    let mut by = Translation::default();
-    by.names.insert("x".into(), "y".into());
-    let alias = |id: &str| (id == "y").then(|| "PERSON_2".to_owned());
-    let (moved, text) = saved.translated(text, &by, &alias);
+    let alias = |id: &str| (id == "x").then(|| "PERSON_2".to_owned());
+    let (moved, text) = saved.rendered(text, &NameRef::clone, &alias);
     assert_eq!(text, "PERSON_2 Ann came.");
     assert_eq!(moved.wordings[0].mentions, [ANN]);
     assert_eq!(moved.wordings[0].cues, None);
 }
 
-/// Decision 97: a translated review's cues move with the text, so each
+/// Decision 97: a moved review's cues move with the text, so each
 /// reads the label it read before.
 #[test]
-fn a_translated_cue_moves_with_its_label() {
+fn a_moved_cue_moves_with_its_label() {
     let review = decided();
     let mut saved = review.save_names(SOURCE).unwrap();
     let (before, after) = (at("Ann", 1).start, at("Carl", 0).end);
     let cues = vec![Cue::Before(before), Cue::After(after)];
     saved.wordings[0].cues = Some(cues.clone());
     let person = key(&review, "PERSON_1");
-    let mut by = Translation::default();
-    by.names.insert(person, "there-1".into());
-    let alias = |id: &str| (id == "there-1").then(|| "P_1".to_owned());
-    let (moved, text) = saved.translated(SOURCE, &by, &alias);
+    let alias = |id: &str| (id == person).then(|| "P_1".to_owned());
+    let (moved, text) = saved.rendered(SOURCE, &NameRef::clone, &alias);
     let shift = "PERSON_1".len() - "P_1".len();
     let shifted = vec![Cue::Before(before - shift), Cue::After(after - shift)];
     assert_eq!(moved.wordings[0].cues, Some(shifted.clone()));

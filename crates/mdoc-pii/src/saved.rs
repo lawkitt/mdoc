@@ -11,7 +11,7 @@ use crate::{
     candidates::Candidates,
     discovery::{cue_after, cue_before},
     identities::{IdentityStore, normalization_key},
-    names::{NameId, NameRef, NameView, Names, Translation, WordingId},
+    names::{NameId, NameRef, NameView, Names, WordingId},
     tracking::{self, ReplacementPlan, StepName},
     valid_replacement,
 };
@@ -835,10 +835,10 @@ impl Review {
 }
 
 impl SavedReview {
-    /// The record as stored over `text`, before a translation rewrites its
+    /// The record as stored over `text`, before [`Self::rendered`] edits its
     /// replaced occurrences: its format first, then [`Self::check`], then
     /// each wording's mentions, and its pending ones, reading one text, as
-    /// a restore asks of them. A translation would make a range over more
+    /// a restore asks of them. That edit would make a range over more
     /// than an alias, or mentions over parts of one, agree (Codex on #1731,
     /// P2 5; on #1739).
     pub fn check_stored(&self, text: &str) -> Result<(), RestoreError> {
@@ -1230,25 +1230,19 @@ impl SavedReview {
         Ok((review, proposals))
     }
 
-    /// This review moved by `by` into a table where `alias` gives a name's
-    /// alias, with `text`, the text it was saved with, as it reads there:
-    /// each reference mapped, each replaced occurrence given its name's
-    /// alias there and later positions moved by the difference. A Keep or
-    /// Not a name whose name did not come keeps no name, an owner pair
-    /// stays only when both its names came, and nothing is left off.
-    pub fn translated(
+    /// This review over a table where `alias` gives the alias a name shows,
+    /// none when it holds no such name, with `text`, the text it was saved
+    /// with, as it reads there: each reference as `now` gives it, each
+    /// replaced occurrence given its name's alias there and later positions
+    /// moved by the difference. A Keep or Not a name whose name is not there
+    /// keeps no name, and an owner pair stays only when both its names are.
+    pub fn rendered(
         mut self,
         text: &str,
-        by: &Translation,
+        now: &dyn Fn(&NameRef) -> NameRef,
         alias: &dyn Fn(&str) -> Option<String>,
     ) -> (SavedReview, String) {
-        let name = |id: &NameId| by.names.get(id).cloned().unwrap_or_else(|| id.clone());
-        let reference = |r: &NameRef| {
-            (by.wordings.get(r).cloned()).unwrap_or_else(|| NameRef {
-                name: name(&r.name),
-                wording: r.wording.clone(),
-            })
-        };
+        let there = |id: &NameId| alias(id).is_some();
         // The label each cue reads before the move: an alias the move
         // rewrites never becomes one (Decision 97).
         let labels: Vec<Option<Vec<Label>>> = (self.wordings.iter())
@@ -1257,14 +1251,13 @@ impl SavedReview {
             })
             .collect();
         for wording in &mut self.wordings {
-            wording.name = wording.name.as_ref().map(reference);
-            wording.own = wording.own.as_ref().map(name);
-            wording.seed = wording.seed.as_ref().map(reference);
+            wording.name = wording.name.as_ref().map(now);
+            wording.seed = wording.seed.as_ref().map(now);
         }
         // Each occurrence's new text, in source order.
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         for applied in &mut self.applied {
-            applied.name = reference(&applied.name);
+            applied.name = now(&applied.name);
             if let Some(alias) = alias(&applied.name.name)
                 && text.get(applied.range.clone()) != Some(alias.as_str())
             {
@@ -1272,23 +1265,15 @@ impl SavedReview {
             }
         }
         for assignment in &mut self.assignments {
-            let moved = reference(&NameRef {
-                name: std::mem::take(&mut assignment.name),
-                wording: assignment.wording.take().unwrap_or_default(),
-            });
-            assignment.name = moved.name;
-            assignment.wording = Some(moved.wording).filter(|wording| !wording.is_empty());
+            if let Some(wording) = assignment.wording.take() {
+                let name = assignment.name.clone();
+                assignment.wording = Some(now(&NameRef { name, wording }).wording);
+            }
         }
         for exclusion in &mut self.exclusions {
-            exclusion.name = (exclusion.name.as_ref()).and_then(|id| by.names.get(id).cloned());
+            exclusion.name = exclusion.name.take().filter(&there);
         }
-        self.owners
-            .retain(|(a, b)| by.names.contains_key(a) && by.names.contains_key(b));
-        for (a, b) in &mut self.owners {
-            *a = name(a);
-            *b = name(b);
-        }
-        self.left_off.clear();
+        self.owners.retain(|(a, b)| there(a) && there(b));
         let mut moved = String::with_capacity(text.len());
         let mut from = 0;
         for (range, alias) in &edits {

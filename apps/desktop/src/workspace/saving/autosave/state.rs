@@ -50,8 +50,12 @@ pub(in crate::workspace) enum Write {
 
 /// A move or a delete, run at the head of the writer's queue.
 pub(in crate::workspace) enum Op {
-    /// Into a Project, or Unfiled for `None`.
-    Move { to: Option<String> },
+    /// Into a Project, or Unfiled for `None`; `agreed`: the names forgotten
+    /// there the user was told of.
+    Move {
+        to: Option<String>,
+        agreed: Vec<String>,
+    },
     /// Into a new Project with this name, its categories and dismissed
     /// merge hints.
     New {
@@ -63,6 +67,7 @@ pub(in crate::workspace) enum Op {
     Undo {
         undo: MoveUndo,
         made: Option<String>,
+        agreed: Vec<String>,
     },
     Delete {
         project: String,

@@ -30,8 +30,8 @@ pub trait TableReplies {
     fn handed_aliases(&self, markdown: &str, shown: &[(Range<usize>, NameId)]) -> Vec<HandedAlias>;
     /// [`Self::name_tokens`] of `markdown`, edited from `stored`: a token
     /// whose alias the stored reply already names takes that id, so after
-    /// a move it keeps the translated one whatever the table gives its
-    /// alias now (Decision 59), also a spelling the table no longer holds.
+    /// a move it keeps its name whatever the table gives its alias now
+    /// (Decision 59), also a spelling the table no longer holds.
     /// Only an alias new to the reply is read from the table.
     fn name_tokens_keeping(
         &self,

@@ -21,6 +21,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
             })
             .collect(),
         forgotten,
+        came_forgotten: false,
         merged_into: None,
         changed: 1,
     }
@@ -53,38 +54,11 @@ fn refs(uses: &[(&str, u32)]) -> Vec<NameRef> {
         .collect()
 }
 
-/// `fresh1`, `fresh2`, …
-fn fresh() -> impl FnMut() -> Result<NameId, NameError> {
-    let mut given = 0;
-    move || {
-        given += 1;
-        Ok(format!("fresh{given}"))
-    }
-}
-
 /// `to` after admitting what `uses` brings from `from`.
-fn moved(
-    from: &NamesTable,
-    uses: &Uses<'_>,
-    to: &NamesTable,
-    back: Option<&Translation>,
-) -> (NamesTable, Translation) {
+fn moved(from: &NamesTable, uses: &Uses<'_>, to: &NamesTable) -> NamesTable {
     let mut table = to.clone();
-    let incoming = Incoming::of(from, uses, back);
-    let translation = admit(&incoming, &mut table, back, &mut fresh()).unwrap();
-    (table, translation)
-}
-
-fn wordings_of(table: &NamesTable, id: &str) -> Vec<Option<String>> {
-    (table.name(id).unwrap().texts())
-        .map(|(_, text)| Some(text.to_string()))
-        .collect()
-}
-
-fn some(wordings: &[&str]) -> Vec<Option<String>> {
-    (wordings.iter())
-        .map(|w| (!w.is_empty()).then(|| w.to_string()))
-        .collect()
+    admit(&Incoming::of(from, uses, to), &mut table).unwrap();
+    table
 }
 
 // What comes.
@@ -106,7 +80,7 @@ fn a_name_brings_only_the_wordings_referred_to() {
             refs: &refs(&[("ann", 1)]),
             ..Uses::default()
         },
-        None,
+        &NamesTable::default(),
     );
     assert_eq!(
         incoming.names,
@@ -116,41 +90,16 @@ fn a_name_brings_only_the_wordings_referred_to() {
             custom: false,
             category: Person,
             forgotten: false,
-            wordings: vec![("1".into(), "Ann".into())],
-            corrected: Vec::new(),
+            wordings: vec![Wording {
+                id: "1".into(),
+                ..Wording::new("Ann")
+            }],
             merged_into: None,
         }]
     );
 }
 
 // Admitting.
-
-/// With `back`, the id a name had is claimed before another incoming name
-/// of that id can take it (review of #1631): two incoming names never
-/// become one, and the one `back` maps returns to its own.
-#[test]
-fn back_claims_the_ids_it_gives_first() {
-    let from = table(vec![
-        name("x", "PERSON_1", Person, &["Peter"]),
-        name("y", "PERSON_2", Person, &["Anna"]),
-    ]);
-    let to = table(vec![name("x", "PERSON_1", Person, &["Anna"])]);
-    let back = Translation {
-        names: [("y".to_string(), "x".to_string())].into(),
-        wordings: [(at("y", 0), at("x", 0))].into(),
-    };
-    let uses = Uses {
-        refs: &refs(&[("x", 0), ("y", 0)]),
-        ..Uses::default()
-    };
-    let (table, translation) = moved(&from, &uses, &to, Some(&back));
-    assert_eq!(translation.names["y"], "x");
-    assert_eq!(translation.wordings[&at("y", 0)], at("x", 0));
-    let x = &translation.names["x"];
-    assert_ne!(x, "x");
-    assert_eq!(wordings_of(&table, x), some(&["Peter"]));
-    assert_eq!(wordings_of(&table, "x"), some(&["Anna"]));
-}
 
 /// A name that arrives by a wording two names of one group hold is linked
 /// to one of them, not to the name they show as (review of #1859): once
@@ -173,7 +122,7 @@ fn an_arriving_name_leaves_a_group_with_its_wordings_holders() {
         ..Uses::default()
     };
     for order in [["elm", "row"], ["row", "elm"]] {
-        let (mut table, _) = moved(&from, &uses, &to, None);
+        let mut table = moved(&from, &uses, &to);
         assert_eq!(table.shown_id("came"), Some("north"));
         for holder in order {
             table.unmerge(holder).unwrap();
@@ -201,7 +150,7 @@ fn names_apart_with_other_wordings_of_one_holder_both_match() {
         refs: &refs(&[("long", 0), ("short", 0)]),
         ..Uses::default()
     };
-    let (table, _) = moved(&from, &uses, &to, None);
+    let table = moved(&from, &uses, &to);
     assert_eq!(table.shown_id("long"), Some("elm"));
     assert_eq!(table.shown_id("short"), Some("elm"));
 }
@@ -220,7 +169,7 @@ fn names_apart_with_one_wording_match_no_holder() {
         refs: &refs(&[("one", 0), ("other", 0)]),
         ..Uses::default()
     };
-    let (table, _) = moved(&from, &uses, &to, None);
+    let table = moved(&from, &uses, &to);
     assert_eq!(table.shown_id("one"), Some("one"));
     assert_eq!(table.shown_id("other"), Some("other"));
 }

@@ -541,8 +541,7 @@ pub struct Handoff {
 }
 
 /// An alias a handoff carried and the name it read in the table it left
-/// from, translated by each move since; `None`: it names no one where the
-/// document is now.
+/// from; `None`: no one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HandedAlias {
     pub alias: String,

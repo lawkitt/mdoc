@@ -572,10 +572,18 @@ final class AppModel {
     }
 
     /// Move to Project: the names take the Project's aliases; the toast offers
-    /// Undo, which moves the document back.
-    func move(_ id: DocumentID, to target: ProjectChoice) {
+    /// Undo, which moves the document back. A Project that forgot one of its
+    /// names asks first.
+    func move(_ id: DocumentID, to target: ProjectChoice, agreed: [String] = []) {
         do {
-            guard let move = try library.move(id, to: target) else { return }
+            let move: ProjectMove
+            switch try library.move(id, to: target, agreed: agreed) {
+            case .moved(let moved): move = moved
+            case .asks(let names):
+                guard case .existing(let project) = target else { return }
+                return ask(names, forgottenIn: project, then: .move(id, target))
+            case nil: return
+            }
             // Every open document: a Project's replies follow its documents.
             refreshDocuments()
             Haptics.decision()
@@ -590,9 +598,15 @@ final class AppModel {
         }
     }
 
-    private func undoMove(_ move: ProjectMove) {
+    private func undoMove(_ move: ProjectMove, agreed: [String] = []) {
         do {
-            let back = try library.undoMove(move)
+            let back: ProjectMove
+            switch try library.undoMove(move, agreed: agreed) {
+            case .moved(let moved): back = moved
+            case .asks(let names):
+                guard let project = move.from else { return }
+                return ask(names, forgottenIn: project, then: .undo(move))
+            }
             refreshDocuments()
             Haptics.warning()
             let moved = ToastMessage(text: String(localized: "Moved back to \(back.placeName)"))
@@ -600,6 +614,20 @@ final class AppModel {
             showApart(back, after: moved)
         } catch {
             present(error)
+        }
+    }
+
+    private func ask(_ names: [ForgottenName], forgottenIn project: ProjectID, then next: MoveQuestion.Next) {
+        let place = library.project(project)?.name ?? ""
+        navigator.present(.moveForgotten(MoveQuestion(names: names, place: place, next: next)))
+    }
+
+    /// The question's Move: again, with the names it asked about agreed to.
+    func agree(to question: MoveQuestion) {
+        let agreed = question.names.map(\.id)
+        switch question.next {
+        case .move(let id, let target): move(id, to: target, agreed: agreed)
+        case .undo(let move): undoMove(move, agreed: agreed)
         }
     }
 

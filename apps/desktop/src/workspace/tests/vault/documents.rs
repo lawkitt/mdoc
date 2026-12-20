@@ -642,7 +642,11 @@ fn a_write_after_another_handle_moved_its_document_is_refused(cx: &mut TestAppCo
         .create_project(mdoc_vault::NewProject::default())
         .unwrap())
     .id;
-    other.move_document(&id, Some(&brief)).unwrap();
+    other
+        .move_document(&id, Some(&brief), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     let before = other.document(&id).unwrap();
 
     cx.simulate_input("my edit ");

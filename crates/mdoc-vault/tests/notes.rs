@@ -68,7 +68,11 @@ fn notes_are_kept_through_saves_moves_and_a_reopen() {
         mdoc_vault::Saved::Skipped
     );
     let memo = project(&vault, "Memo", &[]);
-    vault.move_document(&id, Some(&memo)).unwrap();
+    vault
+        .move_document(&id, Some(&memo), &[])
+        .unwrap()
+        .done()
+        .unwrap();
     drop(vault);
     let vault = folder.open();
     let stored = vault.document(&id).unwrap();

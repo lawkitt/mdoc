@@ -65,12 +65,14 @@ protocol Library: AnyObject, Sendable {
     /// its alias, a clashing alias the next free number) and its text
     /// rewritten with them. The Project it left keeps its names, so replies
     /// to what was sent still restore. Refused for the Project it is in
-    /// already, and for an import not read yet.
-    func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove
+    /// already, and for an import not read yet. It asks while the Project
+    /// forgot a name the document restores that is not in `agreed`, the ids
+    /// the user was told of.
+    func moveDocument(_ document: DocumentID, to target: ProjectChoice, agreed: [String]) throws -> MoveOutcome
     /// Undo of Move to Project: the document moves back and its names take
-    /// their old aliases there. The names the move added go again where
-    /// nothing uses them, unless text was shared from there since.
-    func undoMove(_ move: ProjectMove) throws -> ProjectMove
+    /// their old aliases there. The names the move added stay. It asks as
+    /// `moveDocument` does.
+    func undoMove(_ move: ProjectMove, agreed: [String]) throws -> MoveOutcome
     /// New Project: an empty Project named `name`, trimmed; a blank name is
     /// refused.
     func createProject(named name: String) throws -> ProjectSummary
@@ -114,8 +116,8 @@ extension Library {
     func observeSaves(_ observer: @escaping @MainActor @Sendable (SaveEvent) -> Void) {}
     func renameDocument(_ document: DocumentID, to title: String) throws { throw CoreError.notFound }
     func renameProject(_ projectID: ProjectID, to name: String) throws { throw CoreError.noProject }
-    func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove { throw CoreError.notFound }
-    func undoMove(_ move: ProjectMove) throws -> ProjectMove { throw CoreError.noProject }
+    func moveDocument(_ document: DocumentID, to target: ProjectChoice, agreed: [String]) throws -> MoveOutcome { throw CoreError.notFound }
+    func undoMove(_ move: ProjectMove, agreed: [String]) throws -> MoveOutcome { throw CoreError.noProject }
     func discardIfEmpty(_ document: DocumentID) throws -> Bool { false }
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }

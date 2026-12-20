@@ -469,7 +469,11 @@ fn a_stale_review_door_changes_no_table() {
             "Cy",
         );
         let mut step = review.rename(&ann, "Client").unwrap();
-        vault.move_document(doc, to.map(String::as_str)).unwrap();
+        vault
+            .move_document(doc, to.map(String::as_str), &[])
+            .unwrap()
+            .done()
+            .unwrap();
         let ids = [project.as_str(), other.as_str(), unfiled.as_str()];
         let before = stored(&root, &ids);
         assert_eq!(

@@ -9,7 +9,7 @@ mod table;
 
 use super::Category;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 pub use rules::NewId;
 pub use table::{Door, Holds, Name, NamesTable, Standing, Wording, apply};
@@ -224,14 +224,6 @@ impl NameStepKind {
             Self::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
         }
     }
-}
-
-/// What a move maps: each incoming id and each incoming wording to one of
-/// the destination's (docs/specs/names-moves.md).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Translation {
-    pub names: HashMap<NameId, NameId>,
-    pub wordings: HashMap<NameRef, NameRef>,
 }
 
 /// The door. Reads answer from the handle's table in memory; each action

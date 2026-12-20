@@ -328,9 +328,9 @@ impl RestoreMap {
     /// ([`read_spellings`]): each token's range and the id of the name
     /// holding its alias, `None` for one naming none. `kept` is what a
     /// stored reply binds, each alias as written and the id it names: a
-    /// token of one takes that id, so after a move it keeps the
-    /// translated one whatever `names` give its alias now, also a spelling
-    /// they no longer hold, and stands where it is written, before a
+    /// token of one takes that id, so after a move it keeps its name
+    /// whatever `names` give its alias now, also a spelling they no longer
+    /// hold, and stands where it is written, before a
     /// longer alias over it. Only an alias new to the reply is read from
     /// `names` (names-replies.md, Changing a reply; #1527 Decision 59).
     fn read_reply(

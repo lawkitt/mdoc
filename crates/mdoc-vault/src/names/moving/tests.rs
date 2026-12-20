@@ -1,10 +1,7 @@
 //! A move's names, the tables and records alone
 //! (docs/specs/names-moves.md).
 use super::*;
-use crate::{
-    NameToken, ReplyOwner,
-    names::{Name, Wording},
-};
+use crate::names::{Name, Wording};
 use mdoc_pii::{
     Category::{self, Person},
     saved::{SavedApplied, SavedWording},
@@ -28,6 +25,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
             })
             .collect(),
         forgotten,
+        came_forgotten: false,
         merged_into: None,
         changed: 1,
     }
@@ -77,87 +75,23 @@ fn review(applied: &[(std::ops::Range<usize>, NameRef)]) -> SavedReview {
     }
 }
 
-fn reply(id: &str, markdown: &str, tokens: Vec<NameToken>) -> Reply {
-    Reply {
-        id: id.into(),
-        owner: ReplyOwner::Document("d".into()),
-        title: "Answer".into(),
-        source_app: None,
-        markdown: markdown.into(),
-        created: 5,
-        tokens,
-    }
-}
-
 const TEXT: &str = "PERSON_1 signed.";
 
-/// Anna as `a`, PERSON_1, in the source.
-fn source() -> NamesTable {
-    table(vec![name("a", "PERSON_1", Person, &["Anna Petrova"])])
-}
-
-fn moved(
-    review: &SavedReview,
-    replies: &[Reply],
-    from: &NamesTable,
-    to: NamesTable,
-    back: Option<&Translation>,
-) -> Result<Carry, Refused> {
+fn moved(review: &SavedReview, from: &NamesTable, to: NamesTable) -> Result<Carry, Refused> {
     let carried = Carried {
         text: TEXT,
         review,
-        replies,
+        replies: &[],
         handoffs: &[],
         project: None,
     };
-    carry(carried, from, to, back, &mut fresh())
-}
-
-/// Undone after the Project it returns to forgot Anna: she arrives
-/// forgotten, under a fresh id, and no wording of hers comes back.
-#[test]
-fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
-    let review = review(&[(0..8, at("a", 0))]);
-    let replies = [reply(
-        "r",
-        "PERSON_1 agrees.",
-        vec![NameToken::new(0, 8, Some("a".into()))],
-    )];
-    let there = moved(&review, &replies, &source(), NamesTable::default(), None).unwrap();
-    let forgot = table(vec![name("a", "PERSON_1", Person, &[""])]);
-    let returned = Carried {
-        text: &there.text,
-        review: &there.review,
-        replies: &replies,
-        handoffs: &[],
-        project: None,
-    };
-    let back = carry(
-        returned,
-        &there.table,
-        forgot,
-        Some(&there.back),
-        &mut fresh(),
-    )
-    .unwrap();
-    let anna = back.table.name("fresh1").expect("a fresh id");
-    assert!(anna.forgotten, "{anna:?}");
-    assert!(
-        (back.table.names.iter()).all(|name| name.wordings.is_empty()),
-        "a wording came back: {:?}",
-        back.table.names
-    );
-    assert_eq!(back.text, format!("{} signed.", anna.alias));
-    assert_eq!(back.review.applied[0].name, at("fresh1", 0));
-    let token = &back.replies[0].tokens[0];
-    assert_eq!(token.name.as_deref(), Some("fresh1"));
+    carry(carried, from, to, &mut fresh())
 }
 
 /// A spelling moved from `a` to `b` keeps `a` as its seed (Decision 98).
 /// When `a` does not hold that spelling, the seed names only `a`:
 /// `a` comes with the document with no wording, and none of its unrelated
-/// wordings leaves the table (names-moves.md, What comes). The seed
-/// follows `a` to its id where the document goes.
+/// wordings leaves the table (names-moves.md, What comes).
 #[test]
 fn a_seed_that_lacks_its_spelling_comes_without_a_wording() {
     let from = table(vec![
@@ -189,21 +123,20 @@ fn a_seed_that_lacks_its_spelling_comes_without_a_wording() {
         every_mention: false,
         surname: false,
     });
-    let to = table(vec![name("a", "PERSON_7", Person, &[""])]);
-    let carry = moved(&review, &[], &from, to, None).unwrap();
+    let carry = moved(&review, &from, NamesTable::default()).unwrap();
     let seed = carry.review.wordings[0]
         .seed
         .clone()
         .expect("its seed stays");
-    assert_eq!(seed.name, "fresh1", "the seed follows its name");
-    let comes = carry.table.name("fresh1").expect("the seed's name came");
+    assert_eq!(seed.name, "a");
+    let comes = carry.table.name("a").expect("the seed's name came");
     assert!(comes.wordings.is_empty(), "no wording came");
     let wordings: Vec<&str> = (carry.table.names.iter())
         .flat_map(|name| name.texts().map(|(_, text)| text))
         .collect();
     assert!(!wordings.contains(&"Alice Adams"), "{wordings:?}");
     assert!(wordings.contains(&"A. Adams"), "{wordings:?}");
-    // It reopens where it went, the seed its only reference to `fresh1`,
+    // It reopens where it went, the seed its only reference to `a`,
     // and saves the same.
     let door = MemoryNames::of(carry.table.clone());
     let reopened = Review::restore_names(carry.review.clone(), &carry.text, door, 0)
