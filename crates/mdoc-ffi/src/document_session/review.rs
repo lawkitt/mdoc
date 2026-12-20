@@ -24,7 +24,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    names::{By, Holds, NameId, NameRef, NameView, Names as _, Wording},
+    names::{By, Holds, NameId, NameRef, Names as _, Wording},
     saved::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -32,7 +32,6 @@ use mdoc_vault::names::{Incoming, IncomingName};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
-    sync::Arc,
 };
 pub use typing::Typed;
 
@@ -337,54 +336,11 @@ impl ReviewText {
         }
     }
 
-    /// Its Keeps of wordings another name of its door holds, proposed
-    /// again (#1527 Decision 17): a Keep made where it was, before a move,
-    /// is asked again where it went. The name a Keep's own proposal gave
-    /// holds its wording too and asks nothing. No step.
-    pub(crate) fn reask_kept(&mut self) {
-        let own: HashSet<String> = (self.review.kept_mentions().into_iter())
-            .filter_map(|(_, _, identity)| identity)
-            .filter_map(|id| self.review.identity(id).map(|i| i.key.clone()))
-            .collect();
-        let mut holders: Vec<NameView> = (self.review.names().names().into_iter())
-            .filter(|name| !own.contains(&name.id))
-            .collect();
-        // Names linked into one group are one holder (Decision 46). A
-        // wording one group holds is asked under one of its names: the
-        // one it shows as when that holds it, else the first that does.
-        let group: Vec<String> = {
-            let door = self.review.names();
-            (holders.iter())
-                .map(|name| {
-                    door.shown(&name.id)
-                        .map_or_else(|| name.id.clone(), |s| s.id)
-                })
-                .collect()
-        };
-        let mut held: HashMap<Arc<str>, Vec<usize>> = HashMap::new();
-        for (at, name) in holders.iter().enumerate() {
-            let unique: HashSet<&Arc<str>> = name.wordings.iter().map(|(_, w)| w).collect();
-            for wording in unique {
-                held.entry(wording.clone()).or_default().push(at);
-            }
-        }
-        // A wording several groups hold is not asked again: it stays kept
-        // until the user acts, and no name is made for it here. This
-        // narrows Decision 46, whose proposal under no name pii cannot hold
-        // (hub on #1693, Codex finding 5).
-        let carrier: HashMap<Arc<str>, usize> = (held.into_iter())
-            .filter_map(|(wording, at)| {
-                let groups: HashSet<&str> = at.iter().map(|&i| group[i].as_str()).collect();
-                let shown = at.iter().find(|&&i| holders[i].id == group[i]);
-                (groups.len() == 1).then(|| (wording, *shown.unwrap_or(&at[0])))
-            })
-            .collect();
-        for (at, name) in holders.iter_mut().enumerate() {
-            name.wordings
-                .retain(|(_, wording)| carrier.get(wording) == Some(&at));
-        }
-        holders.retain(|name| !name.wordings.is_empty());
-        if self.review.repropose_kept(&holders, self.history) > 0 {
+    /// The wordings Fix the words set aside, proposed again at an open.
+    /// No step.
+    pub(crate) fn propose_set_aside(&mut self) {
+        if self.review.propose_set_aside() {
+            self.refresh();
             self.sync_ids();
         }
     }

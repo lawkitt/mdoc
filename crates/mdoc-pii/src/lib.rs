@@ -874,111 +874,28 @@ impl Review {
         let names = self.step_names(plans);
         self.tracking.prepare_corrections(plans, &names)
     }
-    /// A moved document's Keeps of wordings `holders` (the Project it
-    /// joins) knows as a name, with one holder or several, become
-    /// proposals again (#1527 Decision 17): a name the Project knows is not
-    /// kept there just because it was elsewhere. With one holder the
-    /// proposal is that identity's here, by its id; with several it is
-    /// asked as its own name, under none of them. Other Keeps survive the
-    /// move. The review is at history state `history`. Returns how many.
-    pub fn repropose_kept(&mut self, holders: &[names::NameView], history: u64) -> usize {
-        // None: not a name there. Some(None): held by several. Some(at):
-        // by `holders[at]` alone.
-        let holder = |wording: &Arc<str>| -> Option<Option<usize>> {
-            let mut held = (holders.iter().enumerate())
-                .filter(|(_, h)| h.wordings.iter().any(|(_, w)| w == wording))
-                .map(|(at, _)| at);
-            match (held.next(), held.next()) {
-                (None, _) => None,
-                (Some(at), None) => Some(Some(at)),
-                _ => Some(None),
-            }
-        };
-        // One holder: its identity here, made under its id when this
-        // review never had it, so no second name is made for the wording
-        // (Codex on #1716, finding 4).
-        let sole = |review: &mut Self, at: usize, wording: &str| -> u64 {
-            let holder = &holders[at];
-            if let Some(id) = review.identity_by_key(&holder.id) {
-                return id;
-            }
-            review.revision.advance();
-            let (wording, key) = (Some(wording.into()), holder.id.clone());
-            let id = review.add_identity(holder.category, wording, key, holder.alias.clone());
-            review.show_names();
-            id
-        };
-        // Kept everywhere: the wording's variant.
-        let groups: Vec<(u64, Option<usize>)> = (self.variants().iter())
+    /// At an open: the wordings Fix the words set aside, which nobody kept,
+    /// proposed again where one name holds them. A Keep stays as it is: its
+    /// move into another table asked it again there. Whether one was.
+    pub fn propose_set_aside(&mut self) -> bool {
+        let door = self.names.names.clone();
+        let held: Vec<(u64, names::NameView)> = (self.variants().iter())
             .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
-            .filter_map(|variant| Some((variant.id, holder(&variant.original)?)))
+            .filter_map(|v| match door.held(v.category, &v.original)? {
+                names::Named::One(at) => Some((v.id, door.name(&at.name)?)),
+                names::Named::Several(_) => None,
+            })
             .collect();
-        // Several holders: asked as a name of its own, one per wording,
-        // whatever the Keep was pinned to before (round 3, finding 8). One
-        // its door refuses stays kept: no name is made here instead
-        // (#1645, item 7).
-        let mut own: Vec<(Arc<str>, Option<u64>)> = Vec::new();
-        let mut own_for = |review: &mut Self, wording: &Arc<str>, category: Category| {
-            if let Some((_, id)) = own.iter().find(|(w, _)| w == wording) {
-                return *id;
-            }
-            let id = review.named_identity_for(category, wording).ok();
-            own.push((wording.clone(), id));
-            id
-        };
-        let mut proposed = 0;
-        for (group, at) in &groups {
-            let Some(variant) = self.variant(*group).cloned() else {
-                continue;
-            };
-            let target = match at {
-                Some(at) => sole(self, *at, &variant.original),
-                None => {
-                    let Some(own) = own_for(self, &variant.original, variant.category) else {
-                        continue;
-                    };
-                    own
-                }
-            };
-            self.set_kept(*group, false);
-            let _ = self.assign_variant(*group, target);
-            proposed += 1;
+        for (variant, name) in &held {
+            let target = self.identity_by_key(&name.id).unwrap_or_else(|| {
+                self.revision.advance();
+                let alias = name.alias.clone();
+                self.add_identity(name.category, None, name.id.clone(), alias)
+            });
+            self.set_kept(*variant, false);
+            let _ = self.link_variant(*variant, target);
         }
-        // Kept occurrences: each is proposed, for that identity when one
-        // holds it.
-        let found: Vec<(Range<usize>, Arc<str>, Option<usize>)> =
-            (self.kept_mentions().into_iter())
-                .filter_map(|(range, wording, _)| {
-                    let at = holder(&wording)?;
-                    Some((range, wording, at))
-                })
-                .collect();
-        let mut mentions = Vec::new();
-        for (range, wording, at) in found {
-            let target = match at {
-                Some(at) => Some(sole(self, at, &wording)),
-                None => {
-                    let category = (holders.iter())
-                        .find(|h| h.wordings.iter().any(|(_, w)| *w == wording))
-                        .map_or(Category::Person, |h| h.category);
-                    own_for(self, &wording, category)
-                }
-            };
-            if let Some(target) = target {
-                mentions.push((range, target));
-            }
-        }
-        let ranges = mentions.iter().map(|(r, _)| (r.start, r.end)).collect();
-        self.tracking.unkeep(&ranges);
-        let pinned = mentions.len();
-        for (range, target) in mentions {
-            self.commit_assignment(history, range, target);
-        }
-        if pinned > 0 {
-            let source = self.source.clone();
-            self.refresh(&source);
-        }
-        proposed + pinned
+        !held.is_empty()
     }
     /// Rewrite `source`, this review's text at history state `history`,
     /// with `plans` (alias corrections) as one edit outside any editor, as

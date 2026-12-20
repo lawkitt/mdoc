@@ -660,7 +660,7 @@ fn open_review(
         Some(saved) => {
             let left_off = saved.left_off.clone();
             review.reopen_now(saved)?;
-            review.reask_kept();
+            review.propose_set_aside();
             review.propose_door_names_but(&left_off);
         }
         // No review saved (a record whose first write is still to come):
