@@ -1757,6 +1757,15 @@ impl Review {
         let held = self.names.names.held(category, wording);
         matches!(held, Some(super::names::Named::Several(_)))
     }
+    /// Whether the name of identity `id` holds `wording` only as lent, and no
+    /// other name holds it: a find of it is a new name's.
+    pub(super) fn lent_to(&self, id: u64, wording: &str, category: Category) -> bool {
+        let door = self.names.names.as_ref();
+        (self.identity(id))
+            .and_then(|identity| door.name(&identity.key))
+            .is_some_and(|name| name.holding(wording).is_some())
+            && door.held(category, wording).is_none()
+    }
     /// Aliases its door may not know of: never given to a new identity.
     pub(super) fn learn_aliases(&mut self, aliases: impl IntoIterator<Item = String>) {
         if let Some(local) = &self.names.local {

@@ -14,3 +14,6 @@
   name and you kept one mention as written, opening the document again
   turned it into a proposal for the other person
   ([#1983](https://github.com/lawkitt/mdoc/issues/1983)).
+- **Same as on one mention settles that mention only.** A new mention of the
+  same word is no longer taken for that person
+  ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).

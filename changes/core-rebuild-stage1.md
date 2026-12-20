@@ -10,3 +10,5 @@
   forgot while it was only proposed is proposed again, so it isn't sent
   written out. A reply box follows the Project its reply belongs to, also
   after its document has left (fixes #1960, fixes #1996).
+- **Same as on one mention settles that mention only.** A new mention of the
+  same word is no longer taken for that person (#1960).

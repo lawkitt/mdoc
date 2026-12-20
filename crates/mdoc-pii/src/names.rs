@@ -272,7 +272,7 @@ pub trait Names: Send + Sync {
     fn next_alias(&self, category: Category) -> Option<String>;
 
     /// What `name_wordings` answers for a wording some name holds, read
-    /// without writing; `None` when none does.
+    /// without writing; `None` when none does, or only as lent.
     fn held(&self, category: Category, wording: &str) -> Option<Named>;
     /// The one name the user chose for `wording`, by a Rename or a merge
     /// that stands: a new find is that one's.
@@ -285,8 +285,12 @@ pub trait Names: Send + Sync {
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError>;
     /// The id `name` holds `wording` under, else a new one, attached.
     fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
-    /// [`Self::add_wording`] as the user gives it, with one mention.
+    /// [`Self::add_wording`] as the user lends it, with one mention: no new
+    /// find of it is `name`'s.
     fn give_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
+    /// [`Self::add_wording`] as `name` holds `like`, which `wording` corrects:
+    /// given or lent as that is, else attached.
+    fn hold_as(&self, name: &str, like: &str, wording: &str) -> Result<NameRef, NameError>;
     /// One new name holding `wordings`, attached: one reference for each.
     fn new_name(
         &self,

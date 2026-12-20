@@ -160,6 +160,7 @@ fn came(held: &Wording) -> Wording {
         by: match held.by {
             By::Attached => By::Attached,
             By::Given | By::Chosen => By::Given,
+            By::Lent => By::Lent,
         },
         ..held.clone()
     }
@@ -299,7 +300,7 @@ fn admit_into(
 /// one group it is one: the name they show as when that holds one of its
 /// wordings, else the earliest, as `name_wordings` answers one wording.
 /// When the others part from that one, a wording they share with it is
-/// in both groups.
+/// in both groups. A wording lent on either side matches nothing.
 fn matched<'a>(
     incoming: &Incoming,
     before: &'a NamesTable,
@@ -308,12 +309,14 @@ fn matched<'a>(
 ) -> Option<&'a str> {
     let name = &incoming.names[at];
     let holds = |there: &Name, wording: &str| {
-        there.category == name.category && !there.forgotten && there.holding(wording).is_some()
+        there.category == name.category
+            && !there.forgotten
+            && there.holding(wording).is_some_and(|id| !there.lent(id))
     };
     let holders: Vec<&Name> = (before.names.iter())
         .filter(|there| {
-            name.wordings
-                .iter()
+            (name.wordings.iter())
+                .filter(|wording| wording.by != By::Lent)
                 .filter_map(Wording::text)
                 .any(|wording| holds(there, wording))
         })
@@ -326,6 +329,7 @@ fn matched<'a>(
     // No incoming name that shows apart from it at the source brings one
     // of those wordings: its own that a holder holds, not a holder's others.
     let held: Vec<&str> = (name.wordings.iter())
+        .filter(|wording| wording.by != By::Lent)
         .filter_map(Wording::text)
         .filter(|wording| holders.iter().any(|holder| holds(holder, wording)))
         .collect();

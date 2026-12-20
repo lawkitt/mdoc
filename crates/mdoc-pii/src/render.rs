@@ -8,8 +8,8 @@
 //! undo point and Redo untouched, and the review follows it as that state,
 //! so Undo goes on to the state before the last step.
 use super::{
-    Applied, Review,
-    names::{NameRef, NameView},
+    Applied, Category, Review, exact_boundary,
+    names::{NameRef, NameView, Named},
     tracking::ReplacementPlan,
 };
 use std::{
@@ -133,7 +133,8 @@ impl Review {
     /// two groups hold is proposed under neither, and no name is made for
     /// it (Codex on #1709, finding 2); one its group holds twice is
     /// proposed once. A name in use here still has the wordings it gained
-    /// since proposed (finding 3).
+    /// since proposed (finding 3). One only lent to a name is proposed as a
+    /// new one.
     pub fn propose_known_but(&mut self, text: &str, left_off: &[NameRef]) -> usize {
         let door = self.names.names.clone();
         let root = |id: &str| {
@@ -154,7 +155,18 @@ impl Review {
         // The root first, so a wording its group holds twice is the root's.
         names.sort_by_key(|(group, name)| *group != name.id);
         let mut holders: HashMap<Arc<str>, HashSet<String>> = HashMap::new();
-        for (group, name) in &names {
+        // One lent is proposed as a name of its own where the text has it.
+        let mut lent: Vec<(Category, Arc<str>)> = Vec::new();
+        for (group, name) in &mut names {
+            name.wordings
+                .retain(|(_, wording)| match door.held(name.category, wording) {
+                    Some(Named::One(at)) => root(&at.name) == *group,
+                    Some(Named::Several(_)) => true,
+                    None => {
+                        lent.push((name.category, wording.clone()));
+                        false
+                    }
+                });
             for (_, wording) in &name.wordings {
                 holders
                     .entry(wording.clone())
@@ -175,12 +187,22 @@ impl Review {
                 (!name.wordings.is_empty()).then_some(name)
             })
             .collect();
-        if lacking.is_empty() {
+        lent.retain(|(_, wording)| {
+            let whole = |(at, _)| exact_boundary(text, &(at..at + wording.len()), wording);
+            !known.contains(wording)
+                && !off.iter().any(|(_, w)| w == wording)
+                && text.match_indices(wording.as_ref()).any(whole)
+                && taken.insert(wording.clone())
+        });
+        if lacking.is_empty() && lent.is_empty() {
             return 0;
         }
         // Only what it proposed: a reseed its door refused is no change
         // (#1718's review, finding 2).
-        let (_, proposed) = self.seed_proposing(&lacking, text);
+        let (_, mut proposed) = self.seed_proposing(&lacking, text);
+        for (category, wording) in lent {
+            proposed += usize::from(self.add_seed(&wording, category).is_ok());
+        }
         // A name merged into another shows as its group (finding 4).
         self.regroup();
         self.refresh(text);

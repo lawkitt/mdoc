@@ -4475,6 +4475,15 @@ impl Names for Refusing {
         self.refuses("add_wording")?;
         self.0.give_wording(name, wording)
     }
+    fn hold_as(
+        &self,
+        name: &str,
+        like: &str,
+        wording: &str,
+    ) -> Result<crate::names::NameRef, NameError> {
+        self.refuses("add_wording")?;
+        self.0.hold_as(name, like, wording)
+    }
     fn give_name(
         &self,
         category: Category,

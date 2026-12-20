@@ -5,12 +5,14 @@ use super::{forgotten::id_of, *};
 use crate::document_session::{review::Scope, snapshot::Mention};
 
 /// Plays `script`, a step a line in document `A`, or in another one
-/// (`B: scan Penrow`), and checks its last: the wording's first mention,
+/// (`B: scan Penrow`; one named `Q…` is of a second Project), and checks
+/// its last: the wording's first mention,
 /// replaced, shows that alias (`=`) or another (`!=`).
 fn check(script: &str) -> Result<(), String> {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap().id;
+    let second = vault.create_project("Sale".into()).unwrap().id;
     let mut letters: std::collections::BTreeMap<&str, Arc<DocumentSession>> = Default::default();
     for step in script.split(" / ").map(str::trim) {
         let (letter, step) = match step.split_once(": ") {
@@ -19,7 +21,12 @@ fn check(script: &str) -> Result<(), String> {
         };
         if let Some(text) = step.strip_prefix("doc ") {
             let session = session(text, letter);
-            (session.join_project(vault.clone(), project.clone())).unwrap();
+            let owner = if letter.starts_with('Q') {
+                &second
+            } else {
+                &project
+            };
+            (session.join_project(vault.clone(), owner.clone())).unwrap();
             letters.insert(letter, session);
             continue;
         }
@@ -84,6 +91,17 @@ fn check(script: &str) -> Result<(), String> {
             }
             "list-rename" => {
                 (vault.rename_name(project.clone(), id(name), other.into())).unwrap();
+            }
+            "forget" => drop(forget_group(&vault, &project, &id(name)).unwrap()),
+            // To the second Project, opened again there.
+            "move" => {
+                let saved = session.save_into_vault(vault.clone()).unwrap().id;
+                (vault.move_document(saved.clone(), Some(second.clone()), vec![])).unwrap();
+                letters.insert(letter, reopened(&vault, &saved).0);
+            }
+            "reopen" => {
+                let saved = session.save_into_vault(vault.clone()).unwrap().id;
+                letters.insert(letter, reopened(&vault, &saved).0);
             }
             "unmerge" => vault.unmerge_name(project.clone(), id(name)).unwrap(),
             _ => panic!("{verb}"),
@@ -188,4 +206,88 @@ fn a_mark_by_hand_stays_its_own_name() {
         "doc Daniel Bennett wrote. Ms Bennett left. / scan Daniel Bennett / mark Ms Bennett \
          / scan Daniel Bennett|Ms Bennett / Ms Bennett != PERSON_1",
     ]);
+}
+
+/// Same as on one mention lends the word: whoever else holds it, or nobody
+/// any more, a new find of it is not that person's, in a document with
+/// their name or without, scanned or only opened.
+#[test]
+fn a_new_find_never_takes_a_word_lent_with_one_mention() {
+    const LENT: &str = "doc Alex met Bob Cox. / scan Alex|Bob Cox / same Alex|Bob Cox \
+         / list-rename Bob Cox|CLIENT / ";
+    let wrong: Vec<String> = [
+        "move / Q: doc Alex wrote. / Q: scan Alex / Q: Alex != CLIENT",
+        "move / Q: doc Alex met Bob Cox. / Q: scan Alex|Bob Cox / Q: Alex != CLIENT",
+        "move / Q: doc Alex wrote. / Q: scan Alex / Q2: doc Alex sat. / Q2: scan Alex / Q2: Alex != CLIENT",
+        "move / Q: doc Alex wrote. / Q: scan Alex / Q: reopen / Q: Alex != CLIENT",
+        "forget Alex / B: doc Alex wrote. / B: Alex != CLIENT",
+        "forget Alex / B: doc Alex wrote. / B: scan Alex / B: Alex != CLIENT",
+        "forget Alex / B: doc Alex wrote. / B: scan Alex / C: doc Alex sat. / C: Alex != CLIENT",
+        "forget Alex / B: doc Alex wrote. / B: scan Alex / move / Q: doc Alex wrote. / Q: scan Alex / Q: Alex != CLIENT",
+        "forget Alex / B: doc Alex met Bob Cox. / B: scan Alex|Bob Cox / B: Alex != CLIENT",
+        "forget Alex / B: doc Alex wrote. / B: scan Alex / B: reopen / B: Alex != CLIENT",
+        // A move joins no two names by such a word.
+        "Q: doc Alex wrote. / Q: scan Alex / move / Q2: doc Alex sat. / Q2: scan Alex / Q2: Alex != CLIENT",
+        "B: doc Alex wrote. / B: scan Alex / move / B: move / B: Alex != CLIENT",
+    ]
+    .iter()
+    .filter_map(|rest| {
+        let script = format!("{LENT}{rest}");
+        let played = std::panic::catch_unwind(|| check(&script));
+        played.unwrap_or_else(|_| Err(format!("{script}: refused"))).err()
+    })
+    .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A name's own words find it where nobody else holds them: those a Rename
+/// chose, or New alias gave, once it moved.
+#[test]
+fn a_new_find_takes_the_own_words_of_a_name_that_moved() {
+    all(&[
+        "doc Ann Penrow came. / scan Ann Penrow / rename Ann Penrow|CLIENT / move \
+         / Q: doc Ann Penrow wrote. / Q: scan Ann Penrow / Q: Ann Penrow = CLIENT",
+        "doc Ann Penrow came. / scan Ann Penrow / rename Ann Penrow|CLIENT / move \
+         / Q: doc Ann Penrow wrote. / Q: Ann Penrow = CLIENT",
+        "doc Ann Penrow came. / scan Ann Penrow / new Ann Penrow / rename-one Ann Penrow|CLIENT \
+         / forget Ann Penrow / B: doc Ann Penrow wrote. / B: scan Ann Penrow \
+         / B: Ann Penrow = CLIENT",
+    ]);
+}
+
+/// Nor in the letter whose one mention it was lent with.
+#[test]
+fn a_word_typed_beside_the_lent_one_is_someone_else() {
+    for reopen in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let text = "Alex met Bob Cox.";
+        let (mut session, saved) =
+            saved(&vault, Some(&project), text, &["Alex", "Bob Cox"], "Letter");
+        let m = session.snapshot().unwrap().mentions;
+        let find = |name: &str| m.iter().find(|m| m.original == name).unwrap();
+        let same = ReviewAction::SameAs {
+            mention: find("Alex").id,
+            scope: Scope::This,
+            target: find("Bob Cox").identity.unwrap(),
+        };
+        session.review(same).unwrap();
+        session.save_into_vault(vault.clone()).unwrap();
+        forget_group(&vault, &project, &id_of(&vault, &project, "Alex")).unwrap();
+        session.follow_names().unwrap();
+        if reopen {
+            session.save_into_vault(vault.clone()).unwrap();
+            session = reopened(&vault, &saved.id).0;
+        }
+        let end = session.snapshot().unwrap().text.len() as u64;
+        (session.type_text(TextRange { start: end, end }, " Alex left.".into())).unwrap();
+        propose(&session, &["Alex"]);
+        let view = session.replace_all().unwrap();
+        let mut people = view.mentions;
+        people.sort_by_key(|m| m.range.start);
+        let aliases: Vec<_> = people.iter().map(|m| m.alias.clone().unwrap()).collect();
+        assert_eq!(aliases[0], aliases[1], "reopen {reopen}: {}", view.text);
+        assert_ne!(aliases[2], aliases[0], "reopen {reopen}: {}", view.text);
+    }
 }

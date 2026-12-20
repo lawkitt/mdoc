@@ -164,9 +164,17 @@ impl NamesTable {
         self.one(&holders)
     }
 
-    /// `held`: the one name chosen for `wording`, else its holders.
+    /// `held`: the one name chosen for `wording`, else its holders. One that
+    /// holds it as lent counts only beside names whose last find of it left.
     pub fn held(&self, category: Category, wording: &str) -> Option<Named> {
-        let holders = self.holders(category, wording);
+        let mut holders = self.holders(category, wording);
+        let finds = |name: &Name, id| name.standing_for(id).any(|held| !held.left);
+        let own = |(name, id): &(&Name, &WordingId)| !name.lent(id);
+        if !holders.iter().any(own)
+            || (holders.iter()).any(|held| own(held) && finds(held.0, held.1))
+        {
+            holders.retain(own);
+        }
         if holders.is_empty() {
             return None;
         }
@@ -187,10 +195,7 @@ impl NamesTable {
     /// `name`'s: a Rename or a merge that stands, or one of those decided a
     /// wording the user corrected to it.
     fn decided(&self, name: &Name, wording: &WordingId) -> bool {
-        (name.wordings.iter())
-            .filter(|held| {
-                held.id == *wording || name.now(&held.id).is_some_and(|(now, _)| now == wording)
-            })
+        (name.standing_for(wording))
             .filter(|held| !held.left)
             .any(|held| {
                 held.by == By::Chosen || self.grouped(name, &held.id, |decision| decision.here)
@@ -221,7 +226,7 @@ impl NamesTable {
     /// not one given with one mention, nor one that left.
     fn decidable(&self, at: usize) -> impl Iterator<Item = WordingId> {
         (self.names[at].wordings.iter())
-            .filter(|held| held.by != By::Given && !held.left)
+            .filter(|held| !matches!(held.by, By::Given | By::Lent) && !held.left)
             .map(|held| held.id.clone())
     }
 
@@ -232,8 +237,7 @@ impl NamesTable {
         else {
             return true;
         };
-        (name.wordings.iter())
-            .filter(|held| held.id == *id || name.now(&held.id).is_some_and(|(now, _)| now == id))
+        (name.standing_for(id))
             .all(|held| held.by == By::Attached && !self.grouped(name, &held.id, |_| true))
     }
 

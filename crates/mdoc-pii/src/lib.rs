@@ -1741,6 +1741,7 @@ impl Review {
         let chosen = self.names.names.chosen(category, original);
         let normalized = (self.identities.normalized_identity(original, category))
             .filter(|id| !self.several_hold(original, category) && !self.forgotten_here(*id))
+            .filter(|id| !self.lent_to(*id, original, category))
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)))
             .filter(|id| {
                 (chosen.as_ref()).is_none_or(|chosen| {

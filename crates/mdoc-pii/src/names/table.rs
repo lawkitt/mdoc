@@ -73,8 +73,10 @@ pub struct Decision {
 pub enum By {
     /// mdoc, as it found or matched it: propagation may move it.
     Attached,
-    /// The user, with one mention of it.
+    /// The user, as the name's own, with one mention of it.
     Given,
+    /// The user, by Same as on one mention: no new find of it is the name's.
+    Lent,
     /// The user, for every mention of it: it decides a new find.
     Chosen,
 }
@@ -132,6 +134,18 @@ impl Name {
             }
         }
         None
+    }
+
+    /// Whether it holds the text of `wording` only as lent.
+    pub fn lent(&self, wording: &str) -> bool {
+        (self.standing_for(wording)).all(|held| held.by == By::Lent)
+    }
+
+    /// The wordings that stand for `wording` now, itself among them.
+    pub fn standing_for(&self, wording: &str) -> impl Iterator<Item = &Wording> {
+        (self.wordings.iter()).filter(move |held| {
+            held.id == wording || self.now(&held.id).is_some_and(|(now, _)| now == wording)
+        })
     }
 
     /// The text `wording` stands for now.
@@ -425,8 +439,24 @@ impl<D: Door> Names for D {
             .map(|(answer, _)| answer)
     }
     fn give_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError> {
-        self.act(|table, _| table.add_wording(name, wording, By::Given))
+        self.act(|table, _| table.add_wording(name, wording, By::Lent))
             .map(|(answer, _)| answer)
+    }
+    fn hold_as(&self, name: &str, like: &str, wording: &str) -> Result<NameRef, NameError> {
+        self.act(|table, _| {
+            let by = (table.name(name))
+                .and_then(|held| Some((held, held.holding(like)?)))
+                .map_or(By::Attached, |(held, like)| {
+                    let by = |by| held.standing_for(like).any(|held| held.by == by);
+                    match (held.lent(like), by(By::Given)) {
+                        (true, _) => By::Lent,
+                        (false, true) => By::Given,
+                        (false, false) => By::Attached,
+                    }
+                });
+            table.add_wording(name, wording, by)
+        })
+        .map(|(answer, _)| answer)
     }
     fn new_name(
         &self,
