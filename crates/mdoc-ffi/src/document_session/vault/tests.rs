@@ -2217,3 +2217,37 @@ fn an_action_on_bob_after_a_merge_undone_in_another_document_leaves_ann_replaced
 fn an_action_on_bob_after_a_merge_undone_in_the_list_while_editing_leaves_ann_replaced() {
     acts_on_bob_alone(|| merged_elsewhere_while_editing(true));
 }
+
+/// #1982, the reopen: after a merge, a save and a reopen, Keep on a
+/// replaced Ann keeps "Ann Smith", not the alias Ann had before the
+/// merge.
+#[test]
+fn keep_after_a_merge_and_a_reopen_keeps_the_wording() {
+    use crate::document_session::review::Scope;
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Ann Smith met Lee. Ann Smith left.";
+    let (session, saved) = saved(&vault, Some(&project), text, &["Ann", "Lee"], "Letter");
+    let in_order = |view: &ReviewSnapshot| {
+        let mut mentions = view.mentions.clone();
+        mentions.sort_by_key(|m| m.range.start);
+        mentions
+    };
+    let m = in_order(&session.snapshot().unwrap());
+    let same = ReviewAction::SameAs {
+        mention: m[0].id,
+        scope: Scope::All,
+        target: m[1].identity.unwrap(),
+    };
+    session.review(same).unwrap();
+    session.save_into_vault(vault.clone()).unwrap();
+    let (session, view) = reopened(&vault, &saved.id);
+    let keep = ReviewAction::Keep {
+        mention: in_order(&view)[0].id,
+        scope: Scope::This,
+    };
+    let view = session.review(keep).unwrap();
+    assert!(view.text.starts_with("Ann Smith met "), "{}", view.text);
+    session.save_into_vault(vault.clone()).expect("the save");
+}

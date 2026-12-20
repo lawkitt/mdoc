@@ -1087,31 +1087,27 @@ impl SavedReview {
             let identity = store.identity(&occurrence.name.name);
             let category = views[&occurrence.name.name].category;
             // Text that is the alias of the group a merged name shows as
-            // was a merge's edit: a step on the group after the name's
-            // own, as the merge leaves it, so the name claims no alias of
-            // its group's.
+            // was replaced as the group: a step on it, from the wording,
+            // as the open review has it, so the name claims no alias of
+            // its group's, and Keep or Fix the words puts the wording
+            // back, not the name's own alias (#1982).
             let root = store.root(&occurrence.name.name);
             let own = &views[&occurrence.name.name].alias;
-            let step = |identity, before: &str, after: &str, predecessor| {
-                Arc::new(tracking::Step {
-                    identity,
-                    before: before.into(),
-                    after: after.into(),
-                    category,
-                    predecessor,
-                    name: None,
-                    pinned: false,
-                })
-            };
             let merged =
                 root != occurrence.name.name && alias == store.view(&root).alias && alias != *own;
-            let step = match merged {
-                true => {
-                    let first = step(identity, &before, own, None);
-                    step(store.identity(&root), own, &alias, Some(first))
-                }
-                false => step(identity, &before, &alias, None),
-            };
+            let step = Arc::new(tracking::Step {
+                identity: if merged {
+                    store.identity(&root)
+                } else {
+                    identity
+                },
+                before: before.into(),
+                after: alias.into(),
+                category,
+                predecessor: None,
+                name: None,
+                pinned: false,
+            });
             applied.push(tracking::Applied {
                 id: occurrence.id,
                 range: occurrence.range.clone(),
