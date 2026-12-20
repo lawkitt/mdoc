@@ -1,26 +1,11 @@
 //! Who a wording belongs to, for every document of its Project
 //! (docs/specs/names-wordings.md): sequences of steps in documents and in
 //! the names list, then whose a wording is in one of them.
-use super::{forgotten::id_of, *};
-use crate::document_session::{
-    review::Scope,
-    snapshot::{Mention, MentionState},
+use super::{
+    forgotten::id_of,
+    play::{Letters, in_clear},
+    *,
 };
-
-/// What `letter` shows of itself: its text without what it hides or would.
-fn in_clear(letter: &DocumentSession) -> String {
-    let view = letter.snapshot().unwrap();
-    let hidden = |at: usize| {
-        (view.mentions.iter()).any(|m| {
-            m.state != MentionState::Kept
-                && (m.range.start as usize..m.range.end as usize).contains(&at)
-        })
-    };
-    (view.text.char_indices())
-        .filter(|(at, _)| !hidden(*at))
-        .map(|(_, c)| c)
-        .collect()
-}
 
 /// Plays `script`, a step a line in document `A`, or in another one
 /// (`B: scan Penrow`; one named `Q…` is of a second Project), and checks
@@ -31,169 +16,87 @@ fn in_clear(letter: &DocumentSession) -> String {
 /// did. No step may make a letter hide less, but for its own Undo, Redo, Fix
 /// the words and typing.
 fn check(script: &str) -> Result<(), String> {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap().id;
-    let second = vault.create_project("Sale".into()).unwrap().id;
-    let mut letters: std::collections::BTreeMap<&str, Arc<DocumentSession>> = Default::default();
-    let mut follows = true;
+    let mut letters = Letters::new();
     for step in script.split(" / ").map(str::trim) {
-        let (letter, step) = match step.split_once(": ") {
-            Some(named) => named,
-            None => ("A", step),
-        };
+        let (letter, step) = step.split_once(": ").unwrap_or(("A", step));
         if let Some(text) = step.strip_prefix("doc ") {
-            let session = session(text, letter);
-            let owner = if letter.starts_with('Q') {
-                &second
-            } else {
-                &project
-            };
-            (session.join_project(vault.clone(), owner.clone())).unwrap();
-            letters.insert(letter, session);
+            letters.write(letter, text);
             continue;
         }
-        let session = letters[letter].clone();
-        let before: Vec<(&str, String)> = (letters.iter())
-            .map(|(name, letter)| (*name, in_clear(letter)))
+        if step == "unfollowed" {
+            letters.follows = false;
+            continue;
+        }
+        let before: Vec<(String, String)> = (letters.open.iter())
+            .map(|(name, letter)| (name.clone(), in_clear(letter)))
             .collect();
-        let mention = |name: &str| -> Mention {
-            let mut mentions = session.snapshot().unwrap().mentions;
-            mentions.sort_by_key(|m| m.range.start);
-            let (name, nth) = name.split_once('#').unwrap_or((name, "0"));
-            let found = |m: &&Mention| m.original == name || m.alias.as_deref() == Some(name);
-            let mut found = mentions.iter().filter(found);
-            found.nth(nth.parse().unwrap()).expect(script).clone()
+        let hides = |letters: &Letters, but: &str| {
+            hides_no_less(letters, &before, but)
+                .map_err(|less| format!("{script}: after {step}, {less}"))
         };
-        if let Some(wanted) = step.strip_prefix("reads ") {
-            session.replace_all().unwrap();
-            hides_no_less(&letters, &before, "").map_err(|less| format!("{script}: {less}"))?;
-            session.save_into_vault(vault.clone()).expect(script);
-            let sent = session.copy_for_ai().expect(script);
-            let read = session.restore_reply(sent).unwrap().text;
-            return match read.ends_with(&format!("\n\n{wanted}")) {
-                true => Ok(()),
-                false => Err(format!("{script}: {read}")),
+        let wanted = |step: &str| {
+            let (reads, alias) = (step.strip_prefix("reads "), step.split_once(" = "));
+            let other = step.split_once(" != ");
+            let pair = |sign| {
+                step.strip_prefix(sign)
+                    .and_then(|r: &str| r.split_once('|'))
             };
-        }
-        for (equal, sign) in [(false, " != "), (true, " = ")] {
-            if let Some((wording, alias)) = step.split_once(sign) {
-                session.replace_all().unwrap();
-                hides_no_less(&letters, &before, "").map_err(|less| format!("{script}: {less}"))?;
-                let shown = mention(wording).alias.unwrap();
-                return match (shown == alias) == equal {
-                    true => Ok(()),
-                    false => Err(format!("{script}: {wording} shows {shown}")),
-                };
+            match (reads, alias, other, pair("alike "), pair("differ ")) {
+                (Some(text), ..) => Some(Wanted::Reads(text.into())),
+                (_, Some((w, a)), ..) => Some(Wanted::Shows(w.into(), a.into(), true)),
+                (_, _, Some((w, a)), ..) => Some(Wanted::Shows(w.into(), a.into(), false)),
+                (.., Some((one, two)), _) => Some(Wanted::Alike(one.into(), two.into(), true)),
+                (.., Some((one, two))) => Some(Wanted::Alike(one.into(), two.into(), false)),
+                _ => None,
             }
-        }
-        for (alike, sign) in [(false, "differ "), (true, "alike ")] {
-            if let Some((one, two)) = step.strip_prefix(sign).and_then(|r| r.split_once('|')) {
-                session.replace_all().unwrap();
-                hides_no_less(&letters, &before, "").map_err(|less| format!("{script}: {less}"))?;
-                let text = session.snapshot().unwrap().text;
-                return match (mention(one).alias == mention(two).alias) == alike {
-                    true => Ok(()),
-                    false => Err(format!("{script}: {text}")),
-                };
-            }
-        }
-        let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
-        let (name, other) = rest.split_once('|').unwrap_or((rest, ""));
-        let act = |action| drop(session.review(action).expect(script));
-        let id = |name: &str| id_of(&vault, &project, name);
-        let rename = |scope| ReviewAction::Rename {
-            mention: mention(name).id,
-            scope,
-            alias: other.into(),
         };
-        match verb {
-            "scan" => drop(propose(&session, &rest.split('|').collect::<Vec<_>>())),
-            "mark" => {
-                let text = session.snapshot().unwrap().text;
-                act(ReviewAction::Mark {
-                    range: at(&text, name, 0),
-                    category: Some(Category::Person),
-                });
-            }
-            "type" => {
-                let end = session.snapshot().unwrap().text.len() as u64;
-                let range = TextRange { start: end, end };
-                session.type_text(range, format!(" {rest}")).unwrap();
-            }
-            "new" => act(ReviewAction::NewAlias {
-                mention: mention(name).id,
-            }),
-            "same" => act(ReviewAction::SameAs {
-                mention: mention(name).id,
-                scope: Scope::This,
-                target: mention(other).identity.unwrap(),
-            }),
-            "merge" => act(ReviewAction::Link {
-                from: mention(name).identity.unwrap(),
-                into: mention(other).identity.unwrap(),
-            }),
-            "rename" => act(rename(Scope::All)),
-            "rename-one" => act(rename(Scope::This)),
-            "fix" => {
-                let mention = mention(name).id;
-                let draft = session.fix_words_draft(mention).unwrap();
-                let near = draft.wording.start.saturating_sub(3) as usize;
-                let start = (near + draft.snapshot.text[near..].find(other).unwrap()) as u64;
-                let end = start + other.len() as u64;
-                let words = TextRange { start, end };
-                act(ReviewAction::FixWords { mention, words });
-            }
-            "all" => drop(session.replace_all().unwrap()),
-            "unfollowed" => follows = false,
-            "undo" => drop(session.undo().unwrap()),
-            "redo" => drop(session.redo().unwrap()),
-            "list-merge" => {
-                (vault.merge_name(project.clone(), id(name), id(other))).unwrap();
-            }
-            "list-rename" => {
-                (vault.rename_name(project.clone(), id(name), other.into())).unwrap();
-            }
-            "forget" => forget_group(&vault, &project, &id(name)).unwrap(),
-            // To the second Project, or out of any, opened again there.
-            "move" | "unfile" => {
-                let saved = session.save_into_vault(vault.clone()).unwrap().id;
-                let to = (verb == "move").then(|| second.clone());
-                vault.move_document(saved.clone(), to, vec![]).unwrap();
-                letters.insert(letter, reopened(&vault, &saved).0);
-            }
-            "reopen" => {
-                let saved = session.save_into_vault(vault.clone()).unwrap().id;
-                letters.insert(letter, reopened(&vault, &saved).0);
-            }
-            "unmerge" => vault.unmerge_name(project.clone(), id(name)).unwrap(),
-            _ => panic!("{verb}"),
+        if let Some(wanted) = wanted(step) {
+            let session = letters.open[letter].clone();
+            session.replace_all().unwrap();
+            hides(&letters, "")?;
+            let alias = |wording: &str| letters.mention(letter, wording).expect(script).alias;
+            let (met, shown) = match wanted {
+                Wanted::Reads(text) => {
+                    session
+                        .save_into_vault(letters.vault.clone())
+                        .expect(script);
+                    let sent = session.copy_for_ai().expect(script);
+                    let read = session.restore_reply(sent).unwrap().text;
+                    (read.ends_with(&format!("\n\n{text}")), read)
+                }
+                Wanted::Shows(wording, wanted, equal) => {
+                    let shown = alias(&wording).unwrap();
+                    (
+                        (shown == wanted) == equal,
+                        format!("{wording} shows {shown}"),
+                    )
+                }
+                Wanted::Alike(one, two, alike) => (
+                    (alias(&one) == alias(&two)) == alike,
+                    session.snapshot().unwrap().text,
+                ),
+            };
+            return met.then_some(()).ok_or(format!("{script}: {shown}"));
         }
-        if !follows {
-            let saved = letters[letter].save_into_vault(vault.clone());
-            saved.expect(script);
-        } else {
-            for letter in letters.values() {
-                letter.save_into_vault(vault.clone()).expect(script);
-                letter.follow_names().unwrap();
-            }
-        }
+        letters.play(letter, step).expect(script);
+        let verb = step.split(' ').next().unwrap();
         let own = ["undo", "redo", "fix", "type"].contains(&verb);
-        let but = if own { letter } else { "" };
-        (hides_no_less(&letters, &before, but))
-            .map_err(|less| format!("{script}: after {step}, {less}"))?;
+        hides(&letters, if own { letter } else { "" })?;
     }
     panic!("{script}: nothing checked");
 }
 
+/// What a script's last step asks of its letter, all replaced.
+enum Wanted {
+    Reads(String),
+    Shows(String, String, bool),
+    Alike(String, String, bool),
+}
+
 /// Whether each of `letters` but `but` hides at least what it hid `before`.
-fn hides_no_less(
-    letters: &std::collections::BTreeMap<&str, Arc<DocumentSession>>,
-    before: &[(&str, String)],
-    but: &str,
-) -> Result<(), String> {
-    for (letter, was) in before.iter().filter(|(letter, _)| *letter != but) {
-        let now = in_clear(&letters[letter]);
+fn hides_no_less(letters: &Letters, before: &[(String, String)], but: &str) -> Result<(), String> {
+    for (letter, was) in before.iter().filter(|(letter, _)| letter != but) {
+        let now = in_clear(&letters.open[letter]);
         if now.len() > was.len() {
             return Err(format!("{letter} shows {now:?}, not {was:?}"));
         }
