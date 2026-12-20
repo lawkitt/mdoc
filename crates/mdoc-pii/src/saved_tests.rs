@@ -263,7 +263,8 @@ fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
 }
 
 /// names.md, forget (#1580's merged pair): forgetting the name another was
-/// merged into forgets both.
+/// merged into forgets both. What the text shows of them stays proposed,
+/// under names of its own (#1996).
 #[test]
 fn forgetting_a_merged_pair_s_root_forgets_both() {
     let review = decided();
@@ -282,11 +283,18 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
     door.forget(&bob).unwrap();
     assert!(door.name(&ann).unwrap().forgotten);
     let restored = Review::restore_names(saved.clone(), SOURCE, door.clone(), 0).unwrap();
-    let held = wordings(&restored);
-    for gone in ["Ann", "Bob"] {
-        assert!(!held.iter().any(|w| w == gone), "{gone} in {held:?}");
-    }
-    assert!(held.iter().any(|w| w == "Carl"));
+    let anew = |review: &Review| {
+        let held = wordings(review);
+        for wording in ["Ann", "Bob", "Carl"] {
+            assert!(held.iter().any(|w| w == wording), "{wording} in {held:?}");
+        }
+        for variant in review.variants() {
+            let id = review.variant_identity(variant.id).unwrap();
+            let name = &review.identity(id).unwrap().key;
+            assert!(*name != ann && *name != bob, "{}", variant.original);
+        }
+    };
+    anew(&restored);
     assert!(
         (restored.assignments().iter()).all(|a| {
             let name = &restored.identity(a.identity).unwrap().key;
@@ -297,10 +305,7 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
     // The stale copy is written without them too (#1580's last scenario).
     let again =
         Review::restore_names(stale.save_names(SOURCE).unwrap(), SOURCE, door.clone(), 0).unwrap();
-    let held = wordings(&again);
-    for gone in ["Ann", "Bob"] {
-        assert!(!held.iter().any(|w| w == gone), "{gone} in {held:?}");
-    }
+    anew(&again);
 }
 
 #[test]

@@ -146,15 +146,16 @@ impl Workspace {
         if self.quit_flow.abandon() {
             // A window hidden in the menu bar shows to ask.
             crate::shelf::menu_bar::reveal_if_hidden(window, cx);
-            let answer = window.prompt(
+            let answer = crate::ui::confirm_dialog::ask(
                 PromptLevel::Warning,
                 text::TAB_LIST_NOT_SAVED,
                 Some(text::TAB_LIST_DETAIL),
                 &[crate::ui::text::CANCEL, text::QUIT_WITHOUT_SESSION],
+                window,
                 cx,
             );
             cx.spawn_in(window, async move |this, cx| {
-                if answer.await.ok() == Some(1) {
+                if answer.await == Some(1) {
                     let _ = this.update_in(cx, |this, window, cx| {
                         // The previous tab list stays.
                         this.session_writer.set_path(None);

@@ -672,16 +672,17 @@ impl Workspace {
         let title = (vault.replies().into_iter())
             .find(|reply| reply.id == id)
             .map_or_else(|| text::THIS_REPLY.to_string(), |r| text::quoted(&r.title));
-        let answer = window.prompt(
+        let answer = crate::ui::confirm_dialog::ask(
             PromptLevel::Critical,
             &text::delete_title(title),
             Some(text::DELETE_DETAIL),
             &[text::DELETE, crate::ui::text::CANCEL],
+            window,
             cx,
         );
         let id = id.to_string();
         cx.spawn_in(window, async move |this, cx| {
-            if answer.await.ok() == Some(0) {
+            if answer.await == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.delete_saved_reply(&id, window, cx)
                 });

@@ -134,7 +134,7 @@ impl Workspace {
             return;
         }
         let (question, detail) = text::repeats_question(&repeats);
-        let answer = window.prompt(
+        let answer = crate::ui::confirm_dialog::ask(
             PromptLevel::Info,
             &question,
             Some(&detail),
@@ -143,10 +143,11 @@ impl Workspace {
                 gpui::PromptButton::new(text::IMPORT_AGAIN),
                 gpui::PromptButton::cancel(crate::ui::text::CANCEL),
             ],
+            window,
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            let repeats = match answer.await.ok() {
+            let repeats = match answer.await {
                 Some(0) => Repeats::OpenExisting,
                 Some(1) => Repeats::ImportAgain,
                 _ => Repeats::Skip,

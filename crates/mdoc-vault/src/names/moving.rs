@@ -6,7 +6,7 @@
 //! the Vault's move writes its answer as one commit.
 use super::{
     MemoryNames, Name, NamesTable,
-    admit::{Incoming, Uses, admit},
+    admit::{Incoming, IncomingName, Uses, admit},
 };
 use crate::records::{HandedAlias, Handoff, Reply};
 use mdoc_pii::{
@@ -16,12 +16,12 @@ use mdoc_pii::{
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// A name a document restores, live where it is and forgotten where it
-/// goes: there it restores no more, until a move back.
+/// A name a document restores where it is, and no more where it goes, which
+/// forgot it, until a move back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskedName {
     pub id: NameId,
-    /// Its fullest wording, else its alias.
+    /// What the document and its replies restore for it now, else its alias.
     pub text: String,
 }
 
@@ -85,16 +85,28 @@ fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
 }
 
 /// The names `carried` restores in `from`, in its text, its replies or a
-/// late reply, that `to` forgot: what a move there asks about.
+/// late reply, that `to` forgot: what a move there asks about. Each is
+/// asked once, as the name it shows as: one merged into a name `to` forgot
+/// restores that name's words no more.
 pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<AskedName> {
     let answered = answered(carried, from);
     let applied = carried.review.applied.iter().map(|at| &at.name.name);
-    let used: HashSet<&NameId> = applied.chain(&answered).collect();
+    let lost: HashSet<&str> = (applied.chain(&answered))
+        .filter(|id| from.standing(id) == Standing::Live)
+        .filter_map(|id| {
+            let shown = from.shown_id(id).unwrap_or(id);
+            (to.forgot(id) || to.forgot(shown)).then_some(shown)
+        })
+        .collect();
     (from.names.iter())
-        .filter(|name| !name.forgotten && used.contains(&name.id) && to.forgot(&name.id))
-        .map(|name| AskedName {
-            id: name.id.clone(),
-            text: (name.own("")).map_or_else(|| name.alias.clone(), |(_, text)| text.to_string()),
+        .filter(|name| lost.contains(name.id.as_str()))
+        .map(|name| {
+            let shown = (from.primary(&name.id))
+                .and_then(|at| from.name(&at.name)?.text(&at.wording).map(str::to_string));
+            AskedName {
+                id: name.id.clone(),
+                text: shown.unwrap_or_else(|| name.alias.clone()),
+            }
         })
         .collect()
 }
@@ -119,14 +131,18 @@ pub fn carry(
     // what it names comes for another use (#1581, seed 42000019).
     let pending: HashSet<u64> = review.pending.iter().map(|m| m.wording).collect();
     let sources: HashSet<u64> = review.wordings.iter().filter_map(|w| w.source).collect();
-    // A move brings no wording the document does not use (#1781, seed
-    // 1000621): text matched only by the table it leaves, of a name the
-    // table it joins does not hold, is no use; one the document's own
-    // finding found, a mark or a replacement still is.
+    // A move brings no wording the document does not use (#1781): text
+    // matched only by the table it leaves, of a name the table it joins
+    // does not hold, is no use; one the document's own finding found, one
+    // the user decided, a mark or a replacement still is.
     let found = |wording: &SavedWording| {
-        let held = |r: &NameRef| joins.standing(&r.name) == Standing::Live;
+        let used = |r: &NameRef| {
+            let text = from.name(&r.name).and_then(|name| name.text(&r.wording));
+            joins.standing(&r.name) == Standing::Live
+                || text.is_some_and(|text| !from.movable(&r.name, text))
+        };
         (!wording.mentions.is_empty() || pending.contains(&wording.id))
-            && (wording.detected || wording.name.as_ref().is_none_or(held))
+            && (wording.detected || wording.name.as_ref().is_none_or(used))
     };
     let in_use = |wording: &SavedWording| {
         found(wording)
@@ -152,18 +168,13 @@ pub fn carry(
         })
     };
     let mut unnamed = review.clone();
+    unnamed.unname(|_, at| {
+        let name = from.name(&at.name).filter(|name| !name.forgotten)?;
+        joins.forgot(&at.name).then_some(name.category)
+    });
     for wording in &mut unnamed.wordings {
         unnamed.awaiting_discovery |= (found(wording) || pending.contains(&wording.id))
             && wording.name.as_ref().is_some_and(corrected);
-        let gone = (wording.name.as_ref()).filter(|r| joins.forgot(&r.name));
-        if let Some(name) = gone.and_then(|r| from.name(&r.name))
-            && !name.forgotten
-            && (pending.contains(&wording.id) || !wording.mentions.is_empty())
-        {
-            wording.category = wording.category.or(Some(name.category));
-            (wording.name, wording.own) = (None, None);
-            continue;
-        }
         let applied = |r: &NameRef| review.applied.iter().any(|applied| applied.name == *r);
         let Some(name) = (wording.name.as_ref())
             .filter(|r| pending.contains(&wording.id) && !applied(r))
@@ -223,7 +234,9 @@ pub fn carry(
     admit(&incoming, &mut to).map_err(Refused::Names)?;
     let came = |id: &str| to.name(id).is_some();
     let mut landed: HashMap<&str, &str> = HashMap::new();
-    let apart = (incoming.names.iter()).any(|name| {
+    // One forgotten there is in no group.
+    let live = |name: &&IncomingName| to.standing(&name.id) == Standing::Live;
+    let apart = (incoming.names.iter().filter(live)).any(|name| {
         match (from.shown_id(&name.id), to.shown_id(&name.id)) {
             (Some(group), Some(there)) => *landed.entry(group).or_insert(there) != there,
             _ => false,

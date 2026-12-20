@@ -58,12 +58,9 @@ impl ReviewText {
             At::Replaced { id, .. } => {
                 let applied = (self.review.applied_occurrence(id))
                     .ok_or_else(|| CoreError::review("Document changed. Review it again."))?;
-                // A forgotten name has no words left to fix, and its alias
-                // is none of them (#1732).
-                if self.review.of_forgotten_name(applied) {
-                    return Err(CoreError::review(mdoc_pii::NAME_FORGOTTEN));
-                }
-                let original = self.review.applied_wording(applied).to_string();
+                // A name with no words, a forgotten one's too, has none to
+                // fix, and its alias is none of them (#1732).
+                let original = (self.review.split_wording(applied)).map_err(CoreError::review)?;
                 let mut text = self.text.clone();
                 text.replace_range(range.clone(), &original);
                 let wording = range.start..range.start + original.len();

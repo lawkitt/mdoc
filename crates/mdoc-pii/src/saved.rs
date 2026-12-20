@@ -17,7 +17,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt,
     ops::Range,
     sync::Arc,
@@ -252,9 +252,15 @@ fn by_name(
             let own = review.own_identity(variant.id).unwrap_or(variant.identity);
             let keys = keys_of(own);
             let name = refer(&keys, &variant.original);
-            // A forgotten name's wording: written as no name, it would come
-            // back a proposal.
-            if name.is_none() && keys.iter().any(gone) {
+            // A forgotten name's wording goes with it, unless the text shows
+            // it and the user decided nothing: written as no name, it comes
+            // back a proposal (#1996).
+            let decided = || {
+                store.kept(variant.id).is_some()
+                    || variant.mentions.is_empty()
+                        && !(review.candidates().iter()).any(|c| c.variant == variant.id)
+            };
+            if name.is_none() && keys.iter().any(gone) && decided() {
                 dropped.insert(variant.id);
                 return None;
             }
@@ -835,12 +841,29 @@ impl SavedReview {
         ok.then_some(()).ok_or(RestoreError::Mismatch)
     }
 
+    /// Each of its finds `gone` gives a category becomes a find of no name,
+    /// as a fresh detection's: what the text shows stays to decide. One
+    /// with no place in the text is left as it is.
+    pub fn unname(&mut self, gone: impl Fn(&SavedWording, &NameRef) -> Option<Category>) {
+        let pending: HashSet<u64> = self.pending.iter().map(|m| m.wording).collect();
+        for wording in &mut self.wordings {
+            if wording.mentions.is_empty() && !pending.contains(&wording.id) {
+                continue;
+            }
+            let category = wording.name.as_ref().and_then(|name| gone(wording, name));
+            if category.is_some() {
+                wording.category = wording.category.or(category);
+                (wording.name, wording.own) = (None, None);
+            }
+        }
+    }
+
     /// The review it holds over `text`, at editor history state `history`,
     /// its door `names`: an identity for each name it refers to and each
     /// name those show as, numbered from `next_id`, and one for each
     /// proposal's wordings, which `restore_names` names.
     fn open(
-        self,
+        mut self,
         text: &str,
         names: Arc<dyn Names>,
         history: u64,
@@ -870,6 +893,12 @@ impl SavedReview {
             }
         }
         let live = |id: &NameId| views.get(id).is_some_and(|v| !v.forgotten);
+        // The user decided nothing about a find of a name forgotten since
+        // (#1996); what they kept goes with the name.
+        self.unname(|wording, name| {
+            let view = views.get(&name.name).filter(|view| view.forgotten)?;
+            wording.keep.is_none().then_some(view.category)
+        });
         let mut store = Store {
             names,
             referred: &views,
@@ -881,7 +910,7 @@ impl SavedReview {
         };
         let mut awaiting_discovery = self.awaiting_discovery;
         // The wordings it keeps, with their text: their name's, which
-        // their places read too. One of a forgotten name is dropped.
+        // their places read too. A Keep of a forgotten name is dropped.
         // One with no name is a proposal, rebuilt from its mentions, else
         // its pending ones, and category (#1653, item 6); with neither,
         // discovery looks again. An edit before discovery settles leaves a

@@ -75,15 +75,16 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prompt = window.prompt(
+        let prompt = crate::ui::confirm_dialog::ask(
             PromptLevel::Critical,
             &text::remove_model_files(model.name()),
             Some(text::REMOVE_MODEL_KEEPS),
             &[text::REMOVE, crate::ui::text::CANCEL],
+            window,
             cx,
         );
         cx.spawn(async move |this, cx| {
-            if prompt.await.ok() == Some(0) {
+            if prompt.await == Some(0) {
                 let _ = this.update(cx, |this, cx| this.setup(model, true, cx));
             }
         })

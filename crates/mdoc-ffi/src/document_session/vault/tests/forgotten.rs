@@ -215,3 +215,63 @@ fn the_menu_of_a_forgotten_name_s_occurrence_shows_its_alias() {
         assert_eq!(text(&session), before, "{when}");
     }
 }
+
+/// #1996: names only proposed, forgotten in the names list, then the
+/// document opened and saved: each is proposed still, and nothing is
+/// handed over with them.
+#[test]
+fn a_proposed_name_forgotten_since_stays_proposed_when_opened() {
+    for between in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let names = ["Ann Ray", "Cyd Fox"];
+        let letter = session("Ann Ray and Cyd Fox came.", "Letter");
+        (letter.join_project(vault.clone(), project.clone())).unwrap();
+        propose(&letter, &names);
+        let id = letter.save_into_vault(vault.clone()).unwrap().id;
+        for name in names {
+            forget_group(&vault, &project, &id_of(&vault, &project, name)).unwrap();
+            if between || name == "Cyd Fox" {
+                let (opened, view) = reopened(&vault, &id);
+                assert_eq!(view.proposed, 2, "between {between}, {name} forgotten");
+                opened.save_into_vault(vault.clone()).unwrap();
+                assert!(vault.text_for_ai(id.clone()).is_err());
+            }
+        }
+    }
+}
+
+/// A name that is live with no words, brought by a link alone: its alias
+/// is none of them, so Fix the words has nothing to start from.
+#[test]
+fn fix_the_words_of_a_name_with_none_is_refused() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let [home, lease, third] =
+        ["Home", "Lease", "Third"].map(|name| vault.create_project(name.into()).unwrap().id);
+    let names = ["Ann Ray", "Bob Cox"];
+    let (_, one) = saved(&vault, Some(&home), "Ann Ray met Bob Cox.", &names, "One");
+    let names = ["Lee Kim", "Ann Ray"];
+    let (_, two) = saved(&vault, Some(&home), "Lee Kim left Ann Ray.", &names, "Two");
+    let to = |id: &str, project: &str| {
+        (vault
+            .move_document(id.into(), Some(project.into()), vec![])
+            .unwrap())
+        .done()
+        .unwrap()
+    };
+    to(&two.id, &third);
+    let [lee, ann] = names.map(|name| id_of(&vault, &third, name));
+    vault.merge_name(third, lee, ann).unwrap();
+    let (session, _) = reopened(&vault, &two.id);
+    let alias = in_order(&session)[1].range;
+    session.type_text(alias, "someone".into()).unwrap();
+    session.save_into_vault(vault.clone()).unwrap();
+    forget_group(&vault, &home, &id_of(&vault, &home, "Ann Ray")).unwrap();
+    to(&one.id, &lease);
+    to(&two.id, &lease);
+    let (session, _) = reopened(&vault, &one.id);
+    let mention = in_order(&session)[0].id;
+    assert!(session.fix_words_draft(mention).is_err());
+}

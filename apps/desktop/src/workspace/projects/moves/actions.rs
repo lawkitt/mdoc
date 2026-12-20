@@ -473,7 +473,7 @@ impl Workspace {
             .map(|project| project.name.clone())
             .unwrap_or_default();
         let names: Vec<&str> = names.iter().map(|name| name.text.as_str()).collect();
-        let answer = window.prompt(
+        let answer = crate::ui::confirm_dialog::ask(
             PromptLevel::Warning,
             &text::forgotten_there(&names, &place),
             Some(text::forgotten_there_detail(names.len())),
@@ -481,6 +481,7 @@ impl Workspace {
                 gpui::PromptButton::new(text::MOVE),
                 gpui::PromptButton::cancel(crate::ui::text::CANCEL),
             ],
+            window,
             cx,
         );
         if let Some(tab) = self.find_document(&DocumentId::Vault(document.clone()), None, cx) {
@@ -488,7 +489,7 @@ impl Workspace {
         }
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            if answer.await.ok() != Some(0) {
+            if answer.await != Some(0) {
                 return;
             }
             let _ = this.update_in(cx, |this, window, cx| {

@@ -5,14 +5,21 @@
 //! sheet (`ui::sheet`, which keeps Tab inside), and gives focus back where
 //! it was.
 //!
-//! Callers list the default button first; the dialog lays the buttons out in
+//! Callers ask through [`ask`], never `Window::prompt`: a window draws one
+//! question, and a second would take its place, which reads as Cancel.
+//! They list the default button first; the dialog lays the buttons out in
 //! the platform's order and fills the default.
 use crate::{ui, ui::style::Theme};
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, PromptButton, PromptResponse,
-    SharedString, Window, actions, div, prelude::*, px,
+    App, Context, EventEmitter, FocusHandle, Focusable, Global, KeyDownEvent, PromptButton,
+    PromptLevel, PromptResponse, SharedString, Task, Window, actions, div, prelude::*, px,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    future::poll_fn,
+    rc::Rc,
+    task::{Poll, Waker},
+};
 
 actions!(confirm_dialog, [Discard]);
 
@@ -50,6 +57,58 @@ pub fn install(theme: Rc<Cell<Theme>>, cx: &mut App) {
         }
         handle
     });
+}
+
+/// The questions waiting for the one that shows to be answered.
+#[derive(Default)]
+struct Waiting(Vec<Waker>);
+
+impl Global for Waiting {}
+
+/// Ask the user, after the question the window shows now, if any: the index
+/// of their answer in `answers`, or None when the window closed first.
+pub(crate) fn ask<T: Clone + Into<PromptButton>>(
+    level: PromptLevel,
+    message: &str,
+    detail: Option<&str>,
+    answers: &[T],
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<Option<usize>> {
+    let (message, detail) = (message.to_owned(), detail.map(str::to_owned));
+    let answers: Vec<PromptButton> = answers.iter().cloned().map(Into::into).collect();
+    let show = move |window: &mut Window, cx: &mut App| {
+        (!window.has_active_prompt())
+            .then(|| window.prompt(level, &message, detail.as_deref(), &answers, cx))
+    };
+    let mut shown = Ok(show(window, cx));
+    window.spawn(cx, async move |cx| {
+        let answer = loop {
+            match shown {
+                Ok(Some(answer)) => break answer.await.ok(),
+                Ok(None) => {
+                    let mut woken = false;
+                    poll_fn(|task| {
+                        if std::mem::replace(&mut woken, true) {
+                            return Poll::Ready(());
+                        }
+                        let waker = task.waker().clone();
+                        let _ = cx.update(|_, cx| cx.default_global::<Waiting>().0.push(waker));
+                        Poll::Pending
+                    })
+                    .await;
+                    shown = cx.update(&show);
+                }
+                Err(_) => break None,
+            }
+        };
+        // Each asks again for its turn: the first shows, the rest wait on.
+        let _ = cx.update(|_, cx| {
+            let waiting = std::mem::take(&mut cx.default_global::<Waiting>().0);
+            waiting.into_iter().for_each(Waker::wake);
+        });
+        answer
+    })
 }
 
 pub struct ConfirmDialog {

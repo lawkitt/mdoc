@@ -99,15 +99,16 @@ impl Workspace {
             aliases.push(alias.clone());
         }
         asked.sort();
-        let answer = window.prompt(
+        let answer = crate::ui::confirm_dialog::ask(
             gpui::PromptLevel::Critical,
             &text::forget_identity_question(&aliases),
             Some(&text::forget_identity_detail(aliases.len(), changed)),
             &[text::FORGET_IDENTITY, crate::ui::text::CANCEL],
+            window,
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            if answer.await.ok() == Some(0) {
+            if answer.await == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
                     // The group is read again under the write lock: one
                     // another window or handle changed meanwhile asks again.

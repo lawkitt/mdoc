@@ -42,9 +42,9 @@ pub struct IncomingName {
 
 impl Incoming {
     /// The names `uses` refers to, with the wordings its references stand
-    /// for now; for a reply's name that restores nothing in `to`, its
-    /// group's primary wording, with its holder; and each name on the links
-    /// of one `to` does not hold, with no wording.
+    /// for now; for a reply's name that restores nothing in `to`, its own
+    /// fullest wording and its group's primary one, with its holder; and
+    /// each name on the links of one `to` does not hold, with no wording.
     pub fn of(from: &NamesTable, uses: &Uses<'_>, to: &NamesTable) -> Self {
         let mut wordings: HashMap<&str, HashSet<&str>> = HashMap::new();
         let mut used: HashSet<&str> = HashSet::new();
@@ -66,6 +66,9 @@ impl Incoming {
             if to.primary(id).is_some() {
                 continue;
             }
+            // Its own words: its group may not come, or stand apart there.
+            let own = from.name(id).and_then(|name| name.own(""));
+            take(id, own.map(|(wording, _)| wording));
             if let Some(primary) = from.primary(id) {
                 take(&primary.name, Some(&primary.wording));
             }

@@ -791,9 +791,9 @@ impl Review {
             None => Some(applied.step.original_shared().clone()),
         }
     }
-    /// The wording New alias splits `applied` off under: its own words. A
-    /// forgotten name's is refused, as every other action on that name is:
-    /// no wording of it comes back, and its alias becomes none.
+    /// The wording New alias splits `applied` off under, and Fix the words
+    /// starts from: its own words. Refused for a name with none, as a
+    /// forgotten one's is: no wording comes back, and its alias becomes none.
     pub fn split_wording(&self, applied: &Applied) -> Result<Arc<str>, String> {
         self.own_words(applied).ok_or_else(|| NAME_FORGOTTEN.into())
     }

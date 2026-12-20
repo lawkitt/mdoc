@@ -34,15 +34,16 @@ impl Workspace {
         // Its documents' replies follow them; its own go either way.
         let replies = self.own_replies(&project_id);
         let answer = if count == 0 {
-            window.prompt(
+            crate::ui::confirm_dialog::ask(
                 PromptLevel::Critical,
                 &text::delete_project_question(&name),
                 Some(&text::delete_empty_detail(replies.len())),
                 &[text::DELETE_BUTTON, crate::ui::text::CANCEL],
+                window,
                 cx,
             )
         } else {
-            window.prompt(
+            crate::ui::confirm_dialog::ask(
                 PromptLevel::Warning,
                 &text::delete_project_question(&name),
                 Some(&text::delete_detail(count, replies.len())),
@@ -51,12 +52,13 @@ impl Workspace {
                     gpui::PromptButton::new(text::DELETE_DOCUMENTS),
                     gpui::PromptButton::cancel(crate::ui::text::CANCEL),
                 ],
+                window,
                 cx,
             )
         };
         cx.spawn_in(window, async move |this, cx| {
             // An empty Project has no documents to move.
-            let documents = match answer.await.ok() {
+            let documents = match answer.await {
                 Some(0) => ProjectDocuments::MoveToUnfiled,
                 Some(1) if count > 0 => ProjectDocuments::Delete,
                 _ => return,

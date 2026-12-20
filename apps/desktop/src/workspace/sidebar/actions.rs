@@ -409,7 +409,7 @@ impl Workspace {
             many => super::text::delete_many(many.len()),
         };
         let detail = super::text::delete_detail(documents.len());
-        let answer = window.prompt(
+        let answer = crate::ui::confirm_dialog::ask(
             PromptLevel::Critical,
             &title,
             Some(detail),
@@ -417,10 +417,11 @@ impl Workspace {
                 gpui::PromptButton::new(super::text::DELETE),
                 gpui::PromptButton::cancel(crate::ui::text::CANCEL),
             ],
+            window,
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            if answer.await.ok() != Some(0) {
+            if answer.await != Some(0) {
                 return;
             }
             let _ = this.update_in(cx, |this, window, cx| {
