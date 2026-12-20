@@ -1,0 +1,5 @@
+# Clara Moss has an id of her letter's own table and one of a Project, linked
+# there by the same wording. A move to a new Project brings the first with
+# no wording, and only the letter's own table, from when it was Unfiled,
+# says whose it is: the search's record did not look there.
+(1960000475, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Move, 0, 0, true), op(UndoMove, 0, 0, true), op(Apply, 0, 0, true), op(Move, 0, 0, true), op(MoveNew, 0, 0, true), op(Merge, 0, 0, true), ])

@@ -1041,12 +1041,15 @@ impl Run<'_> {
         // to the name's own people, or, with none, to someone.
         let same = self.same(document);
         let held = self.held();
-        let elsewhere: Vec<_> = (held.names.values().chain(held.unfiled.values()))
+        let elsewhere: Vec<NameRow> = (held.names.into_values())
+            .chain(held.unfiled.into_values())
+            .chain(self.world.own_unfiled.values().cloned())
             .flatten()
             .collect();
         for side in [from, into] {
             // One that came with a move for a name linked to it brought no
-            // wording: another table that holds its id says whose it is.
+            // wording: another table that holds its id, or a document's own
+            // from when it was Unfiled, says whose it is.
             let own = match names_of(side) {
                 own if own.is_empty() => (elsewhere.iter())
                     .filter(|row| row.id == side.id)
