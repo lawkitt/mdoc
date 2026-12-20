@@ -830,19 +830,23 @@ impl Tracking {
     }
     /// Identity correction retains the original, rather than adding an alias as
     /// another restoration layer. Undo still retains the previous exact Step.
+    /// A plan given a wording in `wordings` keeps that as its original.
     pub(crate) fn prepare_corrections(
         &mut self,
         plans: &[ReplacementPlan],
         names: &[StepName],
+        wordings: &[Option<Arc<str>>],
     ) -> Vec<Applied> {
         type CorrectionKey = (Arc<str>, Arc<str>, Category, u64, StepName);
         let mut shared: HashMap<CorrectionKey, Arc<Step>> = HashMap::new();
         let added = self.prepare(plans, names);
         added
             .into_iter()
-            .map(|mut a| {
+            .enumerate()
+            .map(|(at, mut a)| {
                 if let Some(old) = a.step.predecessor.as_ref() {
-                    let before: Arc<str> = old.original().into();
+                    let before: Arc<str> = (wordings.get(at).cloned().flatten())
+                        .unwrap_or_else(|| old.original().into());
                     let key = (
                         before.clone(),
                         a.step.after.clone(),

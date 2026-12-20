@@ -873,14 +873,26 @@ impl Review {
     ) -> Vec<Applied> {
         self.revision.advance();
         let names: Vec<_> = names.into_iter().map(|name| (Some(name), true)).collect();
-        self.tracking.prepare_corrections(plans, &names)
+        self.tracking.prepare_corrections(plans, &names, &[])
     }
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
         self.revision.advance();
         // Read without writing: a wording joins a name only when it joins
         // an identity or is pinned (#1653).
         let names = self.step_names(plans);
-        self.tracking.prepare_corrections(plans, &names)
+        // A replaced occurrence moved to another name keeps the words its
+        // name's table resolved it to, the ones the move gave that name
+        // (`name_moves`), never words a narrowing erased since (#1989's
+        // review, finding 3).
+        let wordings: Vec<Option<Arc<str>>> = (plans.iter().zip(&names))
+            .map(|(plan, (name, _))| {
+                let applied = self.tracking.at(&plan.range)?;
+                let moved =
+                    (name.as_ref()).map(|n| &n.name) != applied.step.name.as_ref().map(|n| &n.name);
+                (moved && !self.of_forgotten_name(applied)).then(|| self.applied_wording(applied))
+            })
+            .collect();
+        self.tracking.prepare_corrections(plans, &names, &wordings)
     }
     /// A moved document's Keeps of wordings `holders` (the Project it
     /// joins) knows as a name, with one holder or several, become

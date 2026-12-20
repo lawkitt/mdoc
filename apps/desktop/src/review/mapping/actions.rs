@@ -405,7 +405,9 @@ impl DocumentView {
         // A replaced mention moved to another name brings that name its
         // wording, or nothing changes (#1971).
         if let Err(error) = self.pii.review.name_moves(&plans) {
-            self.pii.review.restore_identity_snapshot(old);
+            if !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot()) {
+                self.pii.review.restore_identity_snapshot(old);
+            }
             self.pii.error = Some(error);
             cx.notify();
             return;

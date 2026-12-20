@@ -378,7 +378,11 @@ impl ReviewText {
         // A replaced mention moved to another name brings that name its
         // wording, or nothing changes (#1971).
         if let Err(error) = self.review.name_moves(&plans) {
-            self.review.restore_identity_snapshot(old);
+            // As a refusal before it: a document unchanged stays so, and
+            // leaves nothing to save (#1989's review, finding 4).
+            if !Arc::ptr_eq(&old, &self.review.identity_snapshot()) {
+                self.review.restore_identity_snapshot(old);
+            }
             return Err(CoreError::review(error));
         }
         self.commit_plans(&plans, Some(old))?;

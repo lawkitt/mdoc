@@ -2398,10 +2398,28 @@ fn same_as_lee_refused(vault: &Arc<Vault>, session: &DocumentSession, message: O
     if let Some(message) = message {
         assert_eq!(refused.to_string(), message);
     }
+    same_as_lee_unchanged(&view, session);
+    session.save_into_vault(vault.clone()).expect("the save");
+}
+
+/// Same as Lee on the first mention, refused: nothing changes.
+fn same_as_lee_refused_only(session: &DocumentSession) {
+    let view = session.snapshot().unwrap();
+    let mut mentions = view.mentions.iter().collect::<Vec<_>>();
+    mentions.sort_by_key(|m| m.range.start);
+    let same = ReviewAction::SameAs {
+        mention: mentions[0].id,
+        scope: crate::document_session::review::Scope::This,
+        target: mentions.last().unwrap().identity.unwrap(),
+    };
+    session.review(same).unwrap_err();
+    same_as_lee_unchanged(&view, session);
+}
+
+fn same_as_lee_unchanged(view: &ReviewSnapshot, session: &DocumentSession) {
     let after = session.snapshot().unwrap();
     assert_eq!((&after.text, &after.mentions), (&view.text, &view.mentions));
     assert_eq!(after.undo_step, view.undo_step);
-    session.save_into_vault(vault.clone()).expect("the save");
 }
 
 /// A forgotten name's replaced mention is not moved by Same as: its
@@ -2502,4 +2520,149 @@ fn same_as_after_words_narrowed_elsewhere_moves_the_wording_shown() {
             "{held:?}"
         );
     }
+}
+
+/// #1989's review, finding 1: Ann forgotten through another handle of
+/// the Vault, which this one has not followed: Same as Lee is refused,
+/// "Ann" comes back into no name, and the document still saves.
+#[test]
+fn same_as_on_a_name_forgotten_through_another_handle_is_refused() {
+    let (scratch, handle, project, session, _) = ann_and_lee_saved();
+    let other = vault(&scratch);
+    let vault = handle;
+    forget_group(&other, &project, &name_of(&other, &project, "Ann")).unwrap();
+    let view = session.snapshot().unwrap();
+    let mut mentions = view.mentions.clone();
+    mentions.sort_by_key(|m| m.range.start);
+    let same = ReviewAction::SameAs {
+        mention: mentions[0].id,
+        scope: crate::document_session::review::Scope::This,
+        target: mentions[1].identity.unwrap(),
+    };
+    let refused = session.review(same).map(|_| ()).map_err(|e| e.to_string());
+    assert_eq!(refused, Err("This name was forgotten.".to_string()));
+    let after = session.snapshot().unwrap();
+    assert_eq!((&after.text, after.undo_step), (&view.text, view.undo_step));
+    session.save_into_vault(vault.clone()).expect("the save");
+    let held = table(&other, mdoc_vault::Owner::Project(project));
+    assert!(!held.iter().any(|(_, w)| w.contains("Ann")), "{held:?}");
+}
+
+/// #1989's review, finding 2: the first Ann moved to Lee, so Lee holds
+/// "Ann"; Ann forgotten, then Same as Lee on the second: refused, as a
+/// forgotten name's mention always is.
+#[test]
+fn same_as_on_a_forgotten_mention_is_refused_where_its_target_holds_the_wording() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let (session, _) = saved(
+        &vault,
+        Some(&project),
+        "Ann met Lee. Ann left.",
+        &["Ann", "Lee"],
+        "Letter",
+    );
+    let ordered = |session: &DocumentSession| {
+        let mut mentions = session.snapshot().unwrap().mentions;
+        mentions.sort_by_key(|m| m.range.start);
+        mentions
+    };
+    let lee = ordered(&session)[1].identity.unwrap();
+    let same = |mention: u64| ReviewAction::SameAs {
+        mention,
+        scope: crate::document_session::review::Scope::This,
+        target: lee,
+    };
+    session.review(same(ordered(&session)[0].id)).unwrap();
+    session.save_into_vault(vault.clone()).unwrap();
+    let ann = (vault.project_names(project.clone()).unwrap().into_iter())
+        .find(|n| n.wordings.iter().any(|w| w == "Ann") && !n.wordings.iter().any(|w| w == "Lee"))
+        .unwrap()
+        .id;
+    forget_group(&vault, &project, &ann).unwrap();
+    session.follow_names().unwrap();
+    let view = session.snapshot().unwrap();
+    let refused = session.review(same(ordered(&session)[2].id));
+    assert_eq!(
+        refused.map(|_| ()).map_err(|e| e.to_string()),
+        Err("This name was forgotten.".to_string()),
+        "{}",
+        view.text
+    );
+}
+
+/// #1989's review, finding 3: after "Mr Ann Lee" was narrowed to "Ann
+/// Lee" elsewhere, Same as Bob before a reopen: Keep and a reply give the
+/// words shown, never the erased ones.
+#[test]
+fn same_as_after_words_narrowed_elsewhere_restores_the_words_shown() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let (letter, _) = saved(
+        &vault,
+        Some(&project),
+        "Mr Ann Lee signed.",
+        &["Mr Ann Lee"],
+        "Letter",
+    );
+    let (claim, _) = saved(
+        &vault,
+        Some(&project),
+        "Mr Ann Lee paid Bob.",
+        &["Mr Ann Lee", "Bob"],
+        "Claim",
+    );
+    let mention = letter.snapshot().unwrap().mentions[0].id;
+    let narrow = ReviewAction::FixWords {
+        mention,
+        words: TextRange { start: 3, end: 10 },
+    };
+    letter.review(narrow).unwrap();
+    letter.save_into_vault(vault.clone()).unwrap();
+    claim.follow_names().unwrap();
+    let view = claim.snapshot().unwrap();
+    let alias = |alias: &str| {
+        let m = (view.mentions.iter())
+            .find(|m| m.alias.as_deref() == Some(alias))
+            .unwrap();
+        (m.id, m.identity.unwrap())
+    };
+    let (ann, bob) = (alias("PERSON_1"), alias("PERSON_2"));
+    let same = ReviewAction::SameAs {
+        mention: ann.0,
+        scope: crate::document_session::review::Scope::This,
+        target: bob.1,
+    };
+    claim.review(same).unwrap();
+    let view = claim.snapshot().unwrap();
+    let moved = view.mentions.iter().find(|m| m.id == ann.0).unwrap();
+    assert_eq!(moved.original, "Ann Lee");
+    let reply = claim.restore_reply("PERSON_2 called.".into()).unwrap();
+    assert_eq!(reply.text, "Ann Lee called.");
+    let keep = ReviewAction::Keep {
+        mention: ann.0,
+        scope: crate::document_session::review::Scope::This,
+    };
+    assert_eq!(claim.review(keep).unwrap().text, "Ann Lee paid PERSON_2.");
+}
+
+/// #1989's review, finding 4: a refused Same as leaves a clean document
+/// with nothing to save.
+#[test]
+fn a_refused_same_as_leaves_nothing_to_save() {
+    let (_scratch, vault, project, session, _) = ann_and_lee_saved();
+    forget_group(&vault, &project, &name_of(&vault, &project, "Ann")).unwrap();
+    session.follow_names().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(
+        session
+            .save_pending_into_vault(vault.clone())
+            .unwrap()
+            .is_none()
+    );
+    same_as_lee_refused_only(&session);
+    let left = session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(left.is_none(), "a refusal left a save");
 }

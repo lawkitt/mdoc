@@ -589,14 +589,27 @@ impl Review {
     /// door refuses after that is the error; a wording written before it
     /// stays, unused, as an Undo leaves one.
     pub fn name_moves(&mut self, plans: &[ReplacementPlan]) -> Result<(), String> {
-        let names = self.step_names(plans);
         let door = self.names.names.clone();
+        // Its names as stored: a Forget made through another handle of the
+        // Vault counts though this review has not followed it (#1989's
+        // review, finding 1). Following stays the review's own: a reload
+        // moves no revision it follows by.
+        door.reload().map_err(|e| e.to_string())?;
+        let names = self.step_names(plans);
         let mut moves = Vec::new();
         for (plan, (name, pinned)) in plans.iter().zip(names) {
             let Some(applied) = self.tracking.at(&plan.range) else {
                 continue;
             };
-            if name.is_some() || pinned || self.same_group(plan.identity, applied.step.identity) {
+            if self.same_group(plan.identity, applied.step.identity) {
+                continue;
+            }
+            // A forgotten name's mention moves nowhere, even to a name
+            // that holds its wording already (finding 2).
+            if self.of_forgotten_name(applied) {
+                return Err(crate::NAME_FORGOTTEN.into());
+            }
+            if name.is_some() || pinned {
                 continue;
             }
             let Some(key) = (self.identity(plan.identity)).map(|i| i.key.clone()) else {
