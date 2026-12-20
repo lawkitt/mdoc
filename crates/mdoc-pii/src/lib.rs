@@ -875,27 +875,50 @@ impl Review {
         self.tracking.prepare_corrections(plans, &names)
     }
     /// At an open: the wordings Fix the words set aside, which nobody kept,
-    /// proposed again where one name holds them. A Keep stays as it is: its
-    /// move into another table asked it again there. Whether one was.
+    /// proposed again where one name holds them and a place of them holds no
+    /// mention yet: one that does, as the corrected words do, stays. A Keep
+    /// stays as it is: its move into another table asked it again there.
+    /// Whether one was.
     pub fn propose_set_aside(&mut self) -> bool {
         let door = self.names.names.clone();
-        let held: Vec<(u64, names::NameView)> = (self.variants().iter())
+        let set_aside: Vec<(u64, names::NameView)> = (self.variants().iter())
             .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
             .filter_map(|v| match door.held(v.category, &v.original)? {
                 names::Named::One(at) => Some((v.id, door.name(&at.name)?)),
                 names::Named::Several(_) => None,
             })
             .collect();
-        for (variant, name) in &held {
+        if set_aside.is_empty() {
+            return false;
+        }
+        let held: Vec<Range<usize>> = (self.candidates().iter().map(|c| c.range.clone()))
+            .chain(self.applied().iter().map(|a| a.range.clone()))
+            .chain(self.tracking.exclusions.iter().map(|e| e.range.clone()))
+            .chain(self.tracking.assignments.iter().map(|a| a.range.clone()))
+            .collect();
+        for (variant, _) in &set_aside {
+            self.set_kept(*variant, false);
+        }
+        let source = self.source.clone();
+        self.refresh(&source);
+        let (free, taken): (Vec<_>, Vec<_>) = set_aside.into_iter().partition(|(variant, _)| {
+            (self.variant(*variant).into_iter())
+                .flat_map(|variant| &variant.mentions)
+                .any(|place| !held.iter().any(|range| overlaps(range, place)))
+        });
+        for (variant, _) in taken {
+            self.set_kept(variant, true);
+        }
+        for (variant, name) in &free {
             let target = self.identity_by_key(&name.id).unwrap_or_else(|| {
                 self.revision.advance();
                 let alias = name.alias.clone();
                 self.add_identity(name.category, None, name.id.clone(), alias)
             });
-            self.set_kept(*variant, false);
             let _ = self.link_variant(*variant, target);
         }
-        !held.is_empty()
+        self.refresh(&source);
+        !free.is_empty()
     }
     /// Rewrite `source`, this review's text at history state `history`,
     /// with `plans` (alias corrections) as one edit outside any editor, as
