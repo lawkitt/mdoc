@@ -475,3 +475,33 @@ fn old_words_typed_after_a_correction_are_proposed_after_a_reopen() {
         }
     }
 }
+
+/// #1982: the second person's mention, merged into the first, reopened, kept
+/// and replaced again, is the second person's once they come apart.
+#[test]
+fn a_merged_mention_kept_and_replaced_after_a_reopen_stays_its_own() {
+    for two in [Two::Merged, Two::MergedInTheList] {
+        for between in [false, true] {
+            let case = format!("{two:?}, reopened between {between}");
+            let mut letter = Letter::new("Alex met Lee. Alex left.", "Alex", two, true, &case);
+            letter.reopen(&case);
+            let (mention, scope) = (letter.mentions()[2].id, Scope::This);
+            letter.review(ReviewAction::Keep { mention, scope });
+            let text = letter.session.snapshot().unwrap().text;
+            assert!(text.ends_with("Alex left."), "{case}: {text}");
+            if between {
+                letter.reopen(&case);
+            }
+            let mention = letter.mentions()[2].id;
+            letter.review(ReviewAction::Replace { mention, scope });
+            letter.save(&case);
+            letter.in_list(|vault, project, second| vault.unmerge_name(project, second).unwrap());
+            for _ in 0..2 {
+                let shown = letter.shown();
+                assert_eq!(shown[0], ("Alex".into(), "PERSON_1".into()), "{case}");
+                assert_eq!(shown[2], ("Alex".into(), "PERSON_3".into()), "{case}");
+                letter.reopen(&case);
+            }
+        }
+    }
+}
