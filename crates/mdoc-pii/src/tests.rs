@@ -4774,7 +4774,6 @@ fn fixed_words_its_store_refuses_leave_the_review_as_it_was() {
     let group = (review.add_manual(source, 0..13, Category::Organization)).unwrap();
     review.keep(group, Some(22..35));
     review.refresh(source);
-    let identity = review.variant_identity(group);
     let kept = review.kept_mentions();
     let variants = review.variants().len();
     review.set_names(Arc::new(Refusing(
@@ -4782,7 +4781,7 @@ fn fixed_words_its_store_refuses_leave_the_review_as_it_was() {
         &["add_wording", "new_name"],
     )));
     let change = crate::fix_words::WordsChange::new(source, &(0..13), &(0..4));
-    let fixed = review.fix_words(source, &change, identity, Category::Organization, true);
+    let fixed = review.fix_words(source, &change, &(0..13), &[], Category::Organization, true);
     assert_eq!(fixed, Err(NameError::Store("read-only".into()).to_string()));
     assert_eq!(review.kept_mentions(), kept);
     assert_eq!(review.variants().len(), variants);
@@ -4817,7 +4816,7 @@ fn a_narrowing_corrects_the_old_wording_until_undone() {
         let before = review.identity_snapshot();
         let variants = review.variants().len();
         let change = crate::fix_words::WordsChange::new(source, &(0..10), &(3..10));
-        let fixed = review.fix_words(source, &change, identity, Category::Person, true);
+        let fixed = review.fix_words(source, &change, &(0..10), &[], Category::Person, true);
         if refused {
             assert_eq!(fixed, Err(NameError::Store("read-only".into()).to_string()));
             assert_eq!(review.variants().len(), variants);

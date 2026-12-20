@@ -47,7 +47,8 @@ wording with its name and decides no find.
 | A move, where the name is new | attached; given if a decision that stays behind held it | as it was | given | left |
 | A move, where the name holds it | as that table has it | same | same | same |
 | Forget | gone | gone | gone | gone |
-| Fix the words | stands for the new words, which take its state | same | same | same |
+| Fix the words, narrower | stands for the new words, which take its state | same | same | same |
+| the same, otherwise: the new words | attached | as it was | attached | attached |
 
 Undo and Redo change only a wording still as the step left it: one another
 document's step changed since stays as it is.

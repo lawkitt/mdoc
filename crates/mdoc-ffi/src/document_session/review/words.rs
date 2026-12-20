@@ -9,6 +9,7 @@ use mdoc_history::SourceEdit;
 use mdoc_pii::{
     Category,
     fix_words::{self, WordsChange},
+    names::NameId,
 };
 use std::{collections::HashMap, ops::Range};
 
@@ -124,10 +125,9 @@ impl ReviewText {
     }
 
     /// Fix the words: the mention at `range` takes `words` of its draft;
-    /// the new wording replaces the old one everywhere it fits, in the
-    /// mention's identity (or the one whose wording it is already), a
-    /// replaced mention staying replaced and a kept one kept. One step;
-    /// the same words change nothing.
+    /// the new wording replaces the old one everywhere it fits, each mention
+    /// staying its own name's, a replaced one replaced and a kept one kept.
+    /// One step; the same words change nothing.
     pub fn fix_words(&mut self, range: Range<usize>, words: Range<usize>) -> Result<(), CoreError> {
         let (draft, target) = self.words_target(&range, words)?;
         if target == draft.wording {
@@ -152,15 +152,21 @@ impl ReviewText {
             let reach = document.review.words_reach(&document.text, &change);
             // The name's old wording, followed through each change.
             let mut focus = range;
-            // Replaced mentions put back, and the identity each had.
-            let mut restored: Vec<(Range<usize>, u64)> = Vec::new();
+            // Replaced mentions put back, and the name each is of.
+            let mut restored: Vec<(Range<usize>, Option<NameId>)> = Vec::new();
             if !reach.applied.is_empty() {
-                let owners: HashMap<(usize, usize), u64> = document
+                let own = |a: &mdoc_pii::tracking::Applied| match &a.step.name {
+                    Some(name) => Some(name.name.clone()),
+                    None => (document.review.identity(a.step.identity))
+                        .map(|i| i.key.clone())
+                        .filter(|key| !key.is_empty()),
+                };
+                let owners: HashMap<(usize, usize), Option<NameId>> = document
                     .review
                     .applied()
                     .iter()
                     .filter(|a| reach.applied.contains(&a.id))
-                    .map(|a| ((a.range.start, a.range.end), a.step.identity))
+                    .map(|a| ((a.range.start, a.range.end), own(a)))
                     .collect();
                 let ids = reach.applied.iter().copied().collect();
                 let edits = document.revert_applied(&ids, Reverted::Proposed)?;
@@ -168,7 +174,7 @@ impl ReviewText {
                 for (r, text) in &edits {
                     let start = r.start.saturating_add_signed(shift);
                     if let Some(owner) = owners.get(&(r.start, r.end)) {
-                        restored.push((start..start + text.len(), *owner));
+                        restored.push((start..start + text.len(), owner.clone()));
                     }
                     shift += text.len() as isize - r.len() as isize;
                 }
@@ -177,25 +183,24 @@ impl ReviewText {
             let source = document.text.clone();
             let variant = document
                 .checkpoint(|review| {
-                    review.fix_words(&source, &change, identity, category, reach.everywhere)
+                    review.fix_words(
+                        &source,
+                        &change,
+                        &focus,
+                        &restored,
+                        category,
+                        reach.everywhere,
+                    )
                 })?
                 .map_err(CoreError::review)?;
-            // The identity the new words joined: the name's own, or the one
-            // whose wording they are already.
-            let joined = document.review.variant_identity(variant);
             let mut focus = change.range_at(&focus);
-            // Replaced again, each under the identity it had, or the one the
-            // name's identity joined.
+            // Replaced again, each under its own name.
             if !restored.is_empty() {
-                let assigned: HashMap<(usize, usize), u64> = restored
-                    .iter()
-                    .map(|(r, owner)| {
-                        let words = change.range_at(r);
-                        let owner = match joined {
-                            Some(joined) if Some(*owner) == identity => joined,
-                            _ => *owner,
-                        };
-                        ((words.start, words.end), owner)
+                let assigned: HashMap<(usize, usize), u64> = (restored.iter())
+                    .filter_map(|(range, _)| {
+                        let words = change.range_at(range);
+                        let owner = document.review.occurrence_identity(variant, &words)?;
+                        Some(((words.start, words.end), owner))
                     })
                     .collect();
                 let plans: Vec<_> = document

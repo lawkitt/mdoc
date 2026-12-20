@@ -132,9 +132,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 - New alias for some occurrences is `new_name` and those references
   pointed at it; its Undo points them back.
 - Forget asks first, leaves no step and has no opposite.
-- Fix the words makes the old wording stand for the new one: `Correct`,
-  whose Undo puts the old text back
-  ([names-saved.md](names-saved.md#references)).
+- Fix the words is a `Correct` per name it narrows, whose Undo puts the old
+  text back ([names-saved.md](names-saved.md#references)).
 - A `NameStep` whose name was forgotten since is skipped with a notice;
   Undo leaves an occurrence of a name forgotten since where it is
   (Decision 52).

@@ -14,6 +14,11 @@
   name and you kept one mention as written, opening the document again
   turned it into a proposal for the other person
   ([#1983](https://github.com/lawkitt/mdoc/issues/1983)).
+- **Fix the words keeps each mention with its own person.** When two people
+  shared a wording, correcting it made them one person or stopped the
+  document from saving
+  ([#1982](https://github.com/lawkitt/mdoc/issues/1982),
+  [#1987](https://github.com/lawkitt/mdoc/issues/1987)).
 - **Same as on one mention settles that mention only.** A new mention of the
   same word is no longer taken for that person
   ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).

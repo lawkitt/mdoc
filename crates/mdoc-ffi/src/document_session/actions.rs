@@ -43,8 +43,9 @@ pub enum ReviewAction {
     /// Fix the words: the mention takes `words`, a range of its
     /// draft (`DocumentSession::fix_words_draft`, where a replaced mention
     /// shows its original); the new wording replaces the old one
-    /// everywhere it fits, keeping the identity and its alias, or joins the
-    /// identity whose wording it is already. One undo step.
+    /// everywhere it fits, each mention keeping its own name; one whose name
+    /// only mdoc told apart goes where a new find of the new wording goes.
+    /// One undo step.
     FixWords {
         mention: u64,
         words: TextRange,

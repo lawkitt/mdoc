@@ -92,7 +92,7 @@ fn check(script: &str) -> Result<(), String> {
             "list-rename" => {
                 (vault.rename_name(project.clone(), id(name), other.into())).unwrap();
             }
-            "forget" => drop(forget_group(&vault, &project, &id(name)).unwrap()),
+            "forget" => forget_group(&vault, &project, &id(name)).unwrap(),
             // To the second Project, opened again there.
             "move" => {
                 let saved = session.save_into_vault(vault.clone()).unwrap().id;

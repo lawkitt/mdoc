@@ -115,5 +115,11 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - A mention the user gives to another name gives that name the mention's
   own words first, then refers to them there; refused, for a forgotten
   name at either end, nothing changes (#1971).
-- Fix the words makes the old wording stand for the new one, so every
-  document's reference to it reads the new words.
+- Fix the words keeps each corrected mention its own name's, and each of
+  those names gets the new words (#1982, #1987). Where only mdoc told that
+  name apart (no pin, mark by hand, merge or Rename, and the old wording
+  attached), the mention goes where a new find of the new words goes.
+- Narrower words stand for the old wording in those names, so every
+  document's reference to it reads them.
+- A wording Fix the words set aside is proposed again when a document opens
+  on a phone, but not over a mention the review has.

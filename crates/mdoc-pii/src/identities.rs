@@ -1105,6 +1105,11 @@ impl Review {
         self.variant_lineage(group)
             .any(|g| g.priority > 0 || g.recognizer == Some(super::Recognizer::Propagation))
     }
+    /// Marked by hand, or a spelling of such a wording, the mark in place.
+    pub(super) fn marked_by_hand(&self, group: u64) -> bool {
+        self.variant_lineage(group)
+            .any(|g| self.mark_priority(g) > 0)
+    }
     /// The variants whose wordings this review knows: pending, replaced and
     /// kept ones, not those of a mark taken back.
     pub fn known_variants(&self) -> impl Iterator<Item = &super::Variant> {
