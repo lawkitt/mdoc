@@ -299,9 +299,13 @@ impl Document {
         self.review.read_names()?;
         // What is still to decide is as the table has it before an action on
         // it; Undo and Redo reach a state already there.
-        if !matches!(action, A::Undo | A::Redo) {
-            (self.review.review.bring_up()).map_err(CoreError::review)?;
+        let review = &mut self.review.review;
+        match action {
+            A::Undo | A::Redo => Ok(false),
+            A::FixWords { .. } => review.bring_up_to_fix(),
+            _ => review.bring_up(),
         }
+        .map_err(CoreError::review)?;
         match action {
             A::Replace { mention, scope } => {
                 let range = self.mention(mention)?;

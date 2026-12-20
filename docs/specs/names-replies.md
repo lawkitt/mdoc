@@ -169,10 +169,9 @@ reply alone.
   takes that binding, unless the reply binds it to two names.
 - Desktop: a click on a red token on the Reply page or in a box's Reply
   view opens the menu, a box's only after its draft is saved, as a writer
-  job, as a new reply when its own was deleted; the choice names that
-  reply by its id. iOS: the Reply pane's
+  job, as a new reply when its own was deleted; the choice names it by id. iOS: the Reply pane's
   Who is button. Leave unresolved stores nothing.
 - Desktop: a deleted reply empties a box whose document is not where it
-  belonged, and a Project delete each member's box not holding its
-  document's own reply unedited (#1892): its aliases could name someone
-  else there.
+  belonged, or moves after, and a Project delete each member's
+  box not holding its document's own reply unedited (#1892): its aliases
+  could name others.

@@ -18,6 +18,8 @@ pub struct Uses<'a> {
     pub refs: &'a [NameRef],
     pub assigned: &'a [NameId],
     pub replies: &'a [NameId],
+    /// Those it restores no more where it goes, as its user was told.
+    pub lost: &'a [NameId],
 }
 
 /// The names that come with a document, in the source's order.
@@ -79,10 +81,11 @@ impl Incoming {
                 take(&primary.name, Some(&primary.wording));
             }
         }
+        let gone = |id: &str| to.forgot(id) || uses.lost.iter().any(|lost| lost == id);
         // The links of a name held there are that table's own.
         let mut linked: HashSet<&str> = HashSet::new();
         for id in used.iter().copied().collect::<Vec<_>>() {
-            if to.standing(id) == Standing::Live || to.forgot(id) {
+            if to.standing(id) == Standing::Live || gone(id) {
                 continue;
             }
             let mut at = from.name(id);
@@ -101,7 +104,7 @@ impl Incoming {
             let come = wordings.get(name.id.as_str());
             come.is_some_and(|come| come.contains(wording.id.as_str()))
         };
-        Self::bring(from, &comes, &takes, &|id| to.forgot(id))
+        Self::bring(from, &comes, &takes, &gone)
     }
 
     /// The names of `from` that `comes` takes, each with the wordings of it

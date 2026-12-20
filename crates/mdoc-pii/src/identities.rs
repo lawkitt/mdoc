@@ -687,16 +687,26 @@ impl Review {
         }
         self.show_names();
     }
-    /// Variant `group`, a find of identity `from`, is `to`'s in every state
-    /// where it was `from`'s.
-    pub(super) fn reassign(&mut self, group: u64, from: u64, to: u64) {
+    /// Variant `group`, a find of identity `from`, is `to`'s now, and with
+    /// `before` in every state Undo and Redo reach where it was `from`'s.
+    pub(super) fn reassign(&mut self, group: u64, from: u64, to: u64, before: bool) {
         let lineage: Vec<u64> = self.variant_lineage(group).map(|g| g.id).collect();
+        let own = |variants: &HashMap<u64, u64>| {
+            (lineage.iter().find_map(|id| variants.get(id))).copied()
+        };
         let store = &mut self.identities;
-        for policy in std::iter::once(&mut store.policy).chain(store.history.values_mut()) {
-            let own = lineage.iter().find_map(|id| policy.variants.get(id));
-            if own == Some(&from) {
+        for policy in store.history.values_mut() {
+            let (was, to) = match before {
+                true => (Some(from), to),
+                // Where none is written it would follow the variant.
+                false => (None, from),
+            };
+            if own(&policy.variants) == was {
                 Arc::make_mut(policy).variants.insert(group, to);
             }
+        }
+        if own(&store.policy.variants) == Some(from) {
+            Arc::make_mut(&mut store.policy).variants.insert(group, to);
         }
         if let Some(variant) = self.candidates.variant_mut(group) {
             if variant.identity == from {

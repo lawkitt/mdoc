@@ -1691,7 +1691,8 @@ impl Review {
             {
                 let now = self.identity_of(original, category, link, None)?;
                 self.remember_normalized(original, category, now);
-                self.reassign(id, own, now);
+                // Undo reaches what was there: it stays `own`'s before.
+                self.reassign(id, own, now, false);
             }
             return Ok(id);
         }

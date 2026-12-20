@@ -82,6 +82,9 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   ([names-wordings.md](names-wordings.md)). A move back finds the
   choice as it was.
 - A name forgotten at either end comes forgotten, with no link or wording.
+  So does one that is one with the name the question gives and holds the
+  words it shows; one with other words keeps them
+  ([2026-12-20](https://github.com/lawkitt/mdoc/issues/1960#issuecomment-7890284889)).
   A find of one forgotten where it goes comes as a find of no name.
 - The saved review's text takes the alias each name shows where it goes, a
   forgotten name's own included; `left_off` is cleared.

@@ -189,6 +189,7 @@ impl Letters {
                 let words = TextRange { start, end };
                 act(ReviewAction::FixWords { mention, words })
             }
+            "save" => Ok(()),
             "all" => session.replace_all().map(drop).map_err(refused),
             "undo" if !session.snapshot().unwrap().can_undo => Err(Undone::Missing),
             "redo" if !session.snapshot().unwrap().can_redo => Err(Undone::Missing),

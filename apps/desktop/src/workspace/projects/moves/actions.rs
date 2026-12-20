@@ -359,6 +359,13 @@ impl Workspace {
                     let _ = self.write_tab_now(tab, &vault, cx);
                 }
                 let renumbered = moved.renumbered;
+                // The text of a deleted reply says no more which table reads
+                // it: its aliases would be someone else's here.
+                if let Some(view) = tab.and_then(|tab| self.tab_view(tab))
+                    && view.read(cx).reply.deleted()
+                {
+                    view.update(cx, |view, cx| view.empty_reply(window, cx));
+                }
                 self.took_move(&moved, gone.as_deref());
                 self.sync_members(&moved, &document, cx);
                 // The Project an Ask waited for: the one made, or the

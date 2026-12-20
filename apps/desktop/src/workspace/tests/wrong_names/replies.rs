@@ -720,6 +720,63 @@ fn a_move_where_a_name_was_forgotten_asks_and_a_move_back_restores_it(cx: &mut T
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
+    // Its reply deleted, the box keeps the text until the move is made.
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.delete_saved_reply(&id, window, cx);
+        tabs.activate(tab, window, cx);
+    });
+    settle(cx);
+    for (answer, text) in [("Cancel", anna), ("Move", (String::new(), String::new()))] {
+        move_tab(&tabs, cx, tab, Some(&project));
+        cx.simulate_prompt_answer(answer);
+        settle(cx);
+        let view = active(&tabs, cx);
+        assert_eq!(boxed(&view, cx), text, "{answer}, its reply deleted");
+    }
+}
+
+/// Two people of the same words, both forgotten where their document goes:
+/// the question has the words once.
+#[gpui::test]
+fn a_move_asks_about_the_same_words_once(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    let text = "Anna Petrova wrote. Anna Petrova left.";
+    let path = dir.path().join("a.md");
+    std::fs::write(&path, text).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
+    cx.run_until_parked();
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = active(&tabs, cx);
+    let last = text.rfind("Anna").unwrap();
+    let finds = [0, last].map(|at| mdoc_pii::Detection {
+        range: at..at + "Anna Petrova".len(),
+        category: Person,
+        score: 0.9,
+        recognizer: mdoc_pii::Recognizer::Model,
+    });
+    view.update_in(cx, |view, window, cx| {
+        view.scan_finding(finds.to_vec(), cx);
+        view.split_mention(last..last + "Anna Petrova".len(), cx);
+        view.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+    });
+    settle(cx);
+    move_tab(&tabs, cx, tab, None);
+    settle(cx);
+    let name = tabs.update(cx, |tabs, cx| {
+        let names = tabs.project_names(&project).unwrap();
+        for alias in ["PERSON_1", "PERSON_2"] {
+            let holder = crate::names::Names::alias_holder(&*names, alias).unwrap();
+            crate::names::Names::forget(&*names, &holder).unwrap();
+        }
+        tabs.project_names_changed(&project, cx);
+        tabs.projects.project(&project).unwrap().name.clone()
+    });
+    move_tab(&tabs, cx, tab, Some(&project));
+    let (question, _) = cx.pending_prompt().expect("it asks");
+    assert_eq!(question, format!("You forgot Anna Petrova in “{name}”."));
 }
 
 /// A reply its Project owns stays the Project's once its document left
@@ -962,10 +1019,11 @@ fn a_merged_members_token_restores_its_groups_primary_wording(cx: &mut TestAppCo
 
 /// A letter holds a reply of the Project it left, about someone its own
 /// place gives another person's alias to. The reply deleted, with that
-/// Project or by itself, the box names nobody else: it is empty.
+/// Project, by itself or before the move, the box names nobody else: it is
+/// empty.
 #[gpui::test]
 fn a_box_whose_reply_is_gone_never_names_someone_else(cx: &mut TestAppContext) {
-    for with_project in [true, false] {
+    for gone in ["with its Project", "there", "before the move"] {
         let dir = tempfile::tempdir().unwrap();
         let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
         cx.simulate_resize(size(px(1400.), px(850.)));
@@ -988,6 +1046,13 @@ fn a_box_whose_reply_is_gone_never_names_someone_else(cx: &mut TestAppContext) {
             view.fill_reply("PERSON_2 agreed.", window, cx);
         });
         settle(cx);
+        if gone == "before the move" {
+            let reply = view.read_with(cx, |view, _| view.reply.saved_id()).unwrap();
+            tabs.update_in(cx, |tabs, window, cx| {
+                tabs.delete_saved_reply(&reply, window, cx)
+            });
+            settle(cx);
+        }
         move_tab(&tabs, cx, lease, Some(&joined));
         settle(cx);
         let restored = |cx: &mut VisualTestContext| {
@@ -999,18 +1064,19 @@ fn a_box_whose_reply_is_gone_never_names_someone_else(cx: &mut TestAppContext) {
             })
         };
         let (text, reply) = restored(cx);
-        assert_eq!(text, "Boris Ivanov agreed.");
-        tabs.update_in(cx, |tabs, window, cx| {
-            if with_project {
+        if let Some(reply) = reply {
+            assert_eq!(text, "Boris Ivanov agreed.");
+            tabs.update_in(cx, |tabs, window, cx| {
+                if gone == "there" {
+                    return tabs.delete_saved_reply(&reply, window, cx);
+                }
                 let members = tabs.project_members(&left);
                 let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
                 tabs.forget_project(&left, unfiled, members, window, cx);
-            } else {
-                tabs.delete_saved_reply(&reply.unwrap(), window, cx);
-            }
-        });
-        settle(cx);
-        assert_eq!(restored(cx).0, "", "with its Project: {with_project}");
+            });
+            settle(cx);
+        }
+        assert_eq!(restored(cx).0, "", "{gone}");
     }
 }
 

@@ -1967,6 +1967,8 @@ impl Review {
             (self.identity(identity)?.category == Category::Person)
                 .then(|| (identity, a.step.original_shared().clone()))
         }));
+        // Nobody joins a name forgotten since.
+        names.retain(|(id, _)| !self.forgotten_here(*id));
         let mut seen = HashSet::new();
         names.retain(|(id, wording)| seen.insert((*id, wording.clone())));
         names
@@ -2108,6 +2110,9 @@ impl Review {
             if let Some(id) = self.candidates.by_original(wording) {
                 widened |= self.count_outside_cells(id);
                 continue;
+            }
+            if let Some(target) = target.filter(|_| marked) {
+                let _ = self.give_wording(target, wording, super::names::How::Found);
             }
             let Ok(id) = self.seed_form(wording, target) else {
                 continue;
@@ -2379,6 +2384,8 @@ impl Review {
             if step {
                 self.identities
                     .relink(id, (desired != seed).then_some(desired));
+                // The step's Undo takes the words back from who gets them too.
+                let _ = self.give_wording(desired, &original, super::names::How::Found);
             } else if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.identity = desired;
             }
@@ -2402,7 +2409,6 @@ impl Review {
         v.detected
             && !v.managed
             && self.mark_priority(v) == 0
-            && v.identity == v.id
             && !self.tracking.uses_identity(v.identity)
             && self
                 .variants()

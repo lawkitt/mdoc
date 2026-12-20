@@ -40,7 +40,7 @@ wording with its name and decides no find.
 | Mark by hand | stays; this document's mark is never moved | stays | stays | stays |
 | New alias, Same as on one mention: the name that gets it | new: given, lent | stays | stays | stays |
 | the same: the name that loses it | leaves with its last mention here, unless its group decided it | stays | stays, the mention alone is the other name's | stays |
-| their Undo and Redo, and those of Same as on every mention and Fix the words | a word they brought: taken back, or as it was; one they took: back as it was, or left again; unless changed since | same | same | same |
+| their Undo and Redo, and those of a mark, Same as on every mention and Fix the words, the forms these spread to included | a word they brought: taken back, or as it was; one they took: back as it was, or left again; unless changed since | same | same | same |
 | Same as on every mention of one wording: the name that gets it | chosen | chosen | chosen | chosen |
 | the same: the name that loses it | leaves | leaves | leaves, no longer chosen | stays |
 | Rename of every mention | chosen; a merged name's: `renamed` | stays | stays | stays |
@@ -78,7 +78,12 @@ agree.
   and never to one a mention here was given to. A mention whose name the
   user chose is someone of its own, apart from the finds and the same for
   every place of that name.
-- It stays proposed in every state Undo and Redo reach.
+- A lone surname still waiting and not decided by the user joins the full
+  name marked in its document, whether or not the document was opened again.
+- Before Fix the words, one whose live name was corrected elsewhere stays
+  with it, so the same correction is the same person's in both documents.
+- It stays proposed in every state Undo and Redo reach, of the name it had
+  there.
 
 ## Who holds one wording
 

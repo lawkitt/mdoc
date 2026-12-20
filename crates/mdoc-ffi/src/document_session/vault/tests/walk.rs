@@ -7,7 +7,7 @@ use super::{
     play::{Letters, Undone, mentions},
     *,
 };
-use crate::document_session::snapshot::MentionState;
+use crate::document_session::snapshot::{Mention, MentionState};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -134,6 +134,10 @@ fn sequence(seed: u64) -> Vec<String> {
             _ => "reopen".into(),
         };
         steps.push(format!("{name}: {step}"));
+        if (4..=36).contains(&verb) && random.below(3) == 0 {
+            steps.push(format!("{name}: undo"));
+            steps.push(format!("{name}: redo"));
+        }
     }
     steps
 }
@@ -153,7 +157,14 @@ struct Place {
 /// in another letter has the new words here too, not those of the text.
 fn places(letter: &DocumentSession, text: &str, corrected: bool) -> Result<Vec<Place>, String> {
     let shown = letter.snapshot().unwrap().text;
-    let mentions = mentions(letter);
+    let all = mentions(letter);
+    // A kept part of a longer find still waiting: the find hides it.
+    let within = |m: &Mention, of: &Mention| {
+        m.range != of.range && of.range.start <= m.range.start && m.range.end <= of.range.end
+    };
+    let mentions: Vec<&Mention> = (all.iter())
+        .filter(|m| !all.iter().any(|of| within(m, of)))
+        .collect();
     let (mut read, mut at) = (0, 0);
     let mut places = Vec::new();
     for (i, mention) in mentions.iter().enumerate() {
@@ -219,6 +230,10 @@ struct Walk {
     read: BTreeSet<Word>,
     /// What each step that Undo can take back added to `read`, with its letter.
     steps: Vec<(String, Vec<Word>)>,
+    /// The steps an Undo took back, for Redo.
+    redo: Vec<(String, Vec<Word>)>,
+    /// The letter whose Undo was the last step, and all letters before it.
+    undone: Option<(String, Views)>,
     log: String,
 }
 
@@ -251,7 +266,7 @@ impl Walk {
             // may not be refused.
             Err(Undone::Refused(why)) => {
                 let may = DECIDES.contains(&verb) || verb == "forget";
-                (self.letters.play(letter, "reopen"))
+                (self.letters.play(letter, "save"))
                     .map_err(|saved| ("a save is never refused", format!("{why}, {saved:?}")))?;
                 return match may {
                     true => Ok(false),
@@ -259,23 +274,29 @@ impl Walk {
                 };
             }
         }
+        let after = self.views()?;
         if DECIDES.contains(&verb) {
             self.decide(rest, &before);
         }
-        let after = self.views()?;
+        if ["all", "replace", "replace-one"].contains(&verb) {
+            // Its name accepted.
+            let is_replaced = |p: &&Place| p.state == MentionState::Replaced;
+            let words = after[letter].iter().filter(is_replaced);
+            self.decided.extend(words.map(|p| p.words.clone()));
+        }
         self.log += &format!("  {step:<34} {}\n", shown(&after));
         self.read_now(letter, act, &before, &after);
         self.one_person_stays_one(letter, act, &before, &after)?;
         self.a_lone_surname_is_its_letter_s(&after)?;
         self.an_alias_restores_its_own_words(&after)?;
         self.opens_as_it_was(&after)?;
-        if ![
-            "scan", "undo", "redo", "reopen", "forget", "move", "back", "unfile", "unmerge",
-        ]
-        .contains(&verb)
-            && before[letter] != after[letter]
-        {
-            self.undo_then_redo(letter, &after)?;
+        // Undo then Redo is where it was.
+        match (&self.undone, verb) {
+            (Some((of, was)), "redo") if of == letter && *was != after => {
+                let what = format!("{} now {}", shown(was), shown(&after));
+                return Err(("Undo then Redo changes nothing", what));
+            }
+            _ => self.undone = (verb == "undo").then(|| (letter.into(), before)),
         }
         Ok(true)
     }
@@ -308,9 +329,16 @@ impl Walk {
         if verb == "undo"
             && let Some(at) = self.steps.iter().rposition(|(of, _)| of == letter)
         {
-            for word in self.steps.remove(at).1 {
-                self.read.remove(&word);
-            }
+            let step = self.steps.remove(at);
+            self.read.retain(|word| !step.1.contains(word));
+            self.redo.push(step);
+        }
+        if verb == "redo"
+            && let Some(at) = self.redo.iter().rposition(|(of, _)| of == letter)
+        {
+            let step = self.redo.remove(at);
+            self.read.extend(step.1.iter().cloned());
+            self.steps.push(step);
         }
         if verb == "fix" {
             let was = rest.split(['#', '|']).next().unwrap();
@@ -337,7 +365,7 @@ impl Walk {
         match ["reopen", "move", "back", "unfile"].contains(&verb) {
             // Opened again, it has nothing to undo.
             true => self.steps.retain(|(of, _)| of != letter),
-            false if ["scan", "undo", "forget", "unmerge"].contains(&verb) => {}
+            false if ["scan", "undo", "redo", "forget", "unmerge"].contains(&verb) => {}
             false => self.steps.push((letter.into(), shows)),
         }
     }
@@ -487,24 +515,6 @@ impl Walk {
         }
         Ok(())
     }
-
-    /// Undo then Redo is where it was.
-    fn undo_then_redo(&mut self, letter: &str, after: &Views) -> Result<(), Broken> {
-        let rule = "Undo then Redo changes nothing";
-        for step in ["undo", "redo"] {
-            match self.letters.play(letter, step) {
-                Ok(()) => {}
-                // The action left nothing to undo: one name given its own.
-                Err(Undone::Missing) if step == "undo" => return Ok(()),
-                Err(why) => return Err((rule, format!("{step}: {why:?}"))),
-            }
-        }
-        let now = self.views()?;
-        match now == *after {
-            true => Ok(()),
-            false => Err((rule, format!("{} now {}", shown(after), shown(&now)))),
-        }
-    }
 }
 
 fn shown_one(places: &[Place]) -> String {
@@ -548,6 +558,8 @@ fn walk(steps: &[String]) -> (Option<Broken>, String) {
         decided: BTreeSet::new(),
         read: BTreeSet::new(),
         steps: Vec::new(),
+        redo: Vec::new(),
+        undone: None,
         log: String::new(),
     };
     let only = std::env::var("MDOC_WALK_RULE").unwrap_or_default();

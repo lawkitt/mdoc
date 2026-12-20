@@ -11,7 +11,7 @@ use super::{
 use crate::records::{HandedAlias, Handoff, Reply};
 use mdoc_pii::{
     Recognizer, Review,
-    names::{NameError, NameId, NameRef, NewId, Standing},
+    names::{NameError, NameId, NameRef, NewId, Standing, WordingId},
     saved::{RestoreError, SavedAssignment, SavedReview, SavedWording},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -119,6 +119,22 @@ pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<A
         .collect()
 }
 
+/// The names [`asked`] is about and each that is one with them and has the
+/// words the question shows: once told, the document restores none there.
+fn lost(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<NameId> {
+    let asked = asked(carried, from, to);
+    let same = |name: &Name, asked: &AskedName| {
+        let own = |id: &WordingId| !name.lent(id);
+        from.shown_id(&name.id) == from.shown_id(&asked.id)
+            && name.holding(&asked.text).is_some_and(own)
+    };
+    (from.names.iter())
+        .filter(|name| to.standing(&name.id) != Standing::Live)
+        .filter(|name| asked.iter().any(|asked| same(name, asked)))
+        .map(|name| name.id.clone())
+        .collect()
+}
+
 /// `carried`, from `from`, joining `joins`: an empty table for a new Project
 /// and for an Unfiled document's first entry.
 pub fn carry(
@@ -128,6 +144,7 @@ pub fn carry(
     new_id: NewId<'_>,
 ) -> Result<Carry, Refused> {
     let named = answered(&carried, from);
+    let lost = lost(&carried, from, &joins);
     let review = carried.review;
     // It opens over its text and the table it leaves, or it does not move:
     // every range on the text, every id a name there.
@@ -198,7 +215,7 @@ pub fn carry(
         let name = from.name(&at.name)?;
         let open = match name.forgotten {
             true => wording.keep != Some(true),
-            false => joins.forgot(&at.name),
+            false => joins.forgot(&at.name) || lost.contains(&at.name),
         };
         open.then_some(name.category)
     });
@@ -246,6 +263,7 @@ pub fn carry(
         refs: &refs,
         assigned: &assigned,
         replies: &named,
+        lost: &lost,
     };
     let mut incoming = Incoming::of(from, &uses, &joins);
     // One that comes forgotten keeps the alias the text shows for it, which

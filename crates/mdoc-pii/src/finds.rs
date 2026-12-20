@@ -210,10 +210,17 @@ impl Review {
     /// text names what it finds, where it stands. Whether any was: an action
     /// on a place shown before asks again.
     pub fn bring_up(&mut self) -> Result<bool, String> {
-        self.name_strays().map_err(|refused| refused.to_string())
+        (self.name_strays(false)).map_err(|refused| refused.to_string())
     }
 
-    fn name_strays(&mut self) -> Result<bool, NameError> {
+    /// [`Self::bring_up`] before Fix the words. A find whose words its live
+    /// name was corrected away from stays that name's, for the same
+    /// correction here to find it.
+    pub fn bring_up_to_fix(&mut self) -> Result<bool, String> {
+        (self.name_strays(true)).map_err(|refused| refused.to_string())
+    }
+
+    fn name_strays(&mut self, to_fix: bool) -> Result<bool, NameError> {
         let mut places: HashMap<u64, usize> = HashMap::new();
         for mention in self.candidates() {
             let first = places.entry(mention.variant).or_insert(usize::MAX);
@@ -222,6 +229,7 @@ impl Review {
         let finds: Vec<Find> = (self.variants().iter())
             .filter(|v| !v.kept)
             .filter_map(|v| self.stray(v, *places.get(&v.id)?))
+            .filter(|find| !to_fix || !self.corrected_away(find.from, &find.wording))
             .collect();
         let pins: Vec<(Range<usize>, u64)> = (self.candidates().iter())
             .filter_map(|mention| self.tracking.assignment(&mention.range))
@@ -269,6 +277,15 @@ impl Review {
         (self.key_of(id))
             .and_then(|key| self.names.names.name(&key))
             .is_some_and(|name| name.forgotten || name.holding(wording).is_none())
+    }
+
+    /// Whether the live name of identity `id` was corrected, and not to
+    /// `wording`, which it does not hold.
+    fn corrected_away(&self, id: u64, wording: &str) -> bool {
+        let name = self.key_of(id).and_then(|key| self.names.names.name(&key));
+        name.is_some_and(|name| {
+            !name.forgotten && !name.corrected.is_empty() && name.holding(wording).is_none()
+        })
     }
 
     /// Whether a find of `wording` is still the name's of identity `id`.
@@ -347,7 +364,7 @@ impl Review {
             };
             let to = self.found_identity(&find.wording, find.category, found)?;
             self.remember_normalized(&find.wording, find.category, to);
-            self.reassign(find.variant, find.from, to);
+            self.reassign(find.variant, find.from, to, true);
             if let Some(variant) = self.candidates.variant_mut(find.variant).filter(|_| form) {
                 variant.managed = true;
                 variant.own = (Some(to) != link).then_some(to);

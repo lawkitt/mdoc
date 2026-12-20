@@ -13,8 +13,8 @@ use super::{
 /// or another (`!=`); or its text, replaced, pasted back as a reply, `reads`
 /// so; or two wordings `differ` or are `alike`. `Penrow#1` is the second
 /// mention of it. From `unfollowed` on, no letter follows what another one
-/// did. No step may make a letter hide less, but for its own Undo, Redo, Fix
-/// the words and typing.
+/// did. No step may make a letter hide less, but for its own Undo, Redo, Keep,
+/// Not a name, Fix the words and typing.
 fn check(script: &str) -> Result<(), String> {
     let mut letters = Letters::new();
     for step in script.split(" / ").map(str::trim) {
@@ -62,7 +62,7 @@ fn check(script: &str) -> Result<(), String> {
                         .expect(script);
                     let sent = session.copy_for_ai().expect(script);
                     let read = session.restore_reply(sent).unwrap().text;
-                    (read.ends_with(&format!("\n\n{text}")), read)
+                    (read == text || read.ends_with(&format!("\n\n{text}")), read)
                 }
                 Wanted::Shows(wording, wanted, equal) => {
                     let shown = alias(&wording).unwrap();
@@ -78,9 +78,9 @@ fn check(script: &str) -> Result<(), String> {
             };
             return met.then_some(()).ok_or(format!("{script}: {shown}"));
         }
-        letters.play(letter, step).expect(script);
-        let verb = step.split(' ').next().unwrap();
-        let own = ["undo", "redo", "fix", "type"].contains(&verb);
+        (letters.play(letter, step)).map_err(|why| format!("{script}: at {step}, {why:?}"))?;
+        let verb = step.split(['-', ' ']).next().unwrap();
+        let own = ["undo", "redo", "fix", "type", "keep", "not"].contains(&verb);
         hides(&letters, if own { letter } else { "" })?;
     }
     panic!("{script}: nothing checked");
@@ -104,7 +104,7 @@ fn hides_no_less(letters: &Letters, before: &[(String, String)], but: &str) -> R
     Ok(())
 }
 
-fn all(scripts: &[&str]) {
+pub(super) fn all(scripts: &[&str]) {
     let wrong: Vec<String> = scripts.iter().filter_map(|s| check(s).err()).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

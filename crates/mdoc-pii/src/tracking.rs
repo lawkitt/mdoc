@@ -181,10 +181,12 @@ fn copied<T: Clone>(
     }
     (moved, doubled)
 }
-fn merge<T>(items: &mut Vec<T>, added: Vec<T>, key: impl Fn(&T) -> usize) {
+fn merge<T>(items: &mut Vec<T>, mut added: Vec<T>, key: impl Fn(&T) -> usize) {
     if added.is_empty() {
         return;
     }
+    // A step that keeps or lifts twice has two runs of them.
+    added.sort_by_key(&key);
     let mut left = std::mem::take(items).into_iter().peekable();
     let mut right = added.into_iter().peekable();
     let mut result = Vec::with_capacity(left.len() + right.len());

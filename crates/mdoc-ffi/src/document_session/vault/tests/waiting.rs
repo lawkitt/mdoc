@@ -1,0 +1,97 @@
+//! Whose a find still to decide is, once its name was forgotten, corrected
+//! in another letter or its step undone (docs/specs/names-wordings.md).
+//! Scripts as in `wordings.rs`.
+use super::wordings::all;
+
+/// Names replaced after a Forget are new ones: the letter still saves and
+/// opens.
+#[test]
+fn a_letter_saves_after_a_forget_of_a_name_it_still_proposes() {
+    all(&[
+        "doc Lee Kim ran. Lee sat. / scan Lee Kim / replace-one Lee Kim / forget Lee / all \
+         / reopen / Lee != PERSON_1",
+        "doc Lee Kim ran. Lee sat. / B: doc Lee Kim left. / scan Lee Kim / replace-one Lee Kim \
+         / B: forget Lee Kim / all / reopen / Lee != PERSON_1",
+    ]);
+}
+
+/// A lone surname still waiting joins the full name marked in its letter,
+/// left open or opened again, after a Forget or none, whatever was done in
+/// between, and though another letter has a fuller name with it.
+#[test]
+fn a_waiting_surname_joins_the_full_name_marked_in_its_letter() {
+    const B: &str = "doc Lee Kim ran. Lee sat. / B: doc Mr Ann Lee met Bob. Lee paid. \
+         / B: scan Lee|Bob / scan Lee Kim / ";
+    const MARK: &str = "B: mark Mr Ann Lee / B: alike Mr Ann Lee|Lee";
+    let scripts = [
+        "",
+        "B: reopen / ",
+        "B: forget Lee / ",
+        "B: forget Lee / B: rename Bob|WITNESS / ",
+    ]
+    .map(|before| format!("{B}{before}{MARK}"));
+    all(&scripts.each_ref().map(String::as_str));
+}
+
+/// What the user decided about that surname stays when the full name is
+/// marked after, left open or opened again.
+#[test]
+fn a_decided_surname_stays_whose_it_is_when_the_full_name_is_marked() {
+    const LEE: &str = "doc Mr Ann Lee met Bob. Lee paid. / scan Lee|Bob / ";
+    let scripts: Vec<String> = [
+        ("new Lee#1", "differ Mr Ann Lee|Lee"),
+        ("same Lee#1|Bob", "alike Lee|Bob"),
+        ("same-all Lee|Bob", "alike Lee|Bob"),
+        ("rename-one Lee#1|WITNESS", "Lee = WITNESS"),
+        ("rename Lee|WITNESS", "Lee = WITNESS"),
+    ]
+    .iter()
+    .flat_map(|(decide, wanted)| {
+        ["", "reopen / "].map(|then| format!("{LEE}{decide} / {then}mark Mr Ann Lee / {wanted}"))
+    })
+    .collect();
+    all(&scripts.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// Undo of a mark or of Fix the words takes back each word it gave a name,
+/// the forms it spread to included, and a scan since changes nothing of it.
+#[test]
+fn undo_takes_back_every_word_a_mark_or_a_correction_gave() {
+    all(&[
+        "doc Alex met Bob. Alex Lee left. Alex sat. / scan Lee / all / fix Lee|Alex Lee / undo \
+         / reads Alex met Bob. Alex Lee left. Alex sat.",
+        "doc Анна Петрова писала. Анны Петровой нет. / mark Анна Петрова / undo \
+         / B: doc Анна Петрова и Пётр. Петрова тут. / B: scan Анна Петрова \
+         / B: reads Анна Петрова и Пётр. Анна Петрова тут.",
+        "doc Bob saw Ann Lee. Lee left. / scan Ann Lee|Bob / fix Ann Lee|Ann / scan Ann Lee|Bob \
+         / undo / reads Bob saw Ann Lee. Ann Lee left.",
+    ]);
+}
+
+/// Undo and Redo of a step that keeps, or lifts, in two goes leave a letter
+/// that opens.
+#[test]
+fn a_letter_opens_after_undo_and_redo_of_a_keep() {
+    all(&[
+        "doc Ann Lee wrote. Lee paid Bob. / scan Ann Lee / keep-one Lee / not Ann Lee / undo \
+         / redo / reopen / reads Ann Lee wrote. Lee paid Bob.",
+        "doc Ann Lee wrote. Lee paid Bob. / scan Ann Lee / replace-one Lee / keep Ann Lee / undo \
+         / redo / reopen / reads Ann Lee wrote. Lee paid Bob.",
+        "doc Alex met Bob. Alex Lee left. Alex sat. / scan Alex Lee|Alex / keep Alex \
+         / fix Alex Lee|Alex / undo / reopen / reads Alex met Bob. Alex Lee left. Alex sat.",
+    ]);
+}
+
+/// The same correction made in a second letter is the same person's there;
+/// any other step there leaves its full name whole.
+#[test]
+fn a_full_name_corrected_in_one_letter_is_one_person_in_another() {
+    const TWO: &str = "doc Ann Lee met Bob. Ann sat. Lee ran. / B: doc Ann Lee met Cy. \
+         / scan Ann Lee|Bob / B: scan Ann Lee|Cy / B: fix Ann Lee|Lee / ";
+    all(&[
+        &format!("{TWO}alike Ann Lee|Ann"),
+        &format!("{TWO}reopen / alike Ann Lee|Ann"),
+        &format!("{TWO}fix Ann Lee|Lee / B: alike Lee|Lee"),
+        &format!("{TWO}fix Ann Lee|Lee / Lee = PERSON_1"),
+    ]);
+}

@@ -406,3 +406,56 @@ fn two_names_that_are_one_are_asked_about_once_and_stay_one() {
     let names = vault.names(&Owner::Project(other)).unwrap();
     assert_eq!(names.shown(&boris.name).unwrap().id, anna.name);
 }
+
+/// Two names that are one, only one of them forgotten where a letter goes,
+/// the letter and its reply showing the other. With the words the question
+/// shows it restores no more there, as the user was told; with words of its
+/// own it restores those. Moved back, by its Undo or a move, all restores.
+#[test]
+fn a_name_one_with_a_forgotten_one_comes_as_the_question_said() {
+    const ANNA: &str = "Anna Petrova";
+    for (words, there) in [(ANNA, None), ("Boris Ivanov", Some("Boris Ivanov"))] {
+        for undo in [false, true] {
+            let folder = Folder::new();
+            let vault = folder.open();
+            let known = [person("PERSON_2", &[ANNA]), person("PERSON_1", &[words])];
+            let home = new_project(&vault, "Home", &known).id;
+            let names = vault.names(&Owner::Project(home.clone())).unwrap();
+            let [anna, other] = [0, 1].map(|n| {
+                let name = names.names()[n].clone();
+                NameRef {
+                    wording: name.wordings[0].0.clone(),
+                    name: name.id,
+                }
+            });
+            names.merge(&other.name, &anna.name).unwrap();
+            let note = letter(&vault, &home, &anna);
+            let lease = new_project(&vault, "Lease", &[]).id;
+            done(vault.move_document(&note, Some(&lease), &[]).unwrap());
+            let table = vault.names(&Owner::Project(lease.clone())).unwrap();
+            table.forget(&anna.name).unwrap();
+
+            let letter = letter(&vault, &home, &other);
+            let reply = reply(&vault, &letter);
+            let before = (occurrence(&vault, &letter), restored(&vault, &reply));
+            assert_eq!(before.1, "Anna Petrova agrees.");
+            let Move::Asks(asked) = vault.move_document(&letter, Some(&lease), &[]).unwrap() else {
+                panic!("it moved {words} without asking");
+            };
+            let texts: Vec<_> = asked.iter().map(|name| name.text.as_str()).collect();
+            assert_eq!(texts, [ANNA]);
+            let agreed: Vec<_> = asked.into_iter().map(|name| name.id).collect();
+            let moved = done((vault.move_document(&letter, Some(&lease), &agreed)).unwrap());
+            assert_eq!(occurrence(&vault, &letter).as_deref(), there);
+            let reads = format!("{} agrees.", there.unwrap_or("PERSON_1"));
+            assert_eq!(restored(&vault, &reply), reads);
+
+            done(match undo {
+                true => vault.undo_move(&moved.undo, &[]).unwrap(),
+                false => vault.move_document(&letter, Some(&home), &[]).unwrap(),
+            });
+            let after = (occurrence(&vault, &letter), restored(&vault, &reply));
+            assert_eq!(after, before, "{words}, moved back, undo {undo}");
+        }
+    }
+}

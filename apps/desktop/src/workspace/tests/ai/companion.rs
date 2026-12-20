@@ -198,6 +198,33 @@ fn tab_review(
     })
 }
 
+/// The companion lists what a closed document still proposes and names
+/// nobody: a name forgotten since is not made anew by looking.
+#[gpui::test]
+fn the_companion_names_nobody_by_looking(cx: &mut TestAppContext) {
+    use mdoc_pii::names::Names as _;
+    let fixture = fixture();
+    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
+    install_menu_bar(&tabs, cx);
+    let text = "Boris Ivanov met Clara Moss.";
+    let both = ["Boris Ivanov", "Clara Moss"];
+    needs_review(&tabs, cx, &fixture, text, &both, &[]);
+    let owner = mdoc_vault::Owner::Project(fixture.lease.clone());
+    let names = vault(&tabs, cx).names(&owner).unwrap();
+    let table = names.table();
+    let boris = (table.names.iter())
+        .find(|name| name.holding(both[0]).is_some())
+        .unwrap();
+    names.forget(&boris.id).unwrap();
+    let before = names.table();
+    let (open, _) = asked(&tabs, cx, &fixture);
+    assert!(matches!(
+        step(open, cx),
+        Some(crate::workspace::ReviewStep::Proposals(proposals)) if proposals.len() == 2
+    ));
+    assert_eq!(names.table().names.len(), before.names.len());
+}
+
 /// Done when: a document that needs review lists its pending proposals;
 /// Replace all replaces them all in mdoc's window, and the save makes it
 /// Ready as the window's rules do; the AI app's next read gets the

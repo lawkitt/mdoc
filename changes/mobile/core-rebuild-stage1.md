@@ -27,3 +27,9 @@
 - **A forgotten name's alias stays.** Not a name no longer turns it into
   plain text, which moving the document back could not restore
   ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).
+- **Undo takes back every word a mark or a correction gave.** A reply could
+  restore a first name or another form in place of the name as written
+  ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).
+- **A document opens again after Undo and Redo of a Keep or Not a name.**
+  With some of its names replaced or kept before, it could not be opened
+  ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).

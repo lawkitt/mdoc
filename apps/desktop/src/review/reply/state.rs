@@ -179,6 +179,11 @@ impl ReplyBox {
             && self.stored.as_ref().is_none_or(|stored| !stored.kept)
     }
 
+    /// Whether it holds the text of a reply deleted since.
+    pub(crate) fn deleted(&self) -> bool {
+        self.exists() && matches!(self.saved, Some((None, _)))
+    }
+
     /// Its reply deleted, the text unsaved again: only an explicit save
     /// (Who is) makes it a new reply, never an autosave.
     pub(crate) fn unsave_forgotten(&mut self) {
