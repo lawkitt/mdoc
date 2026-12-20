@@ -298,16 +298,6 @@ pub struct Pending {
     pub wording: Arc<str>,
 }
 
-/// The primary wording of the group name `id` shows in, as a token of it
-/// restores to: what an occurrence of a wording a narrowing erased
-/// restores to (#1717).
-pub(crate) fn group_primary(names: &[crate::names::NameView], id: &str) -> Option<Arc<str>> {
-    let entries = entries_of(names);
-    let (_, primaries) = group_primaries(&entries);
-    let at = entries.iter().position(|entry| entry.name.id == id)?;
-    primaries[at].clone()
-}
-
 impl RestoreMap {
     /// The map of `restorable`: its names as [`Self::from_names`] takes
     /// them, then each pending wording under its own alias.

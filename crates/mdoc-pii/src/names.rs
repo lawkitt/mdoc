@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 
 pub use rules::NewId;
-pub use table::{Door, Name, NamesTable, Standing, Wording, apply};
+pub use table::{Door, Holds, Name, NamesTable, Standing, Wording, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
 /// changes, and a name is never removed.
@@ -36,8 +36,10 @@ pub struct NameView {
     pub custom: bool,
     pub earlier: Vec<String>,
     pub category: Category,
-    /// Those not erased, oldest first.
+    /// Those that hold a text, oldest first.
     pub wordings: Vec<(WordingId, Arc<str>)>,
+    /// Each corrected one, with the one it stands for now.
+    pub corrected: Vec<(WordingId, WordingId)>,
     pub forgotten: bool,
     pub merged_into: Option<NameId>,
 }
@@ -119,11 +121,28 @@ pub struct NameCheck {
 }
 
 impl NameView {
-    /// The text it holds as `wording`; none once that is erased.
-    pub fn text(&self, wording: &str) -> Option<&Arc<str>> {
-        (self.wordings.iter())
+    /// The wording `wording` stands for now, with its text, as
+    /// [`Name::now`] reads it.
+    pub fn now(&self, wording: &str) -> Option<&(WordingId, Arc<str>)> {
+        let at = (self.corrected.iter())
             .find(|(id, _)| id == wording)
-            .map(|(_, text)| text)
+            .map_or(wording, |(_, now)| now);
+        self.wordings.iter().find(|(id, _)| id == at)
+    }
+    /// The text `wording` stands for now.
+    pub fn text(&self, wording: &str) -> Option<&Arc<str>> {
+        self.now(wording).map(|(_, text)| text)
+    }
+    /// Its own words for a place that refers to `wording`, as
+    /// [`Name::own`] reads them.
+    pub fn own(&self, wording: &str) -> Option<&(WordingId, Arc<str>)> {
+        self.now(wording).or_else(|| {
+            (self.wordings.iter().enumerate())
+                .max_by_key(|(at, (_, text))| {
+                    (crate::view::wording_rank(text), std::cmp::Reverse(*at))
+                })
+                .map(|(_, held)| held)
+        })
     }
     /// The id it holds `text` under.
     pub fn holding(&self, text: &str) -> Option<&WordingId> {
@@ -184,12 +203,13 @@ pub enum NameStepKind {
         name: NameId,
         from: NameId,
     },
-    /// Adjust Words' narrowing erased `text`, which `name` held as
-    /// `wording`: `undo` puts the text back under that id.
-    Erase {
+    /// Fix the words corrected `text`, which `name` held as `wording`, to
+    /// its wording `now`: `undo` puts the text back under its id.
+    Correct {
         name: NameId,
         wording: WordingId,
         text: String,
+        now: WordingId,
     },
 }
 
@@ -200,7 +220,7 @@ impl NameStepKind {
             Self::Rename { name, .. }
             | Self::Merge { name, .. }
             | Self::Unmerge { name, .. }
-            | Self::Erase { name, .. } => vec![name],
+            | Self::Correct { name, .. } => vec![name],
             Self::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
         }
     }
@@ -255,10 +275,10 @@ pub trait Names: Send + Sync {
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError>;
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
-    /// Erases the text `name` holds `wording` by (Adjust Words' narrowing):
-    /// `Changed` when it holds no such wording, `NoWording` when it is the
-    /// name's last. Unlike Forget's, the step's Undo puts the text back.
-    fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError>;
+    /// `from`, a text `name` holds, stands for `to` from now on, another it
+    /// holds (Fix the words): each place that refers to it reads `to`.
+    /// `Changed` when the name does not hold both.
+    fn correct_wording(&self, name: &str, from: &str, to: &str) -> Result<NameStep, NameError>;
     /// Issues the step's opposite while the table is as the step left it,
     /// and sets `step.checks` to the write it made.
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;

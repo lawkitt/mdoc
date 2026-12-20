@@ -257,8 +257,8 @@ impl Review {
     /// new words join `identity` (or the identity whose wording they are
     /// already), proposed wherever they appear; a kept mention of the old
     /// wording stays kept as the new words; the old wording stops being
-    /// proposed when the new words fit everywhere. A narrowing erases the
-    /// old wording from the name (#1717), a step this document's Undo
+    /// proposed when the new words fit everywhere. A narrowing corrects the
+    /// old wording in the name's table (#1717), a step this document's Undo
     /// takes back. Returns the new wording's variant.
     pub fn fix_words(
         &mut self,
@@ -298,7 +298,7 @@ impl Review {
                 .unwrap_or(id)
         });
         let added = (self.add_seed_linked(&new, category, identity))
-            .and_then(|id| self.erase_narrowed(id, change).map(|()| id));
+            .and_then(|id| self.correct_narrowed(id, change).map(|()| id));
         let id = match added {
             Ok(id) => id,
             Err(refused) => {
@@ -347,10 +347,10 @@ impl Review {
         Ok(id)
     }
 
-    /// A narrowing erases the old wording from the name the new words
-    /// joined, when that name holds it (#1717): restore puts back the new
-    /// words, and the step goes in the log for Undo.
-    fn erase_narrowed(
+    /// A narrowing corrects the old wording to the new one in the name
+    /// that joined, when it holds both (#1717): every place of the old one
+    /// reads the new words, and the step goes in the log for Undo.
+    fn correct_narrowed(
         &mut self,
         id: u64,
         change: &WordsChange,
@@ -366,12 +366,13 @@ impl Review {
             return Ok(());
         };
         let door = self.names.names.clone();
-        let holds = (door.name(&key))
-            .is_some_and(|name| name.wordings.iter().any(|(_, w)| **w == *change.old));
+        let holds = (door.name(&key)).is_some_and(|name| {
+            [&change.old, &change.new].map(|words| name.holding(words).is_some()) == [true; 2]
+        });
         if !holds {
             return Ok(());
         }
-        let step = door.erase_wording(&key, &change.old)?;
+        let step = door.correct_wording(&key, &change.old, &change.new)?;
         self.record(step);
         self.show_names();
         Ok(())

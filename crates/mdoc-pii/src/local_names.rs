@@ -211,17 +211,19 @@ mod tests {
         assert_eq!(names.name(&ann).unwrap().merged_into, None);
     }
 
-    /// Codex on #1721, finding 4: Redo erases only the wording its step
-    /// erased, never the text added again since.
+    /// Codex on #1721, finding 4: Redo corrects only the wording its
+    /// step did, never the text added again since.
     #[test]
-    fn redo_erases_the_wording_it_erased_alone() {
+    fn redo_corrects_the_wording_it_corrected_alone() {
         let names = LocalNames::new();
         let ann = names.new_name(Category::Person, &["Mr Ann Lee", "Ann Lee"], None);
         let ann = ann.unwrap()[0].name.clone();
-        let mut erased = names.erase_wording(&ann, "Mr Ann Lee").unwrap();
+        let mut step = names
+            .correct_wording(&ann, "Mr Ann Lee", "Ann Lee")
+            .unwrap();
         let again = names.add_wording(&ann, "Mr Ann Lee").unwrap().wording;
-        names.undo(&mut erased).unwrap();
-        assert_eq!(names.redo(&mut erased), Err(NameError::Changed));
+        names.undo(&mut step).unwrap();
+        assert_eq!(names.redo(&mut step), Err(NameError::Changed));
         let view = names.name(&ann).unwrap();
         assert_eq!(view.holding("Mr Ann Lee"), Some(&again));
     }

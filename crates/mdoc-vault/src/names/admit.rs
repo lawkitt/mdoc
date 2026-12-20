@@ -2,7 +2,7 @@
 //! (docs/specs/names-moves.md, #1527 Decision 37): what comes from the
 //! table it leaves ([`Incoming::of`]) and how the table it joins takes it
 //! ([`admit`]). Pure functions of tables: no file is read or written.
-use super::{Name, NamesTable, Standing};
+use super::{Holds, Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
     names::{NameError, NameId, NameRef, NewId, Translation, Wording, WordingId},
@@ -38,6 +38,9 @@ pub struct IncomingName {
     pub forgotten: bool,
     /// Those that come.
     pub wordings: Vec<(WordingId, String)>,
+    /// Each corrected one a reference still gives, with the one that comes
+    /// for it.
+    pub corrected: Vec<(WordingId, WordingId)>,
     /// The nearest name on its links at the source that comes too; `None`
     /// when forgotten.
     pub merged_into: Option<NameId>,
@@ -52,12 +55,22 @@ impl Incoming {
     pub fn of(from: &NamesTable, uses: &Uses<'_>, back: Option<&Translation>) -> Self {
         let mut wordings: HashMap<&str, HashSet<&str>> = HashMap::new();
         let mut used: HashSet<&str> = HashSet::new();
+        let mut corrected: HashMap<&str, HashSet<(&str, &str)>> = HashMap::new();
+        // A wording comes as it is now: a corrected one's own name brings
+        // what it stands for, and one that lacks it its fullest.
         let mut take = |id: &str, wording: Option<&WordingId>| {
             let Some(name) = from.name(id) else { return };
             used.insert(&name.id);
             let held = wordings.entry(&name.id).or_default();
-            let ids = name.wordings.iter().map(|w| &w.id);
-            held.extend(ids.filter(|id| Some(*id) == wording).map(String::as_str));
+            let Some(wording) = wording else { return };
+            held.extend(name.own(wording).map(|(id, _)| id.as_str()));
+            let was = name.wordings.iter().find(|held| held.id == *wording);
+            if let Some((was, (now, _))) = was.zip(name.now(wording))
+                && was.id != *now
+            {
+                let pairs = corrected.entry(&name.id).or_default();
+                pairs.insert((&was.id, now));
+            }
         };
         for reference in uses.refs {
             take(&reference.name, Some(&reference.wording));
@@ -106,6 +119,9 @@ impl Incoming {
                     wordings: (name.texts())
                         .filter(|(id, _)| come.is_some_and(|come| come.contains(id.as_str())))
                         .map(|(id, text)| (id.clone(), text.to_string()))
+                        .collect(),
+                    corrected: (corrected.get(name.id.as_str()).into_iter().flatten())
+                        .map(|(was, now)| (was.to_string(), now.to_string()))
                         .collect(),
                     merged_into: (!forgotten).then(|| nearest(from, name, &comes)).flatten(),
                 }
@@ -278,7 +294,7 @@ fn admit_into(
                 let wordings = (name.wordings.iter())
                     .map(|(id, text)| Wording {
                         id: id.clone(),
-                        text: Some(text.clone()),
+                        holds: Holds::Text(text.clone()),
                     })
                     .collect();
                 to.names.push(Name {
@@ -292,6 +308,11 @@ fn admit_into(
                     merged_into: links[at].clone(),
                     changed,
                 });
+            }
+        }
+        for (was, now) in &name.corrected {
+            if let Some(there) = translation.wordings.get(&from(now)).cloned() {
+                translation.wordings.insert(from(was), there);
             }
         }
     }

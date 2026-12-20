@@ -307,10 +307,12 @@ fn new_alias_on_a_forgotten_name_s_occurrence_writes_no_wording_back(
 }
 
 /// #1732: New alias on a replaced occurrence whose wording a narrowing
-/// elsewhere erased (#1717): the new name holds the group's primary
-/// wording, and no name holds the erased one again.
+/// elsewhere corrected (#1717): the new name holds the corrected wording,
+/// and no name holds the old one again.
 #[gpui::test]
-fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(cx: &mut gpui::TestAppContext) {
+fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_correction(
+    cx: &mut gpui::TestAppContext,
+) {
     let (app, cx) = crate::document::tests::boot(cx);
     app.update(cx, |app, cx| {
         applied_person(
@@ -324,7 +326,11 @@ fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(cx: &mut gpui
         let wide = app.pii.review.applied()[0].clone();
         assert_eq!(wide.step.original(), "Mr Ann Lee");
         let name = wide.step.name.clone().unwrap().name;
-        (app.pii.review.names().erase_wording(&name, "Mr Ann Lee")).unwrap();
+        (app.pii
+            .review
+            .names()
+            .correct_wording(&name, "Mr Ann Lee", "Ann Lee"))
+        .unwrap();
         app.pii.review.refresh(&text);
         let held = held_wordings(&app.pii.review);
         assert!(!held.iter().any(|w| w == "Mr Ann Lee"), "{held:?}");
@@ -332,7 +338,7 @@ fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(cx: &mut gpui
         app.change_mapping(MappingAction::AssignApplied(wide.id, None, false), cx);
         assert_eq!(app.pii.error, None);
         assert_eq!(app.editor.read(cx).text(), "PERSON_3 met PERSON_1.");
-        // One name more, holding the primary; the erased wording stays gone.
+        // One name more, holding the correction; the old wording stays gone.
         let mut after = held_wordings(&app.pii.review);
         after.sort();
         let mut expected = [held, vec!["Ann Lee".to_owned()]].concat();
@@ -346,10 +352,10 @@ fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(cx: &mut gpui
 
 /// #1732: the popup's New alias in This one and in All scope (a `Scoped`
 /// split) of an occurrence narrowed elsewhere: the new name holds the
-/// group's primary, no name holds the erased wording again, and the
+/// correction, no name holds the old wording again, and the
 /// document saves.
 #[gpui::test]
-fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(
+fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_correction(
     cx: &mut gpui::TestAppContext,
 ) {
     for scope in [Scope::Mention, Scope::Entity] {
@@ -363,7 +369,9 @@ fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(
             let name = wide.step.name.clone().unwrap().name;
             let names = app.pii.review.names();
             names.add_wording(&name, "Ann Lee").unwrap();
-            names.erase_wording(&name, "Mr Ann Lee").unwrap();
+            names
+                .correct_wording(&name, "Mr Ann Lee", "Ann Lee")
+                .unwrap();
             app.pii.review.refresh(&text);
             app.select_occurrence(Selection::Applied(wide.id), cx);
             app.pii.mapping.set_scope(scope);
@@ -379,6 +387,44 @@ fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(
             (app.pii.review.save_names(&text)).unwrap_or_else(|e| panic!("{scope:?}: {e}"));
         });
     }
+}
+
+/// #1982 (Codex on #1994): the second Alex, merged into the first, saved
+/// and reopened, then Review again and Replace: an Unmerge shows it as the
+/// second, not the first.
+#[gpui::test]
+fn a_merged_mention_reviewed_again_after_a_reopen_stays_its_own_name_s(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        applied_person(app, "Alex met Alex.", &["Alex"], cx);
+        let second = |app: &DocumentView| app.pii.review.applied()[1].clone();
+        let id = second(app).id;
+        app.select_occurrence(Selection::Applied(id), cx);
+        app.change_mapping(MappingAction::AssignApplied(id, None, false), cx);
+        assert_eq!(app.editor.read(cx).text(), "PERSON_1 met PERSON_2.");
+        let names = app.pii.review.names();
+        let [first, own] = [0, 1].map(|at: usize| {
+            let step = app.pii.review.applied()[at].step.clone();
+            step.name.clone().unwrap().name
+        });
+        names.merge(&own, &first).unwrap();
+        app.render_names(cx);
+        let text = app.editor.read(cx).text().to_owned();
+        assert_eq!(text, "PERSON_1 met PERSON_1.");
+        let saved = app.pii.review.save_names(&text).unwrap();
+        let history = app.editor.read(cx).history_id();
+        let review = Review::restore_names(saved, &text, names.clone(), history).unwrap();
+        app.pii.review = review;
+        app.undo_replacements([second(app).id].into(), cx);
+        assert_eq!(app.editor.read(cx).text(), "PERSON_1 met Alex.");
+        app.apply_aliases(cx);
+        assert_eq!(app.editor.read(cx).text(), text);
+        names.unmerge(&own).unwrap();
+        app.render_names(cx);
+        assert_eq!(app.editor.read(cx).text(), "PERSON_1 met PERSON_2.");
+    });
 }
 
 #[gpui::test]

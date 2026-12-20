@@ -209,18 +209,18 @@ fn a_forgotten_name_comes_back_with_no_wording() {
 }
 
 /// #1717 (Codex on #1721, finding 1): an occurrence saved before another
-/// document narrowed its wording restores to its group's primary and saves
-/// again; a review open meanwhile saves its reference as it is. A
+/// document narrowed its wording restores to the corrected one and saves
+/// again; a review open meanwhile saves that reference too. A
 /// forgotten name's keeps its alias
 /// (`a_forgotten_name_comes_back_with_no_wording`).
 #[test]
-fn an_occurrence_of_a_narrowed_wording_restores_to_its_primary() {
+fn an_occurrence_of_a_narrowed_wording_restores_to_the_corrected_one() {
     let review = decided();
     let saved = review.save_names(SOURCE).unwrap();
     let door = door(&review);
     let alice = key(&review, "PERSON_1");
     door.add_wording(&alice, "Moss").unwrap();
-    door.erase_wording(&alice, "Alice Moss").unwrap();
+    door.correct_wording(&alice, "Alice Moss", "Moss").unwrap();
     let restored = Review::restore_names(saved, SOURCE, door.clone(), 0).unwrap();
     assert_eq!(restored.applied().len(), 1);
     assert_eq!(restored.applied()[0].step.original(), "Moss");
@@ -248,7 +248,7 @@ fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
     let door = door(&review);
     let key = review.identity(ann).unwrap().key.clone();
     door.add_wording(&key, "Ann Lee").unwrap();
-    door.erase_wording(&key, "Mr Ann Lee").unwrap();
+    door.correct_wording(&key, "Mr Ann Lee", "Ann Lee").unwrap();
     let mut restored = Review::restore_names(saved, source, door, 0).unwrap();
     assert!(
         restored.candidates().is_empty(),

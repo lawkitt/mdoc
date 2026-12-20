@@ -482,6 +482,7 @@ fn names_made_before_the_vault_join_the_owners_table() {
             category: Category::Person,
             forgotten: false,
             wordings: vec![("made-with-it".into(), "Ann Lee".into())],
+            corrected: Vec::new(),
             merged_into: None,
         }],
     };

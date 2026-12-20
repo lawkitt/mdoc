@@ -13,6 +13,7 @@ fn identity(alias: &str, category: Category, originals: &[&str]) -> NameView {
         wordings: (originals.iter().enumerate())
             .map(|(n, o)| (n.to_string(), (*o).into()))
             .collect(),
+        corrected: Vec::new(),
         forgotten: false,
         merged_into: None,
     }

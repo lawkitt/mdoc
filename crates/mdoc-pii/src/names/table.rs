@@ -42,8 +42,16 @@ pub struct Name {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wording {
     pub id: WordingId,
-    /// `None`: erased.
-    pub text: Option<String>,
+    pub holds: Holds,
+}
+
+/// What a wording holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Holds {
+    Text(String),
+    /// Corrected: what it stands for now is this wording of its name.
+    Now(WordingId),
 }
 
 impl Wording {
@@ -51,7 +59,13 @@ impl Wording {
     pub fn new(text: &str) -> Self {
         Self {
             id: crate::new_key(),
-            text: Some(text.to_string()),
+            holds: Holds::Text(text.to_string()),
+        }
+    }
+    pub fn text(&self) -> Option<&str> {
+        match &self.holds {
+            Holds::Text(text) => Some(text),
+            Holds::Now(_) => None,
         }
     }
 }
@@ -59,7 +73,7 @@ impl Wording {
 impl Name {
     /// The texts it holds, oldest first, each with its id.
     pub fn texts(&self) -> impl Iterator<Item = (&WordingId, &str)> {
-        (self.wordings.iter()).filter_map(|wording| Some((&wording.id, wording.text.as_deref()?)))
+        (self.wordings.iter()).filter_map(|wording| Some((&wording.id, wording.text()?)))
     }
 
     /// The id it holds `text` under.
@@ -69,9 +83,34 @@ impl Name {
             .map(|(id, _)| id)
     }
 
-    /// The text it holds as `wording`.
+    /// The wording `wording` stands for now, with its text: itself, or the
+    /// one its corrections lead to.
+    pub fn now(&self, wording: &str) -> Option<(&WordingId, &str)> {
+        let mut at = wording;
+        // Bounded: a damaged table must not hang a read.
+        for _ in 0..self.wordings.len() {
+            let held = self.wordings.iter().find(|held| held.id == at)?;
+            match &held.holds {
+                Holds::Text(text) => return Some((&held.id, text)),
+                Holds::Now(now) => at = now,
+            }
+        }
+        None
+    }
+
+    /// The text `wording` stands for now.
     pub fn text(&self, wording: &str) -> Option<&str> {
-        self.texts().find(|(id, _)| *id == wording).map(|(_, t)| t)
+        self.now(wording).map(|(_, text)| text)
+    }
+
+    /// Its own words for a place that refers to `wording`: what that stands
+    /// for now, else, where it lacks it, the fullest it holds. Never
+    /// another name's.
+    pub fn own(&self, wording: &str) -> Option<(&WordingId, &str)> {
+        self.now(wording).or_else(|| {
+            let fullest = fullest(std::iter::once(self))?;
+            self.texts().find(|(id, _)| **id == fullest.wording)
+        })
     }
 
     /// The name `view` reads.
@@ -86,7 +125,7 @@ impl Name {
             wordings: (view.wordings.iter())
                 .map(|(id, text)| Wording {
                     id: id.clone(),
-                    text: Some(text.to_string()),
+                    holds: Holds::Text(text.to_string()),
                 })
                 .collect(),
             forgotten: view.forgotten,
@@ -104,6 +143,10 @@ impl Name {
             category: self.category,
             wordings: (self.texts())
                 .map(|(id, text)| (id.clone(), Arc::from(text)))
+                .collect(),
+            corrected: (self.wordings.iter())
+                .filter(|held| held.text().is_none())
+                .filter_map(|held| Some((held.id.clone(), self.now(&held.id)?.0.clone())))
                 .collect(),
             forgotten: self.forgotten,
             merged_into: self.merged_into.clone(),
@@ -374,8 +417,8 @@ impl<D: Door> Names for D {
     fn forget(&self, name: &str) -> Result<(), NameError> {
         self.act(|table, _| table.forget(name)).map(drop)
     }
-    fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
-        self.step(|table| table.erase_wording(name, wording))
+    fn correct_wording(&self, name: &str, from: &str, to: &str) -> Result<NameStep, NameError> {
+        self.step(|table| table.correct_wording(name, from, to))
     }
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
         self.replay(step, NamesTable::undo)

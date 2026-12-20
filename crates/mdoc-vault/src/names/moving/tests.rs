@@ -11,7 +11,7 @@ use mdoc_pii::{
 };
 
 /// A name of `category` holding `wordings`, whose ids are their places;
-/// `""` is an erased one, and a name of those alone is forgotten.
+/// one holding only `""` is forgotten.
 fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
     let forgotten = !wordings.is_empty() && wordings.iter().all(|text| text.is_empty());
     Name {
@@ -24,7 +24,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
             .filter(|_| !forgotten)
             .map(|(at, text)| Wording {
                 id: at.to_string(),
-                text: (!text.is_empty()).then(|| text.to_string()),
+                ..Wording::new(text)
             })
             .collect(),
         forgotten,

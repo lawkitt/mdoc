@@ -426,6 +426,7 @@ fn an_exact_custom_alias_wins_over_a_loose_generated_spelling() {
             earlier: Vec::new(),
             category: Category::Person,
             wordings: vec![("0".into(), wording.into())],
+            corrected: Vec::new(),
             forgotten: false,
             merged_into: into.map(Into::into),
         };

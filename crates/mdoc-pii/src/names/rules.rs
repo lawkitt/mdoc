@@ -4,7 +4,7 @@
 //! the door writes the table only when it changed.
 use super::{
     NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
-    table::{Name, NamesTable, Wording},
+    table::{Holds, Name, NamesTable, Wording},
     valid_alias,
 };
 use crate::{Category, restore::parse_alias};
@@ -192,7 +192,7 @@ impl NamesTable {
         let mut held: Vec<Wording> = Vec::new();
         let mut ids: Vec<WordingId> = Vec::with_capacity(wordings.len());
         for wording in wordings {
-            let same = held.iter().find(|w| w.text.as_deref() == Some(*wording));
+            let same = held.iter().find(|w| w.text() == Some(*wording));
             let id = match same {
                 Some(same) => same.id.clone(),
                 None => {
@@ -330,39 +330,52 @@ impl NamesTable {
         Ok(from)
     }
 
-    /// `erase_wording`: erases the text `name` holds `wording` by, as
-    /// Adjust Words' narrowing does; `Changed` when it holds no such
-    /// wording, `NoWording` when it is the name's last, so an erasure
-    /// never forgets a name.
-    pub fn erase_wording(&mut self, name: &str, wording: &str) -> Result<NameStepKind, NameError> {
+    /// `correct_wording`: `from` stands for `to` from now on, two texts
+    /// `name` holds; `Changed` when it does not.
+    pub fn correct_wording(
+        &mut self,
+        name: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<NameStepKind, NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
-        let id = name.holding(wording).ok_or(NameError::Changed)?.clone();
-        if name.texts().count() == 1 {
-            return Err(NameError::NoWording);
+        let both = name.holding(from).zip(name.holding(to));
+        let (wording, now) = both
+            .filter(|(from, to)| from != to)
+            .map(|(from, to)| (from.clone(), to.clone()))
+            .ok_or(NameError::Changed)?;
+        for held in name.wordings.iter_mut().filter(|held| held.id == wording) {
+            held.holds = Holds::Now(now.clone());
         }
-        for held in name.wordings.iter_mut().filter(|held| held.id == id) {
-            held.text = None;
-        }
-        Ok(NameStepKind::Erase {
+        Ok(NameStepKind::Correct {
             name: name.id.clone(),
-            wording: id,
-            text: wording.to_string(),
+            wording,
+            text: from.to_string(),
+            now,
         })
     }
 
-    /// An `Erase` step's Undo: the text back under its id, while that is
-    /// erased. A name that holds the text again since keeps it as it is.
-    fn unerase(&mut self, name: &str, wording: &str, text: &str) -> Result<(), NameError> {
+    /// A `Correct` step's Undo: the text back under its id, while that
+    /// still stands for `now`. Where the name holds the text again since,
+    /// under another id, it stands for that one.
+    fn uncorrect(
+        &mut self,
+        name: &str,
+        wording: &str,
+        text: &str,
+        now: &WordingId,
+    ) -> Result<(), NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
-        let again = name.holding(text).is_some();
+        let holds = match name.holding(text) {
+            Some(again) => Holds::Now(again.clone()),
+            None => Holds::Text(text.to_string()),
+        };
         let held = (name.wordings.iter_mut().find(|held| held.id == wording))
-            .filter(|held| held.text.is_none())
+            .filter(|held| held.holds == Holds::Now(now.clone()))
             .ok_or(NameError::Changed)?;
-        if !again {
-            held.text = Some(text.to_string());
-        }
+        held.holds = holds;
         Ok(())
     }
 
@@ -432,11 +445,12 @@ impl NamesTable {
                 self.link_is(name, None)?;
                 self.merge(name, from)
             }
-            NameStepKind::Erase {
+            NameStepKind::Correct {
                 name,
                 wording,
                 text,
-            } => self.unerase(name, wording, text),
+                now,
+            } => self.uncorrect(name, wording, text, now),
         }
     }
 
@@ -476,18 +490,23 @@ impl NamesTable {
                 self.link_is(name, Some(from))?;
                 self.unmerge(name).map(drop)
             }
-            // Only the wording the step erased: the text added again since
-            // is another.
-            NameStepKind::Erase {
+            // Only the wording the step corrected: the text added again
+            // since is another.
+            NameStepKind::Correct {
                 name,
                 wording,
                 text,
+                now,
             } => {
                 let at = self.live(name)?;
-                if self.names[at].holding(text) != Some(wording) {
+                let name = &mut self.names[at];
+                if name.holding(text) != Some(wording) || name.now(now).is_none() {
                     return Err(NameError::Changed);
                 }
-                self.erase_wording(name, text).map(drop)
+                for held in name.wordings.iter_mut().filter(|held| held.id == *wording) {
+                    held.holds = Holds::Now(now.clone());
+                }
+                Ok(())
             }
         }
     }

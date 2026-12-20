@@ -627,7 +627,7 @@ mod tests {
         assert_eq!(step.label, "Fix the words · Ann Lee");
         assert_eq!(step.range, Some(TextRange { start: 3, end: 11 }));
         assert_eq!(fixed.identities.len(), 1);
-        // The narrowing erased the old wording from the name (#1717):
+        // The narrowing corrected the name's old wording (#1717):
         // restore puts back the new words, and the row lists them alone.
         assert_eq!(fixed.identities[0].originals, ["Ann Lee"]);
         let restore = |reply: &str| session.restore_reply(reply.into()).unwrap().text;

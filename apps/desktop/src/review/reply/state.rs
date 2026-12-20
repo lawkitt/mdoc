@@ -302,6 +302,7 @@ mod tests {
             earlier: Vec::new(),
             category: Category::Person,
             wordings: vec![("1".into(), "Anna Petrova".into())],
+            corrected: Vec::new(),
             forgotten: false,
             merged_into: None,
         }]
@@ -320,6 +321,7 @@ mod tests {
             earlier: Vec::new(),
             category: Category::Person,
             wordings: Vec::new(),
+            corrected: Vec::new(),
             forgotten: true,
             merged_into: None,
         });

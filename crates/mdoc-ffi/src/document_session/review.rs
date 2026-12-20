@@ -200,6 +200,7 @@ impl ReviewText {
                     wordings: (name.wordings.into_iter())
                         .map(|(id, wording)| (id, wording.to_string()))
                         .collect(),
+                    corrected: name.corrected,
                     id: name.id,
                     alias: name.alias,
                     custom: name.custom,

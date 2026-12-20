@@ -135,9 +135,18 @@ pub fn carry(
     // stays to decide, so nothing counts the document Ready with it (#1820,
     // seed 1001001). One an applied occurrence names comes with that name.
     // As at an open there: one of a name forgotten since goes, and one
-    // whose wording was erased since goes with discovery to look again.
+    // whose wording was corrected since goes with discovery to look again.
+    let corrected = |r: &NameRef| {
+        let name = from.name(&r.name).filter(|name| !name.forgotten);
+        name.is_some_and(|name| {
+            name.now(&r.wording)
+                .is_none_or(|(now, _)| *now != r.wording)
+        })
+    };
     let mut unnamed = review.clone();
     for wording in &mut unnamed.wordings {
+        unnamed.awaiting_discovery |= (found(wording) || pending.contains(&wording.id))
+            && wording.name.as_ref().is_some_and(corrected);
         let applied = |r: &NameRef| review.applied.iter().any(|applied| applied.name == *r);
         let Some(name) = (wording.name.as_ref())
             .filter(|r| pending.contains(&wording.id) && !applied(r))
@@ -148,8 +157,7 @@ pub fn carry(
         if in_use(wording) {
             continue;
         }
-        if spelling(name).is_none() {
-            unnamed.awaiting_discovery = true;
+        if corrected(name) {
             continue;
         }
         let category = from.name(&name.name).map(|name| name.category);

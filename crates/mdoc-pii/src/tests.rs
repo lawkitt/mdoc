@@ -15,6 +15,7 @@ pub(crate) fn view(alias: &str, category: Category, wordings: &[&str]) -> crate:
         wordings: (wordings.iter().enumerate())
             .map(|(n, w)| (n.to_string(), Arc::from(*w)))
             .collect(),
+        corrected: Vec::new(),
         forgotten: false,
         merged_into: None,
     }
@@ -41,6 +42,7 @@ pub(crate) fn views_of(here: &[crate::restore::Here]) -> Vec<crate::names::NameV
             wordings: (here.originals.iter().enumerate())
                 .map(|(n, w)| (n.to_string(), w.clone()))
                 .collect(),
+            corrected: Vec::new(),
             forgotten: false,
             merged_into: None,
         })
@@ -4523,13 +4525,14 @@ impl Names for Refusing {
     fn forget(&self, name: &str) -> Result<(), NameError> {
         self.0.forget(name)
     }
-    fn erase_wording(
+    fn correct_wording(
         &self,
         name: &str,
-        wording: &str,
+        from: &str,
+        to: &str,
     ) -> Result<crate::names::NameStep, NameError> {
-        self.refuses("erase_wording")?;
-        self.0.erase_wording(name, wording)
+        self.refuses("correct_wording")?;
+        self.0.correct_wording(name, from, to)
     }
     fn undo(&self, step: &mut crate::names::NameStep) -> Result<(), NameError> {
         self.0.undo(step)
@@ -4760,6 +4763,7 @@ fn two_holders(wording: &str, category: Category) -> Vec<crate::names::NameView>
             earlier: Vec::new(),
             category,
             wordings: vec![("0".into(), wording.into())],
+            corrected: Vec::new(),
             forgotten: false,
             merged_into: None,
         })
@@ -4844,11 +4848,11 @@ fn fixed_words_its_store_refuses_leave_the_review_as_it_was() {
     );
 }
 
-/// #1717: a narrowing erases the old wording from the name; putting the
-/// policy back from before, as a host's Undo does, puts it back in its slot,
-/// and a door that refuses the erasure leaves the review as it was.
+/// #1717: a narrowing corrects the old wording in the name; putting the
+/// policy back from before, as a host's Undo does, puts its text back, and a
+/// door that refuses the correction leaves the review as it was.
 #[test]
-fn a_narrowing_erases_the_old_wording_until_undone() {
+fn a_narrowing_corrects_the_old_wording_until_undone() {
     let wordings = |review: &Review, key: &str| -> Vec<String> {
         (review.names().name(key).unwrap().wordings.iter())
             .map(|(_, wording)| wording.to_string())
@@ -4862,7 +4866,7 @@ fn a_narrowing_erases_the_old_wording_until_undone() {
         let identity = review.variant_identity(group);
         let key = review.identity(identity.unwrap()).unwrap().key.clone();
         if refused {
-            review.set_names(Arc::new(Refusing(review.names(), &["erase_wording"])));
+            review.set_names(Arc::new(Refusing(review.names(), &["correct_wording"])));
         }
         let before = review.identity_snapshot();
         let variants = review.variants().len();
@@ -4878,7 +4882,7 @@ fn a_narrowing_erases_the_old_wording_until_undone() {
         assert_eq!(wordings(&review, &key), ["Ann Lee"]);
         review.restore_identity_snapshot(before);
         // The new words stay a wording of the name, as an added wording
-        // does; the old one is back in its own slot.
+        // does; the old one is back in its own place.
         assert_eq!(wordings(&review, &key), ["Mr Ann Lee", "Ann Lee"]);
         assert!(review.take_name_refusals().is_empty());
     }

@@ -506,7 +506,7 @@ fn an_undone_move_scans_again_for_a_find_narrowed_since() {
     let folder = Folder::new();
     let vault = folder.open();
     let (_, stored) = undone_pending_find(&vault, |names, bob| {
-        names.erase_wording(bob, "Bob Hart").unwrap();
+        names.correct_wording(bob, "Bob Hart", "Bob").unwrap();
     });
     assert!(!stored.scanned);
 }

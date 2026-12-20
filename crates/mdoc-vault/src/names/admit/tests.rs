@@ -4,7 +4,7 @@ use super::*;
 use mdoc_pii::Category::{Organization, Person};
 
 /// A name of `category` holding `wordings`, whose ids are their places;
-/// `""` is an erased one, and a name of those alone is forgotten.
+/// one holding only `""` is forgotten.
 fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
     let forgotten = !wordings.is_empty() && wordings.iter().all(|text| text.is_empty());
     Name {
@@ -17,7 +17,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
             .filter(|_| !forgotten)
             .map(|(at, text)| Wording {
                 id: at.to_string(),
-                text: (!text.is_empty()).then(|| text.to_string()),
+                ..Wording::new(text)
             })
             .collect(),
         forgotten,
@@ -76,8 +76,8 @@ fn moved(
 }
 
 fn wordings_of(table: &NamesTable, id: &str) -> Vec<Option<String>> {
-    (table.name(id).unwrap().wordings.iter())
-        .map(|wording| wording.text.clone())
+    (table.name(id).unwrap().texts())
+        .map(|(_, text)| Some(text.to_string()))
         .collect()
 }
 
@@ -117,6 +117,7 @@ fn a_name_brings_only_the_wordings_referred_to() {
             category: Person,
             forgotten: false,
             wordings: vec![("1".into(), "Ann".into())],
+            corrected: Vec::new(),
             merged_into: None,
         }]
     );

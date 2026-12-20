@@ -110,6 +110,7 @@ fn named(alias: &str, category: Category, wordings: Vec<Arc<str>>) -> NameView {
         wordings: (wordings.into_iter().enumerate())
             .map(|(n, w)| (n.to_string(), w))
             .collect(),
+        corrected: Vec::new(),
         forgotten: false,
         merged_into: None,
     }

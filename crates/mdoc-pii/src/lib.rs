@@ -652,8 +652,8 @@ impl Review {
     }
     /// An occurrence restores as its name's table has it now, as a reopen
     /// would: a forgotten name's as its alias, never its wording
-    /// (names-saved.md; Codex on #1699), and one whose wording a narrowing
-    /// erased as its group's primary wording (#1732).
+    /// (names-saved.md; Codex on #1699), and a corrected one's as its words
+    /// are now (#1732).
     fn erased_as_aliases(
         &self,
         mut edits: Vec<(Range<usize>, String)>,
@@ -675,8 +675,8 @@ impl Review {
             .is_some_and(|n| door.name(&n.name).is_some_and(|v| v.forgotten))
     }
     /// `applied` as a reopen derives it from its name's table: a forgotten
-    /// name's from its alias, with no renames before; one whose wording a
-    /// narrowing erased from its group's primary wording (#1732).
+    /// name's from its alias, with no renames before; any other from its
+    /// name's own words (#1732).
     fn following_table(&self, applied: &Applied) -> Applied {
         let step = if self.of_forgotten_name(applied) {
             Arc::new(Step {
@@ -743,9 +743,11 @@ impl Review {
             let Some(group) = self.candidates.by_original(&old.step.before) else {
                 continue;
             };
-            // A pinned one is its own name's, also while that name shows
-            // as its variant's: an unlink tells them apart again.
-            let separated = match old.step.pinned {
+            // One put back as its own name's is that name's, also while it
+            // shows as its variant's: an unlink tells them apart again.
+            let own = (old.step.name.as_ref())
+                .is_some_and(|name| self.identity_by_key(&name.name) == Some(old.step.identity));
+            let separated = match old.step.pinned || own {
                 true => self
                     .own_identity(group)
                     .is_some_and(|id| id != old.step.identity),
@@ -773,37 +775,32 @@ impl Review {
             .cloned()
             .collect()
     }
-    /// The wording `applied` stands for as its name's table has it now:
-    /// a forgotten name's alias (no wording comes back, Decision 52); the
-    /// group's primary wording when a narrowing erased it (#1717);
-    /// else the original it replaced (#1732).
+    /// What `applied` puts back as its name's table has it now: its own
+    /// words, or, its name forgotten or holding none, its name's alias.
     pub fn applied_wording(&self, applied: &Applied) -> Arc<str> {
-        let original = applied.step.original_shared();
-        let door = &self.names.names;
-        let Some((name, view)) =
-            (applied.step.name.as_ref()).and_then(|name| Some((name, door.name(&name.name)?)))
-        else {
-            return original.clone();
-        };
-        if view.forgotten {
-            return view.alias.as_str().into();
-        }
-        let erased = view.text(&name.wording).is_none();
-        (erased.then(|| restore::group_primary(&door.names(), &name.name)))
-            .flatten()
-            .unwrap_or_else(|| original.clone())
+        let alias = |name: &names::NameRef| self.names.names.name(&name.name).map(|n| n.alias);
+        self.own_words(applied).unwrap_or_else(|| {
+            (applied.step.name.as_ref().and_then(alias))
+                .map_or_else(|| applied.step.original_shared().clone(), Arc::from)
+        })
     }
-    /// The wording New alias splits `applied` off under, as its name's
-    /// table has it now (`applied_wording`): the group's primary wording
-    /// when a narrowing erased its own (#1717). A forgotten name's is
-    /// refused, as every other action on that name is: no wording of it
-    /// comes back, and its alias becomes none (names.md, `forget`;
-    /// Decision 16; #1732).
-    pub fn split_wording(&self, applied: &Applied) -> Result<Arc<str>, String> {
-        if self.of_forgotten_name(applied) {
-            return Err(NAME_FORGOTTEN.into());
+    /// The words `applied` stands for, of its own name and no other: its
+    /// wording as that name has it now, else the original it replaced
+    /// where no table holds its name. None for a name forgotten, or one
+    /// with no words: an alias is none.
+    fn own_words(&self, applied: &Applied) -> Option<Arc<str>> {
+        let own = (applied.step.name.as_ref())
+            .and_then(|name| Some((name, self.names.names.name(&name.name)?)));
+        match own {
+            Some((name, view)) => view.own(&name.wording).map(|(_, text)| text.clone()),
+            None => Some(applied.step.original_shared().clone()),
         }
-        Ok(self.applied_wording(applied))
+    }
+    /// The wording New alias splits `applied` off under: its own words. A
+    /// forgotten name's is refused, as every other action on that name is:
+    /// no wording of it comes back, and its alias becomes none.
+    pub fn split_wording(&self, applied: &Applied) -> Result<Arc<str>, String> {
+        self.own_words(applied).ok_or_else(|| NAME_FORGOTTEN.into())
     }
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose

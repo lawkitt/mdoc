@@ -334,14 +334,6 @@ fn by_name(
             0 => first.identity,
             id => id,
         };
-        // A live name's wording erased since (a narrowing, #1717) stays its
-        // reference: it restores to its group's primary.
-        let ours = |name: &&NameRef| {
-            names.name(&name.name).is_some_and(|view| {
-                view.forgotten
-                    || (view.text(&name.wording)).is_none_or(|text| *text == first.before)
-            })
-        };
         let mut keys = keys_of(identity);
         keys.extend(key(first.identity));
         let unrecorded = || Unrecorded(occurrence.range.clone());
@@ -350,14 +342,11 @@ fn by_name(
             Some(Some(name)) => Some(name),
             None => None,
         };
-        // A split off a wording a narrowing erased took the wording its
-        // table holds now, which is not the original (#1732): its name,
-        // one of the occurrence's group, stays its reference when no name
-        // of the group holds the original.
-        let split = |name: &&NameRef| keys.contains(&name.name.as_str());
-        let name = (taken.filter(ours).cloned())
+        // Its own name, whatever that holds now, else one of its group's
+        // that holds the original.
+        let own = (taken.as_ref()).and_then(|name| Some(current(&names.name(&name.name)?, name)));
+        let name = own
             .or_else(|| refer(&keys, &first.before))
-            .or_else(|| taken.filter(split).cloned())
             .ok_or_else(unrecorded)?;
         applied.push(SavedApplied {
             id: occurrence.id,
@@ -391,12 +380,14 @@ fn by_name(
         applied,
         assignments: (review.tracking.assignments.iter())
             .filter_map(|assignment| {
-                let own = (assignment.name.as_ref())
-                    .filter(|own| names.name(&own.name).is_some_and(|view| !view.forgotten));
+                let own = (assignment.name.as_ref()).and_then(|own| {
+                    let view = names.name(&own.name).filter(|view| !view.forgotten)?;
+                    Some(current(&view, own))
+                });
                 Some(SavedAssignment {
                     id: assignment.id,
                     range: assignment.range.clone(),
-                    name: match own {
+                    name: match &own {
                         Some(own) => own.name.clone(),
                         None => key(assignment.identity)?.to_owned(),
                     },
@@ -420,6 +411,15 @@ fn by_name(
         manual_priority: review.manual_priority,
         awaiting_discovery: review.awaiting_discovery,
     })
+}
+
+/// `name` by the wording it stands for now in `view`, its name.
+fn current(view: &NameView, name: &NameRef) -> NameRef {
+    NameRef {
+        name: name.name.clone(),
+        wording: (view.now(&name.wording))
+            .map_or_else(|| name.wording.clone(), |(id, _)| id.clone()),
+    }
 }
 
 /// The wording live name `key` holds `text` under.
@@ -635,8 +635,8 @@ impl Review {
                         (step.name.clone(), step.pinned)
                     }
                     _ => {
-                        // A split off a wording a narrowing erased holds the
-                        // wording the table has now (#1732).
+                        // A split off a corrected wording holds what the
+                        // table has now (#1732).
                         let name = source(plan.identity, wording)
                             .or_else(|| refer(plan.identity, wording))
                             .or_else(|| {
@@ -677,23 +677,18 @@ impl Review {
             applied.step = Arc::new(step);
         }
         review.regroup();
-        // A pin whose wording its name no longer holds, or never took,
-        // reads it from its identity's names.
+        // A pin its name never took the wording of reads it from its
+        // identity's names.
         let door = review.names.names.clone();
         let names: Vec<Option<NameRef>> = (review.tracking.assignments.iter())
             .map(|pin| {
+                if let Some(own) = &pin.name {
+                    return Some(current(&door.name(&own.name)?, own));
+                }
                 let wording = match review.tracking.at(&pin.range) {
                     Some(applied) => applied.step.original(),
                     None => text.get(pin.range.clone())?,
                 };
-                let own = (pin.name.as_ref()).filter(|own| {
-                    (door.name(&own.name).as_ref())
-                        .and_then(|view| view.text(&own.wording))
-                        .is_some_and(|held| **held == *wording)
-                });
-                if own.is_some() {
-                    return own.cloned();
-                }
                 (review.group_keys(pin.identity).iter())
                     .find_map(|key| number(door.as_ref(), key, wording))
             })
@@ -943,21 +938,6 @@ impl SavedReview {
             }
         }
         let live = |id: &NameId| views.get(id).is_some_and(|v| !v.forgotten);
-        let wording_of = |r: &NameRef| -> Result<String, RestoreError> {
-            (views[&r.name].text(&r.wording))
-                .map(|text| text.to_string())
-                .ok_or(RestoreError::Mismatch)
-        };
-        // A live name's wording a narrowing erased (#1717); a forgotten name's
-        // are all erased, and it keeps its alias.
-        let erased = |r: &NameRef| live(&r.name) && views[&r.name].text(&r.wording).is_none();
-        let mut table: Option<Vec<NameView>> = None;
-        let mut primary = |r: &NameRef| -> Result<String, RestoreError> {
-            let table = table.get_or_insert_with(|| names.names());
-            (crate::restore::group_primary(table, &r.name))
-                .map(|w| w.to_string())
-                .ok_or(RestoreError::Mismatch)
-        };
         let mut store = Store {
             names,
             referred: &views,
@@ -968,8 +948,8 @@ impl SavedReview {
             next_id: self.next_id,
         };
         let mut awaiting_discovery = self.awaiting_discovery;
-        // The wordings it keeps, with their text: the text at their first
-        // mention, else their name's. One of a forgotten name is dropped.
+        // The wordings it keeps, with their text: their name's, which
+        // their places read too. One of a forgotten name is dropped.
         // One with no name is a proposal, rebuilt from its mentions, else
         // its pending ones, and category (#1653, item 6); with neither,
         // discovery looks again. An edit before discovery settles leaves a
@@ -979,20 +959,23 @@ impl SavedReview {
             let pending = (self.pending.iter())
                 .find(|mention| mention.wording == wording.id)
                 .map(|mention| &mention.range);
-            let first = wording
-                .mentions
-                .first()
-                .or(pending.filter(|_| wording.name.is_none()));
+            let first = wording.mentions.first().or(pending);
             let original = match (&wording.name, first) {
                 (Some(name), _) if !live(&name.name) => continue,
-                // Its wording erased since: discovery looks again, and
-                // proposes no wider span than the narrowed one.
-                (Some(name), _) if erased(name) => {
-                    awaiting_discovery = true;
-                    continue;
+                (Some(name), first) => {
+                    let held = views[&name.name].now(&name.wording);
+                    let same = held.is_some_and(|(id, text)| match first {
+                        Some(range) => **text == at(range),
+                        None => *id == name.wording,
+                    });
+                    // Corrected since, or lacking here: discovery looks
+                    // again, and proposes the name's words of now.
+                    if !same {
+                        awaiting_discovery = true;
+                        continue;
+                    }
+                    held.map(|(_, text)| text.to_string()).unwrap_or_default()
                 }
-                (Some(_), Some(range)) => at(range),
-                (Some(name), None) => wording_of(name)?,
                 (None, Some(range)) if wording.category.is_some() => at(range),
                 (None, _) => {
                     awaiting_discovery |= !wording.mentions.is_empty();
@@ -1027,7 +1010,8 @@ impl SavedReview {
         let mut sources: Vec<(Arc<str>, NameRef)> = Vec::new();
         for (wording, original) in &kept {
             if let Some(name) = &wording.name {
-                sources.push((original.as_str().into(), name.clone()));
+                let now = current(&views[&name.name], name);
+                sources.push((original.as_str().into(), now));
             }
             let (own, target, category, replacement) = match &wording.name {
                 Some(name) => {
@@ -1081,47 +1065,36 @@ impl SavedReview {
             }
         }
         let links = links(&kept, &targets);
-        // A replaced occurrence restores to its name's wording, or, the
-        // name forgotten, to its own alias, which it shows as; its text may
-        // still be the alias of a group it left (render's edit).
+        // A replaced occurrence restores to its own name's words, or, that
+        // forgotten or holding none, to its alias; its text may still be
+        // the alias of a group it left (render's edit).
         let mut applied = Vec::new();
         for occurrence in &self.applied {
             let alias = at(&occurrence.range);
-            let before = if erased(&occurrence.name) {
-                primary(&occurrence.name)?
-            } else if live(&occurrence.name.name) {
-                wording_of(&occurrence.name)?
-            } else {
-                views[&occurrence.name.name].alias.clone()
-            };
+            let view = &views[&occurrence.name.name];
+            let before = (view.own(&occurrence.name.wording))
+                .map_or_else(|| view.alias.clone(), |(_, text)| text.to_string());
             let identity = store.identity(&occurrence.name.name);
             let category = views[&occurrence.name.name].category;
             // Text that is the alias of the group a merged name shows as
-            // was a merge's edit: a step on the group after the name's
-            // own, as the merge leaves it, so the name claims no alias of
-            // its group's.
+            // was replaced as the group: a step on it, so the name claims
+            // no alias of its group's.
             let root = store.root(&occurrence.name.name);
-            let own = &views[&occurrence.name.name].alias;
-            let step = |identity, before: &str, after: &str, predecessor| {
-                Arc::new(tracking::Step {
-                    identity,
-                    before: before.into(),
-                    after: after.into(),
-                    category,
-                    predecessor,
-                    name: None,
-                    pinned: false,
-                })
-            };
-            let merged =
-                root != occurrence.name.name && alias == store.view(&root).alias && alias != *own;
-            let step = match merged {
-                true => {
-                    let first = step(identity, &before, own, None);
-                    step(store.identity(&root), own, &alias, Some(first))
-                }
-                false => step(identity, &before, &alias, None),
-            };
+            let merged = root != occurrence.name.name
+                && alias == store.view(&root).alias
+                && alias != views[&occurrence.name.name].alias;
+            let step = Arc::new(tracking::Step {
+                identity: match merged {
+                    true => store.identity(&root),
+                    false => identity,
+                },
+                before: before.into(),
+                after: alias.into(),
+                category,
+                predecessor: None,
+                name: None,
+                pinned: false,
+            });
             applied.push(tracking::Applied {
                 id: occurrence.id,
                 range: occurrence.range.clone(),
