@@ -38,7 +38,8 @@
 //!   aliases name by then, which the app cannot know.
 //! - **A name forgotten in a Project** restores nothing there, in a text or
 //!   a reply, and restores again after a move back; a move that brings it
-//!   there asks first, and its Move answers ([`forgotten`]).
+//!   there asks first, and its Move answers ([`forgotten`]): whom the
+//!   question gives, the text restores no more there.
 //! - **A reply's token may restore no one** and pass. How often one does
 //!   whose person is known and undisputed is counted ([`Reached::no_one`])
 //!   and printed: a number to compare, since a change that restores less
@@ -2384,16 +2385,20 @@ impl Run<'_> {
                     ..
                 } = &mut *self.world;
                 let written = &mut documents[d];
-                let due = held.moved(&from, &to, &written.names, &mut written.shown);
                 // A question names the one forgotten there: the person, or
                 // whom they are merged into when that one is, too.
                 let shown = |p: &usize, person: usize| {
                     merged_into(&pairs, person).contains(p) && held.forgot(&to, *p)
                 };
-                let told = |person: &&usize| {
-                    asked.contains(*person) || asked.iter().any(|p| shown(p, **person))
-                };
-                if let Some(person) = due.iter().find(|person| !told(person)) {
+                let told: BTreeSet<usize> = (0..NAMES.len())
+                    .filter(|person| {
+                        asked.contains(person) || asked.iter().any(|p| shown(p, *person))
+                    })
+                    .collect();
+                let due = held.moved(&from, &to, &written.names, &mut written.shown, |person| {
+                    told.contains(&person)
+                });
+                if let Some(person) = due.iter().find(|person| !told.contains(person)) {
                     *wrong_question = Some(format!(
                         "document {d} moved to where {} was forgotten, and nothing asked",
                         NAMES[*person].0

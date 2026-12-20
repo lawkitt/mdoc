@@ -30,6 +30,8 @@ pub(super) struct Places {
     /// The names mdoc may have made by itself: none may be, so none says
     /// whether a question is due.
     perhaps: BTreeSet<Name>,
+    /// Those `perhaps` made, each with the place it was made in.
+    first: BTreeSet<(String, Name)>,
     held: HashMap<String, BTreeMap<(usize, Name), State>>,
 }
 
@@ -41,6 +43,9 @@ pub(super) struct Shown {
     live: bool,
     /// The slot showed an alias when last seen.
     alias: bool,
+    /// The alias may be of a name mdoc made by itself: where it was first
+    /// shown, such a one was there before any other of the person.
+    perhaps: bool,
 }
 
 impl Shown {
@@ -80,6 +85,9 @@ impl Places {
         if alias && !shown.alias {
             let before = (self.states(place, person, shown).iter())
                 .all(|state| matches!(state, Some(State::Live | State::Maybe)));
+            shown.perhaps |= (self.held.get(place).into_iter().flatten())
+                .filter(|((of, _), _)| *of == person)
+                .any(|((_, name), _)| self.first.contains(&(place.to_string(), *name)));
             shown.names.extend(self.name(place, person));
             shown.live = before;
         }
@@ -109,6 +117,7 @@ impl Places {
             if !held.keys().any(|(of, _)| of == person) {
                 self.made += 1;
                 self.perhaps.insert(self.made);
+                self.first.insert((place.to_string(), self.made));
                 held.insert((*person, self.made), State::Maybe);
             }
         }
@@ -137,13 +146,15 @@ impl Places {
 
     /// A text of `people`, whose slots are `slots`, went from `from` to
     /// `to`. Who is due a question: each person shown by a name live in
-    /// `from` and forgotten in `to`.
+    /// `from` and forgotten in `to`. Those `told` of, a question's, the text
+    /// restores no more there.
     pub(super) fn moved(
         &mut self,
         from: &str,
         to: &str,
         people: &[usize; 6],
         slots: &mut [Shown; 6],
+        told: impl Fn(usize) -> bool,
     ) -> BTreeSet<usize> {
         let held = self.held.get(from).cloned().unwrap_or_default();
         let mut due = BTreeSet::new();
@@ -154,8 +165,13 @@ impl Places {
             }
             let there = self.states(to, *person, shown);
             if self.live(from, *person, shown) {
+                // One mdoc may have made in `to` is forgotten there with the
+                // others, or never was; one made elsewhere may not have come.
+                let elsewhere = |name: Name| !self.first.contains(&(to.to_string(), name));
                 let mut sure = (shown.names.iter().zip(&there))
-                    .filter(|(name, _)| !self.perhaps.contains(*name))
+                    .filter(|(name, _)| {
+                        !self.perhaps.contains(*name) || shown.perhaps && elsewhere(**name)
+                    })
                     .map(|(_, state)| *state)
                     .peekable();
                 if sure.peek().is_some() && sure.all(|state| state == Some(State::Forgotten)) {
@@ -171,6 +187,17 @@ impl Places {
             }
         }
         let there = self.held.entry(to.to_string()).or_default();
+        // The question said it restores them no more there.
+        let mut lost = BTreeSet::new();
+        for (shown, person) in slots.iter_mut().zip(people) {
+            if shown.alias && told(*person) {
+                lost.insert(*person);
+                shown.live = false;
+                for name in &shown.names {
+                    there.entry((*person, *name)).or_insert(State::Dead);
+                }
+            }
+        }
         for (name, state) in held {
             if matches!(state, State::Forgotten | State::Dead) {
                 continue;
@@ -180,7 +207,7 @@ impl Places {
                 None if sure => State::Live,
                 None => State::Maybe,
                 Some(State::Maybe) if sure => State::Live,
-                Some(State::Dead) => State::Unsure,
+                Some(State::Dead) if !lost.contains(&name.0) => State::Unsure,
                 Some(state) => *state,
             };
             there.insert(name, now);
