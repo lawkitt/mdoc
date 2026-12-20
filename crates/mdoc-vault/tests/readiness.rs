@@ -482,6 +482,7 @@ fn names_made_before_the_vault_join_the_owners_table() {
             category: Category::Person,
             forgotten: false,
             wordings: vec![(0, "Ann Lee".into())],
+            erased: Vec::new(),
             slots: 1,
             merged_into: None,
         }],

@@ -653,7 +653,7 @@ impl Review {
     /// An occurrence restores as its name's table has it now, as a reopen
     /// would: a forgotten name's as its alias, never its wording
     /// (names-saved.md; Codex on #1699), and one whose wording a narrowing
-    /// erased as its group's primary wording (#1732).
+    /// erased as its own name's fullest wording (#1732).
     fn erased_as_aliases(
         &self,
         mut edits: Vec<(Range<usize>, String)>,
@@ -676,7 +676,7 @@ impl Review {
     }
     /// `applied` as a reopen derives it from its name's table: a forgotten
     /// name's from its alias, with no renames before; one whose wording a
-    /// narrowing erased from its group's primary wording (#1732).
+    /// narrowing erased from its own name's fullest wording (#1732).
     fn following_table(&self, applied: &Applied) -> Applied {
         let step = if self.of_forgotten_name(applied) {
             Arc::new(Step {

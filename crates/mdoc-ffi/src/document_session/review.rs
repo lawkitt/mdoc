@@ -201,6 +201,7 @@ impl ReviewText {
                         .map(|(number, _)| number + 1)
                         .max()
                         .unwrap_or(0),
+                    erased: Vec::new(),
                     wordings: (name.wordings.into_iter())
                         .map(|(number, wording)| (number, wording.to_string()))
                         .collect(),

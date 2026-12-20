@@ -18,23 +18,23 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   empty table for a new Project and for an Unfiled document's first
   entry; `translated` over the review and text; each reply's token names
   through `Translation::names`; one commit.
-- The moved document is not Ready (Decision 7), even when its text is
+- The moved document is not Ready (Decision 7), even with its text
   unchanged: `ready_fingerprint`, `names_checked_by_hand` and
   `counts` are cleared, and `scanned` when its review awaits discovery.
-- It moves stored records only: the host saves an open tab of the
-  document before and reloads it after.
-- A reply that cannot be read for now refuses the move, and nothing is
+- It moves stored records only: the host saves an open tab before and
+  reloads it after.
+- A reply that cannot be read for now refuses the move; nothing is
   written.
 - The move changes no table but the destination's: names it brought and
-  names it left stay, unused (Decisions 34 and 37).
+  left stay, unused (Decisions 34 and 37).
 - An Unfiled document's table belongs to it for good (Decision 66).
-  Leaving Unfiled keeps it, as any source keeps its table; entering
+  Leaving Unfiled keeps it, as any source does; entering
   Unfiled admits into it, empty the first time. Wordings left there are
   not reached by a Project's later Forget, as at any source.
 - `MoveTo::NewProject`'s closure sets the new Project's skipped
   categories and the hints its document dismissed, whose ids hold there.
-- Deleting a Project with Move to Unfiled moves each document so,
-  then removes the Project and its table.
+- Deleting a Project with Move to Unfiled moves each document, then
+  removes the Project and its table.
 - Filed into a Project, its Keeps are proposals again (#1429); its
   replacements and Not a name stay.
 
@@ -51,12 +51,14 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   come as unnamed finds; forgotten since, they go; erased since, the next
   open scans again (#1820).
 - An exclusion, a `left_off` reference and an `owners` pair bring no
-  name: a Keep or a Not a name would carry along a name the document
-  never used.
-- A name comes with the wordings the review's references give, and no
-  other. The primary wording of the group a reply token's name shows in
+  name: a Keep or a Not a name would carry a name the document never
+  used.
+- A name comes with the wordings its references give, and no other.
+  The primary wording of the group a reply token's name shows in
   comes too, with the name that holds it, so the reply restores as it
   did where the destination links that name no differently (Decision 4).
+- An occurrence of an erased slot (#1717) goes as its name's fullest
+  wording, which comes (#1992).
 - With `back`, a token's name that `back` maps brings no such wording:
   it returns to its own id, and restores as the source links it there.
 - With `back`, `admit` also passes over a name that only a merge link
@@ -78,8 +80,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
 
 ## Admitting
 
-- `admit` reads and writes no file, and decides everything before it
-  changes `to`.
+- `admit` reads and writes no file, and decides all before it changes
+  `to`.
 - `standing` is the one classification of an incoming id (Decision 28):
   `Live`, a name of that id that is not forgotten; `Forgotten`, one that
   is; `Unknown`, no such id.
@@ -94,9 +96,9 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   text, or `to` gave that alias to another name (Decision 60).
   Otherwise it is a new name with `slots` erased slots, under its id
   when `Unknown`, else a fresh id, its alias by the rule below.
-- Any other name whose id is `Live` is that name, which takes each
-  wording brought that it lacks, appended, and keeps the link it has in
-  `to` (Decision 61).
+- Any other name whose id is `Live` is that name, which appends each
+  wording brought that it lacks, and keeps its link in `to`
+  (Decision 61).
 - The destination's links win (Decisions 21, 62): a name `Live` there shows
   as it does there. Its occurrences take that group's alias and still
   restore their own wordings; a reply's token of it restores that
@@ -133,7 +135,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   anything.
 - `given` rises over every alias it adds.
 - The `Translation` maps every incoming id and every incoming
-  `(id, number)`, each to one of its own, so it inverts.
+  `(id, number)`, each to one of its own, an erased slot to an erased
+  one, so it inverts.
 
 ## Undo
 
@@ -141,8 +144,8 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   (its translation, inverted), which the host keeps with its Undo. It is
   never refused for what changed since; a Project deleted since is
   `NotFound`.
-- It carries the move's translation: an ordinary move back cannot
-  return a name whose id the move changed (Decision 67).
+- It carries the translation: an ordinary move back cannot return a name
+  whose id the move changed (Decision 67).
 - Back in a Project, or in an Unfiled document's table, which still
   holds the names (Decisions 36, 37, 66), `back` returns every name to
   the id and numbers it had there, and its occurrences to the same
@@ -151,6 +154,6 @@ The types: `MoveTo`, `Moved` and `Vault::move_document` in
   `back` expects, so it is admitted as it comes: forgotten where the
   document is, it arrives forgotten; forgotten where it returns, under a
   fresh id. No wording comes back.
-- A link the destination gave a name stays there; back at the source the
-  name shows as the source links it.
+- A link the destination gave a name stays there; back at the source it
+  shows as the source links it.
 - Any other move back is an ordinary move.

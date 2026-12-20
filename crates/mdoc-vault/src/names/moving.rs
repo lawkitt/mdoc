@@ -161,6 +161,18 @@ pub fn carry(
         wording.category = wording.category.or(category);
         wording.name = None;
     }
+    // A replaced occurrence of a slot a narrowing erased (#1717) stands
+    // for its own name's fullest wording, never another of its group's: it
+    // goes as an occurrence of that wording, which comes with it, so it
+    // opens where it goes (#1992). A name holding none brings none.
+    for applied in &mut unnamed.applied {
+        let erased = (from.name(&applied.name.name))
+            .and_then(|name| name.wordings.get(applied.name.wording as usize))
+            .is_some_and(Option::is_none);
+        if let Some(fullest) = (from.own_fullest(&applied.name.name)).filter(|_| erased) {
+            applied.name = fullest;
+        }
+    }
     let review = &unnamed;
     let refs: Vec<NameRef> = (review.wordings.iter())
         .filter(|wording| in_use(wording))

@@ -33,6 +33,13 @@ impl NamesTable {
         }
     }
 
+    /// The fullest of name `id`'s own wordings, as [`Self::primary`]
+    /// chooses one: what an occurrence of a slot of it a narrowing erased
+    /// stands for (#1717), never a wording of another name of its group.
+    pub fn own_fullest(&self, id: &str) -> Option<NameRef> {
+        fullest(self.name(id).filter(|name| !name.forgotten()).into_iter())
+    }
+
     /// The primary wording of the group `id` shows in, with the name that
     /// holds it (docs/specs/names-replies.md): the fullest wording of the
     /// name it shows as, else the fullest over the names merged into it.
@@ -99,6 +106,10 @@ pub struct IncomingName {
     pub forgotten: bool,
     /// Those that come.
     pub wordings: Vec<(WordingNo, String)>,
+    /// The slots a narrowing erased (#1717) that the document refers to:
+    /// each takes an erased slot of its own where it goes, never another
+    /// wording's.
+    pub erased: Vec<WordingNo>,
     /// Its wording numbers at the source.
     pub slots: u32,
     /// The nearest name on its links at the source that comes too; `None`
@@ -114,18 +125,21 @@ impl Incoming {
     /// brings and `back` does not map stays behind.
     pub fn of(from: &NamesTable, uses: &Uses<'_>, back: Option<&Translation>) -> Self {
         let mut wordings: HashMap<&str, BTreeSet<WordingNo>> = HashMap::new();
+        let mut erased: HashMap<&str, BTreeSet<WordingNo>> = HashMap::new();
         let mut used: HashSet<&str> = HashSet::new();
         let mut take = |id: &str, wording: Option<WordingNo>| {
             let Some(name) = from.name(id) else { return };
             used.insert(&name.id);
             let numbers = wordings.entry(&name.id).or_default();
-            if let Some(number) = wording
-                && name
-                    .wordings
-                    .get(number as usize)
-                    .is_some_and(Option::is_some)
-            {
-                numbers.insert(number);
+            let Some(number) = wording else { return };
+            match name.wordings.get(number as usize) {
+                Some(Some(_)) => {
+                    numbers.insert(number);
+                }
+                Some(None) if !name.forgotten() => {
+                    erased.entry(&name.id).or_default().insert(number);
+                }
+                _ => {}
             }
         };
         for reference in uses.refs {
@@ -177,6 +191,9 @@ impl Incoming {
                             let wording = name.wordings[number as usize].clone()?;
                             Some((number, wording))
                         })
+                        .collect(),
+                    erased: (erased.get(name.id.as_str()).into_iter().flatten())
+                        .copied()
                         .collect(),
                     slots: name.wordings.len() as u32,
                     merged_into: (!forgotten).then(|| nearest(from, name, &comes)).flatten(),
@@ -269,6 +286,7 @@ fn forgotten_since<'a>(
             if since.contains(&name.id) {
                 name.forgotten = true;
                 name.wordings.clear();
+                name.erased.clear();
                 name.merged_into = None;
             } else {
                 name.merged_into = past(incoming.merged_into.as_ref());
@@ -334,6 +352,34 @@ fn admit_into(
                         },
                     );
                 }
+                // Each erased slot brought takes one of the name's erased
+                // slots of its own: the one `back` gives, else the lowest
+                // free, else a new one.
+                let mut taken: HashSet<WordingNo> = HashSet::new();
+                for &number in &name.erased {
+                    let free = |n: WordingNo, taken: &HashSet<WordingNo>| {
+                        !taken.contains(&n) && held.wordings.get(n as usize) == Some(&None)
+                    };
+                    let preset = (back.and_then(|back| back.wordings.get(&from(number))))
+                        .filter(|back| back.name == *id && free(back.wording, &taken))
+                        .map(|back| back.wording);
+                    let there = preset
+                        .or_else(|| {
+                            (0..held.wordings.len() as WordingNo).find(|&n| free(n, &taken))
+                        })
+                        .unwrap_or_else(|| {
+                            held.wordings.push(None);
+                            (held.wordings.len() - 1) as WordingNo
+                        });
+                    taken.insert(there);
+                    translation.wordings.insert(
+                        from(number),
+                        NameRef {
+                            name: id.clone(),
+                            wording: there,
+                        },
+                    );
+                }
             }
             Fate::HeldForgotten(id) => {
                 let index = to.names.iter().position(|held| held.id == *id);
@@ -386,6 +432,17 @@ fn admit_into(
                             NameRef {
                                 name: id.clone(),
                                 wording: there as WordingNo,
+                            },
+                        );
+                    }
+                    // Each erased slot brought, one erased slot of its own.
+                    for &number in &name.erased {
+                        slots.push(None);
+                        translation.wordings.insert(
+                            from(number),
+                            NameRef {
+                                name: id.clone(),
+                                wording: (slots.len() - 1) as WordingNo,
                             },
                         );
                     }

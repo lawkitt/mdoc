@@ -331,7 +331,7 @@ fn by_name(
             id => id,
         };
         // A live name's slot erased since (a narrowing, #1717) stays its
-        // reference: it restores to its group's primary.
+        // reference: it restores to its own name's fullest wording.
         let ours = |name: &&NameRef| {
             names.name(&name.name).is_some_and(|view| {
                 view.forgotten
@@ -997,11 +997,11 @@ impl SavedReview {
         };
         // An erased slot stands for its own name's fullest wording, never
         // another of its group's: that is another person (the read of
-        // ba9332e3).
-        let primary = |r: &NameRef| -> Result<String, RestoreError> {
-            (crate::restore::own_primary(&views[&r.name]))
-                .map(|w| w.to_string())
-                .ok_or(RestoreError::Mismatch)
+        // ba9332e3). Its name holding none (a move before #1992 brought
+        // none), it keeps its alias, as a forgotten name's does.
+        let primary = |r: &NameRef| -> String {
+            let view = &views[&r.name];
+            crate::restore::own_primary(view).map_or_else(|| view.alias.clone(), |w| w.to_string())
         };
         let mut store = Store {
             names,
@@ -1133,7 +1133,7 @@ impl SavedReview {
         for occurrence in &self.applied {
             let alias = at(&occurrence.range);
             let before = if erased(&occurrence.name) {
-                primary(&occurrence.name)?
+                primary(&occurrence.name)
             } else if live(&occurrence.name.name) {
                 wording_of(&occurrence.name)?
             } else {

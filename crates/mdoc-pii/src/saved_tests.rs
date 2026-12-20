@@ -234,6 +234,33 @@ fn an_occurrence_of_a_narrowed_wording_restores_to_its_primary() {
     assert_eq!(reopened.applied()[0].step.original(), "Moss");
 }
 
+/// #1992: an occurrence of an erased slot whose name holds no wording at
+/// all, as a move before #1992 left one, opens showing its alias, as a
+/// forgotten name's does, never another name's wording, and saves again.
+#[test]
+fn an_occurrence_of_a_name_holding_no_wording_opens_with_its_alias() {
+    let review = decided();
+    let saved = review.save_names(SOURCE).unwrap();
+    let alice = key(&review, "PERSON_1");
+    let there = crate::local_names::LocalNames::new();
+    let views: Vec<NameView> = (door(&review).names().into_iter())
+        .map(|mut view| {
+            if view.id == alice {
+                view.wordings.clear();
+            }
+            view
+        })
+        .collect();
+    there.put(&views);
+    let restored = Review::restore_names(saved, SOURCE, there.clone(), 0).unwrap();
+    assert_eq!(restored.applied()[0].step.original(), "PERSON_1");
+    let edits = (restored.reversion_edits(SOURCE, &[restored.applied()[0].id].into())).unwrap();
+    assert_eq!(edits, [(0..8, "PERSON_1".to_owned())]);
+    let again = restored.save_names(SOURCE).unwrap();
+    let reopened = Review::restore_names(again, SOURCE, there, 0).unwrap();
+    assert_eq!(reopened.applied()[0].step.original(), "PERSON_1");
+}
+
 /// #1717 (Codex on #1721, finding 2): a proposal of a wording another
 /// document narrowed away since does not come back, and the door's names
 /// then propose the narrowed wording.

@@ -108,10 +108,68 @@ fn a_name_brings_only_the_wordings_referred_to() {
             category: Person,
             forgotten: false,
             wordings: vec![(1, "Ann".into())],
+            erased: Vec::new(),
             slots: 3,
             merged_into: None,
         }]
     );
+}
+
+/// #1992 and the read of 77d58282: a reference to a slot a narrowing
+/// erased arrives at an erased slot of its own, never at another
+/// wording's, and brings no wording: into a new name, a held one whose
+/// numbers differ, and back to the slot it left. A name's own fullest
+/// wording is never one of its group's.
+#[test]
+fn an_erased_slot_arrives_erased_and_brings_no_wording() {
+    let mut ann = name("ann", "PERSON_1", Person, &["", "Ann", "A"]);
+    ann.merged_into = Some("lee".into());
+    let from = table(vec![
+        ann,
+        name("lee", "PERSON_2", Person, &["Lee Ray Smith"]),
+    ]);
+    assert_eq!(from.own_fullest("ann"), Some(at("ann", 1)));
+    let uses = Uses {
+        refs: &refs(&[("ann", 0), ("ann", 2)]),
+        ..Uses::default()
+    };
+    let incoming = Incoming::of(&from, &uses, None);
+    let brought = &incoming.names.iter().find(|n| n.id == "ann").unwrap();
+    assert_eq!(brought.wordings, [(2, "A".to_string())]);
+    assert_eq!(brought.erased, [0]);
+
+    let erased_at = |table: &NamesTable, by: &Translation| {
+        let there = &by.wordings[&at("ann", 0)];
+        let slots = &table.name(&there.name).unwrap().wordings;
+        assert_eq!(slots[there.wording as usize], None, "{slots:?}");
+    };
+    let (new, by) = moved(&from, &uses, &table(Vec::new()), None);
+    erased_at(&new, &by);
+    assert_eq!(wordings_of(&new, "ann"), some(&["A", ""]));
+    let to = table(vec![name("ann", "PERSON_1", Person, &["Annie"])]);
+    let (held, by) = moved(&from, &uses, &to, None);
+    erased_at(&held, &by);
+    assert_eq!(wordings_of(&held, "ann"), some(&["Annie", "A", ""]));
+    let back = Translation {
+        names: by
+            .names
+            .iter()
+            .map(|(a, b)| (b.clone(), a.clone()))
+            .collect(),
+        wordings: by
+            .wordings
+            .iter()
+            .map(|(a, b)| (b.clone(), a.clone()))
+            .collect(),
+    };
+    let there = [by.wordings[&at("ann", 0)].clone()];
+    let uses_back = Uses {
+        refs: &there,
+        ..Uses::default()
+    };
+    let (home, again) = moved(&held, &uses_back, &from, Some(&back));
+    assert_eq!(again.wordings[&there[0]], at("ann", 0));
+    assert_eq!(wordings_of(&home, "ann"), some(&["", "Ann", "A"]));
 }
 
 // Admitting.
