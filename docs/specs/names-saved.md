@@ -7,63 +7,7 @@ table and the door are in [names.md](names.md); what a reply stores is in
 
 ## The saved review
 
-```rust
-// crates/mdoc-pii/src/saved.rs, format 4
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SavedReview {
-    pub format: u32, // 3
-    pub wordings: Vec<SavedWording>,
-    pub pending: Vec<SavedMention>,       // in source order
-    pub applied: Vec<SavedApplied>,       // in source order
-    pub assignments: Vec<SavedAssignment>,
-    pub exclusions: Vec<SavedExclusion>,  // Keep, Not a name
-    pub left_off: Vec<NameRef>,           // a mark here that Undo took back
-    pub owners: Vec<(NameId, NameId)>,    // a name, the name it belongs to
-    pub annotation_counters: Vec<(u64, u64)>,
-    pub provenance_id: u64,
-    pub next_id: u64,
-    pub manual_priority: u64,
-    pub awaiting_discovery: bool,
-}
-pub struct SavedWording {
-    pub id: u64,
-    pub name: Option<NameRef>, // None: `Named::Several`, not picked yet
-    pub category: Option<Category>, // set while `name` is None
-    pub mentions: Vec<Range<usize>>,
-    pub source: Option<u64>,   // the spelling it came from
-    pub keep: Option<bool>,
-    pub keep_default: bool,
-    pub priority: u64,
-    pub detected: bool,
-    pub recognizer: Option<Recognizer>,
-    pub mid_sentence: bool,
-    pub cues: Option<Vec<Cue>>, // None: every mention counts
-    pub managed: bool,
-    pub own: Option<NameRef>,
-    pub seed: Option<NameRef>, // a user link: the name it moved from
-    pub automatic: bool,
-    pub every_mention: bool,
-    pub surname: bool,
-}
-pub enum Cue { Before(usize), After(usize) } // where a label is read
-pub struct SavedMention { pub id: u64, pub wording: u64, pub range: Range<usize> }
-pub struct SavedApplied { pub id: u64, pub range: Range<usize>, pub name: NameRef }
-pub struct SavedAssignment { pub id: u64, pub range: Range<usize>, pub name: NameId }
-pub struct SavedExclusion {
-    pub id: u64,
-    pub range: Range<usize>,
-    pub name: Option<NameId>, // the name whose wording it is, if any
-    pub silent: bool,         // Not a name
-}
-
-impl Review {
-    pub fn save(&self, text: &str) -> Result<SavedReview, Unrecorded>;
-    pub fn restore(saved: SavedReview, text: &str, names: Arc<dyn Names>,
-        history: u64) -> Result<Self, RestoreError>;
-    pub fn render(&self, text: &str) -> Vec<(Range<usize>, String)>;
-}
-pub enum RestoreError { Newer(u32), Mismatch, UnknownName(NameId) }
-```
+The types are in `crates/mdoc-pii/src/saved.rs`.
 
 - A saved review holds no alias and no wording as text: `"PERSON_1"` and
   `"Boris"` appear in its document's record only inside `markdown`.
@@ -77,9 +21,11 @@ pub enum RestoreError { Newer(u32), Mismatch, UnknownName(NameId) }
   where `text` reads it, so `save` takes the text it is saved with. A
   label read at none of them saves the wording's cues as `None`: every
   mention counts, never fewer than before.
-- A user link keeps its `seed`, the name its spelling was moved from
-  (Decision 98), so the review reads it as reassigned after a reopen; a
-  link propagation made has none.
+- Whose a wording is, and who chose that, is the table's to say
+  ([names.md](names.md#who-a-wording-belongs-to)); the review keeps no
+  choice of its own.
+- A find of a name forgotten since is kept as a find of no name, with its
+  category, at a save and at an open (#1996).
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
 - `restore` checks that every range and cue position lies on character
@@ -98,16 +44,15 @@ pub enum RestoreError { Newer(u32), Mismatch, UnknownName(NameId) }
   or a Forget of a merged name at its next open. Until then it keeps the
   old alias, which still restores: an occurrence restores by its
   reference, and the alias stays its name's.
-- An occurrence restores to `wordings[wording]` of its own name, whatever
-  that name is merged into (Decision 4); an erased one shows its alias.
+- An occurrence restores to what its wording stands for now in its own
+  name, whatever that name is merged into (Decision 4); a forgotten name's
+  shows its alias.
 - `Vault::text_for_ai` and `text_for_ai_in` send the stored text with
   `render`'s edits applied against the table read under the same lock;
   the connector's receipt carries that table's revision
   ([names-commit.md](names-commit.md)).
 - So text that leaves a closed document carries the aliases its names
   show as now, and its stored text stays as it is (Decision 54).
-- A move rewrites a saved review with `SavedReview::translated`
-  ([names-moves.md](names-moves.md)).
 - An `owners` pair is read while its first name is no Person or
   Organization and its second is one, as `set_owner` asks today; a merged
   owner reads as the name it shows as.
@@ -160,17 +105,14 @@ pub enum RestoreError { Newer(u32), Mismatch, UnknownName(NameId) }
   applied alias alone, such as a mark by hand, is neither: Copy for AI,
   Share and the connector refuse its document (#1821).
 
-## Wording numbers
+## References
 
-- A reference `(name, wording)` reads the same text while that wording
-  is not forgotten.
-- Naming a wording, `add_wording` and `admit` append: no number moves.
-- A merge and an Unmerge move no wording: each name keeps its own, so
-  `(A, 2)` reads the same throughout.
-- A Forget erases text in place; the numbers stay taken.
-- A wording the user gives to another name is `add_wording` there and the
-  document's references pointed at the new pair; the old slot stays with
-  its name.
-- Adjust Words names the new text (`name_wordings` or `add_wording`) and
-  points the occurrence at it; a narrowing erases the old wording in
-  place, which its Undo refills.
+- A mention keeps its own name's id and its wording's, in a group too: the
+  document shows the group by asking the table, so an Unmerge gives each
+  mention its own name back.
+- A merge and an Unmerge move no wording: each name keeps its own.
+- A mention the user gives to another name gives that name the mention's
+  own words first, then refers to them there; refused, for a forgotten
+  name at either end, nothing changes (#1971).
+- Fix the words makes the old wording stand for the new one, so every
+  document's reference to it reads the new words.

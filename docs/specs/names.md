@@ -18,28 +18,9 @@ A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity.
 
 ## The table
 
-```rust
-// crates/mdoc-vault/src/names.rs, replacing mapping.rs
-pub enum Owner { Project(String), Document(String) } // Document: Unfiled
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct NamesTable {
-    pub revision: u64,               // +1 per transaction
-    pub names: Vec<Name>,            // in creation order
-    pub given: Vec<(Category, u64)>, // highest number given
-}
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Name {
-    pub id: NameId,
-    pub alias: String,
-    pub custom: bool,
-    pub earlier: Vec<String>,
-    pub category: Category,
-    pub wordings: Vec<Option<String>>, // index: WordingNo; None: erased
-    pub merged_into: Option<NameId>,
-    pub changed: u64, // revision of its last alias, category or link
-}
-```
+The types are `NamesTable`, `Name` and `Wording` in
+`crates/mdoc-pii/src/names/table.rs`, and `Owner` in
+`crates/mdoc-vault/src/names.rs`.
 
 - A table is a record of its own, sealed at `names/<owner id>.enc` under
   a new `ObjectKind::Names`, outside the manifest, so a name action does
@@ -53,11 +34,15 @@ pub struct Name {
 - A name is never removed, and its id never changes.
 - An alias, current or earlier, belongs to one name of its table for good
   (Decision 27).
-- A wording's number is its index. Wordings are appended only; only Adjust
-  Words' Undo refills an erased slot.
-- A name is *forgotten* when it has slots and every one is erased:
-  computed, never stored. A name with no slot is not: it holds an alias
-  and a link only.
+- A wording has an id of its own, the same in every table its name goes
+  to, and is never removed but by a Forget.
+- A wording holds its text or, once corrected, the wording of its name it
+  stands for now. Every place that refers to it reads that one.
+- A place that refers to a wording its name lacks reads the name's own
+  fullest wording, never another name's; with none, its alias.
+- *Forgotten* is stored, beside an empty list of wordings. A name that is
+  live with no wording holds an alias and a link only.
+- An alias is never stored as a wording.
 - A name *shows as* the name at the end of its `merged_into` links, and
   its occurrences show that name's alias. A forgotten name shows as
   itself whatever its link: nothing of it is sent or restored under a
@@ -70,86 +55,10 @@ pub struct Name {
 
 ## The door
 
-```rust
-// crates/mdoc-pii/src/names.rs, replacing numbering.rs
-pub type NameId = String; // 32 lowercase hex digits
-pub type WordingNo = u32;
-#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct NameRef { pub name: NameId, pub wording: WordingNo }
-
-pub struct NameView {
-    pub id: NameId,
-    pub alias: String,
-    pub custom: bool,
-    pub earlier: Vec<String>,
-    pub category: Category,
-    pub wordings: Vec<(WordingNo, Arc<str>)>, // not erased
-    pub forgotten: bool,
-    pub merged_into: Option<NameId>,
-}
-pub enum Named { One(NameRef), Several(Vec<NameId>) }
-pub enum NameError {
-    Unknown(NameId),
-    Forgotten(NameId),
-    AliasHeld { alias: String, by: NameId },
-    InvalidAlias,
-    Merged(NameId),
-    SameGroup,
-    NotMerged,
-    NoWording,
-    NoAlias(Category),
-    OtherCategory, // merge: change its category first
-    Changed,       // undo, redo: the table is not as the step left it
-    Gone,          // the owner, or the acting document's place in it
-    Store(String), // the write failed; nothing changed
-}
-
-pub trait Names: Send + Sync {
-    fn revision(&self) -> u64;
-    fn name(&self, id: &str) -> Option<NameView>;
-    fn shown(&self, id: &str) -> Option<NameView>;
-    fn names(&self) -> Vec<NameView>;
-    fn alias_holder(&self, alias: &str) -> Option<NameId>;
-    fn next_alias(&self, category: Category) -> Option<String>;
-
-    fn name_wordings(&self, asked: &[(Category, &str)])
-        -> Result<Vec<Named>, NameError>;
-    fn add_wording(&self, name: &str, wording: &str)
-        -> Result<NameRef, NameError>;
-    fn new_name(&self, category: Category, wordings: &[&str],
-        alias: Option<&str>) -> Result<Vec<NameRef>, NameError>;
-    fn rename(&self, name: &str, alias: &str)
-        -> Result<NameStep, NameError>;
-    fn set_category(&self, name: &str, category: Category)
-        -> Result<NameStep, NameError>;
-    fn merge(&self, name: &str, into: &str)
-        -> Result<NameStep, NameError>;
-    fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
-    fn forget(&self, name: &str) -> Result<(), NameError>;
-    fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;
-    fn redo(&self, step: &mut NameStep) -> Result<(), NameError>;
-}
-```
-
-```rust
-// crates/mdoc-vault
-impl Names for VaultNames {}
-impl Vault {
-    /// For the names list, which acts for no document.
-    pub fn names(&self, owner: &Owner)
-        -> Result<Arc<VaultNames>, VaultError>;
-    /// For a review: `owner`'s table, each action also checking that
-    /// `document` is still `owner`'s (names-commit.md).
-    pub fn names_of(&self, document: &str, owner: &Owner)
-        -> Result<Arc<dyn Names>, VaultError>;
-    pub fn names_in_use(&self, owner: &Owner)
-        -> Result<HashSet<NameId>, VaultError>;
-}
-impl VaultNames {
-    pub fn table(&self) -> Arc<NamesTable>;
-    pub fn reload(&self) -> Result<bool, VaultError>;
-}
-```
+The trait `Names` and its types are in `crates/mdoc-pii/src/names.rs`.
+`Vault::names` answers the names list, which acts for no document;
+`Vault::names_of` answers a review, each action also checking that its
+document is still the owner's ([names-commit.md](names-commit.md)).
 
 - `Vault::reply_names` and `ReplyHandle::names_table` are in
   [names-commit.md](names-commit.md).
@@ -167,10 +76,11 @@ impl VaultNames {
   `next_alias` is `None`, giving one `NoAlias`.
 - `name_wordings`, one ask each, in order, in one transaction:
   - no name of that category that is not forgotten holds the wording as
-    text: a new name with a generated alias, the wording its number 0;
+    text: a new name with a generated alias;
+  - one name the user chose the wording for
+    ([below](#who-a-wording-belongs-to)): that one;
   - the holders show as one name: the group's root when it holds the
-    wording, else the group's earliest holder, and its number
-    (Decisions 24, 46);
+    wording, else the group's earliest holder (Decisions 24, 46);
   - otherwise, two holders that are apart, `Several` (Decision 46), and
     no name is made for that ask: the mention stays a proposal under no
     name until the user picks one or New alias. The other asks of the
@@ -178,10 +88,10 @@ impl VaultNames {
 - An occurrence whose mark Undo took back is not asked: its name comes
   back ([names-actions.md](names-actions.md), Undo; Decision 71).
 - The review, not the table, decides that a wording is a form of a known
-  name, and says so with `add_wording`: it gives the number the name holds
-  it under, else appends.
+  name, and says so with `add_wording`: it gives the id the name holds it
+  under, else adds it.
 - `new_name` always makes one name, in one transaction, holding
-  `wordings` as numbers 0 on: New alias for some occurrences, a homonym.
+  `wordings`: New alias for some occurrences, a homonym.
   With `alias` it takes that alias as `rename` would, refused the same
   way, and no generated one is spent: today's split under a custom alias
   (`Mapping::Scoped`). With no wording it is `NoWording`.
@@ -204,12 +114,14 @@ impl VaultNames {
   two differ in category: the user changes its category first
   (Decision 48). It sets the link and nothing else (Decision 15).
 - `unmerge` clears the link of `name`; names merged into it stay with it.
-- `forget` erases every wording of `name` and of each name whose links
-  pass through it (Decision 16), and gives one with no slot an erased
-  one; ids, aliases and links stay. A name merged into another and
-  forgotten alone then shows its own alias, not the group's.
+- `forget` removes every wording of `name` and of each name whose links
+  pass through it (Decision 16) and marks them forgotten; ids, aliases and
+  links stay. A name merged into another and forgotten alone then shows its
+  own alias, not the group's.
 - Every other action on a forgotten name is `Forgotten`: none adds a
   wording, renames it or moves its link.
+- A name only proposed when it is forgotten stays proposed: its finds are
+  of no name at the next open, and of a new one when they are replaced.
 - Every action takes the name given, linked or not. The names list's row
   is a group and acts on the name it shows as: its Rename, category,
   Merge and Forget pass that name, its Unmerge one linked name
@@ -222,3 +134,22 @@ impl VaultNames {
   [names-actions.md](names-actions.md).
 - Two names that show apart and hold one wording are a duplicate
   (Decision 25): computed from `names()`.
+
+## Who a wording belongs to
+
+#1955 Decision 35. Each wording of a name says who put it there, and no
+document keeps a choice of its own.
+
+- *Attached*: mdoc, as it found or matched it. It may move when a fuller
+  name is found.
+- *Given*: the user, for one mention (Same as, New alias). It stays its
+  name's and decides no other mention.
+- *Chosen*: the user, for every mention: a Rename chooses every wording of
+  its name and of the names merged into it. It decides each new find, in
+  every document of the owner, until the user changes it.
+- A merge decides every wording the two groups hold at that moment, the
+  attached ones included, until the link goes. One found after the merge
+  is not decided by it.
+- Undo of the Rename or the merge takes the choice back.
+- Two names chosen for one wording are `Several`: the user is asked.
+- A move leaves the choice behind ([names-moves.md](names-moves.md#what-comes)).

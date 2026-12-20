@@ -88,8 +88,8 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   A handoff equal to one kept (same Project, same aliases) is not added.
 - A selection copied by hand, Copy text, Export text and the clipboard
   replace record nothing; connector reads join with #1783.
-- A move translates each name with its `Translation`, as a reply's tokens,
-  and keeps `project`; a name that did not come reads `None`.
+- A move leaves each handoff as it is: its names keep their ids where they
+  go, and one that did not come names no one there.
 - Forget writes nothing to it; a forgotten name restores nothing.
   Deleting the Document deletes the file with its folder.
 - A move writes one `moved` entry, bringing no name: each alias the
@@ -133,15 +133,14 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   `markdown` and `tokens` together under one lock. `NotFound` once the reply is
   deleted. A reply a Project owns stays there: once its
   document has left that Project, the box's next edit saves a new reply.
-- A token whose alias the stored reply already binds takes that id,
-  after a move the translated one (Decision 59): within one reply an
-  alias names one name (Decision 76). Unless another name holds it now
+- A token whose alias the stored reply already binds takes that id: within
+  one reply an alias names one name (Decision 76). Unless another name holds it now
   and the handoffs read it as someone else: then no one (#1826), a cost
   for old replies edited after a move. Known risk (#1804): a Who is on an alias no one held, later
   taken there, names its name for a reply to an unrecorded copy.
   Only an alias new to the reply is read from the owner's table.
-- Nothing else changes a reply's `markdown`. A move translates its
-  tokens' ids only; `markdown` stays as received (Decision 59).
+- Nothing else changes a reply's `markdown` or its tokens' ids, a move
+  included.
 - Promote to Document restores the reply as above; promoted into Unfiled,
   the new document's table starts with the names the reply's tokens
   restore, admitted with `admit` ([names-moves.md](names-moves.md)).
@@ -160,7 +159,7 @@ reply alone.
   reply's tokens of `alias` (any spelling of a generated alias) that
   restore no one, under the write lock. It is then a binding like any
   other: an edit keeps it unless a move gave its alias away (#1826), a
-  move translates it, Forget undoes it. Nothing else changes.
+  move leaves it, Forget undoes it. Nothing else changes.
 - It refuses, writing nothing, a name `reply_choices` does not offer, and
   an alias that restores someone wherever the reply has it.
 - One key groups a reply's spellings, for the assignment and for

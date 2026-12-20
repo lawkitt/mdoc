@@ -75,8 +75,8 @@ staged, then published by one small record. In order:
   nothing is written. Under the Vault's own key it is
   `VaultError::Damaged` for `ObjectKind::Commit`, which every read and
   write above answers while it lies there.
-- A move's entries: the Document, each reply whose tokens changed, the
-  destination's table and a new Project's record. The source's table,
+- A move's entries: the Document, its handoffs when the move adds its own
+  entry, the destination's table and a new Project's record. The source's table,
   which a move does not change, is not written (Decision 69).
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
   rename and removal: a crash at any of them leaves, after reopening, the
@@ -152,20 +152,6 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
 
 ## Before the Vault
 
-```rust
-// crates/mdoc-vault/src/names.rs
-impl Names for MemoryNames {}
-impl MemoryNames {
-    pub fn new() -> Arc<Self>;
-    pub fn table(&self) -> NamesTable;
-}
-impl Vault {
-    /// A review begun on a `MemoryNames` joins `owner`'s table.
-    pub fn admit_new(&self, owner: &Owner, incoming: &Incoming)
-        -> Result<Translation, VaultError>;
-}
-```
-
 - A phone's `DocumentSession` names what it finds before
   `save_into_vault` or `join_project` gives it a Vault. Until then its
   review holds a `MemoryNames`: the table's rules over a `NamesTable` in
@@ -175,7 +161,7 @@ impl Vault {
 - Otherwise its first save, or `join_project`, calls `admit_new`: one
   transaction that admits `Incoming::of` its table and review
   ([names-moves.md](names-moves.md)) into the new Unfiled Document's
-  table or the Project's. The review is then `translated` and restored
-  on that owner's `VaultNames`, before its text is written
-  (Decision 51).
+  table or the Project's, each name and wording under its own id. The
+  review then takes that owner's `VaultNames` for its door, and its text
+  the aliases they show, before it is written (Decision 51).
 - Decision 24's one pair "before any saves" holds from the join on.

@@ -26,10 +26,11 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   ([names-saved.md](names-saved.md)) in every open document of the owner;
   no document follows another, and nothing is compared at a save.
 - A save of a document writes its text and references and no name.
-- `reload` reads the stored table when its file changed. A host calls it
-  when its app or window becomes active and before it opens a document,
-  then renders; the share extension reads `names_table` afresh for each
-  reply.
+- `reload` reads the stored table. A host calls it when its app or window
+  becomes active and before it opens a document, then renders; and before
+  each review action, so that none acts on a name forgotten or merged
+  through another handle since. The share extension reads `names_table`
+  afresh for each reply.
 - On `NameError::Gone` the host reloads the document where it is now,
   and the handle drops the `VaultNames` of an owner that is gone.
 - A phone session holds the same `VaultNames` as the app's other open
@@ -38,7 +39,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   Vec<(NameId, NameId)>`, not of wordings: a Forget then leaves no
   wording of the name in its Project's record.
   A phone's save adds them; an Unfiled document's stay in its
-  open review and go into a new Project with `MoveTo::NewProject`.
+  open review and go into a new Project with the move that makes it.
 
 ## Ordering
 
@@ -88,23 +89,9 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 ## Undo
 
-```rust
-// crates/mdoc-pii/src/names.rs
-pub struct NameStep { pub checks: Vec<NameCheck>, pub kind: NameStepKind }
-pub struct NameCheck { pub name: NameId, pub before: u64, pub at: u64 }
-pub enum NameStepKind {
-    Rename { name: NameId, from: String, to: String,
-        from_custom: bool, to_custom: bool },
-    Category { name: NameId, from: Vec<(NameId, Category)>, to: Category },
-    Merge { name: NameId, into: NameId },
-    Unmerge { name: NameId, from: NameId },
-    Erase { name: NameId, wording: WordingNo, text: String },
-}
-```
-
 - A name action leaves its `NameStep` in the acting document's history
-  (Decision 39). `rename`, `set_category`, `merge` and `unmerge` answer
-  it, built under the lock from the table as stored and the revision
+  (Decision 39; `NameStep` in `crates/mdoc-pii/src/names.rs`). `rename`,
+  `set_category`, `merge` and `unmerge` answer it, built under the lock from the table as stored and the revision
   written, never from the window's copy: after another tab's rename,
   `from` is that tab's alias.
 - `Names::undo` issues the opposite: `rename` to `from` and
@@ -145,8 +132,9 @@ pub enum NameStepKind {
 - New alias for some occurrences is `new_name` and those references
   pointed at it; its Undo points them back.
 - Forget asks first, leaves no step and has no opposite.
-- A narrowing Adjust Words erases the old wording: `Erase`, which Undo
-  refills ([names-saved.md](names-saved.md#wording-numbers)).
+- Fix the words makes the old wording stand for the new one: `Correct`,
+  whose Undo puts the old text back
+  ([names-saved.md](names-saved.md#references)).
 - A `NameStep` whose name was forgotten since is skipped with a notice;
   Undo leaves an occurrence of a name forgotten since where it is
   (Decision 52).

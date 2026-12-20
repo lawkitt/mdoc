@@ -1,0 +1,16 @@
+- **Names stay the same people when a document moves.** A name, its
+  wordings and every reply keep who they are in each Project, so a move and
+  its Undo leave all replies restoring as before. When a document would go
+  to a Project where you forgot one of its names, mdoc now asks first,
+  because it can't restore that name there; moving the document back
+  restores it again. Merging two names, or renaming one everywhere, now
+  also settles who their words belong to in every document of the Project,
+  and Unmerge gives each mention back to its own person. Same as on one
+  replaced mention no longer stops the document from saving, and a name you
+  forgot while it was only proposed is proposed again
+  ([#1960](https://github.com/lawkitt/mdoc/issues/1960),
+  [#1996](https://github.com/lawkitt/mdoc/issues/1996)).
+- **A kept mention stays kept after a reopen.** When two people shared a
+  name and you kept one mention as written, opening the document again
+  turned it into a proposal for the other person
+  ([#1983](https://github.com/lawkitt/mdoc/issues/1983)).
