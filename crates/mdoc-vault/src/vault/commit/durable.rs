@@ -24,7 +24,7 @@ pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {
     SYNCED.with_borrow_mut(|synced| synced.push(dir.to_path_buf()));
     #[cfg(unix)]
     match File::open(dir) {
-        Ok(dir) => dir.sync_all()?,
+        Ok(dir) => crate::disk::sync(&dir)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
@@ -68,7 +68,7 @@ pub(super) fn retire_unless(path: &Path, stop: impl FnOnce() -> bool) -> io::Res
     {
         let mut file = File::options().write(true).open(&doomed)?;
         file.write_all(&vec![0; len.min(MAX_FILE) as usize])?;
-        file.sync_all()?;
+        crate::disk::sync(&file)?;
     }
     doomed.close().map(|()| false)
 }
@@ -104,7 +104,11 @@ mod windows {
     /// Replace `to` with `from`, returning once the move is on the disk.
     pub(super) fn move_through(from: &Path, to: &Path) -> io::Result<()> {
         let (from, to) = (extended(from)?, extended(to)?);
-        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        let through = match crate::disk::skipped() {
+            true => 0,
+            false => MOVEFILE_WRITE_THROUGH,
+        };
+        let flags = MOVEFILE_REPLACE_EXISTING | through;
         // SAFETY: both are NUL-terminated UTF-16 paths that outlive the call.
         let moved = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) };
         if moved == 0 {

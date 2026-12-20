@@ -28,6 +28,7 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 mod clock;
+mod disk;
 mod manifest;
 pub mod names;
 mod original;
@@ -38,6 +39,8 @@ mod vault;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
+#[cfg(feature = "test-support")]
+pub use disk::skip_disk_sync;
 pub use names::{MemoryNames, NamesTable, Owner, TableReplies, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{

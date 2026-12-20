@@ -65,7 +65,7 @@ impl Vault {
             file
         };
         let sealed = original::seal(&self.access.sealer, &id, source, file.as_file_mut())?;
-        file.as_file().sync_all()?;
+        crate::disk::sync(file.as_file())?;
         Ok(StagedImport {
             id,
             file,

@@ -37,6 +37,7 @@ thiserror = "2"
 uniffi = "0.33"
 
 [dev-dependencies]
+mdoc-vault = { path = "../mdoc-vault", features = ["test-support"] }
 craft-offcrypto = { workspace = true }
 
 [lints]

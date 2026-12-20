@@ -116,6 +116,6 @@ pub(crate) fn temp_beside(path: &Path, bytes: &[u8]) -> io::Result<tempfile::Nam
         .tempfile_in(dir)?;
     file.write_all(bytes)?;
     file.flush()?;
-    file.as_file().sync_all()?;
+    crate::disk::sync(file.as_file())?;
     Ok(file)
 }

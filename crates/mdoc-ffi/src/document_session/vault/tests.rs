@@ -11,7 +11,9 @@ use crate::{
 
 const KEY: [u8; 32] = [9; 32];
 
+/// Its tests are of names and steps, none of what a power cut leaves.
 fn vault(scratch: &Scratch) -> Arc<Vault> {
+    mdoc_vault::skip_disk_sync();
     Vault::open(
         scratch.path().join("vault").display().to_string(),
         KEY.to_vec(),

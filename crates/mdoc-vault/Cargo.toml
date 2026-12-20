@@ -12,6 +12,8 @@ repository = "https://github.com/lawkitt/mdoc"
 # a fixed clock (`pin_clock_for_renders`), so two runs draw the same colours,
 # order and times; see the app's feature.
 headless-renders = []
+# `skip_disk_sync`, for another crate's tests.
+test-support = []
 
 [dependencies]
 # Sealed records (#1091 Decision 13); bump with mdoc-store's, deliberately

@@ -538,7 +538,7 @@ impl Vault {
         // folder whose file is locked, however long the source stalls.
         temp.as_file().lock()?;
         let sealed = original::seal(&self.access.sealer, id, source, temp.as_file_mut())?;
-        temp.as_file().sync_all()?;
+        crate::disk::sync(temp.as_file())?;
         let lock = self.write_lock()?;
         if let Some(project) = &new.project {
             self.load_record::<Project>(project)?;
@@ -1366,7 +1366,7 @@ fn remove_sealed(path: &Path) -> io::Result<()> {
     {
         let mut file = File::options().write(true).open(&doomed)?;
         file.write_all(&vec![0; len.min(MAX_FILE) as usize])?;
-        file.sync_all()?;
+        crate::disk::sync(&file)?;
     }
     doomed.close()
 }
