@@ -298,14 +298,14 @@ pub struct Pending {
     pub wording: Arc<str>,
 }
 
-/// The primary wording of the group name `id` shows in, as a token of it
-/// restores to: what an occurrence of a wording a narrowing erased
-/// restores to (#1717).
-pub(crate) fn group_primary(names: &[crate::names::NameView], id: &str) -> Option<Arc<str>> {
-    let entries = entries_of(names);
-    let (_, primaries) = group_primaries(&entries);
-    let at = entries.iter().position(|entry| entry.name.id == id)?;
-    primaries[at].clone()
+/// The fullest of name `view`'s own wordings, chosen as a group's primary
+/// is: what an occurrence of a slot a narrowing erased stands for (#1717).
+/// Never another name's of its group: that is another person (the read of
+/// ba9332e3).
+pub(crate) fn own_primary(view: &crate::names::NameView) -> Option<Arc<str>> {
+    (view.wordings.iter().enumerate())
+        .max_by_key(|(i, (_, w))| (crate::view::wording_rank(w), std::cmp::Reverse(*i)))
+        .map(|(_, (_, w))| w.clone())
 }
 
 impl RestoreMap {

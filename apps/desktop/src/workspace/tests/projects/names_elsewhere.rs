@@ -155,11 +155,18 @@ fn a_merge_and_forgets_elsewhere_show_each_name_s_own_alias(cx: &mut TestAppCont
     );
 }
 
-/// The read of 11c695bf: Bob renamed and Ann forgotten elsewhere while
-/// this window is active; Same as Bob on Ann's mention is refused, and the
-/// window, active again, still shows what changed elsewhere.
+/// The reads of 11c695bf and ba9332e3: Bob renamed and Ann forgotten
+/// elsewhere while this window is active; Same as Bob, or New alias, on
+/// Ann's mention is refused, the table is as the other handle left it, and
+/// the window, active again, still shows what changed elsewhere.
 #[gpui::test]
 fn a_refused_same_as_leaves_the_window_following(cx: &mut TestAppContext) {
+    for new_alias in [false, true] {
+        refused_after_a_forget_elsewhere(new_alias, cx);
+    }
+}
+
+fn refused_after_a_forget_elsewhere(new_alias: bool, cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
@@ -180,13 +187,27 @@ fn a_refused_same_as_leaves_the_window_following(cx: &mut TestAppContext) {
             .id;
         crate::names::Names::forget(&*names, &ann).unwrap();
     }
+    let held = || {
+        let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        let names = (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
+        (crate::names::Names::names(&*names).into_iter())
+            .map(|n| (n.alias, n.wordings))
+            .collect::<Vec<_>>()
+    };
+    let before = held();
     let refused = view.update(cx, |view, cx| {
         let [ann, bob] = [0, 1].map(|at| view.pii.review().applied()[at].clone());
-        view.same_as_mention(ann.id, bob.step.identity, cx)
+        let target = (!new_alias).then_some(bob.step.identity);
+        view.assign_mention(ann.id, target, cx)
     });
-    assert!(refused.is_err(), "{refused:?}");
+    assert!(refused.is_err(), "new alias {new_alias}: {refused:?}");
+    assert_eq!(held(), before, "new alias {new_alias}");
     cx.run_until_parked();
     tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
     cx.run_until_parked();
-    assert_eq!(text_of(&view, cx), "PERSON_1 met CLIENT.");
+    assert_eq!(
+        text_of(&view, cx),
+        "PERSON_1 met CLIENT.",
+        "new alias {new_alias}"
+    );
 }

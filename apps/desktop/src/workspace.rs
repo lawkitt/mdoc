@@ -132,6 +132,9 @@ pub(super) enum TabEvent {
     /// Discovery or the edited paragraphs' scan finished: a Copy for AI
     /// waiting for it is checked again.
     NamesFound,
+    /// An action read the tab's table as stored and found it changed
+    /// elsewhere: the window follows it as at an activation.
+    NamesReloaded,
     /// A refused Copy for AI's step, from its notice or the Share tab: the
     /// window runs it unless the document is kept from AI.
     CopyStep(crate::review::refusal::Step),

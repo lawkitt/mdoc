@@ -267,18 +267,16 @@ impl DocumentView {
         self.pii.error.take().map_or(Ok(()), Err)
     }
     /// Same as `target` on the replaced mention `applied`, this mention
-    /// only, as the card does (tests); `Err` with its message when refused.
+    /// only, as the card does, or New alias with none (tests); `Err` with
+    /// its message when refused.
     #[cfg(test)]
-    pub(crate) fn same_as_mention(
+    pub(crate) fn assign_mention(
         &mut self,
         applied: u64,
-        target: u64,
+        target: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.change_mapping(
-            MappingAction::AssignApplied(applied, Some(target), false),
-            cx,
-        );
+        self.change_mapping(MappingAction::AssignApplied(applied, target, false), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
     /// Tests: give the pending mention at `range` an identity of its own,
@@ -303,6 +301,31 @@ impl DocumentView {
         if !self.can_copy_markdown() || self.pii.scanning() {
             return;
         }
+        // Its table as stored before anything is read or written: a name
+        // forgotten through another handle is no source (#1989's review,
+        // finding 1). What the reload found changed elsewhere, this window
+        // follows after the action, done or refused, as an activation
+        // would have: the reload used up the signal it follows by (the
+        // reads of 11c695bf and ba9332e3).
+        let reloaded = match self.pii.review.names().reload() {
+            Ok(reloaded) => reloaded,
+            Err(error) => {
+                self.pii.error = Some(text::could_not_follow(error));
+                cx.notify();
+                return;
+            }
+        };
+        self.change_reloaded_mapping(action, apply, cx);
+        if reloaded {
+            cx.emit(crate::workspace::TabEvent::NamesReloaded);
+        }
+    }
+    fn change_reloaded_mapping(
+        &mut self,
+        action: MappingAction,
+        apply: Applying,
+        cx: &mut Context<Self>,
+    ) {
         let active = self.active_replacement_range();
         let revision = self.editor.read(cx).revision();
         let history = self.editor.read(cx).history_id();
@@ -418,27 +441,12 @@ impl DocumentView {
             }
         }
         // A replaced mention moved to another name brings that name its
-        // wording, or nothing changes (#1971). Its source is read as
-        // stored: one forgotten through another handle is refused (#1989's
-        // review, finding 1).
-        let reloaded = (self.pii.review.names().reload()).map_err(|error| error.to_string());
-        let moved = (reloaded.clone()).and_then(|_| self.pii.review.name_moves(&plans));
-        if let Err(error) = moved {
+        // wording, or nothing changes (#1971).
+        if let Err(error) = self.pii.review.name_moves(&plans) {
             if !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot()) {
                 self.pii.review.restore_identity_snapshot(old);
             }
             self.pii.error = Some(error);
-            // The reload found what changed elsewhere: the window follows
-            // it now, as an activation would have, and so do the other
-            // open members of its Project (the read of 11c695bf).
-            if reloaded == Ok(true) {
-                self.follow_names(cx);
-                if self.project.link().is_some() {
-                    cx.emit(crate::workspace::TabEvent::Project(
-                        crate::workspace::ProjectEvent::Changed,
-                    ));
-                }
-            }
             cx.notify();
             return;
         }

@@ -774,9 +774,10 @@ impl Review {
             .collect()
     }
     /// The wording `applied` stands for as its name's table has it now:
-    /// a forgotten name's alias (no wording comes back, Decision 52); the
-    /// group's primary wording when a narrowing erased its slot (#1717);
-    /// else the original it replaced (#1732).
+    /// a forgotten name's alias (no wording comes back, Decision 52); its
+    /// name's fullest wording when a narrowing erased its slot (#1717),
+    /// never another of its group's; else the original it replaced
+    /// (#1732).
     pub fn applied_wording(&self, applied: &Applied) -> Arc<str> {
         let original = applied.step.original_shared();
         let door = &self.names.names;
@@ -789,42 +790,20 @@ impl Review {
             return view.alias.as_str().into();
         }
         let erased = (view.wordings.iter()).all(|(n, _)| *n != name.wording);
-        (erased.then(|| restore::group_primary(&door.names(), &name.name)))
+        (erased.then(|| restore::own_primary(&view)))
             .flatten()
             .unwrap_or_else(|| original.clone())
     }
     /// The wording New alias or Same as takes `applied` to another name
-    /// under: its own name's, never another of its group's. Its slot's when
-    /// its name holds it; when a narrowing erased it (#1717), the longest
-    /// wording of its own name within the words it replaced; else those
-    /// words. A merge since leaves it so: the group's fullest wording is
-    /// another person's (the read of 11c695bf). A forgotten name's is
-    /// refused, as every other action on that name is: no wording of it
-    /// comes back, and its alias becomes none (names.md, `forget`;
-    /// Decision 16; #1732).
+    /// under, as its name's table has it now (`applied_wording`): its own
+    /// name's, never another of its group's. A forgotten name's is refused,
+    /// as every other action on that name is: no wording of it comes back,
+    /// and its alias becomes none (names.md, `forget`; Decision 16; #1732).
     pub fn split_wording(&self, applied: &Applied) -> Result<Arc<str>, String> {
         if self.of_forgotten_name(applied) {
             return Err(NAME_FORGOTTEN.into());
         }
-        Ok(self.own_wording(applied))
-    }
-    /// [`Self::split_wording`] of a name not forgotten.
-    fn own_wording(&self, applied: &Applied) -> Arc<str> {
-        let original = applied.step.original_shared();
-        let door = &self.names.names;
-        let Some((name, view)) =
-            (applied.step.name.as_ref()).and_then(|name| Some((name, door.name(&name.name)?)))
-        else {
-            return original.clone();
-        };
-        if let Some((_, held)) = (view.wordings.iter()).find(|(n, _)| *n == name.wording) {
-            return held.clone();
-        }
-        let within = (view.wordings.iter())
-            .map(|(_, wording)| wording)
-            .filter(|wording| original.contains(wording.as_ref()))
-            .max_by_key(|wording| wording.len());
-        within.unwrap_or(original).clone()
+        Ok(self.applied_wording(applied))
     }
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose

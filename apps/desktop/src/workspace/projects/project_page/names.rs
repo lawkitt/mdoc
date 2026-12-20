@@ -158,6 +158,23 @@ impl Workspace {
         }
     }
 
+    /// Tab `id` read its table as stored and found another handle changed
+    /// it: it follows, and so does what an activation would have followed,
+    /// its Project's open documents or its own reply box (the read of
+    /// ba9332e3).
+    pub(in crate::workspace) fn tab_names_reloaded(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(view) = self.tab_view(id) else {
+            return;
+        };
+        match view.read(cx).project.link().map(|link| link.id.clone()) {
+            Some(project) => self.project_names_changed(&project, cx),
+            None => {
+                view.update(cx, |view, cx| view.follow_names(cx));
+                self.reread_box_reply(&view, cx);
+            }
+        }
+    }
+
     /// Project `id`'s table read again as stored; its open documents
     /// follow when another handle changed it. A table that can't be read
     /// stays as this window last had it: its next action reads it again

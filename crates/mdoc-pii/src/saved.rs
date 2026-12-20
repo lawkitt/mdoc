@@ -578,7 +578,7 @@ impl Review {
 
     /// Before `plans` are committed, a replaced mention they move to a
     /// name outside its group, one none of whose names holds its wording,
-    /// gives that name the wording its table holds now, as
+    /// gives that name the wording its own name holds now, as
     /// [`Review::choose_names`] gives a pending mention's: its replacement
     /// is then saved under it (#1971). Undo takes back the mention's
     /// reference, and the wording stays (names-actions.md, Undo).
@@ -683,12 +683,11 @@ impl Review {
                     }
                     _ => {
                         // A split off a slot a narrowing erased holds the
-                        // wording its own name has now (#1732), the one a
-                        // move gave its new name (`name_moves`).
+                        // wording the table has now (#1732).
                         let name = source(plan.identity, wording)
                             .or_else(|| refer(plan.identity, wording))
                             .or_else(|| {
-                                let now = self.split_wording(occurrence?).ok()?;
+                                let now = self.applied_wording(occurrence?);
                                 refer(plan.identity, &now)
                             });
                         (name, false)
@@ -996,10 +995,11 @@ impl SavedReview {
         let erased = |r: &NameRef| {
             live(&r.name) && (views[&r.name].wordings.iter()).all(|(n, _)| *n != r.wording)
         };
-        let mut table: Option<Vec<NameView>> = None;
-        let mut primary = |r: &NameRef| -> Result<String, RestoreError> {
-            let table = table.get_or_insert_with(|| names.names());
-            (crate::restore::group_primary(table, &r.name))
+        // An erased slot stands for its own name's fullest wording, never
+        // another of its group's: that is another person (the read of
+        // ba9332e3).
+        let primary = |r: &NameRef| -> Result<String, RestoreError> {
+            (crate::restore::own_primary(&views[&r.name]))
                 .map(|w| w.to_string())
                 .ok_or(RestoreError::Mismatch)
         };
