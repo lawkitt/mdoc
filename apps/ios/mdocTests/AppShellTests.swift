@@ -41,7 +41,7 @@ final class AppShellTests: XCTestCase {
         let app = try app()
         let question = MoveQuestion(
             names: [ForgottenName(id: "ann", text: "Ann Lee")], place: "Lease",
-            next: .move(seeded.letter, .unfiled))
+            next: .move(seeded.letter, .newProject(name: "Lease")))
         app.navigator.present(.moveForgotten(question))
         app.offer(PendingImport(source: .newDocument, suggestedTitle: "Scan"))
         app.navigator.dismiss()
