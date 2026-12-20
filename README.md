@@ -1,92 +1,75 @@
 <h1 align="center">
-  <img src="build/appicon.svg" alt="mdoc" width="120px">
+  <img src="build/appicon.svg" width="88" alt="">
   <br>
-  <span>mdoc</span>
+  mdoc
 </h1>
-<p align="center"><b>Use AI on client documents without sending client names.</b></p>
+
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-    <img alt="mdoc finds the people, companies, addresses and bank details in a fictional letter before claim, replaces them with aliases such as PERSON_1 and ORG_1, and restores the real names in the AI's reply" width="100%" src="docs/images/hero-light.webp">
-  </picture>
+  <strong>Replace client names before you ask AI. Restore them in the reply.</strong>
 </p>
 
-mdoc reads scanned PDFs, Word and other office documents, swaps names and other
-identifying details for consistent aliases, and puts the real names back into
-the AI's reply. Everything runs on your computer. Nothing is uploaded.
-[Learn more](https://lawkitt.com/mdoc/).
-
-**Reads scans.** Recognition runs locally, with the original page beside the text.
+<p align="center">
+  <a href="https://github.com/lawkitt/mdoc/releases/latest"><strong>Download for macOS and Windows</strong></a> ·
+  <a href="https://lawkitt.com/mdoc/#demo-title">Demo</a> ·
+  <a href="docs/privacy.md">Privacy</a> ·
+  <a href="docs/development.md#build-from-source">Build from source</a>
+</p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/ocr-dark.png">
-    <img alt="The first page of Brown v. Board of Education, a scanned PDF, recognized into editable Markdown beside the original page" width="100%" src="docs/images/ocr-light.png">
+    <source media="(max-width: 600px)" srcset="docs/images/round-trip-mobile.svg">
+    <img src="docs/images/round-trip.svg" width="100%" alt="In a fictional agreement, Northbridge Legal Ltd appoints Alice Morgan as counsel. The AI copy reads “ORG_1 appoints PERSON_1 as counsel.” Back in mdoc, the summary reads “Alice Morgan represents Northbridge Legal Ltd.”">
   </picture>
 </p>
 
-**You review every replacement.** People, companies, emails, phone numbers,
-addresses and bank details are proposed with consistent aliases; untick what
-should stay and add anything detection missed.
+mdoc turns Word files, PDFs and scans into editable Markdown on your computer.
+You choose which names, addresses, phone numbers and bank details to replace.
+Documents in the same Project share a set of aliases.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
-    <img alt="The Names tab listing 14 names in a fictional letter before claim, each with its alias, and the matching mentions underlined in the text" width="100%" src="docs/images/review-light.png">
-  </picture>
-</p>
+## Try it with a contract
 
-**The reply comes back with real names.** Copy for AI, paste the answer back,
-and mdoc restores the originals in a new tab.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/restore-dark.png">
-    <img alt="An AI reply pasted back into mdoc, with PERSON_1, ORG_2 and the other aliases restored to the real names" width="100%" src="docs/images/restore-light.png">
-  </picture>
-  <br>
-  <sub>Fictional letter and reply. Captured in mdoc 0.1.0-beta.11.</sub>
-</p>
-
-[Watch the films](https://lawkitt.com/mdoc/#demo-title) ·
-[More screenshots and how they are made](docs/product-media/README.md)
-
-## Installation
-
-<h3>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/apple-dark.svg">
-    <img src="docs/images/apple-light.svg" width="24px" align="top" alt="">
-  </picture>
-  <span>macOS</span>
-</h3>
-
-Download `mdoc_<version>_arm64.dmg` from [Releases](https://github.com/lawkitt/mdoc/releases).
-Requires a Mac with Apple silicon and macOS 12 or later.
-
-<h3>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/windows-dark.svg">
-    <img src="docs/images/windows-light.svg" width="24px" align="top" alt="">
-  </picture>
-  <span>Windows</span>
-</h3>
-
-Download `mdoc_<version>_x64-setup.exe` from [Releases](https://github.com/lawkitt/mdoc/releases).
-Requires Windows x64.
-
-The installer is not signed yet. If Microsoft Defender SmartScreen appears,
-select **More info**, then **Run anyway**.
+1. Open the [fictional services agreement](docs/product-media/Services%20Agreement.md)
+   in mdoc and scan it for names.
+2. Check each proposed alias, mark anything mdoc missed and replace the
+   selected details.
+3. In **Share**, choose **Copy for AI**. Paste the text into your AI tool and ask
+   “Who represents whom, and what is due by 30 September?”
+4. Paste the answer into mdoc’s **AI reply** box to restore the names.
 
 > [!WARNING]
-> Pseudonymization finds most identifying details, not all of them. Review the
-> whole document before you share it. See [privacy and limitations](docs/privacy.md).
+> **Check the entire AI copy before sharing.** Pseudonymization can miss names.
+> Dates, amounts and context can still identify someone.
 
-#### License
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/names-dark.png">
+    <img src="docs/images/names-light.png" width="100%" alt="A services agreement for a commercial lease review. The outline lists six sections, and the Names panel groups all six mentions of Alice Morgan under PERSON_1.">
+  </picture>
+  <br>
+  <sub>mdoc 0.5.0 preview · All six mentions of Alice Morgan share the alias <code>PERSON_1</code>.</sub>
+</p>
 
-<sup>
-Licensed under the <a href="LICENSE">GNU General Public License, Version 3.0
-or later</a>, with an <a href="LICENSE-APP-STORES.md">additional permission for
-app stores</a>. Third-party licenses and attribution:
-<a href="THIRD-PARTY-LICENSES.html">THIRD-PARTY-LICENSES.html</a>.
-</sup>
+## What stays on your computer?
+
+mdoc keeps your files, notes and the names behind each alias in an encrypted
+Vault. Once you download the models, you can recognize text in scans (OCR),
+replace names and restore replies offline.
+
+When you paste text into an AI tool, its data policy applies. The optional
+[AI connector](docs/privacy.md#ai-connector-preview) lets Claude Desktop or
+ChatGPT read reviewed text from one Project you share. It’s off by default.
+
+## Install
+
+Download the installer for your computer from the [latest release](https://github.com/lawkitt/mdoc/releases/latest).
+
+| Platform | File ending | Signing |
+| --- | --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/apple-dark.svg"><img src="docs/images/apple-light.svg" width="16" alt=""></picture> macOS 12+ · Apple silicon | `_arm64.dmg` | Signed and notarized |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/windows-dark.svg"><img src="docs/images/windows-light.svg" width="16" alt=""></picture> Windows · x64 | `_x64-setup.exe` | Unsigned |
+
+---
+
+[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Development](docs/development.md) · [Product media](docs/product-media/README.md)
+
+[GPL-3.0-or-later](LICENSE) with [additional permission for app stores](LICENSE-APP-STORES.md) · [Third-party licenses](THIRD-PARTY-LICENSES.html)

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="328" viewBox="0 0 390 328" role="img" aria-labelledby="title description">
+  <title id="title">From a services agreement to an AI summary</title>
+  <desc id="description">Northbridge Legal Ltd and Alice Morgan become ORG_1 and PERSON_1 in the AI copy. The summary in mdoc uses their real names again.</desc>
+  <defs>
+    <linearGradient id="ink" x2="1" y2="0.6">
+      <stop stop-color="#112c36"/>
+      <stop offset="1" stop-color="#102030"/>
+    </linearGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r=".8" fill="#c1e6ef" opacity=".12"/>
+    </pattern>
+    <style>
+      text { font: 19px Georgia, 'Times New Roman', serif; fill: #f5f8f8 }
+      .label { font: 600 12px Arial, sans-serif; letter-spacing: 1.25px; fill: #abc2cc }
+      .org { fill: #90e6ce }
+      .person { fill: #ffd391 }
+      .alias { font: bold 17px 'SFMono-Regular', Consolas, 'Liberation Mono', monospace }
+    </style>
+  </defs>
+  <rect width="390" height="328" rx="16" fill="url(#ink)"/>
+  <rect width="390" height="328" rx="16" fill="url(#dots)"/>
+  <g transform="translate(-19 0)">
+    <g fill="none" stroke="#53717a">
+      <path stroke-dasharray="3 4" d="M56 86v56 M56 186v56"/>
+      <path d="M52 111l4 4 4-4 M52 211l4 4 4-4"/>
+      <circle cx="56" cy="64" r="22"/>
+      <circle cx="56" cy="164" r="22"/>
+      <circle cx="56" cy="264" r="22"/>
+    </g>
+    <g fill="none" stroke="#dcf1f5" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M49 54h9l5 5v15H49z M58 54v5h5 M53 64h6 M53 68h5"/>
+      <path d="M60 160h5v13H52v-5 M47 155h13v13H47z"/>
+      <path d="M54 256l-7 7 7 7v-4q9 0 12 7 0-13-12-13z"/>
+    </g>
+  </g>
+  <text x="74" y="37" class="label">ORIGINAL AGREEMENT</text>
+  <text x="74" y="65"><tspan class="org">Northbridge Legal Ltd</tspan> appoints</text>
+  <text x="74" y="90"><tspan class="person">Alice Morgan</tspan> as counsel.</text>
+  <text x="74" y="137" class="label">COPY FOR AI</text>
+  <text x="74" y="165"><tspan class="org alias">ORG_1</tspan> appoints <tspan class="person alias">PERSON_1</tspan></text>
+  <text x="74" y="190">as counsel.</text>
+  <text x="74" y="237" class="label">REPLY RESTORED IN MDOC</text>
+  <text x="74" y="265"><tspan class="person">Alice Morgan</tspan> represents</text>
+  <text x="74" y="290"><tspan class="org">Northbridge Legal Ltd</tspan>.</text>
+</svg>
