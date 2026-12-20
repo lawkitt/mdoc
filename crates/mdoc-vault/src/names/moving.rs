@@ -6,13 +6,12 @@
 //! the Vault's move writes its answer as one commit.
 use super::{
     MemoryNames, Name, NamesTable,
-    admit::{Incoming, Standing, Uses, admit},
-    rules::NewId,
+    admit::{Incoming, Uses, admit},
 };
 use crate::records::{HandedAlias, Handoff, Reply};
 use mdoc_pii::{
     Review,
-    names::{NameError, NameId, NameRef, Translation},
+    names::{NameError, NameId, NameRef, NewId, Standing, Translation},
     saved::{RestoreError, SavedReview, SavedWording},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};

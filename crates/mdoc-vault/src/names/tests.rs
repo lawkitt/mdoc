@@ -4,7 +4,10 @@ use crate::{
     DocumentOrigin, NewDocument, NewProject, ProjectDocuments, SourceKind, Vault,
     manifest::names_path,
 };
-use mdoc_pii::names::NameStepKind;
+use mdoc_pii::{
+    Category,
+    names::{NameRef, NameStepKind, Named, Names},
+};
 
 const KEY: [u8; 32] = [7; 32];
 

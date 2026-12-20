@@ -11,7 +11,7 @@ use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::{Origin, RestoredText};
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::{Reply, ReplyOwner, SharedFrom, Vault, VaultError};
+use mdoc_vault::{Reply, ReplyOwner, SharedFrom, TableReplies, Vault, VaultError};
 
 impl Workspace {
     /// The reply in tab `tab`'s box settled, or Open reply asked for it:

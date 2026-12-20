@@ -94,7 +94,7 @@ impl DocumentView {
             assigned: &assigned,
             replies: &[],
         };
-        let incoming = Incoming::of(&table_of(memory.as_ref()), &uses, None);
+        let incoming = Incoming::of(&memory.table(), &uses, None);
         let by = (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
         let table = vault.names(&owner).map_err(|e| e.to_string())?.table();
         let alias = |id: &str| {
@@ -992,36 +992,6 @@ impl DocumentView {
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
         cx.notify();
-    }
-}
-
-/// The table `names` holds, as the Vault keeps one: a review's memory
-/// door read for the names it brings into the Vault.
-fn table_of(names: &mdoc_pii::local_names::LocalNames) -> mdoc_vault::NamesTable {
-    let view = mdoc_pii::names::Names::names(names);
-    mdoc_vault::NamesTable {
-        revision: 0,
-        names: (view.into_iter())
-            .map(|name| {
-                let slots = (name.wordings.iter().map(|(no, _)| *no as usize + 1).max())
-                    .unwrap_or(usize::from(name.forgotten));
-                let mut wordings = vec![None; slots];
-                for (no, wording) in &name.wordings {
-                    wordings[*no as usize] = Some(wording.to_string());
-                }
-                mdoc_vault::names::Name {
-                    id: name.id,
-                    alias: name.alias,
-                    custom: name.custom,
-                    earlier: name.earlier,
-                    category: name.category,
-                    wordings,
-                    merged_into: name.merged_into,
-                    changed: 0,
-                }
-            })
-            .collect(),
-        given: names.given(),
     }
 }
 

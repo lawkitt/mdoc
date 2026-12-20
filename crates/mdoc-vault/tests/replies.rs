@@ -8,7 +8,7 @@ use common::{Folder, KEY, Person, new_project, person, seed};
 use mdoc_pii::names::Names;
 use mdoc_vault::{
     Fault, FaultHook, ManifestCheck, NewReply, ObjectKind, Owner, ProjectDocuments, Reply,
-    ReplyHandle, ReplyOwner, SharedFrom, Stage, Vault, VaultError,
+    ReplyHandle, ReplyOwner, SharedFrom, Stage, TableReplies, Vault, VaultError,
 };
 use std::{path::PathBuf, sync::Arc};
 

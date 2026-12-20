@@ -14,7 +14,7 @@
 use super::{DocumentInfo, ProjectInfo, Vault, document_infos, project_infos, vault_key};
 use crate::{CoreError, text::RestoredReply};
 use mdoc_pii::restore::RestoredText;
-use mdoc_vault::{NamesTable, Reply, ReplySummary, VaultError};
+use mdoc_vault::{NamesTable, Reply, ReplySummary, TableReplies, VaultError};
 use std::sync::Arc;
 
 /// Where the text a reply answers was shared from.

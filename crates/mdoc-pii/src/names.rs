@@ -1,12 +1,18 @@
 //! The door to a table of names: one per Project and one per Unfiled
 //! document (docs/specs/names.md). This crate owns the door's types and
-//! trait; `mdoc-vault` owns the table, its rules and its record.
+//! trait, the table and its rules; `mdoc-vault` owns the table's record.
 //!
 //! A review holds an `Arc<dyn Names>` and no list of names: every alias,
 //! category, wording and link it shows is read through it.
+mod rules;
+mod table;
+
 use super::Category;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
+
+pub use rules::NewId;
+pub use table::{Door, Name, NamesTable, Standing, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
 /// changes, and a name is never removed.

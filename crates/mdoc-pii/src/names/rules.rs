@@ -2,16 +2,16 @@
 //! [`NamesTable`], with no file. The door runs each on the stored table
 //! under `.lock`; a refused action returns before it changes anything, and
 //! the door writes the table only when it changed.
-use super::{Name, NamesTable};
-use mdoc_pii::{
-    Category,
-    names::{NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingNo, valid_alias},
-    restore::parse_alias,
+use super::{
+    NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingNo,
+    table::{Name, NamesTable},
+    valid_alias,
 };
+use crate::{Category, restore::parse_alias};
 use std::collections::BTreeSet;
 
 /// Makes a new name's id.
-pub(crate) type NewId<'a> = &'a mut dyn FnMut() -> Result<NameId, NameError>;
+pub type NewId<'a> = &'a mut dyn FnMut() -> Result<NameId, NameError>;
 
 impl NamesTable {
     /// The revision the action being applied writes.
@@ -56,7 +56,7 @@ impl NamesTable {
     }
 
     /// A new generated alias of `category`, and `given` raised to it.
-    pub(super) fn give_alias(&mut self, category: Category) -> Result<String, NameError> {
+    pub fn give_alias(&mut self, category: Category) -> Result<String, NameError> {
         let alias = (self.next_alias(category)).ok_or(NameError::NoAlias(category))?;
         if let Some((_, number)) = parse_alias(&alias) {
             self.raise_given(category, number);
@@ -72,7 +72,7 @@ impl NamesTable {
     }
 
     /// `given` rises with every alias of the generated shape a name takes.
-    pub(super) fn note_alias(&mut self, alias: &str) {
+    pub fn note_alias(&mut self, alias: &str) {
         if let Some((category, number)) = parse_alias(alias) {
             self.raise_given(category, number);
         }
@@ -109,7 +109,7 @@ impl NamesTable {
 
     /// `name_wordings`: one answer per ask, each seeing the names the
     /// asks before it made.
-    pub(crate) fn name_wordings(
+    pub fn name_wordings(
         &mut self,
         asked: &[(Category, &str)],
         new_id: NewId<'_>,
@@ -154,7 +154,7 @@ impl NamesTable {
 
     /// `add_wording`: the number `name` holds `wording` under, else a new
     /// one.
-    pub(crate) fn add_wording(&mut self, name: &str, wording: &str) -> Result<NameRef, NameError> {
+    pub fn add_wording(&mut self, name: &str, wording: &str) -> Result<NameRef, NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
         let wording_no = match name.number_of(wording) {
@@ -171,7 +171,7 @@ impl NamesTable {
     }
 
     /// `new_name`: one name, holding `wordings` as numbers 0 on.
-    pub(crate) fn new_name(
+    pub fn new_name(
         &mut self,
         category: Category,
         wordings: &[&str],
@@ -225,7 +225,7 @@ impl NamesTable {
 
     /// `rename`. An alias `name` held before is taken back. Answers the
     /// alias it had.
-    pub(crate) fn rename(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
+    pub fn rename(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
         let at = self.live(name)?;
         self.check_new_alias(alias, Some(name))?;
         if self.names[at].alias == alias {
@@ -251,7 +251,7 @@ impl NamesTable {
     /// `set_category`: the name `name` shows as and every name whose links
     /// pass through it. Answers each name it changed, with the category it
     /// had.
-    pub(crate) fn set_category(
+    pub fn set_category(
         &mut self,
         name: &str,
         category: Category,
@@ -296,7 +296,7 @@ impl NamesTable {
     }
 
     /// `merge`: sets the link and nothing else.
-    pub(crate) fn merge(&mut self, name: &str, into: &str) -> Result<(), NameError> {
+    pub fn merge(&mut self, name: &str, into: &str) -> Result<(), NameError> {
         let at = self.live(name)?;
         let into_at = self.live(into)?;
         if self.names[at].merged_into.is_some() {
@@ -316,7 +316,7 @@ impl NamesTable {
     }
 
     /// `unmerge`: clears the link of `name`; names merged into it stay.
-    pub(crate) fn unmerge(&mut self, name: &str) -> Result<NameId, NameError> {
+    pub fn unmerge(&mut self, name: &str) -> Result<NameId, NameError> {
         let at = self.live(name)?;
         let changed = self.next();
         let name = &mut self.names[at];
@@ -329,11 +329,7 @@ impl NamesTable {
     /// Adjust Words' narrowing does; `Changed` when it holds no such
     /// wording, `NoWording` when it is the name's last, so an erasure
     /// never forgets a name.
-    pub(crate) fn erase_wording(
-        &mut self,
-        name: &str,
-        wording: &str,
-    ) -> Result<NameStepKind, NameError> {
+    pub fn erase_wording(&mut self, name: &str, wording: &str) -> Result<NameStepKind, NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
         let number = name.number_of(wording).ok_or(NameError::Changed)?;
@@ -365,7 +361,7 @@ impl NamesTable {
 
     /// `forget`: erases every wording of `name` and of each name whose
     /// links pass through it; one with no slot gets an erased one.
-    pub(crate) fn forget(&mut self, name: &str) -> Result<(), NameError> {
+    pub fn forget(&mut self, name: &str) -> Result<(), NameError> {
         self.index(name)?;
         for at in self.reached(name) {
             let name = &mut self.names[at];
@@ -382,7 +378,7 @@ impl NamesTable {
     /// `Changed` when the group is not that now (ADR 0130): `name` was
     /// forgotten or linked into another since, or the group gained or
     /// lost a name. Forgotten names show in no group, so none counts.
-    pub(crate) fn forget_seen(&mut self, name: &str, seen: &[NameId]) -> Result<(), NameError> {
+    pub fn forget_seen(&mut self, name: &str, seen: &[NameId]) -> Result<(), NameError> {
         let at = self.index(name)?;
         let shown = &self.names[at];
         let group: BTreeSet<&str> = (self.reached(name).into_iter())
@@ -398,7 +394,7 @@ impl NamesTable {
 
     /// `undo`: the step's opposite, while the table is as the step left
     /// it.
-    pub(crate) fn undo(&mut self, step: &NameStep) -> Result<(), NameError> {
+    pub fn undo(&mut self, step: &NameStep) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
             // The step's own `custom` comes back (Decision 86).
@@ -440,7 +436,7 @@ impl NamesTable {
     }
 
     /// `redo`: the step again, while the table is as the step found it.
-    pub(crate) fn redo(&mut self, step: &NameStep) -> Result<(), NameError> {
+    pub fn redo(&mut self, step: &NameStep) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
             NameStepKind::Rename {
@@ -513,7 +509,7 @@ impl NamesTable {
     }
 
     /// The `changed` of each name `kind` checks, in its order.
-    pub(crate) fn changed_of(&self, kind: &NameStepKind) -> Vec<(NameId, u64)> {
+    pub fn changed_of(&self, kind: &NameStepKind) -> Vec<(NameId, u64)> {
         (kind.names().into_iter())
             .map(|id| {
                 let changed = self.name(id).map_or(0, |name| name.changed);

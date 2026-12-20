@@ -65,7 +65,7 @@ fn the_preview_reads_a_forgotten_names_aliases_as_written() {
 #[test]
 fn a_map_from_the_table_s_names_restores_members_as_its_preview() {
     let preview_and_map = |table: &NamesTable, text: &str| {
-        let map = RestoreMap::from_names(table.names.iter().map(Name::view).collect());
+        let map = RestoreMap::from_names(table.views());
         let preview = table.restore_preview(text, &Default::default()).text;
         (preview, map.restore_in_place(text).text)
     };

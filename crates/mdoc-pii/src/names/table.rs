@@ -1,0 +1,379 @@
+//! A table of names and the door over one (docs/specs/names.md, "The
+//! door"): its rules ([`super::rules`]) are the same for the Vault's stored
+//! tables and for one in memory ([`crate::local_names`]).
+use super::{
+    NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
+    WordingNo, rules::NewId,
+};
+use crate::{Category, restore::MAX_ALIAS_NUMBER, view};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// One owner's names. A missing record is an empty table.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamesTable {
+    /// +1 per transaction that changed the table.
+    pub revision: u64,
+    /// In creation order. A name is never removed.
+    pub names: Vec<Name>,
+    /// The highest number given, by category.
+    pub given: Vec<(Category, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Name {
+    pub id: NameId,
+    pub alias: String,
+    pub custom: bool,
+    /// Its earlier aliases, oldest first: still its own for good.
+    pub earlier: Vec<String>,
+    pub category: Category,
+    /// Index: the wording's number; `None`: erased.
+    pub wordings: Vec<Option<String>>,
+    pub merged_into: Option<NameId>,
+    /// The revision of its last alias, category or link change.
+    pub changed: u64,
+}
+
+impl Name {
+    /// It has slots and every one is erased: computed, never stored.
+    pub fn forgotten(&self) -> bool {
+        !self.wordings.is_empty() && self.wordings.iter().all(Option::is_none)
+    }
+
+    /// The number of the slot holding `wording`, not erased.
+    pub fn number_of(&self, wording: &str) -> Option<WordingNo> {
+        (self.wordings.iter())
+            .position(|slot| slot.as_deref() == Some(wording))
+            .map(|at| at as WordingNo)
+    }
+
+    /// The name `view` reads.
+    #[cfg(test)]
+    pub(crate) fn of(view: &NameView) -> Self {
+        let slots = (view.wordings.iter().map(|(n, _)| *n as usize + 1).max())
+            .unwrap_or(usize::from(view.forgotten));
+        let mut wordings = vec![None; slots];
+        for (n, wording) in &view.wordings {
+            wordings[*n as usize] = Some(wording.to_string());
+        }
+        Self {
+            id: view.id.clone(),
+            alias: view.alias.clone(),
+            custom: view.custom,
+            earlier: view.earlier.clone(),
+            category: view.category,
+            wordings,
+            merged_into: view.merged_into.clone(),
+            changed: 0,
+        }
+    }
+
+    pub(crate) fn view(&self) -> NameView {
+        NameView {
+            id: self.id.clone(),
+            alias: self.alias.clone(),
+            custom: self.custom,
+            earlier: self.earlier.clone(),
+            category: self.category,
+            wordings: (self.wordings.iter().enumerate())
+                .filter_map(|(at, slot)| Some((at as WordingNo, Arc::from(slot.as_deref()?))))
+                .collect(),
+            forgotten: self.forgotten(),
+            merged_into: self.merged_into.clone(),
+        }
+    }
+}
+
+impl NamesTable {
+    /// Adds `name` as it is, the numbers its aliases show given.
+    pub fn push(&mut self, name: Name) {
+        for alias in std::iter::once(&name.alias).chain(&name.earlier) {
+            self.note_alias(alias);
+        }
+        self.names.push(name);
+    }
+
+    pub fn name(&self, id: &str) -> Option<&Name> {
+        self.names.iter().find(|name| name.id == id)
+    }
+
+    /// The id `id` shows as: the end of its links; a forgotten name shows
+    /// as itself whatever its link.
+    pub fn shown_id<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+        let mut at = self.name(id)?;
+        if at.forgotten() {
+            return Some(&at.id);
+        }
+        // Bounded: the rules never make a cycle, and a damaged table must
+        // not hang a read.
+        for _ in 0..self.names.len() {
+            match at.merged_into.as_deref().and_then(|into| self.name(into)) {
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        Some(&at.id)
+    }
+
+    /// The name that holds `alias`, current or earlier.
+    pub fn alias_holder(&self, alias: &str) -> Option<&str> {
+        (self.names.iter())
+            .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
+            .map(|name| name.id.as_str())
+    }
+
+    /// The alias a new name of `category` would get: `<TOKEN>_<n>`, the
+    /// first number above `given` whose alias no name holds or held;
+    /// `None` past [`MAX_ALIAS_NUMBER`], the most
+    /// [`crate::restore::parse_alias`] reads.
+    pub fn next_alias(&self, category: Category) -> Option<String> {
+        let given = (self.given.iter())
+            .find(|(of, _)| *of == category)
+            .map_or(0, |(_, number)| *number);
+        (given + 1..=MAX_ALIAS_NUMBER)
+            .map(|number| format!("{}_{number}", category.token()))
+            .find(|alias| self.alias_holder(alias).is_none())
+    }
+
+    fn view_of(&self, id: &str) -> Option<NameView> {
+        self.name(id).map(Name::view)
+    }
+    /// Every name of the table as its door reads it.
+    pub fn views(&self) -> Vec<NameView> {
+        self.names.iter().map(Name::view).collect()
+    }
+}
+
+/// The one classification of an incoming id (Decision 28).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// A name of that id that is not forgotten.
+    Live,
+    /// A name of that id, forgotten.
+    Forgotten,
+    /// No name of that id.
+    Unknown,
+}
+
+impl NamesTable {
+    pub fn standing(&self, id: &str) -> Standing {
+        match self.name(id) {
+            None => Standing::Unknown,
+            Some(name) if name.forgotten() => Standing::Forgotten,
+            Some(_) => Standing::Live,
+        }
+    }
+
+    /// The primary wording of the group `id` shows in, with the name that
+    /// holds it (docs/specs/names-replies.md): the fullest wording of the
+    /// name it shows as, else the fullest over the names merged into it.
+    /// `None` when that name is forgotten or no name of it holds one.
+    pub fn primary(&self, id: &str) -> Option<NameRef> {
+        let shown = self.shown_id(id)?;
+        let name = self.name(shown)?;
+        if name.forgotten() {
+            return None;
+        }
+        fullest(std::iter::once(name)).or_else(|| {
+            fullest((self.names.iter()).filter(|member| {
+                member.id != shown
+                    && !member.forgotten()
+                    && self.shown_id(&member.id) == Some(shown)
+            }))
+        })
+    }
+}
+
+/// The fullest wording `names` hold, by [`view::wording_rank`], the rule
+/// the reply restores by; on a tie the earliest name and the lowest number.
+fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
+    let mut best: Option<((usize, bool, bool), NameRef)> = None;
+    for name in names {
+        for (number, slot) in name.wordings.iter().enumerate() {
+            let Some(wording) = slot else { continue };
+            let rank = view::wording_rank(wording);
+            if best.as_ref().is_none_or(|(held, _)| rank > *held) {
+                let at = NameRef {
+                    name: name.id.clone(),
+                    wording: number as WordingNo,
+                };
+                best = Some((rank, at));
+            }
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// How a door reaches its table: reads from memory, actions as one
+/// transaction each.
+pub trait Door: Send + Sync {
+    fn current(&self) -> Arc<NamesTable>;
+    /// [`Names::reload`].
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        Ok(false)
+    }
+    /// Applies `rule` to the table as stored; writes it, one revision
+    /// later, only when it changed. Answers with the revision after.
+    fn act<T>(
+        &self,
+        rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
+    ) -> Result<(T, u64), NameError>;
+
+    /// An action that leaves a [`NameStep`]: built in its transaction,
+    /// from the table as stored and the revision it wrote.
+    fn step(
+        &self,
+        rule: impl FnOnce(&mut NamesTable) -> Result<NameStepKind, NameError>,
+    ) -> Result<NameStep, NameError> {
+        let ((kind, before), at) = self.act(|table, _| {
+            let changed: Vec<u64> = table.names.iter().map(|name| name.changed).collect();
+            let kind = rule(table)?;
+            let before = (kind.names().into_iter())
+                .map(|id| {
+                    let index = table.names.iter().position(|name| &name.id == id);
+                    (id.clone(), index.and_then(|at| changed.get(at)).copied())
+                })
+                .collect::<Vec<_>>();
+            Ok((kind, before))
+        })?;
+        let checks = (before.into_iter())
+            .map(|(name, before)| NameCheck {
+                name,
+                before: before.unwrap_or(0),
+                at,
+            })
+            .collect();
+        Ok(NameStep { checks, kind })
+    }
+
+    /// `undo` or `redo` of `step` by `rule`; the step's checks become the
+    /// write it made (Decision 84).
+    fn replay(
+        &self,
+        step: &mut NameStep,
+        rule: impl FnOnce(&mut NamesTable, &NameStep) -> Result<(), NameError>,
+    ) -> Result<(), NameError> {
+        let (before, at) = self.act(|table, _| {
+            let before = table.changed_of(&step.kind);
+            rule(table, step)?;
+            Ok(before)
+        })?;
+        step.checks = (before.into_iter())
+            .map(|(name, before)| NameCheck { name, before, at })
+            .collect();
+        Ok(())
+    }
+}
+
+impl<D: Door> Names for D {
+    fn revision(&self) -> u64 {
+        self.current().revision
+    }
+    fn reload(&self) -> Result<bool, NameError> {
+        self.reload_stored()
+    }
+    fn name(&self, id: &str) -> Option<NameView> {
+        self.current().view_of(id)
+    }
+    fn shown(&self, id: &str) -> Option<NameView> {
+        let table = self.current();
+        table.shown_id(id).and_then(|shown| table.view_of(shown))
+    }
+    fn names(&self) -> Vec<NameView> {
+        self.current().views()
+    }
+    fn alias_holder(&self, alias: &str) -> Option<NameId> {
+        self.current().alias_holder(alias).map(str::to_string)
+    }
+    fn next_alias(&self, category: Category) -> Option<String> {
+        self.current().next_alias(category)
+    }
+    fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError> {
+        self.act(|table, new_id| table.name_wordings(asked, new_id))
+            .map(|(answer, _)| answer)
+    }
+    fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError> {
+        self.act(|table, _| table.add_wording(name, wording))
+            .map(|(answer, _)| answer)
+    }
+    fn new_name(
+        &self,
+        category: Category,
+        wordings: &[&str],
+        alias: Option<&str>,
+    ) -> Result<Vec<NameRef>, NameError> {
+        self.act(|table, new_id| table.new_name(category, wordings, alias, new_id))
+            .map(|(answer, _)| answer)
+    }
+    fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
+        self.step(|table| {
+            let custom = |table: &NamesTable| table.name(name).is_some_and(|name| name.custom);
+            let from_custom = custom(table);
+            let from = table.rename(name, alias)?;
+            Ok(NameStepKind::Rename {
+                name: name.to_string(),
+                from,
+                to: alias.to_string(),
+                from_custom,
+                to_custom: custom(table),
+            })
+        })
+    }
+    fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError> {
+        self.step(|table| {
+            let from = table.set_category(name, category)?;
+            Ok(NameStepKind::Category {
+                name: name.to_string(),
+                from,
+                to: category,
+            })
+        })
+    }
+    fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError> {
+        self.step(|table| {
+            table.merge(name, into)?;
+            Ok(NameStepKind::Merge {
+                name: name.to_string(),
+                into: into.to_string(),
+            })
+        })
+    }
+    fn unmerge(&self, name: &str) -> Result<NameStep, NameError> {
+        self.step(|table| {
+            let from = table.unmerge(name)?;
+            Ok(NameStepKind::Unmerge {
+                name: name.to_string(),
+                from,
+            })
+        })
+    }
+    fn forget(&self, name: &str) -> Result<(), NameError> {
+        self.act(|table, _| table.forget(name)).map(drop)
+    }
+    fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
+        self.step(|table| table.erase_wording(name, wording))
+    }
+    fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
+        self.replay(step, NamesTable::undo)
+    }
+    fn redo(&self, step: &mut NameStep) -> Result<(), NameError> {
+        self.replay(step, NamesTable::redo)
+    }
+}
+
+/// Applies `rule` to a copy of `stored`: the copy one revision later when
+/// it changed, else `None`.
+pub fn apply<T>(
+    stored: &NamesTable,
+    new_id: NewId<'_>,
+    rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
+) -> Result<(T, Option<NamesTable>), NameError> {
+    let mut table = stored.clone();
+    let answer = rule(&mut table, new_id)?;
+    if table == *stored {
+        return Ok((answer, None));
+    }
+    table.revision = stored.revision + 1;
+    Ok((answer, Some(table)))
+}

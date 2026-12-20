@@ -2,76 +2,15 @@
 //! (docs/specs/names-moves.md, #1527 Decision 37): what comes from the
 //! table it leaves ([`Incoming::of`]) and how the table it joins takes it
 //! ([`admit`]). Pure functions of tables: no file is read or written.
-use super::{Name, NamesTable, rules::NewId};
+use super::{Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
-    names::{NameError, NameId, NameRef, Translation, WordingNo},
-    view,
+    names::{NameError, NameId, NameRef, NewId, Translation, WordingNo},
 };
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, HashSet},
 };
-
-/// The one classification of an incoming id (Decision 28).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Standing {
-    /// A name of that id that is not forgotten.
-    Live,
-    /// A name of that id, forgotten.
-    Forgotten,
-    /// No name of that id.
-    Unknown,
-}
-
-impl NamesTable {
-    pub fn standing(&self, id: &str) -> Standing {
-        match self.name(id) {
-            None => Standing::Unknown,
-            Some(name) if name.forgotten() => Standing::Forgotten,
-            Some(_) => Standing::Live,
-        }
-    }
-
-    /// The primary wording of the group `id` shows in, with the name that
-    /// holds it (docs/specs/names-replies.md): the fullest wording of the
-    /// name it shows as, else the fullest over the names merged into it.
-    /// `None` when that name is forgotten or no name of it holds one.
-    pub fn primary(&self, id: &str) -> Option<NameRef> {
-        let shown = self.shown_id(id)?;
-        let name = self.name(shown)?;
-        if name.forgotten() {
-            return None;
-        }
-        fullest(std::iter::once(name)).or_else(|| {
-            fullest((self.names.iter()).filter(|member| {
-                member.id != shown
-                    && !member.forgotten()
-                    && self.shown_id(&member.id) == Some(shown)
-            }))
-        })
-    }
-}
-
-/// The fullest wording `names` hold, by [`view::wording_rank`], the rule
-/// the reply restores by; on a tie the earliest name and the lowest number.
-fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
-    let mut best: Option<((usize, bool, bool), NameRef)> = None;
-    for name in names {
-        for (number, slot) in name.wordings.iter().enumerate() {
-            let Some(wording) = slot else { continue };
-            let rank = view::wording_rank(wording);
-            if best.as_ref().is_none_or(|(held, _)| rank > *held) {
-                let at = NameRef {
-                    name: name.id.clone(),
-                    wording: number as WordingNo,
-                };
-                best = Some((rank, at));
-            }
-        }
-    }
-    best.map(|(_, at)| at)
-}
 
 /// What a document uses of the table it leaves. It stands in for the
 /// saved review until that carries name references (#1622): its

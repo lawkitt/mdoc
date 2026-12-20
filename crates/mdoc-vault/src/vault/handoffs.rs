@@ -16,7 +16,7 @@ use super::{
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::handoffs_path,
-    names::{self, Owner},
+    names::{self, Owner, TableReplies},
     records::{Document, HandedAlias, Handoff, SharedFrom},
     seal::{Unseal, read_limited},
 };

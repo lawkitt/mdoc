@@ -6,6 +6,7 @@ use super::{
     Vault,
     activity::{AiActivity, AiEvent, app_name},
 };
+use crate::names::TableReplies;
 use crate::{
     ObjectKind, VaultError,
     clock::now,

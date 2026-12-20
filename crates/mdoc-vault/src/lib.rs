@@ -38,7 +38,7 @@ mod vault;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
-pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
+pub use names::{MemoryNames, NamesTable, Owner, TableReplies, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
     Colour, Document, DocumentOrigin, DocumentSummary, HandedAlias, Handoff, NameToken,

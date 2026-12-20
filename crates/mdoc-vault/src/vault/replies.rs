@@ -7,7 +7,7 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    names::{self, Incoming, NamesTable, Owner, Uses, admit},
+    names::{self, Incoming, NamesTable, Owner, TableReplies, Uses, admit},
     new_id,
     records::{
         Document, DocumentOrigin, DocumentSummary, NameToken, NewDocument, NewReply, Project,
