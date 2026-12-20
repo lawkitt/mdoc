@@ -203,7 +203,7 @@ fn fix_the_words_of_a_merged_mention_after_a_reopen_hides_them() {
     let project = vault.create_project("Lease".into()).unwrap().id;
     let text = "Ann Smith met Lee. Ann Smith left.";
     let (_, id) = saved(&vault, Some(&project), text, &["Ann", "Lee"], "Letter");
-    let [ann, lee] = ["Ann", "Lee"].map(|w| name_of(&vault, &project, w));
+    let [ann, lee] = ["Ann", "Lee"].map(|w| super::forgotten::id_of(&vault, &project, w));
     vault.merge_name(project, ann, lee).unwrap();
     for _ in 0..2 {
         reopened(&vault, &id.id)
@@ -228,4 +228,87 @@ fn fix_the_words_of_a_merged_mention_after_a_reopen_hides_them() {
     assert_eq!(first_original(&again), "Ann Smith");
     let undone = session.review(ReviewAction::Undo).unwrap();
     assert_eq!(undone.text, before.text);
+}
+
+/// "Mr Ann" narrowed to "Ann" in another document, Ann merged into Lee Ray
+/// in the names list, unmerged, and Claim reopened, in every order that
+/// ends merged or reopened. Same as Bob or New alias on the mention of "Mr
+/// Ann" then gives the name it goes to "Ann", never "Lee Ray", and a reply
+/// about it no "Lee Ray".
+#[test]
+fn a_mention_moved_takes_its_own_name_s_words_in_every_order() {
+    use crate::document_session::review::Scope;
+    let orders = [
+        "nmr", "mnr", "nrmr", "mrnr", "rnmr", "rmnr", "nmru", "mnru", "nmumr", "nmrum", "mnumr",
+        "munmr", "mumnr", "nmrumr",
+    ];
+    for order in orders {
+        for new_alias in [false, true] {
+            let case = format!("{order}, New alias {new_alias}");
+            let scratch = Scratch::new();
+            let vault = vault(&scratch);
+            let project = vault.create_project("Lease".into()).unwrap().id;
+            let (letter, _) = saved(
+                &vault,
+                Some(&project),
+                "Mr Ann signed.",
+                &["Mr Ann"],
+                "Letter",
+            );
+            let found = ["Mr Ann", "Bob", "Lee Ray"];
+            let text = "Mr Ann paid Bob and Lee Ray.";
+            let (mut claim, id) = saved(&vault, Some(&project), text, &found, "Claim");
+            let [ann, lee] =
+                ["Mr Ann", "Lee Ray"].map(|w| super::forgotten::id_of(&vault, &project, w));
+            for step in order.chars() {
+                match step {
+                    'n' => {
+                        let mention = letter.snapshot().unwrap().mentions[0].id;
+                        let words = TextRange { start: 3, end: 6 };
+                        letter
+                            .review(ReviewAction::FixWords { mention, words })
+                            .unwrap();
+                        letter.save_into_vault(vault.clone()).unwrap();
+                    }
+                    'm' => vault
+                        .merge_name(project.clone(), ann.clone(), lee.clone())
+                        .unwrap(),
+                    'u' => vault.unmerge_name(project.clone(), ann.clone()).unwrap(),
+                    _ => {
+                        claim.save_into_vault(vault.clone()).expect(&case);
+                        claim = reopened(&vault, &id.id).0;
+                    }
+                }
+                claim.follow_names().unwrap();
+                letter.follow_names().unwrap();
+            }
+            let in_order = || {
+                let mut mentions = claim.snapshot().unwrap().mentions;
+                mentions.sort_by_key(|m| m.range.start);
+                mentions
+            };
+            let m = in_order();
+            claim
+                .review(match new_alias {
+                    true => ReviewAction::NewAlias { mention: m[0].id },
+                    false => ReviewAction::SameAs {
+                        mention: m[0].id,
+                        scope: Scope::This,
+                        target: m[1].identity.unwrap(),
+                    },
+                })
+                .expect(&case);
+            claim.save_into_vault(vault.clone()).expect(&case);
+            let alias = in_order()[0].alias.clone().unwrap();
+            let held = table(&vault, mdoc_vault::Owner::Project(project.clone()));
+            let moved = (held.iter()).find(|(a, _)| *a == alias).expect(&case);
+            assert!(moved.1.split('|').any(|w| w == "Ann"), "{case}: {held:?}");
+            assert!(!moved.1.contains("Lee"), "{case}: {held:?}");
+            let reply = claim
+                .restore_reply(format!("{alias} agreed."))
+                .unwrap()
+                .text;
+            assert!(!reply.contains("Lee"), "{case}: {reply}");
+        }
+    }
 }

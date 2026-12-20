@@ -66,7 +66,7 @@ fn staging_merge_category_owner_apply_rename_and_undo_preserve_exact_originals(
     app.update(cx, |app, cx| {
         let full_id = app.pii.review.variant_identity(full).unwrap();
         assert_eq!(app.pii.review.suggestions(initials), vec![full_id]);
-        app.change_mapping(MappingAction::AssignVariant(initials, full_id), cx);
+        same_name(app, initials, full_id, cx);
         assert_eq!(app.editor.read(cx).text(), source);
         assert_eq!(
             app.pii.review.variant(initials).unwrap().category,
@@ -146,7 +146,7 @@ fn homonym_split_survives_bulk_apply_rescan_undo_and_redo(cx: &mut gpui::TestApp
     cx.run_until_parked();
     app.update(cx, |app, cx| {
         let full_id = app.pii.review.variant_identity(full).unwrap();
-        app.change_mapping(MappingAction::AssignVariant(initials, full_id), cx);
+        same_name(app, initials, full_id, cx);
         let range = app.pii.review.variant(initials).unwrap().mentions[1].clone();
         app.change_mapping(MappingAction::AssignCandidate(initials, range, None), cx);
         let edits = plan_all(&app.pii.review, source).unwrap();
@@ -158,10 +158,7 @@ fn homonym_split_survives_bulk_apply_rescan_undo_and_redo(cx: &mut gpui::TestApp
         assert_eq!(app.editor.read(cx).text(), "PERSON_1 · PERSON_1 · PERSON_2");
         let detached = app.pii.review.applied()[2].id;
         app.select_occurrence(Selection::Applied(detached), cx);
-        app.change_mapping(
-            MappingAction::AssignApplied(detached, Some(full_id), false),
-            cx,
-        );
+        app.change_mapping(MappingAction::AssignApplied(detached, Some(full_id)), cx);
         assert_eq!(app.editor.read(cx).text(), "PERSON_1 · PERSON_1 · PERSON_1");
         assert_eq!(app.selected_entity(), Some(full_id));
         assert_eq!(app.pii.mapping.alias.read(cx).value(), "PERSON_1");
@@ -203,7 +200,7 @@ fn alias_rename_ignores_pasted_lookalikes(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     app.update(cx, |app, cx| {
         let identity = app.pii.review.variant_identity(full).unwrap();
-        app.change_mapping(MappingAction::AssignVariant(initials, identity), cx);
+        same_name(app, initials, identity, cx);
         assert_eq!(app.editor.read(cx).text(), source);
         app.apply_aliases(cx);
         assert_eq!(
@@ -230,6 +227,13 @@ fn alias_rename_ignores_pasted_lookalikes(cx: &mut gpui::TestAppContext) {
         );
         assert_eq!(app.pii.review.applied().len(), 2);
     });
+}
+
+/// The wording `variant` proposes, given to identity `target`.
+fn same_name(app: &mut DocumentView, variant: u64, target: u64, cx: &mut Context<DocumentView>) {
+    app.checkpoint_review(cx, |review| review.assign_variant(variant, target))
+        .unwrap()
+        .unwrap();
 }
 
 /// Person proposals for `wordings` in `source`, all one identity, applied.
@@ -267,7 +271,7 @@ fn applied_person(
     let groups: Vec<u64> = app.pii.review.variants().iter().map(|g| g.id).collect();
     let target = app.pii.review.variant_identity(groups[0]).unwrap();
     for group in &groups[1..] {
-        app.change_mapping(MappingAction::AssignVariant(*group, target), cx);
+        same_name(app, *group, target, cx);
     }
     app.pii.mapping.begin_review();
     app.review_changed(cx);
@@ -298,7 +302,7 @@ fn new_alias_on_a_forgotten_name_s_occurrence_writes_no_wording_back(
         app.pii.review.names().forget(&name).unwrap();
         app.pii.review.refresh(&text);
         app.select_occurrence(Selection::Applied(bob.id), cx);
-        app.change_mapping(MappingAction::AssignApplied(bob.id, None, false), cx);
+        app.change_mapping(MappingAction::AssignApplied(bob.id, None), cx);
         assert_eq!(app.editor.read(cx).text(), text);
         assert!(app.pii.error.is_some());
         let held = held_wordings(&app.pii.review);
@@ -335,7 +339,7 @@ fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_correction(
         let held = held_wordings(&app.pii.review);
         assert!(!held.iter().any(|w| w == "Mr Ann Lee"), "{held:?}");
         app.select_occurrence(Selection::Applied(wide.id), cx);
-        app.change_mapping(MappingAction::AssignApplied(wide.id, None, false), cx);
+        app.change_mapping(MappingAction::AssignApplied(wide.id, None), cx);
         assert_eq!(app.pii.error, None);
         assert_eq!(app.editor.read(cx).text(), "PERSON_3 met PERSON_1.");
         // One name more, holding the correction; the old wording stays gone.
@@ -402,7 +406,7 @@ fn a_merged_mention_reviewed_again_after_a_reopen_stays_its_own_name_s(
         let second = |app: &DocumentView| app.pii.review.applied()[1].clone();
         let id = second(app).id;
         app.select_occurrence(Selection::Applied(id), cx);
-        app.change_mapping(MappingAction::AssignApplied(id, None, false), cx);
+        app.change_mapping(MappingAction::AssignApplied(id, None), cx);
         assert_eq!(app.editor.read(cx).text(), "PERSON_1 met PERSON_2.");
         let names = app.pii.review.names();
         let [first, own] = [0, 1].map(|at: usize| {
@@ -992,9 +996,6 @@ macro_rules! unmerged_on_the_desktop {
         #[gpui::test]
         fn $name(cx: &mut gpui::TestAppContext) {
             for replaced in [false, true] {
-                if replaced && WhileMerged::$made == WhileMerged::SameAsCy {
-                    continue;
-                }
                 unmerged_on_the_desktop(WhileMerged::$made, replaced, cx);
             }
         }
@@ -1010,4 +1011,57 @@ unmerged_on_the_desktop! {
     a_category_while_merged_reaches_the_whole_person: Category,
     a_new_alias_while_merged_stays_its_own: NewAlias,
     same_as_while_merged_stays_the_chosen_person_s: SameAsCy,
+}
+
+/// #1971: the card's Same as, this mention only, on a replaced "Ann", then
+/// the review's save, which the Vault save calls: it saves, and the
+/// mention is Lee's.
+fn same_as_on_a_replaced_mention_saves(category: Category, cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        let source = "Ann met Lee.";
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.review = Default::default();
+        app.pii.reviewing = true;
+        let found = [("Ann", category), ("Lee", Category::Person)]
+            .map(|(wording, category)| {
+                let start = source.find(wording).unwrap();
+                mdoc_pii::Detection {
+                    range: start..start + wording.len(),
+                    category,
+                    score: 0.9,
+                    recognizer: mdoc_pii::Recognizer::Model,
+                }
+            })
+            .to_vec();
+        app.pii.review.ingest(source, found).unwrap();
+        app.apply_aliases(cx);
+        let [ann, lee] = [0, 1].map(|at| app.pii.review.applied()[at].clone());
+        app.select_occurrence(Selection::Applied(ann.id), cx);
+        app.pii.mapping.set_scope(Scope::Mention);
+        app.link_to_entity(lee.step.identity, cx);
+        assert_eq!(app.pii.error, None);
+        let text = app.editor.read(cx).text().to_owned();
+        let saved = app.pii.review.save_names(&text).expect("the save");
+        let [ann, lee] = [0, 1].map(|at| saved.applied[at].name.clone());
+        let door = app.pii.review.names();
+        let shown = |name: &mdoc_pii::names::NameRef| door.shown(&name.name).map(|n| n.id);
+        assert_eq!(shown(&ann), shown(&lee));
+        let wording = door.name(&ann.name).unwrap().wordings;
+        assert!(
+            wording
+                .iter()
+                .any(|(n, w)| *n == ann.wording && &**w == "Ann")
+        );
+    });
+}
+
+#[gpui::test]
+fn same_as_on_a_replaced_mention_of_one_category_saves(cx: &mut gpui::TestAppContext) {
+    same_as_on_a_replaced_mention_saves(Category::Person, cx);
+}
+
+#[gpui::test]
+fn same_as_on_a_replaced_mention_of_another_category_saves(cx: &mut gpui::TestAppContext) {
+    same_as_on_a_replaced_mention_saves(Category::Organization, cx);
 }

@@ -1,0 +1,2 @@
+# As 2006000048, the letter leaving by a move to another Project.
+(2007000133, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), op(MoveNew, 2, 0, true), op(Forget, 0, 0, true), ])

@@ -337,6 +337,36 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     assert_eq!(page(cx), read);
 }
 
+/// A letter that left its Project keeps its box's reply, which that Project
+/// owns: a merge there shows in the box at once, as in a member's.
+#[gpui::test]
+fn the_box_of_a_letter_that_left_follows_its_replys_project(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let names = [("Boris Ivanov", Person), ("Carl Berg", Person)];
+    let (tabs, cx, first, second, _) =
+        two_members(cx, dir.path(), ("Boris Ivanov paid Carl Berg.", &names));
+    let alias = |view: &DocumentView, wording: &str| {
+        let names = view.pii.review().names().names();
+        let held = (names.iter()).find(|n| n.wordings.iter().any(|(_, w)| &**w == wording));
+        held.unwrap().alias.clone()
+    };
+    let carl = second.read_with(cx, |view, _| alias(view, "Carl Berg"));
+    let reply = format!("{carl} agreed.");
+    first.update_in(cx, |view, window, cx| view.fill_reply(&reply, window, cx));
+    settle(cx);
+    let tab = tabs.read_with(cx, |tabs, _| tabs.tabs.active());
+    new_project(&tabs, cx, tab);
+    settle(cx);
+    assert_eq!(boxed(&first, cx).1, "Carl Berg agreed.");
+    second.update(cx, |view, cx| {
+        let [carl, boris] = ["Carl Berg", "Boris Ivanov"]
+            .map(|w| crate::names::called(view.pii.review(), &alias(view, w)).unwrap());
+        view.merge_identities(carl, boris, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(boxed(&first, cx), (reply, "Boris Ivanov agreed.".into()));
+}
+
 /// A forgotten name's token stays as written, unrecognized, while the
 /// others restore.
 #[gpui::test]

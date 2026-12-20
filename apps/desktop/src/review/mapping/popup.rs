@@ -427,7 +427,7 @@ impl DocumentView {
                     range.clone(),
                     target,
                 )),
-                Selection::Applied(id) => Some(MappingAction::AssignApplied(*id, target, false)),
+                Selection::Applied(id) => Some(MappingAction::AssignApplied(*id, target)),
                 _ => None,
             };
         }
@@ -590,7 +590,10 @@ impl DocumentView {
     /// Apply the pending mentions in scope as one undo step, keeping the popup
     /// on the active mention. A visible alias draft is confirmed in the same step.
     pub(in crate::review) fn apply_scope(&mut self, cx: &mut Context<Self>) {
-        if self.pii.scanning() || !self.can_copy_markdown() || self.active_doubt().is_some() {
+        if self.pii.scanning() || !self.can_copy_markdown() || !self.follow_stored(cx) {
+            return;
+        }
+        if self.active_doubt().is_some() {
             return;
         }
         let (candidates, _) = self.scoped_mentions();
@@ -1232,6 +1235,9 @@ impl DocumentView {
         }
         if self.alias_draft_changed(cx) {
             self.confirm_alias(false, Applying::All, cx);
+            return;
+        }
+        if !self.follow_stored(cx) {
             return;
         }
         let active = self.active_replacement_range();

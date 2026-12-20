@@ -495,7 +495,7 @@ impl Review {
     }
 
     /// Whether identity `other`'s name is one of identity `identity`'s.
-    fn same_group(&self, identity: u64, other: u64) -> bool {
+    pub(crate) fn same_group(&self, identity: u64, other: u64) -> bool {
         (self.identity(other)).is_some_and(|other| self.in_group(identity, &other.key))
     }
 
@@ -558,22 +558,19 @@ impl Review {
                 // A step moved to another name reads its wording from its
                 // new group (finding 3).
                 match predecessor {
-                    Some(step)
-                        if (step.name.as_ref())
-                            .is_some_and(|name| self.in_group(plan.identity, &name.name))
-                            || self.same_group(plan.identity, step.identity) =>
-                    {
+                    Some(step) if self.keeps_name(step, plan.identity) => {
                         (step.name.clone(), step.pinned)
                     }
                     _ => {
-                        // A split off a corrected wording holds what the
-                        // table has now (#1732).
-                        let name = own(plan.identity, wording)
-                            .or_else(|| refer(plan.identity, wording))
-                            .or_else(|| {
-                                let now = self.applied_wording(occurrence?);
-                                refer(plan.identity, &now)
-                            });
+                        // One moved has its words, as its table has them
+                        // now (#1732), in its new name ([`Self::give_moved`]).
+                        let moved = occurrence.and_then(|o| {
+                            let now = self.split_wording(o).ok()?;
+                            refer(plan.identity, &now)
+                        });
+                        let name = moved
+                            .or_else(|| own(plan.identity, wording))
+                            .or_else(|| refer(plan.identity, wording));
                         (name, false)
                     }
                 }

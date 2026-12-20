@@ -306,6 +306,7 @@ impl Workspace {
                 self.ask_from_tab(id, *with, *move_to_new, into, window, cx)
             }
             TabEvent::NamesFound => self.copy_for_ai_after_write(cx),
+            TabEvent::NamesReloaded => self.tab_names_reloaded(id, cx),
             TabEvent::CopyStep(step) => {
                 self.run_tab_step(id, *step, window, cx);
             }

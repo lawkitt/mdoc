@@ -306,10 +306,8 @@ impl ReviewText {
     /// reaches later is brought in line too. False when its door has not
     /// changed since it last followed.
     pub(crate) fn follow(&mut self) -> Result<bool, CoreError> {
-        let door = self.door.names();
-        door.reload()
-            .map_err(|error| CoreError::review(error.to_string()))?;
-        let revision = door.revision();
+        self.read_names()?;
+        let revision = self.door.names().revision();
         if revision == self.followed {
             return Ok(false);
         }
@@ -320,6 +318,14 @@ impl ReviewText {
         self.render_followed();
         self.sync_ids();
         Ok(true)
+    }
+
+    /// Its door's table read as stored; the review follows it in
+    /// [`Self::follow`].
+    pub(crate) fn read_names(&self) -> Result<(), CoreError> {
+        (self.door.names().reload())
+            .map(drop)
+            .map_err(|error| CoreError::review(error.to_string()))
     }
 
     /// This state's text in line with the table it last followed, if it
@@ -821,6 +827,7 @@ impl ReviewText {
     }
 
     fn replace_now(&mut self, range: Range<usize>, scope: Scope) -> Result<(), CoreError> {
+        self.name_finds()?;
         let at = self.mention(&range)?;
         let mut identity = match at {
             At::Proposed { identity, .. } | At::Kept { identity } => identity,
@@ -883,7 +890,15 @@ impl ReviewText {
         })
     }
 
+    /// Its proposals under the names as last read, before they are
+    /// replaced.
+    fn name_finds(&mut self) -> Result<(), CoreError> {
+        self.refresh();
+        (self.review.name_forgotten_finds()).map_err(CoreError::review)
+    }
+
     fn replace_all_now(&mut self) -> Result<(), CoreError> {
+        self.name_finds()?;
         let mut plans = self
             .review
             .alias_corrections(&self.text)

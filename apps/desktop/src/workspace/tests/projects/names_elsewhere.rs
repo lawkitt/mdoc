@@ -154,3 +154,113 @@ fn a_merge_and_forgets_elsewhere_show_each_name_s_own_alias(cx: &mut TestAppCont
         "a plain Forget"
     );
 }
+
+/// #1971: Bob renamed and Ann forgotten
+/// elsewhere while this window is active; Same as Bob, or New alias, on
+/// Ann's mention is refused, the table is as the other handle left it, and
+/// the window, active again, still shows what changed elsewhere.
+#[gpui::test]
+fn a_refused_same_as_leaves_the_window_following(cx: &mut TestAppContext) {
+    for new_alias in [false, true] {
+        refused_after_a_forget_elsewhere(new_alias, cx);
+    }
+}
+
+fn refused_after_a_forget_elsewhere(new_alias: bool, cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Ann", Person), ("Bob", Person)];
+    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", "Ann met Bob.", &names);
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = view_of(&tabs, cx, tab);
+    assert_eq!(text_of(&view, cx), "PERSON_1 met PERSON_2.");
+    rename_elsewhere(&root, &project, "PERSON_2", "CLIENT");
+    {
+        let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        let names = (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
+        let ann = (crate::names::Names::names(&*names).into_iter())
+            .find(|n| n.alias == "PERSON_1")
+            .unwrap()
+            .id;
+        crate::names::Names::forget(&*names, &ann).unwrap();
+    }
+    let held = || {
+        let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        let names = (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
+        (crate::names::Names::names(&*names).into_iter())
+            .map(|n| (n.alias, n.wordings))
+            .collect::<Vec<_>>()
+    };
+    let before = held();
+    let refused = view.update(cx, |view, cx| {
+        let [ann, bob] = [0, 1].map(|at| view.pii.review().applied()[at].clone());
+        let target = (!new_alias).then_some(bob.step.identity);
+        view.assign_mention(ann.id, target, cx)
+    });
+    assert!(refused.is_err(), "new alias {new_alias}: {refused:?}");
+    assert_eq!(held(), before, "new alias {new_alias}");
+    cx.run_until_parked();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        text_of(&view, cx),
+        "PERSON_1 met CLIENT.",
+        "new alias {new_alias}"
+    );
+}
+
+/// Ann, proposed here and forgotten through another handle, then replaced
+/// here: the document saves, under a new name that restores, and the
+/// forgotten one stays so.
+#[gpui::test]
+fn a_replace_after_a_forget_elsewhere_restores(cx: &mut TestAppContext) {
+    const TEXT: &str = "Ann met Bob.";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", TEXT, &[]);
+    let project = new_project(&tabs, cx, tab);
+    let view = view_of(&tabs, cx, tab);
+    view.update(cx, |view, cx| {
+        view.pii.set_reviewing(true);
+        let found = [0..3, 8..11].map(|range| mdoc_pii::Detection {
+            range,
+            category: Person,
+            score: 1.,
+            recognizer: mdoc_pii::Recognizer::Model,
+        });
+        (view.pii.review_mut().ingest(TEXT, found.to_vec())).unwrap();
+        view.review_changed(cx);
+    });
+    settle(cx);
+    let names = || {
+        let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap()
+    };
+    let ann = (crate::names::Names::names(&*names()).into_iter())
+        .find(|n| n.wordings.iter().any(|(_, w)| &**w == "Ann"))
+        .unwrap()
+        .id;
+    crate::names::Names::forget(&*names(), &ann).unwrap();
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&crate::review::PiiApplyAll, window, cx)
+    });
+    settle(cx);
+    let replaced = text_of(&view, cx);
+    assert!(!replaced.contains("Ann"), "{replaced}");
+    let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let saved = (vault.document(&document_of(&tabs, tab, cx))).unwrap();
+    assert_eq!(saved.markdown, replaced);
+    let restored = view.update_in(cx, |view, window, cx| {
+        view.fill_reply(&replaced, window, cx);
+        view.refresh_reply();
+        view.reply.restored().text.clone()
+    });
+    assert_eq!(restored, TEXT);
+    let was = crate::names::Names::name(&*names(), &ann).unwrap();
+    assert!(was.forgotten && was.wordings.is_empty());
+}

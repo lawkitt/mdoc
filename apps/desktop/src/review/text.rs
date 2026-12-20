@@ -369,11 +369,8 @@ pub(super) const REVIEW_THE_REPLACEMENT_AGAIN: &str =
 pub(super) const REVIEW_THE_MAPPING_AGAIN: &str = "Document changed. Review the mapping again.";
 pub(super) const ENTITY_NO_LONGER_AVAILABLE: &str = "Entity is no longer available.";
 pub(super) const CANDIDATE_CHANGED: &str = "Candidate changed. Review it again.";
-pub(super) const VARIANT_NO_LONGER_AVAILABLE: &str = "Variant is no longer available.";
 pub(super) const IDENTITY_NO_LONGER_AVAILABLE: &str = "Identity is no longer available.";
 pub(super) const REPLACEMENT_NO_LONGER_AVAILABLE: &str = "Replacement is no longer available.";
-pub(super) const ORIGINAL_VARIANT_NO_LONGER_AVAILABLE: &str =
-    "Original variant is no longer available.";
 pub(super) const REPLACEMENT_CHANGED: &str = "Replacement changed. Review it again.";
 pub(super) const CANDIDATES_OVERLAP: &str = "Candidates overlap. Review them again.";
 /// Decision 27: another name holds the alias, or held it before. No "Use

@@ -292,6 +292,10 @@ impl Document {
 
     fn apply(&mut self, action: ReviewAction) -> Result<(), ReviewError> {
         use ReviewAction as A;
+        // As the names are stored now: another handle may have forgotten,
+        // merged or renamed one since this document last read them. Its text
+        // follows later: the action's places are in the text as shown.
+        self.review.read_names()?;
         match action {
             A::Replace { mention, scope } => {
                 let range = self.mention(mention)?;

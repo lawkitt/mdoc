@@ -1065,7 +1065,7 @@ impl Review {
     pub fn choose_names(&mut self, pins: &[(Range<usize>, u64)]) -> Result<(), String> {
         for (range, identity) in pins {
             let wording: Arc<str> = match self.tracking.at(range) {
-                Some(applied) => Arc::from(applied.step.original()),
+                Some(applied) => self.split_wording(applied)?,
                 None => match self.source.get(range.clone()) {
                     Some(wording) => Arc::from(wording),
                     None => continue,
@@ -1080,6 +1080,34 @@ impl Review {
             (self.names.names.give_wording(&key, &wording)).map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+    /// Before `plans` change the text: each that takes a replaced occurrence
+    /// to another name gives that name the occurrence's own words, which it
+    /// is saved under (#1971). Refused, nothing given, for an occurrence of
+    /// a name with no words, as a forgotten one is.
+    pub fn give_moved(&mut self, plans: &[ReplacementPlan]) -> Result<(), String> {
+        let mut given = Vec::new();
+        for plan in plans {
+            let Some(applied) = self.tracking.at(&plan.range) else {
+                continue;
+            };
+            if self.keeps_name(&applied.step, plan.identity) {
+                continue;
+            }
+            let wording = self.split_wording(applied)?;
+            let key = self.identity(plan.identity).map(|i| i.key.clone());
+            given.extend(key.filter(|key| !key.is_empty()).map(|key| (key, wording)));
+        }
+        for (key, wording) in given {
+            (self.names.names.give_wording(&key, &wording)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+    /// Whether a step over `step` that shows identity `identity` keeps its
+    /// name: one still in that identity's group.
+    pub(crate) fn keeps_name(&self, step: &Step, identity: u64) -> bool {
+        (step.name.as_ref()).is_some_and(|name| self.in_group(identity, &name.name))
+            || self.same_group(identity, step.identity)
     }
     /// Pin one occurrence to an identity, separating homonyms within a variant.
     /// Its wording joins that identity's own name, which its occurrence is
@@ -1100,7 +1128,7 @@ impl Review {
             .filter(|name| self.in_group(identity, &name.name));
         carried.or_else(|| {
             let wording: Arc<str> = match self.tracking.at(range) {
-                Some(applied) => Arc::from(applied.step.original()),
+                Some(applied) => self.own_words(applied)?,
                 None => Arc::from(self.source.get(range.clone())?),
             };
             let key = &self.identity(identity)?.key;

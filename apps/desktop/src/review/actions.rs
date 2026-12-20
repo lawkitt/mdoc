@@ -617,6 +617,14 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Other places are in the text as shown; the selection moves with it.
+        let followed = match spread {
+            Spread::All(_) => self.follow_stored_in_place(cx),
+            Spread::Only | Spread::Repeats => self.follow_stored(cx),
+        };
+        if !followed {
+            return false;
+        }
         let Some(Ok(range)) = self.manual_target(cx) else {
             return false;
         };

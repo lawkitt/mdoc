@@ -266,6 +266,19 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Same as `target` on the replaced mention `applied`, this mention
+    /// only, as the card does, or New alias with none (tests); `Err` with
+    /// its message when refused.
+    #[cfg(test)]
+    pub(crate) fn assign_mention(
+        &mut self,
+        applied: u64,
+        target: Option<u64>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.change_mapping(MappingAction::AssignApplied(applied, target), cx);
+        self.pii.error.take().map_or(Ok(()), Err)
+    }
     /// Tests: give the pending mention at `range` an identity of its own,
     /// as the popup's assignment to a new identity does.
     #[cfg(test)]
@@ -288,6 +301,22 @@ impl DocumentView {
         if !self.can_copy_markdown() || self.pii.scanning() {
             return;
         }
+        // The action is on what this window shows: what changed elsewhere
+        // since, it follows after the action, done or refused.
+        let Some(changed) = self.read_names(cx) else {
+            return;
+        };
+        self.change_read_mapping(action, apply, cx);
+        if changed {
+            cx.emit(crate::workspace::TabEvent::NamesReloaded);
+        }
+    }
+    fn change_read_mapping(
+        &mut self,
+        action: MappingAction,
+        apply: Applying,
+        cx: &mut Context<Self>,
+    ) {
         let active = self.active_replacement_range();
         let revision = self.editor.read(cx).revision();
         let history = self.editor.read(cx).history_id();
@@ -313,9 +342,7 @@ impl DocumentView {
             MappingAction::Rename(id, _)
             | MappingAction::Category(id, _)
             | MappingAction::Owner(id, _) => Some(*id),
-            MappingAction::Merge(_, target) | MappingAction::AssignVariant(_, target) => {
-                Some(*target)
-            }
+            MappingAction::Merge(_, target) => Some(*target),
             MappingAction::AssignCandidate(_, range, _) => assignments
                 .iter()
                 .find(|(r, _)| r == range)
@@ -328,7 +355,7 @@ impl DocumentView {
                         .map(|(_, id)| *id)
                 })
                 .or_else(|| plans.first().map(|p| p.identity)),
-            MappingAction::AssignApplied(id, _, _) => self
+            MappingAction::AssignApplied(id, _) => self
                 .pii
                 .review
                 .applied_occurrence(*id)
@@ -401,6 +428,16 @@ impl DocumentView {
                 cx.notify();
                 return;
             }
+        }
+        // A replaced mention moved to another name brings that name its
+        // words first, or nothing changes (#1971).
+        if let Err(error) = self.pii.review.give_moved(&plans) {
+            if !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot()) {
+                self.pii.review.restore_identity_snapshot(old);
+            }
+            self.pii.error = Some(error);
+            cx.notify();
+            return;
         }
         let Some(after) = self.commit_plans(revision, &plans, Some(old), cx) else {
             self.pii.error = Some(text::REVIEW_THE_MAPPING_AGAIN.into());
@@ -550,21 +587,6 @@ impl DocumentView {
                 review.merge_identity(from, target)?;
                 changed.insert(from, target);
             }
-            MappingAction::AssignVariant(group, target) => {
-                let original = review
-                    .variant(group)
-                    .ok_or(text::VARIANT_NO_LONGER_AVAILABLE)?
-                    .original
-                    .clone();
-                review.assign_variant(group, target)?;
-                for a in review.applied() {
-                    if a.step.original() == original.as_ref() {
-                        changed.insert(a.id | APPLIED_ID, target);
-                    }
-                }
-                let ranges = review.variant(group).unwrap().mentions.clone();
-                assignments.extend(ranges.into_iter().map(|range| (range, target)));
-            }
             MappingAction::AssignCandidate(group, ref range, target) => {
                 if !review.variant(group).is_some_and(|g| {
                     g.mentions.contains(range)
@@ -585,7 +607,7 @@ impl DocumentView {
                     .ok_or(text::IDENTITY_NO_LONGER_AVAILABLE)?;
                 assignments.push((range.clone(), target));
             }
-            MappingAction::AssignApplied(id, target, all) => {
+            MappingAction::AssignApplied(id, target) => {
                 let selected = review
                     .applied_occurrence(id)
                     .ok_or(text::REPLACEMENT_NO_LONGER_AVAILABLE)?
@@ -600,18 +622,6 @@ impl DocumentView {
                 review
                     .identity(target)
                     .ok_or(text::IDENTITY_NO_LONGER_AVAILABLE)?;
-                if all {
-                    let group = review
-                        .variants()
-                        .iter()
-                        .find(|g| g.original.as_ref() == selected.step.original())
-                        .map(|g| g.id)
-                        .ok_or(text::ORIGINAL_VARIANT_NO_LONGER_AVAILABLE)?;
-                    return self.prepare_mapping_change(
-                        &MappingAction::AssignVariant(group, target),
-                        source,
-                    );
-                }
                 changed.insert(id | APPLIED_ID, target);
             }
         }
@@ -643,7 +653,7 @@ impl DocumentView {
         Ok(MappingChange { plans, assignments })
     }
     pub(super) fn apply_aliases(&mut self, cx: &mut Context<Self>) {
-        if self.pii.scanning() || !self.can_copy_markdown() {
+        if self.pii.scanning() || !self.can_copy_markdown() || !self.follow_stored(cx) {
             return;
         }
         let source = self.editor.read(cx).text().to_owned();

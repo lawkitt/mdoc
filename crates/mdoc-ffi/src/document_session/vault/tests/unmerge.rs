@@ -216,9 +216,6 @@ fn unmerged_after(replaced: bool, reopen: bool, made: While) {
 fn what_is_decided_while_merged_stays_with_each_person_after_an_unmerge() {
     for made in EACH {
         for replaced in [false, true] {
-            if replaced && made == While::SameAsCy {
-                continue;
-            }
             unmerged_after(replaced, false, made);
         }
     }
@@ -228,9 +225,6 @@ fn what_is_decided_while_merged_stays_with_each_person_after_an_unmerge() {
 fn what_is_decided_while_merged_stays_with_each_person_after_a_reopen() {
     for made in EACH {
         for replaced in [false, true] {
-            if replaced && made == While::SameAsCy {
-                continue;
-            }
             unmerged_after(replaced, true, made);
         }
     }

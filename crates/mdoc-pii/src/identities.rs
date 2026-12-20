@@ -652,6 +652,33 @@ impl Review {
             self.forget_here(&key);
         }
     }
+    /// Before proposals are replaced: one of a name its door holds
+    /// forgotten is named anew, as a scan names its wording. The forgotten
+    /// name takes no wording back, so it could not be saved under it.
+    pub fn name_forgotten_finds(&mut self) -> Result<(), String> {
+        let finds: Vec<(u64, Category, Arc<str>)> = (self.variants().iter())
+            .filter(|v| !v.kept && !v.mentions.is_empty())
+            .filter(|v| {
+                self.own_identity(v.id)
+                    .is_some_and(|id| self.forgotten_here(id))
+            })
+            .map(|v| (v.id, v.category, v.original.clone()))
+            .collect();
+        for (variant, category, wording) in finds {
+            let refused = |error: NameError| error.to_string();
+            let target = match self.name_wording(&wording, category).map_err(refused)? {
+                Some((_, _, Some(here))) => here,
+                Some((key, alias, None)) => {
+                    self.add_identity(category, Some(wording.to_string()), key, alias)
+                }
+                None => self
+                    .named_identity_for(category, &wording)
+                    .map_err(refused)?,
+            };
+            self.link_variant(variant, target)?;
+        }
+        Ok(())
+    }
     /// The identities keyed `key` forgotten here; their replaced
     /// occurrences stay.
     fn forget_here(&mut self, key: &str) {

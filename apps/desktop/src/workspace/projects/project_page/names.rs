@@ -108,8 +108,8 @@ impl Workspace {
             if Some(&view) != opened {
                 view.update(cx, |view, cx| view.follow_names(cx));
             }
-            self.reread_box_reply(&view, cx);
         }
+        self.reread_boxes(Some(id), cx);
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {
             view.update(cx, |view, cx| {
@@ -118,6 +118,28 @@ impl Workspace {
             });
         }
         cx.notify();
+    }
+
+    /// The reply boxes that show names of Project `id` read their replies
+    /// again: its open members', and any whose saved reply reads an owner
+    /// its document has left (names-replies.md). Without `id`, every box
+    /// with a saved reply.
+    fn reread_boxes(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let views: Vec<Entity<DocumentView>> = (self.tabs.iter())
+            .filter_map(|tab| tab.view())
+            .filter(|view| {
+                let view = view.read(cx);
+                let member = view
+                    .project
+                    .link()
+                    .is_some_and(|link| Some(&*link.id) == id);
+                member || view.reply.saved_id().is_some()
+            })
+            .cloned()
+            .collect();
+        for view in views {
+            self.reread_box_reply(&view, cx);
+        }
     }
 
     /// The window became active again: each open document's table is read
@@ -155,6 +177,24 @@ impl Workspace {
         }
         for id in projects {
             self.follow_stored_names(&id, cx);
+        }
+        // A reply may read a Project with no open document.
+        self.reread_boxes(None, cx);
+    }
+
+    /// Tab `id` read its table as stored and found another handle changed
+    /// it: it follows, and so does what an activation would have followed,
+    /// its Project's open documents or its own reply box.
+    pub(in crate::workspace) fn tab_names_reloaded(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(view) = self.tab_view(id) else {
+            return;
+        };
+        match view.read(cx).project.link().map(|link| link.id.clone()) {
+            Some(project) => self.project_names_changed(&project, cx),
+            None => {
+                view.update(cx, |view, cx| view.follow_names(cx));
+                self.reread_box_reply(&view, cx);
+            }
         }
     }
 

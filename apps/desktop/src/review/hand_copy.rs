@@ -215,7 +215,7 @@ impl DocumentView {
     /// undo step, then that selection, widened over a proposal across its
     /// edge, copied and marked unless now clean. Silent, as ⌘C is.
     fn replace_and_copy(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        if !self.can_replace() {
+        if !self.can_replace() || !self.follow_stored_in_place(cx) {
             return;
         }
         let editor = self.editor.read(cx);

@@ -145,10 +145,6 @@ impl DocumentView {
                 from: entity(*from)?,
                 into: entity(*into)?,
             },
-            MappingAction::AssignVariant(group, into) => Decision::Merge {
-                from: variant(*group)?,
-                into: entity(*into)?,
-            },
             MappingAction::AssignCandidate(group, _, Some(into)) => Decision::Merge {
                 from: variant(*group)?,
                 into: entity(*into)?,
@@ -157,11 +153,11 @@ impl DocumentView {
                 original: variant(*group)?,
                 category: None,
             },
-            MappingAction::AssignApplied(id, Some(into), _) => Decision::Merge {
+            MappingAction::AssignApplied(id, Some(into)) => Decision::Merge {
                 from: applied(*id)?,
                 into: entity(*into)?,
             },
-            MappingAction::AssignApplied(id, None, _) => Decision::Split {
+            MappingAction::AssignApplied(id, None) => Decision::Split {
                 original: applied(*id)?,
                 category: None,
             },

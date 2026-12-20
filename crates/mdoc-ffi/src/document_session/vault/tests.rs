@@ -1394,6 +1394,7 @@ mod corrected;
 mod follow;
 mod forgotten;
 mod merged;
+mod same_as;
 mod split;
 mod unmerge;
 

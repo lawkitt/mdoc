@@ -63,6 +63,46 @@ impl DocumentView {
         let off = self.pii.review.left_off().to_vec();
         self.follow_names_but(&off, cx);
     }
+    /// Read its table as stored, before an action: whether another handle
+    /// changed it since. None, the error told, when it can't be read.
+    pub(super) fn read_names(&mut self, cx: &mut Context<Self>) -> Option<bool> {
+        (self.pii.review.names().reload())
+            .map_err(|error| {
+                self.pii.error = Some(text::could_not_follow(error));
+                cx.notify();
+            })
+            .ok()
+    }
+    /// [`Self::read_names`], and follow what changed before an action that
+    /// reads what the review holds, its proposals of forgotten names under
+    /// new ones; false when the table refuses.
+    pub(super) fn follow_stored(&mut self, cx: &mut Context<Self>) -> bool {
+        let changed = self.read_names(cx);
+        if changed == Some(true) {
+            self.follow_names(cx);
+            cx.emit(crate::workspace::TabEvent::NamesReloaded);
+        }
+        let named = changed.map(|_| self.pii.review.name_forgotten_finds());
+        if let Some(Err(error)) = &named {
+            self.pii.error = Some(error.clone());
+            cx.notify();
+        }
+        matches!(named, Some(Ok(())))
+    }
+    /// [`Self::follow_stored`], for an action on places in the text as
+    /// shown: false, to be tried again, when following changed the text.
+    pub(super) fn follow_stored_in_place(&mut self, cx: &mut Context<Self>) -> bool {
+        let shown = self.editor.read(cx).revision();
+        if !self.follow_stored(cx) {
+            return false;
+        }
+        let same = self.editor.read(cx).revision() == shown;
+        if !same {
+            self.pii.error = Some(text::DOCUMENT_CHANGED_TRY_AGAIN.into());
+            cx.notify();
+        }
+        same
+    }
     fn follow_names_but(&mut self, left_off: &[NameRef], cx: &mut Context<Self>) {
         self.render_names(cx);
         let text = self.editor.read(cx).text().to_owned();
