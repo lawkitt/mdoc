@@ -1,0 +1,214 @@
+//! Which names each place holds live, and which were forgotten there: the
+//! search's own record, worked out from its steps and from which slots show
+//! an alias, never from a table or an answer of the app.
+//!
+//! A name is a number of the record's own, made where a person is first
+//! named and the same wherever a move brings it. A name forgotten in a
+//! place restores nothing there; moved back to where it is live, it
+//! restores again; and a move that would bring it, live, to where it was
+//! forgotten asks first.
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+type Name = u32;
+
+/// How a place holds a name, as far as the steps tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Live,
+    /// Live, or not there: something not shown may have brought it.
+    Maybe,
+    Forgotten,
+    /// Forgotten, or not there.
+    Dead,
+    Unsure,
+}
+
+/// What each place, a Project or an Unfiled document's own table, holds.
+#[derive(Default)]
+pub(super) struct Places {
+    made: Name,
+    held: HashMap<String, BTreeMap<(usize, Name), State>>,
+}
+
+/// The names one slot of a text may show.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Shown {
+    names: BTreeSet<Name>,
+    /// The alias is of a name live where the text is.
+    live: bool,
+    /// The slot showed an alias when last seen.
+    alias: bool,
+}
+
+impl Shown {
+    pub(super) fn is_alias(&self) -> bool {
+        self.alias
+    }
+}
+
+/// What a text's slots must restore to.
+pub(super) struct Due {
+    /// Slot by slot: its own person, or one merged with them.
+    pub(super) someone: [bool; 6],
+    /// Slot by slot: no one.
+    pub(super) no_one: [bool; 6],
+}
+
+impl Places {
+    fn state(&self, place: &str, person: usize, name: Name) -> Option<State> {
+        (self.held.get(place)?.get(&(person, name))).copied()
+    }
+
+    fn states(&self, place: &str, person: usize, shown: &Shown) -> Vec<Option<State>> {
+        (shown.names.iter())
+            .map(|name| self.state(place, person, *name))
+            .collect()
+    }
+
+    /// `person`'s slot, seen in `place`: one that shows an alias now and
+    /// did not is of a name live there, made there if none was; or, by a
+    /// Redo, of the one it showed before.
+    pub(super) fn see(&mut self, place: &str, person: usize, shown: &mut Shown, alias: bool) {
+        if alias && !shown.alias {
+            let before = (self.states(place, person, shown).iter())
+                .all(|state| matches!(state, Some(State::Live | State::Maybe)));
+            shown.names.extend(self.name(place, person));
+            shown.live = before;
+        }
+        shown.alias = alias;
+    }
+
+    /// The names `person` may be named by in `place`, one made if none is
+    /// surely live.
+    fn name(&mut self, place: &str, person: usize) -> BTreeSet<Name> {
+        let held = self.held.entry(place.to_string()).or_default();
+        let of = |(at, _): &(&(usize, Name), &State)| at.0 == person;
+        if !(held.iter().filter(of)).any(|(_, state)| *state == State::Live) {
+            self.made += 1;
+            held.insert((person, self.made), State::Live);
+        }
+        (held.iter().filter(of))
+            .filter(|(_, state)| matches!(state, State::Live | State::Maybe | State::Unsure))
+            .map(|((_, name), _)| *name)
+            .collect()
+    }
+
+    /// `person` is marked or found in `place`: named there.
+    pub(super) fn mark(&mut self, place: &str, person: usize) {
+        self.name(place, person);
+    }
+
+    /// `place` forgot `all`, each name of theirs there; of `some`, perhaps
+    /// not every one. A name a link alone may have brought may go with
+    /// them.
+    pub(super) fn forget(&mut self, place: &str, all: &BTreeSet<usize>, some: &BTreeSet<usize>) {
+        for ((person, _), state) in self.held.entry(place.to_string()).or_default() {
+            *state = match *state {
+                State::Forgotten => State::Forgotten,
+                State::Dead => State::Dead,
+                State::Live if all.contains(person) => State::Forgotten,
+                _ if all.contains(person) => State::Dead,
+                State::Live if !some.contains(person) => State::Live,
+                _ => State::Unsure,
+            };
+        }
+    }
+
+    /// A text of `people`, whose slots are `slots`, went from `from` to
+    /// `to`. Who is due a question: each person shown by a name live in
+    /// `from` and forgotten in `to`.
+    pub(super) fn moved(
+        &mut self,
+        from: &str,
+        to: &str,
+        people: &[usize; 6],
+        slots: &mut [Shown; 6],
+    ) -> BTreeSet<usize> {
+        let held = self.held.get(from).cloned().unwrap_or_default();
+        let mut due = BTreeSet::new();
+        let mut surely: BTreeSet<(usize, Name)> = BTreeSet::new();
+        for (shown, person) in slots.iter_mut().zip(people) {
+            if !shown.alias {
+                continue;
+            }
+            let there = self.states(to, *person, shown);
+            if self.live(from, *person, shown) {
+                if there.iter().all(|state| *state == Some(State::Forgotten)) {
+                    due.insert(*person);
+                }
+                if let Some(only) = shown.names.first().filter(|_| shown.names.len() == 1) {
+                    surely.insert((*person, *only));
+                }
+                shown.live = (there.iter())
+                    .all(|state| matches!(state, None | Some(State::Live | State::Maybe)));
+            } else {
+                shown.live = there.iter().all(|state| *state == Some(State::Live));
+            }
+        }
+        let there = self.held.entry(to.to_string()).or_default();
+        for (name, state) in held {
+            if matches!(state, State::Forgotten | State::Dead) {
+                continue;
+            }
+            let sure = state == State::Live && surely.contains(&name);
+            let now = match there.get(&name) {
+                None if sure => State::Live,
+                None => State::Maybe,
+                Some(State::Maybe) if sure => State::Live,
+                Some(State::Dead) => State::Unsure,
+                Some(state) => *state,
+            };
+            there.insert(name, now);
+        }
+        due
+    }
+
+    /// Only `places` are left.
+    pub(super) fn keep(&mut self, places: impl Fn(&str) -> bool) {
+        self.held.retain(|place, _| places(place));
+    }
+
+    /// Whether the alias `person`'s slot shows in `place` must restore:
+    /// it is of a name live there.
+    pub(super) fn restores(&self, place: &str, person: usize, shown: &Shown) -> bool {
+        let states = self.states(place, person, shown);
+        self.live(place, person, shown)
+            || !states.is_empty() && states.iter().all(|state| *state == Some(State::Live))
+    }
+
+    fn live(&self, place: &str, person: usize, shown: &Shown) -> bool {
+        shown.live
+            && (self.states(place, person, shown).iter())
+                .all(|state| matches!(state, None | Some(State::Live | State::Maybe)))
+    }
+
+    /// Whether it must restore no one: every name it may be of is
+    /// forgotten in `place`, or never came there live.
+    pub(super) fn dead(&self, place: &str, person: usize, shown: &Shown) -> bool {
+        !shown.names.is_empty()
+            && (self.states(place, person, shown).iter())
+                .all(|state| matches!(state, None | Some(State::Forgotten | State::Dead)))
+    }
+
+    /// Whether `person` may be forgotten in `place`.
+    pub(super) fn forgot(&self, place: &str, person: usize) -> bool {
+        (self.held.get(place).into_iter().flatten())
+            .any(|((of, _), state)| *of == person && !matches!(state, State::Live | State::Maybe))
+    }
+
+    /// Whether a name the slot shows, in `place`, may be live there and
+    /// forgotten elsewhere: what a move may ask about.
+    pub(super) fn may_ask(&self, place: &str, person: usize, shown: &Shown) -> bool {
+        (shown.names.iter()).any(|name| {
+            !matches!(
+                self.state(place, person, *name),
+                None | Some(State::Forgotten | State::Dead)
+            ) && (self.held.keys()).any(|other| {
+                matches!(
+                    self.state(other, person, *name),
+                    Some(State::Forgotten | State::Dead | State::Unsure)
+                )
+            })
+        })
+    }
+}
