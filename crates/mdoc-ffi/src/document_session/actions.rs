@@ -297,12 +297,9 @@ impl Document {
         // merged or renamed one since this document last read them. Its text
         // follows later: the action's places are in the text as shown.
         self.review.read_names()?;
-        // One still to decide, of a name forgotten since, is someone to name
-        // before it is renamed, moved to another or given a category.
-        if matches!(
-            action,
-            A::Rename { .. } | A::SetCategory { .. } | A::SameAs { .. } | A::NewAlias { .. }
-        ) {
+        // What is still to decide is as the table has it before an action on
+        // it; Undo and Redo reach a state already there.
+        if !matches!(action, A::Undo | A::Redo) {
             (self.review.review.bring_up()).map_err(CoreError::review)?;
         }
         match action {

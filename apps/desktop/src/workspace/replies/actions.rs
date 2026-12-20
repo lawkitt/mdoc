@@ -296,8 +296,8 @@ impl Workspace {
 
     /// `view`'s box reads its saved reply again, with its owner's table, as
     /// the Vault holds them now: its document moved, a Who is gave a token
-    /// its name, or another handle changed the table. A reply deleted since, with the Project that owned it, leaves the box's text
-    /// unsaved, as a deletion here does.
+    /// its name, or another handle changed the table. One deleted since is
+    /// gone from the box as a deletion here takes it.
     pub(in crate::workspace) fn reread_box_reply(
         &mut self,
         view: &Entity<DocumentView>,
@@ -315,13 +315,33 @@ impl Workspace {
                 view.reread_reply(reply, &table);
                 cx.notify();
             }),
-            Err(VaultError::NotFound { .. }) => view.update(cx, |view, cx| {
-                view.reply.forget_saved(&saved);
-                cx.notify();
-            }),
+            Err(VaultError::NotFound { .. }) => self.reply_gone(view, &saved, cx),
             // Its next save says why.
             Err(_) => {}
         }
+    }
+
+    /// Reply `id` is deleted: in `view`'s box its text stays, unsaved, where
+    /// its document's table is the one it came from. Any other box empties:
+    /// its aliases would read as someone else's there (#1892).
+    fn reply_gone(&mut self, view: &Entity<DocumentView>, id: &str, cx: &mut Context<Self>) {
+        if !view.read(cx).reply.read_elsewhere(id) {
+            view.update(cx, |view, cx| {
+                view.reply.forget_saved(id);
+                cx.notify();
+            });
+            return;
+        }
+        let (view, id, window) = (view.clone(), id.to_owned(), self.window.window_handle);
+        cx.defer(move |cx| {
+            let _ = cx.update_window(window, |_, window, cx| {
+                view.update(cx, |view, cx| {
+                    if view.reply.read_elsewhere(&id) {
+                        view.empty_reply(window, cx);
+                    }
+                });
+            });
+        });
     }
 
     /// A reply could not be saved: say why. A box keeps its text, and a
@@ -725,8 +745,11 @@ impl Workspace {
             }
         }
         // A box that saved it starts a new reply with its next change.
-        for view in self.tabs.iter().filter_map(|tab| tab.view()) {
-            view.update(cx, |view, _| view.reply.forget_saved(id));
+        for view in (self.tabs.iter())
+            .filter_map(|tab| tab.view().cloned())
+            .collect::<Vec<_>>()
+        {
+            self.reply_gone(&view, id, cx);
         }
         self.navigation.forget(&Stop::Reply(id.to_string()));
         if self.reply_page.as_ref().is_some_and(|page| page.id == id) {

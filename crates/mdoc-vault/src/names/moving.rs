@@ -106,7 +106,8 @@ pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<A
         .map(|name| {
             let words = match from.shown_id(&name.id) == Some(name.id.as_str()) {
                 true => from.primary(&name.id),
-                false => from.own_primary(&name.id),
+                // One merged here may have no word of its own left.
+                false => (from.own_primary(&name.id)).or_else(|| from.primary(&name.id)),
             };
             let words =
                 words.and_then(|at| from.name(&at.name)?.text(&at.wording).map(str::to_string));

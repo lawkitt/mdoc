@@ -171,6 +171,38 @@ fn the_question_names_the_forgotten_person_not_a_lent_word() {
     assert_eq!(asked, ["Bob"]);
 }
 
+/// A name merged with another, whose words were all the other's where it
+/// was, is asked about by them, not by its alias.
+#[test]
+fn the_question_names_a_merged_person_by_the_words_they_show() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = |name: &str| vault.create_project(name.into()).unwrap().id;
+    let [lease, trust, claim] = ["Lease", "Trust", "Claim"].map(project);
+    let found = ["Bob", "Ann Lee"];
+    let (_, memo) = saved(&vault, Some(&lease), "Bob met Ann Lee.", &found, "Memo");
+    let (_, letter) = saved(&vault, None, "Ann Lee paid.", &["Ann Lee"], "Letter");
+    let to = |id: &str, project: Option<&String>| {
+        (vault.move_document(id.into(), project.cloned(), vec![])).unwrap()
+    };
+    to(&letter.id, Some(&lease)).done().unwrap();
+    to(&letter.id, Some(&trust)).done().unwrap();
+    let open = reopened(&vault, &letter.id).0;
+    open.save_into_vault(vault.clone()).unwrap();
+    drop(open);
+    // A late reply may still have either alias.
+    vault.text_for_ai(letter.id.clone()).unwrap();
+    to(&letter.id, None).done().unwrap();
+    to(&memo.id, Some(&claim)).done().unwrap();
+    let ann = named(&names(&vault, &claim), "Ann Lee").id.clone();
+    (vault.forget_name(claim.clone(), ann.clone(), vec![ann])).unwrap();
+    let MoveAnswer::Asks { names: asked } = to(&letter.id, Some(&claim)) else {
+        panic!("it moved without asking");
+    };
+    assert!(!asked.is_empty());
+    assert!(asked.iter().all(|name| name.text == "Ann Lee"), "{asked:?}");
+}
+
 /// #1984: a mention given a New alias while still proposed, its document
 /// moved to another Project, which knows Bob or not: its name there holds
 /// its wording, and it replaces and saves, after a reopen too.

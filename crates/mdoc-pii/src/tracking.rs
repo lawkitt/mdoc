@@ -848,23 +848,6 @@ impl Tracking {
             (pin.identity, pin.name) = (identity, name.clone());
         }
     }
-    /// Pin `id` covers `inside` of its place only, named `name`, in every
-    /// state that has it: its words were corrected.
-    pub(crate) fn narrow_pin(
-        &mut self,
-        id: u64,
-        inside: &Range<usize>,
-        name: Option<crate::names::NameRef>,
-    ) {
-        let held = (self.journal.values_mut()).flat_map(|delta| {
-            (delta.removed_assignments.iter_mut()).chain(&mut delta.added_assignments)
-        });
-        for pin in (self.assignments.iter_mut().chain(held)).filter(|pin| pin.id == id) {
-            let start = pin.range.start;
-            pin.range = start + inside.start..start + inside.end;
-            pin.name.clone_from(&name);
-        }
-    }
     /// Identity correction retains the original, rather than adding an alias as
     /// another restoration layer. Undo still retains the previous exact Step.
     pub(crate) fn prepare_corrections(

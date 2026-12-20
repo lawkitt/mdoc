@@ -9,7 +9,8 @@
   replaced mention no longer stops the document from saving. A name you
   forgot while it was only proposed is proposed again, so it isn't sent
   written out. A reply box follows the Project its reply belongs to, also
-  after its document has left (fixes #1960, fixes #1996).
+  after its document has left, and empties when that reply is deleted
+  (fixes #1960, fixes #1996).
 - **Same as on one mention settles that mention only.** A new mention of the
   same word is no longer taken for that person, and a reply to another
   mention still restores that person's own name (#1960).

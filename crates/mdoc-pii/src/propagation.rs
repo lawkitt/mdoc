@@ -2290,7 +2290,7 @@ impl Review {
     /// name is gone) returns to an identity of its own. A scan's lone
     /// proposal that is a form joins too. One the user gave its name, or a
     /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
-    fn relink_forms(&mut self, people: &People, marked: bool) {
+    pub(super) fn relink_forms(&mut self, people: &People, marked: bool) {
         let moves: Vec<(u64, Option<u64>)> = self
             .variants()
             .iter()

@@ -2,9 +2,9 @@
 //! (docs/specs/names-wordings.md, "A find still to decide"): an open, a
 //! follow and every action ask here, so none of them can differ.
 use super::{
-    Category, Identity, Review, Variant, exact_boundary,
+    Category, Identity, Review, Variant,
     identities::{normalization_key, split_full_name},
-    names::{Held, How, NameError, NameId, NameView},
+    names::{Held, How, NameError, NameId},
     propagation::{Form, People, parse_form},
     saved::number,
 };
@@ -52,6 +52,12 @@ impl Review {
     ) -> Result<Found, NameError> {
         let door = self.names.names.clone();
         let apart = |name: &NameId| besides.is_some_and(|besides| besides.contains(name));
+        // The index knows a name by words it held once; `link` gets them.
+        let holds = |id: &u64| {
+            self.key_of(*id).is_none()
+                || (self.holds(*id, wording)).is_some_and(|held| !Held::finds_none(held))
+        };
+        let lent = |id: &u64| self.held_only(*id, wording) == Some(Held::Lent);
         let chosen = (door.chosen(category, wording)).filter(|chosen| !apart(&chosen.name));
         let again = besides.and_then(|besides| door.held_besides(category, wording, besides));
         let several = again.is_none() && self.several_hold(wording, category);
@@ -59,12 +65,11 @@ impl Review {
             (self.identity(*id)).is_some_and(|own| own.category == category && !apart(&own.key))
                 && (besides.is_none() || self.key_of(*id).is_some())
                 && !self.forgotten_here(*id)
-                && !Held::finds_none(self.held_only(*id, wording))
         };
         let known = (self.identities.normalized_identity(wording, category))
-            .filter(|id| !several && fits(id))
+            .filter(|id| !several && fits(id) && holds(id))
             .filter(|id| besides.is_none() || self.held_only(*id, wording) != Some(Held::Given))
-            .or(link.filter(fits))
+            .or(link.filter(|id| fits(id) && !lent(id)))
             .filter(|id| {
                 (chosen.as_ref()).is_none_or(|chosen| {
                     (self.identity(*id)).is_some_and(|own| self.same_name(&own.key, &chosen.name))
@@ -131,6 +136,11 @@ impl Review {
     /// How the name of identity `id` holds `wording`, in any writing, when
     /// not simply as its own; none too when it does not hold it.
     pub(super) fn held_only(&self, id: u64, wording: &str) -> Option<Held> {
+        self.holds(id, wording).flatten()
+    }
+
+    /// [`Self::held_only`], none only when it does not hold it.
+    pub(super) fn holds(&self, id: u64, wording: &str) -> Option<Option<Held>> {
         let identity = self.identity(id)?;
         let name = self.names.names.name(&identity.key)?;
         let key = normalization_key(wording, identity.category);
@@ -138,7 +148,6 @@ impl Review {
             .filter(|(_, held)| normalization_key(held, identity.category) == key)
             .map(|(id, _)| name.held(id))
             .min()
-            .flatten()
     }
 
     /// The people a scan of `source` that found `texts` knows: those and the
@@ -197,14 +206,11 @@ impl Review {
     }
 
     /// Before an action, and at an open: every find still to decide as the
-    /// table has it now. One whose words were corrected follows them, and one
-    /// of no name, or of a name forgotten or only lent its words, is named as
-    /// a scan of this text names what it finds. Whether any was: an action on
-    /// a place shown before asks again.
+    /// table has it now. One no name has any more is named as a scan of this
+    /// text names what it finds, where it stands. Whether any was: an action
+    /// on a place shown before asks again.
     pub fn bring_up(&mut self) -> Result<bool, String> {
-        let followed = self.follow_corrected();
-        let named = self.name_strays().map_err(|refused| refused.to_string())?;
-        Ok(followed || named)
+        self.name_strays().map_err(|refused| refused.to_string())
     }
 
     fn name_strays(&mut self) -> Result<bool, NameError> {
@@ -219,22 +225,34 @@ impl Review {
             .collect();
         let pins: Vec<(Range<usize>, u64)> = (self.candidates().iter())
             .filter_map(|mention| self.tracking.assignment(&mention.range))
-            .filter(|pin| self.forgotten_here(pin.identity))
+            .filter(|pin| {
+                let words = self.source.get(pin.range.clone());
+                words.is_some_and(|words| self.lacks(pin.identity, words))
+            })
             .map(|pin| (pin.range.clone(), pin.identity))
             .collect();
         if finds.is_empty() && pins.is_empty() {
             return Ok(false);
         }
-        // Who each name the user decided about is now, for every place of it.
+        let named = self.name_finds(finds)?;
+        // Who each forgotten name the user chose is now, for every place of
+        // it: someone apart from the finds. A live one stays.
         let mut now: HashMap<u64, u64> = HashMap::new();
-        let named = self.name_finds(finds, &mut now)?;
         for (range, from) in &pins {
             let Some((category, wording)) = (self.identity(*from).map(|own| own.category))
                 .zip(self.source.get(range.clone()).map(str::to_owned))
             else {
                 continue;
             };
-            let to = self.someone(*from, category, &wording, &mut now)?;
+            let to = match (self.forgotten_here(*from), now.get(from)) {
+                (false, _) => *from,
+                (true, Some(known)) => *known,
+                (true, None) => {
+                    let made = self.named_identity_for(category, &wording)?;
+                    now.insert(*from, made);
+                    made
+                }
+            };
             self.hold_wording(to, &wording, How::Lent)?;
             let name =
                 (self.key_of(to)).and_then(|key| number(self.names.names.as_ref(), &key, &wording));
@@ -245,15 +263,26 @@ impl Review {
         Ok(named || !pins.is_empty())
     }
 
+    /// Whether the name of identity `id` was forgotten, or does not hold
+    /// `wording` as written: another document corrected it since.
+    fn lacks(&self, id: u64, wording: &str) -> bool {
+        (self.key_of(id))
+            .and_then(|key| self.names.names.name(&key))
+            .is_some_and(|name| name.forgotten || name.holding(wording).is_none())
+    }
+
+    /// Whether a find of `wording` is still the name's of identity `id`.
+    pub(super) fn has_find(&self, id: u64, wording: &str) -> bool {
+        !self.lacks(id, wording) && !Held::finds_none(self.held_only(id, wording))
+    }
+
     /// `variant`, a find still to decide first at `at`, when no name has it
-    /// any more: its own was forgotten, holds its wording for no find, or
-    /// never was one.
+    /// any more: its own was forgotten, lacks its wording, holds it for no
+    /// find, or never was one.
     fn stray(&self, variant: &Variant, at: usize) -> Option<Find> {
         let from = self.own_identity(variant.id)?;
-        let forgotten = self.forgotten_here(from);
         let unnamed = self.key_of(from).is_none();
-        let lent = || Held::finds_none(self.held_only(from, &variant.original));
-        (forgotten || unnamed || lent()).then(|| Find {
+        (unnamed || !self.has_find(from, &variant.original)).then(|| Find {
             variant: variant.id,
             from,
             category: variant.category,
@@ -285,31 +314,10 @@ impl Review {
         self.identities.add(identity, door.as_ref());
     }
 
-    /// Who `from`, a name the user decided about, is now: someone new, the
-    /// same for each of its places.
-    fn someone(
-        &mut self,
-        from: u64,
-        category: Category,
-        wording: &str,
-        now: &mut HashMap<u64, u64>,
-    ) -> Result<u64, NameError> {
-        if let Some(known) = now.get(&from) {
-            return Ok(*known);
-        }
-        let made = self.named_identity_for(category, wording)?;
-        now.insert(from, made);
-        Ok(made)
-    }
-
     /// Each of `finds` gets a name, full names before the forms of them, in
     /// the order of the text, as a scan does. A find of no name its door
     /// refuses one stays of none.
-    fn name_finds(
-        &mut self,
-        mut finds: Vec<Find>,
-        now: &mut HashMap<u64, u64>,
-    ) -> Result<bool, NameError> {
+    fn name_finds(&mut self, mut finds: Vec<Find>) -> Result<bool, NameError> {
         finds.sort_by_key(|find| find.at);
         let source = self.source.clone();
         let strays: HashSet<u64> = finds.iter().map(|find| find.variant).collect();
@@ -337,11 +345,7 @@ impl Review {
                 }
                 Err(refused) => return Err(refused),
             };
-            let new = matches!(found, Found::Named { new: true, .. });
             let to = self.found_identity(&find.wording, find.category, found)?;
-            if new {
-                now.entry(find.from).or_insert(to);
-            }
             self.remember_normalized(&find.wording, find.category, to);
             self.reassign(find.variant, find.from, to);
             if let Some(variant) = self.candidates.variant_mut(find.variant).filter(|_| form) {
@@ -349,6 +353,11 @@ impl Review {
                 variant.own = (Some(to) != link).then_some(to);
             }
             changed = true;
+        }
+        // A form of one named just now is theirs, as after a scan.
+        if changed {
+            let people = self.people();
+            self.relink_forms(&people, false);
         }
         Ok(changed)
     }
@@ -363,90 +372,5 @@ impl Review {
             .filter(|applied| applied.step.pinned && applied.step.original() == wording)
             .filter_map(|applied| Some(applied.step.name.as_ref()?.name.clone()));
         pins.chain(replaced).collect()
-    }
-
-    /// Finds whose words their name corrected since (Fix the words in
-    /// another document) become finds of the words it has now, where they
-    /// stand in them; one the user gave another name stays that name's,
-    /// with the new words. Whether there were any.
-    pub(super) fn follow_corrected(&mut self) -> bool {
-        let door = self.names.names.clone();
-        let mut gone: HashSet<u64> = HashSet::new();
-        let mut names: Vec<NameView> = Vec::new();
-        // Each pin on one, where its new words stand in the old ones.
-        let mut places: Vec<(u64, Range<usize>, [Arc<str>; 2])> = Vec::new();
-        let shown: HashSet<u64> = self.candidates().iter().map(|m| m.variant).collect();
-        let mut views: HashMap<NameId, Option<NameView>> = HashMap::new();
-        for variant in self.variants() {
-            if variant.kept || !shown.contains(&variant.id) {
-                continue;
-            }
-            let Some(name) = (self.own_identity(variant.id))
-                .and_then(|own| self.key_of(own))
-                .and_then(|key| {
-                    let view = views.entry(key).or_insert_with_key(|key| door.name(key));
-                    view.clone()
-                })
-                .filter(|name| !name.forgotten && !name.corrected.is_empty())
-                .filter(|name| name.holding(&variant.original).is_none())
-            else {
-                continue;
-            };
-            let old = variant.original.clone();
-            let inside = |words: &str| {
-                (old.match_indices(words))
-                    .map(|(at, _)| at..at + words.len())
-                    .find(|range| exact_boundary(&old, range, words))
-            };
-            let now: Vec<_> = (name.wordings.iter())
-                .filter(|(id, words)| {
-                    name.corrected.iter().any(|(_, now)| now == id) && inside(words).is_some()
-                })
-                .cloned()
-                .collect();
-            let Some((_, words)) = now.first().cloned() else {
-                continue;
-            };
-            let pins = (self.candidates().iter())
-                .filter(|mention| mention.variant == variant.id)
-                .filter_map(|mention| self.tracking.assignment(&mention.range));
-            places.extend(
-                pins.filter_map(|pin| {
-                    Some((pin.id, inside(&words)?, [old.clone(), words.clone()]))
-                }),
-            );
-            gone.insert(variant.id);
-            match names.iter_mut().find(|known| known.id == name.id) {
-                Some(known) => {
-                    for held in now {
-                        if !known.wordings.contains(&held) {
-                            known.wordings.push(held);
-                        }
-                    }
-                }
-                None => names.push(NameView {
-                    wordings: now,
-                    ..name
-                }),
-            }
-        }
-        if gone.is_empty() {
-            return false;
-        }
-        for (pin, inside, [old, words]) in places {
-            let key = (self.tracking.assignments.iter())
-                .find(|known| known.id == pin)
-                .and_then(|known| self.key_of(known.identity));
-            let name = key.and_then(|key| {
-                let _ = door.add_wording(&key, &words, How::Like(&old));
-                number(door.as_ref(), &key, &words)
-            });
-            self.tracking.narrow_pin(pin, &inside, name);
-        }
-        self.candidates.forget(&gone);
-        self.discovery_version += 1;
-        let source = self.source.clone();
-        self.seed_proposing(&names, &source);
-        true
     }
 }

@@ -472,7 +472,11 @@ impl Workspace {
             .and_then(|id| self.projects.project(id))
             .map(|project| project.name.clone())
             .unwrap_or_default();
-        let names: Vec<&str> = names.iter().map(|name| name.text.as_str()).collect();
+        // Each once: two people may have the same words.
+        let mut seen = std::collections::HashSet::new();
+        let names: Vec<&str> = (names.iter().map(|name| name.text.as_str()))
+            .filter(|words| seen.insert(*words))
+            .collect();
         let answer = crate::ui::confirm_dialog::ask(
             PromptLevel::Warning,
             &text::forgotten_there(&names, &place),

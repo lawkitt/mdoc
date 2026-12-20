@@ -171,6 +171,14 @@ impl ReplyBox {
         }
     }
 
+    /// Whether its text is as reply `id` saved it, and was read by a table
+    /// that is not its document's: `id` gone, nothing here reads it right.
+    pub(crate) fn read_elsewhere(&self, id: &str) -> bool {
+        self.saved_id().as_deref() == Some(id)
+            && self.unsaved().is_none()
+            && self.stored.as_ref().is_none_or(|stored| !stored.kept)
+    }
+
     /// Its reply deleted, the text unsaved again: only an explicit save
     /// (Who is) makes it a new reply, never an autosave.
     pub(crate) fn unsave_forgotten(&mut self) {

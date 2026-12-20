@@ -235,10 +235,10 @@ fn an_occurrence_of_a_narrowed_wording_restores_to_the_corrected_one() {
     assert_eq!(reopened.applied()[0].step.original(), "Moss");
 }
 
-/// #1717 (Codex on #1721, finding 2): a proposal of a wording another
-/// document narrowed away since comes back as the narrowed wording.
+/// A proposal of a wording another document narrowed away since comes back
+/// whole: no correction there uncovers a word here.
 #[test]
-fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
+fn a_pending_wording_narrowed_elsewhere_stays_whole() {
     let source = "Mr Ann Lee signed.";
     let mut review = Review::default();
     review.refresh(source);
@@ -256,7 +256,7 @@ fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
     let left: Vec<_> = (restored.candidates().iter())
         .map(|c| (c.range.start, c.range.end))
         .collect();
-    assert_eq!(left, [(3, 10)], "only the narrowed wording");
+    assert_eq!(left, [(0, 10)]);
 }
 
 /// names.md, forget (#1580's merged pair): forgetting the name another was

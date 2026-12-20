@@ -33,10 +33,14 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         let editor = self.editor.read(cx);
+        let stored = saved.clone();
         let restored = (self.pii.vault_names()).and_then(|names| {
-            Review::restore_names(saved, editor.text(), names, editor.history_id()).ok()
+            let table = names.revision();
+            let review =
+                Review::restore_names(saved, editor.text(), names.clone(), editor.history_id());
+            Some((review.ok()?, names.revision() != table))
         });
-        let Some(review) = restored else {
+        let Some((review, named)) = restored else {
             self.pii.unopened = true;
             return;
         };
@@ -47,7 +51,12 @@ impl DocumentView {
         // finding 6).
         self.render_names(cx);
         self.review_changed(cx);
-        self.session.document.review = self.saved_review();
+        // A name the open gave is its document's to keep: else the next open
+        // gives another.
+        self.session.document.review = match named {
+            true => Some(Ok(stored)),
+            false => self.saved_review(),
+        };
     }
 
     /// Its document `id` was just made, Unfiled: its review names in that

@@ -16,7 +16,8 @@
   ([#1983](https://github.com/lawkitt/mdoc/issues/1983)).
 - **Fix the words keeps each mention with its own person.** When two people
   shared a wording, correcting it made them one person or stopped the
-  document from saving
+  document from saving. It changes the document you are in; another
+  document keeps the whole name hidden until you decide there
   ([#1982](https://github.com/lawkitt/mdoc/issues/1982),
   [#1987](https://github.com/lawkitt/mdoc/issues/1987)).
 - **Same as on one mention settles that mention only.** A new mention of the

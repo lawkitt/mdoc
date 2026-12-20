@@ -40,7 +40,9 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   of the name it shows as, the edit that makes it so. A forgotten name
   shows as itself, so its occurrences keep its own alias.
 - At open, and after every action on its owner's table, the host applies
-  `render`'s edits as one edit outside Undo; a document opened so is saved.
+  `render`'s edits as one edit outside Undo. A document opened so, or one
+  the open named a find of, is saved, so no open names it twice; a look at
+  a closed document names nobody.
 - A closed document's text therefore takes a rename, a merge, an Unmerge
   or a Forget of a merged name at its next open. Until then it keeps the
   old alias, which still restores: an occurrence restores by its

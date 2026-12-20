@@ -128,17 +128,15 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 ## Changing a reply
 
 - The reply box's later edits keep the reply:
-  `Vault::update_shared_reply(id, from, title, markdown)` stays. It
-  keeps the id, so a Document promoted from the reply still points at
-  it, with its app, creation time and owner, and writes `title`,
-  `markdown` and `tokens` together under one lock. `NotFound` once the reply is
-  deleted. A reply a Project owns stays there: once its
+  `Vault::update_shared_reply(id, from, title, markdown)` keeps the id, so
+  a promoted Document still points at it, the app, creation time and
+  owner, and writes `title`, `markdown` and `tokens` under one lock.
+  `NotFound` once the reply is deleted. A reply a Project owns stays there: once its
   document has left that Project, the box's next edit saves a new reply.
 - A token whose alias the stored reply already binds takes that id: within
   one reply an alias names one name (Decision 76). Unless another name holds it now
-  and the handoffs read it as someone else: then no one (#1826), a cost
-  for old replies edited after a move. Known risk (#1804): a Who is on an alias no one held, later
-  taken there, names its name for a reply to an unrecorded copy.
+  and the handoffs read it as someone else: then no one (#1826). Known
+  risk (#1804): a Who is on an alias no one held, later taken there, names its name for a reply to an unrecorded copy.
   Only an alias new to the reply is read from the owner's table.
 - Nothing else changes a reply's `markdown` or its tokens' ids, a move
   included.
@@ -174,5 +172,7 @@ reply alone.
   job, as a new reply when its own was deleted; the choice names that
   reply by its id. iOS: the Reply pane's
   Who is button. Leave unresolved stores nothing.
-- Desktop: a Project delete empties each member's box, unless it holds
-  its document's own reply unedited (#1892).
+- Desktop: a deleted reply empties a box whose document is not where it
+  belonged, and a Project delete each member's box not holding its
+  document's own reply unedited (#1892): its aliases could name someone
+  else there.

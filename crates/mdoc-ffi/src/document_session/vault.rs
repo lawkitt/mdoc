@@ -99,6 +99,7 @@ impl DocumentSession {
             None => Owner::Document(id.clone()),
         };
         let door = vault.door_for(Some(&id), &owner)?;
+        let (names, table) = (door.names(), door.names().revision());
         let opened = super::Opened {
             origin: document.origin.into(),
             vault: Some(FromVault {
@@ -107,7 +108,14 @@ impl DocumentSession {
                 door,
             }),
         };
-        self.open(imported, &cancel, Some(opened))
+        let opened = self.open(imported, &cancel, Some(opened))?;
+        if names.revision() == table {
+            return Ok(opened);
+        }
+        // A name the open gave is its document's to keep: else the next open
+        // gives another. One that can't be written now stays unsaved.
+        let _ = self.save_pending_into_vault(vault);
+        self.snapshot()
     }
 
     /// Start this document, not yet saved, in Project `project_id`, as
@@ -607,6 +615,7 @@ impl Document {
             project,
             door,
         } = from;
+        let (names, table) = (door.names(), door.names().revision());
         open_review(&mut self.review, &stored, door)?;
         self.scanned = stored.scanned;
         // Saved unscanned and not Ready: it may have been left mid-edit, so
@@ -625,9 +634,11 @@ impl Document {
             self.skip = project.skipped();
         }
         // As saved, unless lining its names up with its Project's changed
-        // the text, or it has no saved review (its first write is still to
-        // come): then the next save stores them.
-        let as_saved = self.review.text == stored.markdown && stored.review.is_some();
+        // the text or named one of its finds, or it has no saved review (its
+        // first write is still to come): then the next save stores them.
+        let as_saved = self.review.text == stored.markdown
+            && stored.review.is_some()
+            && names.revision() == table;
         self.saved = Some(if as_saved {
             self.change_key()
         } else {

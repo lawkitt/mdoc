@@ -65,14 +65,19 @@ An open, a follow and every action bring each find still to decide up to the
 table first, in one function, so a document left open and one opened again
 agree.
 
-- Its wording corrected since: it is the new words' find. Marked by hand
-  again, the old words are its name's again.
-- Its name forgotten since, or holding the wording only as lent: the next
-  open or action names it anew, as a scan of this text groups what it finds.
-  A follow leaves it proposed, so Forget does not bring the name back at once.
+- Nothing done in one document makes another hide less, before a scan
+  there. Fix the words changes its own document's finds only
+  ([2026-12-20](https://github.com/lawkitt/mdoc/issues/1960#issuecomment-7888029685)),
+  and a part marked by hand gives way to a longer wording the table holds.
+- Its name forgotten since, corrected away from its words, or holding them
+  only as lent: it keeps its whole range, and the next open or action names
+  it anew, as a scan of this text groups what it finds; Same as joins the
+  two. A follow leaves it proposed, so Forget does not bring the name back
+  at once.
 - It goes to a name the user gave the wording only where nobody else holds it,
-  and never to one a mention here was given to. A mention whose name the user chose is
-  someone of its own, the same for every place of that name.
+  and never to one a mention here was given to. A mention whose name the
+  user chose is someone of its own, apart from the finds and the same for
+  every place of that name.
 - It stays proposed in every state Undo and Redo reach.
 
 ## Who holds one wording

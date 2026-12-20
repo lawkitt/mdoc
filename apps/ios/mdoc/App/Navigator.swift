@@ -93,13 +93,18 @@ struct MoveQuestion {
     var place: String
     var next: Next
 
+    /// Their words, each once: two people may have the same ones.
+    private var words: [String] {
+        names.map(\.text).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
     var title: String {
-        let names = names.map(\.text).formatted(.list(type: .and))
+        let names = words.formatted(.list(type: .and))
         return String(localized: "You forgot \(names) in “\(place)”.")
     }
 
     var detail: String {
-        names.count == 1
+        words.count == 1
             ? String(localized: "If you move this document there, mdoc can't restore the name in it or in its replies. You can move the document back to restore it.")
             : String(localized: "If you move this document there, mdoc can't restore these names in it or in its replies. You can move the document back to restore them.")
     }

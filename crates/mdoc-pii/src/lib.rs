@@ -1686,6 +1686,13 @@ impl Review {
         link: Option<u64>,
     ) -> Result<u64, names::NameError> {
         if let Some(id) = self.candidates.by_original(original) {
+            // One here from before may be no find of its name's any more.
+            if let Some(own) = (self.own_identity(id)).filter(|own| !self.has_find(*own, original))
+            {
+                let now = self.identity_of(original, category, link, None)?;
+                self.remember_normalized(original, category, now);
+                self.reassign(id, own, now);
+            }
             return Ok(id);
         }
         let found = self.find_name(original, category, link, None)?;
@@ -1777,17 +1784,7 @@ impl Review {
         let named = self.add_seed(original, category).and_then(|id| {
             let fresh = match silenced {
                 true => Some(self.named_identity_for(category, original)?),
-                // Words corrected since, marked again, are its name's again.
-                false => {
-                    let lost = |own: &u64| {
-                        let name = (self.key_of(*own)).and_then(|key| self.names.names.name(&key));
-                        name.is_some_and(|name| !name.forgotten && name.holding(original).is_none())
-                    };
-                    if let Some(own) = self.own_identity(id).filter(lost) {
-                        self.hold_wording(own, original, How::Found)?;
-                    }
-                    None
-                }
+                false => None,
             };
             Ok((id, fresh))
         });

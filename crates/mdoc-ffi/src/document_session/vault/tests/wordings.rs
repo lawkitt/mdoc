@@ -2,14 +2,34 @@
 //! (docs/specs/names-wordings.md): sequences of steps in documents and in
 //! the names list, then whose a wording is in one of them.
 use super::{forgotten::id_of, *};
-use crate::document_session::{review::Scope, snapshot::Mention};
+use crate::document_session::{
+    review::Scope,
+    snapshot::{Mention, MentionState},
+};
+
+/// What `letter` shows of itself: its text without what it hides or would.
+fn in_clear(letter: &DocumentSession) -> String {
+    let view = letter.snapshot().unwrap();
+    let hidden = |at: usize| {
+        (view.mentions.iter()).any(|m| {
+            m.state != MentionState::Kept
+                && (m.range.start as usize..m.range.end as usize).contains(&at)
+        })
+    };
+    (view.text.char_indices())
+        .filter(|(at, _)| !hidden(*at))
+        .map(|(_, c)| c)
+        .collect()
+}
 
 /// Plays `script`, a step a line in document `A`, or in another one
 /// (`B: scan Penrow`; one named `Q…` is of a second Project), and checks
 /// its last: the wording's first mention, replaced, shows that alias (`=`)
 /// or another (`!=`); or its text, replaced, pasted back as a reply, `reads`
-/// so; or two wordings `differ` or are `alike`. `Penrow#1` is the second mention of it. From `unfollowed` on, no
-/// letter follows what another one did.
+/// so; or two wordings `differ` or are `alike`. `Penrow#1` is the second
+/// mention of it. From `unfollowed` on, no letter follows what another one
+/// did. No step may make a letter hide less, but for its own Undo, Redo, Fix
+/// the words and typing.
 fn check(script: &str) -> Result<(), String> {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
@@ -34,6 +54,9 @@ fn check(script: &str) -> Result<(), String> {
             continue;
         }
         let session = letters[letter].clone();
+        let before: Vec<(&str, String)> = (letters.iter())
+            .map(|(name, letter)| (*name, in_clear(letter)))
+            .collect();
         let mention = |name: &str| -> Mention {
             let mut mentions = session.snapshot().unwrap().mentions;
             mentions.sort_by_key(|m| m.range.start);
@@ -44,6 +67,7 @@ fn check(script: &str) -> Result<(), String> {
         };
         if let Some(wanted) = step.strip_prefix("reads ") {
             session.replace_all().unwrap();
+            hides_no_less(&letters, &before, "").map_err(|less| format!("{script}: {less}"))?;
             session.save_into_vault(vault.clone()).expect(script);
             let sent = session.copy_for_ai().expect(script);
             let read = session.restore_reply(sent).unwrap().text;
@@ -55,6 +79,7 @@ fn check(script: &str) -> Result<(), String> {
         for (equal, sign) in [(false, " != "), (true, " = ")] {
             if let Some((wording, alias)) = step.split_once(sign) {
                 session.replace_all().unwrap();
+                hides_no_less(&letters, &before, "").map_err(|less| format!("{script}: {less}"))?;
                 let shown = mention(wording).alias.unwrap();
                 return match (shown == alias) == equal {
                     true => Ok(()),
@@ -65,6 +90,7 @@ fn check(script: &str) -> Result<(), String> {
         for (alike, sign) in [(false, "differ "), (true, "alike ")] {
             if let Some((one, two)) = step.strip_prefix(sign).and_then(|r| r.split_once('|')) {
                 session.replace_all().unwrap();
+                hides_no_less(&letters, &before, "").map_err(|less| format!("{script}: {less}"))?;
                 let text = session.snapshot().unwrap().text;
                 return match (mention(one).alias == mention(two).alias) == alike {
                     true => Ok(()),
@@ -146,14 +172,33 @@ fn check(script: &str) -> Result<(), String> {
         if !follows {
             let saved = letters[letter].save_into_vault(vault.clone());
             saved.expect(script);
-            continue;
+        } else {
+            for letter in letters.values() {
+                letter.save_into_vault(vault.clone()).expect(script);
+                letter.follow_names().unwrap();
+            }
         }
-        for letter in letters.values() {
-            letter.save_into_vault(vault.clone()).expect(script);
-            letter.follow_names().unwrap();
-        }
+        let own = ["undo", "redo", "fix", "type"].contains(&verb);
+        let but = if own { letter } else { "" };
+        (hides_no_less(&letters, &before, but))
+            .map_err(|less| format!("{script}: after {step}, {less}"))?;
     }
     panic!("{script}: nothing checked");
+}
+
+/// Whether each of `letters` but `but` hides at least what it hid `before`.
+fn hides_no_less(
+    letters: &std::collections::BTreeMap<&str, Arc<DocumentSession>>,
+    before: &[(&str, String)],
+    but: &str,
+) -> Result<(), String> {
+    for (letter, was) in before.iter().filter(|(letter, _)| *letter != but) {
+        let now = in_clear(&letters[letter]);
+        if now.len() > was.len() {
+            return Err(format!("{letter} shows {now:?}, not {was:?}"));
+        }
+    }
+    Ok(())
 }
 
 fn all(scripts: &[&str]) {
@@ -391,28 +436,170 @@ fn a_find_in_a_merged_group_is_its_own_holder_s() {
     ]);
 }
 
-/// Words corrected, then marked again by hand, are the same person's again,
-/// after a reopen too.
+/// Words corrected, then marked again by hand, are someone's of their own,
+/// the same left open and opened again.
 #[test]
-fn words_marked_again_after_a_correction_stay_their_person_s() {
+fn words_marked_again_after_a_correction_are_someone_else_s() {
+    const MARKED: &str = "doc Bob saw Ann Lee. Lee left. / scan Ann Lee / fix Ann Lee|Ann \
+         / mark Ann Lee / ";
+    all(&["", "reopen / "]
+        .map(|then| format!("{MARKED}{then}Ann Lee = PERSON_2"))
+        .each_ref()
+        .map(String::as_str));
+}
+
+/// Fix the words in one letter takes nothing from another: a find still to
+/// decide there, or marked by hand, stays hidden whole, left open or opened
+/// again, and the correction's Undo leaves it replaceable.
+#[test]
+fn words_corrected_in_one_letter_stay_hidden_in_another() {
+    const B: &str = "B: doc Ann Lee met Bob. Lee left. / B: scan Ann Lee|Bob / ";
+    const READS: &str = "reads Ann Lee met Alex.";
+    let scripts: Vec<String> = ["scan Ann Lee|Alex", "mark Ann Lee / scan Alex"]
+        .iter()
+        .flat_map(|found| {
+            let first = format!("doc Ann Lee met Alex. / {found} / {B}");
+            [
+                format!("{first}B: fix Ann Lee|Lee / {READS}"),
+                format!("{first}B: fix Ann Lee|Lee / reopen / {READS}"),
+                format!("{first}unfollowed / B: fix Ann Lee|Lee / {READS}"),
+                format!("{first}B: fix Ann Lee|Lee / B: undo / {READS}"),
+                format!("{first}B: fix Ann Lee|Lee / B: undo / reopen / {READS}"),
+            ]
+        })
+        .collect();
+    all(&scripts.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// Part of a value marked by hand in one letter hides no less of the whole
+/// another letter hides: nothing of it goes out.
+#[test]
+fn a_part_marked_by_hand_never_lets_the_rest_out() {
+    for (whole, part, category) in [
+        ("12 Harbour Street, Leeds", "Leeds", Category::Address),
+        ("Elm Row LLP", "Elm", Category::Organization),
+        ("Alex Penrow", "Alex", Category::Person),
+    ] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let letter = |text: String, title| saved(&vault, Some(&project), &text, &["Dee"], title);
+        let (first, _) = letter(format!("Dee met {whole}."), "A");
+        let (second, stored) = letter(format!("Dee paid {whole} today."), "B");
+        let mark = |letter: &DocumentSession, words: &str| {
+            let range = at(&letter.snapshot().unwrap().text, words, 0);
+            let category = Some(category);
+            (letter.review(ReviewAction::Mark { range, category })).unwrap();
+            letter.save_into_vault(vault.clone()).unwrap();
+        };
+        mark(&second, part);
+        mark(&first, whole);
+        first.replace_all().unwrap();
+        first.save_into_vault(vault.clone()).unwrap();
+        drop(second);
+        let second = reopened(&vault, &stored.id).0;
+        second.replace_all().unwrap();
+        propose(&second, &[]);
+        second.save_into_vault(vault.clone()).unwrap();
+        let sent = vault.text_for_ai(stored.id).unwrap();
+        for word in whole.split([' ', ',']).filter(|word| !word.is_empty()) {
+            assert!(!sent.contains(word), "{part} of {whole}: {sent}");
+        }
+    }
+}
+
+/// An open that names a find keeps that name: opened again and again it is
+/// the same one, and what the user then decides about it stays.
+#[test]
+fn opening_a_letter_again_names_nobody_twice() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Alex met Bob. Alex left.", "Letter");
+    letter.join_project(vault.clone(), project.clone()).unwrap();
+    propose(&letter, &["Alex", "Bob"]);
+    let last = |letter: &DocumentSession| in_order(letter).pop().unwrap();
+    let mention = last(&letter).id;
+    letter.review(ReviewAction::NewAlias { mention }).unwrap();
+    let alias = last(&letter).alias.unwrap();
+    let stored = letter.save_into_vault(vault.clone()).unwrap();
+    let names = || vault.project_names(project.clone()).unwrap();
+    let id = names()
+        .into_iter()
+        .find(|name| name.alias == alias)
+        .unwrap()
+        .id;
+    forget_group(&vault, &project, &id).unwrap();
+    drop(letter);
+    let first = last(&reopened(&vault, &stored.id).0).alias;
+    let held = names().len();
+    let letter = reopened(&vault, &stored.id).0;
+    assert_eq!(last(&letter).alias, first);
+    let rename = ReviewAction::Rename {
+        mention: last(&letter).id,
+        scope: Scope::All,
+        alias: "WITNESS".into(),
+    };
+    letter.review(rename).unwrap();
+    letter.save_pending_into_vault(vault.clone()).unwrap();
+    drop(letter);
+    let letter = reopened(&vault, &stored.id).0;
+    assert_eq!(last(&letter).alias.as_deref(), Some("WITNESS"));
+    assert_eq!(names().len(), held);
+}
+
+/// Fix the words after an Undo of it does what it did the first time, and
+/// the scan finds one person there, not two.
+#[test]
+fn words_fixed_again_after_an_undo_are_the_same_person_s() {
     all(&[
-        "doc Bob saw Ann Lee. Lee left. / scan Ann Lee / fix Ann Lee|Ann / mark Ann Lee \
-         / reopen / Ann Lee = PERSON_1",
+        "doc Anna Lee came. Lee ran. / scan Anna|Lee / fix Anna|Anna Lee / undo \
+         / fix Anna|Anna Lee / alike Anna Lee|Lee",
+        "doc Anna Lee came. Anna sat. Lee ran. / scan Anna / fix Anna|Anna Lee / undo \
+         / scan Anna Lee / alike Anna Lee|Anna",
     ]);
 }
 
+/// Fix the words on a name forgotten since is of someone new, and leaves
+/// nobody else in the table.
+#[test]
+fn words_fixed_on_a_forgotten_name_are_someone_new_s() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Mr Ann Lee sat. Bob left.", "A");
+    letter.join_project(vault.clone(), project.clone()).unwrap();
+    propose(&letter, &["Mr Ann Lee", "Bob"]);
+    letter.save_into_vault(vault.clone()).unwrap();
+    forget_group(&vault, &project, &id_of(&vault, &project, "Mr Ann Lee")).unwrap();
+    let mention = in_order(&letter)[0].id;
+    let words = TextRange { start: 3, end: 10 };
+    (letter.review(ReviewAction::FixWords { mention, words })).unwrap();
+    letter.save_into_vault(vault.clone()).unwrap();
+    let mut held: Vec<_> = (vault.project_names(project).unwrap().into_iter())
+        .filter(|name| !name.forgotten)
+        .map(|name| name.wordings)
+        .collect();
+    held.sort();
+    assert_eq!(held, [["Ann Lee"], ["Bob"]]);
+}
+
 /// A find still to decide goes by the table as it is now, in an open
-/// document as in one opened again: corrected words stay corrected, and two
-/// people told apart stay two after a Forget.
+/// document as in one opened again: one whose words were corrected elsewhere
+/// is someone of its own, and two people told apart stay two after a Forget.
 #[test]
 fn a_find_still_to_decide_is_brought_up_to_the_table() {
     all(&[
         "doc Mr Bob Lee met Ann. / scan Mr Bob Lee|Ann / fix Mr Bob Lee|Bob Lee \
-         / B: doc Mr Bob Lee left. / B: scan Mr Bob Lee / B: all / reopen / Bob Lee = PERSON_1",
+         / B: doc Mr Bob Lee left. / B: scan Mr Bob Lee / B: all / reopen / Mr Bob Lee = PERSON_3",
         "doc Mr Ann Lee wrote to Bob. / scan Mr Ann Lee|Bob / B: doc Mr Ann Lee came. \
-         / B: scan Mr Ann Lee / unfollowed / B: fix Mr Ann Lee|Ann Lee / Ann Lee = PERSON_1",
+         / B: scan Mr Ann Lee / unfollowed / B: fix Mr Ann Lee|Ann Lee / Mr Ann Lee = PERSON_3",
         "doc Alex met Alex. / scan Alex / new Alex#1 / forget Alex / differ Alex|Alex#1",
         "doc Alex met Alex. / scan Alex / new Alex#1 / forget Alex / reopen / differ Alex|Alex#1",
+        "doc Ann Lee came. Bob sat. / scan Ann Lee|Bob / same Bob|Ann Lee / forget Ann Lee \
+         / differ Ann Lee|Bob",
+        "doc Ann Lee came. Bob sat. / scan Ann Lee|Bob / same Bob|Ann Lee / forget Ann Lee \
+         / reopen / differ Ann Lee|Bob",
     ]);
 }
 

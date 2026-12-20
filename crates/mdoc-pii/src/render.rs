@@ -10,7 +10,6 @@
 use super::{
     Applied, Category, Review, exact_boundary,
     names::{Held, NameRef, NameView, Named},
-    overlaps,
     tracking::ReplacementPlan,
 };
 use std::{
@@ -182,20 +181,6 @@ impl Review {
             }
         }
         let known: HashSet<Arc<str>> = self.known_variants().map(|v| v.original.clone()).collect();
-        // A longer wording takes no place whose words the user picked: they
-        // stay as corrected, though another document has the old ones.
-        let picked: Vec<Range<usize>> = (self.candidates().iter())
-            .filter(|mention| self.marked_by_hand(mention.variant))
-            .map(|mention| mention.range.clone())
-            .collect();
-        let picked_over = |wording: &str| {
-            let mut places = (text.match_indices(wording))
-                .map(|(at, _)| at..at + wording.len())
-                .peekable();
-            !picked.is_empty()
-                && places.peek().is_some()
-                && places.all(|place| picked.iter().any(|range| overlaps(range, &place)))
-        };
         let mut taken: HashSet<Arc<str>> = HashSet::new();
         let lacking: Vec<NameView> = (names.into_iter())
             .filter_map(|(group, mut name)| {
@@ -203,7 +188,6 @@ impl Review {
                     holders.get(wording).is_some_and(|held| held.len() == 1)
                         && !off.iter().any(|(at, w)| *at == group && w == wording)
                         && !known.contains(wording)
-                        && !picked_over(wording)
                         && taken.insert(wording.clone())
                 });
                 (!name.wordings.is_empty()).then_some(name)
@@ -212,7 +196,6 @@ impl Review {
         lent.retain(|(_, wording)| {
             let whole = |(at, _)| exact_boundary(text, &(at..at + wording.len()), wording);
             !known.contains(wording)
-                && !picked_over(wording)
                 && !off.iter().any(|(_, w)| w == wording)
                 && text.match_indices(wording.as_ref()).any(whole)
                 && taken.insert(wording.clone())

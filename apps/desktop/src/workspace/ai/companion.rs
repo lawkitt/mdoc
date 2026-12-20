@@ -289,8 +289,8 @@ impl Workspace {
         if let Some(view) = tab.filter(|view| view.read(cx).lifecycle.ready()) {
             return with_opens(view.read(cx).pii.review());
         }
-        // A closed one's, back over its text through its owner's table; a
-        // document never reviewed proposes nothing.
+        // A closed one's, back over its text through its owner's table as it
+        // is: looking names nobody. A document never reviewed proposes nothing.
         let vault = self.vault.vault()?;
         let stored = vault.document(document).ok()?;
         let Some(saved) = stored.review else {
@@ -300,7 +300,8 @@ impl Workspace {
             Some(project) => mdoc_vault::Owner::Project(project),
             None => mdoc_vault::Owner::Document(document.to_string()),
         };
-        let names = vault.names_of(document, &owner).ok()?;
+        let names =
+            mdoc_vault::names::MemoryNames::of((*vault.names(&owner).ok()?.table()).clone());
         let review = mdoc_pii::Review::restore_names(saved, &stored.markdown, names, 0).ok()?;
         with_opens(&review)
     }

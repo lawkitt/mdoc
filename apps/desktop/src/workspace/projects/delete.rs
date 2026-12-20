@@ -284,8 +284,8 @@ impl Workspace {
                 self.notices.post(text::could_not_delete(&error));
             }
         }
-        // Its own replies went with it, also one in the box of a document
-        // that had left it: that text reads by its document's names now.
+        // Its own replies went with it, also from the box of a document that
+        // had left it.
         for view in (self.tabs.iter())
             .filter_map(|tab| tab.view().cloned())
             .collect::<Vec<_>>()

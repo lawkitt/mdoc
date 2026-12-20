@@ -633,8 +633,8 @@ impl Review {
 
     /// Its names follow the groups its door's table has now: one merged
     /// into another, there or elsewhere since, shows as its group; one
-    /// unmerged or forgotten shows as itself (#1696). A find whose words a
-    /// name corrected since follows them.
+    /// unmerged or forgotten shows as itself (#1696). No find changes what
+    /// it hides: one no name has any more waits for [`Review::bring_up`].
     pub fn regroup(&mut self) {
         self.follow_links();
         let door = self.names.names.clone();
@@ -669,7 +669,6 @@ impl Review {
                 self.revision.advance();
             }
         }
-        self.follow_corrected();
     }
 
     /// The identities here show as the groups its door's table has now.
