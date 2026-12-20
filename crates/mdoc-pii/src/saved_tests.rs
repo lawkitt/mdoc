@@ -451,8 +451,6 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
         cues: None,
         managed: false,
         own: None,
-        seed: None,
-        automatic: false,
         every_mention: false,
         surname: false,
     };
@@ -1359,51 +1357,6 @@ fn a_restore_refuses_a_cue_off_the_text() {
     assert!(matches!(restored, Err(RestoreError::Mismatch)));
 }
 
-/// Decision 98: a spelling the user moved to another name reads as
-/// reassigned after a save and reopen, as before it.
-#[test]
-fn a_reassignment_survives_a_reopen() {
-    let source = "Ann met Bob.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
-    let other = review.new_identity(Category::Person);
-    review.assign_variant(group, other).unwrap();
-    assert!(review.identities.reassigned(group));
-    let saved = review.save_names(source).unwrap();
-    let seed = saved.wordings[0].seed.clone().expect("a user link's seed");
-    assert_ne!(Some(&seed), saved.wordings[0].name.as_ref());
-    let restored = Review::restore_names(round_trip(&saved), source, door(&review), 0).unwrap();
-    assert!(restored.identities.reassigned(group));
-    assert_eq!(
-        restored.save_names(source).unwrap().wordings,
-        saved.wordings
-    );
-}
-
-/// Decision 98: a spelling the user moved away and then back to its seed
-/// stays the user's choice after a reopen, though it names its seed again.
-#[test]
-fn a_reassignment_back_to_its_seed_survives_a_reopen() {
-    let source = "Ann met Bob.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
-    let seed = review.variants()[0].identity;
-    let other = review.new_identity(Category::Person);
-    review.assign_variant(group, other).unwrap();
-    review.assign_variant(group, seed).unwrap();
-    assert!(review.identities.reassigned(group));
-    let saved = review.save_names(source).unwrap();
-    assert!(saved.wordings[0].seed.is_some(), "a user link's seed");
-    let restored = Review::restore_names(round_trip(&saved), source, door(&review), 0).unwrap();
-    assert!(restored.identities.reassigned(group));
-    assert_eq!(
-        restored.save_names(source).unwrap().wordings,
-        saved.wordings
-    );
-}
-
 /// Review of #1683, finding 4: a cue whose label reads a renamed alias
 /// keeps the label it read, never the new alias's: where the moved text
 /// reads it nowhere, the wording keeps no cues and counts every mention.
@@ -1436,8 +1389,6 @@ fn a_moved_cue_never_reads_a_new_alias() {
             cues: Some(vec![Cue::Before(9)]),
             managed: false,
             own: None,
-            seed: None,
-            automatic: false,
             every_mention: false,
             surname: false,
         }],

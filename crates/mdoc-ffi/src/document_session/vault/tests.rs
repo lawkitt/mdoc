@@ -1393,7 +1393,9 @@ mod carried;
 mod corrected;
 mod follow;
 mod forgotten;
+mod merged;
 mod split;
+mod unmerge;
 
 /// Codex on #1693, finding 1: an Unfiled first save with no names to
 /// admit keeps the scan of edited text it owes: not saved Ready.

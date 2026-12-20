@@ -24,7 +24,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    names::{Holds, NameId, NameRef, NameView, Wording},
+    names::{By, Holds, NameId, NameRef, NameView, Names as _, Wording},
     saved::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -198,9 +198,20 @@ impl ReviewText {
             names: (names.into_iter())
                 .map(|name| IncomingName {
                     wordings: (name.wordings.into_iter())
-                        .map(|(id, text)| (id, Holds::Text(text.to_string())))
-                        .chain((name.corrected.into_iter()).map(|(id, now)| (id, Holds::Now(now))))
-                        .map(|(id, holds)| Wording { id, holds })
+                        .map(|(id, text)| Wording {
+                            id,
+                            // What the user chose stays the name's.
+                            by: match local.movable(&name.id, &text) {
+                                true => By::Attached,
+                                false => By::Given,
+                            },
+                            holds: Holds::Text(text.to_string()),
+                        })
+                        .chain((name.corrected.into_iter()).map(|(id, now)| Wording {
+                            id,
+                            by: By::Attached,
+                            holds: Holds::Now(now),
+                        }))
                         .collect(),
                     id: name.id,
                     alias: name.alias,
@@ -1034,11 +1045,7 @@ impl ReviewText {
 /// left-off references'.
 fn referred(saved: &SavedReview) -> HashSet<String> {
     (saved.wordings.iter())
-        .flat_map(|w| {
-            (w.name.iter().chain(&w.seed))
-                .map(|r| r.name.clone())
-                .chain(w.own.clone())
-        })
+        .flat_map(|w| (w.name.iter()).map(|r| r.name.clone()).chain(w.own.clone()))
         .chain(saved.applied.iter().map(|a| a.name.name.clone()))
         .chain(saved.assignments.iter().map(|a| a.name.clone()))
         .chain(saved.exclusions.iter().filter_map(|e| e.name.clone()))

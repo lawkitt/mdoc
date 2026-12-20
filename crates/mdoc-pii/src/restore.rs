@@ -1402,8 +1402,10 @@ impl Review {
         // their aliases as an earlier one (#1696).
         let door = self.names.names.as_ref();
         let forgotten = |key: &str| door.name(key).is_some_and(|name| name.forgotten);
-        let of_forgotten = |wording: &str| {
-            (self.wording_source(wording)).is_some_and(|source| forgotten(&source.name))
+        let of_forgotten = |variant: u64| {
+            (self.own_identity(variant))
+                .and_then(|id| self.identity(id))
+                .is_some_and(|own| forgotten(&own.key))
         };
         let retired: HashSet<String> = (door.names().into_iter())
             .filter(|name| name.forgotten)
@@ -1421,7 +1423,7 @@ impl Review {
             push(&mut entry.originals, applied.step.original_shared().clone());
         }
         for variant in self.variants() {
-            if variant.kept || self.silenced(variant) || of_forgotten(&variant.original) {
+            if variant.kept || self.silenced(variant) || of_forgotten(variant.id) {
                 continue;
             }
             if let Some(id) = self
@@ -1440,7 +1442,7 @@ impl Review {
             if let Some(id) = self.occurrence_identity(candidate.variant, &candidate.range)
                 && active.contains(&id)
                 && let Some(variant) = self.variant(candidate.variant)
-                && !of_forgotten(&variant.original)
+                && !of_forgotten(variant.id)
             {
                 push(
                     &mut entries.entry(id).or_default().originals,
@@ -1624,6 +1626,7 @@ impl Review {
                 proposed += 1;
             }
         }
+        self.follow_links();
         self.refresh(source);
         (ids, proposed)
     }

@@ -21,7 +21,7 @@ use super::{
 };
 use std::{
     borrow::Cow,
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     ops::Range,
     sync::{Arc, LazyLock},
 };
@@ -725,7 +725,7 @@ impl Person {
 
 /// The people of a document that forms are matched against, and the
 /// initials their names spell.
-pub(crate) struct People(Vec<Person>, Vec<Spelling>);
+pub(crate) struct People(Vec<Person>, Vec<Spelling>, HashMap<u64, u64>);
 
 /// The initials one known person name spells, lowercase, for bare initials
 /// ("JB", "IDP"): given names then surname, the first name and surname
@@ -905,7 +905,13 @@ impl People {
                 people.push(person);
             }
         }
-        Self(people, spellings)
+        Self(people, spellings, HashMap::new())
+    }
+    /// These people with the identity each of `groups` shows as: a form of
+    /// two names merged into one is that one's.
+    pub(crate) fn grouped(mut self, groups: HashMap<u64, u64>) -> Self {
+        self.2 = groups;
+        self
     }
     /// These people as `source` reads them: a surname with initials whose
     /// surname is also an ordinary word there, or an institution's
@@ -1069,6 +1075,17 @@ impl People {
     fn one_target(&self, link: &BTreeSet<u64>, joins: impl Fn(&Person) -> bool) -> Option<u64> {
         let joins = &joins;
         let named = |owner: u64| self.0.iter().filter(move |p| p.owner == owner && joins(p));
+        // Names merged into one are one: the name they show as, when it is
+        // one of them.
+        let shown = |owner: &u64| self.2.get(owner).copied().unwrap_or(*owner);
+        let shows: BTreeSet<u64> = link.iter().map(shown).collect();
+        if link.len() > 1
+            && let [group] = shows.iter().copied().collect::<Vec<_>>()[..]
+        {
+            return (link.get(&group).into_iter().chain(link))
+                .copied()
+                .find(|owner| named(*owner).next().is_some());
+        }
         let mut owners = link.iter().copied();
         let first = owners.next()?;
         let rest: Vec<u64> = owners.collect();
@@ -1929,16 +1946,18 @@ pub fn placed_initials(source: &str, names: &[&str]) -> Vec<Range<usize>> {
 impl Review {
     /// Person names that propagate, as `(identity, wording)`: proposed (not
     /// kept) or applied. Full names, and surnames with initials, whose
-    /// surname's forms propagate too (#749).
+    /// surname's forms propagate too (#749). Each is its own name's, not
+    /// its group's: a form matched to it is that name's wording (#1985).
     pub(super) fn known_people(&self) -> Vec<(u64, Arc<str>)> {
         let mut names: Vec<(u64, Arc<str>)> = self
             .variants()
             .iter()
             .filter(|v| v.category == Category::Person && !v.kept && !v.mentions.is_empty())
-            .filter_map(|v| Some((self.variant_identity(v.id)?, v.original.clone())))
+            .filter_map(|v| Some((self.own_identity(v.id)?, v.original.clone())))
             .collect();
         names.extend(self.applied().iter().filter_map(|a| {
-            let identity = a.step.identity;
+            let own = (a.step.name.as_ref()).and_then(|name| self.identity_by_key(&name.name));
+            let identity = own.unwrap_or(a.step.identity);
             (self.identity(identity)?.category == Category::Person)
                 .then(|| (identity, a.step.original_shared().clone()))
         }));
@@ -1948,7 +1967,12 @@ impl Review {
     }
     pub(super) fn people(&self) -> People {
         let names = self.known_people();
-        People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))).reading(&self.source)
+        self.grouped(People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))))
+            .reading(&self.source)
+    }
+    /// `people`, those whose names are merged into one as one.
+    pub(super) fn grouped(&self, people: People) -> People {
+        people.grouped(self.roots.iter().map(|(id, root)| (*id, *root)).collect())
     }
     /// The identity a person wording joins: its one candidate full name.
     pub(super) fn propagation_target(&self, wording: &str) -> Option<u64> {
@@ -2019,13 +2043,10 @@ impl Review {
         }
         // A person proposal the user has not kept may become part of a
         // whole name around it; anything else stays as it is.
-        // Not one the user kept, marked or moved to an identity.
+        // Not one the user kept or marked.
         let part = |c: &&super::Candidate| {
             self.variant(c.variant).is_some_and(|v| {
-                v.category == Category::Person
-                    && !v.kept
-                    && self.mark_priority(v) == 0
-                    && !self.identities.reassigned(v.id)
+                v.category == Category::Person && !v.kept && self.mark_priority(v) == 0
             })
         };
         let mut fixed: Vec<Range<usize>> = (self.candidates().iter())
@@ -2177,8 +2198,9 @@ impl Review {
             .into_iter()
             .filter(|(_, wording)| !marked.contains(wording.as_ref()))
             .collect();
-        let people =
-            People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))).reading(&self.source);
+        let people = self
+            .grouped(People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))))
+            .reading(&self.source);
         let mut covered: Vec<_> = free
             .into_iter()
             .map(|(_, range)| range)
@@ -2260,8 +2282,8 @@ impl Review {
     /// Link forms again as names come and go: a form joins its one
     /// candidate full name, and with none (another person shares it, or the
     /// name is gone) returns to an identity of its own. A scan's lone
-    /// proposal that is a form joins too. The user's links stay, and so does
-    /// a form that replaced text already. `marked`: as one undo step.
+    /// proposal that is a form joins too. One the user gave its name, or a
+    /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
     fn relink_forms(&mut self, people: &People, marked: bool) {
         let moves: Vec<(u64, Option<u64>)> = self
             .variants()
@@ -2269,7 +2291,7 @@ impl Review {
             .filter(|v| {
                 v.category == Category::Person
                     && !v.kept
-                    && !self.identities.reassigned(v.id)
+                    && self.movable(v)
                     && (v.managed || self.loose(v))
                     && !self
                         .applied()
@@ -2291,7 +2313,14 @@ impl Review {
                             _ => true,
                         }
                 });
-                let current = self.variant_identity(v.id)?;
+                let current = self.own_identity(v.id)?;
+                let target = target.map(|target| {
+                    // Another name of its own group is who it is already.
+                    match self.shown_as(target) == self.shown_as(current) {
+                        true => current,
+                        false => target,
+                    }
+                });
                 let desired = match target {
                     Some(target) => Some(target),
                     // A managed form leaves a name it no longer fits.
@@ -2336,15 +2365,21 @@ impl Review {
                 variant.own = Some(desired);
             }
             let (seed, original) = (variant.identity, variant.original.clone());
-            if marked || self.identities.linked_automatically(id) {
+            if marked || self.identities.linked(id) {
                 self.identities
-                    .link_automatically(id, (desired != seed).then_some(desired));
+                    .relink(id, (desired != seed).then_some(desired));
             } else if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.identity = desired;
             }
             self.remember_normalized(&original, Category::Person, desired);
         }
         self.sync_identity_variants();
+    }
+    /// Whether propagation may move `v` to another name: mdoc attached its
+    /// wording to its own, and no merge that stands decided it.
+    fn movable(&self, v: &super::Variant) -> bool {
+        let own = (self.own_identity(v.id)).and_then(|id| self.identity(id));
+        own.is_none_or(|own| self.names.names.movable(&own.key, &v.original))
     }
     /// A scan's person proposal with an identity of its own and nothing
     /// else in it: no other wording, no applied mention.

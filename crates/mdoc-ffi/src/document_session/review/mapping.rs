@@ -450,7 +450,11 @@ impl ReviewText {
                         {
                             return Err("Candidate changed. Review it again.".into());
                         }
-                        assignments.push((c.range.clone(), target));
+                        // One that stays the name it shows as keeps its own
+                        // (#1980): a pin would give it the group's.
+                        if target != identity {
+                            assignments.push((c.range.clone(), target));
+                        }
                     }
                 }
                 for a in review.applied() {
@@ -473,13 +477,6 @@ impl ReviewText {
             Mapping::Merge(from, target) => {
                 review.merge_identity(from, target)?;
                 identities.insert(from, target);
-                assignments.extend(
-                    review
-                        .assignments()
-                        .iter()
-                        .filter(|a| a.identity == from)
-                        .map(|a| (a.range.clone(), target)),
-                );
             }
             Mapping::AssignVariant(group, target) => {
                 let original = review

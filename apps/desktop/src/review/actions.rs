@@ -83,7 +83,7 @@ impl DocumentView {
             })
         });
         let refs: Vec<NameRef> = (saved.wordings.iter())
-            .flat_map(|wording| wording.name.iter().chain(&wording.seed))
+            .filter_map(|wording| wording.name.as_ref())
             .chain(saved.applied.iter().map(|applied| &applied.name))
             .cloned()
             .chain(pins)

@@ -527,8 +527,6 @@ fn a_pending_proposal_elsewhere_does_not_block() {
         cues: None,
         managed: false,
         own: None,
-        seed: Some(ann.clone()),
-        automatic: false,
         every_mention: false,
         surname: false,
     };

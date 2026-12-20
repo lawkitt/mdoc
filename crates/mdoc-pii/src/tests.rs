@@ -3222,8 +3222,8 @@ fn a_whole_name_takes_in_a_model_part_of_it() {
     assert_eq!(found, ["Брюн", "Лидией Игоревной", "Лидия Игоревна Брюн"]);
 }
 
-/// Review of #391: a whole name never takes in a surname the user moved to
-/// another person or kept at one place, there or anywhere it repeats.
+/// Review of #391: a whole name never takes in a surname the user kept at
+/// one place.
 #[test]
 fn a_whole_name_leaves_the_users_decisions_on_its_parts() {
     let source = "Нотариус: Лидия Игоревна Брюн. Удостоверено Лидией Игоревной Брюн. \
@@ -3250,19 +3250,6 @@ fn a_whole_name_leaves_the_users_decisions_on_its_parts() {
             .unwrap();
         review
     };
-    // Moved to another person: the surname stays theirs.
-    let review = scan(&|review, surname| {
-        let other = review.new_identity(Category::Person);
-        review.assign_variant(surname, other).unwrap();
-    });
-    assert!(
-        review
-            .variants()
-            .iter()
-            .all(|v| v.original.as_ref() != "Лидией Игоревной Брюн")
-    );
-    let surname = proposed(&review, "Брюн");
-    assert!(surname.mentions.contains(&second));
     // Kept at one place: nothing proposed crosses it.
     let review = scan(&|review, surname| review.keep(surname, Some(second.clone())));
     assert!(review.candidates().iter().all(|c| {
@@ -4489,6 +4476,15 @@ impl Names for Refusing {
     fn next_alias(&self, category: Category) -> Option<String> {
         self.0.next_alias(category)
     }
+    fn held(&self, category: Category, wording: &str) -> Option<crate::names::Named> {
+        self.0.held(category, wording)
+    }
+    fn chosen(&self, category: Category, wording: &str) -> Option<crate::names::NameRef> {
+        self.0.chosen(category, wording)
+    }
+    fn movable(&self, name: &str, wording: &str) -> bool {
+        self.0.movable(name, wording)
+    }
     fn name_wordings(
         &self,
         asked: &[(Category, &str)],
@@ -4499,6 +4495,19 @@ impl Names for Refusing {
     fn add_wording(&self, name: &str, wording: &str) -> Result<crate::names::NameRef, NameError> {
         self.refuses("add_wording")?;
         self.0.add_wording(name, wording)
+    }
+    fn give_wording(&self, name: &str, wording: &str) -> Result<crate::names::NameRef, NameError> {
+        self.refuses("add_wording")?;
+        self.0.give_wording(name, wording)
+    }
+    fn give_name(
+        &self,
+        category: Category,
+        wording: &str,
+        alias: Option<&str>,
+    ) -> Result<crate::names::NameRef, NameError> {
+        self.refuses("new_name")?;
+        self.0.give_name(category, wording, alias)
     }
     fn new_name(
         &self,

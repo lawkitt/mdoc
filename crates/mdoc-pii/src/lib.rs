@@ -222,13 +222,8 @@ pub struct Review {
     awaiting_discovery: bool,
     /// The paragraphs as last scanned (`edited`).
     scanned: edited::Scanned,
-    /// Keys of its names the table showed merged into another when the
-    /// review was reopened: each shows as its group (#1653, item 3). A
-    /// merge another document makes after shows once this review follows
-    /// it.
-    grouped: HashSet<String>,
-    /// The identity here of the name each identity of `grouped` shows as:
-    /// its mentions are that one's (#1438).
+    /// The identity here of the name each merged identity shows as, as the
+    /// door's table links them: its mentions are that one's (#1438).
     roots: BTreeMap<u64, u64>,
     /// The wordings whose mark here an Undo took back, until a mark of
     /// one again (#1527 Decision 55): saved as `left_off`. Outside the
@@ -1082,7 +1077,7 @@ impl Review {
             if key.is_empty() {
                 continue;
             }
-            (self.names.names.add_wording(&key, &wording)).map_err(|e| e.to_string())?;
+            (self.names.names.give_wording(&key, &wording)).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -1110,7 +1105,7 @@ impl Review {
             };
             let key = &self.identity(identity)?.key;
             (!key.is_empty()).then_some(())?;
-            self.names.names.add_wording(key, &wording).ok()
+            self.names.names.give_wording(key, &wording).ok()
         })
     }
     pub fn refresh(&mut self, source: &str) {
@@ -1507,12 +1502,12 @@ impl Review {
         people.extend(known.iter().map(|(id, w)| (*id, w.as_ref())));
         // A surname with initials that is a form of one full name stands for
         // that person ("Павловой М. С."), not for a second one.
-        let full = propagation::People::new(
+        let full = self.grouped(propagation::People::new(
             people
                 .iter()
                 .copied()
                 .filter(|(_, w)| identities::split_full_name(w).is_some()),
-        );
+        ));
         for (owner, wording) in &mut people {
             if let Some(target) =
                 propagation::parse_form(wording).and_then(|form| full.candidates(&form).target)
@@ -1520,7 +1515,9 @@ impl Review {
                 *owner = target;
             }
         }
-        let people = propagation::People::new(people).reading(source);
+        let people = self
+            .grouped(propagation::People::new(people))
+            .reading(source);
         let mut forms = Vec::new();
         // A date of birth's labels limit its mentions (#466); a wording
         // another recognizer found too, such as the Always list, counts
@@ -1677,9 +1674,17 @@ impl Review {
         if let Some(id) = self.candidates.by_original(original) {
             return Ok(id);
         }
+        // The name the user chose for it is asked of the door, whatever
+        // this review would join it to.
+        let chosen = self.names.names.chosen(category, original);
         let normalized = (self.identities.normalized_identity(original, category))
             .filter(|id| !self.several_hold(original, category) && !self.forgotten_here(*id))
-            .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
+            .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)))
+            .filter(|id| {
+                (chosen.as_ref()).is_none_or(|chosen| {
+                    (self.identity(*id)).is_some_and(|i| self.same_name(&i.key, &chosen.name))
+                })
+            });
         // One the index lacks is asked of the door, which names it: a
         // name of another member that holds it, else a new one (#1633).
         let named = match normalized {
@@ -1730,6 +1735,10 @@ impl Review {
             own: None,
             surname: false,
         });
+        if normalized.is_none() {
+            // Its name may be merged into one no wording here is of yet.
+            self.follow_links();
+        }
         Ok(id)
     }
     /// Whether `range` of `source` can be a manual addition: plain text,

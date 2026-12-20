@@ -297,7 +297,13 @@ impl Review {
                 .filter(|own| self.shown_as(*own) == id)
                 .unwrap_or(id)
         });
+        // Words already here go back into their own name: a narrowing may
+        // have corrected them away there.
         let added = (self.add_seed_linked(&new, category, identity))
+            .and_then(|id| match self.own_identity(id).filter(|_| existed) {
+                Some(own) => self.hold_wording(own, &new).map(|()| id),
+                None => Ok(id),
+            })
             .and_then(|id| self.correct_narrowed(id, change).map(|()| id));
         let id = match added {
             Ok(id) => id,

@@ -6,7 +6,7 @@
 use super::{Holds, Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
-    names::{NameError, NameId, NameRef, Wording, WordingId},
+    names::{By, NameError, NameId, NameRef, Wording, WordingId},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -103,7 +103,7 @@ impl Incoming {
                     wordings: (name.wordings.iter())
                         .filter(|_| !forgotten)
                         .filter(|held| come.is_some_and(|come| come.contains(held.id.as_str())))
-                        .cloned()
+                        .map(|held| came(from, name, held))
                         .collect(),
                     merged_into: (!forgotten)
                         .then(|| nearest(from, name, &|id| comes(id) && !to.forgot(id)))
@@ -112,6 +112,16 @@ impl Incoming {
             })
             .collect();
         Self { names }
+    }
+}
+
+/// `held`, a wording of `name`, as it goes elsewhere: the user's choice of
+/// it stays behind, so it decides no find there, but it stays its name's.
+fn came(from: &NamesTable, name: &Name, held: &Wording) -> Wording {
+    let movable = (held.text()).is_none_or(|text| from.movable(&name.id, text));
+    Wording {
+        by: if movable { By::Attached } else { By::Given },
+        ..held.clone()
     }
 }
 
@@ -191,12 +201,14 @@ fn admit_into(
                 forgotten: name.forgotten,
                 came_forgotten: name.forgotten,
                 merged_into: None,
+                decided: Vec::new(),
                 changed,
             });
         }
         let held = (to.names.iter_mut().find(|held| held.id == name.id)).expect("a held name");
         if fate.arrives() {
             held.merged_into = link;
+            held.decided.clear();
             held.changed = changed;
         }
         if *fate == Fate::Again {
@@ -214,6 +226,7 @@ fn admit_into(
             let there = (wording.text()).and_then(|text| held.holding(text).cloned());
             held.wordings.push(Wording {
                 id: wording.id.clone(),
+                by: wording.by,
                 holds: there.map_or_else(|| wording.holds.clone(), Holds::Now),
             });
         }

@@ -59,6 +59,9 @@ impl Review {
                 v.original.clone(),
             ))
         }));
+        for (id, _) in &mut names {
+            *id = self.shown_as(*id);
+        }
         let known: HashSet<u64> = names.iter().map(|(id, _)| *id).collect();
         let people =
             People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))).reading(&self.source);

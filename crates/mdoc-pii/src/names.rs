@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use rules::NewId;
-pub use table::{Door, Holds, Name, NamesTable, Standing, Wording, apply};
+pub use table::{By, Door, Holds, Name, NamesTable, Standing, Wording, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
 /// changes, and a name is never removed.
@@ -188,6 +188,8 @@ pub enum NameStepKind {
         to: String,
         from_custom: bool,
         to_custom: bool,
+        /// The wordings the rename chose, each with who put it there.
+        chosen: Vec<(NameId, WordingId, By)>,
     },
     /// `from`: every name the action changed, with the category it had.
     Category {
@@ -199,9 +201,11 @@ pub enum NameStepKind {
         name: NameId,
         into: NameId,
     },
+    /// `decided`: what the link decided, which `undo` gives back.
     Unmerge {
         name: NameId,
         from: NameId,
+        decided: Vec<WordingId>,
     },
     /// Fix the words corrected `text`, which `name` held as `wording`, to
     /// its wording `now`: `undo` puts the text back under its id.
@@ -248,20 +252,42 @@ pub trait Names: Send + Sync {
     /// `None` when every number is spent.
     fn next_alias(&self, category: Category) -> Option<String>;
 
+    /// What `name_wordings` answers for a wording some name holds, read
+    /// without writing; `None` when none does.
+    fn held(&self, category: Category, wording: &str) -> Option<Named>;
+    /// The one name the user chose for `wording`, by a Rename or a merge
+    /// that stands: a new find is that one's.
+    fn chosen(&self, category: Category, wording: &str) -> Option<NameRef>;
+    /// Whether propagation may move `wording` out of `name`: mdoc attached
+    /// it, and no merge that stands decided it.
+    fn movable(&self, name: &str, wording: &str) -> bool;
+
     /// One answer per ask, in order, in one transaction.
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError>;
-    /// The id `name` holds `wording` under, else a new one.
+    /// The id `name` holds `wording` under, else a new one, attached.
     fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
-    /// One new name holding `wordings`: one reference for each.
+    /// [`Self::add_wording`] as the user gives it, with one mention.
+    fn give_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
+    /// One new name holding `wordings`, attached: one reference for each.
     fn new_name(
         &self,
         category: Category,
         wordings: &[&str],
         alias: Option<&str>,
     ) -> Result<Vec<NameRef>, NameError>;
+    /// One new name holding `wording` as the user gives it, with one
+    /// mention.
+    fn give_name(
+        &self,
+        category: Category,
+        wording: &str,
+        alias: Option<&str>,
+    ) -> Result<NameRef, NameError>;
     /// `rename`, `set_category`, `merge` and `unmerge` answer the step
     /// their transaction leaves, built from the table as stored and the
     /// revision it wrote, for the acting document's history.
+    /// The user names every mention so: its wordings, and those of the
+    /// names merged into it, are chosen from then on.
     fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError>;
     fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError>;
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError>;

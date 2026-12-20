@@ -36,6 +36,9 @@ pub struct Name {
     /// brings it live makes it live.
     pub came_forgotten: bool,
     pub merged_into: Option<NameId>,
+    /// The wordings its link decided: those the two groups held when the
+    /// user merged them, until the link goes.
+    pub decided: Vec<WordingId>,
     /// The revision of its last alias, category or link change.
     pub changed: u64,
 }
@@ -46,6 +49,19 @@ pub struct Name {
 pub struct Wording {
     pub id: WordingId,
     pub holds: Holds,
+    pub by: By,
+}
+
+/// Who put a wording in its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum By {
+    /// mdoc, as it found or matched it: propagation may move it.
+    Attached,
+    /// The user, with one mention of it.
+    Given,
+    /// The user, for every mention of it: it decides a new find.
+    Chosen,
 }
 
 /// What a wording holds.
@@ -58,11 +74,12 @@ pub enum Holds {
 }
 
 impl Wording {
-    /// A new wording of `text`.
+    /// A new wording of `text`, attached.
     pub fn new(text: &str) -> Self {
         Self {
             id: crate::new_key(),
             holds: Holds::Text(text.to_string()),
+            by: By::Attached,
         }
     }
     pub fn text(&self) -> Option<&str> {
@@ -129,11 +146,13 @@ impl Name {
                 .map(|(id, text)| Wording {
                     id: id.clone(),
                     holds: Holds::Text(text.to_string()),
+                    by: By::Attached,
                 })
                 .collect(),
             forgotten: view.forgotten,
             came_forgotten: false,
             merged_into: view.merged_into.clone(),
+            decided: Vec::new(),
             changed: 0,
         }
     }
@@ -359,6 +378,15 @@ impl<D: Door> Names for D {
     fn names(&self) -> Vec<NameView> {
         self.current().views()
     }
+    fn held(&self, category: Category, wording: &str) -> Option<Named> {
+        self.current().held(category, wording)
+    }
+    fn chosen(&self, category: Category, wording: &str) -> Option<NameRef> {
+        self.current().chosen(category, wording)
+    }
+    fn movable(&self, name: &str, wording: &str) -> bool {
+        self.current().movable(name, wording)
+    }
     fn alias_holder(&self, alias: &str) -> Option<NameId> {
         self.current().alias_holder(alias).map(str::to_string)
     }
@@ -370,7 +398,11 @@ impl<D: Door> Names for D {
             .map(|(answer, _)| answer)
     }
     fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError> {
-        self.act(|table, _| table.add_wording(name, wording))
+        self.act(|table, _| table.add_wording(name, wording, By::Attached))
+            .map(|(answer, _)| answer)
+    }
+    fn give_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError> {
+        self.act(|table, _| table.add_wording(name, wording, By::Given))
             .map(|(answer, _)| answer)
     }
     fn new_name(
@@ -379,20 +411,34 @@ impl<D: Door> Names for D {
         wordings: &[&str],
         alias: Option<&str>,
     ) -> Result<Vec<NameRef>, NameError> {
-        self.act(|table, new_id| table.new_name(category, wordings, alias, new_id))
+        self.act(|table, new_id| table.new_name(category, wordings, alias, By::Attached, new_id))
             .map(|(answer, _)| answer)
+    }
+    fn give_name(
+        &self,
+        category: Category,
+        wording: &str,
+        alias: Option<&str>,
+    ) -> Result<NameRef, NameError> {
+        self.act(|table, new_id| table.new_name(category, &[wording], alias, By::Given, new_id))
+            .map(|(made, _)| made.into_iter().next().expect("one wording"))
     }
     fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
         self.step(|table| {
             let custom = |table: &NamesTable| table.name(name).is_some_and(|name| name.custom);
             let from_custom = custom(table);
             let from = table.rename(name, alias)?;
+            let chosen = match from == alias {
+                true => Vec::new(),
+                false => table.choose(name),
+            };
             Ok(NameStepKind::Rename {
                 name: name.to_string(),
                 from,
                 to: alias.to_string(),
                 from_custom,
                 to_custom: custom(table),
+                chosen,
             })
         })
     }
@@ -417,10 +463,11 @@ impl<D: Door> Names for D {
     }
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError> {
         self.step(|table| {
-            let from = table.unmerge(name)?;
+            let (from, decided) = table.unmerge(name)?;
             Ok(NameStepKind::Unmerge {
                 name: name.to_string(),
                 from,
+                decided,
             })
         })
     }

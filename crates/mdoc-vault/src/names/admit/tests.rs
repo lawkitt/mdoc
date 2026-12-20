@@ -23,6 +23,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
         forgotten,
         came_forgotten: false,
         merged_into: None,
+        decided: Vec::new(),
         changed: 1,
     }
 }

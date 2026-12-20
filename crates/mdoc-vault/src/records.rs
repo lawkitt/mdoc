@@ -386,7 +386,7 @@ fn names_used(review: &SavedReview) -> Vec<NameId> {
     let names: std::collections::BTreeSet<&NameId> = (review.wordings.iter())
         .flat_map(|wording| {
             let mentioned = !wording.mentions.is_empty() || pending.contains(&wording.id);
-            (wording.name.iter().chain(&wording.seed))
+            (wording.name.iter())
                 .filter(move |_| mentioned)
                 .map(|r| &r.name)
                 .chain(&wording.own)

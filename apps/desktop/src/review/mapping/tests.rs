@@ -798,3 +798,216 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
     let typed = app.read_with(cx, |app, cx| app.text_for_ai(cx).contains('!'));
     assert!(typed, "Esc goes on from the list");
 }
+
+/// #1980 on the desktop: what is decided on the first Ann while she is
+/// merged into Bob here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WhileMerged {
+    Nothing,
+    KeepThis,
+    KeepAll,
+    NotAName,
+    Rename,
+    Category,
+    NewAlias,
+    SameAsCy,
+}
+
+/// Each mention in text order: the alias it shows, or none when kept,
+/// and its category.
+fn shown_in_order(app: &DocumentView, cx: &gpui::App) -> Vec<(Option<String>, Category)> {
+    let review = &app.pii.review;
+    let text = app.editor.read(cx).text().to_owned();
+    let mut shown: Vec<(usize, Option<String>, Category)> = (review.applied().iter())
+        .map(|a| {
+            (
+                a.range.start,
+                Some(text[a.range.clone()].to_owned()),
+                a.step.category,
+            )
+        })
+        .collect();
+    for c in review.candidates() {
+        let identity = review.occurrence_identity(c.variant, &c.range);
+        let identity = identity.and_then(|id| review.identity(id)).unwrap();
+        shown.push((
+            c.range.start,
+            Some(identity.alias.clone()),
+            identity.category,
+        ));
+    }
+    for (range, _, identity) in review.kept_mentions() {
+        let category = identity
+            .and_then(|id| review.identity(id))
+            .unwrap()
+            .category;
+        shown.push((range.start, None, category));
+    }
+    shown.sort_by_key(|(start, ..)| *start);
+    shown
+        .into_iter()
+        .map(|(_, alias, category)| (alias, category))
+        .collect()
+}
+
+/// "Ann met Bob and Cy. Ann left.", replaced or proposed; Ann merged into
+/// Bob here, `made` on the first Ann, then Ann unmerged in the table and
+/// followed, and everything replaced: each mention is its own person.
+fn unmerged_on_the_desktop(made: WhileMerged, replaced: bool, cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Ann met Bob and Cy. Ann left.";
+    let keys = app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.review = Default::default();
+        app.pii.reviewing = true;
+        let found = (["Ann", "Bob", "Cy"].iter())
+            .flat_map(|wording| source.match_indices(wording))
+            .map(|(start, wording)| mdoc_pii::Detection {
+                range: start..start + wording.len(),
+                category: Category::Person,
+                score: 0.9,
+                recognizer: mdoc_pii::Recognizer::Model,
+            })
+            .collect();
+        app.pii.review.ingest(source, found).unwrap();
+        if replaced {
+            app.apply_aliases(cx);
+        }
+        let review = &app.pii.review;
+        ["Ann", "Bob", "Cy"].map(|wording| {
+            let variant = (review.variants().iter())
+                .find(|v| v.original.as_ref() == wording)
+                .unwrap()
+                .id;
+            let id = review.variant_identity(variant).unwrap();
+            (id, review.identity(id).unwrap().key.clone())
+        })
+    });
+    let [(ann, ann_key), (bob, bob_key), (cy, cy_key)] = keys;
+    let first = app.update(cx, |app, cx| {
+        app.merge_identities(ann, bob, cx);
+        assert_eq!(app.pii.error, None);
+        let review = &app.pii.review;
+        match replaced {
+            true => Selection::Applied(review.applied()[0].id),
+            false => {
+                let c = &review.candidates()[0];
+                Selection::Candidate {
+                    variant: c.variant,
+                    range: c.range.clone(),
+                }
+            }
+        }
+    });
+    app.update_in(cx, |app, window, cx| {
+        app.select_occurrence(first, cx);
+        let group = app.selected_entity().unwrap();
+        assert_eq!(group, bob, "{made:?}: the first Ann shows as Bob");
+        let scope = |app: &mut DocumentView, scope| app.pii.mapping.set_scope(scope);
+        match made {
+            WhileMerged::Nothing => {}
+            WhileMerged::KeepThis | WhileMerged::KeepAll => {
+                let all = made == WhileMerged::KeepAll;
+                scope(app, if all { Scope::Entity } else { Scope::Mention });
+                app.keep_originals(window, cx);
+            }
+            WhileMerged::NotAName => app.not_a_name_identity(group, cx),
+            WhileMerged::Rename => app.rename_identity(group, "CLIENT", cx).unwrap(),
+            WhileMerged::Category => {
+                app.change_mapping(MappingAction::Category(group, Category::Organization), cx)
+            }
+            WhileMerged::NewAlias => {
+                scope(app, Scope::Mention);
+                app.separate_with_new_alias(cx);
+            }
+            WhileMerged::SameAsCy => {
+                scope(app, Scope::Mention);
+                app.link_to_entity(cy, cx);
+            }
+        }
+        assert_eq!(app.pii.error, None, "{made:?}");
+        // An action on the whole person reached each mention of the group.
+        let shown = shown_in_order(app, cx);
+        let group = || [0, 1, 3].map(|at| shown[at].clone());
+        match made {
+            WhileMerged::KeepAll => assert!(group().iter().all(|(alias, _)| alias.is_none())),
+            WhileMerged::NotAName => assert_eq!(shown.len(), 1, "{shown:?}"),
+            WhileMerged::Rename => {
+                assert!(
+                    group()
+                        .iter()
+                        .all(|(alias, _)| alias.as_deref() == Some("CLIENT"))
+                )
+            }
+            WhileMerged::Category => {
+                assert!(
+                    group().iter().all(|(_, c)| *c == Category::Organization),
+                    "{shown:?}"
+                )
+            }
+            _ => {}
+        }
+    });
+    app.update(cx, |app, cx| {
+        let door = app.pii.review.names();
+        door.unmerge(&ann_key).unwrap();
+        app.follow_names(cx);
+        // What was kept is proposed again, then everything replaced.
+        let kept: Vec<_> = (app.pii.review.kept_mentions().into_iter())
+            .map(|(range, ..)| range)
+            .collect();
+        if !kept.is_empty() {
+            assert!(app.propose_kept(kept, cx));
+        }
+        app.apply_aliases(cx);
+        let text = app.editor.read(cx).text().to_owned();
+        let alias = |key: &str| door.name(key).unwrap().alias;
+        let own = [alias(&ann_key), alias(&bob_key), alias(&cy_key)];
+        let words: Vec<&str> = (text.split([' ', '.']))
+            .filter(|w| !w.is_empty() && *w != "met" && *w != "and" && *w != "left")
+            .collect();
+        let case = format!("{made:?}, replaced {replaced}: {text}");
+        let expected: [&str; 4] = match made {
+            WhileMerged::NotAName => ["Ann", "Bob", &own[2], "Ann"],
+            WhileMerged::SameAsCy => [&own[2], &own[1], &own[2], &own[0]],
+            _ => [&own[0], &own[1], &own[2], &own[0]],
+        };
+        match made {
+            WhileMerged::NewAlias => {
+                assert!(!own.iter().any(|o| o == words[0]), "{case}");
+                assert_eq!(words[1..], expected[1..], "{case}");
+            }
+            _ => assert_eq!(words, expected, "{case}"),
+        }
+        // Ann's words went into no other person's name.
+        let holds_ann =
+            |key: &str| (door.name(key).unwrap().wordings.iter()).any(|(_, w)| &**w == "Ann");
+        assert!(!holds_ann(&bob_key), "{case}");
+        assert_eq!(holds_ann(&cy_key), made == WhileMerged::SameAsCy, "{case}");
+    });
+}
+
+macro_rules! unmerged_on_the_desktop {
+    ($($name:ident: $made:ident,)*) => {$(
+        #[gpui::test]
+        fn $name(cx: &mut gpui::TestAppContext) {
+            for replaced in [false, true] {
+                if replaced && WhileMerged::$made == WhileMerged::SameAsCy {
+                    continue;
+                }
+                unmerged_on_the_desktop(WhileMerged::$made, replaced, cx);
+            }
+        }
+    )*};
+}
+
+unmerged_on_the_desktop! {
+    an_unmerge_after_a_merge_here_gives_each_its_person: Nothing,
+    a_keep_while_merged_stays_its_own_person_s: KeepThis,
+    a_keep_all_while_merged_stays_each_person_s: KeepAll,
+    not_a_name_while_merged_takes_the_whole_person: NotAName,
+    a_rename_while_merged_stays_the_group_s: Rename,
+    a_category_while_merged_reaches_the_whole_person: Category,
+    a_new_alias_while_merged_stays_its_own: NewAlias,
+    same_as_while_merged_stays_the_chosen_person_s: SameAsCy,
+}

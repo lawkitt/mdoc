@@ -513,8 +513,6 @@ fn an_undone_move_leaves_a_review_that_opens() {
         cues: None,
         managed: false,
         own: None,
-        seed: None,
-        automatic: false,
         every_mention: false,
         surname: false,
     };
@@ -603,8 +601,6 @@ fn undone_pending_find(
         cues: None,
         managed: false,
         own: None,
-        seed: None,
-        automatic: false,
         every_mention: false,
         surname: false,
     };

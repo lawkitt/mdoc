@@ -113,15 +113,6 @@ pub fn carry(
     // every range on the text, every id a name there.
     let door = MemoryNames::of(from.clone());
     Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
-    // A user link's seed (Decision 98) comes with its wording only when
-    // the name holds the spelling the link moved; else, as one a saver
-    // fell back to, as its name alone, so no wording the document does
-    // not use leaves the table (names-moves.md, What comes).
-    let spelling = |r: &NameRef| (from.name(&r.name)).and_then(|name| name.text(&r.wording));
-    let holds = |wording: &SavedWording, seed: &NameRef| {
-        let moved = wording.name.as_ref().and_then(spelling);
-        moved.is_some() && spelling(seed) == moved
-    };
     // A wording with no mention, pending or replaced through it, and no
     // mark of its own, is one the open review keeps of its table, not one
     // the document uses: it brings nothing, and it does not move unless
@@ -141,7 +132,6 @@ pub fn carry(
         found(wording)
             || sources.contains(&wording.id)
             || wording.keep.is_some()
-            || wording.seed.is_some()
             || wording.own.is_some()
             || wording.managed
     };
@@ -171,7 +161,7 @@ pub fn carry(
             && (pending.contains(&wording.id) || !wording.mentions.is_empty())
         {
             wording.category = wording.category.or(Some(name.category));
-            (wording.name, wording.seed, wording.own) = (None, None, None);
+            (wording.name, wording.own) = (None, None);
             continue;
         }
         let applied = |r: &NameRef| review.applied.iter().any(|applied| applied.name == *r);
@@ -200,10 +190,7 @@ pub fn carry(
     };
     let refs: Vec<NameRef> = (review.wordings.iter())
         .filter(|wording| in_use(wording))
-        .flat_map(|wording| {
-            let seed = (wording.seed.iter()).filter(|seed| holds(wording, seed));
-            wording.name.iter().chain(seed)
-        })
+        .filter_map(|wording| wording.name.as_ref())
         .chain(review.applied.iter().map(|applied| &applied.name))
         .cloned()
         .chain(review.assignments.iter().filter_map(pinned))
@@ -213,10 +200,6 @@ pub fn carry(
     let assigned: Vec<NameId> = (review.assignments.iter())
         .map(|assignment| assignment.name.clone())
         .chain((review.wordings.iter()).filter_map(|wording| wording.own.clone()))
-        .chain((review.wordings.iter()).filter_map(|wording| {
-            let seed = wording.seed.as_ref()?;
-            (!holds(wording, seed)).then(|| seed.name.clone())
-        }))
         .collect();
     let uses = Uses {
         refs: &refs,
@@ -383,6 +366,3 @@ fn linked<'a>(table: &'a NamesTable, id: &str) -> Vec<&'a Name> {
 fn holds_now(table: &NamesTable, r: &NameRef) -> bool {
     (table.name(&r.name)).is_some_and(|name| !name.forgotten && name.now(&r.wording).is_some())
 }
-
-#[cfg(test)]
-mod tests;

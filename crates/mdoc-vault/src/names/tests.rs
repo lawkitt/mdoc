@@ -259,7 +259,12 @@ fn undo_of_unmerge_and_category_puts_them_back() {
         unmerged.kind,
         NameStepKind::Unmerge {
             name: b.clone(),
-            from: a.clone()
+            from: a.clone(),
+            decided: [&a, &b]
+                .map(|id| door.name(id).unwrap().wordings[0].0.clone())
+                .into_iter()
+                .rev()
+                .collect(),
         }
     );
     door.undo(&mut unmerged).unwrap();
