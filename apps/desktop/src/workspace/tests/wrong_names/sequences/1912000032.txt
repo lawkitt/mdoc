@@ -1,0 +1,5 @@
+# A document took a name it only proposed to a new Project, where the name
+# was forgotten; another document with the name, replaced, then goes there
+# and the move asks, rightly. The search's record did not know that mdoc
+# looks for names by itself in a Project a document joins.
+(1912000032, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(MoveNew, 2, 0, true), op(Forget, 2, 0, true), op(Scan, 1, 0, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 2, true), ])

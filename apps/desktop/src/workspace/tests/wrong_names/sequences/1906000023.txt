@@ -1,0 +1,5 @@
+# A reply box filled in a Project, its document moved on, and the name
+# forgotten where the document is now: the reply is the first Project's
+# still, so the box goes on restoring it (names-replies.md). The search's
+# record read the box against the document's new place.
+(1906000023, &[op(Mark, 1, 0, true), op(MoveNew, 1, 0, true), op(Apply, 1, 0, true), op(FillBox, 1, 0, true), op(MoveNew, 1, 0, true), op(Forget, 1, 0, true), ])

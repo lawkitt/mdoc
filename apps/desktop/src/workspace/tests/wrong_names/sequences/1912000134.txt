@@ -1,0 +1,5 @@
+# Two names a document only proposes, merged there, then a move to a new
+# Project: the move left out the wordings, which only the table it left
+# had matched, and the two came apart with no notice. A wording the user
+# decided is a use.
+(1912000134, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Merge, 2, 0, true), op(MoveNew, 2, 0, true), op(Move, 1, 5, true), ])

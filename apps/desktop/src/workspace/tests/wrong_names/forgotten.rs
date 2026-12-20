@@ -44,6 +44,11 @@ impl Shown {
     pub(super) fn is_alias(&self) -> bool {
         self.alias
     }
+
+    /// Whether it ever showed an alias.
+    pub(super) fn named(&self) -> bool {
+        !self.names.is_empty()
+    }
 }
 
 /// What a text's slots must restore to.
@@ -91,6 +96,18 @@ impl Places {
             .filter(|(_, state)| matches!(state, State::Live | State::Maybe | State::Unsure))
             .map(|((_, name), _)| *name)
             .collect()
+    }
+
+    /// `people` may be named in `place`: each of them no name there is of
+    /// has one perhaps.
+    pub(super) fn perhaps(&mut self, place: &str, people: &[usize; 6]) {
+        let held = self.held.entry(place.to_string()).or_default();
+        for person in people {
+            if !held.keys().any(|(of, _)| of == person) {
+                self.made += 1;
+                held.insert((*person, self.made), State::Maybe);
+            }
+        }
     }
 
     /// `person` is marked or found in `place`: named there.
@@ -196,19 +213,17 @@ impl Places {
             .any(|((of, _), state)| *of == person && !matches!(state, State::Live | State::Maybe))
     }
 
-    /// Whether a name the slot shows, in `place`, may be live there and
-    /// forgotten elsewhere: what a move may ask about.
-    pub(super) fn may_ask(&self, place: &str, person: usize, shown: &Shown) -> bool {
-        (shown.names.iter()).any(|name| {
-            !matches!(
-                self.state(place, person, *name),
-                None | Some(State::Forgotten | State::Dead)
-            ) && (self.held.keys()).any(|other| {
+    /// Whether a name of `person`'s may be live in `from` and forgotten in
+    /// `to`: what a move from one to the other may ask about.
+    pub(super) fn may_ask(&self, from: &str, to: &str, person: usize) -> bool {
+        (self.held.get(from).into_iter().flatten())
+            .filter(|((of, _), _)| *of == person)
+            .filter(|(_, state)| !matches!(state, State::Forgotten | State::Dead))
+            .any(|((_, name), _)| {
                 matches!(
-                    self.state(other, person, *name),
+                    self.state(to, person, *name),
                     Some(State::Forgotten | State::Dead | State::Unsure)
                 )
             })
-        })
     }
 }
