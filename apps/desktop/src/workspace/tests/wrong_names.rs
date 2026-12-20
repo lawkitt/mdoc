@@ -2143,7 +2143,7 @@ impl Run<'_> {
     }
 
     /// A document that moved since the last check brings the merges in
-    /// force where it was, unless they came apart where it went; the Project
+    /// force where it was, less those that came apart where it went; the Project
     /// it left keeps them, a merge being a link in its names (#1527
     /// Decisions 15 and 21).
     fn follow_places(&mut self) {
@@ -2188,9 +2188,16 @@ impl Run<'_> {
                 if let Some(Some(left)) = before {
                     (self.world.kept).extend(pairs.iter().map(|(a, b)| (left.clone(), *a, *b)));
                 }
-                if !apart {
-                    self.world.documents[d].carried.extend(pairs);
+                // Told they are apart: those the place it went holds apart.
+                if apart {
+                    let owner = match now.cloned().flatten() {
+                        Some(project) => mdoc_vault::Owner::Project(project),
+                        None => mdoc_vault::Owner::Document(id.clone()),
+                    };
+                    let rows = table_identities(&vault(&self.tabs, self.cx), owner);
+                    pairs.retain(|(a, b)| !held_apart(&rows, *a, *b));
                 }
+                self.world.documents[d].carried.extend(pairs);
             }
         }
         let pairs = (0..self.world.documents.len())

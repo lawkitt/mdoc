@@ -1,4 +1,5 @@
 # #1820: a Project's names named the finds a scan of document 2 left
 # pending; Undo of its move dropped them with their wordings (#1781), so
-# Copy for AI sent the names as written. They now come back unnamed.
+# Copy for AI sent the names as written. They come back under their own
+# ids, still to review.
 (1001001, &[op(Mark, 2, 1, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 0, 0, true), op(Scan, 2, 0, true), op(UndoMove, 2, 0, true), op(CopyOut, 2, 0, true), ])

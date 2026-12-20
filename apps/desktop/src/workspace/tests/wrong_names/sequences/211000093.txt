@@ -1,0 +1,4 @@
+# #1968: a saved reply keeps Anna's id for an alias that was Boris's when it
+# was written: a moved entry and the holder agree only while the two are
+# merged. Open until the reply rule of #1961.
+open reply box names Anna Petrova where Boris Ivanov stood: (211000093, &[op(Mark, 1, 0, true), op(Mark, 1, 4, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Apply, 2, 0, true), op(UndoMove, 2, 0, true), op(Rename, 2, 9, true), op(Merge, 2, 11, true), op(CopyOut, 2, 0, true), op(Undo, 2, 0, true), ])

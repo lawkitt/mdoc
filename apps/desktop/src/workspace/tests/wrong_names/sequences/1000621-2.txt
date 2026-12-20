@@ -1,0 +1,4 @@
+# 1000621 with a plain move to Unfiled for document 2's last Undo: the
+# merge the Project made arrives whole beside the organizations that come
+# apart.
+(1000621, &[op(Mark, 0, 0, true), op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 1, 5, true), op(Rename, 1, 0, true), op(DeleteProject, 1, 0, true), op(MoveNew, 1, 0, true), op(Mark, 1, 0, true), op(Move, 1, 0, true), op(Mark, 1, 4, true), op(Merge, 1, 0, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(UndoMove, 1, 0, true), op(Move, 2, 1, true), op(Move, 2, 0, true), op(Apply, 2, 0, true), ])
