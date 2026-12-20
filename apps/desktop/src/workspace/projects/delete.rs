@@ -284,7 +284,14 @@ impl Workspace {
                 self.notices.post(text::could_not_delete(&error));
             }
         }
-        // Its own replies went with it.
+        // Its own replies went with it, also one in the box of a document
+        // that had left it: that text reads by its document's names now.
+        for view in (self.tabs.iter())
+            .filter_map(|tab| tab.view().cloned())
+            .collect::<Vec<_>>()
+        {
+            self.reread_box_reply(&view, cx);
+        }
         self.drop_gone_reply_page(window, cx);
         self.refresh_saved_replies(cx);
         self.checkpoint(window, cx);

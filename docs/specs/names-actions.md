@@ -127,16 +127,17 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   `NoAlias` included, is skipped with a notice, and the step goes
   (Decision 85).
 - A rename undone leaves the alias with its name, spent (Decision 27).
-- Naming a wording, `add_wording` and `new_name` leave no `NameStep`: Undo
-  takes back the document's references, and the name stays.
-- New alias for some occurrences is `new_name` and those references
-  pointed at it; its Undo points them back.
+- A find names its wording with no `NameStep`. A wording New alias, Same as
+  or Fix the words brought leaves one: Undo points the references back and
+  takes the wording back ([names-wordings.md](names-wordings.md)); the name
+  stays.
 - Forget asks first, leaves no step and has no opposite.
 - Fix the words is a `Correct` per name it narrows, whose Undo puts the old
   text back ([names-saved.md](names-saved.md#references)).
 - A `NameStep` whose name was forgotten since is skipped with a notice;
   Undo leaves an occurrence of a name forgotten since where it is
-  (Decision 52).
+  (Decision 52). Keep, Review again and Not a name refuse one: its alias
+  is all a move back can restore it by.
 - A move ends the `NameStep`s before it: their ids are the table's the
   document left. The move's own Undo stays (Decision 53).
 - While the document's window is open, until a move, the review keeps,

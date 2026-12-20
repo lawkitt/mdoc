@@ -912,7 +912,9 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
         let owner = mdoc_vault::Owner::Project(project.clone());
         let names = vault.names(&owner).unwrap();
         let anna = names.alias_holder("PERSON_1").unwrap();
-        let name = names.add_wording(&anna, "Anna Petrova").unwrap();
+        let (name, _) = names
+            .add_wording(&anna, "Anna Petrova", mdoc_pii::names::How::Found)
+            .unwrap();
         let saved = mdoc_pii::saved::SavedReview {
             applied: vec![mdoc_pii::saved::SavedApplied {
                 id: 1,

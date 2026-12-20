@@ -105,11 +105,12 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 
 ## Restoring
 
-- A group's *primary wording* is the fullest wording of the name it shows
-  as: most characters as read (`view::unwrapped(view::wording(w))`, in
-  NFC); on a tie one with no line-end hyphen, then one already NFC, then
-  the lowest number. When that name has none, the same over the names
-  merged into it. Computed, never stored (Decision 58).
+- A group's *primary wording* is the fullest of the own words
+  ([names-wordings.md](names-wordings.md)) of the name it shows as, else of
+  the names merged into it, else the fullest other one. Fullest: most
+  characters as read; on a tie one with no line-end hyphen, then one already
+  NFC, then the oldest. Computed, never stored (Decision 58), by one function
+  for replies, questions and lists.
 - A token restores to the primary wording of the group its name shows in,
   read through `view::wording` unless a URL or an e-mail address, as
   today; a token of a forgotten or unknown name stays as written.

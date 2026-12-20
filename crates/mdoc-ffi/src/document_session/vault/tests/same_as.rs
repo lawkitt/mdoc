@@ -96,17 +96,40 @@ fn same_as_on_one_replaced_mention_saves() {
     }
 }
 
+/// The lent word is the longer one, so a reply shows whose it is.
 #[test]
 fn same_as_on_one_replaced_mention_saves_after_undo_and_redo() {
-    let (_scratch, vault, _, session) = ann_made_lee(Category::Person, "Ann met Lee. Ann left.");
-    let view = session.undo().unwrap();
-    assert_eq!(view.text, "PERSON_2 met PERSON_1. PERSON_2 left.");
-    session
-        .save_into_vault(vault.clone())
-        .expect("the save after Undo");
-    let view = session.redo().unwrap();
-    is_lee_s(&view);
-    saves_as_lee_s(&vault, &session);
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Annabel met Lee. Annabel left.";
+    let session = saved(&vault, Some(&project), text, &["Annabel", "Lee"], "Letter").0;
+    let people = session.snapshot().unwrap();
+    let same = ReviewAction::SameAs {
+        mention: nth(&people, "Annabel", 0).0,
+        scope: crate::document_session::review::Scope::This,
+        target: nth(&people, "Lee", 0).1,
+    };
+    let made = session.review(same).unwrap();
+    let reads = |wanted: &str| {
+        session.save_into_vault(vault.clone()).expect("the save");
+        let text = session.snapshot().unwrap().text;
+        assert_eq!(session.restore_reply(text).unwrap().text, wanted);
+    };
+    reads("Lee met Lee. Annabel left.");
+    assert_eq!(session.undo().unwrap().text, people.text);
+    reads(text);
+    assert_eq!(session.redo().unwrap().text, made.text);
+    reads("Lee met Lee. Annabel left.");
+    let opened = reopened(&vault, &vault.documents()[0].id).1;
+    let shown = |view: &ReviewSnapshot| {
+        let mut shown: Vec<_> = (view.mentions.iter())
+            .map(|m| (m.range.start, m.original.clone(), m.alias.clone()))
+            .collect();
+        shown.sort();
+        shown
+    };
+    assert_eq!(shown(&opened), shown(&made));
 }
 
 #[test]
@@ -158,6 +181,26 @@ fn ann_and_lee_saved() -> (Scratch, Arc<Vault>, String, Arc<DocumentSession>, St
         "Letter",
     );
     (scratch, vault, project, session, saved.id)
+}
+
+/// Ann only proposed, Lee replaced and forgotten since through another
+/// handle: Same as Lee is refused, and nothing changes, in the table too.
+#[test]
+fn same_as_a_name_forgotten_elsewhere_is_refused_on_a_proposal() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Ann met Lee.", "Letter");
+    letter.join_project(vault.clone(), project.clone()).unwrap();
+    propose(&letter, &["Lee"]);
+    letter.replace_all().unwrap();
+    propose(&letter, &["Ann"]);
+    letter.save_into_vault(vault.clone()).unwrap();
+    let names = || vault.project_names(project.clone()).unwrap();
+    forget_group(&vault, &project, &id_of(&vault, &project, "Lee")).unwrap();
+    let before = names();
+    same_as_lee_refused(&vault, &letter, Some("This name was forgotten."));
+    assert_eq!(names(), before);
 }
 
 /// Same as Lee on the first replaced mention, refused, with `message`

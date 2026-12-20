@@ -24,9 +24,9 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - Whose a wording is, and who chose that, is the table's to say
   ([names-wordings.md](names-wordings.md)); the review keeps no
   choice of its own.
-- A find of a name forgotten since, a mark by hand too, is kept as a find of
-  no name, with its category, at a save and at an open; only a Keep goes
-  with its name (#1996).
+- A find of a name forgotten since, a mark by hand too, is saved as a find of
+  no name, with its category; only a Keep goes with its name (#1996). What an
+  open makes of it is in [names-wordings.md](names-wordings.md).
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
 - `restore` checks that every range and cue position lies on character

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::records::{HandedAlias, Handoff, Reply};
 use mdoc_pii::{
-    Review,
+    Recognizer, Review,
     names::{NameError, NameId, NameRef, NewId, Standing},
     saved::{RestoreError, SavedAssignment, SavedReview, SavedWording},
 };
@@ -138,25 +138,44 @@ pub fn carry(
     // what it names comes for another use (#1581, seed 42000019).
     let pending: HashSet<u64> = review.pending.iter().map(|m| m.wording).collect();
     let sources: HashSet<u64> = review.wordings.iter().filter_map(|w| w.source).collect();
-    // A move brings no wording the document does not use (#1781): text
-    // matched only by the table it leaves, of a name the table it joins
-    // does not hold, is no use; one the document's own finding found, one
-    // the user decided, a mark or a replacement still is.
-    let found = |wording: &SavedWording| {
-        let used = |r: &NameRef| {
+    // A move brings no one the document does not use (#1781): someone only
+    // the table it leaves matched in the text, of a name the table it joins
+    // does not hold, is no use, a form of theirs neither. One the
+    // document's own finding found, one the user decided, a mark or a
+    // replacement still is, with every find of theirs: apart from the
+    // others, one would be someone else there.
+    let placed =
+        |wording: &SavedWording| !wording.mentions.is_empty() || pending.contains(&wording.id);
+    let group = |id: &str| from.shown_id(id).unwrap_or(id).to_string();
+    let own = |wording: &&SavedWording| {
+        let decided = |r: &NameRef| {
             let text = from.name(&r.name).and_then(|name| name.text(&r.wording));
-            joins.standing(&r.name) == Standing::Live
-                || text.is_some_and(|text| !from.movable(&r.name, text))
+            text.is_some_and(|text| !from.movable(&r.name, text))
         };
-        (!wording.mentions.is_empty() || pending.contains(&wording.id))
-            && (wording.detected || wording.name.as_ref().is_none_or(used))
+        placed(wording)
+            && (wording.detected && wording.recognizer != Some(Recognizer::Propagation)
+                || wording.keep.is_some()
+                || wording.name.as_ref().is_some_and(decided))
     };
+    let brought: HashSet<String> = (review.wordings.iter().filter(own))
+        .filter_map(|wording| wording.name.as_ref())
+        .chain(review.applied.iter().map(|at| &at.name))
+        .map(|at| &at.name)
+        .chain(review.assignments.iter().map(|pin| &pin.name))
+        .filter(|id| from.standing(id) == Standing::Live)
+        .map(|id| group(id))
+        .collect();
+    let theirs = |r: &NameRef| {
+        joins.standing(&r.name) == Standing::Live || brought.contains(&group(&r.name))
+    };
+    let found =
+        |wording: &SavedWording| placed(wording) && wording.name.as_ref().is_none_or(theirs);
     let in_use = |wording: &SavedWording| {
         found(wording)
             || sources.contains(&wording.id)
             || wording.keep.is_some()
             || wording.own.is_some()
-            || wording.managed
+            || wording.managed && wording.name.as_ref().is_none_or(theirs)
     };
     // A find still pending on a wording that is of no use comes as a find
     // of no name, as a fresh detection does: no wording of the table it

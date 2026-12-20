@@ -153,7 +153,7 @@ fn forget_erases_the_group_and_keeps_its_aliases() {
     assert_eq!(door.shown(&b).unwrap().id, b);
     assert_eq!(door.alias_holder("PERSON_2").as_ref(), Some(&b));
     assert_eq!(
-        door.add_wording(&a, "Ann"),
+        door.add_wording(&a, "Ann", mdoc_pii::names::How::Found),
         Err(NameError::Forgotten(a.clone()))
     );
     // Its wording names a new name now.
@@ -216,8 +216,12 @@ fn forget_refuses_a_group_changed_since_it_was_seen() {
 fn a_corrected_wording_comes_back_by_undo_alone() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Mr Ann Lee");
-    let [was, now] =
-        ["Mr Ann Lee", "Ann Lee"].map(|text| door.add_wording(&a, text).unwrap().wording);
+    let [was, now] = ["Mr Ann Lee", "Ann Lee"].map(|text| {
+        door.add_wording(&a, text, mdoc_pii::names::How::Found)
+            .unwrap()
+            .0
+            .wording
+    });
     let mut step = door.correct_wording(&a, "Mr Ann Lee", "Ann Lee").unwrap();
     assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
     let reads = || door.name(&a).unwrap().text(&was).unwrap().to_string();
@@ -232,15 +236,28 @@ fn a_corrected_wording_comes_back_by_undo_alone() {
     }
     door.undo(&mut step).unwrap();
     assert_eq!(wordings(&*door, &a), ["Mr Ann Lee", "Ann Lee"]);
-    assert_eq!(door.add_wording(&a, "Mr Ann Lee").unwrap().wording, was);
+    assert_eq!(
+        door.add_wording(&a, "Mr Ann Lee", mdoc_pii::names::How::Found)
+            .unwrap()
+            .0
+            .wording,
+        was
+    );
     door.redo(&mut step).unwrap();
     assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
     // Corrected again, it stands for the last.
-    door.add_wording(&a, "Ann").unwrap();
+    door.add_wording(&a, "Ann", mdoc_pii::names::How::Found)
+        .unwrap();
     let mut last = door.correct_wording(&a, "Ann Lee", "Ann").unwrap();
     assert_eq!(reads(), "Ann");
     door.undo(&mut last).unwrap();
-    assert_eq!(door.add_wording(&a, "Ann Lee").unwrap().wording, now);
+    assert_eq!(
+        door.add_wording(&a, "Ann Lee", mdoc_pii::names::How::Found)
+            .unwrap()
+            .0
+            .wording,
+        now
+    );
     // Another change of the name blocks it, as any step's.
     door.rename(&a, "Ann").unwrap();
     assert_eq!(door.undo(&mut step.clone()), Err(NameError::Changed));

@@ -3,7 +3,7 @@
 //! (`saved`) keeps the current policy, never its history.
 use super::{
     Category, Review, exact_boundary,
-    names::{NameError, Names},
+    names::{By, Held, How, NameError, NameStep, NameView, Names},
     restore::{MAX_ALIAS_NUMBER, parse_alias},
     valid_replacement,
 };
@@ -171,17 +171,6 @@ impl IdentityStore {
     pub(super) fn kept(&self, group: u64) -> Option<bool> {
         self.policy.kept.get(&group).copied()
     }
-    /// Identity `identity`'s primary wording: its name's first.
-    pub(super) fn primary_wording(
-        &self,
-        identity: &Identity,
-        door: &dyn Names,
-    ) -> Option<Arc<str>> {
-        (!identity.key.is_empty())
-            .then(|| door.name(&identity.key))
-            .flatten()
-            .and_then(|name| name.wordings.into_iter().next().map(|(_, w)| w))
-    }
     /// Whether a mark lets every mention of variant `group` count.
     pub(super) fn every_mention(&self, group: u64) -> bool {
         self.policy.every_mention.contains(&group)
@@ -216,6 +205,20 @@ impl IdentityStore {
             .get(&(category, normalization_key(value, category)))
             .copied()
             .filter(|id| self.get(*id).is_some_and(|i| i.category == category))
+    }
+    /// The index holds the words of `name`, identity `id`'s, as it has them
+    /// now: one only lent to it is no way to it, in any writing.
+    fn index_name(&mut self, id: u64, category: Category, name: &NameView) {
+        let lent = |wording: &str| Held::finds_none(name.held(wording));
+        for (_, wording) in name.wordings.iter().filter(|(at, _)| lent(at)) {
+            let entry = (category, normalization_key(wording, category));
+            if self.index.get(&entry) == Some(&id) {
+                self.index.remove(&entry);
+            }
+        }
+        for (_, wording) in name.wordings.iter().filter(|(at, _)| !lent(at)) {
+            self.index_wording(wording, category, id, true);
+        }
     }
     /// `value` is a wording of identity `id`; with `keep`, unless the
     /// index has another for it.
@@ -652,92 +655,58 @@ impl Review {
             self.forget_here(&key);
         }
     }
-    /// Before its proposals are replaced, given another name or scanned for
-    /// more: each of a name its door holds forgotten is named anew, as a
-    /// scan names its wording, and one the user had split off is a person of
-    /// its own again. The forgotten name takes no wording back, so none
-    /// could be saved under it. Whether one was.
-    pub fn name_forgotten_finds(&mut self) -> Result<bool, String> {
-        let refused = |error: NameError| error.to_string();
-        let finds: Vec<(u64, Category, Arc<str>)> = (self.variants().iter())
-            .filter(|v| !v.kept && !v.mentions.is_empty())
-            .filter(|v| {
-                self.own_identity(v.id)
-                    .is_some_and(|id| self.forgotten_here(id))
-            })
-            .map(|v| (v.id, v.category, v.original.clone()))
-            .collect();
-        let pins: Vec<(Range<usize>, Category, Arc<str>)> = (self.candidates().iter())
-            .filter_map(|mention| {
-                let pin = self.tracking.assignment(&mention.range)?;
-                let variant = self.variant(mention.variant)?;
-                (self.forgotten_here(pin.identity)).then(|| {
-                    (
-                        pin.range.clone(),
-                        variant.category,
-                        variant.original.clone(),
-                    )
-                })
-            })
-            .collect();
-        let named = !finds.is_empty() || !pins.is_empty();
-        for (variant, category, wording) in finds {
-            let target = match self.name_wording(&wording, category).map_err(refused)? {
-                Some((_, _, Some(here))) => here,
-                Some((key, alias, None)) => {
-                    self.add_identity(category, Some(wording.to_string()), key, alias)
-                }
-                None => self
-                    .named_identity_for(category, &wording)
-                    .map_err(refused)?,
-            };
-            self.link_variant(variant, target)?;
-        }
-        for (range, category, wording) in pins {
-            let identity = self.split_identity(category, &wording, None)?;
-            let key = self.identity(identity).map(|i| i.key.clone());
-            let name =
-                key.and_then(|key| super::saved::number(self.names.names.as_ref(), &key, &wording));
-            self.tracking.repin(&range, identity, name);
-        }
-        Ok(named)
-    }
-    /// The identities keyed `key` forgotten here; their replaced
-    /// occurrences stay, and so does each mention the user decided nothing
-    /// about: no Forget takes one out of what is left to review (#1996).
+    /// The identities keyed `key` are of a forgotten name here: nothing kept
+    /// and no owner names them, now or in undo history, as in a review opened
+    /// again. Every place stays: its replaced occurrences show its own alias,
+    /// and what the user decided nothing about is still to review in each
+    /// state Undo and Redo reach (#1996).
     fn forget_here(&mut self, key: &str) {
         let store = &self.identities;
-        let ids: Vec<u64> = (store.ids())
+        let ids: HashSet<u64> = (store.ids())
             .filter(|id| store.definitions.get(id).is_some_and(|i| i.key == key))
             .collect();
-        // Its replaced occurrences stay, showing its own alias, as a
-        // reopened review keeps them (`restore_names`): a move or its Undo
-        // reads them as the forgotten name's.
-        for id in ids {
-            let open: HashSet<u64> = (self.variants().iter())
-                .filter(|v| self.own_identity(v.id) == Some(id) && !v.kept)
-                .map(|v| v.id)
-                .filter(|id| self.candidates().iter().any(|c| c.variant == *id))
-                .collect();
-            let pinned = (self.candidates().iter())
-                .filter_map(|c| self.tracking.assignment(&c.range))
-                .any(|pin| pin.identity == id);
-            if open.is_empty() && !pinned {
-                self.forget(id, true);
-                continue;
-            }
-            let decided: HashSet<u64> = (self.variants().iter())
-                .filter(|v| self.own_identity(v.id) == Some(id) && !open.contains(&v.id))
-                .map(|v| v.id)
-                .collect();
-            if !decided.is_empty() {
-                self.revision.advance();
-                self.candidates.forget(&decided);
-                self.discovery_version += 1;
-                let source = self.source.clone();
-                self.refresh(&source);
+        if ids.is_empty() {
+            return;
+        }
+        self.revision.advance();
+        for id in &ids {
+            self.tracking.disown(*id);
+        }
+        let store = &mut self.identities;
+        store.index.retain(|_, owner| !ids.contains(owner));
+        let owned = |owner: &Option<u64>| owner.is_some_and(|owner| ids.contains(&owner));
+        for defined in (store.definitions.values_mut()).filter(|defined| owned(&defined.owner)) {
+            Arc::make_mut(defined).owner = None;
+        }
+        for policy in std::iter::once(&mut store.policy).chain(store.history.values_mut()) {
+            if policy.owners.values().any(owned) {
+                for owner in Arc::make_mut(policy).owners.values_mut() {
+                    *owner = owner.filter(|owner| !ids.contains(owner));
+                }
             }
         }
+        self.show_names();
+    }
+    /// Variant `group`, a find of identity `from`, is `to`'s in every state
+    /// where it was `from`'s.
+    pub(super) fn reassign(&mut self, group: u64, from: u64, to: u64) {
+        let lineage: Vec<u64> = self.variant_lineage(group).map(|g| g.id).collect();
+        let store = &mut self.identities;
+        for policy in std::iter::once(&mut store.policy).chain(store.history.values_mut()) {
+            let own = lineage.iter().find_map(|id| policy.variants.get(id));
+            if own == Some(&from) {
+                Arc::make_mut(policy).variants.insert(group, to);
+            }
+        }
+        if let Some(variant) = self.candidates.variant_mut(group) {
+            if variant.identity == from {
+                variant.identity = to;
+            }
+            if variant.own == Some(from) {
+                variant.own = Some(to);
+            }
+        }
+        self.revision.advance();
     }
     /// Stop proposing `category`: forget its identities that are
     /// scan proposals only. An identity that replaced text (now or in undo
@@ -767,11 +736,6 @@ impl Review {
     /// Forget the mapping in live state and metadata history. Text is untouched;
     /// undo/redo cannot bring this mapping back.
     pub fn forget_identity(&mut self, id: u64) {
-        self.forget(id, false);
-    }
-    /// [`Self::forget_identity`]; with `keep_applied`, its replaced
-    /// occurrences stay.
-    fn forget(&mut self, id: u64, keep_applied: bool) {
         self.revision.advance();
         let groups: HashSet<_> = self
             .variants()
@@ -788,7 +752,7 @@ impl Review {
             .map(|variant| variant.id)
             .collect();
         self.candidates.forget(&groups);
-        self.tracking.forget_identity(id, keep_applied);
+        self.tracking.forget_identity(id);
         self.identities.definitions.remove(&id);
         self.identities.shown.remove(&id);
         for defined in self.identities.definitions.values_mut() {
@@ -998,8 +962,8 @@ impl Review {
             .filter(|(_, key, _)| !key.is_empty())
             .collect();
         for (id, key, category) in known {
-            for (_, wording) in door.name(&key).map(|n| n.wordings).unwrap_or_default() {
-                self.identities.index_wording(&wording, category, id, true);
+            if let Some(name) = door.name(&key) {
+                self.identities.index_name(id, category, &name);
             }
         }
     }
@@ -1186,23 +1150,15 @@ impl Review {
         let target = match (same, &original) {
             (true, _) | (_, None) => base,
             (false, Some(original)) => {
-                // A wording the index lacks is asked of the door, as a
-                // scan asks it (#1650's review, missed requirement 1).
-                let known = (link.or(self.identities.normalized_identity(original, category)))
-                    .filter(|id| !self.forgotten_here(*id));
                 // Its refusal comes back before anything is set aside
                 // (#1645, item 4).
-                let id = match known {
-                    Some(id) => {
-                        self.hold_wording(id, original)?;
-                        id
+                let link = link.filter(|id| !self.forgotten_here(*id));
+                let id = match link {
+                    Some(link) => {
+                        self.hold_wording(link, original, How::Found)?;
+                        link
                     }
-                    None => match self.name_wording(original, category)? {
-                        Some((key, alias, here)) => here.unwrap_or_else(|| {
-                            self.add_identity(category, Some(original.to_string()), key, alias)
-                        }),
-                        None => self.named_identity_for(category, original)?,
-                    },
+                    None => self.identity_of(original, category, None, None)?,
                 };
                 self.remember_normalized(original, category, id);
                 Some(id)
@@ -1702,21 +1658,38 @@ impl Review {
         let (key, alias) = self.named(category, Some(wording))?;
         Ok(self.add_identity(category, Some(wording.into()), key, alias))
     }
-    /// The door holds `wording` among the wordings of `id`'s name, or its
-    /// refusal comes back; one it does not hold, or forgot, is the
-    /// index's alone ([`Self::remember_normalized`]).
-    pub(super) fn hold_wording(&mut self, id: u64, wording: &str) -> Result<(), NameError> {
-        let Some(key) = (self.identity(id))
-            .map(|i| i.key.clone())
-            .filter(|k| !k.is_empty())
-        else {
-            return Ok(());
+    /// The door holds `wording` among the wordings of `id`'s name, put there
+    /// `how`, or its refusal comes back; one it does not know is the index's
+    /// alone ([`Self::remember_normalized`]). The step is an action's of the
+    /// user to record.
+    pub(super) fn hold_wording(
+        &self,
+        id: u64,
+        wording: &str,
+        how: How<'_>,
+    ) -> Result<Option<NameStep>, NameError> {
+        let Some(key) = self.key_of(id) else {
+            return Ok(None);
         };
         // One forgotten takes no wording (P2-5 of the review on #1654).
-        match self.names.names.add_wording(&key, wording) {
-            Ok(_) | Err(NameError::Unknown(_)) => Ok(()),
+        match self.names.names.add_wording(&key, wording, how) {
+            Ok((_, step)) => Ok(Some(step).filter(|step| !step.is_empty())),
+            Err(NameError::Unknown(_)) => Ok(None),
             Err(refused) => Err(refused),
         }
+    }
+    /// [`Self::hold_wording`] by an action of the user's: its Undo takes the
+    /// wording back.
+    pub(super) fn give_wording(
+        &mut self,
+        id: u64,
+        wording: &str,
+        how: How<'_>,
+    ) -> Result<(), NameError> {
+        if let Some(step) = self.hold_wording(id, wording, how)? {
+            self.record(step);
+        }
+        Ok(())
     }
     /// The review as a scan, or Fix the words, starts to change it: what
     /// [`Self::take_back_scan`] puts back.
@@ -1762,33 +1735,17 @@ impl Review {
         let held = self.names.names.held(category, wording);
         matches!(held, Some(super::names::Named::Several(_)))
     }
-    /// Whether the name of identity `id` holds `wording` only as lent, and no
-    /// other name holds it: a find of it is a new name's.
-    pub(super) fn lent_to(&self, id: u64, wording: &str, category: Category) -> bool {
-        let door = self.names.names.as_ref();
-        (self.identity(id))
-            .and_then(|identity| door.name(&identity.key))
-            .is_some_and(|name| name.holding(wording).is_some())
-            && door.held(category, wording).is_none()
-    }
     /// Aliases its door may not know of: never given to a new identity.
     pub(super) fn learn_aliases(&mut self, aliases: impl IntoIterator<Item = String>) {
         if let Some(local) = &self.names.local {
             local.learn(aliases);
         }
     }
-    /// `wording` names identity `id`: the index finds it, and the door
-    /// holds it among the name's wordings.
+    /// `wording`, found here, names identity `id`: the index finds it, and
+    /// the door holds it among the name's wordings. One it refuses stays out.
     pub(super) fn remember_normalized(&mut self, wording: &str, category: Category, id: u64) {
         self.identities.index_wording(wording, category, id, false);
-        self.join_name(wording, id);
-    }
-    /// `wording` joins identity `id`'s name: the door holds it among the
-    /// name's wordings. One it refuses stays out.
-    pub(super) fn join_name(&mut self, wording: &str, id: u64) {
-        if let Some(identity) = self.identities.get(id).filter(|i| !i.key.is_empty()) {
-            let _ = self.names.names.add_wording(&identity.key, wording);
-        }
+        let _ = self.hold_wording(id, wording, How::Found);
     }
     /// Where this review's new identities get their id and alias: its
     /// owner's names (docs/specs/names.md).
@@ -1810,14 +1767,8 @@ impl Review {
             .filter(|(_, key, _)| !key.is_empty())
             .collect();
         for (id, key, category) in known {
-            for (_, wording) in self
-                .names
-                .names
-                .name(&key)
-                .map(|n| n.wordings)
-                .unwrap_or_default()
-            {
-                self.identities.index_wording(&wording, category, id, true);
+            if let Some(name) = self.names.names.name(&key) {
+                self.identities.index_name(id, category, &name);
             }
         }
     }
@@ -1880,6 +1831,9 @@ impl Review {
         };
         let (key, alias) =
             (self.named_as(category, Some(wording), alias, true)).map_err(refused)?;
+        if let Some(given) = super::saved::number(self.names.names.as_ref(), &key, wording) {
+            self.record(NameStep::brought(&given, By::Given));
+        }
         let id = self.add_identity(category, Some(wording.into()), key, alias);
         self.show_names();
         Ok(id)
@@ -1913,8 +1867,9 @@ impl Review {
         }
         id
     }
-    /// Link variant `group` to identity `target`: each wording that comes to
-    /// name `target` so joins its name.
+    /// Link variant `group` to identity `target`, as the user says: each
+    /// wording that comes to name `target` so joins its name, and leaves it
+    /// with Undo.
     pub fn assign_variant(&mut self, group: u64, target: u64) -> Result<(), String> {
         let before: HashMap<u64, Option<u64>> = (self.variants().iter())
             .map(|v| (v.id, self.own_identity(v.id)))
@@ -1926,7 +1881,7 @@ impl Review {
             .map(|v| v.original.clone())
             .collect();
         for wording in moved {
-            self.join_name(&wording, target);
+            (self.give_wording(target, &wording, How::Found)).map_err(|e| e.to_string())?;
         }
         Ok(())
     }

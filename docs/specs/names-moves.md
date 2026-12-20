@@ -63,10 +63,11 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   destination does not hold.
 - Its handoffs' names come as reply tokens' do, unless forgotten (#1776).
 - A wording with no mention, pending or replaced, nor mark is no use: it
-  stays behind unless its name comes anyway. So does one only the table it
-  leaves matched, of a name the destination does not hold, unless the
-  user decided that wording: its pending mentions come as finds of no
-  name (#1781, #1820).
+  stays behind unless its name comes anyway.
+- So do all the wordings, forms too, of someone only the table it leaves
+  matched, whom the destination does not hold and the user decided nothing
+  about: their pending mentions come as finds of no name (#1781, #1820).
+  Of anyone else, all come.
 - An exclusion, a `left_off` reference and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
   never used.

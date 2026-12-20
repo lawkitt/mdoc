@@ -668,52 +668,6 @@ fn withdrawing_a_category_keeps_restored_wordings() {
 }
 
 #[test]
-fn same_as_into_a_shorter_seeded_identity_restores_the_longest_full_form() {
-    // A Project knows PERSON_1 only as "Ms Bennett"; this document links the full
-    // name to it with Same as…. The pin breaks ties only.
-    let source = "Maya Bennett signed. Ms Bennett agreed.";
-    let mut review = Review::default();
-    let seeded = crate::tests::seeded(
-        &mut review,
-        &[identity("PERSON_1", Category::Person, &["Ms Bennett"])],
-        source,
-    )[0];
-    review
-        .ingest(
-            source,
-            vec![Detection {
-                range: 0..12,
-                category: Category::Person,
-                score: 0.9,
-                recognizer: Recognizer::Model,
-            }],
-        )
-        .unwrap();
-    let full = review
-        .variants()
-        .iter()
-        .find(|v| v.original.as_ref() == "Maya Bennett")
-        .unwrap()
-        .id;
-    let full = review.variant_identity(full).unwrap();
-    assert_ne!(full, seeded);
-    review.merge_identity(full, seeded).unwrap();
-    let exported = crate::tests::here(&review);
-    assert_eq!(exported.len(), 1);
-    assert_eq!(exported[0].alias, "PERSON_1");
-    assert_eq!(exported[0].originals[0].as_ref(), "Maya Bennett");
-    let map = RestoreMap::from_names(crate::tests::views_of(&exported));
-    assert_eq!(apply(&map, "PERSON_1 agreed."), "Maya Bennett agreed.");
-    // Reopening the Project keeps it.
-    let mut reopened = Review::default();
-    crate::tests::seeded(&mut reopened, &crate::tests::views_of(&exported), source);
-    assert_eq!(
-        crate::tests::here(&reopened)[0].originals[0].as_ref(),
-        "Maya Bennett"
-    );
-}
-
-#[test]
 fn a_failed_merge_leaves_the_identities_unchanged() {
     let source = "Maya Bennett, +7 900 123-45-67, maya@example.com";
     let mut review = Review::default();
@@ -870,13 +824,6 @@ fn merging_keeps_the_targets_raw_primary_pin() {
     let from = review.variant_identity(a).unwrap();
     let to = review.variant_identity(b).unwrap();
     review.merge_identity(from, to).unwrap();
-    assert_eq!(
-        (review.identities)
-            .primary_wording(review.identity(to).unwrap(), review.names().as_ref())
-            .unwrap()
-            .as_ref(),
-        target
-    );
     assert_eq!(crate::tests::here(&review)[0].originals[0].as_ref(), target);
     apply_pending(&mut review, &source, 1);
     let exported = crate::tests::here(&review);

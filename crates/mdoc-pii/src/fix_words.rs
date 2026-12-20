@@ -4,8 +4,9 @@
 //! words the same way before it is hidden.
 use super::{
     Category, Review,
+    finds::Found,
     manual::trim_selection,
-    names::{NameError, NameId, NameRef, Named},
+    names::{By, Held, How, NameError, NameId, NameRef, NameStep, Named},
     overlaps, syntax, view,
 };
 use std::{ops::Range, sync::Arc};
@@ -292,10 +293,14 @@ impl Review {
         let corrected = self.corrected_mentions(source, change, restored, category);
         self.forget_cancelled(&new);
         let existed = self.candidates.by_original(&new).is_some();
+        // A find of the new words is the name's a corrected mention has the
+        // old ones of, the one picked first: never one they are only lent to.
         let own = (corrected.iter())
-            .find(|mention| mention.range == *at)
-            .and_then(|mention| mention.identity);
-        let added = (self.add_seed_linked(&new, category, own))
+            .filter(|mention| mention.range == *at)
+            .chain(&corrected)
+            .filter_map(|mention| mention.identity)
+            .find(|id| !Held::finds_none(self.held_only(*id, &change.old)));
+        let added = (self.seed_words(change, category, own))
             .and_then(|id| Ok((id, self.give_words(id, change, &corrected)?)));
         let (id, names) = match added {
             Ok(added) => added,
@@ -358,6 +363,33 @@ impl Review {
             self.propagate(source, true);
         }
         Ok(id)
+    }
+
+    /// The variant of the new words, proposed as a find of them is, or else as
+    /// `own`'s. Undo takes them back from the name that gets them.
+    fn seed_words(
+        &mut self,
+        change: &WordsChange,
+        category: Category,
+        own: Option<u64>,
+    ) -> Result<u64, NameError> {
+        if let Some(id) = self.candidates.by_original(&change.new) {
+            return Ok(id);
+        }
+        let found = self.find_name(&change.new, category, own, None)?;
+        match &found {
+            Found::Known(id) => {
+                self.give_wording(*id, &change.new, How::Like(&change.old))?;
+            }
+            Found::Named { key, new, .. } => {
+                let door = self.names.names.as_ref();
+                let made = super::saved::number(door, key, &change.new).filter(|_| *new);
+                if let Some(made) = made {
+                    self.record(NameStep::brought(&made, By::Attached));
+                }
+            }
+        }
+        Ok(self.seed_as(&change.new, category, found))
     }
 
     /// The mentions of the old wording around which the new words fit:
@@ -476,18 +508,15 @@ impl Review {
             if Some(identity) == own || names.iter().any(|(known, _)| *known == identity) {
                 continue;
             }
-            let key = (self.identity(identity)).map(|identity| identity.key.clone());
-            let name = (key.filter(|key| !key.is_empty()))
-                .map(|key| (self.names.names).hold_as(&key, &change.old, &change.new))
-                .transpose()?;
+            self.give_wording(identity, &change.new, How::Like(&change.old))?;
+            let door = self.names.names.as_ref();
+            let name = (self.key_of(identity))
+                .and_then(|key| super::saved::number(door, &key, &change.new));
             names.push((identity, name));
         }
-        let key = (own.filter(|own| !self.forgotten_here(*own)))
-            .and_then(|own| self.identity(own))
-            .map(|identity| identity.key.clone());
-        if let Some(key) = key.filter(|key| !key.is_empty()) {
+        if let Some(own) = own.filter(|own| !self.forgotten_here(*own)) {
             // A narrowing may have corrected them away there.
-            self.names.names.hold_as(&key, &change.old, &change.new)?;
+            self.give_wording(own, &change.new, How::Like(&change.old))?;
         }
         if change.narrows() {
             let owners: Vec<u64> = (own.into_iter())

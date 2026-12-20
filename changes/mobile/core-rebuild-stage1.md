@@ -20,5 +20,9 @@
   ([#1982](https://github.com/lawkitt/mdoc/issues/1982),
   [#1987](https://github.com/lawkitt/mdoc/issues/1987)).
 - **Same as on one mention settles that mention only.** A new mention of the
-  same word is no longer taken for that person
+  same word is no longer taken for that person, and a reply to another
+  mention still restores that person's own name
+  ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).
+- **A forgotten name's alias stays.** Not a name no longer turns it into
+  plain text, which moving the document back could not restore
   ([#1960](https://github.com/lawkitt/mdoc/issues/1960)).

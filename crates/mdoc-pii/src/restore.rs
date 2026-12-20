@@ -1,7 +1,7 @@
 //! Restoring originals into text returned by an external AI. The
 //! AI often reshapes placeholders, so generated aliases match leniently; an
 //! alias-shaped token that matches nothing is reported, never guessed.
-use super::{Category, Review};
+use super::{Category, Review, names::How};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
@@ -86,6 +86,8 @@ pub struct RestoreName {
 #[derive(Clone)]
 struct Entry {
     name: RestoreName,
+    /// Where its `originals` hold words that are not its own.
+    others: Vec<usize>,
     earlier: Vec<String>,
     merged_into: Option<String>,
 }
@@ -106,12 +108,9 @@ pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
     (number <= MAX_ALIAS_NUMBER).then_some((category, number))
 }
 
-/// Each identity's group's primary wording (names-replies.md, Restoring):
-/// the fullest wording of the name it shows as, the one it is merged
-/// into, followed to the end; when that name has none, the
-/// fullest over the names merged into it. Fullest by
-/// [`crate::view::wording_rank`], then the lowest number. With each
-/// identity's group, the index of the name it shows as.
+/// Each identity's group's primary wording ([`crate::names::primary_of`]).
+/// With each identity's group, the index of the name it shows as, the one it
+/// is merged into, followed to the end.
 fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
     let at: HashMap<&str, usize> = (entries.iter().enumerate())
         .filter(|(_, entry)| !entry.name.id.is_empty())
@@ -134,22 +133,26 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
         index
     };
     let roots: Vec<usize> = (0..identities.len()).map(shown).collect();
-    let fullest = |originals: &mut dyn Iterator<Item = &Arc<str>>| {
-        (originals.enumerate())
-            .max_by_key(|(i, o)| (crate::view::wording_rank(o), std::cmp::Reverse(*i)))
-            .map(|(_, o)| o.clone())
-    };
-    let primaries = (0..identities.len())
-        .map(|index| {
-            let root = roots[index];
-            fullest(&mut identities[root].originals.iter()).or_else(|| {
-                let mut members = (0..identities.len())
-                    .filter(|&m| m != root && roots[m] == root)
-                    .flat_map(|m| identities[m].originals.iter());
-                fullest(&mut members)
-            })
+    /// Whether it is an own word, and the name's the group shows as.
+    type Word<'a> = (bool, bool, &'a Arc<str>);
+    let mut words: HashMap<usize, Vec<Word>> = HashMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let root = roots[index];
+        (words.entry(root).or_default()).extend(
+            (entry.name.originals.iter().enumerate())
+                .map(|(at, text)| (!entry.others.contains(&at), index == root, text)),
+        );
+    }
+    let group: HashMap<usize, Arc<str>> = (words.into_iter())
+        .filter_map(|(root, words)| {
+            let words = words.into_iter();
+            let primary = crate::names::primary_of(
+                words.map(|(own, named, text)| (own, named, text.as_ref(), text)),
+            )?;
+            Some((root, primary.clone()))
         })
         .collect();
+    let primaries = roots.iter().map(|root| group.get(root).cloned()).collect();
     (roots, primaries)
 }
 
@@ -220,6 +223,10 @@ fn entries_of(names: &[crate::names::NameView]) -> Vec<Entry> {
                 custom: name.custom,
                 originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
             },
+            others: (name.wordings.iter().enumerate())
+                .filter(|(_, (id, _))| !crate::names::Held::own(name.held(id)))
+                .map(|(at, _)| at)
+                .collect(),
             earlier: name.earlier.clone(),
             merged_into: name.merged_into.clone(),
         })
@@ -256,6 +263,7 @@ pub fn read_spellings(
                 custom: spelling.custom,
                 originals: vec![spelling.wording.clone()],
             },
+            others: Vec::new(),
             earlier: Vec::new(),
             merged_into: None,
         })
@@ -311,6 +319,7 @@ impl RestoreMap {
                 custom: false,
                 originals: vec![pending.wording],
             },
+            others: Vec::new(),
             earlier: Vec::new(),
             merged_into: None,
         }));
@@ -318,8 +327,8 @@ impl RestoreMap {
     }
     /// The map of a table's names, as its door gives them: a token
     /// restores to the primary wording of the group its name shows in,
-    /// the shown name's fullest or else its members'; a token of a
-    /// forgotten name stays as written (names-replies.md, Restoring).
+    /// [`crate::names::primary_of`]; a token of a forgotten name stays as
+    /// written (names-replies.md, Restoring).
     pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
         Self::build(entries_of(&names), retired_of(&names))
     }
@@ -853,6 +862,7 @@ impl RestoreMap {
             }
             Entry {
                 name,
+                others: Vec::new(),
                 earlier: earlier.clone(),
                 merged_into: merged_into.clone(),
             }
@@ -1478,21 +1488,21 @@ impl Review {
                         .nfc()
                         .count()
                 };
-                let pinned = self
-                    .identities
-                    .primary_wording(identity, self.names.names.as_ref());
-                let primary = entry
-                    .originals
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(i, o)| {
-                        (
-                            crate::view::wording_rank(o),
-                            pinned.as_ref() == Some(o),
-                            std::cmp::Reverse(*i),
-                        )
+                // Its group's words in the table's order, then any it lacks.
+                let names: Vec<_> = (self.group_keys(id).iter())
+                    .filter_map(|key| door.name(key))
+                    .collect();
+                let here = |wording: &str| entry.originals.iter().position(|o| **o == *wording);
+                let held = (names.iter().enumerate()).flat_map(|(at, name)| {
+                    (name.wordings.iter()).filter_map(move |(id, wording)| {
+                        let own = crate::names::Held::own(name.held(id));
+                        Some((own, at == 0, wording.as_ref(), here(wording)?))
                     })
-                    .map_or(0, |(i, _)| i);
+                });
+                let others = (entry.originals.iter().enumerate())
+                    .filter(|(_, o)| !names.iter().any(|name| name.holding(o).is_some()))
+                    .map(|(at, o)| (false, false, o.as_ref(), at));
+                let primary = crate::names::primary_of(held.chain(others)).unwrap_or(0);
                 entry.originals.swap(0, primary);
                 let wording = entry.originals.remove(0);
                 entry.originals.sort_by_key(|o| std::cmp::Reverse(read(o)));
@@ -1599,7 +1609,7 @@ impl Review {
                 };
                 // One its door refuses to hold here (`Gone` for a document
                 // moved away) is not proposed (Codex on #1723).
-                if self.hold_wording(id, original).is_err() {
+                if self.hold_wording(id, original, How::Found).is_err() {
                     continue;
                 }
                 self.next_id += 1;

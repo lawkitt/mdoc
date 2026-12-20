@@ -1,5 +1,5 @@
 use super::*;
-use crate::names::{NameError, Names};
+use crate::names::{How, NameError, Names};
 
 /// A name as a door gives it, under an id of its own: `alias` custom
 /// unless generated, `wordings` numbered from 0 (tests).
@@ -15,10 +15,19 @@ pub(crate) fn view(alias: &str, category: Category, wordings: &[&str]) -> crate:
         wordings: (wordings.iter().enumerate())
             .map(|(n, w)| (n.to_string(), Arc::from(*w)))
             .collect(),
+        held: Vec::new(),
         corrected: Vec::new(),
         forgotten: false,
         merged_into: None,
     }
+}
+
+/// The mention at `range` is `identity`'s, as the user's Same as on it.
+pub(crate) fn pin(review: &mut Review, range: Range<usize>, identity: u64) {
+    review
+        .give_moved(&[], &[(range.clone(), identity)])
+        .unwrap();
+    review.commit_assignment(0, range, identity);
 }
 
 /// `review`'s identities as [`Review::names_here`] gives them (tests).
@@ -42,6 +51,7 @@ pub(crate) fn views_of(here: &[crate::restore::Here]) -> Vec<crate::names::NameV
             wordings: (here.originals.iter().enumerate())
                 .map(|(n, w)| (n.to_string(), w.clone()))
                 .collect(),
+            held: Vec::new(),
             corrected: Vec::new(),
             forgotten: false,
             merged_into: None,
@@ -131,7 +141,7 @@ fn forgetting_an_identity_preserves_another_homonyms_assigned_mention() {
     let group = review.add_manual(source, 0..3, Category::Person).unwrap();
     let first = review.variant_identity(group).unwrap();
     let second = review.new_identity(Category::Person);
-    review.commit_assignment(0, 8..11, second);
+    pin(&mut review, 8..11, second);
     let before = review.identity_snapshot();
     review.forget_identity(first);
     assert!(review.identity(first).is_none());
@@ -181,7 +191,7 @@ fn kept_homonyms_retain_each_occurrences_assigned_identity() {
     let variant = review.add_manual(source, 0..3, Category::Person).unwrap();
     let first = review.variant_identity(variant).unwrap();
     let second = review.new_identity(Category::Person);
-    review.commit_assignment(0, 4..7, second);
+    pin(&mut review, 4..7, second);
     review.keep(variant, Some(4..7));
     review.keep_mentions([(variant, 0..3), (variant, 8..11)]);
     let kept = review.kept_mentions();
@@ -4198,7 +4208,7 @@ fn the_index_reads_its_names_wordings_from_the_door() {
     let mut review = Review::default();
     names.attach(&mut review);
     crate::tests::seeded(&mut review, &[ann], source);
-    names.add_wording(&key, "Ann").unwrap();
+    names.add_wording(&key, "Ann", How::Found).unwrap();
     names.attach(&mut review);
     let group = (review.add_manual(source, 0..3, Category::Person)).unwrap();
     let identity = review
@@ -4467,22 +4477,22 @@ impl Names for Refusing {
         self.refuses("name_wordings")?;
         self.0.name_wordings(asked)
     }
-    fn add_wording(&self, name: &str, wording: &str) -> Result<crate::names::NameRef, NameError> {
-        self.refuses("add_wording")?;
-        self.0.add_wording(name, wording)
+    fn held_besides(
+        &self,
+        category: Category,
+        wording: &str,
+        apart: &[crate::names::NameId],
+    ) -> Option<crate::names::NameRef> {
+        self.0.held_besides(category, wording, apart)
     }
-    fn give_wording(&self, name: &str, wording: &str) -> Result<crate::names::NameRef, NameError> {
-        self.refuses("add_wording")?;
-        self.0.give_wording(name, wording)
-    }
-    fn hold_as(
+    fn add_wording(
         &self,
         name: &str,
-        like: &str,
         wording: &str,
-    ) -> Result<crate::names::NameRef, NameError> {
+        how: How<'_>,
+    ) -> Result<(crate::names::NameRef, crate::names::NameStep), NameError> {
         self.refuses("add_wording")?;
-        self.0.hold_as(name, like, wording)
+        self.0.add_wording(name, wording, how)
     }
     fn give_name(
         &self,
@@ -4618,7 +4628,7 @@ fn a_scan_never_picks_one_of_two_holders_from_its_index() {
         .unwrap();
     let corp = one.variant_identity(one.variants()[0].id).unwrap();
     let key = one.identity(corp).unwrap().key.clone();
-    door.add_wording(&key, "Acme").unwrap();
+    door.add_wording(&key, "Acme", How::Found).unwrap();
     door.new_name(Category::Organization, &["Acme"], None)
         .unwrap();
     one.refresh(source);
@@ -4720,7 +4730,10 @@ fn a_mark_or_a_scan_its_door_refuses_names_nothing() {
         .unwrap()
         .key)
         .clone();
-    review.names().add_wording(&key, "Anna Lee").unwrap();
+    review
+        .names()
+        .add_wording(&key, "Anna Lee", How::Found)
+        .unwrap();
     review.refresh(source);
     let before = review.variants().len();
     review.set_names(Arc::new(Refusing(review.names(), &["add_wording"])));
@@ -4749,7 +4762,7 @@ fn a_wording_of_a_name_forgotten_since_is_named_anew() {
     let ann = review.variant_identity(ann).unwrap();
     let key = review.identity(ann).unwrap().key.clone();
     let door = review.names();
-    door.add_wording(&key, "Anna Lee").unwrap();
+    door.add_wording(&key, "Anna Lee", How::Found).unwrap();
     review.refresh(source);
     door.forget(&key).unwrap();
     let anna = review.add_manual(source, 12..20, Category::Person).unwrap();

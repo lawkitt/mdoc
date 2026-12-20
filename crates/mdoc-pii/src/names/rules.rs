@@ -3,7 +3,7 @@
 //! under `.lock`; a refused action returns before it changes anything, and
 //! the door writes the table only when it changed.
 use super::{
-    HeldAs, NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
+    Held, HeldAs, How, NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
     table::{By, Decision, Holds, Name, NamesTable, Wording},
     valid_alias,
 };
@@ -175,6 +175,8 @@ impl NamesTable {
         {
             holders.retain(own);
         }
+        // One taken back is nobody's.
+        holders.retain(|held| own(held) || finds(held.0, held.1));
         if holders.is_empty() {
             return None;
         }
@@ -189,6 +191,26 @@ impl NamesTable {
             }
         }
         Some(Named::Several(shown))
+    }
+
+    /// `held_besides`.
+    pub fn held_besides(
+        &self,
+        category: Category,
+        wording: &str,
+        apart: &[NameId],
+    ) -> Option<NameRef> {
+        let mut holders = self.holders(category, wording);
+        holders.retain(|(name, id)| !Held::finds_none(name.held(id)) && !apart.contains(&name.id));
+        // One given it has the find only where nobody else holds it.
+        let found = |(name, id): &(&Name, &WordingId)| name.held(id) != Some(Held::Given);
+        if holders.iter().any(found) {
+            holders.retain(found);
+        }
+        (self
+            .chosen(category, wording)
+            .filter(|chosen| !apart.contains(&chosen.name)))
+        .or_else(|| self.one(&holders))
     }
 
     /// Whether the user decided that `wording`, a text `name` holds, is
@@ -241,32 +263,49 @@ impl NamesTable {
             .all(|held| held.by == By::Attached && !self.grouped(name, &held.id, |_| true))
     }
 
-    /// `add_wording`: the id `name` holds `wording` under, else a new
-    /// one, put there by `by`. mdoc's find of one that left brings it back.
-    pub fn add_wording(&mut self, name: &str, wording: &str, by: By) -> Result<NameRef, NameError> {
-        let at = self.live(name)?;
-        let name = &mut self.names[at];
-        let id = match name.holding(wording).cloned() {
-            Some(id) => {
-                for held in name.wordings.iter_mut().filter(|held| held.id == id) {
-                    held.left &= by != By::Attached;
-                }
-                id
-            }
-            None => {
-                let made = Wording {
-                    by,
-                    ..Wording::new(wording)
-                };
-                let id = made.id.clone();
-                name.wordings.push(made);
-                id
-            }
+    /// `add_wording`: the id `name` holds `wording` under, else a new one,
+    /// put there `how`. mdoc's find of one that left brings it back, and one
+    /// taken back comes as if it was never there.
+    pub fn add_wording(
+        &mut self,
+        name: &str,
+        wording: &str,
+        how: How<'_>,
+    ) -> Result<(NameRef, NameStepKind), NameError> {
+        let index = self.live(name)?;
+        let name = &mut self.names[index];
+        let by = match how {
+            How::Found => By::Attached,
+            How::Lent => By::Lent,
+            How::Like(like) => match name.holding(like).and_then(|like| name.held(like)) {
+                Some(Held::Lent | Held::TakenBack) => By::Lent,
+                Some(Held::Given) => By::Given,
+                Some(Held::Left) | None => By::Attached,
+            },
         };
-        Ok(NameRef {
-            name: name.id.clone(),
-            wording: id,
-        })
+        if name.holding(wording).is_none() {
+            name.wordings.push(Wording {
+                by: By::Lent,
+                left: true,
+                ..Wording::new(wording)
+            });
+        }
+        let held = (self.held_as(&self.names[index].id, wording)).ok_or(NameError::Changed)?;
+        let is = match (held.by, held.left) {
+            (By::Lent, true) => Some((by, false)),
+            (known, true) if by == By::Attached => Some((known, false)),
+            _ => None,
+        };
+        let to = is.map(|(by, left)| HeldAs {
+            by,
+            left,
+            ..held.clone()
+        });
+        let at = NameRef {
+            name: held.name,
+            wording: held.wording,
+        };
+        Ok((at, self.hold(to)))
     }
 
     /// `new_name`: one name, holding `wordings`, put there by `by`.

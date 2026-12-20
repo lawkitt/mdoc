@@ -239,7 +239,16 @@ impl Tracking {
                         .any(|a| a.identity == id)
             })
     }
-    pub(crate) fn forget_identity(&mut self, id: u64, keep_applied: bool) {
+    /// What is kept or not a name names `id` no more, in every state: its
+    /// name was forgotten. Its replaced occurrences and pins stay.
+    pub(crate) fn disown(&mut self, id: u64) {
+        let held = (self.journal.values_mut())
+            .flat_map(|delta| (delta.removed_keeps.iter_mut()).chain(&mut delta.added_keeps));
+        for kept in (self.exclusions.iter_mut().chain(held)).filter(|e| e.identity == Some(id)) {
+            kept.identity = None;
+        }
+    }
+    pub(crate) fn forget_identity(&mut self, id: u64) {
         let keep = |applied: &Applied| {
             let mut step = Some(applied.step.as_ref());
             while let Some(current) = step {
@@ -250,21 +259,14 @@ impl Tracking {
             }
             true
         };
-        if !keep_applied {
-            self.applied.retain(keep);
-        }
+        self.applied.retain(keep);
         self.assignments
             .retain(|assignment| assignment.identity != id);
         self.exclusions
             .retain(|excluded| excluded.identity != Some(id));
         for delta in self.journal.values_mut() {
-            // Kept, its replaced occurrences stay in every state: Undo and
-            // Redo carry them as they carry the text, so a travel's
-            // render finds them (#1698; Codex on #1708).
-            if !keep_applied {
-                delta.removed.retain(keep);
-                delta.added.retain(keep);
-            }
+            delta.removed.retain(keep);
+            delta.added.retain(keep);
             delta
                 .removed_keeps
                 .retain(|excluded| excluded.identity != Some(id));
@@ -828,22 +830,6 @@ impl Tracking {
         }
         merge(&mut self.assignments, vec![assignment], |a| a.range.start);
     }
-    /// A pin a saved review had, under the name it has now.
-    pub(crate) fn put_pin(
-        &mut self,
-        id: u64,
-        range: Range<usize>,
-        identity: u64,
-        name: Option<crate::names::NameRef>,
-    ) {
-        let pin = Assignment {
-            id,
-            range,
-            identity,
-            name,
-        };
-        merge(&mut self.assignments, vec![pin], |a| a.range.start);
-    }
     /// The pin at `range` is of `identity`, named `name`, in every state that
     /// has it: its own name was forgotten.
     pub(crate) fn repin(
@@ -860,6 +846,23 @@ impl Tracking {
         });
         for pin in (self.assignments.iter_mut().chain(held)).filter(|pin| pin.id == id) {
             (pin.identity, pin.name) = (identity, name.clone());
+        }
+    }
+    /// Pin `id` covers `inside` of its place only, named `name`, in every
+    /// state that has it: its words were corrected.
+    pub(crate) fn narrow_pin(
+        &mut self,
+        id: u64,
+        inside: &Range<usize>,
+        name: Option<crate::names::NameRef>,
+    ) {
+        let held = (self.journal.values_mut()).flat_map(|delta| {
+            (delta.removed_assignments.iter_mut()).chain(&mut delta.added_assignments)
+        });
+        for pin in (self.assignments.iter_mut().chain(held)).filter(|pin| pin.id == id) {
+            let start = pin.range.start;
+            pin.range = start + inside.start..start + inside.end;
+            pin.name.clone_from(&name);
         }
     }
     /// Identity correction retains the original, rather than adding an alias as

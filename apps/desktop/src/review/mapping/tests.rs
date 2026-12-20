@@ -372,7 +372,9 @@ fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_correction(
             let wide = app.pii.review.applied()[0].clone();
             let name = wide.step.name.clone().unwrap().name;
             let names = app.pii.review.names();
-            names.add_wording(&name, "Ann Lee").unwrap();
+            names
+                .add_wording(&name, "Ann Lee", mdoc_pii::names::How::Found)
+                .unwrap();
             names
                 .correct_wording(&name, "Mr Ann Lee", "Ann Lee")
                 .unwrap();
@@ -1064,4 +1066,35 @@ fn same_as_on_a_replaced_mention_of_one_category_saves(cx: &mut gpui::TestAppCon
 #[gpui::test]
 fn same_as_on_a_replaced_mention_of_another_category_saves(cx: &mut gpui::TestAppContext) {
     same_as_on_a_replaced_mention_saves(Category::Organization, cx);
+}
+
+/// Review again and Not a name on a forgotten name's alias are refused with
+/// the message other actions give, and the alias stays hers.
+#[gpui::test]
+fn a_forgotten_name_s_alias_never_becomes_plain_text(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        let source = "Ann met Lee.";
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.review = Default::default();
+        app.pii.reviewing = true;
+        (app.pii.review)
+            .add_manual(source, 0..3, Category::Person)
+            .unwrap();
+        app.apply_aliases(cx);
+        let ann = app.pii.review.applied()[0].clone();
+        let name = &ann.step.name.as_ref().unwrap().name;
+        app.pii.review.names().forget(name).unwrap();
+        for again in [false, true] {
+            app.pii.error = None;
+            match again {
+                true => app.undo_replacements([ann.id].into(), cx),
+                false => drop(app.not_a_name_now(vec![], vec![ann.id], vec![], cx)),
+            }
+            let refused = app.pii.error.as_ref().map(|error| error.to_string());
+            assert_eq!(refused.as_deref(), Some(mdoc_pii::NAME_FORGOTTEN));
+            assert_eq!(app.editor.read(cx).text(), "PERSON_1 met Lee.");
+            assert_eq!(app.pii.review.applied().len(), 1);
+        }
+    });
 }

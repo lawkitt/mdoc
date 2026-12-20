@@ -2,10 +2,10 @@
 //! door"): its rules ([`super::rules`]) are the same for the Vault's stored
 //! tables and for one in memory ([`crate::local_names`]).
 use super::{
-    NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
-    WordingId, rules::NewId,
+    Held, How, NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named,
+    Names, WordingId, rules::NewId,
 };
-use crate::{Category, restore::MAX_ALIAS_NUMBER, view};
+use crate::{Category, restore::MAX_ALIAS_NUMBER};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -136,9 +136,22 @@ impl Name {
         None
     }
 
+    /// How it holds the text of `wording`, when not simply as its own: by
+    /// every wording that stands for it, the most its own first.
+    pub fn held(&self, wording: &str) -> Option<Held> {
+        let so = |held: &Wording| match held.by {
+            By::Lent if held.left => Some(Held::TakenBack),
+            By::Lent => Some(Held::Lent),
+            _ if held.left => Some(Held::Left),
+            By::Given => Some(Held::Given),
+            By::Attached | By::Chosen => None,
+        };
+        self.standing_for(wording).map(so).min().flatten()
+    }
+
     /// Whether it holds the text of `wording` only as lent.
     pub fn lent(&self, wording: &str) -> bool {
-        (self.standing_for(wording)).all(|held| held.by == By::Lent)
+        Held::finds_none(self.held(wording))
     }
 
     /// The wordings that stand for `wording` now, itself among them.
@@ -158,7 +171,7 @@ impl Name {
     /// another name's.
     pub fn own(&self, wording: &str) -> Option<(&WordingId, &str)> {
         self.now(wording).or_else(|| {
-            let fullest = fullest(std::iter::once(self))?;
+            let fullest = primary(std::iter::once(self), &self.id)?;
             self.texts().find(|(id, _)| **id == fullest.wording)
         })
     }
@@ -190,15 +203,26 @@ impl Name {
     }
 
     pub(crate) fn view(&self) -> NameView {
+        let held: Vec<(WordingId, Held)> = (self.texts())
+            .filter_map(|(id, _)| Some((id.clone(), self.held(id)?)))
+            .collect();
+        let own = |id: &WordingId| {
+            let so = held.iter().find(|(other, _)| other == id);
+            Held::own(so.map(|(_, held)| *held))
+        };
+        // Its own words first: what a list shows of it.
+        let (mut wordings, others): (Vec<_>, Vec<_>) = (self.texts())
+            .map(|(id, text)| (id.clone(), Arc::from(text)))
+            .partition(|(id, _)| own(id));
+        wordings.extend(others);
         NameView {
             id: self.id.clone(),
             alias: self.alias.clone(),
             custom: self.custom,
             earlier: self.earlier.clone(),
             category: self.category,
-            wordings: (self.texts())
-                .map(|(id, text)| (id.clone(), Arc::from(text)))
-                .collect(),
+            wordings,
+            held,
             corrected: (self.wordings.iter())
                 .filter(|held| held.text().is_none())
                 .filter_map(|held| Some((held.id.clone(), self.now(&held.id)?.0.clone())))
@@ -297,44 +321,34 @@ impl NamesTable {
 
     /// The fullest of `id`'s own wordings, whatever it shows as.
     pub fn own_primary(&self, id: &str) -> Option<NameRef> {
-        fullest(self.name(id).filter(|name| !name.forgotten).into_iter())
+        primary(self.name(id).filter(|name| !name.forgotten).into_iter(), id)
     }
 
     /// The primary wording of the group `id` shows in, with the name that
-    /// holds it (docs/specs/names-replies.md): the fullest wording of the
-    /// name it shows as, else the fullest over the names merged into it.
-    /// `None` when that name is forgotten or no name of it holds one.
+    /// holds it ([`super::primary_of`]). `None` when the name it shows as is
+    /// forgotten or no name of it holds one.
     pub fn primary(&self, id: &str) -> Option<NameRef> {
         let shown = self.shown_id(id)?;
-        let name = self.name(shown)?;
-        if name.forgotten {
+        if self.name(shown)?.forgotten {
             return None;
         }
-        fullest(std::iter::once(name)).or_else(|| {
-            fullest((self.names.iter()).filter(|member| {
-                member.id != shown && !member.forgotten && self.shown_id(&member.id) == Some(shown)
-            }))
-        })
+        let group = (self.names.iter())
+            .filter(|member| !member.forgotten && self.shown_id(&member.id) == Some(shown));
+        primary(group, shown)
     }
 }
 
-/// The fullest wording `names` hold, by [`view::wording_rank`], the rule
-/// the reply restores by; on a tie the earliest name and its oldest wording.
-fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
-    let mut best: Option<((usize, bool, bool), NameRef)> = None;
-    for name in names {
-        for (id, wording) in name.texts() {
-            let rank = view::wording_rank(wording);
-            if best.as_ref().is_none_or(|(held, _)| rank > *held) {
-                let at = NameRef {
-                    name: name.id.clone(),
-                    wording: id.clone(),
-                };
-                best = Some((rank, at));
-            }
-        }
-    }
-    best.map(|(_, at)| at)
+/// The primary wording of `names`, a group that shows as the name `shown`.
+fn primary<'a>(names: impl Iterator<Item = &'a Name>, shown: &str) -> Option<NameRef> {
+    super::primary_of(names.flat_map(|name| {
+        (name.texts()).map(|(id, text)| {
+            let at = NameRef {
+                name: name.id.clone(),
+                wording: id.clone(),
+            };
+            (Held::own(name.held(id)), name.id == shown, text, at)
+        })
+    }))
 }
 
 /// How a door reaches its table: reads from memory, actions as one
@@ -434,29 +448,17 @@ impl<D: Door> Names for D {
         self.act(|table, new_id| table.name_wordings(asked, new_id))
             .map(|(answer, _)| answer)
     }
-    fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError> {
-        self.act(|table, _| table.add_wording(name, wording, By::Attached))
-            .map(|(answer, _)| answer)
+    fn held_besides(&self, category: Category, wording: &str, apart: &[NameId]) -> Option<NameRef> {
+        self.current().held_besides(category, wording, apart)
     }
-    fn give_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError> {
-        self.act(|table, _| table.add_wording(name, wording, By::Lent))
-            .map(|(answer, _)| answer)
-    }
-    fn hold_as(&self, name: &str, like: &str, wording: &str) -> Result<NameRef, NameError> {
-        self.act(|table, _| {
-            let by = (table.name(name))
-                .and_then(|held| Some((held, held.holding(like)?)))
-                .map_or(By::Attached, |(held, like)| {
-                    let by = |by| held.standing_for(like).any(|held| held.by == by);
-                    match (held.lent(like), by(By::Given)) {
-                        (true, _) => By::Lent,
-                        (false, true) => By::Given,
-                        (false, false) => By::Attached,
-                    }
-                });
-            table.add_wording(name, wording, by)
-        })
-        .map(|(answer, _)| answer)
+    fn add_wording(
+        &self,
+        name: &str,
+        wording: &str,
+        how: How<'_>,
+    ) -> Result<(NameRef, NameStep), NameError> {
+        self.act(|table, _| table.add_wording(name, wording, how))
+            .map(|((at, kind), _)| (at, NameStep::of_wordings(kind)))
     }
     fn new_name(
         &self,

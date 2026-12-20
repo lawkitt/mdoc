@@ -1949,10 +1949,16 @@ impl Review {
     /// surname's forms propagate too (#749). Each is its own name's, not
     /// its group's: a form matched to it is that name's wording (#1985).
     pub(super) fn known_people(&self) -> Vec<(u64, Arc<str>)> {
+        self.known_people_but(&HashSet::new())
+    }
+    /// [`Self::known_people`], but for what the variants `strays` propose,
+    /// whose names are being looked for.
+    pub(super) fn known_people_but(&self, strays: &HashSet<u64>) -> Vec<(u64, Arc<str>)> {
         let mut names: Vec<(u64, Arc<str>)> = self
             .variants()
             .iter()
             .filter(|v| v.category == Category::Person && !v.kept && !v.mentions.is_empty())
+            .filter(|v| !strays.contains(&v.id))
             .filter_map(|v| Some((self.own_identity(v.id)?, v.original.clone())))
             .collect();
         names.extend(self.applied().iter().filter_map(|a| {

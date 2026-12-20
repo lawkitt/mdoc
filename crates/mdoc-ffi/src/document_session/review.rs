@@ -821,7 +821,7 @@ impl ReviewText {
     /// replaced.
     fn name_finds(&mut self) -> Result<(), CoreError> {
         self.refresh();
-        (self.review.name_forgotten_finds()).map_err(CoreError::review)?;
+        (self.review.bring_up()).map_err(CoreError::review)?;
         Ok(())
     }
 

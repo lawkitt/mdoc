@@ -36,8 +36,11 @@ pub struct NameView {
     pub custom: bool,
     pub earlier: Vec<String>,
     pub category: Category,
-    /// Those that hold a text, oldest first.
+    /// Those that hold a text: its own words, then the others, each oldest
+    /// first.
     pub wordings: Vec<(WordingId, Arc<str>)>,
+    /// Each of them that is not simply its own, with how it is held.
+    pub held: Vec<(WordingId, Held)>,
     /// Each corrected one, with the one it stands for now.
     pub corrected: Vec<(WordingId, WordingId)>,
     pub forgotten: bool,
@@ -83,7 +86,7 @@ impl std::fmt::Display for NameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unknown(id) => write!(f, "no name {id}"),
-            Self::Forgotten(id) => write!(f, "name {id} is forgotten"),
+            Self::Forgotten(_) => f.write_str(crate::NAME_FORGOTTEN),
             Self::AliasHeld { alias, by } => write!(f, "alias {alias} belongs to name {by}"),
             Self::InvalidAlias => f.write_str("not a valid alias"),
             Self::Merged(id) => write!(f, "name {id} is merged into another"),
@@ -120,7 +123,66 @@ pub struct NameCheck {
     pub at: u64,
 }
 
+/// How a wording comes to a name: who puts it there
+/// (docs/specs/names-wordings.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How<'a> {
+    /// mdoc found or matched it.
+    Found,
+    /// The user, by Same as on one mention.
+    Lent,
+    /// The user corrected this wording of the name to it: it is held as that
+    /// one is.
+    Like(&'a str),
+}
+
+/// How a name holds a wording that is not simply its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Held {
+    /// By New alias on one mention: its own, a find of it the name's only
+    /// where nobody else holds it.
+    Given,
+    /// Its last find went to another name.
+    Left,
+    /// By Same as on one mention: no find of it is the name's.
+    Lent,
+    /// The action that brought it was undone: nobody's.
+    TakenBack,
+}
+
+impl Held {
+    /// Whether a wording held `so` is among its name's own words.
+    pub fn own(so: Option<Self>) -> bool {
+        matches!(so, None | Some(Self::Given))
+    }
+
+    /// Whether no find of a wording held `so` is its name's.
+    pub(crate) fn finds_none(so: Option<Self>) -> bool {
+        matches!(so, Some(Self::Lent | Self::TakenBack))
+    }
+}
+
+/// Which of `words` a name, or a group of them, reads as: the fullest own
+/// one, the named one's before another's, then the oldest
+/// (docs/specs/names-replies.md, Restoring). Each is given as whether it is
+/// an own word, whether it is the name's the group shows as, its text, and
+/// what to answer.
+pub fn primary_of<'a, T>(words: impl Iterator<Item = (bool, bool, &'a str, T)>) -> Option<T> {
+    (words.enumerate())
+        .max_by_key(|(at, (own, named, text, _))| {
+            let rank = crate::view::wording_rank(text);
+            (*own, *named, rank, std::cmp::Reverse(*at))
+        })
+        .map(|(_, (.., answer))| answer)
+}
+
 impl NameView {
+    /// How it holds `wording`, when not simply as its own.
+    pub fn held(&self, wording: &str) -> Option<Held> {
+        (self.held.iter())
+            .find(|(id, _)| id == wording)
+            .map(|(_, held)| *held)
+    }
     /// The wording `wording` stands for now, with its text, as
     /// [`Name::now`] reads it.
     pub fn now(&self, wording: &str) -> Option<&(WordingId, Arc<str>)> {
@@ -137,11 +199,10 @@ impl NameView {
     /// [`Name::own`] reads them.
     pub fn own(&self, wording: &str) -> Option<&(WordingId, Arc<str>)> {
         self.now(wording).or_else(|| {
-            (self.wordings.iter().enumerate())
-                .max_by_key(|(at, (_, text))| {
-                    (crate::view::wording_rank(text), std::cmp::Reverse(*at))
-                })
-                .map(|(_, held)| held)
+            primary_of(
+                (self.wordings.iter())
+                    .map(|held| (Held::own(self.held(&held.0)), true, held.1.as_ref(), held)),
+            )
         })
     }
     /// The id it holds `text` under.
@@ -153,6 +214,34 @@ impl NameView {
 }
 
 impl NameStep {
+    /// A step that checks no name: who has a wording.
+    pub(crate) fn of_wordings(kind: NameStepKind) -> Self {
+        Self {
+            checks: Vec::new(),
+            kind,
+        }
+    }
+
+    /// The step that made `name`, a new name's wording put there by `by`:
+    /// its Undo takes the wording back.
+    pub(crate) fn brought(name: &NameRef, by: By) -> Self {
+        let held = |by, left| HeldAs {
+            name: name.name.clone(),
+            wording: name.wording.clone(),
+            by,
+            left,
+        };
+        Self::of_wordings(NameStepKind::Wordings(vec![(
+            held(By::Lent, true),
+            held(by, false),
+        )]))
+    }
+
+    /// Whether it changed nothing, so there is nothing to take back.
+    pub fn is_empty(&self) -> bool {
+        matches!(&self.kind, NameStepKind::Wordings(changed) if changed.is_empty())
+    }
+
     /// The revision the step accepts for `name`.
     pub fn at(&self, name: &str) -> Option<u64> {
         (self.checks.iter())
@@ -274,6 +363,10 @@ pub trait Names: Send + Sync {
     /// What `name_wordings` answers for a wording some name holds, read
     /// without writing; `None` when none does, or only as lent.
     fn held(&self, category: Category, wording: &str) -> Option<Named>;
+    /// Whose `wording` is for a find that had a name, or none, before: the
+    /// one name that holds it as its own, but for `apart`; one the user gave
+    /// it only where nobody else does. None when there is no such one.
+    fn held_besides(&self, category: Category, wording: &str, apart: &[NameId]) -> Option<NameRef>;
     /// The one name the user chose for `wording`, by a Rename or a merge
     /// that stands: a new find is that one's.
     fn chosen(&self, category: Category, wording: &str) -> Option<NameRef>;
@@ -283,14 +376,15 @@ pub trait Names: Send + Sync {
 
     /// One answer per ask, in order, in one transaction.
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError>;
-    /// The id `name` holds `wording` under, else a new one, attached.
-    fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
-    /// [`Self::add_wording`] as the user lends it, with one mention: no new
-    /// find of it is `name`'s.
-    fn give_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
-    /// [`Self::add_wording`] as `name` holds `like`, which `wording` corrects:
-    /// given or lent as that is, else attached.
-    fn hold_as(&self, name: &str, like: &str, wording: &str) -> Result<NameRef, NameError>;
+    /// The id `name` holds `wording` under, else a new one, put there `how`,
+    /// with the step an action of the user's keeps: its Undo takes the
+    /// wording back. The step is empty when the name held it.
+    fn add_wording(
+        &self,
+        name: &str,
+        wording: &str,
+        how: How<'_>,
+    ) -> Result<(NameRef, NameStep), NameError>;
     /// One new name holding `wordings`, attached: one reference for each.
     fn new_name(
         &self,

@@ -588,6 +588,17 @@ fn a_review_of_a_document_converted_on_open_saves(cx: &mut TestAppContext) {
 /// table names in memory; the next write joins them, and it saves.
 #[gpui::test]
 fn names_that_did_not_join_join_at_the_next_write(cx: &mut TestAppContext) {
+    names_join_at_the_next_write(cx, false);
+}
+
+/// The same once a New alias on the replaced mention is undone: the name
+/// Undo took back joins too.
+#[gpui::test]
+fn names_join_at_the_next_write_after_an_undone_new_alias(cx: &mut TestAppContext) {
+    names_join_at_the_next_write(cx, true);
+}
+
+fn names_join_at_the_next_write(cx: &mut TestAppContext, undone: bool) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on(cx, dir.path(), Session::default());
     cx.dispatch_action(New);
@@ -608,6 +619,12 @@ fn names_that_did_not_join_join_at_the_next_write(cx: &mut TestAppContext) {
             .add_manual(&text, 0..12, mdoc_pii::Category::Person)
             .unwrap();
         view.apply_all_pii(&PiiApplyAll, window, cx);
+        if undone {
+            let replaced = view.pii.review().applied()[0].id;
+            view.assign_mention(replaced, None, cx).unwrap();
+            view.editor
+                .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
+        }
     });
     cx.run_until_parked();
     wait(cx, 1000);

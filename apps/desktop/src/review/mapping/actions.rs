@@ -327,7 +327,7 @@ impl DocumentView {
         };
         // A name forgotten since, still to decide here, is someone new: the
         // action is tried again on them.
-        match self.pii.review.name_forgotten_finds() {
+        match self.pii.review.bring_up() {
             Ok(false) => {}
             named => {
                 self.pii.error = named
@@ -445,23 +445,8 @@ impl DocumentView {
             .iter()
             .map(|p| (p.range.clone(), p.after.to_string()))
             .collect();
-        // A mention given a name and applied at once is pinned by no
-        // assignment below: its wording joins that name before the
-        // replacement is prepared (#1670's review, finding 4).
-        if !matches!(apply, Applying::Nothing) {
-            let chosen: Vec<_> = (assignments.iter())
-                .filter(|(range, _)| edits.iter().any(|(r, _)| r == range))
-                .cloned()
-                .collect();
-            if let Err(error) = self.pii.review.choose_names(&chosen) {
-                self.pii.review.restore_identity_snapshot(old);
-                self.pii.error = Some(error);
-                cx.notify();
-                return;
-            }
-        }
-        // A replaced mention moved to another name brings that name its
-        // words first, or nothing changes (#1971).
+        // A mention moved to another name brings that name its words first,
+        // or nothing changes (#1971; #1670's review, finding 4).
         let every_wording = matches!(
             action,
             MappingAction::Scoped {

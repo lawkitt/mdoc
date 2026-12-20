@@ -136,6 +136,41 @@ fn a_move_where_a_name_was_forgotten_asks_and_a_move_back_restores_it() {
     assert!(reopened_knows(&vault, &id, "Ann Lee"));
 }
 
+/// The move's question calls a forgotten name by its own words, not by one
+/// lent to it with one mention.
+#[test]
+fn the_question_names_the_forgotten_person_not_a_lent_word() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Alexander met Bob. Alexander left.";
+    let found = ["Alexander", "Bob"];
+    let (letter, stored) = saved(&vault, Some(&project), text, &found, "Letter");
+    let to = |project| {
+        vault
+            .move_document(stored.id.clone(), project, vec![])
+            .unwrap()
+    };
+    to(None).done().unwrap();
+    drop(letter);
+    let letter = reopened(&vault, &stored.id).0;
+    let people = in_order(&letter);
+    let same = ReviewAction::SameAs {
+        mention: people[2].id,
+        scope: crate::document_session::review::Scope::This,
+        target: people[1].identity.unwrap(),
+    };
+    letter.review(same).unwrap();
+    letter.save_into_vault(vault.clone()).unwrap();
+    let bob = named(&names(&vault, &project), "Bob").id.clone();
+    (vault.forget_name(project.clone(), bob.clone(), vec![bob])).unwrap();
+    let MoveAnswer::Asks { names: asked } = to(Some(project)) else {
+        panic!("it moved without asking");
+    };
+    let asked: Vec<_> = asked.iter().map(|name| name.text.as_str()).collect();
+    assert_eq!(asked, ["Bob"]);
+}
+
 /// #1984: a mention given a New alias while still proposed, its document
 /// moved to another Project, which knows Bob or not: its name there holds
 /// its wording, and it replaces and saves, after a reopen too.

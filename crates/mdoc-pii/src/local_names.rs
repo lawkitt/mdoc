@@ -224,7 +224,11 @@ mod tests {
         let mut step = names
             .correct_wording(&ann, "Mr Ann Lee", "Ann Lee")
             .unwrap();
-        let again = names.add_wording(&ann, "Mr Ann Lee").unwrap().wording;
+        let again = names
+            .add_wording(&ann, "Mr Ann Lee", crate::names::How::Found)
+            .unwrap()
+            .0
+            .wording;
         names.undo(&mut step).unwrap();
         assert_eq!(names.redo(&mut step), Err(NameError::Changed));
         let view = names.name(&ann).unwrap();

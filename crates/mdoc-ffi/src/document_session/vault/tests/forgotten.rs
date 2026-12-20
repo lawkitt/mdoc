@@ -290,6 +290,34 @@ fn a_mark_or_a_proposal_of_an_open_document_outlives_a_forget() {
     }
 }
 
+/// Not a name on a forgotten name's alias is refused, so the alias stays
+/// hers: moved back home, it reads as it did.
+#[test]
+fn not_a_name_on_a_forgotten_name_s_alias_is_refused() {
+    for scope in [Scope::This, Scope::All] {
+        let case = format!("{scope:?}");
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let stored = saved(&vault, None, "Bob Hart left.", &["Bob Hart"], "Letter").1;
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let to = |project| vault.move_document(stored.id.clone(), project, vec![]);
+        to(Some(project.clone())).unwrap().done().unwrap();
+        forget_group(&vault, &project, &id_of(&vault, &project, "Bob Hart")).unwrap();
+        let letter = reopened(&vault, &stored.id).0;
+        let before = letter.snapshot().unwrap();
+        let mention = before.mentions[0].id;
+        let refused = letter.review(ReviewAction::NotAName { mention, scope });
+        let refused = refused.expect_err(&case).to_string();
+        assert_eq!(refused, "This name was forgotten.", "{case}");
+        let after = letter.snapshot().unwrap();
+        assert_eq!((after.text, after.mentions), (before.text, before.mentions));
+        letter.save_into_vault(vault.clone()).expect(&case);
+        to(None).unwrap().done().unwrap();
+        let home = reopened(&vault, &stored.id).1;
+        assert_eq!(home.mentions[0].original, "Bob Hart", "{case}");
+    }
+}
+
 /// A name that is live with no words, brought by a link alone: its alias
 /// is none of them, so Fix the words has nothing to start from.
 #[test]

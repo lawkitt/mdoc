@@ -11,4 +11,8 @@
   written out. A reply box follows the Project its reply belongs to, also
   after its document has left (fixes #1960, fixes #1996).
 - **Same as on one mention settles that mention only.** A new mention of the
-  same word is no longer taken for that person (#1960).
+  same word is no longer taken for that person, and a reply to another
+  mention still restores that person's own name (#1960).
+- **A forgotten name's alias stays.** Review again and Not a name no longer
+  turn it into plain text, which moving the document back could not restore
+  (#1960).

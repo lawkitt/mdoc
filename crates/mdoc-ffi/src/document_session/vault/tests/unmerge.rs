@@ -291,7 +291,7 @@ fn undo_of_a_merge_made_here_gives_each_its_person_at_once() {
 
 /// Two names merged in the names list, and a document that knows only one
 /// of them: its mention shows the group's alias while they are one, and
-/// its own after the Unmerge (case H of #1972 stays open).
+/// its own after the Unmerge.
 #[test]
 fn a_document_that_knows_one_of_two_merged_names_follows_their_unmerge() {
     let scratch = Scratch::new();

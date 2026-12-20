@@ -120,8 +120,8 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   own alias, not the group's.
 - Every other action on a forgotten name is `Forgotten`: none adds a
   wording, renames it or moves its link.
-- A name only proposed when it is forgotten stays proposed: its finds are
-  of no name at the next open, and of a new one when they are replaced.
+- A name only proposed when it is forgotten stays proposed
+  ([names-wordings.md](names-wordings.md#a-find-still-to-decide)).
 - Every action takes the name given, linked or not. The names list's row
   is a group and acts on the name it shows as: its Rename, category,
   Merge and Forget pass that name, its Unmerge one linked name

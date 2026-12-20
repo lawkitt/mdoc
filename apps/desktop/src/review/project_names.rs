@@ -82,7 +82,7 @@ impl DocumentView {
             self.follow_names(cx);
             cx.emit(crate::workspace::TabEvent::NamesReloaded);
         }
-        let named = changed.map(|_| self.pii.review.name_forgotten_finds());
+        let named = changed.map(|_| self.pii.review.bring_up());
         if let Some(Err(error)) = &named {
             self.pii.error = Some(error.clone());
             cx.notify();

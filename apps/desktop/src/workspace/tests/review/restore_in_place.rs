@@ -113,7 +113,9 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
                 match names.alias_holder(&e.alias) {
                     Some(id) => {
                         for wording in &originals {
-                            names.add_wording(&id, wording).unwrap();
+                            names
+                                .add_wording(&id, wording, mdoc_pii::names::How::Found)
+                                .unwrap();
                         }
                     }
                     None => {

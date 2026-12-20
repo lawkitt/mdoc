@@ -85,6 +85,8 @@ impl DocumentView {
         let refs: Vec<NameRef> = (saved.wordings.iter())
             .filter_map(|wording| wording.name.as_ref())
             .chain(saved.applied.iter().map(|applied| &applied.name))
+            // A mark Undo took back still names its wording (Decision 55).
+            .chain(&saved.left_off)
             .cloned()
             .chain(pins)
             .collect();

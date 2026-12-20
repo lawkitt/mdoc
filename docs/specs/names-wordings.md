@@ -15,7 +15,13 @@ A wording in a name's entry is one of four, by who put it there:
 - **chosen**: a Rename of every mention decided it. A new find is its name's.
 
 Beside that it may have **left**: its last find went to another name. Places
-already replaced, and replies, still read it.
+already replaced still read it. A wording that came to its name by an action
+Undo took back is **taken back**, stored as lent and left: nobody's, as if it
+had not come, but for a place or a reply of a name with no other words.
+
+A name's **own** words are the attached, given and chosen that have not left.
+Replies, a move's question and every list show it by them
+([names-replies.md](names-replies.md#restoring)).
 
 A merge or a Rename decides the attached and the chosen, not a given or lent
 one nor one that left
@@ -29,12 +35,12 @@ wording with its name and decides no find.
 
 | Action | attached | given, lent | chosen | left |
 | --- | --- | --- | --- | --- |
-| A scan finds it again | stays | given: stays; lent: another name's | the find is this name's | back, attached |
+| A scan finds it again, in any letter case | stays | given: stays; lent: another name's | the find is this name's | back, attached |
 | Propagation finds another full name | leaves, unless its group decided it or it is marked here | stays | stays | stays |
 | Mark by hand | stays; this document's mark is never moved | stays | stays | stays |
 | New alias, Same as on one mention: the name that gets it | new: given, lent | stays | stays | stays |
 | the same: the name that loses it | leaves with its last mention here, unless its group decided it | stays | stays, the mention alone is the other name's | stays |
-| their Undo and Redo | back as it was, or left again, unless changed since | stays | stays | the same |
+| their Undo and Redo, and those of Same as on every mention and Fix the words | a word they brought: taken back, or as it was; one they took: back as it was, or left again; unless changed since | same | same | same |
 | Same as on every mention of one wording: the name that gets it | chosen | chosen | chosen | chosen |
 | the same: the name that loses it | leaves | leaves | leaves, no longer chosen | stays |
 | Rename of every mention | chosen; a merged name's: `renamed` | stays | stays | stays |
@@ -53,6 +59,24 @@ wording with its name and decides no find.
 Undo and Redo change only a wording still as the step left it: one another
 document's step changed since stays as it is.
 
+## A find still to decide
+
+An open, a follow and every action bring each find still to decide up to the
+table first, in one function, so a document left open and one opened again
+agree.
+
+- Its wording corrected since: it is the new words' find. Marked by hand
+  again, the old words are its name's again.
+- Its name forgotten since, or holding the wording only as lent: the next
+  open or action names it anew, as a scan of this text groups what it finds.
+  A follow leaves it proposed, so Forget does not bring the name back at once.
+- It goes to a name the user gave the wording only where nobody else holds it,
+  and never to one a mention here was given to. A mention whose name the user chose is
+  someone of its own, the same for every place of that name.
+- It stays proposed in every state Undo and Redo reach.
+
+## Who holds one wording
+
 - A wording two names hold that show apart, none of them having decided it,
   is `Several`: a name that lost its last find still counts as a holder, and
   one that holds it as lent only beside such a name.
@@ -64,7 +88,5 @@ document's step changed since stays as it is.
 - Nothing stores how many mentions another document has of a wording, so one
   that left with the last mention of one document has left for all; a Rename
   then asks again rather than decide for a name the user took it from.
-- A given or lent wording stays so when Undo takes the mention back. It decides
-  nothing.
 - A mark by hand is the document's, not the table's: another document's find
   of that wording is an attached one.

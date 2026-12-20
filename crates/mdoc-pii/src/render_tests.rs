@@ -423,6 +423,7 @@ fn an_exact_custom_alias_wins_over_a_loose_generated_spelling() {
             earlier: Vec::new(),
             category: Category::Person,
             wordings: vec![("0".into(), wording.into())],
+            held: Vec::new(),
             corrected: Vec::new(),
             forgotten: false,
             merged_into: into.map(Into::into),
@@ -448,7 +449,8 @@ fn over(door: Arc<dyn Names>, text: &str) -> Review {
 #[test]
 fn a_name_in_use_has_its_new_wording_proposed() {
     let (mut review, mut editor, door, _, bob) = ann_and_bob();
-    door.add_wording(&bob, "Bobby").unwrap();
+    door.add_wording(&bob, "Bobby", crate::names::How::Found)
+        .unwrap();
     editor.step(&mut review, &[(22..22, " Bobby left.".into())]);
     assert_eq!(review.propose_known(&editor.text), 1);
     assert_eq!(proposed(&review), [("Bobby".into(), "PERSON_2".into())]);
@@ -726,10 +728,7 @@ fn a_group_forgotten_whole_shows_each_name_as_itself_at_once() {
     editor.render(&mut review, rendering);
     assert_eq!(editor.text, "PERSON_1 met PERSON_1.");
     crate::tests::forget_in_door(&mut review, &ann);
-    // Neither name has an identity here now, so no render of names
-    // corrects it: the forgotten names' own render does.
-    assert!(review.rendering(&editor.text.clone()).unwrap().is_empty());
-    let rendering = review.rendering_forgotten(review.forgotten(), &editor.text.clone());
+    let rendering = review.rendering(&editor.text.clone()).unwrap();
     editor.render(&mut review, rendering);
     assert_eq!(editor.text, "PERSON_1 met PERSON_2.");
 }

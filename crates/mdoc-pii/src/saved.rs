@@ -11,7 +11,7 @@ use crate::{
     candidates::Candidates,
     discovery::{cue_after, cue_before},
     identities::{IdentityStore, normalization_key},
-    names::{NameId, NameRef, NameView, Named, Names, WordingId},
+    names::{NameId, NameRef, NameView, Names, WordingId},
     tracking::{self, ReplacementPlan, StepName},
     valid_replacement,
 };
@@ -501,7 +501,7 @@ impl Review {
 
     /// The keys of identity `identity`'s names: its own, then those its
     /// door's table links into it.
-    fn group_keys(&self, identity: u64) -> Vec<String> {
+    pub(crate) fn group_keys(&self, identity: u64) -> Vec<String> {
         let own = self.identity(identity).map(|i| i.key.clone());
         (own.into_iter())
             .chain(self.merged_keys(identity))
@@ -596,14 +596,7 @@ impl Review {
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
         let left_off = saved.left_off.clone();
-        // A mention still to decide that its user split off from its
-        // wording's name stays apart from it, its own name forgotten since.
-        let split: Vec<SavedAssignment> = (saved.assignments.iter())
-            .filter(|pin| names.name(&pin.name).is_some_and(|name| name.forgotten))
-            .filter(|pin| saved.pending.iter().any(|m| m.range == pin.range))
-            .cloned()
-            .collect();
-        let (mut review, proposals) = saved.open(text, names, history)?;
+        let mut review = saved.open(text, names, history)?;
         review.left_off = left_off;
         // Each step is its occurrence's own.
         for applied in &mut review.tracking.applied {
@@ -631,74 +624,17 @@ impl Review {
         for (pin, name) in review.tracking.assignments.iter_mut().zip(names) {
             pin.name = name;
         }
-        // Each proposal takes a name (#1653, item 6): the one name that
-        // holds its wording already, which a review of the same document
-        // reopened before gave it, else a new one, as discovery names a
-        // wording it finds; a name this review has already, its identity
-        // (#1670's review, finding 6). Each spelling it has is the name's
-        // wording, as discovery remembers a spelling it finds of a known
-        // identity.
-        for (id, category, wordings) in &proposals {
-            let door = review.names.names.clone();
-            let held = match door.held(*category, &wordings[0].1) {
-                Some(Named::One(held)) => Some(held),
-                _ => None,
-            };
-            let id = match held
-                .as_ref()
-                .and_then(|held| review.identity_by_key(&held.name))
-            {
-                Some(existing) => {
-                    for (variant, _) in wordings {
-                        (review.link_variant(*variant, existing))
-                            .map_err(|_| RestoreError::Mismatch)?;
-                    }
-                    existing
-                }
-                None => {
-                    let held = held
-                        .and_then(|held| Some((held.name.clone(), door.name(&held.name)?.alias)));
-                    let (key, alias) = match held {
-                        Some(held) => held,
-                        None => review.issue(*category, Some(&wordings[0].1)),
-                    };
-                    let identity = Identity {
-                        id: *id,
-                        key,
-                        alias,
-                        category: *category,
-                        owner: None,
-                        custom_alias: false,
-                    };
-                    review.identities.add(identity, door.as_ref());
-                    *id
-                }
-            };
-            for (_, wording) in &wordings[1..] {
-                review.remember_normalized(wording, *category, id);
-            }
-        }
-        if !proposals.is_empty() {
-            review.sync_identity_variants();
-        }
-        for pin in split {
-            let Some(wording) = text.get(pin.range.clone()) else {
-                continue;
-            };
-            let door = review.names.names.clone();
-            let category = door.name(&pin.name).map_or(Category::Other, |n| n.category);
-            let (key, alias) = review.issue(category, Some(wording));
-            let name = number(door.as_ref(), &key, wording);
-            let identity = review.add_identity(category, Some(wording.to_owned()), key, alias);
-            review.tracking.put_pin(pin.id, pin.range, identity, name);
-        }
+        // Each proposal takes a name, as a scan of this text would give it
+        // one. What its door refuses stays a proposal of none.
+        let _ = review.bring_up();
         review.regroup();
         Ok(review)
     }
 
     /// Its names follow the groups its door's table has now: one merged
     /// into another, there or elsewhere since, shows as its group; one
-    /// unmerged or forgotten shows as itself (#1696).
+    /// unmerged or forgotten shows as itself (#1696). A find whose words a
+    /// name corrected since follows them.
     pub fn regroup(&mut self) {
         self.follow_links();
         let door = self.names.names.clone();
@@ -733,6 +669,7 @@ impl Review {
                 self.revision.advance();
             }
         }
+        self.follow_corrected();
     }
 
     /// The identities here show as the groups its door's table has now.
@@ -875,14 +812,14 @@ impl SavedReview {
 
     /// The review it holds over `text`, at editor history state `history`,
     /// its door `names`: an identity for each name it refers to and each
-    /// name those show as, numbered from `next_id`, and one for each
-    /// proposal's wordings, which `restore_names` names.
+    /// name those show as, numbered from `next_id`, and one with no name for
+    /// each proposal's wordings ([`Review::bring_up`]).
     fn open(
         mut self,
         text: &str,
         names: Arc<dyn Names>,
         history: u64,
-    ) -> Result<(Review, Vec<Proposal>), RestoreError> {
+    ) -> Result<Review, RestoreError> {
         let door = names.clone();
         let names = door.as_ref();
         if self.format > FORMAT {
@@ -945,12 +882,15 @@ impl SavedReview {
                         None => *id == name.wording,
                     });
                     // Corrected since, or lacking here: discovery looks
-                    // again, and proposes the name's words of now.
-                    if !same {
-                        awaiting_discovery = true;
-                        continue;
+                    // again. One shown still follows its name's words of
+                    // now ([`Review::regroup`]).
+                    awaiting_discovery |= !same;
+                    let corrected = held.is_some_and(|(id, _)| *id != name.wording);
+                    match (held, first) {
+                        (Some((_, text)), _) if same => text.to_string(),
+                        (_, Some(range)) if corrected => at(range),
+                        _ => continue,
                     }
-                    held.map(|(_, text)| text.to_string()).unwrap_or_default()
                 }
                 (None, Some(range)) if wording.category.is_some() => at(range),
                 (None, _) => {
@@ -1058,7 +998,9 @@ impl SavedReview {
             });
         }
         let assignments = (self.assignments.iter())
-            .filter(|a| live(&a.name))
+            // One still to decide stays apart from its wording's name, its
+            // own forgotten since.
+            .filter(|a| live(&a.name) || self.pending.iter().any(|m| m.range == a.range))
             .map(|a| tracking::Assignment {
                 id: a.id,
                 range: a.range.clone(),
@@ -1116,18 +1058,7 @@ impl SavedReview {
                 }
             })
             .collect();
-        // A proposal's identity has no name yet: `restore_names` gives it
-        // one, as discovery gives a wording it finds.
-        // Each with its wordings and the variants that spell them.
-        let mut proposals: Vec<Proposal> = (store.proposals.iter())
-            .map(|&(id, category, _)| {
-                let wordings = (variants.iter())
-                    .filter(|v| v.identity == id)
-                    .map(|v| (v.id, v.original.to_string()));
-                (id, category, wordings.collect::<Vec<_>>())
-            })
-            .collect();
-        identities.extend(proposals.iter().map(|&(id, category, _)| Identity {
+        identities.extend(store.proposals.iter().map(|&(id, category, _)| Identity {
             id,
             alias: String::new(),
             category,
@@ -1169,8 +1100,7 @@ impl SavedReview {
         if review.awaiting_discovery {
             review.refresh(text);
         }
-        proposals.retain(|(_, _, wordings)| !wordings.is_empty());
-        Ok((review, proposals))
+        Ok(review)
     }
 
     /// This review over a table where `alias` gives the alias a name shows,
@@ -1287,10 +1217,6 @@ fn moved_to(edits: &[(Range<usize>, usize)], at: usize, end: bool) -> usize {
     }
     at.saturating_add_signed(delta)
 }
-
-/// A proposal's identity, its category, and its wordings with the variants
-/// that spell them: no name holds them yet.
-type Proposal = (u64, Category, Vec<(u64, String)>);
 
 /// The identities a restore makes: one per name, numbered from the saved
 /// review's next id in the order they are asked for.

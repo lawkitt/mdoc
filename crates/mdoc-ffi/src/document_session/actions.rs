@@ -303,7 +303,7 @@ impl Document {
             action,
             A::Rename { .. } | A::SetCategory { .. } | A::SameAs { .. } | A::NewAlias { .. }
         ) {
-            (self.review.review.name_forgotten_finds()).map_err(CoreError::review)?;
+            (self.review.review.bring_up()).map_err(CoreError::review)?;
         }
         match action {
             A::Replace { mention, scope } => {

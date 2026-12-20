@@ -171,7 +171,8 @@ impl DocumentView {
                     .push(PanelItem::Mention(c.id, c.range.clone()));
             }
         }
-        for a in review.applied() {
+        // A name its table forgot has no row (Decision 16): its alias stays.
+        for a in (review.applied().iter()).filter(|a| !review.of_forgotten_name(a)) {
             add(a.step.identity, review.applied_wording(a), Some(true));
             members
                 .entry(a.step.identity)
