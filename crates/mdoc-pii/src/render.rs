@@ -212,6 +212,9 @@ impl Review {
         // A name merged into another shows as its group (finding 4).
         self.regroup();
         self.refresh(text);
+        // A form still waiting joins the one full name here that it fits.
+        let people = self.people();
+        self.relink_forms(&people, false);
         proposed
     }
 }

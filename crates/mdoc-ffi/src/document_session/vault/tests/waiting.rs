@@ -112,3 +112,29 @@ fn a_mention_given_by_hand_stays_whose_it_is_after_a_correction_elsewhere() {
         .each_ref()
         .map(String::as_str));
 }
+
+/// Two people of one surname in a Project stay two, and a lone surname in
+/// a letter with both joins neither, through an open and through a scan;
+/// in a letter with one of them, it is that one's.
+#[test]
+fn two_people_of_one_surname_never_join() {
+    const TWO: &str = "C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Mr Ann Lee \
+         / E: doc Alex met Bob. Alex Lee left. Alex sat. / E: scan Alex Lee \
+         / doc Ann Lee met Alex Lee. Lee sat. / ";
+    let ways = [
+        "scan Ann Lee|Alex Lee|Lee / reopen / ",
+        "scan Lee / scan Ann Lee|Alex Lee / ",
+        "scan Lee / reopen / scan Ann Lee|Alex Lee / reopen / ",
+        "C: scan Lee / scan Ann Lee|Alex Lee / reopen / ",
+    ];
+    let checks = [
+        "differ Ann Lee|Alex Lee",
+        "differ Ann Lee|Lee",
+        "differ Alex Lee|Lee",
+        "C: alike Mr Ann Lee|Lee",
+    ];
+    let scripts: Vec<String> = (ways.iter())
+        .flat_map(|way| checks.map(|check| format!("{TWO}{way}{check}")))
+        .collect();
+    all(&scripts.iter().map(String::as_str).collect::<Vec<_>>());
+}

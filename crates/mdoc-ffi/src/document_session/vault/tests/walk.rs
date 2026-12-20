@@ -1,10 +1,11 @@
 //! Random steps in up to three letters of one Project, and what must hold
 //! after each one, whoever is named how. A short run goes with the other
-//! tests; `MDOC_WALK_COUNT` sequences from `MDOC_WALK_SEED` make a long one
-//! (`MDOC_WALK_JOBS` at a time, `MDOC_WALK_RULE` for one rule alone).
+//! tests. Any of `MDOC_WALK_COUNT` sequences (1,000), from `MDOC_WALK_SEED`
+//! (0), `MDOC_WALK_JOBS` at a time (4), makes a long one, which plays every
+//! known case too; `MDOC_WALK_RULE` checks one rule alone.
 //! What it finds it prints shortened, as a script to play again
-//! (`MDOC_WALK_SCRIPT`) and to pin: fixed, in `waiting.rs`; in [`KNOWN`]
-//! while its issue is open.
+//! (`MDOC_WALK_SCRIPT`) and to pin: in [`KNOWN`] while its issue is open,
+//! then in [`FIXED`].
 use super::{
     play::{Letters, Undone, mentions},
     *,
@@ -70,31 +71,12 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
+const KNOWN: [(&str, &str, u32); 9] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
         "a save is never refused",
         2005,
-    ),
-    (
-        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. \
-         / C: doc Bob Penrow met Alex. Penrow left. Bob sat. / C: scan Penrow|Alex|Penrow \
-         / B: reopen / B: mark Bob Penrow",
-        "a lone surname is its own letter's",
-        2006,
-    ),
-    (
-        "A: doc Lee Kim ran. Lee sat. / B: doc Lee Kim ran. Lee sat. / A: scan Lee \
-         / B: scan Lee Kim / A: reopen",
-        "a lone surname is its own letter's",
-        2006,
-    ),
-    (
-        "A: doc Lee Kim ran. Lee sat. / C: doc Mr Ann Lee met Bob. Lee paid. \
-         / C: scan Mr Ann Lee / A: reopen / A: scan Lee Kim",
-        "a lone surname is no other letter's",
-        2006,
     ),
     (
         "A: doc Lee Kim ran. Lee sat. / A: scan Lee Kim / A: all / A: keep-one Lee Kim \
@@ -112,14 +94,6 @@ const KNOWN: [(&str, &str, u32); 14] = [
         "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
          / C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Ann / A: scan Lee|Ann Lee|Lee \
          / A: all / A: fix Ann Lee|Ann",
-        "an alias restores its own words",
-        2007,
-    ),
-    (
-        "A: doc Анна Петрова писала. Анны Петровой нет. \
-         / B: doc Анна Петрова писала. Анны Петровой нет. / B: scan Петровой \
-         / A: scan Анны Петровой|Анна Петрова|Анна / B: mark Анны Петровой \
-         / A: keep Анны Петровой / A: scan Анна Петрова / B: all",
         "an alias restores its own words",
         2007,
     ),
@@ -151,17 +125,44 @@ const KNOWN: [(&str, &str, u32); 14] = [
         2007,
     ),
     (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Lee / A: mark Mr Ann Lee \
+         / A: scan Ann Lee / A: undo",
+        "a lone surname is its own letter's",
+        2007,
+    ),
+];
+
+/// Sequences that broke a rule until their issue was fixed: each breaks
+/// none now.
+const FIXED: [(&str, u32); 5] = [
+    (
+        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. \
+         / C: doc Bob Penrow met Alex. Penrow left. Bob sat. / C: scan Penrow|Alex|Penrow \
+         / B: reopen / B: mark Bob Penrow",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / B: doc Lee Kim ran. Lee sat. / A: scan Lee \
+         / B: scan Lee Kim / A: reopen",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / C: doc Mr Ann Lee met Bob. Lee paid. \
+         / C: scan Mr Ann Lee / A: reopen / A: scan Lee Kim",
+        2006,
+    ),
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. \
+         / B: doc Анна Петрова писала. Анны Петровой нет. / B: scan Петровой \
+         / A: scan Анны Петровой|Анна Петрова|Анна / B: mark Анны Петровой \
+         / A: keep Анны Петровой / A: scan Анна Петрова / B: all",
+        2007,
+    ),
+    (
         "A: doc Mr Ann Lee met Bob. Lee paid. \
          / B: doc Mr Ann Lee came. Mr Ann Lee ran. Alex sat. \
          / B: scan Ann Lee|Ann Lee|Ann Lee / A: scan Lee|Bob|Ann Lee / B: mark Mr Ann Lee \
          / A: forget Ann Lee / A: all / B: undo",
-        "an alias restores its own words",
-        2007,
-    ),
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Lee / A: mark Mr Ann Lee \
-         / A: scan Ann Lee / A: undo",
-        "a lone surname is its own letter's",
         2007,
     ),
 ];
@@ -471,7 +472,9 @@ impl Walk {
     }
 
     /// Nothing joins two people or splits one but an action that says so; in
-    /// another letter, only one on the names themselves.
+    /// another letter, only one on the names themselves. Opened again, a
+    /// letter may join a proposal nobody decided to its one full name that
+    /// it fits.
     fn one_person_stays_one(
         &self,
         acted: &str,
@@ -503,6 +506,13 @@ impl Walk {
                     let (Some(a), Some(b)) = (now(one), now(two)) else {
                         continue;
                     };
+                    let joins = |p: &&Place| {
+                        p.alias == a || joins_its_full_name(p, &a, &after[letter], &self.decided)
+                    };
+                    let opened = verb == "reopen" && letter == acted;
+                    if a == b && opened && [one, two].iter().all(joins) {
+                        continue;
+                    }
                     if (one.alias == two.alias) != (a == b) {
                         let what = format!(
                             "{letter} after {act}: {} {}, {} {}, now {a}, {b}",
@@ -521,12 +531,6 @@ impl Walk {
     fn a_lone_surname_is_its_letter_s(&self, views: &Views) -> Result<(), Broken> {
         for (letter, places) in views {
             let known = |p: &&Place| p.state != MentionState::Kept && !p.forgotten;
-            let name = |p: &Place| -> Vec<String> {
-                (p.words.split(' '))
-                    .filter(|word| !TITLES.contains(word))
-                    .map(str::to_owned)
-                    .collect()
-            };
             for lone in (places.iter()).filter(|p| p.state == MentionState::Proposed) {
                 let own = name(lone);
                 if own.len() != 1 || self.decided.contains(&lone.words) {
@@ -695,6 +699,33 @@ fn shortened(mut steps: Vec<String>, rule: &str) -> Vec<String> {
     }
 }
 
+/// Its words but titles.
+fn name(p: &Place) -> Vec<String> {
+    (p.words.split(' '))
+        .filter(|word| !TITLES.contains(word))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether `p`, a proposal nobody `decided`, fits a full name of `places`,
+/// its letter's, and all those it fits are `alias`.
+fn joins_its_full_name(
+    p: &Place,
+    alias: &str,
+    places: &[Place],
+    decided: &BTreeSet<String>,
+) -> bool {
+    let own = name(p);
+    let full: BTreeSet<&str> = (places.iter())
+        .filter(|q| q.state != MentionState::Kept && !q.forgotten)
+        .filter(|q| name(q).len() > own.len() && own.iter().all(|w| name(q).contains(w)))
+        .map(|q| q.alias.as_str())
+        .collect();
+    p.state == MentionState::Proposed
+        && !decided.contains(&p.words)
+        && full == BTreeSet::from([alias])
+}
+
 fn number(name: &str, or: u64) -> u64 {
     (std::env::var(name).ok()).map_or(or, |value| value.parse().unwrap())
 }
@@ -748,7 +779,8 @@ mod no_sequence_of_steps_names_anyone_wrong {
 }
 
 fn part(part: u64, parts: u64) {
-    let long = std::env::var_os("MDOC_WALK_COUNT").is_some();
+    let long = (["MDOC_WALK_COUNT", "MDOC_WALK_SEED", "MDOC_WALK_JOBS"].iter())
+        .any(|name| std::env::var_os(name).is_some());
     if let Ok(script) = std::env::var("MDOC_WALK_SCRIPT") {
         if part == 0 {
             let steps: Vec<String> = script.split(" / ").map(str::to_owned).collect();
@@ -761,21 +793,28 @@ fn part(part: u64, parts: u64) {
         return;
     }
     let play = |script: &str| walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
-    let known = (KNOWN.iter()).skip(part as usize).step_by(parts as usize);
-    for (script, rule, issue) in known {
+    let (skip, step) = match long {
+        true => (0, 1),
+        false => (part as usize, parts as usize),
+    };
+    for (script, rule, issue) in KNOWN.iter().skip(skip).step_by(step) {
         let broken = play(script).0.map(|(rule, _)| rule);
         assert_eq!(broken, Some(*rule), "#{issue}, fixed? {script}");
     }
-    // The short run's seeds break no rule now: one that breaks a known one
-    // is shortened before it is matched, a cost each run, and its steps play
-    // in KNOWN anyway.
+    for (script, issue) in FIXED.iter().skip(skip).step_by(step) {
+        let broken = play(script).0;
+        assert_eq!(broken, None, "#{issue} again: {script}");
+    }
+    // The short run's 64 seeds break no rule now: one that breaks a known
+    // one is shortened before it is matched, a cost each run, and its steps
+    // play in KNOWN anyway.
     let (first, count, jobs) = match long {
         true => (
             number("MDOC_WALK_SEED", 0),
-            number("MDOC_WALK_COUNT", 0),
+            number("MDOC_WALK_COUNT", 1000),
             number("MDOC_WALK_JOBS", 4),
         ),
-        false => (100_022 + part * 5, 5, 2),
+        false => (part * 8, 8, 2),
     };
     let next = AtomicU64::new(first);
     let found = Mutex::new(Vec::new());
@@ -805,4 +844,42 @@ fn part(part: u64, parts: u64) {
     });
     let found = found.into_inner().unwrap();
     assert!(found.is_empty(), "{found:?}");
+}
+
+/// Opened again, a letter joins two proposals nobody decided to the full
+/// name it now has, the one they fit.
+#[test]
+fn an_open_joins_waiting_proposals_to_their_letter_s_one_full_name() {
+    let script = "B: doc Bob Penrow met Alex. Penrow left. Bob sat. \
+         / C: doc Bob Penrow met Alex. Penrow left. Bob sat. / C: scan Bob|Penrow \
+         / B: scan Bob Penrow / C: reopen";
+    let (broken, log) = walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
+    assert_eq!(broken, None, "{log}");
+    let joined = "C: Bob Penrow=PERSON_3? Penrow=PERSON_3? Bob=PERSON_3?\n";
+    assert!(log.ends_with(joined), "{log}");
+}
+
+/// No other join passes: not where two full names fit, nor to a name the
+/// letter does not have in full, nor of a name decided or replaced.
+#[test]
+fn only_a_waiting_proposal_joins_its_letter_s_one_full_name() {
+    let place = |words: &str, alias: &str, state| Place {
+        at: 0..0,
+        words: words.into(),
+        alias: alias.into(),
+        state,
+        forgotten: false,
+    };
+    let (proposed, replaced) = (MentionState::Proposed, MentionState::Replaced);
+    let lone = place("Penrow", "PERSON_2", proposed);
+    let full = [place("Mr Bob Penrow", "PERSON_3", proposed)];
+    let two = [full[0].clone(), place("Ann Penrow", "PERSON_4", replaced)];
+    let none = BTreeSet::new();
+    assert!(joins_its_full_name(&lone, "PERSON_3", &full, &none));
+    assert!(!joins_its_full_name(&lone, "PERSON_3", &two, &none));
+    assert!(!joins_its_full_name(&lone, "PERSON_5", &full, &none));
+    let decided = BTreeSet::from(["Penrow".to_string()]);
+    assert!(!joins_its_full_name(&lone, "PERSON_3", &full, &decided));
+    let lone = place("Penrow", "PERSON_2", replaced);
+    assert!(!joins_its_full_name(&lone, "PERSON_3", &full, &none));
 }

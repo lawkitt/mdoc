@@ -78,8 +78,11 @@ agree.
   and never to one a mention here was given to. A mention whose name the
   user chose is someone of its own, apart from the finds and the same for
   every place of that name.
-- A lone surname still waiting and not decided by the user joins the full
-  name marked in its document, whether or not the document was opened again.
+- A lone surname or first name still waiting and not decided by the user
+  joins the one full name of its document that it fits, marked, found or
+  given by the Project's names at an open, whether or not the document was
+  opened again, and whoever the Project's names gave it to. Where two full
+  names fit it joins neither; it never joins across documents.
 - Before Fix the words, one whose live name was corrected elsewhere stays
   with it, so the same correction is the same person's in both documents.
 - It stays proposed in every state Undo and Redo reach, of the name it had

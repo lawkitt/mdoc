@@ -2292,8 +2292,8 @@ impl Review {
     }
     /// Link forms again as names come and go: a form joins its one
     /// candidate full name, and with none (another person shares it, or the
-    /// name is gone) returns to an identity of its own. A scan's lone
-    /// proposal that is a form joins too. One the user gave its name, or a
+    /// name is gone) returns to an identity of its own. A lone proposal
+    /// that is a form joins too, a scan's or one the Project's names gave. One the user gave its name, or a
     /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
     pub(super) fn relink_forms(&mut self, people: &People, marked: bool) {
         let moves: Vec<(u64, Option<u64>)> = self
@@ -2403,17 +2403,19 @@ impl Review {
         let own = (self.own_identity(v.id)).and_then(|id| self.identity(id));
         own.is_none_or(|own| self.names.names.movable(&own.key, &v.original))
     }
-    /// A scan's person proposal with an identity of its own and nothing
-    /// else in it: no other wording, no applied mention.
+    /// A person proposal in the text, a scan's or one the Project's names
+    /// gave, that nobody decided, with nothing else of its name in the text:
+    /// no other wording, no applied mention.
     fn loose(&self, v: &super::Variant) -> bool {
-        v.detected
-            && !v.managed
+        !v.managed
+            && !v.mentions.is_empty()
             && self.mark_priority(v) == 0
             && !self.tracking.uses_identity(v.identity)
-            && self
-                .variants()
-                .iter()
-                .all(|other| other.id == v.id || self.own_identity(other.id) != Some(v.identity))
+            && (self.variants().iter()).all(|other| {
+                other.id == v.id
+                    || other.mentions.is_empty()
+                    || self.own_identity(other.id) != Some(v.identity)
+            })
     }
 }
 
