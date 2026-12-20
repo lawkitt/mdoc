@@ -134,7 +134,9 @@ impl Review {
     /// it (Codex on #1709, finding 2); one its group holds twice is
     /// proposed once. A name in use here still has the wordings it gained
     /// since proposed (finding 3). One only lent to a name is proposed as a
-    /// new one.
+    /// new one. A form still waiting then joins the one full name here that
+    /// it fits. How many it proposed or joined; with none proposed, nothing
+    /// joins.
     pub fn propose_known_but(&mut self, text: &str, left_off: &[NameRef]) -> usize {
         let door = self.names.names.clone();
         let root = |id: &str| {
@@ -212,10 +214,7 @@ impl Review {
         // A name merged into another shows as its group (finding 4).
         self.regroup();
         self.refresh(text);
-        // A form still waiting joins the one full name here that it fits.
-        let people = self.people();
-        self.relink_forms(&people, false);
-        proposed
+        proposed + self.join_forms()
     }
 }
 

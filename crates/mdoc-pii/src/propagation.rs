@@ -2296,6 +2296,15 @@ impl Review {
     /// that is a form joins too, a scan's or one the Project's names gave. One the user gave its name, or a
     /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
     pub(super) fn relink_forms(&mut self, people: &People, marked: bool) {
+        self.relink(people, marked, true);
+    }
+    /// Joins each form still waiting to the one full name it fits, and
+    /// nothing else: no form leaves its name. How many moved.
+    pub(super) fn join_forms(&mut self) -> usize {
+        let people = self.people();
+        self.relink(&people, false, false)
+    }
+    fn relink(&mut self, people: &People, marked: bool, leave: bool) -> usize {
         let moves: Vec<(u64, Option<u64>)> = self
             .variants()
             .iter()
@@ -2314,7 +2323,10 @@ impl Review {
                 // when it was seeded, or another wording of itself ("J. L.
                 // Penrow" of "Penrow, J. L."): "Penrow, J." is no "Penrow,
                 // J. L.".
-                let target = people.target_of(&v.original, v.surname).filter(|&target| {
+                // One the Project's names gave, after a title wherever it
+                // stands, is a surname there too.
+                let surname = v.surname || (!v.detected && self.after_titles(v));
+                let target = people.target_of(&v.original, surname).filter(|&target| {
                     v.managed
                         || people.is_full(target)
                         || match parse_form(&v.original) {
@@ -2335,12 +2347,18 @@ impl Review {
                 let desired = match target {
                     Some(target) => Some(target),
                     // A managed form leaves a name it no longer fits.
-                    None if v.managed && people.is_target_besides(current, &v.original) => None,
+                    None if leave
+                        && v.managed
+                        && people.is_target_besides(current, &v.original) =>
+                    {
+                        None
+                    }
                     None => Some(current),
                 };
                 (desired != Some(current)).then_some((v.id, desired))
             })
             .collect();
+        let moved = moves.len();
         for (id, desired) in moves {
             let Some(variant) = self.variant(id) else {
                 continue;
@@ -2392,6 +2410,21 @@ impl Review {
             self.remember_normalized(&original, Category::Person, desired);
         }
         self.sync_identity_variants();
+        moved
+    }
+    /// Whether each mention of `v` follows a courtesy title.
+    fn after_titles(&self, v: &super::Variant) -> bool {
+        !v.mentions.is_empty()
+            && v.mentions.iter().all(|at| {
+                let before = self.source[..at.start].trim_end();
+                let before = before.strip_suffix('.').unwrap_or(before);
+                is_title(
+                    before
+                        .rsplit(|c: char| !c.is_alphabetic())
+                        .next()
+                        .unwrap_or_default(),
+                )
+            })
     }
     /// Whether propagation may move `v` to another name: the user did not
     /// mark it here, mdoc attached its wording to its own, and no merge that

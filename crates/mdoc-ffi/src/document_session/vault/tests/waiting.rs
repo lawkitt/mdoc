@@ -138,3 +138,18 @@ fn two_people_of_one_surname_never_join() {
         .collect();
     all(&scripts.iter().map(String::as_str).collect::<Vec<_>>());
 }
+
+/// A name the Project's names gave, after a title, is a surname there: it
+/// joins no full name it would be the first name of. And an open only
+/// joins: where two full names fit, a form stays whose it is.
+#[test]
+fn an_open_joins_no_titled_surname_to_a_first_name_and_parts_nobody() {
+    all(&[
+        "C: doc James Paul signed. Mr Paul agreed. / C: scan James Paul|Paul \
+         / doc Paul Smith arrived. Mr Paul objected. / reopen / scan Paul Smith \
+         / differ Paul Smith|Paul",
+        "doc Maya Bennett signed with Daniel Bennett. Bennett left. / scan Maya Bennett \
+         / B: doc Daniel Bennett wrote. / B: scan Daniel Bennett / reopen \
+         / alike Maya Bennett|Bennett",
+    ]);
+}
