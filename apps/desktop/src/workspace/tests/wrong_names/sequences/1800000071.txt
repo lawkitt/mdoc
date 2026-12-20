@@ -1,0 +1,4 @@
+# Boris was forgotten where his document went and still proposed there. The
+# move's Undo made him someone new beside the Boris his own Project holds: a
+# move had brought that wording as given, and no find went to a given one.
+(1800000071, &[op(Mark, 1, 2, true), op(Mark, 1, 3, true), op(Mark, 1, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 0, 0, true), op(Mark, 0, 1, true), op(Merge, 0, 2, true), op(Move, 0, 1, true), op(MoveNew, 1, 0, true), op(MoveNew, 1, 0, true), op(Forget, 1, 3, true), op(UndoMove, 1, 0, true), ])

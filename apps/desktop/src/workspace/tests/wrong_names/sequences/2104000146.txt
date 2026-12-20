@@ -1,0 +1,5 @@
+# An Undo of a move back to a Project whose delete is still being written:
+# the question names the Project, rightly, and it is gone when the search
+# answers. The move is then refused. The record knew only the Projects there
+# are.
+(2104000146, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Forget, 2, 0, true), op(Move, 2, 0, true), op(Move, 2, 0, true), op(DeleteProject, 1, 0, false), op(UndoMove, 1, 0, true), ])

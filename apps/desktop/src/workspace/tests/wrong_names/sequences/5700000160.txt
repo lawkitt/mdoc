@@ -1,0 +1,4 @@
+# A Project delete takes its replies, also the one in the box of a document
+# that had left it. The box went on restoring from the deleted names, so it
+# named someone forgotten where the document is.
+(5700000160, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(FillBox, 0, 0, true), op(MoveNew, 0, 0, true), op(Forget, 0, 0, true), op(DeleteProject, 1, 0, true), ])

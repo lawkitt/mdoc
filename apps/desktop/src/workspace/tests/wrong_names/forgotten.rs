@@ -215,6 +215,13 @@ impl Places {
                 .all(|state| matches!(state, None | Some(State::Forgotten | State::Dead)))
     }
 
+    /// Whether a name of `person`'s was ever live in `place`, forgotten since
+    /// or not. One mdoc may have made by itself says nothing.
+    pub(super) fn ever(&self, place: &str, person: usize) -> bool {
+        (self.held.get(place).into_iter().flatten())
+            .any(|((of, name), _)| *of == person && !self.perhaps.contains(name))
+    }
+
     /// Whether `person` may be forgotten in `place`.
     pub(super) fn forgot(&self, place: &str, person: usize) -> bool {
         (self.held.get(place).into_iter().flatten())

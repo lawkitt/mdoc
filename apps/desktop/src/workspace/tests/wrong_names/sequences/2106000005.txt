@@ -1,0 +1,4 @@
+# A name came to a Project forgotten elsewhere; an Undo of a move brings it
+# live, merged as the document had it. The search took it for a name the
+# Project held, which a move may not change.
+(2106000005, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Forget, 1, 0, true), op(Mark, 0, 1, true), op(MoveNew, 0, 0, true), op(Move, 0, 0, true), op(Merge, 0, 3, true), op(UndoMove, 0, 0, true), ])

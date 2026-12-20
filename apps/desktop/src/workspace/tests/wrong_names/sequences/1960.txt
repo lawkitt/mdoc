@@ -1,0 +1,4 @@
+# #1960: Anna was proposed, forgotten, named anew by the next action and
+# forgotten again. An Undo then brought back a state that had lost her, so
+# Replace all left her out and Copy for AI sent her as written.
+(0, &[op(MoveNew, 0, 0, true), op(Mark, 0, 1, true), op(Apply, 0, 0, true), op(Scan, 0, 0, true), op(Forget, 0, 3, true), op(Rename, 0, 0, true), op(Forget, 0, 4, true), op(Undo, 0, 0, true), op(Apply, 0, 0, true), op(CopyOut, 0, 0, true), ])

@@ -1,0 +1,4 @@
+# The box a Rename fills with an earlier reply keeps restoring from the
+# Project that owns the reply, once its document moved on and the name was
+# forgotten there. The record did not know of that box.
+(2106000149, &[op(Mark, 0, 0, true), op(MoveNew, 0, 0, true), op(ReplaceAndCopy, 0, 0, true), op(Rename, 0, 9, true), op(MoveNew, 0, 0, true), op(Forget, 0, 0, true), ])

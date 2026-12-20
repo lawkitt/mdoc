@@ -405,6 +405,9 @@ struct World {
     finder: fn(&str) -> Vec<Detection>,
     documents: Vec<Written>,
     projects: Vec<String>,
+    /// Each Project there was, with its name: a question may name one whose
+    /// delete is written while it is asked.
+    called: BTreeMap<String, String>,
     /// Each pasted reply, by the tag its text starts with.
     replies: Vec<Pasted>,
     /// How much the sequence reached, for [`Reached`].
@@ -499,6 +502,10 @@ struct Written {
     /// Names it knew when they were forgotten where it was: one it still
     /// shows restores again once it moves to where that is live.
     forgotten: BTreeSet<usize>,
+    /// The marked and found ones forgotten where it was and not named by a
+    /// mark or a scan since. Nobody decided about them, so it must still
+    /// hide them itself; no other document knows them by it.
+    unnamed: BTreeSet<usize>,
     /// Its slots as last seen, with the names their aliases are of.
     shown: [Shown; 6],
     /// Those marked or found when last seen.
@@ -525,16 +532,18 @@ impl Written {
         self.taken_back.extend(before.difference(&self.marked));
     }
 
-    /// It knows `names` no more, in its history too, until marked or found
-    /// again.
+    /// `names` were forgotten where it is: its own mentions of them are
+    /// still to decide about, under no name.
     fn forget(&mut self, names: &BTreeSet<usize>) {
-        for marked in std::iter::once(&mut self.marked).chain(self.marked_at.values_mut()) {
-            marked.retain(|name| !names.contains(name));
-        }
-        self.forgotten
-            .extend((self.marked.iter().chain(&self.found)).filter(|name| names.contains(name)));
-        self.found.retain(|name| !names.contains(name));
+        (self.forgotten).extend((self.marked.union(&self.found)).filter(|n| names.contains(n)));
+        self.unnamed.extend(names);
         self.named.retain(|name| !names.contains(name));
+    }
+
+    /// `name` was marked or found here: it has a name again.
+    fn name(&mut self, name: usize) {
+        self.taken_back.remove(&name);
+        self.unnamed.remove(&name);
     }
 }
 
@@ -736,9 +745,10 @@ impl Run<'_> {
                 self.follow_shown();
                 let place = (asks.split_once('“'))
                     .and_then(|(_, rest)| Some(rest.split_once('”')?.0.to_owned()));
-                let projects: Vec<String> = (vault(&self.tabs, self.cx).projects().into_iter())
-                    .filter(|project| Some(&project.name) == place.as_ref())
-                    .map(|project| project.id)
+                self.projects();
+                let projects: Vec<String> = (self.world.called.iter())
+                    .filter(|(_, name)| Some(*name) == place.as_ref())
+                    .map(|(project, _)| project.clone())
                     .collect();
                 let may = self.world.going.clone().into_iter().any(|document| {
                     let same = self.same(document);
@@ -814,9 +824,10 @@ impl Run<'_> {
     /// The Projects there are, in the order they were first seen: their ids
     /// are random, and a sequence runs the same each time.
     fn projects(&mut self) -> Vec<String> {
-        let there: Vec<String> = (vault(&self.tabs, self.cx).projects().into_iter())
-            .map(|project| project.id)
-            .collect();
+        let projects = vault(&self.tabs, self.cx).projects();
+        let called = projects.iter().map(|p| (p.id.clone(), p.name.clone()));
+        self.world.called.extend(called);
+        let there: Vec<String> = projects.into_iter().map(|project| project.id).collect();
         let seen = &mut self.world.projects;
         seen.retain(|id| there.contains(id));
         for id in there {
@@ -871,7 +882,10 @@ impl Run<'_> {
                         let names = (found.iter()).filter_map(|detection| {
                             name_in(&text[detection.range.clone()]).ok().flatten()
                         });
-                        self.world.documents[document].found.extend(names);
+                        let names: Vec<usize> = names.collect();
+                        let written = &mut self.world.documents[document];
+                        written.unnamed.retain(|name| !names.contains(name));
+                        written.found.extend(names);
                         view.update(self.cx, |view, cx| view.scan_finding(found, cx));
                     }
                 }
@@ -1158,6 +1172,7 @@ impl Run<'_> {
         }
         self.world.reached.renames += 1;
         if let Some(reply) = earlier {
+            self.refill(document);
             view.update_in(self.cx, |view, window, cx| {
                 view.fill_reply(&reply, window, cx)
             });
@@ -1197,11 +1212,13 @@ impl Run<'_> {
             return;
         }
         identities.sort_by(|a, b| a.alias.cmp(&b.alias));
-        let target = identities[pick % identities.len()].clone();
+        // The list offers a group under the name it shows as, and Forget
+        // takes the names linked with it too (#1527 Decision 16).
+        let root = self.root_in(&rows, &identities[pick % identities.len()].id);
+        let Some(target) = rows.iter().find(|row| row.id == root) else {
+            return;
+        };
         let mut forgotten: BTreeSet<usize> = BTreeSet::new();
-        // Forget takes the names linked with it too (#1527 Decision 16): its
-        // whole group, through links either way.
-        let root = self.root_in(&rows, &target.id);
         for identity in &identities {
             if self.root_in(&rows, &identity.id) == root {
                 forgotten.extend(
@@ -1210,17 +1227,9 @@ impl Run<'_> {
                 );
             }
         }
-        // Surely those whose every name is the target or merged into it: of
-        // one merged itself, which no list offers, the rest may stay.
-        let with_target = |id: &str| {
-            let links = std::iter::successors(Some(id), |at| {
-                let row = rows.iter().find(|row| row.id == *at)?;
-                row.merged_into.as_deref()
-            });
-            links.take(rows.len() + 1).any(|at| at == target.id)
-        };
+        // Surely those whose every name is of that group.
         let apart: BTreeSet<usize> = (identities.iter())
-            .filter(|identity| !with_target(&identity.id))
+            .filter(|identity| self.root_in(&rows, &identity.id) != root)
             .flat_map(|identity| &identity.originals)
             .filter_map(|o| NAMES.iter().position(|(name, _)| name == o))
             .collect();
@@ -1246,8 +1255,6 @@ impl Run<'_> {
         });
         self.world.reached.forgets += 1;
         (self.world.places).forget(&project, &all, &forgotten);
-        // Its members know those names no more, in their history too, until
-        // marked or found again.
         for written in &mut self.world.documents {
             if project_of(written).as_ref() == Some(&project) {
                 written.forget(&forgotten);
@@ -1534,6 +1541,13 @@ impl Run<'_> {
                         old.alias
                     ));
                 };
+                // One that only came forgotten was never held there: what
+                // brings it live brings its links (#1960).
+                let people = names_in(new);
+                let held = |person: &usize| self.world.places.ever(project, *person);
+                if old.originals.is_empty() && !people.is_empty() && !people.iter().any(held) {
+                    continue;
+                }
                 // A name of the same id takes the wordings brought that it
                 // lacks, appended: no number moves (names-moves.md,
                 // Admitting, Decision 61).
@@ -1831,7 +1845,7 @@ impl Run<'_> {
                 .entry(before)
                 .or_insert(written.marked.clone());
             written.marked.insert(name);
-            written.taken_back.remove(&name);
+            written.name(name);
             written.marked_at.insert(after, written.marked.clone());
         }
         Ok(())
@@ -1965,7 +1979,10 @@ impl Run<'_> {
                 documents, places, ..
             } = &mut *self.world;
             let written = &mut documents[document];
-            let named: BTreeSet<usize> = (written.marked.union(&written.found)).copied().collect();
+            let named: BTreeSet<usize> = (written.marked.union(&written.found))
+                .filter(|name| !written.unnamed.contains(name))
+                .copied()
+                .collect();
             for person in named.difference(&written.named) {
                 places.mark(&place, *person);
             }
@@ -2123,7 +2140,8 @@ impl Run<'_> {
     /// The names the other documents of `document`'s Project mark.
     fn elsewhere(&mut self, document: usize) -> BTreeSet<usize> {
         (self.members_besides(document).into_iter())
-            .flat_map(|other| self.world.documents[other].marked.clone())
+            .map(|other| &self.world.documents[other])
+            .flat_map(|other| other.marked.difference(&other.unnamed).copied())
             .collect()
     }
 
@@ -2759,6 +2777,13 @@ fn held_apart(rows: &[NameRow], a: usize, b: usize) -> bool {
     !a.is_empty() && !b.is_empty() && a.is_disjoint(&b)
 }
 
+/// Which of [`NAMES`] `row` holds.
+fn names_in(row: &NameRow) -> Vec<usize> {
+    (row.originals.iter())
+        .filter_map(|o| NAMES.iter().position(|(name, _)| name == o))
+        .collect()
+}
+
 /// Which of [`NAMES`] `identity` holds.
 fn names_of(identity: &crate::names::Held) -> Vec<usize> {
     (identity.originals.iter())
@@ -2859,6 +2884,7 @@ fn run_in(
         finder,
         documents: Vec::new(),
         projects: Vec::new(),
+        called: BTreeMap::new(),
         replies: Vec::new(),
         reached: Reached::default(),
         merges: Vec::new(),
@@ -2897,6 +2923,7 @@ fn run_in(
                     marked_at: HashMap::new(),
                     found: BTreeSet::new(),
                     taken_back: BTreeSet::new(),
+                    unnamed: BTreeSet::new(),
                     merged: BTreeSet::new(),
                     merged_at: HashMap::new(),
                     carried: BTreeSet::new(),
