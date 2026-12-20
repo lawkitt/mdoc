@@ -1,0 +1,3 @@
+# #2013: the move forgets a merged name its question never named (the
+# `lost` step, decision 14 on #1960). Open until #2013 is fixed.
+open document 0 moved to where Anna Petrova was forgotten, and nothing asked: (2912000087, &[op(Mark, 0, 0, true), op(Mark, 0, 4, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Forget, 2, 0, true), op(Forget, 2, 0, true), op(Move, 0, 0, true), op(Merge, 0, 0, true), op(Move, 0, 5, true), ])

@@ -121,7 +121,14 @@ impl Letters {
                 if found.is_empty() {
                     return Err(Undone::Missing);
                 }
-                propose(&session, &found);
+                let candidates = (found.iter())
+                    .map(|wording| Candidate {
+                        range: at(&text, wording, 0),
+                        category: category(wording),
+                        score: 0.9,
+                    })
+                    .collect();
+                session.add_candidates(candidates).unwrap();
                 Ok(())
             }
             "mark" => {
@@ -131,7 +138,7 @@ impl Letters {
                 }
                 act(ReviewAction::Mark {
                     range: at(&text, name, 0),
-                    category: Some(Category::Person),
+                    category: Some(category(name)),
                 })
             }
             "type" => {
@@ -228,6 +235,16 @@ impl Letters {
             }
             _ => panic!("{verb}"),
         }
+    }
+}
+
+/// What `words` are as a scan or a mark takes them: an address, an
+/// organization, else a person.
+pub(super) fn category(words: &str) -> Category {
+    match words {
+        _ if words.contains("Harbour") || words.contains("Leeds") => Category::Address,
+        _ if words.contains("Elm") => Category::Organization,
+        _ => Category::Person,
     }
 }
 

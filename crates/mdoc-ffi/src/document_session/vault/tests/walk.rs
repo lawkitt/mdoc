@@ -6,10 +6,11 @@
 //! (`MDOC_WALK_SCRIPT`) and to pin: fixed, in `waiting.rs`; in [`KNOWN`]
 //! while its issue is open.
 use super::{
-    play::{Letters, Undone, mentions},
+    play::{self, Letters, Undone, mentions},
     *,
 };
 use crate::document_session::snapshot::{Mention, MentionState};
+use crate::vault::{Readiness, SharedFrom};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -17,7 +18,7 @@ use std::{
 };
 
 /// Letters that share names, each with the words a scan or a user may take.
-const LETTERS: [(&str, &[&str]); 8] = [
+const LETTERS: [(&str, &[&str]); 11] = [
     (
         "Mr Ann Lee met Bob. Lee paid.",
         &["Mr Ann Lee", "Ann Lee", "Lee", "Bob", "Ann"],
@@ -47,6 +48,18 @@ const LETTERS: [(&str, &[&str]); 8] = [
         "Анна Петрова писала. Анны Петровой нет.",
         &["Анна Петрова", "Анны Петровой", "Петровой", "Анна"],
     ),
+    (
+        "Dee met 12 Harbour Street, Leeds.",
+        &["Dee", "12 Harbour Street, Leeds", "Leeds"],
+    ),
+    (
+        "Dee paid 12 Harbour Street, Leeds today.",
+        &["Dee", "12 Harbour Street, Leeds", "Leeds"],
+    ),
+    (
+        "Elm Row LLP paid Dee. Elm sat.",
+        &["Elm Row LLP", "Elm", "Dee"],
+    ),
 ];
 const TITLES: [&str; 2] = ["Mr", "Ms"];
 
@@ -70,7 +83,7 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
+const KNOWN: [(&str, &str, u32); 19] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
@@ -164,6 +177,38 @@ const KNOWN: [(&str, &str, u32); 14] = [
         "a lone surname is its own letter's",
         2007,
     ),
+    (
+        "A: doc Dee met 12 Harbour Street, Leeds. / B: doc Dee paid 12 Harbour Street, Leeds today. \
+         / A: scan Leeds / B: scan 12 Harbour Street, Leeds / A: all / B: all / A: copy",
+        "an exit sends no word the user did not mark",
+        2001,
+    ),
+    (
+        "A: doc Elm Row LLP paid Dee. Elm sat. / B: doc Elm Row LLP paid Dee. Elm sat. \
+         / A: scan Elm|Dee / A: all / B: scan Elm|Elm Row LLP / B: all / A: copy",
+        "an exit sends no word the user did not mark",
+        2001,
+    ),
+    (
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
+         / B: move / B: scan Ann Lee|Bob / B: all / A: scan Ann Lee|Bob / A: all / A: copy \
+         / A: move / A: copy / A: reply 2",
+        "a reply restores the name every exit carried",
+        1961,
+    ),
+    (
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
+         / A: unfile / A: scan Ann Lee|Bob / A: all / A: copy / B: scan Ann Lee|Bob / B: all \
+         / B: copy / A: back / B: reply 2",
+        "a reply restores the name every exit carried",
+        1961,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Ann / A: hand \
+         / A: replace-one Mr Ann Lee / A: reply 1",
+        "a reply restores only what an exit carried",
+        1961,
+    ),
 ];
 
 struct Random(u64);
@@ -181,7 +226,13 @@ impl Random {
 /// The steps of `seed`, each with its letter: `A: scan Ann Lee|Bob`.
 fn sequence(seed: u64) -> Vec<String> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9));
-    let near = [&[0, 1, 2][..], &[0, 4, 5], &[3, 4], &[6, 7]][random.below(4)];
+    // Exits and replies draw from a stream of their own, so the other
+    // steps of a seed stay as they were.
+    let mut exits = Random(seed.wrapping_mul(0x5EED_0E17).wrapping_add(1));
+    let mut near = [&[0, 1, 2][..], &[0, 4, 5], &[3, 4], &[6, 7]][random.below(4)];
+    if exits.below(5) == 0 {
+        near = &[8, 9, 10];
+    }
     let names = &["A", "B", "C"][..1 + random.below(3)];
     let mut letters = Vec::new();
     let mut steps = Vec::new();
@@ -237,6 +288,18 @@ fn sequence(seed: u64) -> Vec<String> {
         if (4..=36).contains(&verb) && random.below(3) == 0 {
             steps.push(format!("{name}: undo"));
             steps.push(format!("{name}: redo"));
+        }
+        if exits.below(2) == 0 {
+            let who = names[exits.below(names.len())];
+            let exit = match exits.below(12) {
+                0..=4 => "copy".to_owned(),
+                5 => "hand".to_owned(),
+                6..=8 => format!("reply {}", exits.below(4)),
+                9 => format!("reply-project {}", exits.below(4)),
+                // A move between an exit and its reply.
+                _ => ["move", "back", "unfile"][exits.below(3)].to_owned(),
+            };
+            steps.push(format!("{who}: {exit}"));
         }
     }
     steps
@@ -334,8 +397,29 @@ struct Walk {
     redo: Vec<(String, Vec<Word>)>,
     /// The letter whose Undo was the last step, and all letters before it.
     undone: Option<(String, Views)>,
+    /// What each exit carried, oldest first.
+    copies: Vec<Carried>,
+    /// The words each letter marked Not a name: how many times, or every
+    /// time (`None`).
+    not_names: BTreeMap<String, BTreeMap<String, Option<usize>>>,
     log: String,
 }
+
+/// What an exit carried by the walk's own account: the letter, where it
+/// was then, and each alias it showed with its words.
+struct Carried {
+    letter: String,
+    place: String,
+    aliases: Vec<(String, String)>,
+}
+
+/// Copies for AI tried, and those refused for a known word the user did
+/// not mark (`NamesNotReplaced`), over a run.
+static COPIES: AtomicU64 = AtomicU64::new(0);
+static UNMARKED: AtomicU64 = AtomicU64::new(0);
+
+/// The ways text leaves, and replies come back, that the walk plays.
+const EXITS: [&str; 4] = ["copy", "hand", "reply", "reply-project"];
 
 impl Walk {
     fn views(&self) -> Result<Views, Broken> {
@@ -357,6 +441,9 @@ impl Walk {
             return Ok(false);
         }
         let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
+        if EXITS.contains(&verb) {
+            return self.exit(step, letter, verb, rest);
+        }
         let before = self.views()?;
         self.corrected |= verb == "fix";
         match self.letters.play(letter, act) {
@@ -378,6 +465,27 @@ impl Walk {
         if DECIDES.contains(&verb) {
             self.decide(rest, &before);
         }
+        if ["not", "not-one"].contains(&verb)
+            && let Some(of) = self.mention_of(&before, letter, rest)
+        {
+            // Every mention takes all its name's words with it.
+            let words: BTreeSet<String> = match verb {
+                "not" => (before[letter].iter())
+                    .filter(|p| p.alias == of.alias)
+                    .map(|p| p.words.clone())
+                    .collect(),
+                _ => BTreeSet::from([of.words.clone()]),
+            };
+            let marks = self.not_names.entry(letter.into()).or_default();
+            for words in words {
+                let times = marks.entry(words).or_insert(Some(0));
+                *times = match verb {
+                    "not" => None,
+                    _ => times.map(|n| n + 1),
+                };
+            }
+        }
+
         if ["all", "replace", "replace-one"].contains(&verb) {
             // Its name accepted.
             let is_replaced = |p: &&Place| p.state == MentionState::Replaced;
@@ -399,6 +507,245 @@ impl Walk {
             _ => self.undone = (verb == "undo").then(|| (letter.into(), before)),
         }
         Ok(true)
+    }
+
+    /// The mention `named` (`Lee#1`) in `letter` as `views` show it.
+    fn mention_of(&self, views: &Views, letter: &str, named: &str) -> Option<Place> {
+        let (named, nth) = named.split_once('#').unwrap_or((named, "0"));
+        (views[letter].iter())
+            .filter(|p| p.words == named || p.alias == named)
+            .nth(nth.parse().unwrap())
+            .cloned()
+    }
+
+    /// Plays an exit or a reply: Copy for AI (`copy`), a hand copy of the
+    /// whole letter (`hand`), or a reply pasted into the letter's box
+    /// (`reply k`) or its Project's (`reply-project k`), made of what
+    /// one of the last two exits carried (`k / 2`), with an alias the
+    /// letter shows that this exit did not carry when `k` is odd.
+    fn exit(&mut self, step: &str, letter: &str, verb: &str, rest: &str) -> Result<bool, Broken> {
+        let vault = self.letters.vault.clone();
+        let session = self.letters.open[letter].clone();
+        let saved = session.save_into_vault(vault.clone());
+        let id = (saved.map_err(|why| ("a save is never refused", why.to_string())))?.id;
+        let views = self.views()?;
+        let place = self.place_of(letter);
+        let shows: Vec<(String, String)> = (views[letter].iter())
+            .filter(|p| p.state == MentionState::Replaced && !p.forgotten)
+            .map(|p| (p.alias.clone(), p.words.clone()))
+            .collect();
+        let carried = |aliases| Carried {
+            letter: letter.into(),
+            place: place.clone(),
+            aliases,
+        };
+        match verb {
+            "copy" => {
+                COPIES.fetch_add(1, Ordering::Relaxed);
+                let sent = match vault.text_for_ai(id.clone()) {
+                    Ok(sent) => sent,
+                    Err(_) => {
+                        if let Ok(Readiness::NamesNotReplaced { .. }) = vault.readiness(id) {
+                            UNMARKED.fetch_add(1, Ordering::Relaxed);
+                        }
+                        return Ok(false);
+                    }
+                };
+                let body = (sent.split_once("\n\n---\n\n")).map_or(sent.as_str(), |(_, b)| b);
+                self.sends_no_word_the_user_did_not_mark(letter, body, &views)?;
+                self.copies.push(carried(shows));
+            }
+            "hand" => {
+                let text = session.snapshot().unwrap().text;
+                let all = TextRange {
+                    start: 0,
+                    end: text.len() as u64,
+                };
+                // Never refused: the user's own copy.
+                drop(session.check_selection(vault.clone(), all));
+                self.copies.push(carried(shows));
+            }
+            _ => {
+                let k: usize = rest.parse().unwrap();
+                let Some(copy) = self.copies.iter().rev().nth(k / 2) else {
+                    return Ok(false);
+                };
+                let mut aliases: Vec<String> = Vec::new();
+                for (alias, _) in &copy.aliases {
+                    if !aliases.contains(alias) {
+                        aliases.push(alias.clone());
+                    }
+                }
+                let never = (shows.iter()).find(|(alias, _)| !aliases.contains(alias));
+                if let (1, Some((alias, _))) = (k % 2, never) {
+                    aliases.push(alias.clone());
+                }
+                if aliases.is_empty() {
+                    return Ok(false);
+                }
+                let (from, place) = match (verb, self.letters.home(letter)) {
+                    ("reply", _) => (SharedFrom::Document { id }, place),
+                    (_, Some(home)) => {
+                        let id = self.letters.projects[home].clone();
+                        (SharedFrom::Project { id }, home.to_string())
+                    }
+                    (_, None) => return Ok(false),
+                };
+                let by = (verb == "reply").then_some(letter);
+                let markdown = format!("{} wrote.", aliases.join(" and "));
+                let reply = vault.save_reply(from, "Reply".into(), None, markdown);
+                let reply = reply.map_err(|why| ("a reply saves", why.to_string()))?;
+                let read = vault.restore_reply(reply.id).unwrap().text;
+                let read: Vec<&str> = (read.strip_suffix(" wrote."))
+                    .map_or_else(Vec::new, |read| read.split(" and ").collect());
+                if read.len() != aliases.len() {
+                    return Err(("the text stays", format!("{aliases:?} read {read:?}")));
+                }
+                self.a_reply_restores_what_its_exits_carried(&place, by, &aliases, &read, &views)?;
+            }
+        }
+        self.log += &format!("  {step:<34}\n");
+        Ok(true)
+    }
+
+    /// What a Ready letter sends holds no word its Project's names list
+    /// holds or a replaced name shows in any letter of its place, nor a
+    /// lone word of a person's, unless the user kept or marked Not a name
+    /// as many of it in the letter.
+    fn sends_no_word_the_user_did_not_mark(
+        &self,
+        letter: &str,
+        body: &str,
+        views: &Views,
+    ) -> Result<(), Broken> {
+        let home = self.place_of(letter);
+        let places = &views[letter];
+        let mut marked: Vec<(&str, Option<usize>)> = (places.iter())
+            .filter(|p| p.state == MentionState::Kept)
+            .map(|p| (p.words.as_str(), Some(1)))
+            .collect();
+        let not_names = self.not_names.get(letter).into_iter().flatten();
+        marked.extend(not_names.map(|(words, times)| (words.as_str(), *times)));
+        let mut known: BTreeSet<String> = (views.iter())
+            .filter(|(other, _)| self.place_of(other) == home)
+            .flat_map(|(_, places)| places)
+            .filter(|p| p.state == MentionState::Replaced && !p.forgotten)
+            .map(|p| p.words.clone())
+            .collect();
+        if let Some(project) = self.letters.home(letter) {
+            let listed = self
+                .letters
+                .vault
+                .project_names(self.letters.projects[project].clone());
+            let listed = listed.unwrap().into_iter().filter(|name| !name.forgotten);
+            known.extend(listed.flat_map(|name| name.wordings));
+        }
+        for words in &known {
+            let words = words.as_str();
+            for word in words_of(words) {
+                let every = |(m, times): &&(&str, Option<usize>)| {
+                    times.is_none() && whole_words(m, &word) > 0
+                };
+                if marked.iter().any(|m| every(&m)) {
+                    continue;
+                }
+                let marked: usize = (marked.iter())
+                    .map(|(m, times)| whole_words(m, &word) * times.unwrap_or(0))
+                    .sum();
+                if whole_words(body, &word) > marked {
+                    let what = format!("{letter}: {word:?} in {body:?}");
+                    return Err(("an exit sends no word the user did not mark", what));
+                }
+            }
+            // A name hidden in part leaves the rest of it, but for a title.
+            let text = &self.texts[letter];
+            let replaced: Vec<&Place> = (places.iter())
+                .filter(|p| p.state == MentionState::Replaced)
+                .collect();
+            let found = (text.match_indices(words)).map(|(at, _)| at..at + words.len());
+            for at in found {
+                if !replaced
+                    .iter()
+                    .any(|p| p.at.start < at.end && at.start < p.at.end)
+                {
+                    continue;
+                }
+                let hidden = |i: usize| replaced.iter().any(|p| p.at.contains(&i));
+                let rest: String = (text[at.clone()].char_indices())
+                    .map(|(i, c)| if hidden(at.start + i) { ' ' } else { c })
+                    .collect();
+                let named = (rest.split(|c: char| !c.is_alphanumeric()))
+                    .any(|w| !w.is_empty() && !TITLES.contains(&w));
+                if named {
+                    let what = format!("{letter}: {rest:?} of {words:?} in {body:?}");
+                    return Err(("an exit sends no word the user did not mark", what));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A reply to text read in `place` restores an alias only as a person
+    /// an exit that may speak there carried under it (one made there, or
+    /// by a letter there now, or by the letter `by` it was pasted in), and
+    /// restores it when every such exit carried the same words and the
+    /// alias still shows them there.
+    fn a_reply_restores_what_its_exits_carried(
+        &self,
+        place: &str,
+        by: Option<&str>,
+        aliases: &[String],
+        read: &[&str],
+        views: &Views,
+    ) -> Result<(), Broken> {
+        let here = |letter: &str| self.place_of(letter) == place;
+        let speaks = |c: &&Carried| c.place == place || here(&c.letter) || by == Some(&c.letter);
+        let shown: Vec<&Place> = (views.iter())
+            .filter(|(letter, _)| here(letter))
+            .flat_map(|(_, places)| places)
+            .filter(|p| p.state == MentionState::Replaced && !p.forgotten)
+            .collect();
+        // Who showed `words` in `place` at any time: an alias there names
+        // one person for good.
+        let showed = |words: &str| -> BTreeSet<&str> {
+            (self.read.iter())
+                .filter(|(of, _, w)| of == place && w == words)
+                .map(|(_, alias, _)| alias.as_str())
+                .collect()
+        };
+        for (alias, read) in aliases.iter().zip(read) {
+            let carried: BTreeSet<&str> = (self.copies.iter().filter(speaks))
+                .flat_map(|c| &c.aliases)
+                .filter(|(a, _)| a == alias)
+                .map(|(_, words)| words.as_str())
+                .collect();
+            let what = || format!("{alias} reads {read:?} in {place}, carried {carried:?}");
+            if read != alias {
+                if carried.is_empty() {
+                    return Err(("a reply restores only what an exit carried", what()));
+                }
+                // The person carried: any words an alias showed there that
+                // showed the words carried, or this alias's own.
+                let people: BTreeSet<&str> = carried.iter().flat_map(|w| showed(w)).collect();
+                let same = |words: &str| {
+                    carried.contains(words)
+                        || showed(words)
+                            .iter()
+                            .any(|a| people.contains(a) || a == alias)
+                };
+                if !same(read) {
+                    return Err(("a reply restores the person its exits carried", what()));
+                }
+            } else if let [words] = carried.iter().collect::<Vec<_>>()[..]
+                && !self.corrected
+                && shown
+                    .iter()
+                    .any(|p| p.alias == *alias && p.words == **words)
+            {
+                return Err(("a reply restores the name every exit carried", what()));
+            }
+        }
+        Ok(())
     }
 
     /// The user decided whose the words in `named` are, and all that the
@@ -520,14 +867,20 @@ impl Walk {
     /// full name's of its own letter that it fits.
     fn a_lone_surname_is_its_letter_s(&self, views: &Views) -> Result<(), Broken> {
         for (letter, places) in views {
-            let known = |p: &&Place| p.state != MentionState::Kept && !p.forgotten;
+            // An organization or an address has no surname.
+            let known = |p: &&Place| {
+                p.state != MentionState::Kept
+                    && !p.forgotten
+                    && play::category(&p.words) == Category::Person
+            };
             let name = |p: &Place| -> Vec<String> {
                 (p.words.split(' '))
                     .filter(|word| !TITLES.contains(word))
                     .map(str::to_owned)
                     .collect()
             };
-            for lone in (places.iter()).filter(|p| p.state == MentionState::Proposed) {
+            let lone = |p: &&Place| p.state == MentionState::Proposed && known(p);
+            for lone in places.iter().filter(lone) {
                 let own = name(lone);
                 if own.len() != 1 || self.decided.contains(&lone.words) {
                     continue;
@@ -617,6 +970,31 @@ impl Walk {
     }
 }
 
+/// The words an exit may not send of `words`: all of it, and each lone
+/// word of a person's name of two words or more that reads as a name.
+fn words_of(words: &str) -> Vec<String> {
+    let mut all = vec![words.to_owned()];
+    let parts: Vec<&str> = (words.split_whitespace())
+        .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|w| !w.is_empty() && !TITLES.contains(w))
+        .collect();
+    if parts.len() > 1 && play::category(words) == Category::Person {
+        let name_like = |w: &&&str| w.chars().count() >= 3 && w.starts_with(char::is_uppercase);
+        all.extend(parts.iter().filter(name_like).map(|w| w.to_string()));
+    }
+    all
+}
+
+/// How often `word` stands in `text` as words of its own.
+fn whole_words(text: &str, word: &str) -> usize {
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    (text.match_indices(word))
+        .filter(|(at, _)| {
+            !part(text[..*at].chars().next_back()) && !part(text[at + word.len()..].chars().next())
+        })
+        .count()
+}
+
 fn shown_one(places: &[Place]) -> String {
     let each = places.iter().map(|p| {
         let state = match (p.state, p.forgotten) {
@@ -660,6 +1038,8 @@ fn walk(steps: &[String]) -> (Option<Broken>, String) {
         steps: Vec::new(),
         redo: Vec::new(),
         undone: None,
+        copies: Vec::new(),
+        not_names: BTreeMap::new(),
         log: String::new(),
     };
     let only = std::env::var("MDOC_WALK_RULE").unwrap_or_default();
@@ -762,7 +1142,9 @@ fn part(part: u64, parts: u64) {
     }
     let play = |script: &str| walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
     let known = (KNOWN.iter()).skip(part as usize).step_by(parts as usize);
-    for (script, rule, issue) in known {
+    // A run of one rule alone (`MDOC_WALK_RULE`) sees no other rule break.
+    let one_rule = std::env::var_os("MDOC_WALK_RULE").is_some();
+    for (script, rule, issue) in known.filter(|_| !one_rule) {
         let broken = play(script).0.map(|(rule, _)| rule);
         assert_eq!(broken, Some(*rule), "#{issue}, fixed? {script}");
     }
@@ -803,6 +1185,13 @@ fn part(part: u64, parts: u64) {
             });
         }
     });
+    if long {
+        let (copies, unmarked) = (
+            COPIES.load(Ordering::Relaxed),
+            UNMARKED.load(Ordering::Relaxed),
+        );
+        println!("copies for AI {copies}, refused for a word the user did not mark {unmarked}");
+    }
     let found = found.into_inner().unwrap();
     assert!(found.is_empty(), "{found:?}");
 }

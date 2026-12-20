@@ -1,0 +1,4 @@
+# #1990: after moves, a Forget and an Undo, Copy for AI sent "Elm Row LLP"
+# written out, as a wording an Undo left off (Decision 55). It passes on
+# 8fa3dcfc, since stage 1 (#1995).
+(1410000198, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 1, 0, true), op(MoveNew, 2, 0, true), op(UndoMove, 2, 0, true), op(Apply, 2, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(Undo, 2, 0, true), op(CopyOut, 2, 0, true), op(CopyOut, 2, 0, true), ])
