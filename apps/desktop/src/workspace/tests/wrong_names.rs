@@ -1756,20 +1756,6 @@ fn holders(
     Ok(holders)
 }
 
-/// Whom `person` was merged into by `pairs`, through every merge.
-fn merged_into(pairs: &BTreeSet<(usize, usize)>, person: usize) -> BTreeSet<usize> {
-    let mut reached = BTreeSet::new();
-    let mut next = vec![person];
-    while let Some(at) = next.pop() {
-        let into = pairs.iter().filter(|(from, _)| *from == at);
-        next.extend(
-            into.map(|(_, into)| *into)
-                .filter(|into| reached.insert(*into)),
-        );
-    }
-    reached
-}
-
 /// Which of [`NAMES`] are one person through `pairs`: each name's first of
 /// its kind.
 fn join(pairs: &BTreeSet<(usize, usize)>) -> [usize; 6] {
@@ -2390,17 +2376,19 @@ impl Run<'_> {
                     ..
                 } = &mut *self.world;
                 let written = &mut documents[d];
+                // What the question gives up there: each person it names who
+                // is forgotten there. One merged with them keeps their own
+                // words, so a question that names them asks wrongly.
                 let asked = landed(agreed, d, &to);
-                // A question names the one forgotten there: the person, or
-                // whom they are merged into when that one is, too.
-                let shown = |p: &usize, person: usize| {
-                    merged_into(&pairs, person).contains(p) && held.forgot(&to, *p)
-                };
-                let told: BTreeSet<usize> = (0..NAMES.len())
-                    .filter(|person| {
-                        asked.contains(person) || asked.iter().any(|p| shown(p, *person))
-                    })
+                let told: BTreeSet<usize> = (asked.iter().copied())
+                    .filter(|p| held.forgot(&to, *p))
                     .collect();
+                if let Some(p) = (asked.iter()).find(|p| !told.contains(*p)) {
+                    *wrong_question = Some(format!(
+                        "document {d} moved where {} is not forgotten, and a question named them",
+                        NAMES[*p].0
+                    ));
+                }
                 let due = held.moved(&from, &to, &written.names, &mut written.shown, |person| {
                     told.contains(&person)
                 });

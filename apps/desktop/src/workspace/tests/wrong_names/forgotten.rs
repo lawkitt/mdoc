@@ -295,3 +295,29 @@ impl Places {
             })
     }
 }
+
+/// A move into the Project that forgot a person whose name mdoc may have
+/// found there by itself asks still: there it is forgotten with the rest, or
+/// never was.
+#[cfg(test)]
+#[test]
+fn a_name_mdoc_may_have_found_hides_no_missing_question() {
+    for perhaps in [false, true] {
+        let mut places = Places::default();
+        let people = [0, 1, 2, 3, 4, 5];
+        let mut slots: [Shown; 6] = Default::default();
+        places.moved("home", "P", &people, &mut slots, |_| false);
+        if perhaps {
+            places.perhaps("P", &people);
+        }
+        places.mark("P", 0);
+        places.see("P", 0, &mut slots[0], true);
+        places.moved("P", "home", &people, &mut slots, |_| false);
+        places.forget("P", &BTreeSet::from([0]), &BTreeSet::new());
+        let due = places.moved("home", "P", &people, &mut slots, |_| false);
+        assert!(
+            due.contains(&0),
+            "perhaps {perhaps}: a move that asks nothing passes"
+        );
+    }
+}
