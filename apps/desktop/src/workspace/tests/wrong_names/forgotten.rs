@@ -283,6 +283,20 @@ impl Places {
 
     /// Whether a name of `person`'s may be live in `from` and forgotten in
     /// `to`: what a move from one to the other may ask about.
+    /// What a question that named `asked` gives up at `place`: each of them
+    /// forgotten there. One merged with them keeps their own words, so a
+    /// question that names them asks wrongly: the first such person, if any.
+    pub(super) fn told(
+        &self,
+        place: &str,
+        asked: &BTreeSet<usize>,
+    ) -> (BTreeSet<usize>, Option<usize>) {
+        let told: BTreeSet<usize> = (asked.iter().copied())
+            .filter(|p| self.forgot(place, *p))
+            .collect();
+        let wrong = asked.iter().find(|p| !told.contains(*p)).copied();
+        (told, wrong)
+    }
     pub(super) fn may_ask(&self, from: &str, to: &str, person: usize) -> bool {
         (self.held.get(from).into_iter().flatten())
             .filter(|((of, _), _)| *of == person)
@@ -320,4 +334,20 @@ fn a_name_mdoc_may_have_found_hides_no_missing_question() {
             "perhaps {perhaps}: a move that asks nothing passes"
         );
     }
+}
+
+/// A question gives up only whom the record forgets where the document
+/// goes: one that also names a person merged with them, who keeps other
+/// words, asks wrongly.
+#[cfg(test)]
+#[test]
+fn a_question_naming_a_name_not_forgotten_there_asks_wrongly() {
+    let mut places = Places::default();
+    places.mark("home", 0);
+    places.mark("home", 1);
+    places.mark("P", 0);
+    places.forget("P", &BTreeSet::from([0]), &BTreeSet::new());
+    let zero = BTreeSet::from([0]);
+    assert_eq!(places.told("P", &zero), (zero.clone(), None));
+    assert_eq!(places.told("P", &BTreeSet::from([0, 1])), (zero, Some(1)));
 }

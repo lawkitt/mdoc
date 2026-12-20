@@ -2376,17 +2376,12 @@ impl Run<'_> {
                     ..
                 } = &mut *self.world;
                 let written = &mut documents[d];
-                // What the question gives up there: each person it names who
-                // is forgotten there. One merged with them keeps their own
-                // words, so a question that names them asks wrongly.
                 let asked = landed(agreed, d, &to);
-                let told: BTreeSet<usize> = (asked.iter().copied())
-                    .filter(|p| held.forgot(&to, *p))
-                    .collect();
-                if let Some(p) = (asked.iter()).find(|p| !told.contains(*p)) {
+                let (told, wrong) = held.told(&to, &asked);
+                if let Some(p) = wrong {
                     *wrong_question = Some(format!(
                         "document {d} moved where {} is not forgotten, and a question named them",
-                        NAMES[*p].0
+                        NAMES[p].0
                     ));
                 }
                 let due = held.moved(&from, &to, &written.names, &mut written.shown, |person| {
