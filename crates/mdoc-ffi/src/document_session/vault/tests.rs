@@ -11,7 +11,9 @@ use crate::{
 
 const KEY: [u8; 32] = [9; 32];
 
-/// Its tests are of names and steps, none of what a power cut leaves.
+/// Its tests are of names and steps, none of what a power cut leaves. The
+/// skip is the whole process's: under `cargo test`, not nextest, it reaches
+/// this crate's other tests too, none of which can tell a sync is skipped.
 fn vault(scratch: &Scratch) -> Arc<Vault> {
     mdoc_vault::skip_disk_sync();
     Vault::open(
