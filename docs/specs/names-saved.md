@@ -8,7 +8,7 @@ table and the door are in [names.md](names.md); what a reply stores is in
 ## The saved review
 
 ```rust
-// crates/mdoc-pii/src/saved.rs, format 3
+// crates/mdoc-pii/src/saved.rs, format 4
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedReview {
     pub format: u32, // 3

@@ -315,10 +315,8 @@ fn a_wording_left_off_or_forgotten_is_not_proposed() {
     let mut other = Review::default();
     other.set_names(door.clone());
     other.refresh(text);
-    let left_off = NameRef {
-        name: ann,
-        wording: 0,
-    };
+    let wording = door.name(&ann).unwrap().holding("Ann").unwrap().clone();
+    let left_off = NameRef { name: ann, wording };
     assert_eq!(other.propose_known_but(text, &[left_off]), 1);
     assert_eq!(proposed(&other), [("Bob".into(), "PERSON_2".into())]);
 
@@ -427,7 +425,7 @@ fn an_exact_custom_alias_wins_over_a_loose_generated_spelling() {
             custom,
             earlier: Vec::new(),
             category: Category::Person,
-            wordings: vec![(0, wording.into())],
+            wordings: vec![("0".into(), wording.into())],
             forgotten: false,
             merged_into: into.map(Into::into),
         };
@@ -480,7 +478,7 @@ fn a_merged_name_s_wording_is_proposed_under_its_group() {
     let mut left = over(door, text);
     let off = NameRef {
         name: lee.name.clone(),
-        wording: 1,
+        wording: (left.names().name(&lee.name).unwrap().wordings[1].0).clone(),
     };
     left.propose_known_but(text, &[off]);
     let wordings: Vec<String> = proposed(&left).into_iter().map(|(w, _)| w).collect();

@@ -3,7 +3,7 @@
 //! tables and for one in memory ([`crate::local_names`]).
 use super::{
     NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
-    WordingNo, rules::NewId,
+    WordingId, rules::NewId,
 };
 use crate::{Category, restore::MAX_ALIAS_NUMBER, view};
 use serde::{Deserialize, Serialize};
@@ -28,42 +28,68 @@ pub struct Name {
     /// Its earlier aliases, oldest first: still its own for good.
     pub earlier: Vec<String>,
     pub category: Category,
-    /// Index: the wording's number; `None`: erased.
-    pub wordings: Vec<Option<String>>,
+    /// Oldest first. A wording is never removed but by a Forget.
+    pub wordings: Vec<Wording>,
+    /// Forgotten: it holds no wording, and takes none.
+    pub forgotten: bool,
     pub merged_into: Option<NameId>,
     /// The revision of its last alias, category or link change.
     pub changed: u64,
 }
 
+/// One wording of a name: its id is its own in every table the name goes
+/// to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wording {
+    pub id: WordingId,
+    /// `None`: erased.
+    pub text: Option<String>,
+}
+
+impl Wording {
+    /// A new wording of `text`.
+    pub fn new(text: &str) -> Self {
+        Self {
+            id: crate::new_key(),
+            text: Some(text.to_string()),
+        }
+    }
+}
+
 impl Name {
-    /// It has slots and every one is erased: computed, never stored.
-    pub fn forgotten(&self) -> bool {
-        !self.wordings.is_empty() && self.wordings.iter().all(Option::is_none)
+    /// The texts it holds, oldest first, each with its id.
+    pub fn texts(&self) -> impl Iterator<Item = (&WordingId, &str)> {
+        (self.wordings.iter()).filter_map(|wording| Some((&wording.id, wording.text.as_deref()?)))
     }
 
-    /// The number of the slot holding `wording`, not erased.
-    pub fn number_of(&self, wording: &str) -> Option<WordingNo> {
-        (self.wordings.iter())
-            .position(|slot| slot.as_deref() == Some(wording))
-            .map(|at| at as WordingNo)
+    /// The id it holds `text` under.
+    pub fn holding(&self, text: &str) -> Option<&WordingId> {
+        self.texts()
+            .find(|(_, held)| *held == text)
+            .map(|(id, _)| id)
+    }
+
+    /// The text it holds as `wording`.
+    pub fn text(&self, wording: &str) -> Option<&str> {
+        self.texts().find(|(id, _)| *id == wording).map(|(_, t)| t)
     }
 
     /// The name `view` reads.
     #[cfg(test)]
     pub(crate) fn of(view: &NameView) -> Self {
-        let slots = (view.wordings.iter().map(|(n, _)| *n as usize + 1).max())
-            .unwrap_or(usize::from(view.forgotten));
-        let mut wordings = vec![None; slots];
-        for (n, wording) in &view.wordings {
-            wordings[*n as usize] = Some(wording.to_string());
-        }
         Self {
             id: view.id.clone(),
             alias: view.alias.clone(),
             custom: view.custom,
             earlier: view.earlier.clone(),
             category: view.category,
-            wordings,
+            wordings: (view.wordings.iter())
+                .map(|(id, text)| Wording {
+                    id: id.clone(),
+                    text: Some(text.to_string()),
+                })
+                .collect(),
+            forgotten: view.forgotten,
             merged_into: view.merged_into.clone(),
             changed: 0,
         }
@@ -76,10 +102,10 @@ impl Name {
             custom: self.custom,
             earlier: self.earlier.clone(),
             category: self.category,
-            wordings: (self.wordings.iter().enumerate())
-                .filter_map(|(at, slot)| Some((at as WordingNo, Arc::from(slot.as_deref()?))))
+            wordings: (self.texts())
+                .map(|(id, text)| (id.clone(), Arc::from(text)))
                 .collect(),
-            forgotten: self.forgotten(),
+            forgotten: self.forgotten,
             merged_into: self.merged_into.clone(),
         }
     }
@@ -102,7 +128,7 @@ impl NamesTable {
     /// as itself whatever its link.
     pub fn shown_id<'a>(&'a self, id: &'a str) -> Option<&'a str> {
         let mut at = self.name(id)?;
-        if at.forgotten() {
+        if at.forgotten {
             return Some(&at.id);
         }
         // Bounded: the rules never make a cycle, and a damaged table must
@@ -160,7 +186,7 @@ impl NamesTable {
     pub fn standing(&self, id: &str) -> Standing {
         match self.name(id) {
             None => Standing::Unknown,
-            Some(name) if name.forgotten() => Standing::Forgotten,
+            Some(name) if name.forgotten => Standing::Forgotten,
             Some(_) => Standing::Live,
         }
     }
@@ -172,31 +198,28 @@ impl NamesTable {
     pub fn primary(&self, id: &str) -> Option<NameRef> {
         let shown = self.shown_id(id)?;
         let name = self.name(shown)?;
-        if name.forgotten() {
+        if name.forgotten {
             return None;
         }
         fullest(std::iter::once(name)).or_else(|| {
             fullest((self.names.iter()).filter(|member| {
-                member.id != shown
-                    && !member.forgotten()
-                    && self.shown_id(&member.id) == Some(shown)
+                member.id != shown && !member.forgotten && self.shown_id(&member.id) == Some(shown)
             }))
         })
     }
 }
 
 /// The fullest wording `names` hold, by [`view::wording_rank`], the rule
-/// the reply restores by; on a tie the earliest name and the lowest number.
+/// the reply restores by; on a tie the earliest name and its oldest wording.
 fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
     let mut best: Option<((usize, bool, bool), NameRef)> = None;
     for name in names {
-        for (number, slot) in name.wordings.iter().enumerate() {
-            let Some(wording) = slot else { continue };
+        for (id, wording) in name.texts() {
             let rank = view::wording_rank(wording);
             if best.as_ref().is_none_or(|(held, _)| rank > *held) {
                 let at = NameRef {
                     name: name.id.clone(),
-                    wording: number as WordingNo,
+                    wording: id.clone(),
                 };
                 best = Some((rank, at));
             }

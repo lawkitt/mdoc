@@ -1,24 +1,33 @@
 //! A move's names, the tables and records alone
 //! (docs/specs/names-moves.md).
 use super::*;
-use crate::{NameToken, ReplyOwner, names::Name};
+use crate::{
+    NameToken, ReplyOwner,
+    names::{Name, Wording},
+};
 use mdoc_pii::{
     Category::{self, Person},
-    names::WordingNo,
     saved::{SavedApplied, SavedWording},
 };
 
-/// A name of `category` holding `wordings`; `""` is an erased slot.
+/// A name of `category` holding `wordings`, whose ids are their places;
+/// `""` is an erased one, and a name of those alone is forgotten.
 fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
+    let forgotten = !wordings.is_empty() && wordings.iter().all(|text| text.is_empty());
     Name {
         id: id.into(),
         alias: alias.into(),
         custom: false,
         earlier: Vec::new(),
         category,
-        wordings: (wordings.iter())
-            .map(|w| (!w.is_empty()).then(|| w.to_string()))
+        wordings: (wordings.iter().enumerate())
+            .filter(|_| !forgotten)
+            .map(|(at, text)| Wording {
+                id: at.to_string(),
+                text: (!text.is_empty()).then(|| text.to_string()),
+            })
             .collect(),
+        forgotten,
         merged_into: None,
         changed: 1,
     }
@@ -38,10 +47,10 @@ fn table(names: Vec<Name>) -> NamesTable {
     table
 }
 
-fn at(name: &str, wording: WordingNo) -> NameRef {
+fn at(name: &str, wording: u32) -> NameRef {
     NameRef {
         name: name.into(),
-        wording,
+        wording: wording.to_string(),
     }
 }
 
@@ -132,9 +141,9 @@ fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
     )
     .unwrap();
     let anna = back.table.name("fresh1").expect("a fresh id");
-    assert!(anna.forgotten(), "{anna:?}");
+    assert!(anna.forgotten, "{anna:?}");
     assert!(
-        (back.table.names.iter()).all(|name| name.wordings.iter().all(Option::is_none)),
+        (back.table.names.iter()).all(|name| name.wordings.is_empty()),
         "a wording came back: {:?}",
         back.table.names
     );
@@ -145,12 +154,12 @@ fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
 }
 
 /// A spelling moved from `a` to `b` keeps `a` as its seed (Decision 98).
-/// When `a` holds no slot with that spelling, the seed names only `a`:
+/// When `a` does not hold that spelling, the seed names only `a`:
 /// `a` comes with the document with no wording, and none of its unrelated
 /// wordings leaves the table (names-moves.md, What comes). The seed
 /// follows `a` to its id where the document goes.
 #[test]
-fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
+fn a_seed_that_lacks_its_spelling_comes_without_a_wording() {
     let from = table(vec![
         name("a", "PERSON_1", Person, &["Alice Adams"]),
         name("b", "PERSON_2", Person, &["Bob Brown", "A. Adams"]),
@@ -171,8 +180,11 @@ fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
         cues: None,
         managed: false,
         own: None,
-        // The converter and the live saver fall back to slot 0.
-        seed: Some(at("a", 0)),
+        // As a save writes a seed whose name lacks the spelling.
+        seed: Some(NameRef {
+            name: "a".into(),
+            wording: String::new(),
+        }),
         automatic: false,
         every_mention: false,
         surname: false,
@@ -185,14 +197,9 @@ fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
         .expect("its seed stays");
     assert_eq!(seed.name, "fresh1", "the seed follows its name");
     let comes = carry.table.name("fresh1").expect("the seed's name came");
-    assert_eq!(
-        comes.wordings,
-        Vec::<Option<String>>::new(),
-        "no wording came"
-    );
+    assert!(comes.wordings.is_empty(), "no wording came");
     let wordings: Vec<&str> = (carry.table.names.iter())
-        .flat_map(|name| name.wordings.iter().flatten())
-        .map(String::as_str)
+        .flat_map(|name| name.texts().map(|(_, text)| text))
         .collect();
     assert!(!wordings.contains(&"Alice Adams"), "{wordings:?}");
     assert!(wordings.contains(&"A. Adams"), "{wordings:?}");

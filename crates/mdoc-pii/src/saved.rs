@@ -11,7 +11,7 @@ use crate::{
     candidates::Candidates,
     discovery::{cue_after, cue_before},
     identities::{IdentityStore, normalization_key},
-    names::{NameId, NameRef, NameView, Names, Translation},
+    names::{NameId, NameRef, NameView, Names, Translation, WordingId},
     tracking::{self, ReplacementPlan, StepName},
     valid_replacement,
 };
@@ -24,7 +24,7 @@ use std::{
 };
 
 /// The format this build writes. A newer one is refused, never guessed at.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 /// One document's review, saved as positions and references.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -172,7 +172,11 @@ pub struct SavedApplied {
 pub struct SavedAssignment {
     pub id: u64,
     pub range: Range<usize>,
+    /// Its own name, not the one it shows as.
     pub name: NameId,
+    /// The wording it was given that name with; `None` when the table
+    /// refused to take it.
+    pub wording: Option<WordingId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -259,7 +263,7 @@ fn by_name(
     let numbered = |key: &str, text: &str| {
         number(names, key, text).unwrap_or(NameRef {
             name: key.to_owned(),
-            wording: 0,
+            wording: WordingId::new(),
         })
     };
     let mut dropped = std::collections::HashSet::new();
@@ -330,13 +334,12 @@ fn by_name(
             0 => first.identity,
             id => id,
         };
-        // A live name's slot erased since (a narrowing, #1717) stays its
+        // A live name's wording erased since (a narrowing, #1717) stays its
         // reference: it restores to its group's primary.
         let ours = |name: &&NameRef| {
             names.name(&name.name).is_some_and(|view| {
                 view.forgotten
-                    || (view.wordings.iter()).all(|(n, _)| *n != name.wording)
-                    || (view.wordings.iter()).any(|(n, w)| *n == name.wording && *w == first.before)
+                    || (view.text(&name.wording)).is_none_or(|text| *text == first.before)
             })
         };
         let mut keys = keys_of(identity);
@@ -347,7 +350,7 @@ fn by_name(
             Some(Some(name)) => Some(name),
             None => None,
         };
-        // A split off a slot a narrowing erased took the wording its
+        // A split off a wording a narrowing erased took the wording its
         // table holds now, which is not the original (#1732): its name,
         // one of the occurrence's group, stays its reference when no name
         // of the group holds the original.
@@ -388,10 +391,16 @@ fn by_name(
         applied,
         assignments: (review.tracking.assignments.iter())
             .filter_map(|assignment| {
+                let own = (assignment.name.as_ref())
+                    .filter(|own| names.name(&own.name).is_some_and(|view| !view.forgotten));
                 Some(SavedAssignment {
                     id: assignment.id,
                     range: assignment.range.clone(),
-                    name: key(assignment.identity)?.to_owned(),
+                    name: match own {
+                        Some(own) => own.name.clone(),
+                        None => key(assignment.identity)?.to_owned(),
+                    },
+                    wording: own.map(|own| own.wording.clone()),
                 })
             })
             .collect(),
@@ -413,13 +422,12 @@ fn by_name(
     })
 }
 
-/// The number live name `key` holds `text` under.
+/// The wording live name `key` holds `text` under.
 pub(crate) fn number(names: &dyn Names, key: &str, text: &str) -> Option<NameRef> {
     let view = names.name(key).filter(|view| !view.forgotten)?;
-    let wording = view.wordings.iter().find(|(_, w)| **w == *text)?.0;
     Some(NameRef {
         name: key.to_owned(),
-        wording,
+        wording: view.holding(text)?.clone(),
     })
 }
 
@@ -446,7 +454,7 @@ fn holder(door: &dyn Names, category: Category, wording: &str) -> Option<NameRef
 }
 
 impl Review {
-    /// This review as its document keeps it, in format 3: its identities'
+    /// This review as its document keeps it, in format 4: its identities'
     /// ids are names of its door, which it reads and never writes.
     /// `text` is the text it is saved with, as `restore_names` takes it.
     pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
@@ -522,8 +530,7 @@ impl Review {
     pub fn marks_hold<'a>(&'a self, marks: &'a [NameRef]) -> impl Fn(&NameRef) -> bool + 'a {
         let door = self.names.names.as_ref();
         let key = move |name: &NameRef| {
-            let wordings = door.name(&name.name)?.wordings;
-            let (_, wording) = wordings.into_iter().find(|(n, _)| *n == name.wording)?;
+            let wording = door.name(&name.name)?.text(&name.wording)?.clone();
             Some((door.shown(&name.name)?.id, wording))
         };
         let held: Vec<_> = marks.iter().filter_map(key).collect();
@@ -628,7 +635,7 @@ impl Review {
                         (step.name.clone(), step.pinned)
                     }
                     _ => {
-                        // A split off a slot a narrowing erased holds the
+                        // A split off a wording a narrowing erased holds the
                         // wording the table has now (#1732).
                         let name = source(plan.identity, wording)
                             .or_else(|| refer(plan.identity, wording))
@@ -670,9 +677,8 @@ impl Review {
             applied.step = Arc::new(step);
         }
         review.regroup();
-        // Each pin's name is the one of its identity's names holding its
-        // wording: its own, else the one merged into it that it was
-        // pinned under (#1670's review, finding 2).
+        // A pin whose wording its name no longer holds, or never took,
+        // reads it from its identity's names.
         let door = review.names.names.clone();
         let names: Vec<Option<NameRef>> = (review.tracking.assignments.iter())
             .map(|pin| {
@@ -680,6 +686,14 @@ impl Review {
                     Some(applied) => applied.step.original(),
                     None => text.get(pin.range.clone())?,
                 };
+                let own = (pin.name.as_ref()).filter(|own| {
+                    (door.name(&own.name).as_ref())
+                        .and_then(|view| view.text(&own.wording))
+                        .is_some_and(|held| **held == *wording)
+                });
+                if own.is_some() {
+                    return own.cloned();
+                }
                 (review.group_keys(pin.identity).iter())
                     .find_map(|key| number(door.as_ref(), key, wording))
             })
@@ -930,17 +944,13 @@ impl SavedReview {
         }
         let live = |id: &NameId| views.get(id).is_some_and(|v| !v.forgotten);
         let wording_of = |r: &NameRef| -> Result<String, RestoreError> {
-            let view = &views[&r.name];
-            (view.wordings.iter())
-                .find(|(n, _)| *n == r.wording)
-                .map(|(_, w)| w.to_string())
+            (views[&r.name].text(&r.wording))
+                .map(|text| text.to_string())
                 .ok_or(RestoreError::Mismatch)
         };
-        // A live name's slot a narrowing erased (#1717); a forgotten name's
+        // A live name's wording a narrowing erased (#1717); a forgotten name's
         // are all erased, and it keeps its alias.
-        let erased = |r: &NameRef| {
-            live(&r.name) && (views[&r.name].wordings.iter()).all(|(n, _)| *n != r.wording)
-        };
+        let erased = |r: &NameRef| live(&r.name) && views[&r.name].text(&r.wording).is_none();
         let mut table: Option<Vec<NameView>> = None;
         let mut primary = |r: &NameRef| -> Result<String, RestoreError> {
             let table = table.get_or_insert_with(|| names.names());
@@ -1124,7 +1134,10 @@ impl SavedReview {
                 id: a.id,
                 range: a.range.clone(),
                 identity: store.identity(&a.name),
-                name: None,
+                name: (a.wording.as_ref()).map(|wording| NameRef {
+                    name: a.name.clone(),
+                    wording: wording.clone(),
+                }),
             })
             .collect();
         let exclusions = (self.exclusions.iter())
@@ -1260,7 +1273,7 @@ impl SavedReview {
         let reference = |r: &NameRef| {
             (by.wordings.get(r).cloned()).unwrap_or_else(|| NameRef {
                 name: name(&r.name),
-                wording: r.wording,
+                wording: r.wording.clone(),
             })
         };
         // The label each cue reads before the move: an alias the move
@@ -1286,7 +1299,12 @@ impl SavedReview {
             }
         }
         for assignment in &mut self.assignments {
-            assignment.name = name(&assignment.name);
+            let moved = reference(&NameRef {
+                name: std::mem::take(&mut assignment.name),
+                wording: assignment.wording.take().unwrap_or_default(),
+            });
+            assignment.name = moved.name;
+            assignment.wording = Some(moved.wording).filter(|wording| !wording.is_empty());
         }
         for exclusion in &mut self.exclusions {
             exclusion.name = (exclusion.name.as_ref()).and_then(|id| by.names.get(id).cloned());

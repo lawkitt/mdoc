@@ -13,7 +13,7 @@ pub(crate) fn view(alias: &str, category: Category, wordings: &[&str]) -> crate:
         earlier: Vec::new(),
         category,
         wordings: (wordings.iter().enumerate())
-            .map(|(n, w)| (n as u32, Arc::from(*w)))
+            .map(|(n, w)| (n.to_string(), Arc::from(*w)))
             .collect(),
         forgotten: false,
         merged_into: None,
@@ -39,7 +39,7 @@ pub(crate) fn views_of(here: &[crate::restore::Here]) -> Vec<crate::names::NameV
             earlier: here.previous.clone(),
             category: here.category,
             wordings: (here.originals.iter().enumerate())
-                .map(|(n, w)| (n as u32, w.clone()))
+                .map(|(n, w)| (n.to_string(), w.clone()))
                 .collect(),
             forgotten: false,
             merged_into: None,
@@ -4759,7 +4759,7 @@ fn two_holders(wording: &str, category: Category) -> Vec<crate::names::NameView>
             custom: false,
             earlier: Vec::new(),
             category,
-            wordings: vec![(0, wording.into())],
+            wordings: vec![("0".into(), wording.into())],
             forgotten: false,
             merged_into: None,
         })

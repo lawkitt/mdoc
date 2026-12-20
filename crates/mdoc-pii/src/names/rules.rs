@@ -3,8 +3,8 @@
 //! under `.lock`; a refused action returns before it changes anything, and
 //! the door writes the table only when it changed.
 use super::{
-    NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingNo,
-    table::{Name, NamesTable},
+    NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
+    table::{Name, NamesTable, Wording},
     valid_alias,
 };
 use crate::{Category, restore::parse_alias};
@@ -27,7 +27,7 @@ impl NamesTable {
     /// The index of `id`, refused when unknown or forgotten.
     fn live(&self, id: &str) -> Result<usize, NameError> {
         let at = self.index(id)?;
-        if self.names[at].forgotten() {
+        if self.names[at].forgotten {
             return Err(NameError::Forgotten(id.to_string()));
         }
         Ok(at)
@@ -81,7 +81,7 @@ impl NamesTable {
     fn push_name(
         &mut self,
         category: Category,
-        wordings: Vec<Option<String>>,
+        wordings: Vec<Wording>,
         alias: Option<String>,
         new_id: NewId<'_>,
     ) -> Result<usize, NameError> {
@@ -101,6 +101,7 @@ impl NamesTable {
             earlier: Vec::new(),
             category,
             wordings,
+            forgotten: false,
             merged_into: None,
             changed,
         });
@@ -116,15 +117,17 @@ impl NamesTable {
     ) -> Result<Vec<Named>, NameError> {
         let mut answers = Vec::with_capacity(asked.len());
         for &(category, wording) in asked {
-            let holders: Vec<(usize, WordingNo)> = (self.names.iter().enumerate())
-                .filter(|(_, name)| name.category == category && !name.forgotten())
-                .filter_map(|(at, name)| name.number_of(wording).map(|number| (at, number)))
+            let holders: Vec<(usize, WordingId)> = (self.names.iter().enumerate())
+                .filter(|(_, name)| name.category == category && !name.forgotten)
+                .filter_map(|(at, name)| name.holding(wording).map(|id| (at, id.clone())))
                 .collect();
             if holders.is_empty() {
-                let at = self.push_name(category, vec![Some(wording.to_string())], None, new_id)?;
+                let made = Wording::new(wording);
+                let id = made.id.clone();
+                let at = self.push_name(category, vec![made], None, new_id)?;
                 answers.push(Named::One(NameRef {
                     name: self.names[at].id.clone(),
-                    wording: 0,
+                    wording: id,
                 }));
                 continue;
             }
@@ -138,12 +141,12 @@ impl NamesTable {
             if let [root] = shown.as_slice() {
                 // The group's root when it holds the wording, else its
                 // earliest holder.
-                let (at, number) = (holders.iter())
+                let (at, id) = (holders.iter())
                     .find(|(at, _)| self.names[*at].id == *root)
                     .unwrap_or(&holders[0]);
                 answers.push(Named::One(NameRef {
                     name: self.names[*at].id.clone(),
-                    wording: *number,
+                    wording: id.clone(),
                 }));
             } else {
                 answers.push(Named::Several(shown));
@@ -152,25 +155,27 @@ impl NamesTable {
         Ok(answers)
     }
 
-    /// `add_wording`: the number `name` holds `wording` under, else a new
+    /// `add_wording`: the id `name` holds `wording` under, else a new
     /// one.
     pub fn add_wording(&mut self, name: &str, wording: &str) -> Result<NameRef, NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
-        let wording_no = match name.number_of(wording) {
-            Some(number) => number,
+        let id = match name.holding(wording) {
+            Some(id) => id.clone(),
             None => {
-                name.wordings.push(Some(wording.to_string()));
-                (name.wordings.len() - 1) as WordingNo
+                let made = Wording::new(wording);
+                let id = made.id.clone();
+                name.wordings.push(made);
+                id
             }
         };
         Ok(NameRef {
             name: name.id.clone(),
-            wording: wording_no,
+            wording: id,
         })
     }
 
-    /// `new_name`: one name, holding `wordings` as numbers 0 on.
+    /// `new_name`: one name, holding `wordings`.
     pub fn new_name(
         &mut self,
         category: Category,
@@ -184,26 +189,26 @@ impl NamesTable {
         if let Some(alias) = alias {
             self.check_new_alias(alias, None)?;
         }
-        let mut slots: Vec<Option<String>> = Vec::new();
-        let mut numbers = Vec::with_capacity(wordings.len());
+        let mut held: Vec<Wording> = Vec::new();
+        let mut ids: Vec<WordingId> = Vec::with_capacity(wordings.len());
         for wording in wordings {
-            let number = match slots
-                .iter()
-                .position(|slot| slot.as_deref() == Some(*wording))
-            {
-                Some(number) => number,
+            let same = held.iter().find(|w| w.text.as_deref() == Some(*wording));
+            let id = match same {
+                Some(same) => same.id.clone(),
                 None => {
-                    slots.push(Some((*wording).to_string()));
-                    slots.len() - 1
+                    let made = Wording::new(wording);
+                    let id = made.id.clone();
+                    held.push(made);
+                    id
                 }
             };
-            numbers.push(number as WordingNo);
+            ids.push(id);
         }
-        let at = self.push_name(category, slots, alias.map(str::to_string), new_id)?;
-        let id = &self.names[at].id;
-        Ok((numbers.into_iter())
+        let at = self.push_name(category, held, alias.map(str::to_string), new_id)?;
+        let name = &self.names[at].id;
+        Ok((ids.into_iter())
             .map(|wording| NameRef {
-                name: id.clone(),
+                name: name.clone(),
                 wording,
             })
             .collect())
@@ -262,7 +267,7 @@ impl NamesTable {
         for at in self.reached(&root) {
             // A member already forgotten keeps its category and alias, and
             // is no part of the step (Decision 83).
-            if self.names[at].category == category || self.names[at].forgotten() {
+            if self.names[at].category == category || self.names[at].forgotten {
                 continue;
             }
             from.push((self.names[at].id.clone(), self.names[at].category));
@@ -325,50 +330,50 @@ impl NamesTable {
         Ok(from)
     }
 
-    /// `erase_wording`: erases the slot `name` holds `wording` in, as
+    /// `erase_wording`: erases the text `name` holds `wording` by, as
     /// Adjust Words' narrowing does; `Changed` when it holds no such
     /// wording, `NoWording` when it is the name's last, so an erasure
     /// never forgets a name.
     pub fn erase_wording(&mut self, name: &str, wording: &str) -> Result<NameStepKind, NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
-        let number = name.number_of(wording).ok_or(NameError::Changed)?;
-        if name.wordings.iter().flatten().count() == 1 {
+        let id = name.holding(wording).ok_or(NameError::Changed)?.clone();
+        if name.texts().count() == 1 {
             return Err(NameError::NoWording);
         }
-        name.wordings[number as usize] = None;
+        for held in name.wordings.iter_mut().filter(|held| held.id == id) {
+            held.text = None;
+        }
         Ok(NameStepKind::Erase {
             name: name.id.clone(),
-            wording: number,
+            wording: id,
             text: wording.to_string(),
         })
     }
 
-    /// An `Erase` step's Undo: the text back in its slot, while the slot is
+    /// An `Erase` step's Undo: the text back under its id, while that is
     /// erased. A name that holds the text again since keeps it as it is.
-    fn unerase(&mut self, name: &str, wording: WordingNo, text: &str) -> Result<(), NameError> {
+    fn unerase(&mut self, name: &str, wording: &str, text: &str) -> Result<(), NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
-        let slot = (name.wordings.get_mut(wording as usize)).ok_or(NameError::Changed)?;
-        if slot.is_some() {
-            return Err(NameError::Changed);
-        }
-        if name.wordings.iter().flatten().all(|held| held != text) {
-            name.wordings[wording as usize] = Some(text.to_string());
+        let again = name.holding(text).is_some();
+        let held = (name.wordings.iter_mut().find(|held| held.id == wording))
+            .filter(|held| held.text.is_none())
+            .ok_or(NameError::Changed)?;
+        if !again {
+            held.text = Some(text.to_string());
         }
         Ok(())
     }
 
-    /// `forget`: erases every wording of `name` and of each name whose
-    /// links pass through it; one with no slot gets an erased one.
+    /// `forget`: `name` and each name whose links pass through it lose
+    /// their wordings and are forgotten.
     pub fn forget(&mut self, name: &str) -> Result<(), NameError> {
         self.index(name)?;
         for at in self.reached(name) {
             let name = &mut self.names[at];
-            name.wordings.iter_mut().for_each(|slot| *slot = None);
-            if name.wordings.is_empty() {
-                name.wordings.push(None);
-            }
+            name.wordings.clear();
+            name.forgotten = true;
         }
         Ok(())
     }
@@ -382,11 +387,11 @@ impl NamesTable {
         let at = self.index(name)?;
         let shown = &self.names[at];
         let group: BTreeSet<&str> = (self.reached(name).into_iter())
-            .filter(|&at| !self.names[at].forgotten())
+            .filter(|&at| !self.names[at].forgotten)
             .map(|at| self.names[at].id.as_str())
             .collect();
         let seen: BTreeSet<&str> = seen.iter().map(String::as_str).collect();
-        if shown.forgotten() || shown.merged_into.is_some() || group != seen {
+        if shown.forgotten || shown.merged_into.is_some() || group != seen {
             return Err(NameError::Changed);
         }
         self.forget(name)
@@ -431,7 +436,7 @@ impl NamesTable {
                 name,
                 wording,
                 text,
-            } => self.unerase(name, *wording, text),
+            } => self.unerase(name, wording, text),
         }
     }
 
@@ -471,15 +476,15 @@ impl NamesTable {
                 self.link_is(name, Some(from))?;
                 self.unmerge(name).map(drop)
             }
-            // Only the slot the step erased: a copy re-added in another
-            // slot since is another wording.
+            // Only the wording the step erased: the text added again since
+            // is another.
             NameStepKind::Erase {
                 name,
                 wording,
                 text,
             } => {
                 let at = self.live(name)?;
-                if self.names[at].number_of(text) != Some(*wording) {
+                if self.names[at].holding(text) != Some(wording) {
                     return Err(NameError::Changed);
                 }
                 self.erase_wording(name, text).map(drop)
@@ -546,7 +551,7 @@ impl NamesTable {
         self.live(name)?;
         let root = self.shown_id(name).unwrap_or(name);
         let mut reached: Vec<&str> = (self.reached(root).into_iter())
-            .filter(|&at| !self.names[at].forgotten())
+            .filter(|&at| !self.names[at].forgotten)
             .map(|at| self.names[at].id.as_str())
             .collect();
         let mut expected = Vec::new();

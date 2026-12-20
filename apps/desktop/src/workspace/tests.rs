@@ -322,7 +322,7 @@ fn table_identities(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<
             previous: name.earlier.clone(),
             category: name.category.token().to_string(),
             custom: name.custom,
-            originals: name.wordings.iter().flatten().cloned().collect(),
+            originals: name.texts().map(|(_, text)| text.to_string()).collect(),
             merged_into: name.merged_into.as_ref().map(ToString::to_string),
         })
         .collect()
@@ -350,7 +350,7 @@ struct Group {
 fn table_names(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<Group> {
     let table = vault.names(&owner).unwrap().table();
     let mut groups: Vec<Group> = Vec::new();
-    for name in table.names.iter().filter(|name| !name.forgotten()) {
+    for name in table.names.iter().filter(|name| !name.forgotten) {
         let Some(root) = (table.shown_id(&name.id)).and_then(|shown| table.name(shown)) else {
             continue;
         };
@@ -375,7 +375,7 @@ fn table_names(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<Group
         group.previous.extend(name.earlier.iter().cloned());
         group
             .originals
-            .extend(name.wordings.iter().flatten().map(|w| w.as_str().into()));
+            .extend(name.texts().map(|(_, text)| text.into()));
     }
     groups.retain(|group| !group.originals.is_empty());
     groups

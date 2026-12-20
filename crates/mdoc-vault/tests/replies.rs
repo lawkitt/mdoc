@@ -678,10 +678,7 @@ fn a_moved_document_brings_the_names_its_replies_need() {
     );
     let held = vault.names(&there).unwrap().table();
     let alias = |wording: &str| {
-        let name = held
-            .names
-            .iter()
-            .find(|n| n.wordings.iter().flatten().any(|w| w == wording));
+        let name = held.names.iter().find(|n| n.holding(wording).is_some());
         name.unwrap().alias.clone()
     };
     assert_eq!(alias("Ann Lee"), "PERSON_3", "a fresh alias there");
@@ -778,12 +775,7 @@ fn a_reply_on_a_forgotten_name_restores_nothing_after_a_move() {
         .names(&Owner::Project(memo.id.clone()))
         .unwrap()
         .table();
-    assert!(
-        held.names
-            .iter()
-            .flat_map(|n| n.wordings.iter().flatten())
-            .all(|w| w != "Ann Lee")
-    );
+    assert!(held.names.iter().all(|n| n.holding("Ann Lee").is_none()));
 }
 
 /// A reply on a merged name restores the group's wording after its
@@ -847,7 +839,7 @@ fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
         range: at..at + "PERSON_1".len(),
         name: NameRef {
             name: name.to_string(),
-            wording: 0,
+            wording: door.name(name).unwrap().wordings[0].0.clone(),
         },
     };
     let review = SavedReview {

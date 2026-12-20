@@ -111,8 +111,7 @@ impl DocumentView {
         let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
             .filter(|left| !held(left))
             .filter_map(|left| {
-                let wordings = door.name(&left.name)?.wordings;
-                let (_, wording) = wordings.into_iter().find(|(n, _)| *n == left.wording)?;
+                let wording = door.name(&left.name)?.text(&left.wording)?.clone();
                 Some((group(&left.name)?, wording))
             })
             .collect();

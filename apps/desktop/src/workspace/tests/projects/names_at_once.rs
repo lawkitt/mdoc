@@ -848,7 +848,7 @@ fn live_aliases(m: &mut Members<'_>, id: &str) -> Vec<(String, Vec<String>)> {
     let owner = mdoc_vault::Owner::Project(id.to_string());
     let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
     let mut aliases: Vec<_> = (table.names.iter())
-        .filter(|name| !name.forgotten())
+        .filter(|name| !name.forgotten)
         .map(|name| (name.alias.clone(), name.earlier.clone()))
         .collect();
     aliases.sort();
@@ -859,7 +859,7 @@ fn reserved(m: &mut Members<'_>, id: &str) -> Vec<String> {
     let owner = mdoc_vault::Owner::Project(id.to_string());
     let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
     (table.names.iter())
-        .filter(|name| name.forgotten())
+        .filter(|name| name.forgotten)
         .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.clone()))
         .collect()
 }

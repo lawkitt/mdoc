@@ -20,7 +20,7 @@ fn matter(vault: &Vault) -> (String, NameRef) {
     let door = vault.names(&Owner::Project(project.id.clone())).unwrap();
     door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
     let ann = door.names().remove(0);
-    let wording = ann.wordings[0].0;
+    let wording = ann.wordings[0].0.clone();
     (
         project.id,
         NameRef {
@@ -352,7 +352,7 @@ fn unfiled(vault: &Vault, names: &[(Category, &str)]) -> (String, NameRef) {
         door.new_name(*category, &[wording], None).unwrap();
     }
     let ann = door.names().remove(0);
-    let wording = ann.wordings[0].0;
+    let wording = ann.wordings[0].0.clone();
     (
         id,
         NameRef {

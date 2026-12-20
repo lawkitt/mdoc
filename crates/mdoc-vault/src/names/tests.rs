@@ -211,19 +211,21 @@ fn forget_refuses_a_group_changed_since_it_was_seen() {
 }
 
 /// #1717: Adjust Words' narrowing erases the old wording; its Undo puts
-/// the text back in the same slot, and Redo erases it again.
+/// the text back under the same id, and Redo erases it again.
 #[test]
 fn an_erased_wording_comes_back_by_undo_alone() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Mr Ann Lee");
     door.add_wording(&a, "Ann Lee").unwrap();
+    let held = || door.add_wording(&a, "Mr Ann Lee").unwrap().wording;
+    let id = held();
     let mut erased = door.erase_wording(&a, "Mr Ann Lee").unwrap();
     let text = "Mr Ann Lee".to_string();
     assert_eq!(
         erased.kind,
         NameStepKind::Erase {
             name: a.clone(),
-            wording: 0,
+            wording: id.clone(),
             text: text.clone()
         }
     );
@@ -233,7 +235,7 @@ fn an_erased_wording_comes_back_by_undo_alone() {
     assert_eq!(door.erase_wording(&a, "Ms Lee"), Err(NameError::Changed));
     door.undo(&mut erased).unwrap();
     assert_eq!(wordings(&*door, &a), ["Mr Ann Lee", "Ann Lee"]);
-    assert_eq!(door.add_wording(&a, "Mr Ann Lee").unwrap().wording, 0);
+    assert_eq!(held(), id);
     door.redo(&mut erased).unwrap();
     assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
     // Another change of the name blocks it, as any step's.

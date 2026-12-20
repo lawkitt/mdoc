@@ -4,7 +4,7 @@
 //! names/rules.rs).
 use super::Names;
 use mdoc_pii::Category;
-use mdoc_vault::{NewProject, Owner, Vault, VaultNames};
+use mdoc_vault::{NewProject, Owner, Vault, VaultNames, names::Wording};
 use std::sync::Arc;
 
 /// Ann and Bob, people; Acme, an organization holding Ann's wording too.
@@ -73,7 +73,8 @@ fn a_root_with_no_wording_stays_and_restores_its_members_fullest() {
             custom: false,
             earlier: Vec::new(),
             category: Category::Person,
-            wordings: wordings.iter().map(|w| Some(w.to_string())).collect(),
+            wordings: wordings.iter().map(|w| Wording::new(w)).collect(),
+            forgotten: false,
             merged_into: into.map(Into::into),
             changed: 0,
         };

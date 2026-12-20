@@ -1,5 +1,5 @@
 //! A document kept in the Vault (`crate::vault::Vault`, #1091): opened by
-//! id and saved with its review in format 3, by name in its owner's table,
+//! id and saved with its review, by name in its owner's table,
 //! its Project's or, Unfiled, its own (Decisions 4, 16 and 17). Its names
 //! are in that table as each action makes them: a save writes its record
 //! only, under the Vault handle's write lock. A record another write

@@ -619,17 +619,14 @@ pub struct ReplyChoice {
 fn choices(table: &NamesTable, alias: &str) -> Vec<ReplyChoice> {
     let category = parse_alias(&alias_key(&table.views(), alias)).map(|(category, _)| category);
     (table.names.iter())
-        .filter(|name| !name.forgotten() && table.shown_id(&name.id) == Some(name.id.as_str()))
+        .filter(|name| !name.forgotten && table.shown_id(&name.id) == Some(name.id.as_str()))
         .filter(|name| category.is_none_or(|category| name.category == category))
         .filter_map(|name| {
             let primary = table.primary(&name.id)?;
-            let wording = table
-                .name(&primary.name)?
-                .wordings
-                .get(primary.wording as usize)?;
+            let wording = table.name(&primary.name)?.text(&primary.wording)?;
             Some(ReplyChoice {
                 name: name.id.clone(),
-                wording: wording.clone()?,
+                wording: wording.to_string(),
                 category: name.category,
             })
         })

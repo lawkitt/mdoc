@@ -486,15 +486,12 @@ fn preview_names(names: &Restorable) -> Restorable {
     };
     let mut names = names.clone();
     for name in &mut names.names {
-        let mut next = name.wordings.iter().map(|(n, _)| *n).max().unwrap_or(0);
         let more: Vec<Arc<str>> = (name.wordings.iter())
             .filter_map(|(_, w)| collapsed(w))
             .filter(|one| !name.wordings.iter().any(|(_, w)| w == one))
             .collect();
-        for one in more {
-            next += 1;
-            name.wordings.push((next, one));
-        }
+        // Of this preview alone: no table holds them.
+        (name.wordings).extend(more.into_iter().map(|one| (String::new(), one)));
     }
     let more: Vec<Pending> = (names.pending.iter())
         .filter_map(|p| {

@@ -3,17 +3,24 @@
 use super::*;
 use mdoc_pii::Category::{Organization, Person};
 
-/// A name of `category` holding `wordings`; `""` is an erased slot.
+/// A name of `category` holding `wordings`, whose ids are their places;
+/// `""` is an erased one, and a name of those alone is forgotten.
 fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
+    let forgotten = !wordings.is_empty() && wordings.iter().all(|text| text.is_empty());
     Name {
         id: id.into(),
         alias: alias.into(),
         custom: false,
         earlier: Vec::new(),
         category,
-        wordings: (wordings.iter())
-            .map(|w| (!w.is_empty()).then(|| w.to_string()))
+        wordings: (wordings.iter().enumerate())
+            .filter(|_| !forgotten)
+            .map(|(at, text)| Wording {
+                id: at.to_string(),
+                text: (!text.is_empty()).then(|| text.to_string()),
+            })
             .collect(),
+        forgotten,
         merged_into: None,
         changed: 1,
     }
@@ -33,14 +40,14 @@ fn table(names: Vec<Name>) -> NamesTable {
     table
 }
 
-fn at(name: &str, wording: WordingNo) -> NameRef {
+fn at(name: &str, wording: u32) -> NameRef {
     NameRef {
         name: name.into(),
-        wording,
+        wording: wording.to_string(),
     }
 }
 
-fn refs(uses: &[(&str, WordingNo)]) -> Vec<NameRef> {
+fn refs(uses: &[(&str, u32)]) -> Vec<NameRef> {
     uses.iter()
         .map(|&(name, wording)| at(name, wording))
         .collect()
@@ -69,7 +76,9 @@ fn moved(
 }
 
 fn wordings_of(table: &NamesTable, id: &str) -> Vec<Option<String>> {
-    table.name(id).unwrap().wordings.clone()
+    (table.name(id).unwrap().wordings.iter())
+        .map(|wording| wording.text.clone())
+        .collect()
 }
 
 fn some(wordings: &[&str]) -> Vec<Option<String>> {
@@ -107,8 +116,7 @@ fn a_name_brings_only_the_wordings_referred_to() {
             custom: false,
             category: Person,
             forgotten: false,
-            wordings: vec![(1, "Ann".into())],
-            slots: 3,
+            wordings: vec![("1".into(), "Ann".into())],
             merged_into: None,
         }]
     );

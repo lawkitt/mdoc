@@ -432,8 +432,8 @@ impl Vault {
             let group = |name: &str| table.shown_id(name).map(str::to_string);
             let left_off: Vec<(String, String)> = (review.left_off.iter())
                 .filter_map(|r| {
-                    let wording = table.name(&r.name)?.wordings.get(r.wording as usize)?;
-                    Some((group(&r.name)?, wording.as_deref()?.to_string()))
+                    let wording = table.name(&r.name)?.text(&r.wording)?;
+                    Some((group(&r.name)?, wording.to_string()))
                 })
                 .collect();
             let hidden = if left_off.is_empty() {

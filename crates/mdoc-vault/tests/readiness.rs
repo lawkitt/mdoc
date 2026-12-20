@@ -443,7 +443,7 @@ fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
             range: 0.."PERSON_1".len(),
             name: NameRef {
                 name: anna.id.clone(),
-                wording: anna.wordings[0].0,
+                wording: anna.wordings[0].0.clone(),
             },
         }],
         next_id: 2,
@@ -481,8 +481,7 @@ fn names_made_before_the_vault_join_the_owners_table() {
             custom: false,
             category: Category::Person,
             forgotten: false,
-            wordings: vec![(0, "Ann Lee".into())],
-            slots: 1,
+            wordings: vec![("made-with-it".into(), "Ann Lee".into())],
             merged_into: None,
         }],
     };
@@ -508,15 +507,19 @@ fn names_made_before_the_vault_join_the_owners_table() {
 }
 
 /// A review over `text` whose one replaced occurrence, `range`, is name
-/// `name`'s wording 0.
-fn applied_review(range: std::ops::Range<usize>, name: &str) -> mdoc_pii::saved::SavedReview {
+/// `name`'s wording `wording`.
+fn applied_review(
+    range: std::ops::Range<usize>,
+    name: &str,
+    wording: &str,
+) -> mdoc_pii::saved::SavedReview {
     mdoc_pii::saved::SavedReview {
         applied: vec![mdoc_pii::saved::SavedApplied {
             id: 1,
             range,
             name: mdoc_pii::names::NameRef {
                 name: name.into(),
-                wording: 0,
+                wording: wording.into(),
             },
         }],
         next_id: 2,
@@ -568,7 +571,7 @@ fn a_name_renamed_to_another_names_wording_does_not_leave() {
     let owner = Owner::Project(project.clone());
     let anna = vault.names(&owner).unwrap().names().remove(0);
     let letter = document(&vault, Some(&project), "PERSON_1 signed.");
-    let review = applied_review(0..8, &anna.id);
+    let review = applied_review(0..8, &anna.id, &anna.wordings[0].0);
     (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
     save_ready(&vault, &letter);
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
@@ -589,7 +592,7 @@ fn a_review_that_does_not_open_is_not_ready() {
     let vault = folder.open();
     let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
     let letter = document(&vault, Some(&project), "PERSON_1 signed.");
-    let review = applied_review(0..8, "0123456789abcdef0123456789abcdef");
+    let review = applied_review(0..8, "0123456789abcdef0123456789abcdef", "");
     (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
     save_ready(&vault, &letter);
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::NotReviewed);

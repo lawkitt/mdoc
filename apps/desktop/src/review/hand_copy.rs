@@ -286,7 +286,7 @@ fn flat_wordings_too(mut known: Restorable) -> Restorable {
     for name in &mut known.names {
         let flats: Vec<_> = (name.wordings.iter())
             .filter(|(_, wording)| flat(wording) != **wording)
-            .map(|(no, wording)| (*no, flat(wording).into()))
+            .map(|(id, wording)| (id.clone(), flat(wording).into()))
             .collect();
         name.wordings.extend(flats);
     }

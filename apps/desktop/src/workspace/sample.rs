@@ -6,7 +6,7 @@
 
 use mdoc_pii::{
     Category,
-    names::{NameRef, Names},
+    names::Names,
     saved::{SavedApplied, SavedReview},
 };
 use mdoc_vault::{
@@ -148,10 +148,10 @@ impl super::Workspace {
 
 /// Every wording of `NAMES` in `text`, as (start, end, name, wording),
 /// in order and never overlapping: at each place the longest wording wins.
-fn occurrences(text: &str) -> Vec<(usize, usize, usize, u32)> {
-    let mut wordings: Vec<(&str, usize, u32)> = (NAMES.iter().enumerate())
+fn occurrences(text: &str) -> Vec<(usize, usize, usize, usize)> {
+    let mut wordings: Vec<(&str, usize, usize)> = (NAMES.iter().enumerate())
         .flat_map(|(name, (_, words))| {
-            (words.iter().enumerate()).map(move |(no, word)| (*word, name, no as u32))
+            (words.iter().enumerate()).map(move |(no, word)| (*word, name, no))
         })
         .collect();
     wordings.sort_by_key(|(word, _, _)| std::cmp::Reverse(word.len()));
@@ -195,9 +195,10 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
         let refs = names
             .new_name(*category, words, None)
             .map_err(|e| error(&e))?;
-        let id = refs[0].name.clone();
-        let alias = names.name(&id).map(|name| name.alias).ok_or("no alias")?;
-        made.push((id, alias));
+        let alias = (names.name(&refs[0].name))
+            .map(|name| name.alias)
+            .ok_or("no alias")?;
+        made.push((refs, alias));
     }
     // The text with each name's alias in its place, and where each went.
     let mut text = String::with_capacity(AGREEMENT.len());
@@ -209,10 +210,7 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
         applied.push(SavedApplied {
             id: next as u64 + 1,
             range: text.len()..text.len() + alias.len(),
-            name: NameRef {
-                name: made[name].0.clone(),
-                wording,
-            },
+            name: made[name].0[wording].clone(),
         });
         text.push_str(alias);
         from = end;

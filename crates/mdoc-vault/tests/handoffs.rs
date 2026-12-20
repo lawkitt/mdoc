@@ -26,9 +26,10 @@ fn ready(vault: &Vault, project: &str, text: &str, applied: &[(Range<usize>, &st
             range: range.clone(),
             name: NameRef {
                 name: name.to_string(),
-                wording: (table.name(name).unwrap().wordings.iter())
-                    .position(Option::is_some)
-                    .unwrap() as _,
+                wording: (table.name(name).unwrap().texts())
+                    .next()
+                    .map(|(id, _)| id.clone())
+                    .unwrap(),
             },
         })
         .collect::<Vec<_>>();
@@ -79,12 +80,21 @@ fn handed(vault: &Vault, id: &str, alias: &str) -> Option<String> {
     first
 }
 
+/// Name `id` of `owner`'s table by its first wording.
+fn first(vault: &Vault, owner: &Owner, id: &str) -> NameRef {
+    let name = vault.names(owner).unwrap().name(id).unwrap();
+    NameRef {
+        name: name.id,
+        wording: name.wordings[0].0.clone(),
+    }
+}
+
 /// The wording `id` restores to in `owner`'s table; `None`: nothing.
 fn restores(vault: &Vault, owner: &Owner, id: &str) -> Option<String> {
     let table = vault.names(owner).unwrap().table();
     let primary = table.primary(id)?;
     let name = table.name(&primary.name)?;
-    name.wordings[primary.wording as usize].clone()
+    name.text(&primary.wording).map(str::to_string)
 }
 
 /// #1774 Q1: after a move into a Project where Bob Hart is `PERSON_1`, and
@@ -183,11 +193,9 @@ fn a_name_forgotten_before_a_move_does_not_come_for_a_handoff() {
 
     assert_eq!(handed(&vault, &letter, "PERSON_1"), None);
     let table = vault.names(&Owner::Project(to)).unwrap().table();
-    let wordings = (table.names.iter()).flat_map(|name| name.wordings.iter().flatten());
     assert!(
-        wordings
-            .into_iter()
-            .all(|wording| wording != "Anna Petrova")
+        (table.names.iter()).all(|name| name.holding("Anna Petrova").is_none()),
+        "no wording of hers goes"
     );
 }
 
@@ -253,12 +261,7 @@ fn a_replaced_occurrence_records_its_own_name_whatever_surrounds_it() {
         Some("Anna Petrova")
     );
     let table = vault.names(&there).unwrap().table();
-    let wordings = (table.names.iter()).flat_map(|name| name.wordings.iter().flatten());
-    assert!(
-        wordings
-            .into_iter()
-            .all(|wording| wording != "Boris Ivanov")
-    );
+    assert!((table.names.iter()).all(|name| name.holding("Boris Ivanov").is_none()));
 }
 
 /// Codex on #1796, P3: `PERSON_1` handed out for Anna before a move and for
@@ -443,10 +446,7 @@ fn an_undone_move_leaves_a_review_that_opens() {
     // The Project's names propose Bob, undetected, still pending.
     let proposed = SavedWording {
         id: 1,
-        name: Some(NameRef {
-            name: bob.clone(),
-            wording: 0,
-        }),
+        name: Some(first(&vault, &Owner::Project(to.clone()), &bob)),
         category: Some(mdoc_pii::Category::Person),
         mentions: std::iter::once(0..8).collect(),
         source: None,
@@ -528,10 +528,7 @@ fn undone_pending_find(
     let moved = vault.move_document(&letter, Some(&to)).unwrap();
     let proposed = SavedWording {
         id: 1,
-        name: Some(NameRef {
-            name: bob.clone(),
-            wording: 0,
-        }),
+        name: Some(first(vault, &Owner::Project(to.clone()), &bob)),
         category: Some(mdoc_pii::Category::Person),
         mentions: std::iter::once(0..8).collect(),
         source: None,
@@ -637,7 +634,9 @@ fn recopied_after_a_colliding_move(vault: &Vault) -> (String, String) {
     let (letter, _, _) = letter(vault);
     let to = new_project(vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
     vault.move_document(&letter, Some(&to)).unwrap();
-    let bob = holder(vault, &Owner::Project(to), "PERSON_1");
+    let owner = Owner::Project(to);
+    let bob = holder(vault, &owner, "PERSON_1");
+    let named = first(vault, &owner, &bob);
     let markdown = vault.document(&letter).unwrap().markdown;
     let witnessed = markdown.trim_end().to_string() + " PERSON_1 witnessed.";
     let at = witnessed.len() - "PERSON_1 witnessed.".len();
@@ -648,10 +647,7 @@ fn recopied_after_a_colliding_move(vault: &Vault) -> (String, String) {
             review.applied.push(SavedApplied {
                 id: review.next_id,
                 range: at..at + 8,
-                name: NameRef {
-                    name: bob.clone(),
-                    wording: 0,
-                },
+                name: named.clone(),
             });
             review.next_id += 1;
         })
@@ -918,10 +914,7 @@ fn unfiled_copied(vault: &Vault) -> String {
     let applied = SavedApplied {
         id: 1,
         range: 0..8,
-        name: NameRef {
-            name: holder(vault, &own, "PERSON_1"),
-            wording: 0,
-        },
+        name: first(vault, &own, &holder(vault, &own, "PERSON_1")),
     };
     let review = SavedReview {
         next_id: 2,
@@ -988,10 +981,7 @@ fn a_copy_from_outside_whose_alias_spells_the_projects_names_no_one() {
     let applied = SavedApplied {
         id: 1,
         range: 0..8,
-        name: NameRef {
-            name: nina.clone(),
-            wording: 0,
-        },
+        name: first(&vault, &own, &nina),
     };
     let review = SavedReview {
         next_id: 2,
@@ -1073,10 +1063,7 @@ fn an_alias_a_name_still_shows_through_its_group_reads_as_its_holder() {
     let applied = SavedApplied {
         id: 1,
         range: 0..8,
-        name: NameRef {
-            name: holder(&vault, &own, "PERSON_1"),
-            wording: 0,
-        },
+        name: first(&vault, &own, &holder(&vault, &own, "PERSON_1")),
     };
     let review = SavedReview {
         next_id: 2,
@@ -1090,7 +1077,7 @@ fn an_alias_a_name_still_shows_through_its_group_reads_as_its_holder() {
     let reply = reply.unwrap().id;
     let names = vault.names(&owner).unwrap();
     let joined = (names.table().names.iter())
-        .find(|name| name.id != bell && !name.forgotten())
+        .find(|name| name.id != bell && !name.forgotten)
         .map(|name| name.id.clone())
         .unwrap();
     names.unmerge(&joined).unwrap();
@@ -1170,10 +1157,7 @@ fn a_token_an_edit_read_as_no_one_stays_so_in_the_next() {
     let applied = |id: u64, range: std::ops::Range<usize>, name: &str| SavedApplied {
         id,
         range,
-        name: NameRef {
-            name: name.to_string(),
-            wording: 0,
-        },
+        name: first(&vault, &own, name),
     };
     let review = SavedReview {
         next_id: 2,
@@ -1224,10 +1208,7 @@ fn an_edit_reads_a_kept_custom_spelling_the_move_gave_away_as_no_one() {
     let applied = SavedApplied {
         id: 1,
         range: 0..8,
-        name: NameRef {
-            name: nina.clone(),
-            wording: 0,
-        },
+        name: first(&vault, &own, &nina),
     };
     let review = SavedReview {
         next_id: 2,
@@ -1335,7 +1316,7 @@ fn a_who_is_for_an_alias_a_move_gave_away_lasts_until_the_next_edit() {
     let project = vault.document(&letter).unwrap().project.unwrap();
     let names = vault.names(&Owner::Project(project)).unwrap();
     let anna = (names.table().names.iter())
-        .find(|name| name.id != bob && !name.forgotten())
+        .find(|name| name.id != bob && !name.forgotten)
         .map(|name| name.id.clone())
         .unwrap();
     let from = mdoc_vault::SharedFrom::Document(letter);
@@ -1463,9 +1444,10 @@ fn review_of(vault: &Vault, owner: &Owner, applied: &[(Range<usize>, &str)]) -> 
             range: range.clone(),
             name: NameRef {
                 name: name.to_string(),
-                wording: (table.name(name).unwrap().wordings.iter())
-                    .position(Option::is_some)
-                    .unwrap() as _,
+                wording: (table.name(name).unwrap().texts())
+                    .next()
+                    .map(|(id, _)| id.clone())
+                    .unwrap(),
             },
         })
         .collect::<Vec<_>>();

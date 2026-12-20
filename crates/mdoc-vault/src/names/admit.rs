@@ -5,7 +5,7 @@
 use super::{Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
-    names::{NameError, NameId, NameRef, NewId, Translation, WordingNo},
+    names::{NameError, NameId, NameRef, NewId, Translation, Wording, WordingId},
 };
 use std::{
     borrow::Cow,
@@ -37,9 +37,7 @@ pub struct IncomingName {
     pub category: Category,
     pub forgotten: bool,
     /// Those that come.
-    pub wordings: Vec<(WordingNo, String)>,
-    /// Its wording numbers at the source.
-    pub slots: u32,
+    pub wordings: Vec<(WordingId, String)>,
     /// The nearest name on its links at the source that comes too; `None`
     /// when forgotten.
     pub merged_into: Option<NameId>,
@@ -52,23 +50,17 @@ impl Incoming {
     /// no wording. With `back` (the Undo of a move), a name only a link
     /// brings and `back` does not map stays behind.
     pub fn of(from: &NamesTable, uses: &Uses<'_>, back: Option<&Translation>) -> Self {
-        let mut wordings: HashMap<&str, BTreeSet<WordingNo>> = HashMap::new();
+        let mut wordings: HashMap<&str, HashSet<&str>> = HashMap::new();
         let mut used: HashSet<&str> = HashSet::new();
-        let mut take = |id: &str, wording: Option<WordingNo>| {
+        let mut take = |id: &str, wording: Option<&WordingId>| {
             let Some(name) = from.name(id) else { return };
             used.insert(&name.id);
-            let numbers = wordings.entry(&name.id).or_default();
-            if let Some(number) = wording
-                && name
-                    .wordings
-                    .get(number as usize)
-                    .is_some_and(Option::is_some)
-            {
-                numbers.insert(number);
-            }
+            let held = wordings.entry(&name.id).or_default();
+            let ids = name.wordings.iter().map(|w| &w.id);
+            held.extend(ids.filter(|id| Some(*id) == wording).map(String::as_str));
         };
         for reference in uses.refs {
-            take(&reference.name, Some(reference.wording));
+            take(&reference.name, Some(&reference.wording));
         }
         for id in uses.assigned {
             take(id, None);
@@ -79,7 +71,7 @@ impl Incoming {
                 continue;
             }
             if let Some(primary) = from.primary(id) {
-                take(&primary.name, Some(primary.wording));
+                take(&primary.name, Some(&primary.wording));
             }
         }
         // Each name on the links of a name that is not forgotten.
@@ -87,7 +79,7 @@ impl Incoming {
         for id in used.iter().copied().collect::<Vec<_>>() {
             let mut at = from.name(id);
             for _ in 0..from.names.len() {
-                let Some(name) = at.filter(|name| !name.forgotten()) else {
+                let Some(name) = at.filter(|name| !name.forgotten) else {
                     break;
                 };
                 at = name.merged_into.as_deref().and_then(|into| from.name(into));
@@ -103,21 +95,18 @@ impl Incoming {
         let names = (from.names.iter())
             .filter(|name| comes(&name.id))
             .map(|name| {
-                let forgotten = name.forgotten();
-                let numbers = wordings.get(name.id.as_str());
+                let forgotten = name.forgotten;
+                let come = wordings.get(name.id.as_str());
                 IncomingName {
                     id: name.id.clone(),
                     alias: name.alias.clone(),
                     custom: name.custom,
                     category: name.category,
                     forgotten,
-                    wordings: (numbers.into_iter().flatten())
-                        .filter_map(|&number| {
-                            let wording = name.wordings[number as usize].clone()?;
-                            Some((number, wording))
-                        })
+                    wordings: (name.texts())
+                        .filter(|(id, _)| come.is_some_and(|come| come.contains(id.as_str())))
+                        .map(|(id, text)| (id.clone(), text.to_string()))
                         .collect(),
-                    slots: name.wordings.len() as u32,
                     merged_into: (!forgotten).then(|| nearest(from, name, &comes)).flatten(),
                 }
             })
@@ -131,7 +120,7 @@ fn nearest(from: &NamesTable, name: &Name, comes: &impl Fn(&str) -> bool) -> Opt
     let mut at = name;
     for _ in 0..from.names.len() {
         at = from.name(at.merged_into.as_deref()?)?;
-        if comes(&at.id) && !at.forgotten() {
+        if comes(&at.id) && !at.forgotten {
             return Some(at.id.clone());
         }
     }
@@ -143,7 +132,7 @@ fn nearest(from: &NamesTable, name: &Name, comes: &impl Fn(&str) -> bool) -> Opt
 enum Fate {
     /// A name `to` holds: wordings it lacks are appended.
     Held(NameId),
-    /// A forgotten name `to` holds: erased slots up to the incoming slots.
+    /// A forgotten name `to` holds.
     HeldForgotten(NameId),
     /// A new name of this id.
     New(NameId),
@@ -151,7 +140,7 @@ enum Fate {
 
 /// Admits `incoming` into `to` (docs/specs/names-moves.md, "Admitting"):
 /// the [`Translation`] maps every incoming id and every incoming
-/// `(id, number)`. `back`: for the Undo of a move, that move's
+/// `(id, wording)`. `back`: for the Undo of a move, that move's
 /// translation, inverted. A refused admit (an id or an alias it cannot
 /// make) leaves `to` as it was.
 pub fn admit(
@@ -238,58 +227,35 @@ fn admit_into(
     let aliases = aliases(incoming, before, &fates, to)?;
     let changed = to.revision + 1;
     for (at, (name, fate)) in incoming.names.iter().zip(&fates).enumerate() {
-        let from = |number: WordingNo| NameRef {
+        let from = |wording: &WordingId| NameRef {
             name: name.id.clone(),
-            wording: number,
+            wording: wording.clone(),
         };
         match fate {
             Fate::Held(id) => {
                 let index = to.names.iter().position(|held| held.id == *id);
                 let held = &mut to.names[index.expect("a held name")];
-                for (number, wording) in &name.wordings {
+                for (wording, text) in &name.wordings {
                     let kept = back
-                        .and_then(|back| back.wordings.get(&from(*number)))
+                        .and_then(|back| back.wordings.get(&from(wording)))
                         .filter(|back| {
-                            back.name == *id
-                                && held
-                                    .wordings
-                                    .get(back.wording as usize)
-                                    .and_then(Option::as_deref)
-                                    == Some(wording.as_str())
+                            back.name == *id && held.text(&back.wording) == Some(text.as_str())
                         })
-                        .map(|back| back.wording);
-                    let number_there = match kept.or_else(|| held.number_of(wording)) {
-                        Some(number) => number,
+                        .map(|back| back.wording.clone());
+                    let there = match kept.or_else(|| held.holding(text).cloned()) {
+                        Some(there) => there,
                         None => {
-                            held.wordings.push(Some(wording.clone()));
-                            (held.wordings.len() - 1) as WordingNo
+                            let mut made = Wording::new(text);
+                            if held.wordings.iter().all(|held| held.id != *wording) {
+                                made.id = wording.clone();
+                            }
+                            let there = made.id.clone();
+                            held.wordings.push(made);
+                            there
                         }
                     };
                     translation.wordings.insert(
-                        from(*number),
-                        NameRef {
-                            name: id.clone(),
-                            wording: number_there,
-                        },
-                    );
-                }
-            }
-            Fate::HeldForgotten(id) => {
-                let index = to.names.iter().position(|held| held.id == *id);
-                let held = &mut to.names[index.expect("a held name")];
-                let preset = |number: WordingNo| {
-                    (back.and_then(|back| back.wordings.get(&from(number))))
-                        .filter(|back| back.name == *id)
-                        .map(|back| back.wording)
-                };
-                let numbers = erased_numbers(name.slots, preset);
-                let most = numbers.iter().map(|&n| n as usize + 1).max().unwrap_or(0);
-                if held.wordings.len() < most {
-                    held.wordings.resize(most, None);
-                }
-                for (number, there) in numbers.into_iter().enumerate() {
-                    translation.wordings.insert(
-                        from(number as WordingNo),
+                        from(wording),
                         NameRef {
                             name: id.clone(),
                             wording: there,
@@ -297,39 +263,24 @@ fn admit_into(
                     );
                 }
             }
+            Fate::HeldForgotten(_) => {}
             Fate::New(id) => {
                 let (alias, custom) = aliases[at].clone().expect("an alias for a new name");
-                let wordings = if name.forgotten {
-                    for number in 0..name.slots {
-                        translation.wordings.insert(
-                            from(number),
-                            NameRef {
-                                name: id.clone(),
-                                wording: number,
-                            },
-                        );
-                    }
-                    vec![None; name.slots as usize]
-                } else {
-                    let mut slots: Vec<Option<String>> = Vec::new();
-                    for (number, wording) in &name.wordings {
-                        let there = match slots.iter().position(|s| s.as_ref() == Some(wording)) {
-                            Some(there) => there,
-                            None => {
-                                slots.push(Some(wording.clone()));
-                                slots.len() - 1
-                            }
-                        };
-                        translation.wordings.insert(
-                            from(*number),
-                            NameRef {
-                                name: id.clone(),
-                                wording: there as WordingNo,
-                            },
-                        );
-                    }
-                    slots
-                };
+                for (wording, _) in &name.wordings {
+                    translation.wordings.insert(
+                        from(wording),
+                        NameRef {
+                            name: id.clone(),
+                            wording: wording.clone(),
+                        },
+                    );
+                }
+                let wordings = (name.wordings.iter())
+                    .map(|(id, text)| Wording {
+                        id: id.clone(),
+                        text: Some(text.clone()),
+                    })
+                    .collect();
                 to.names.push(Name {
                     id: id.clone(),
                     alias,
@@ -337,6 +288,7 @@ fn admit_into(
                     earlier: Vec::new(),
                     category: name.category,
                     wordings,
+                    forgotten: name.forgotten,
                     merged_into: links[at].clone(),
                     changed,
                 });
@@ -390,7 +342,7 @@ fn fates(
             // Decision 60: the forgotten name of this id, when it shows the
             // alias the text has or `to` gave that alias to another.
             let reused = before.name(&name.id).is_some_and(|held| {
-                held.forgotten()
+                held.forgotten
                     && (held.alias == name.alias
                         || before
                             .alias_holder(&name.alias)
@@ -434,7 +386,7 @@ fn matched<'a>(
 ) -> Option<&'a str> {
     let name = &incoming.names[at];
     let holds = |there: &Name, wording: &str| {
-        there.category == name.category && !there.forgotten() && there.number_of(wording).is_some()
+        there.category == name.category && !there.forgotten && there.holding(wording).is_some()
     };
     let holders: Vec<&Name> = (before.names.iter())
         .filter(|there| {
@@ -587,31 +539,6 @@ fn next_free(
             return Ok(alias);
         }
     }
-}
-
-/// The number each of `slots` erased numbers takes in a forgotten name:
-/// `preset`'s where it gives one not yet taken, else its own when free,
-/// else the lowest free one.
-fn erased_numbers(slots: u32, preset: impl Fn(WordingNo) -> Option<WordingNo>) -> Vec<WordingNo> {
-    let mut taken: BTreeSet<WordingNo> = BTreeSet::new();
-    let mut numbers: Vec<Option<WordingNo>> = (0..slots)
-        .map(|number| preset(number).filter(|there| taken.insert(*there)))
-        .collect();
-    for (number, slot) in numbers.iter_mut().enumerate() {
-        if slot.is_none() {
-            let own = number as WordingNo;
-            let there = if taken.contains(&own) {
-                (0..)
-                    .find(|free| !taken.contains(free))
-                    .expect("a free number")
-            } else {
-                own
-            };
-            taken.insert(there);
-            *slot = Some(there);
-        }
-    }
-    numbers.into_iter().flatten().collect()
 }
 
 #[cfg(test)]

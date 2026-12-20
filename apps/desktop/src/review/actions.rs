@@ -20,7 +20,7 @@ impl DocumentView {
         (saved != Ok(mdoc_pii::saved::SavedReview::default())).then_some(saved)
     }
 
-    /// A Vault document's stored review (format 3), back over the text it
+    /// A Vault document's stored review, back over the text it
     /// was saved with, its names read through its door, its owner's table.
     /// It is the review as last written, so it is no edit to save unless its
     /// names show otherwise in the table now. A review

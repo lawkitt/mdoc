@@ -389,7 +389,7 @@ fn a_translated_review_reads_in_its_new_table() {
 }
 
 /// #1653, item 7: a translated review opens in its new table, where each
-/// name's id, wording numbers and alias differ, and its replaced
+/// name's id, its wordings' ids and its alias differ, and its replaced
 /// occurrences revert to the wordings they replaced.
 #[test]
 fn a_translated_review_reopens_and_reverts_in_its_new_table() {
@@ -406,7 +406,7 @@ fn a_translated_review_reopens_and_reverts_in_its_new_table() {
     referred.sort();
     referred.dedup();
     // Each name moves to a new id, under a new alias, with a filler first
-    // so each of its wordings takes a new number.
+    // so each of its wordings takes a new id.
     let mut by = Translation::default();
     let mut aliases: HashMap<NameId, String> = HashMap::new();
     for (n, id) in referred.iter().enumerate() {
@@ -423,7 +423,7 @@ fn a_translated_review_reopens_and_reverts_in_its_new_table() {
             assert_ne!(new.wording, *number);
             let old = NameRef {
                 name: id.clone(),
-                wording: *number,
+                wording: number.clone(),
             };
             by.wordings.insert(old, new.clone());
         }
@@ -452,7 +452,7 @@ fn a_translated_review_reopens_and_reverts_in_its_new_table() {
     );
 }
 
-/// A format 3 review built from its public fields
+/// A review built from its public fields
 /// over a table it filled opens, and saves again as it was.
 #[test]
 fn a_review_built_by_name_opens_and_saves_as_it_was() {
@@ -1449,7 +1449,7 @@ fn a_translated_cue_never_reads_a_new_alias() {
             range: 0..8,
             name: NameRef {
                 name: "x".into(),
-                wording: 0,
+                wording: "0".into(),
             },
         }],
         wordings: vec![SavedWording {
@@ -1631,7 +1631,7 @@ fn an_undone_hand_mark_only_proposed_is_left_off() {
 /// Ann Lee as a host seeds her from `door`'s table.
 fn ann_known(door: &Arc<crate::local_names::LocalNames>, ann: &NameRef) -> NameView {
     NameView {
-        wordings: vec![(ann.wording, Arc::from("Ann Lee"))],
+        wordings: vec![(ann.wording.clone(), Arc::from("Ann Lee"))],
         ..door.name(&ann.name).unwrap()
     }
 }

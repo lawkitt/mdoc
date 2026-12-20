@@ -301,7 +301,7 @@ mod tests {
             custom: false,
             earlier: Vec::new(),
             category: Category::Person,
-            wordings: vec![(1, "Anna Petrova".into())],
+            wordings: vec![("1".into(), "Anna Petrova".into())],
             forgotten: false,
             merged_into: None,
         }]
@@ -337,7 +337,7 @@ mod tests {
     fn a_reply_read_with_a_table_its_door_lags_restores_from_that_table() {
         let mut boris = anna();
         boris[0].id = "b".into();
-        boris[0].wordings = vec![(1, "Boris Ivanov".into())];
+        boris[0].wordings = vec![("1".into(), "Boris Ivanov".into())];
         let mut reply = ReplyBox::default();
         reply.edited("PERSON_1 wrote.", false);
         let stored = Reply {
@@ -371,7 +371,7 @@ mod tests {
         there.push(NameView {
             id: "b".into(),
             alias: "PERSON_1".into(),
-            wordings: vec![(1, "Boris Ivanov".into())],
+            wordings: vec![("1".into(), "Boris Ivanov".into())],
             ..anna().remove(0)
         });
         let mut reply = ReplyBox::default();

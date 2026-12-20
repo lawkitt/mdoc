@@ -1705,7 +1705,8 @@ fn starts_over_at_the_first_save(session: &DocumentSession, vault: &Arc<Vault>) 
 }
 
 /// A split name, words typed, then the split name linked whole (the
-/// stage's third reading, f2): the typed words stay.
+/// stage's third reading, f2): the typed words stay, and no name is
+/// lacking, so every step can still be undone.
 #[test]
 fn a_first_save_after_a_split_name_was_linked_keeps_the_typed_words() {
     let scratch = Scratch::new();
@@ -1725,8 +1726,20 @@ fn a_first_save_after_a_split_name_was_linked_keeps_the_typed_words() {
         into: nth(&view, "Ann", 0).1,
     };
     session.review(link).unwrap();
-    let after = starts_over_at_the_first_save(&session, &vault);
+    session.save_into_vault(vault.clone()).unwrap();
+    let after = session.snapshot().unwrap();
     assert!(after.text.ends_with(" A long paragraph."));
+    let people = |view: &ReviewSnapshot| (nth(view, "Ann", 0).1, nth(view, "Ann", 1).1);
+    let (first, second) = people(&after);
+    assert_eq!(first, second);
+    let (first, second) = people(&session.undo().unwrap());
+    assert_ne!(first, second);
+    let typed = session.undo().unwrap();
+    assert_eq!(typed.text, "Ann met Bob. Ann left.");
+    session.redo().unwrap();
+    let (first, second) = people(&session.redo().unwrap());
+    assert_eq!(first, second);
+    session.replace_all().expect("Replace all");
 }
 
 /// A scan cut "Ann Smith" short; fixed by Fix the words or by a mark, the

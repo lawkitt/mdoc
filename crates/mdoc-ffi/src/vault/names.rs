@@ -166,7 +166,7 @@ impl Vault {
         let table = door.table();
         let wordings: Vec<String> = (seen.iter().chain([&name]))
             .filter_map(|id| table.name(id))
-            .flat_map(|name| name.wordings.iter().flatten().cloned())
+            .flat_map(|name| name.texts().map(|(_, text)| text.to_string()))
             .collect();
         door.forget_seen(&name, &seen)?;
         // Its originals leave the Project's lists, which keep wordings as

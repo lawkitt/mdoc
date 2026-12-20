@@ -115,10 +115,9 @@ impl DocumentSession {
                     .filter(|_| !draft_in_project)
                     .filter(|left| !held(left))
                     .filter_map(|left| {
-                        let wordings = door.name(&left.name)?.wordings;
-                        let (_, wording) =
-                            wordings.into_iter().find(|(n, _)| *n == left.wording)?;
-                        Some((left.name.clone(), wording.to_string()))
+                        let name = door.name(&left.name)?;
+                        let wording = name.text(&left.wording)?.to_string();
+                        Some((left.name.clone(), wording))
                     }),
             );
             for mut name in door.names() {

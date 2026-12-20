@@ -701,7 +701,7 @@ fn names_in_use_reads_another_handles_save() {
         range: 0..8,
         name: NameRef {
             name: ann.id.clone(),
-            wording: ann.wordings[0].0,
+            wording: ann.wordings[0].0.clone(),
         },
     }];
     first

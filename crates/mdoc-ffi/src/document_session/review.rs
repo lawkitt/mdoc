@@ -134,7 +134,7 @@ impl ReviewText {
         document
     }
 
-    /// The review as the document keeps it: format 3, by name in its
+    /// The review as the document keeps it: by name in its
     /// door's table.
     pub(crate) fn saved_review(&self) -> Result<SavedReview, CoreError> {
         (self.review.save_names(&self.text)).map_err(|_| {
@@ -197,12 +197,8 @@ impl ReviewText {
         let incoming = Incoming {
             names: (names.into_iter())
                 .map(|name| IncomingName {
-                    slots: (name.wordings.iter())
-                        .map(|(number, _)| number + 1)
-                        .max()
-                        .unwrap_or(0),
                     wordings: (name.wordings.into_iter())
-                        .map(|(number, wording)| (number, wording.to_string()))
+                        .map(|(id, wording)| (id, wording.to_string()))
                         .collect(),
                     id: name.id,
                     alias: name.alias,
@@ -215,7 +211,7 @@ impl ReviewText {
         };
         let by = admit(&incoming)?;
         self.set_door(door);
-        // Every name kept its id and wording numbers and shows as it did
+        // Every name kept its id and its wordings' and shows as it did
         // (an Unfiled first save): the review goes on over the table as it
         // is, the discovery it owes with it, and its Undo unless a name it
         // made is lacking.
@@ -274,7 +270,7 @@ impl ReviewText {
                 (by.wordings.get(at).cloned()).or_else(|| {
                     (by.names.get(&at.name)).map(|name| mdoc_pii::names::NameRef {
                         name: name.clone(),
-                        wording: at.wording,
+                        wording: at.wording.clone(),
                     })
                 })
             })

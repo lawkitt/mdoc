@@ -97,14 +97,10 @@ pub fn carry(
     let door = MemoryNames::of(from.clone());
     Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
     // A user link's seed (Decision 98) comes with its wording only when
-    // its slot holds the spelling the link moved; else, as a slot a saver
+    // the name holds the spelling the link moved; else, as one a saver
     // fell back to, as its name alone, so no wording the document does
     // not use leaves the table (names-moves.md, What comes).
-    let spelling = |r: &NameRef| {
-        (from.name(&r.name))
-            .and_then(|name| name.wordings.get(r.wording as usize))
-            .and_then(Option::as_deref)
-    };
+    let spelling = |r: &NameRef| (from.name(&r.name)).and_then(|name| name.text(&r.wording));
     let holds = |wording: &SavedWording, seed: &NameRef| {
         let moved = wording.name.as_ref().and_then(spelling);
         moved.is_some() && spelling(seed) == moved
@@ -192,7 +188,7 @@ pub fn carry(
     // one's if the text shows it, else the first it shows (#1589 lane 1,
     // finding 2). With no occurrence, its alias at the source.
     for name in incoming.names.iter_mut().filter(|name| name.forgotten) {
-        let held = to.name(&name.id).filter(|held| held.forgotten());
+        let held = to.name(&name.id).filter(|held| held.forgotten);
         let shown: Vec<&str> = (review.applied.iter())
             .filter(|applied| applied.name.name == name.id)
             .filter_map(|applied| carried.text.get(applied.range.clone()))

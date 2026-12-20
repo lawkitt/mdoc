@@ -1,20 +1,30 @@
 //! A reply's tokens against its owner's table, the table alone
 //! (docs/specs/names-replies.md).
 use super::*;
-use crate::{ReplyOwner, names::Name};
+use crate::{
+    ReplyOwner,
+    names::{Name, Wording},
+};
 use mdoc_pii::Category::{self, Person};
 
-/// A name of `category` holding `wordings`; `""` is an erased slot.
+/// A name of `category` holding `wordings`, whose ids are their places;
+/// `""` is an erased one, and a name of those alone is forgotten.
 fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
+    let forgotten = !wordings.is_empty() && wordings.iter().all(|text| text.is_empty());
     Name {
         id: id.into(),
         alias: alias.into(),
         custom: false,
         earlier: Vec::new(),
         category,
-        wordings: (wordings.iter())
-            .map(|w| (!w.is_empty()).then(|| w.to_string()))
+        wordings: (wordings.iter().enumerate())
+            .filter(|_| !forgotten)
+            .map(|(at, text)| Wording {
+                id: at.to_string(),
+                text: (!text.is_empty()).then(|| text.to_string()),
+            })
             .collect(),
+        forgotten,
         merged_into: None,
         changed: 1,
     }
@@ -69,7 +79,7 @@ fn a_map_from_the_table_s_names_restores_members_as_its_preview() {
         let preview = table.restore_preview(text, &Default::default()).text;
         (preview, map.restore_in_place(text).text)
     };
-    // A member that holds no wording (no slot: not forgotten).
+    // A member that holds no wording, not forgotten.
     let mut boris = name("b", "PERSON_2", Person, &[]);
     boris.merged_into = Some("a".into());
     let moved = table(vec![

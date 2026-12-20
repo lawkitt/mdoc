@@ -12,21 +12,20 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 
 pub use rules::NewId;
-pub use table::{Door, Name, NamesTable, Standing, apply};
+pub use table::{Door, Name, NamesTable, Standing, Wording, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
 /// changes, and a name is never removed.
 pub type NameId = String;
-/// A wording's number: its index among its name's wordings. Wordings are
-/// appended only, and an erased slot is never refilled, except by the
-/// Undo of the Adjust Words that erased it.
-pub type WordingNo = u32;
+/// A wording's id, random as a name's and its own for good, in whatever
+/// table its name is.
+pub type WordingId = String;
 
 /// One wording of one name: what an occurrence restores to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct NameRef {
     pub name: NameId,
-    pub wording: WordingNo,
+    pub wording: WordingId,
 }
 
 /// A name as the door reads it.
@@ -37,9 +36,8 @@ pub struct NameView {
     pub custom: bool,
     pub earlier: Vec<String>,
     pub category: Category,
-    /// Those not erased, by number.
-    pub wordings: Vec<(WordingNo, Arc<str>)>,
-    /// It has slots and every one is erased.
+    /// Those not erased, oldest first.
+    pub wordings: Vec<(WordingId, Arc<str>)>,
     pub forgotten: bool,
     pub merged_into: Option<NameId>,
 }
@@ -120,6 +118,21 @@ pub struct NameCheck {
     pub at: u64,
 }
 
+impl NameView {
+    /// The text it holds as `wording`; none once that is erased.
+    pub fn text(&self, wording: &str) -> Option<&Arc<str>> {
+        (self.wordings.iter())
+            .find(|(id, _)| id == wording)
+            .map(|(_, text)| text)
+    }
+    /// The id it holds `text` under.
+    pub fn holding(&self, text: &str) -> Option<&WordingId> {
+        (self.wordings.iter())
+            .find(|(_, held)| **held == *text)
+            .map(|(id, _)| id)
+    }
+}
+
 impl NameStep {
     /// The revision the step accepts for `name`.
     pub fn at(&self, name: &str) -> Option<u64> {
@@ -171,11 +184,11 @@ pub enum NameStepKind {
         name: NameId,
         from: NameId,
     },
-    /// Adjust Words' narrowing erased `text`, which `name` held as number
-    /// `wording`: `undo` puts the text back in that slot.
+    /// Adjust Words' narrowing erased `text`, which `name` held as
+    /// `wording`: `undo` puts the text back under that id.
     Erase {
         name: NameId,
-        wording: WordingNo,
+        wording: WordingId,
         text: String,
     },
 }
@@ -225,9 +238,9 @@ pub trait Names: Send + Sync {
 
     /// One answer per ask, in order, in one transaction.
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError>;
-    /// The number `name` holds `wording` under, else a new one.
+    /// The id `name` holds `wording` under, else a new one.
     fn add_wording(&self, name: &str, wording: &str) -> Result<NameRef, NameError>;
-    /// One new name holding `wordings` as numbers 0 on.
+    /// One new name holding `wordings`: one reference for each.
     fn new_name(
         &self,
         category: Category,
@@ -242,7 +255,7 @@ pub trait Names: Send + Sync {
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError>;
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
-    /// Erases the slot `name` holds `wording` in (Adjust Words' narrowing):
+    /// Erases the text `name` holds `wording` by (Adjust Words' narrowing):
     /// `Changed` when it holds no such wording, `NoWording` when it is the
     /// name's last. Unlike Forget's, the step's Undo puts the text back.
     fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError>;
