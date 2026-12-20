@@ -430,8 +430,8 @@ struct World {
     seen: Option<Seen>,
     /// The names each place holds, and those forgotten there.
     places: Places,
-    /// Whom a move's question, agreed to, named since the last move landed.
-    asked: BTreeSet<usize>,
+    /// Each move's question agreed to, until what it is about lands.
+    agreed: Vec<Agreed>,
     /// The documents a move not landed yet may take, and every one a move
     /// took, which an Undo may take back.
     going: BTreeSet<usize>,
@@ -751,7 +751,8 @@ impl Run<'_> {
                     .filter(|(_, name)| Some(*name) == place.as_ref())
                     .map(|(project, _)| project.clone())
                     .collect();
-                let may = self.world.going.clone().into_iter().any(|document| {
+                let mut landings = BTreeSet::new();
+                for document in self.world.going.clone() {
                     let same = self.same(document);
                     let from = self.world.place_seen(document);
                     let written = &self.world.documents[document];
@@ -759,13 +760,14 @@ impl Run<'_> {
                         (written.names.iter().zip(&written.shown))
                             .any(|(name, shown)| same[*name] == same[person] && shown.named())
                     };
-                    (projects.iter()).any(|to| {
+                    let to = (projects.iter()).filter(|to| {
                         (asked.iter()).all(|person| {
                             shows(*person) && self.world.places.may_ask(&from, to, *person)
                         })
-                    })
-                });
-                if asked.is_empty() || !may {
+                    });
+                    landings.extend(to.map(|to| (document, to.clone())));
+                }
+                if asked.is_empty() || landings.is_empty() {
                     self.world.wrong_question = Some(format!("a move asks: {asks} {more}"));
                 }
                 if self.world.cancels {
@@ -773,7 +775,10 @@ impl Run<'_> {
                     self.park();
                     continue;
                 }
-                self.world.asked.extend(asked);
+                self.world.agreed.push(Agreed {
+                    people: asked,
+                    landings,
+                });
                 self.cx.simulate_prompt_answer("Move");
             } else {
                 self.cx.simulate_prompt_answer("Cancel");
@@ -2380,11 +2385,12 @@ impl Run<'_> {
                 let World {
                     documents,
                     places: held,
-                    asked,
+                    agreed,
                     wrong_question,
                     ..
                 } = &mut *self.world;
                 let written = &mut documents[d];
+                let asked = landed(agreed, d, &to);
                 // A question names the one forgotten there: the person, or
                 // whom they are merged into when that one is, too.
                 let shown = |p: &usize, person: usize| {
@@ -2426,7 +2432,7 @@ impl Run<'_> {
             }
         }
         if self.settled && !self.writing() {
-            self.world.asked.clear();
+            self.world.agreed.clear();
             self.world.going.clear();
         }
         let pairs = (0..self.world.documents.len())
@@ -2898,7 +2904,7 @@ fn run_in(
         own_unfiled: BTreeMap::new(),
         seen: None,
         places: Places::default(),
-        asked: BTreeSet::new(),
+        agreed: Vec::new(),
         going: BTreeSet::new(),
         gone: BTreeSet::new(),
         cancels: false,
@@ -3468,8 +3474,52 @@ fn a_delete_keeps_apart_what_a_members_own_table_holds_apart() {
     }
 }
 
+/// A fault in a move: document 2 goes to its first Project again, and
+/// nothing asks, though it was asked the time before.
+fn move_with_no_question(run: &mut Run) -> Result<(), String> {
+    let id = run.world.documents[2].id.clone();
+    let project = run.world.projects[0].clone();
+    let vault = vault(&run.tabs, run.cx);
+    let moved = vault
+        .move_document(&id.to_string(), Some(&project), &[])
+        .unwrap();
+    let mdoc_vault::Move::Asks(names) = moved else {
+        return Err("no question was due".into());
+    };
+    let agreed: Vec<_> = names.into_iter().map(|name| name.id).collect();
+    (vault.move_document(&id.to_string(), Some(&project), &agreed)).unwrap();
+    run.check()
+}
+
+/// A question is about one landing: with another document still unsaved, its
+/// answer excuses no later move that asks nothing.
+#[test]
+fn an_answer_excuses_no_later_move_that_asks_nothing() {
+    let ops = [
+        op(Mark, 2, 2, true),
+        op(Apply, 2, 0, true),
+        op(MoveNew, 0, 0, true),
+        op(Move, 1, 1, true),
+        op(Move, 2, 1, true),
+        op(Forget, 1, 0, true),
+        op(Scan, 1, 0, true),
+        op(Apply, 1, 0, true),
+        op(Move, 2, 0, true),
+        op(UndoMove, 2, 0, true),
+        op(UndoMove, 2, 0, true),
+    ];
+    assert!(run(2504000075, &ops).is_ok());
+    match run_then(2504000075, &ops, Some(move_with_no_question)) {
+        Err(Failure::Rule(why)) => assert!(
+            why.ends_with("moved to where Anna Petrova was forgotten, and nothing asked"),
+            "{why}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
 mod forgotten;
-use forgotten::{Due, Places, Shown};
+use forgotten::{Agreed, Due, Places, Shown, landed};
 mod held_alias;
 mod merges;
 mod replies;

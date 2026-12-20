@@ -59,6 +59,28 @@ impl Shown {
     }
 }
 
+/// A move's question agreed to: whom it named, and each landing it may be
+/// about, a document and the Project it goes to. Two Projects of one name
+/// are both, where each could ask.
+pub(super) struct Agreed {
+    pub(super) people: BTreeSet<usize>,
+    pub(super) landings: BTreeSet<(usize, String)>,
+}
+
+/// Whom the questions about `document` going to `to` named. They are about
+/// that landing only: none is left for a later one of it.
+pub(super) fn landed(agreed: &mut Vec<Agreed>, document: usize, to: &str) -> BTreeSet<usize> {
+    let mut named = BTreeSet::new();
+    for one in agreed.iter_mut() {
+        if one.landings.contains(&(document, to.to_string())) {
+            named.extend(&one.people);
+            one.landings.retain(|(of, _)| *of != document);
+        }
+    }
+    agreed.retain(|one| !one.landings.is_empty());
+    named
+}
+
 /// What a text's slots must restore to.
 pub(super) struct Due {
     /// Slot by slot: its own person, or one merged with them.

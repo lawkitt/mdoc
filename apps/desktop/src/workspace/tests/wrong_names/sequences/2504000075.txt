@@ -1,0 +1,3 @@
+# The answer to one move's question, kept while another document was unsaved,
+# counted for the next two moves too: a name live there restored, rightly.
+(2504000075, &[op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 1, 0, true), op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Move, 2, 0, true), op(UndoMove, 2, 0, true), op(UndoMove, 2, 0, true), op(MoveNew, 2, 0, true), ])
