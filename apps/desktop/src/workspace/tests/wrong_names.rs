@@ -723,8 +723,8 @@ impl Run<'_> {
 
     /// Each question open: a move's is answered as its step says, any
     /// other cancelled. A move asks about names its document shows, or one
-    /// merged with them, live where it is and forgotten in the Project the
-    /// question names.
+    /// merged with them, each live where it is and itself forgotten in the
+    /// Project the question names.
     fn answer(&mut self) {
         while let Some((asks, more)) = self.cx.pending_prompt() {
             if asks.starts_with("You forgot ") {
@@ -750,10 +750,7 @@ impl Run<'_> {
                     };
                     (projects.iter()).any(|to| {
                         (asked.iter()).all(|person| {
-                            shows(*person)
-                                && (0..NAMES.len())
-                                    .filter(|other| same[*other] == same[*person])
-                                    .any(|other| self.world.places.may_ask(&from, to, other))
+                            shows(*person) && self.world.places.may_ask(&from, to, *person)
                         })
                     })
                 });
@@ -1739,6 +1736,20 @@ fn holders(
     Ok(holders)
 }
 
+/// Whom `person` was merged into by `pairs`, through every merge.
+fn merged_into(pairs: &BTreeSet<(usize, usize)>, person: usize) -> BTreeSet<usize> {
+    let mut reached = BTreeSet::new();
+    let mut next = vec![person];
+    while let Some(at) = next.pop() {
+        let into = pairs.iter().filter(|(from, _)| *from == at);
+        next.extend(
+            into.map(|(_, into)| *into)
+                .filter(|into| reached.insert(*into)),
+        );
+    }
+    reached
+}
+
 /// Which of [`NAMES`] are one person through `pairs`: each name's first of
 /// its kind.
 fn join(pairs: &BTreeSet<(usize, usize)>) -> [usize; 6] {
@@ -2356,9 +2367,14 @@ impl Run<'_> {
                 } = &mut *self.world;
                 let written = &mut documents[d];
                 let due = held.moved(&from, &to, &written.names, &mut written.shown);
-                // A question names whom a merged name shows as.
-                let same = join(&pairs);
-                let told = |person: &&usize| asked.iter().any(|p| same[*p] == same[**person]);
+                // A question names the one forgotten there: the person, or
+                // whom they are merged into when that one is, too.
+                let shown = |p: &usize, person: usize| {
+                    merged_into(&pairs, person).contains(p) && held.forgot(&to, *p)
+                };
+                let told = |person: &&usize| {
+                    asked.contains(*person) || asked.iter().any(|p| shown(p, **person))
+                };
                 if let Some(person) = due.iter().find(|person| !told(person)) {
                     *wrong_question = Some(format!(
                         "document {d} moved to where {} was forgotten, and nothing asked",

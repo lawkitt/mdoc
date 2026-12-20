@@ -27,6 +27,9 @@ enum State {
 #[derive(Default)]
 pub(super) struct Places {
     made: Name,
+    /// The names mdoc may have made by itself: none may be, so none says
+    /// whether a question is due.
+    perhaps: BTreeSet<Name>,
     held: HashMap<String, BTreeMap<(usize, Name), State>>,
 }
 
@@ -105,6 +108,7 @@ impl Places {
         for person in people {
             if !held.keys().any(|(of, _)| of == person) {
                 self.made += 1;
+                self.perhaps.insert(self.made);
                 held.insert((*person, self.made), State::Maybe);
             }
         }
@@ -150,7 +154,11 @@ impl Places {
             }
             let there = self.states(to, *person, shown);
             if self.live(from, *person, shown) {
-                if there.iter().all(|state| *state == Some(State::Forgotten)) {
+                let mut sure = (shown.names.iter().zip(&there))
+                    .filter(|(name, _)| !self.perhaps.contains(*name))
+                    .map(|(_, state)| *state)
+                    .peekable();
+                if sure.peek().is_some() && sure.all(|state| state == Some(State::Forgotten)) {
                     due.insert(*person);
                 }
                 if let Some(only) = shown.names.first().filter(|_| shown.names.len() == 1) {
