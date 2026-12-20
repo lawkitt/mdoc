@@ -65,6 +65,10 @@ fn undo_takes_back_every_word_a_mark_or_a_correction_gave() {
          / B: reads Анна Петрова и Пётр. Анна Петрова тут.",
         "doc Bob saw Ann Lee. Lee left. / scan Ann Lee|Bob / fix Ann Lee|Ann / scan Ann Lee|Bob \
          / undo / reads Bob saw Ann Lee. Ann Lee left.",
+        "doc Bob saw Ann Lee. Lee left. / scan Ann Lee|Bob / fix Ann Lee|Ann / scan Ann Lee|Bob \
+         / undo / alike Ann Lee|Lee",
+        "doc Mr Ann Lee met Bob. Lee paid. / scan Lee|Bob / mark Ann Lee / undo \
+         / B: doc Lee wrote. / B: scan Lee / B: Lee = PERSON_1",
     ]);
 }
 
@@ -94,4 +98,17 @@ fn a_full_name_corrected_in_one_letter_is_one_person_in_another() {
         &format!("{TWO}fix Ann Lee|Lee / B: alike Lee|Lee"),
         &format!("{TWO}fix Ann Lee|Lee / Lee = PERSON_1"),
     ]);
+}
+
+/// A mention given to someone by hand stays theirs, and saves, after the
+/// words it has were corrected in their name elsewhere.
+#[test]
+fn a_mention_given_by_hand_stays_whose_it_is_after_a_correction_elsewhere() {
+    const GIVEN: &str = "doc Cy saw Ann Lee. / B: doc Ann Lee met Cy. Ann Lee ran. \
+         / B: scan Ann Lee|Cy / B: same Ann Lee#1|Cy / scan Ann Lee|Cy / same-all Ann Lee|Cy \
+         / fix Ann Lee|Lee / ";
+    all(&["", "B: reopen / ", "B: all / B: reopen / "]
+        .map(|then| format!("{GIVEN}{then}B: alike Ann Lee#1|Cy"))
+        .each_ref()
+        .map(String::as_str));
 }

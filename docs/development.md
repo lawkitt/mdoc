@@ -168,15 +168,17 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 
 ## Fleet
 
-- Other machines: the maintainer's `fleet` skill. A lane's stop rules,
-  Android's freeze ([#1610](https://github.com/lawkitt/mdoc/issues/1610))
-  included, are the profile's `rules` below.
+- Other machines: the `fleet` skill. A lane's stop rules, Android's freeze
+  ([#1610](https://github.com/lawkitt/mdoc/issues/1610)) included, are the
+  `rules` below.
 - A GUI check runs a debug build with `MDOC_DEV_PROFILE=<new folder>`
   (macOS and Windows): the Keychain and DPAPI are never asked. Without it,
-  a debug build uses the real profile.
+  it uses the real profile.
 - A change to a shared type, record format or core API has one owner on
   one branch and lands as a few large PRs, reviewed by area; other lanes
   take only independent work.
+- Random walks: `just wrong-names`,
+  `MDOC_WALK_COUNT=10000 cargo test -p mdoc-ffi walk`.
 - The [quarantine](specs/ci.md#quarantine) list is capped at 16: adding a
   test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).

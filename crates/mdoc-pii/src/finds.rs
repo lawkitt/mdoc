@@ -40,7 +40,7 @@ impl Review {
     /// Whose a find of `wording` is: its identity here by any writing of it,
     /// else `link`, a person it is a form of, else the name its door holds
     /// it under, else a new one. The name the user chose for it wins, and
-    /// one it is only lent to never is the answer. With `besides`, for a find
+    /// one it is only lent to is the answer as `link` alone. With `besides`, for a find
     /// that had a name or none before: not those names, and one the user gave
     /// the wording only where nobody else holds it.
     pub(super) fn find_name(
@@ -57,7 +57,6 @@ impl Review {
             self.key_of(*id).is_none()
                 || (self.holds(*id, wording)).is_some_and(|held| !Held::finds_none(held))
         };
-        let lent = |id: &u64| self.held_only(*id, wording) == Some(Held::Lent);
         let chosen = (door.chosen(category, wording)).filter(|chosen| !apart(&chosen.name));
         let again = besides.and_then(|besides| door.held_besides(category, wording, besides));
         let several = again.is_none() && self.several_hold(wording, category);
@@ -69,7 +68,7 @@ impl Review {
         let known = (self.identities.normalized_identity(wording, category))
             .filter(|id| !several && fits(id) && holds(id))
             .filter(|id| besides.is_none() || self.held_only(*id, wording) != Some(Held::Given))
-            .or(link.filter(|id| fits(id) && !lent(id)))
+            .or(link.filter(fits))
             .filter(|id| {
                 (chosen.as_ref()).is_none_or(|chosen| {
                     (self.identity(*id)).is_some_and(|own| self.same_name(&own.key, &chosen.name))
@@ -233,10 +232,7 @@ impl Review {
             .collect();
         let pins: Vec<(Range<usize>, u64)> = (self.candidates().iter())
             .filter_map(|mention| self.tracking.assignment(&mention.range))
-            .filter(|pin| {
-                let words = self.source.get(pin.range.clone());
-                words.is_some_and(|words| self.lacks(pin.identity, words))
-            })
+            .filter(|pin| self.forgotten_here(pin.identity))
             .map(|pin| (pin.range.clone(), pin.identity))
             .collect();
         if finds.is_empty() && pins.is_empty() {
@@ -244,7 +240,7 @@ impl Review {
         }
         let named = self.name_finds(finds)?;
         // Who each forgotten name the user chose is now, for every place of
-        // it: someone apart from the finds. A live one stays.
+        // it: someone apart from the finds.
         let mut now: HashMap<u64, u64> = HashMap::new();
         for (range, from) in &pins {
             let Some((category, wording)) = (self.identity(*from).map(|own| own.category))
@@ -252,10 +248,9 @@ impl Review {
             else {
                 continue;
             };
-            let to = match (self.forgotten_here(*from), now.get(from)) {
-                (false, _) => *from,
-                (true, Some(known)) => *known,
-                (true, None) => {
+            let to = match now.get(from) {
+                Some(known) => *known,
+                None => {
                     let made = self.named_identity_for(category, &wording)?;
                     now.insert(*from, made);
                     made

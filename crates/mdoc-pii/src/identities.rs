@@ -1155,9 +1155,7 @@ impl Review {
         let same = base
             .and_then(|id| self.identities.get(id))
             .is_some_and(|i| i.category == category);
-        let same = same
-            && link.is_none()
-            && (base.zip(original.as_ref())).is_some_and(|(id, words)| self.has_find(id, words));
+        let same = same && link.is_none();
         let cancelled = self.cancelled_mark(group);
         let target = match (same, &original) {
             (true, _) | (_, None) => base,

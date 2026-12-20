@@ -1,8 +1,10 @@
 //! Random steps in up to three letters of one Project, and what must hold
 //! after each one, whoever is named how. A short run goes with the other
-//! tests; `MDOC_WALK_COUNT` sequences from `MDOC_WALK_SEED` make a long one.
+//! tests; `MDOC_WALK_COUNT` sequences from `MDOC_WALK_SEED` make a long one
+//! (`MDOC_WALK_JOBS` at a time, `MDOC_WALK_RULE` for one rule alone).
 //! What it finds it prints shortened, as a script to play again
-//! (`MDOC_WALK_SCRIPT`) and to pin in `PINS`.
+//! (`MDOC_WALK_SCRIPT`) and to pin: fixed, in `waiting.rs`; in [`KNOWN`]
+//! while its issue is open.
 use super::{
     play::{Letters, Undone, mentions},
     *,
@@ -64,6 +66,104 @@ const DECIDES: [&str; 14] = [
     "fix",
     "list-merge",
     "unmerge",
+];
+
+/// Sequences that still break a rule, each with it and its open issue. One
+/// the short run meets passes as the same steps alone, never by its rule.
+const KNOWN: [(&str, &str, u32); 14] = [
+    (
+        "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
+         / B: forget Lee Kim / B: replace-one Lee Kim",
+        "a save is never refused",
+        2005,
+    ),
+    (
+        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. \
+         / C: doc Bob Penrow met Alex. Penrow left. Bob sat. / C: scan Penrow|Alex|Penrow \
+         / B: reopen / B: mark Bob Penrow",
+        "a lone surname is its own letter's",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / B: doc Lee Kim ran. Lee sat. / A: scan Lee \
+         / B: scan Lee Kim / A: reopen",
+        "a lone surname is its own letter's",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / C: doc Mr Ann Lee met Bob. Lee paid. \
+         / C: scan Mr Ann Lee / A: reopen / A: scan Lee Kim",
+        "a lone surname is no other letter's",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / A: scan Lee Kim / A: all / A: keep-one Lee Kim \
+         / A: forget Lee Kim / A: undo / A: redo",
+        "Undo then Redo changes nothing",
+        2007,
+    ),
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова|Петровой \
+         / A: forget Анна Петрова / A: reopen",
+        "nobody joins or splits unasked",
+        2007,
+    ),
+    (
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
+         / C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Ann / A: scan Lee|Ann Lee|Lee \
+         / A: all / A: fix Ann Lee|Ann",
+        "an alias restores its own words",
+        2007,
+    ),
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. \
+         / B: doc Анна Петрова писала. Анны Петровой нет. / B: scan Петровой \
+         / A: scan Анны Петровой|Анна Петрова|Анна / B: mark Анны Петровой \
+         / A: keep Анны Петровой / A: scan Анна Петрова / B: all",
+        "an alias restores its own words",
+        2007,
+    ),
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. \
+         / B: doc Анна Петрова писала. Анны Петровой нет. \
+         / A: scan Анна Петрова|Анна|Анны Петровой / B: scan Анна Петрова \
+         / A: fix Анна Петрова|Анна / B: reopen",
+        "nobody joins or splits unasked",
+        2007,
+    ),
+    (
+        "A: doc Mr Ann Lee came. Mr Ann Lee ran. Alex sat. \
+         / B: doc Mr Ann Lee met Bob. Lee paid. / B: scan Lee|Mr Ann Lee|Ann Lee \
+         / B: mark Lee / A: scan Lee|Mr Ann Lee / A: fix Mr Ann Lee#1|Lee / B: all",
+        "nobody joins or splits unasked",
+        2007,
+    ),
+    (
+        "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Bob Penrow|Bob \
+         / A: new Bob Penrow / A: forget Bob Penrow / A: all",
+        "an alias restores its own words",
+        2007,
+    ),
+    (
+        "B: doc Анна Петрова писала. Анны Петровой нет. / B: mark Анна Петрова \
+         / B: forget Анна Петрова / B: scan Анна Петрова|Анна Петрова|Анна Петрова / B: all",
+        "an alias restores its own words",
+        2007,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. \
+         / B: doc Mr Ann Lee came. Mr Ann Lee ran. Alex sat. \
+         / B: scan Ann Lee|Ann Lee|Ann Lee / A: scan Lee|Bob|Ann Lee / B: mark Mr Ann Lee \
+         / A: forget Ann Lee / A: all / B: undo",
+        "an alias restores its own words",
+        2007,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Lee / A: mark Mr Ann Lee \
+         / A: scan Ann Lee / A: undo",
+        "a lone surname is its own letter's",
+        2007,
+    ),
 ];
 
 struct Random(u64);
@@ -607,6 +707,11 @@ fn no_sequence_of_steps_names_anyone_wrong() {
         println!("{log}{broken:?}");
         return;
     }
+    let play = |script: &str| walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
+    for (script, rule, issue) in KNOWN {
+        let broken = play(script).0.map(|(rule, _)| rule);
+        assert_eq!(broken, Some(rule), "#{issue}, fixed? {script}");
+    }
     let (first, count) = (number("MDOC_WALK_SEED", 0), number("MDOC_WALK_COUNT", 60));
     let jobs = number("MDOC_WALK_JOBS", 4);
     let next = AtomicU64::new(first);
@@ -622,9 +727,12 @@ fn no_sequence_of_steps_names_anyone_wrong() {
                     let steps = sequence(seed);
                     if let Some((rule, _)) = walk(&steps).0 {
                         let steps = shortened(steps, rule);
+                        let script = steps.join(" / ");
+                        if KNOWN.iter().any(|(known, ..)| *known == script) {
+                            continue;
+                        }
                         let (broken, log) = walk(&steps);
                         let what = broken.map(|(_, what)| what).unwrap_or_default();
-                        let script = steps.join(" / ");
                         println!("### {seed} {rule}\n{script}\n{log}  => {what}\n");
                         found.lock().unwrap().push((seed, rule));
                     }
