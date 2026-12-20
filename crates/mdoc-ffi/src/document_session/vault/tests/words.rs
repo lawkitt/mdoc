@@ -148,17 +148,41 @@ impl Letter {
     }
 }
 
-#[test]
-fn each_corrected_mention_keeps_its_own_name() {
+/// A test for each way the two names came apart, side by side: one test of
+/// all of them came near nextest's two minutes on a hosted Windows runner.
+mod each_corrected_mention_keeps_its_own_name {
+    use super::{Two, each_corrected};
+
+    #[test]
+    fn after_a_new_alias() {
+        each_corrected(Two::NewAlias);
+    }
+
+    #[test]
+    fn after_a_merge() {
+        each_corrected(Two::Merged);
+    }
+
+    #[test]
+    fn after_a_merge_in_the_list() {
+        each_corrected(Two::MergedInTheList);
+    }
+
+    #[test]
+    fn after_a_merge_into_lee() {
+        each_corrected(Two::MergedIntoLee);
+    }
+
+    #[test]
+    fn after_same_as_lee() {
+        each_corrected(Two::SameAsLee);
+    }
+}
+
+fn each_corrected(two: Two) {
     let mut wrong = Vec::new();
     for (text, found, to) in LETTERS {
-        for two in [
-            Two::NewAlias,
-            Two::Merged,
-            Two::MergedInTheList,
-            Two::MergedIntoLee,
-            Two::SameAsLee,
-        ] {
+        {
             for n in 0..8 {
                 let (replaced, reopen, at) = (n % 2 == 0, n / 2 % 2 == 1, n / 4 * 2);
                 let case = format!(
@@ -297,20 +321,35 @@ enum Apart {
     TwoHolders,
 }
 
-#[test]
-fn a_mention_corrected_to_another_name_s_words_joins_it_only_where_mdoc_told_them_apart() {
+/// In two halves, side by side, for the time a hosted Windows runner takes.
+mod a_mention_corrected_to_another_name_s_words_joins_it_only_where_mdoc_told_them_apart {
+    use super::{Apart, corrected_apart};
+
+    #[test]
+    fn by_a_find_a_rename_or_a_mark() {
+        corrected_apart(&[
+            Apart::Found,
+            Apart::FirstRenamed,
+            Apart::MarkedByHand,
+            Apart::Renamed,
+            Apart::RenamedHere,
+        ]);
+    }
+
+    #[test]
+    fn by_a_merge_an_alias_or_two_holders() {
+        corrected_apart(&[
+            Apart::MergedIntoCyd,
+            Apart::NewAlias,
+            Apart::OnlyGiven,
+            Apart::TwoHolders,
+        ]);
+    }
+}
+
+fn corrected_apart(aparts: &[Apart]) {
     let mut wrong = Vec::new();
-    for apart in [
-        Apart::Found,
-        Apart::FirstRenamed,
-        Apart::MarkedByHand,
-        Apart::Renamed,
-        Apart::RenamedHere,
-        Apart::MergedIntoCyd,
-        Apart::NewAlias,
-        Apart::OnlyGiven,
-        Apart::TwoHolders,
-    ] {
+    for &apart in aparts {
         for (replaced, reopen) in [(false, false), (false, true), (true, false), (true, true)] {
             let case = format!("{apart:?}, replaced {replaced}, reopen {reopen}");
             match std::panic::catch_unwind(|| joined(apart, replaced, reopen, &case)) {

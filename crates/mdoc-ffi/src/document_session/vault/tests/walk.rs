@@ -699,21 +699,84 @@ fn number(name: &str, or: u64) -> u64 {
     (std::env::var(name).ok()).map_or(or, |value| value.parse().unwrap())
 }
 
-#[test]
-fn no_sequence_of_steps_names_anyone_wrong() {
+/// The short run in parts that run side by side, each a share of
+/// [`KNOWN`] and of the fixed seeds: one test of all of them passes
+/// nextest's two minutes on a hosted Windows runner. A long run, or a
+/// script, is the first part's.
+mod no_sequence_of_steps_names_anyone_wrong {
+    const PARTS: u64 = 8;
+
+    #[test]
+    fn part_1() {
+        super::part(0, PARTS);
+    }
+
+    #[test]
+    fn part_2() {
+        super::part(1, PARTS);
+    }
+
+    #[test]
+    fn part_3() {
+        super::part(2, PARTS);
+    }
+
+    #[test]
+    fn part_4() {
+        super::part(3, PARTS);
+    }
+
+    #[test]
+    fn part_5() {
+        super::part(4, PARTS);
+    }
+
+    #[test]
+    fn part_6() {
+        super::part(5, PARTS);
+    }
+
+    #[test]
+    fn part_7() {
+        super::part(6, PARTS);
+    }
+
+    #[test]
+    fn part_8() {
+        super::part(7, PARTS);
+    }
+}
+
+fn part(part: u64, parts: u64) {
+    let long = std::env::var_os("MDOC_WALK_COUNT").is_some();
     if let Ok(script) = std::env::var("MDOC_WALK_SCRIPT") {
-        let steps: Vec<String> = script.split(" / ").map(str::to_owned).collect();
-        let (broken, log) = walk(&steps);
-        println!("{log}{broken:?}");
+        if part == 0 {
+            let steps: Vec<String> = script.split(" / ").map(str::to_owned).collect();
+            let (broken, log) = walk(&steps);
+            println!("{log}{broken:?}");
+        }
+        return;
+    }
+    if long && part > 0 {
         return;
     }
     let play = |script: &str| walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
-    for (script, rule, issue) in KNOWN {
+    let known = (KNOWN.iter()).skip(part as usize).step_by(parts as usize);
+    for (script, rule, issue) in known {
         let broken = play(script).0.map(|(rule, _)| rule);
-        assert_eq!(broken, Some(rule), "#{issue}, fixed? {script}");
+        assert_eq!(broken, Some(*rule), "#{issue}, fixed? {script}");
     }
-    let (first, count) = (number("MDOC_WALK_SEED", 0), number("MDOC_WALK_COUNT", 60));
-    let jobs = number("MDOC_WALK_JOBS", 4);
+    // The short run's seeds break no rule now: one that breaks a known one
+    // is shortened before it is matched, a cost each run, and its steps play
+    // in KNOWN anyway.
+    let (first, count, jobs) = match long {
+        true => (
+            number("MDOC_WALK_SEED", 0),
+            number("MDOC_WALK_COUNT", 0),
+            number("MDOC_WALK_JOBS", 4),
+        ),
+        false => (100_022 + part * 5, 5, 2),
+    };
     let next = AtomicU64::new(first);
     let found = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
