@@ -793,9 +793,12 @@ impl Review {
             .flatten()
             .unwrap_or_else(|| original.clone())
     }
-    /// The wording New alias splits `applied` off under, as its name's
-    /// table has it now (`applied_wording`): the group's primary wording
-    /// when a narrowing erased its own (#1717). A forgotten name's is
+    /// The wording New alias or Same as takes `applied` to another name
+    /// under: its own name's, never another of its group's. Its slot's when
+    /// its name holds it; when a narrowing erased it (#1717), the longest
+    /// wording of its own name within the words it replaced; else those
+    /// words. A merge since leaves it so: the group's fullest wording is
+    /// another person's (the read of 11c695bf). A forgotten name's is
     /// refused, as every other action on that name is: no wording of it
     /// comes back, and its alias becomes none (names.md, `forget`;
     /// Decision 16; #1732).
@@ -803,7 +806,25 @@ impl Review {
         if self.of_forgotten_name(applied) {
             return Err(NAME_FORGOTTEN.into());
         }
-        Ok(self.applied_wording(applied))
+        Ok(self.own_wording(applied))
+    }
+    /// [`Self::split_wording`] of a name not forgotten.
+    fn own_wording(&self, applied: &Applied) -> Arc<str> {
+        let original = applied.step.original_shared();
+        let door = &self.names.names;
+        let Some((name, view)) =
+            (applied.step.name.as_ref()).and_then(|name| Some((name, door.name(&name.name)?)))
+        else {
+            return original.clone();
+        };
+        if let Some((_, held)) = (view.wordings.iter()).find(|(n, _)| *n == name.wording) {
+            return held.clone();
+        }
+        let within = (view.wordings.iter())
+            .map(|(_, wording)| wording)
+            .filter(|wording| original.contains(wording.as_ref()))
+            .max_by_key(|wording| wording.len());
+        within.unwrap_or(original).clone()
     }
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose
@@ -873,26 +894,14 @@ impl Review {
     ) -> Vec<Applied> {
         self.revision.advance();
         let names: Vec<_> = names.into_iter().map(|name| (Some(name), true)).collect();
-        self.tracking.prepare_corrections(plans, &names, &[])
+        self.tracking.prepare_corrections(plans, &names)
     }
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
         self.revision.advance();
         // Read without writing: a wording joins a name only when it joins
         // an identity or is pinned (#1653).
         let names = self.step_names(plans);
-        // A replaced occurrence moved to another name keeps the words its
-        // name's table resolved it to, the ones the move gave that name
-        // (`name_moves`), never words a narrowing erased since (#1989's
-        // review, finding 3).
-        let wordings: Vec<Option<Arc<str>>> = (plans.iter().zip(&names))
-            .map(|(plan, (name, _))| {
-                let applied = self.tracking.at(&plan.range)?;
-                let moved =
-                    (name.as_ref()).map(|n| &n.name) != applied.step.name.as_ref().map(|n| &n.name);
-                (moved && !self.of_forgotten_name(applied)).then(|| self.applied_wording(applied))
-            })
-            .collect();
-        self.tracking.prepare_corrections(plans, &names, &wordings)
+        self.tracking.prepare_corrections(plans, &names)
     }
     /// A moved document's Keeps of wordings `holders` (the Project it
     /// joins) knows as a name, with one holder or several, become

@@ -154,3 +154,39 @@ fn a_merge_and_forgets_elsewhere_show_each_name_s_own_alias(cx: &mut TestAppCont
         "a plain Forget"
     );
 }
+
+/// The read of 11c695bf: Bob renamed and Ann forgotten elsewhere while
+/// this window is active; Same as Bob on Ann's mention is refused, and the
+/// window, active again, still shows what changed elsewhere.
+#[gpui::test]
+fn a_refused_same_as_leaves_the_window_following(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Ann", Person), ("Bob", Person)];
+    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", "Ann met Bob.", &names);
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = view_of(&tabs, cx, tab);
+    assert_eq!(text_of(&view, cx), "PERSON_1 met PERSON_2.");
+    rename_elsewhere(&root, &project, "PERSON_2", "CLIENT");
+    {
+        let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        let names = (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
+        let ann = (crate::names::Names::names(&*names).into_iter())
+            .find(|n| n.alias == "PERSON_1")
+            .unwrap()
+            .id;
+        crate::names::Names::forget(&*names, &ann).unwrap();
+    }
+    let refused = view.update(cx, |view, cx| {
+        let [ann, bob] = [0, 1].map(|at| view.pii.review().applied()[at].clone());
+        view.same_as_mention(ann.id, bob.step.identity, cx)
+    });
+    assert!(refused.is_err(), "{refused:?}");
+    cx.run_until_parked();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    cx.run_until_parked();
+    assert_eq!(text_of(&view, cx), "PERSON_1 met CLIENT.");
+}

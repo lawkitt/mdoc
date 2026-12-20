@@ -2592,62 +2592,6 @@ fn same_as_on_a_forgotten_mention_is_refused_where_its_target_holds_the_wording(
     );
 }
 
-/// #1989's review, finding 3: after "Mr Ann Lee" was narrowed to "Ann
-/// Lee" elsewhere, Same as Bob before a reopen: Keep and a reply give the
-/// words shown, never the erased ones.
-#[test]
-fn same_as_after_words_narrowed_elsewhere_restores_the_words_shown() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap().id;
-    let (letter, _) = saved(
-        &vault,
-        Some(&project),
-        "Mr Ann Lee signed.",
-        &["Mr Ann Lee"],
-        "Letter",
-    );
-    let (claim, _) = saved(
-        &vault,
-        Some(&project),
-        "Mr Ann Lee paid Bob.",
-        &["Mr Ann Lee", "Bob"],
-        "Claim",
-    );
-    let mention = letter.snapshot().unwrap().mentions[0].id;
-    let narrow = ReviewAction::FixWords {
-        mention,
-        words: TextRange { start: 3, end: 10 },
-    };
-    letter.review(narrow).unwrap();
-    letter.save_into_vault(vault.clone()).unwrap();
-    claim.follow_names().unwrap();
-    let view = claim.snapshot().unwrap();
-    let alias = |alias: &str| {
-        let m = (view.mentions.iter())
-            .find(|m| m.alias.as_deref() == Some(alias))
-            .unwrap();
-        (m.id, m.identity.unwrap())
-    };
-    let (ann, bob) = (alias("PERSON_1"), alias("PERSON_2"));
-    let same = ReviewAction::SameAs {
-        mention: ann.0,
-        scope: crate::document_session::review::Scope::This,
-        target: bob.1,
-    };
-    claim.review(same).unwrap();
-    let view = claim.snapshot().unwrap();
-    let moved = view.mentions.iter().find(|m| m.id == ann.0).unwrap();
-    assert_eq!(moved.original, "Ann Lee");
-    let reply = claim.restore_reply("PERSON_2 called.".into()).unwrap();
-    assert_eq!(reply.text, "Ann Lee called.");
-    let keep = ReviewAction::Keep {
-        mention: ann.0,
-        scope: crate::document_session::review::Scope::This,
-    };
-    assert_eq!(claim.review(keep).unwrap().text, "Ann Lee paid PERSON_2.");
-}
-
 /// #1989's review, finding 4: a refused Same as leaves a clean document
 /// with nothing to save.
 #[test]
@@ -2665,4 +2609,75 @@ fn a_refused_same_as_leaves_nothing_to_save() {
     same_as_lee_refused_only(&session);
     let left = session.save_pending_into_vault(vault.clone()).unwrap();
     assert!(left.is_none(), "a refusal left a save");
+}
+
+/// The read of 11c695bf: "Mr Ann" narrowed to "Ann" in another document,
+/// then Ann merged into Lee Ray, in the names list or here. Same as Bob,
+/// or New alias, on the mention that stood for "Mr Ann" takes Ann's own
+/// words, never Lee Ray's, the group's fullest: the name it goes to holds
+/// "Ann", and a reply about it gives no "Lee Ray".
+#[test]
+fn a_mention_moved_after_a_narrowing_and_a_merge_takes_its_own_name_s_words() {
+    for in_list in [true, false] {
+        for new_alias in [false, true] {
+            let case = format!("in the list {in_list}, New alias {new_alias}");
+            let scratch = Scratch::new();
+            let vault = vault(&scratch);
+            let project = vault.create_project("Lease".into()).unwrap().id;
+            let (letter, _) = saved(
+                &vault,
+                Some(&project),
+                "Mr Ann signed.",
+                &["Mr Ann"],
+                "Letter",
+            );
+            let found = ["Mr Ann", "Bob", "Lee Ray"];
+            let text = "Mr Ann paid Bob and Lee Ray.";
+            let (claim, _) = saved(&vault, Some(&project), text, &found, "Claim");
+            let mention = letter.snapshot().unwrap().mentions[0].id;
+            let words = TextRange { start: 3, end: 6 };
+            letter
+                .review(ReviewAction::FixWords { mention, words })
+                .unwrap();
+            letter.save_into_vault(vault.clone()).unwrap();
+            claim.follow_names().unwrap();
+            let in_order = || {
+                let mut mentions = claim.snapshot().unwrap().mentions;
+                mentions.sort_by_key(|m| m.range.start);
+                mentions
+            };
+            let m = in_order();
+            if in_list {
+                let [ann, lee] = ["Ann", "Lee Ray"].map(|w| name_of(&vault, &project, w));
+                vault.merge_name(project.clone(), ann, lee).unwrap();
+                claim.follow_names().unwrap();
+            } else {
+                let link = ReviewAction::Link {
+                    from: m[0].identity.unwrap(),
+                    into: m[2].identity.unwrap(),
+                };
+                claim.review(link).unwrap();
+            }
+            let action = match new_alias {
+                true => ReviewAction::NewAlias { mention: m[0].id },
+                false => ReviewAction::SameAs {
+                    mention: m[0].id,
+                    scope: crate::document_session::review::Scope::This,
+                    target: m[1].identity.unwrap(),
+                },
+            };
+            claim.review(action).unwrap();
+            claim.save_into_vault(vault.clone()).expect(&case);
+            let alias = in_order()[0].alias.clone().unwrap();
+            let held = table(&vault, mdoc_vault::Owner::Project(project.clone()));
+            let moved = (held.iter()).find(|(a, _)| *a == alias).expect(&case);
+            assert!(moved.1.split('|').any(|w| w == "Ann"), "{case}: {held:?}");
+            assert!(!moved.1.contains("Lee Ray"), "{case}: {held:?}");
+            let reply = claim
+                .restore_reply(format!("{alias} agreed."))
+                .unwrap()
+                .text;
+            assert!(!reply.contains("Lee Ray"), "{case}: {reply}");
+        }
+    }
 }

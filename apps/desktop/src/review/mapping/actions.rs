@@ -266,6 +266,21 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Same as `target` on the replaced mention `applied`, this mention
+    /// only, as the card does (tests); `Err` with its message when refused.
+    #[cfg(test)]
+    pub(crate) fn same_as_mention(
+        &mut self,
+        applied: u64,
+        target: u64,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.change_mapping(
+            MappingAction::AssignApplied(applied, Some(target), false),
+            cx,
+        );
+        self.pii.error.take().map_or(Ok(()), Err)
+    }
     /// Tests: give the pending mention at `range` an identity of its own,
     /// as the popup's assignment to a new identity does.
     #[cfg(test)]
@@ -403,12 +418,27 @@ impl DocumentView {
             }
         }
         // A replaced mention moved to another name brings that name its
-        // wording, or nothing changes (#1971).
-        if let Err(error) = self.pii.review.name_moves(&plans) {
+        // wording, or nothing changes (#1971). Its source is read as
+        // stored: one forgotten through another handle is refused (#1989's
+        // review, finding 1).
+        let reloaded = (self.pii.review.names().reload()).map_err(|error| error.to_string());
+        let moved = (reloaded.clone()).and_then(|_| self.pii.review.name_moves(&plans));
+        if let Err(error) = moved {
             if !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot()) {
                 self.pii.review.restore_identity_snapshot(old);
             }
             self.pii.error = Some(error);
+            // The reload found what changed elsewhere: the window follows
+            // it now, as an activation would have, and so do the other
+            // open members of its Project (the read of 11c695bf).
+            if reloaded == Ok(true) {
+                self.follow_names(cx);
+                if self.project.link().is_some() {
+                    cx.emit(crate::workspace::TabEvent::Project(
+                        crate::workspace::ProjectEvent::Changed,
+                    ));
+                }
+            }
             cx.notify();
             return;
         }

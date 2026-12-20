@@ -376,8 +376,14 @@ impl ReviewText {
             .map(|p| (p.range.clone(), p.after.to_string()))
             .collect();
         // A replaced mention moved to another name brings that name its
-        // wording, or nothing changes (#1971).
-        if let Err(error) = self.review.name_moves(&plans) {
+        // wording, or nothing changes (#1971). Its source is read as
+        // stored: one forgotten through another handle is refused (#1989's
+        // review, finding 1). The document follows by revision, so the
+        // reload leaves its next follow as it was.
+        let moved = (self.review.names().reload())
+            .map_err(|error| error.to_string())
+            .and_then(|_| self.review.name_moves(&plans));
+        if let Err(error) = moved {
             // As a refusal before it: a document unchanged stays so, and
             // leaves nothing to save (#1989's review, finding 4).
             if !Arc::ptr_eq(&old, &self.review.identity_snapshot()) {

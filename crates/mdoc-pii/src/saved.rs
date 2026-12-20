@@ -589,12 +589,10 @@ impl Review {
     /// door refuses after that is the error; a wording written before it
     /// stays, unused, as an Undo leaves one.
     pub fn name_moves(&mut self, plans: &[ReplacementPlan]) -> Result<(), String> {
+        // The host reads its door's table as stored first: a Forget made
+        // through another handle of the Vault counts though this review
+        // has not followed it (#1989's review, finding 1).
         let door = self.names.names.clone();
-        // Its names as stored: a Forget made through another handle of the
-        // Vault counts though this review has not followed it (#1989's
-        // review, finding 1). Following stays the review's own: a reload
-        // moves no revision it follows by.
-        door.reload().map_err(|e| e.to_string())?;
         let names = self.step_names(plans);
         let mut moves = Vec::new();
         for (plan, (name, pinned)) in plans.iter().zip(names) {
@@ -685,11 +683,12 @@ impl Review {
                     }
                     _ => {
                         // A split off a slot a narrowing erased holds the
-                        // wording the table has now (#1732).
+                        // wording its own name has now (#1732), the one a
+                        // move gave its new name (`name_moves`).
                         let name = source(plan.identity, wording)
                             .or_else(|| refer(plan.identity, wording))
                             .or_else(|| {
-                                let now = self.applied_wording(occurrence?);
+                                let now = self.split_wording(occurrence?).ok()?;
                                 refer(plan.identity, &now)
                             });
                         (name, false)
