@@ -2365,7 +2365,12 @@ impl Review {
                 variant.own = Some(desired);
             }
             let (seed, original) = (variant.identity, variant.original.clone());
-            if marked || self.identities.linked(id) {
+            let step = marked || self.identities.linked(id);
+            let from = (self.own_identity(id)).and_then(|from| self.identity(from));
+            if let Some(from) = from.map(|from| from.key.clone()) {
+                self.leave_wording(&from, &original, step);
+            }
+            if step {
                 self.identities
                     .relink(id, (desired != seed).then_some(desired));
             } else if let Some(variant) = self.candidates.variant_mut(id) {
@@ -2375,9 +2380,13 @@ impl Review {
         }
         self.sync_identity_variants();
     }
-    /// Whether propagation may move `v` to another name: mdoc attached its
-    /// wording to its own, and no merge that stands decided it.
+    /// Whether propagation may move `v` to another name: the user did not
+    /// mark it here, mdoc attached its wording to its own, and no merge that
+    /// stands decided it.
     fn movable(&self, v: &super::Variant) -> bool {
+        if self.mark_priority(v) > 0 {
+            return false;
+        }
         let own = (self.own_identity(v.id)).and_then(|id| self.identity(id));
         own.is_none_or(|own| self.names.names.movable(&own.key, &v.original))
     }

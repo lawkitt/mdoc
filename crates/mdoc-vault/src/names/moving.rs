@@ -85,9 +85,9 @@ fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
 }
 
 /// The names `carried` restores in `from`, in its text, its replies or a
-/// late reply, that `to` forgot: what a move there asks about. Each is
-/// asked once, as the name it shows as: one merged into a name `to` forgot
-/// restores that name's words no more.
+/// late reply, that `to` forgot: what a move there asks about, each once.
+/// One merged into a name `to` forgot restores that name's words no more,
+/// so that name is asked about; else the one forgotten there itself.
 pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<AskedName> {
     let answered = answered(carried, from);
     let applied = carried.review.applied.iter().map(|at| &at.name.name);
@@ -95,17 +95,24 @@ pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<A
         .filter(|id| from.standing(id) == Standing::Live)
         .filter_map(|id| {
             let shown = from.shown_id(id).unwrap_or(id);
-            (to.forgot(id) || to.forgot(shown)).then_some(shown)
+            match to.forgot(shown) {
+                true => Some(shown),
+                false => to.forgot(id).then_some(id.as_str()),
+            }
         })
         .collect();
     (from.names.iter())
         .filter(|name| lost.contains(name.id.as_str()))
         .map(|name| {
-            let shown = (from.primary(&name.id))
-                .and_then(|at| from.name(&at.name)?.text(&at.wording).map(str::to_string));
+            let words = match from.shown_id(&name.id) == Some(name.id.as_str()) {
+                true => from.primary(&name.id),
+                false => from.own_primary(&name.id),
+            };
+            let words =
+                words.and_then(|at| from.name(&at.name)?.text(&at.wording).map(str::to_string));
             AskedName {
                 id: name.id.clone(),
-                text: shown.unwrap_or_else(|| name.alias.clone()),
+                text: words.unwrap_or_else(|| name.alias.clone()),
             }
         })
         .collect()
@@ -156,10 +163,9 @@ pub fn carry(
     // leaves enters the one it joins (#1781), and the name the text shows
     // stays to decide, so nothing counts the document Ready with it (#1820,
     // seed 1001001). One an applied occurrence names comes with that name.
-    // As at an open there: one of a name forgotten since goes, and one
-    // whose wording was corrected since goes with discovery to look again.
-    // One of a name forgotten where it goes is found again there, as no
-    // name's.
+    // As at an open there: one whose wording was corrected since goes with
+    // discovery to look again. One of a name forgotten, here or where it
+    // goes, is found again there, as no name's (#1996).
     let corrected = |r: &NameRef| {
         let name = from.name(&r.name).filter(|name| !name.forgotten);
         name.is_some_and(|name| {
@@ -168,9 +174,13 @@ pub fn carry(
         })
     };
     let mut unnamed = review.clone();
-    unnamed.unname(|_, at| {
-        let name = from.name(&at.name).filter(|name| !name.forgotten)?;
-        joins.forgot(&at.name).then_some(name.category)
+    unnamed.unname(|wording, at| {
+        let name = from.name(&at.name)?;
+        let open = match name.forgotten {
+            true => wording.keep != Some(true),
+            false => joins.forgot(&at.name),
+        };
+        open.then_some(name.category)
     });
     for wording in &mut unnamed.wordings {
         unnamed.awaiting_discovery |= (found(wording) || pending.contains(&wording.id))

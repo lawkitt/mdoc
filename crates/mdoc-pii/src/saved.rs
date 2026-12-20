@@ -253,10 +253,10 @@ fn by_name(
             let keys = keys_of(own);
             let name = refer(&keys, &variant.original);
             // A forgotten name's wording goes with it, unless the text shows
-            // it and the user decided nothing: written as no name, it comes
-            // back a proposal (#1996).
+            // it and the user kept none of it: written as no name, it comes
+            // back a proposal, marked by hand or not (#1996).
             let decided = || {
-                store.kept(variant.id).is_some()
+                store.kept(variant.id) == Some(true)
                     || variant.mentions.is_empty()
                         && !(review.candidates().iter()).any(|c| c.variant == variant.id)
             };
@@ -596,6 +596,13 @@ impl Review {
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
         let left_off = saved.left_off.clone();
+        // A mention still to decide that its user split off from its
+        // wording's name stays apart from it, its own name forgotten since.
+        let split: Vec<SavedAssignment> = (saved.assignments.iter())
+            .filter(|pin| names.name(&pin.name).is_some_and(|name| name.forgotten))
+            .filter(|pin| saved.pending.iter().any(|m| m.range == pin.range))
+            .cloned()
+            .collect();
         let (mut review, proposals) = saved.open(text, names, history)?;
         review.left_off = left_off;
         // Each step is its occurrence's own.
@@ -673,6 +680,17 @@ impl Review {
         }
         if !proposals.is_empty() {
             review.sync_identity_variants();
+        }
+        for pin in split {
+            let Some(wording) = text.get(pin.range.clone()) else {
+                continue;
+            };
+            let door = review.names.names.clone();
+            let category = door.name(&pin.name).map_or(Category::Other, |n| n.category);
+            let (key, alias) = review.issue(category, Some(wording));
+            let name = number(door.as_ref(), &key, wording);
+            let identity = review.add_identity(category, Some(wording.to_owned()), key, alias);
+            review.tracking.put_pin(pin.id, pin.range, identity, name);
         }
         review.regroup();
         Ok(review)
@@ -890,11 +908,11 @@ impl SavedReview {
             }
         }
         let live = |id: &NameId| views.get(id).is_some_and(|v| !v.forgotten);
-        // The user decided nothing about a find of a name forgotten since
-        // (#1996); what they kept goes with the name.
+        // A find of a name forgotten since stays to decide, a mark by hand
+        // too (#1996); what the user kept goes with the name.
         self.unname(|wording, name| {
             let view = views.get(&name.name).filter(|view| view.forgotten)?;
-            wording.keep.is_none().then_some(view.category)
+            (wording.keep != Some(true)).then_some(view.category)
         });
         let mut store = Store {
             names,

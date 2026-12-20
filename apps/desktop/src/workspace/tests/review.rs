@@ -7,6 +7,7 @@ mod moved_text;
 pub(super) mod restore_in_place;
 pub(super) mod source_aliases;
 pub(super) mod source_copies;
+mod wordings;
 use super::*;
 
 /// #1209: a document never scanned is refused with its step, not a dead

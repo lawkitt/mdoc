@@ -266,6 +266,25 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Same as `target` on every proposed mention of `wording`, as the card
+    /// does (tests).
+    #[cfg(test)]
+    pub(crate) fn assign_wording(&mut self, wording: &str, target: u64, cx: &mut Context<Self>) {
+        let review = &self.pii.review;
+        let of = |c: &&mdoc_pii::Candidate| {
+            (review.variant(c.variant)).is_some_and(|v| &*v.original == wording)
+        };
+        let found: Vec<_> = review.candidates().iter().filter(of).collect();
+        let action = MappingAction::Scoped {
+            identity: (review.occurrence_identity(found[0].variant, &found[0].range)).unwrap(),
+            ranges: found.iter().map(|c| c.range.clone()).collect(),
+            target: Some(target),
+            alias: None,
+            category: None,
+            scope: Scope::Wording,
+        };
+        self.change_mapping(action, cx);
+    }
     /// Same as `target` on the replaced mention `applied`, this mention
     /// only, as the card does, or New alias with none (tests); `Err` with
     /// its message when refused.
@@ -306,6 +325,18 @@ impl DocumentView {
         let Some(changed) = self.read_names(cx) else {
             return;
         };
+        // A name forgotten since, still to decide here, is someone new: the
+        // action is tried again on them.
+        match self.pii.review.name_forgotten_finds() {
+            Ok(false) => {}
+            named => {
+                self.pii.error = named
+                    .err()
+                    .or(Some(text::DOCUMENT_CHANGED_TRY_AGAIN.into()));
+                self.review_changed(cx);
+                return;
+            }
+        }
         self.change_read_mapping(action, apply, cx);
         if changed {
             cx.emit(crate::workspace::TabEvent::NamesReloaded);
@@ -431,7 +462,22 @@ impl DocumentView {
         }
         // A replaced mention moved to another name brings that name its
         // words first, or nothing changes (#1971).
-        if let Err(error) = self.pii.review.give_moved(&plans) {
+        let every_wording = matches!(
+            action,
+            MappingAction::Scoped {
+                scope: Scope::Wording,
+                category: None,
+                ..
+            }
+        );
+        let review = &mut self.pii.review;
+        let given = review
+            .give_moved(&plans, &assignments)
+            .and_then(|()| match every_wording {
+                true => review.choose_moved(&plans, &assignments),
+                false => Ok(()),
+            });
+        if let Err(error) = given {
             if !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot()) {
                 self.pii.review.restore_identity_snapshot(old);
             }
@@ -502,6 +548,7 @@ impl DocumentView {
                 target,
                 ref alias,
                 category,
+                scope,
             } => {
                 let ranges: std::collections::HashSet<_> =
                     ranges.iter().map(|r| (r.start, r.end)).collect();
@@ -532,8 +579,7 @@ impl DocumentView {
                 }
                 if let Some(alias) = alias {
                     refuse_held(names, review, target, alias)?;
-                    review
-                        .rename_identity(target, alias)
+                    (review.rename_mentions(target, alias, scope == Scope::Mention))
                         .map_err(|e| text::held_or(e, alias))?;
                 }
                 // An uncertain mention waits for its own Same or Different

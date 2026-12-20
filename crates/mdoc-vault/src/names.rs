@@ -24,7 +24,7 @@ pub use admit::{Incoming, IncomingName, Uses, admit};
 use mdoc_pii::names::{Door, NameError, NameId, NewId, apply};
 pub use mdoc_pii::{
     local_names::LocalNames as MemoryNames,
-    names::{Holds, Name, NamesTable, Standing, Wording},
+    names::{Decision, Holds, Name, NamesTable, Standing, Wording},
 };
 pub use moving::{AskedName, Carried, Carry, Refused, asked, carry};
 pub use replies::TableReplies;

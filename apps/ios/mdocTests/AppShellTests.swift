@@ -33,6 +33,27 @@ final class AppShellTests: XCTestCase {
         XCTAssertNil(app.toast)
     }
 
+    // MARK: A move's question
+
+    /// A file opened in mdoc while a move's question is up waits for its
+    /// answer: the question is not lost, nor the move with it.
+    func testAFileOpenedDuringAMoveSQuestionWaitsForItsAnswer() throws {
+        let app = try app()
+        let question = MoveQuestion(
+            names: [ForgottenName(id: "ann", text: "Ann Lee")], place: "Lease",
+            next: .move(seeded.letter, .unfiled))
+        app.navigator.present(.moveForgotten(question))
+        app.offer(PendingImport(source: .newDocument, suggestedTitle: "Scan"))
+        app.navigator.dismiss()
+        guard case .moveForgotten = app.navigator.presentation else {
+            return XCTFail("the question went")
+        }
+        app.navigator.dismiss(Presentation.moveForgotten(question).id)
+        guard case .importing = app.navigator.presentation else {
+            return XCTFail("the file went")
+        }
+    }
+
     // MARK: Delete with Undo (Q17)
 
     /// Delete hides the document at once, closes it if open, and offers

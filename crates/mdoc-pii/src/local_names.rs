@@ -127,7 +127,8 @@ fn alias_only(id: NameId, alias: String, category: Category) -> Name {
         forgotten: false,
         came_forgotten: false,
         merged_into: None,
-        decided: Vec::new(),
+        decided: Default::default(),
+        renamed: Default::default(),
         changed: 0,
     }
 }

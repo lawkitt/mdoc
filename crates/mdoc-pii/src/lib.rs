@@ -998,11 +998,21 @@ impl Review {
         }
         Ok(())
     }
-    /// Before `plans` change the text: each that takes a replaced occurrence
-    /// to another name gives that name the occurrence's own words, which it
-    /// is saved under (#1971). Refused, nothing given, for an occurrence of
-    /// a name with no words, as a forgotten one is.
-    pub fn give_moved(&mut self, plans: &[ReplacementPlan]) -> Result<(), String> {
+    /// Before `plans` change the text and `pins` the names of pending
+    /// mentions: each plan that takes a replaced occurrence to another name
+    /// gives that name the occurrence's own words, which it is saved under
+    /// (#1971). Refused, nothing given, for an occurrence of a name with no
+    /// words, as a forgotten one is. A wording whose last mention here goes
+    /// has left its name (docs/specs/names-wordings.md).
+    pub fn give_moved(
+        &mut self,
+        plans: &[ReplacementPlan],
+        pins: &[(Range<usize>, u64)],
+    ) -> Result<(), String> {
+        let moved: Vec<(Range<usize>, u64)> = (plans.iter())
+            .map(|plan| (plan.range.clone(), plan.identity))
+            .chain(pins.iter().cloned())
+            .collect();
         let mut given = Vec::new();
         for plan in plans {
             let Some(applied) = self.tracking.at(&plan.range) else {
@@ -1018,7 +1028,88 @@ impl Review {
         for (key, wording) in given {
             (self.names.names.give_wording(&key, &wording)).map_err(|e| e.to_string())?;
         }
+        for (name, wording) in self.emptied(&moved) {
+            self.leave_wording(&name, &wording, true);
+        }
         Ok(())
+    }
+    /// After [`Self::give_moved`] with the same `plans` and `pins`, which
+    /// hold every mention of one wording: it is the user's choice for the
+    /// name that gets it, and leaves the one that had it.
+    pub fn choose_moved(
+        &mut self,
+        plans: &[ReplacementPlan],
+        pins: &[(Range<usize>, u64)],
+    ) -> Result<(), String> {
+        let moved = (plans.iter())
+            .map(|plan| (&plan.range, plan.identity))
+            .chain(pins.iter().map(|(range, to)| (range, *to)));
+        let mentions = self.mention_names();
+        // The name that gets it and its wording, with the names it leaves.
+        let mut chosen: Vec<(names::NameId, Arc<str>, Vec<names::NameId>)> = Vec::new();
+        for (range, to) in moved {
+            let Some(to) = self.identity(to).map(|to| to.key.clone()) else {
+                continue;
+            };
+            let Some((_, from, wording)) =
+                (mentions.iter()).find(|(at, from, _)| at == range && !self.same_name(from, &to))
+            else {
+                continue;
+            };
+            let known = (chosen.iter_mut()).find(|(name, held, _)| *name == to && held == wording);
+            match known {
+                Some((_, _, left)) if left.contains(from) => {}
+                Some((_, _, left)) => left.push(from.clone()),
+                None => chosen.push((to, wording.clone(), vec![from.clone()])),
+            }
+        }
+        for (name, wording, from) in chosen {
+            let names = self.names.names.clone();
+            // A pending mention's is given to its name with its pin, below.
+            (names.give_wording(&name, &wording))
+                .and_then(|_| names.choose_wording(&name, &wording, &from))
+                .map(|step| self.record(step))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+    /// The name each mention here is of, its own and not its group's, with
+    /// the words it stands for.
+    fn mention_names(&self) -> Vec<(Range<usize>, names::NameId, Arc<str>)> {
+        let pending = (self.candidates().iter()).filter_map(|mention| {
+            let wording = self.variant(mention.variant)?.original.clone();
+            let name = match self.tracking.assignment(&mention.range) {
+                Some(pin) => match &pin.name {
+                    Some(name) => name.name.clone(),
+                    None => self.identity(pin.identity)?.key.clone(),
+                },
+                None => (self.identity(self.own_identity(mention.variant)?)?.key).clone(),
+            };
+            Some((mention.range.clone(), name, wording))
+        });
+        let replaced = (self.applied().iter()).filter_map(|applied| {
+            let name = applied.step.name.as_ref()?.name.clone();
+            Some((applied.range.clone(), name, self.own_words(applied)?))
+        });
+        pending.chain(replaced).collect()
+    }
+    /// Each name, with a wording of it, whose every mention here goes with
+    /// `moved` to another name.
+    fn emptied(&self, moved: &[(Range<usize>, u64)]) -> Vec<(names::NameId, Arc<str>)> {
+        let mentions = self.mention_names();
+        let goes = |range: &Range<usize>, name: &str| {
+            (moved.iter()).any(|(at, to)| at == range && !self.in_group(*to, name))
+        };
+        let (gone, stays): (Vec<_>, Vec<_>) =
+            (mentions.into_iter()).partition(|(range, name, _)| goes(range, name));
+        let mut emptied: Vec<(names::NameId, Arc<str>)> = Vec::new();
+        for (_, name, wording) in gone {
+            let left = !(stays.iter()).any(|(_, other, held)| *other == name && *held == wording);
+            if left && !emptied.contains(&(name.clone(), wording.clone())) {
+                emptied.push((name, wording));
+            }
+        }
+        emptied
     }
     /// Whether a step over `step` that shows identity `identity` keeps its
     /// name: one still in that identity's group.
@@ -1257,6 +1348,9 @@ impl Review {
         }) {
             return Err("Invalid detector offsets; scan discarded.".into());
         }
+        // A name forgotten since takes no wording: what is still to decide
+        // of one is named anew before the scan adds to it.
+        self.name_forgotten_finds()?;
         // A span that starts with a list item's marker ("- Ann Lee" as the
         // model may read it) keeps its value: the marker stays syntax.
         let markers = syntax::list_markers(source);

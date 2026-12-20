@@ -437,6 +437,7 @@ impl DocumentView {
             target,
             alias,
             category,
+            scope: self.pii.mapping.scope,
         })
     }
     pub(in crate::review) fn link_to_entity(&mut self, target: u64, cx: &mut Context<Self>) {

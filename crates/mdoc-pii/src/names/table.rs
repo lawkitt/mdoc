@@ -36,9 +36,12 @@ pub struct Name {
     /// brings it live makes it live.
     pub came_forgotten: bool,
     pub merged_into: Option<NameId>,
-    /// The wordings its link decided: those the two groups held when the
-    /// user merged them, until the link goes.
-    pub decided: Vec<WordingId>,
+    /// What its link decided: the wordings the two groups held when the
+    /// user merged them. It goes with the link.
+    pub decided: Decision,
+    /// What a Rename of it decided for the names merged into it: each
+    /// wording stays decided while its name shows with this one.
+    pub renamed: Decision,
     /// The revision of its last alias, category or link change.
     pub changed: u64,
 }
@@ -50,6 +53,18 @@ pub struct Wording {
     pub id: WordingId,
     pub holds: Holds,
     pub by: By,
+    /// The last find of it went to another name: the places that refer to it
+    /// still read it, and no Rename or merge of this name decides it.
+    pub left: bool,
+}
+
+/// Wordings the user decided together, by one action on a group.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub wordings: Vec<WordingId>,
+    /// Made in this table. One a move brought keeps each wording with its
+    /// name while they show as one, and decides no find.
+    pub here: bool,
 }
 
 /// Who put a wording in its name.
@@ -80,6 +95,7 @@ impl Wording {
             id: crate::new_key(),
             holds: Holds::Text(text.to_string()),
             by: By::Attached,
+            left: false,
         }
     }
     pub fn text(&self) -> Option<&str> {
@@ -147,12 +163,14 @@ impl Name {
                     id: id.clone(),
                     holds: Holds::Text(text.to_string()),
                     by: By::Attached,
+                    left: false,
                 })
                 .collect(),
             forgotten: view.forgotten,
             came_forgotten: false,
             merged_into: view.merged_into.clone(),
-            decided: Vec::new(),
+            decided: Decision::default(),
+            renamed: Decision::default(),
             changed: 0,
         }
     }
@@ -261,6 +279,11 @@ impl NamesTable {
     /// here only once its user agreed.
     pub fn forgot(&self, id: &str) -> bool {
         (self.name(id)).is_some_and(|name| name.forgotten && !name.came_forgotten)
+    }
+
+    /// The fullest of `id`'s own wordings, whatever it shows as.
+    pub fn own_primary(&self, id: &str) -> Option<NameRef> {
+        fullest(self.name(id).filter(|name| !name.forgotten).into_iter())
     }
 
     /// The primary wording of the group `id` shows in, with the name that
@@ -424,23 +447,21 @@ impl<D: Door> Names for D {
             .map(|(made, _)| made.into_iter().next().expect("one wording"))
     }
     fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
-        self.step(|table| {
-            let custom = |table: &NamesTable| table.name(name).is_some_and(|name| name.custom);
-            let from_custom = custom(table);
-            let from = table.rename(name, alias)?;
-            let chosen = match from == alias {
-                true => Vec::new(),
-                false => table.choose(name),
-            };
-            Ok(NameStepKind::Rename {
-                name: name.to_string(),
-                from,
-                to: alias.to_string(),
-                from_custom,
-                to_custom: custom(table),
-                chosen,
-            })
-        })
+        self.step(|table| table.rename_step(name, alias, true))
+    }
+    fn rename_one(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
+        self.step(|table| table.rename_step(name, alias, false))
+    }
+    fn leave_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
+        self.step(|table| table.leave_wording(name, wording))
+    }
+    fn choose_wording(
+        &self,
+        name: &str,
+        wording: &str,
+        from: &[NameId],
+    ) -> Result<NameStep, NameError> {
+        self.step(|table| table.choose_wording(name, wording, from))
     }
     fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError> {
         self.step(|table| {
@@ -455,9 +476,11 @@ impl<D: Door> Names for D {
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError> {
         self.step(|table| {
             table.merge(name, into)?;
+            let decided = table.name(name).map(|name| name.decided.clone());
             Ok(NameStepKind::Merge {
                 name: name.to_string(),
                 into: into.to_string(),
+                decided: decided.unwrap_or_default(),
             })
         })
     }

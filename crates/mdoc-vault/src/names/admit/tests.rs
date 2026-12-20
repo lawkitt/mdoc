@@ -23,7 +23,8 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
         forgotten,
         came_forgotten: false,
         merged_into: None,
-        decided: Vec::new(),
+        decided: Default::default(),
+        renamed: Default::default(),
         changed: 1,
     }
 }
@@ -96,6 +97,8 @@ fn a_name_brings_only_the_wordings_referred_to() {
                 ..Wording::new("Ann")
             }],
             merged_into: None,
+            decided: Default::default(),
+            renamed: Default::default(),
         }]
     );
 }

@@ -120,6 +120,9 @@ final class Navigator {
     /// (`DocumentLayout`). The root says when that changes.
     private(set) var sidebarStands = false
     private(set) var presentation: Presentation?
+    /// What came while a move's question was up, a file opened in mdoc: each
+    /// shows once the question is answered.
+    private var waiting: [Presentation] = []
     /// ⌘K's request until the sidebar takes it, focusing its search (#675).
     private(set) var searchPending = false
 
@@ -167,14 +170,21 @@ final class Navigator {
         return searchPending
     }
 
+    /// Shows `presentation` in place of what is presented; a move's question
+    /// stays until it is answered, and `presentation` waits for it.
     func present(_ presentation: Presentation) {
-        self.presentation = presentation
+        if case .moveForgotten = self.presentation {
+            waiting.append(presentation)
+        } else {
+            self.presentation = presentation
+        }
     }
 
     /// Dismisses what is presented, if it is still `id` (a newer
-    /// presentation stays).
+    /// presentation stays); a move's question only by its own id.
     func dismiss(_ id: Presentation.ID? = nil) {
         guard let current = presentation, id == nil || current.id == id else { return }
-        presentation = nil
+        if case .moveForgotten = current, id == nil { return }
+        presentation = waiting.isEmpty ? nil : waiting.removeFirst()
     }
 }

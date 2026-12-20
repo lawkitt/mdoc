@@ -24,11 +24,11 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    names::{By, Holds, NameId, NameRef, Names as _, Wording},
+    names::{NameId, NameRef},
     saved::SavedReview,
     tracking::ReplacementPlan,
 };
-use mdoc_vault::names::{Incoming, IncomingName};
+use mdoc_vault::names::Incoming;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -166,7 +166,8 @@ impl ReviewText {
         // What the review refers to comes, with the names on its links: a
         // mark Undo took back left its name in the stand-in only.
         let mut used = referred(&saved);
-        let all = mdoc_pii::names::Names::names(local.as_ref());
+        let table = local.table();
+        let all = &table.names;
         loop {
             let linked: Vec<String> = (all.iter())
                 .filter(|name| used.contains(&name.id))
@@ -178,14 +179,12 @@ impl ReviewText {
             }
             used.extend(linked);
         }
-        let names: Vec<_> = all
-            .into_iter()
-            .filter(|name| used.contains(&name.id))
-            .collect();
+        let comes = |id: &str| used.iter().any(|name| name == id);
+        let incoming = Incoming::bring(&table, &comes, &|_, _| true, &|_| false);
         // No name to bring: the review goes on over the table as it
         // is, the scan and discovery it owes with it, and its Undo unless
         // a name it made is lacking.
-        if names.is_empty() {
+        if incoming.names.is_empty() {
             self.set_door(door);
             self.start_over_if_a_name_is_lacking();
             if held {
@@ -193,34 +192,6 @@ impl ReviewText {
             }
             return Ok(());
         }
-        let incoming = Incoming {
-            names: (names.into_iter())
-                .map(|name| IncomingName {
-                    wordings: (name.wordings.into_iter())
-                        .map(|(id, text)| Wording {
-                            id,
-                            // What the user chose stays the name's.
-                            by: match local.movable(&name.id, &text) {
-                                true => By::Attached,
-                                false => By::Given,
-                            },
-                            holds: Holds::Text(text.to_string()),
-                        })
-                        .chain((name.corrected.into_iter()).map(|(id, now)| Wording {
-                            id,
-                            by: By::Attached,
-                            holds: Holds::Now(now),
-                        }))
-                        .collect(),
-                    id: name.id,
-                    alias: name.alias,
-                    custom: name.custom,
-                    category: name.category,
-                    forgotten: name.forgotten,
-                    merged_into: name.merged_into,
-                })
-                .collect(),
-        };
         admit(&incoming)?;
         self.set_door(door);
         // Its names show as they did (an Unfiled first save): the review
@@ -850,7 +821,8 @@ impl ReviewText {
     /// replaced.
     fn name_finds(&mut self) -> Result<(), CoreError> {
         self.refresh();
-        (self.review.name_forgotten_finds()).map_err(CoreError::review)
+        (self.review.name_forgotten_finds()).map_err(CoreError::review)?;
+        Ok(())
     }
 
     fn replace_all_now(&mut self) -> Result<(), CoreError> {

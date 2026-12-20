@@ -6,7 +6,7 @@ use crate::{
 };
 use mdoc_pii::{
     Category,
-    names::{NameRef, NameStepKind, Named, Names},
+    names::{Decision, NameRef, NameStepKind, Named, Names},
 };
 
 const KEY: [u8; 32] = [7; 32];
@@ -260,11 +260,12 @@ fn undo_of_unmerge_and_category_puts_them_back() {
         NameStepKind::Unmerge {
             name: b.clone(),
             from: a.clone(),
-            decided: [&a, &b]
-                .map(|id| door.name(id).unwrap().wordings[0].0.clone())
-                .into_iter()
-                .rev()
-                .collect(),
+            decided: Decision {
+                wordings: [&b, &a]
+                    .map(|id| door.name(id).unwrap().wordings[0].0.clone())
+                    .to_vec(),
+                here: true,
+            },
         }
     );
     door.undo(&mut unmerged).unwrap();

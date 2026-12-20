@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use rules::NewId;
-pub use table::{By, Door, Holds, Name, NamesTable, Standing, Wording, apply};
+pub use table::{By, Decision, Door, Holds, Name, NamesTable, Standing, Wording, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
 /// changes, and a name is never removed.
@@ -178,6 +178,15 @@ impl NameStep {
     }
 }
 
+/// How a name holds one wording (docs/specs/names-wordings.md).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldAs {
+    pub name: NameId,
+    pub wording: WordingId,
+    pub by: By,
+    pub left: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameStepKind {
     /// `from_custom` and `to_custom`: the name's `custom` before and
@@ -188,8 +197,11 @@ pub enum NameStepKind {
         to: String,
         from_custom: bool,
         to_custom: bool,
-        /// The wordings the rename chose, each with who put it there.
-        chosen: Vec<(NameId, WordingId, By)>,
+        /// The name's own wordings the rename chose, attached before.
+        chosen: Vec<WordingId>,
+        /// The name's `renamed` before and after.
+        from_renamed: Decision,
+        to_renamed: Decision,
     },
     /// `from`: every name the action changed, with the category it had.
     Category {
@@ -197,16 +209,22 @@ pub enum NameStepKind {
         from: Vec<(NameId, Category)>,
         to: Category,
     },
+    /// `decided`: what the link decided, which `redo` gives back.
     Merge {
         name: NameId,
         into: NameId,
+        decided: Decision,
     },
     /// `decided`: what the link decided, which `undo` gives back.
     Unmerge {
         name: NameId,
         from: NameId,
-        decided: Vec<WordingId>,
+        decided: Decision,
     },
+    /// An action on mentions changed who has their wordings: each as it was
+    /// and as it is. It checks no name, so nothing blocks it; a wording
+    /// another action changed since stays as that one left it.
+    Wordings(Vec<(HeldAs, HeldAs)>),
     /// Fix the words corrected `text`, which `name` held as `wording`, to
     /// its wording `now`: `undo` puts the text back under its id.
     Correct {
@@ -226,6 +244,7 @@ impl NameStepKind {
             | Self::Unmerge { name, .. }
             | Self::Correct { name, .. } => vec![name],
             Self::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
+            Self::Wordings(_) => Vec::new(),
         }
     }
 }
@@ -286,9 +305,24 @@ pub trait Names: Send + Sync {
     /// `rename`, `set_category`, `merge` and `unmerge` answer the step
     /// their transaction leaves, built from the table as stored and the
     /// revision it wrote, for the acting document's history.
-    /// The user names every mention so: its wordings, and those of the
-    /// names merged into it, are chosen from then on.
+    /// The user names every mention so, which decides its wordings, and
+    /// those of the names merged into it while they are
+    /// (docs/specs/names-wordings.md).
     fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError>;
+    /// [`Self::rename`] for the one mention the name has: it decides no
+    /// other.
+    fn rename_one(&self, name: &str, alias: &str) -> Result<NameStep, NameError>;
+    /// The last find of `wording`, a text `name` holds, went to another
+    /// name. [`Self::add_wording`] brings it back.
+    fn leave_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError>;
+    /// The user gives every mention of `wording` to `name`, which holds it:
+    /// chosen there, and left at each of `from`, chosen or not.
+    fn choose_wording(
+        &self,
+        name: &str,
+        wording: &str,
+        from: &[NameId],
+    ) -> Result<NameStep, NameError>;
     fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError>;
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError>;
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;

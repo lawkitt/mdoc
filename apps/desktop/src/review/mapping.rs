@@ -537,6 +537,9 @@ pub(super) enum MappingAction {
         target: Option<u64>,
         alias: Option<String>,
         category: Option<Category>,
+        /// How many mentions the user acts on: one decides nothing for
+        /// another, also when it is the only one.
+        scope: Scope,
     },
 }
 /// Pending mentions a mapping change also applies, as source ranges.

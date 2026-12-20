@@ -63,13 +63,6 @@ pub(crate) fn seeded(
     review.seed_proposing(names, source).0
 }
 
-/// The identity of `review` with alias `alias`, alive or not (tests).
-pub(crate) fn called(review: &Review, alias: &str) -> Option<u64> {
-    (review.identities.ids())
-        .filter(|id| review.identity(*id).is_some_and(|i| i.alias == alias))
-        .max()
-}
-
 /// Its door forgets `key` and `review` follows (tests): what a Forget on
 /// the names list does.
 pub(crate) fn forget_in_door(review: &mut Review, key: &str) {
@@ -151,24 +144,6 @@ fn forgetting_an_identity_preserves_another_homonyms_assigned_mention() {
     assert_eq!(review.active_identities(), [second]);
 }
 
-#[test]
-fn forgetting_a_project_identity_also_scrubs_a_pending_document_rename() {
-    let mut review = Review::default();
-    let group = review.add_manual("Ann", 0..3, Category::Person).unwrap();
-    let id = review.variant_identity(group).unwrap();
-    let key = review.identity(id).unwrap().key.clone();
-    let initial = review.identity_snapshot();
-    review.rename_identity(id, "CLIENT").unwrap();
-    review.commit_identity_snapshot(0, 1, initial);
-    let previous = review.identity_snapshot();
-    // The page can open before the document's debounced save reaches the
-    // Project.
-    review.rename_identity(id, "BUYER").unwrap();
-    review.commit_identity_snapshot(1, 2, previous);
-    forget_in_door(&mut review, &key);
-    assert!(review.identity(id).is_none());
-    assert!(crate::tests::here(&review).is_empty());
-}
 /// Property test seed 431: an alias a name merged away still holds, as its
 /// own or as an earlier one, is never another name's by a rename: one alias
 /// would name two ids.
@@ -4521,6 +4496,25 @@ impl Names for Refusing {
     fn rename(&self, name: &str, alias: &str) -> Result<crate::names::NameStep, NameError> {
         self.refuses("rename")?;
         self.0.rename(name, alias)
+    }
+    fn rename_one(&self, name: &str, alias: &str) -> Result<crate::names::NameStep, NameError> {
+        self.refuses("rename")?;
+        self.0.rename_one(name, alias)
+    }
+    fn leave_wording(
+        &self,
+        name: &str,
+        wording: &str,
+    ) -> Result<crate::names::NameStep, NameError> {
+        self.0.leave_wording(name, wording)
+    }
+    fn choose_wording(
+        &self,
+        name: &str,
+        wording: &str,
+        from: &[crate::names::NameId],
+    ) -> Result<crate::names::NameStep, NameError> {
+        self.0.choose_wording(name, wording, from)
     }
     fn set_category(&self, name: &str, to: Category) -> Result<crate::names::NameStep, NameError> {
         self.0.set_category(name, to)

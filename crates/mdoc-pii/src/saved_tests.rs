@@ -606,10 +606,10 @@ fn a_merged_name_s_occurrence_of_a_shared_wording_keeps_its_own_name() {
     assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
 }
 
-/// #1653, item 1 (B): a pending wording of a name forgotten since is left
-/// out of the save, so it does not come back a proposal.
+/// #1996: a name marked by hand and forgotten before it was replaced is
+/// still to decide once the document is opened again.
 #[test]
-fn a_forgotten_name_s_pending_wording_does_not_come_back() {
+fn a_forgotten_name_s_mark_comes_back_to_decide() {
     let source = "Ann met Bob.";
     let mut review = Review::default();
     review.refresh(source);
@@ -619,12 +619,11 @@ fn a_forgotten_name_s_pending_wording_does_not_come_back() {
     let door = door(&review);
     door.forget(&review.identity(bob).unwrap().key).unwrap();
     let saved = review.save_names(source).unwrap();
-    assert_eq!(saved.wordings.len(), 1);
     let restored = Review::restore_names(saved, source, door, 0).unwrap();
     let left: Vec<usize> = (restored.candidates().iter())
         .map(|c| c.range.start)
         .collect();
-    assert_eq!(left, [0], "only Ann's mention");
+    assert_eq!(left, [0, 8]);
 }
 
 /// #1653, item 3: a pinned mention whose name was merged since applies

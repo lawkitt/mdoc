@@ -491,7 +491,10 @@ fn names_made_before_the_vault_join_the_owners_table() {
             forgotten: false,
             wordings: vec![mdoc_pii::names::Wording::new("Ann Lee")],
             merged_into: None,
+            decided: Default::default(),
+            renamed: Default::default(),
         }],
+        grouped: Default::default(),
     };
 
     let note = document(&vault, None, "");

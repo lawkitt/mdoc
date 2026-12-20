@@ -296,6 +296,14 @@ impl Document {
         // merged or renamed one since this document last read them. Its text
         // follows later: the action's places are in the text as shown.
         self.review.read_names()?;
+        // One still to decide, of a name forgotten since, is someone to name
+        // before it is renamed, moved to another or given a category.
+        if matches!(
+            action,
+            A::Rename { .. } | A::SetCategory { .. } | A::SameAs { .. } | A::NewAlias { .. }
+        ) {
+            (self.review.review.name_forgotten_finds()).map_err(CoreError::review)?;
+        }
         match action {
             A::Replace { mention, scope } => {
                 let range = self.mention(mention)?;

@@ -401,16 +401,13 @@ fn a_restorable_map_holds_its_pending_wordings_beside_its_names() {
     );
 }
 
-/// A name its door forgot elsewhere is forgotten here once the review
-/// follows its door (`follow_forgotten`, #1624): its identity goes, and
-/// the names it did not forget stay.
+/// #1996: a name forgotten while its document is open leaves every mention
+/// the user decided nothing about to decide.
 #[test]
-fn a_review_follows_a_forget_its_door_made_elsewhere() {
+fn a_forget_takes_no_undecided_mention_of_an_open_document() {
     let (mut review, _) = merged_and_forgotten();
-    assert!(crate::tests::called(&review, "PERSON_3").is_some());
     review.follow_forgotten();
-    assert!(crate::tests::called(&review, "PERSON_3").is_none());
-    assert!(crate::tests::called(&review, "PERSON_1").is_some());
+    assert_eq!(review.remaining(), 3);
 }
 
 /// Codex on #1720, finding 1: a token written as one name's exact alias

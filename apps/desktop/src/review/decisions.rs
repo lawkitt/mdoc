@@ -167,6 +167,7 @@ impl DocumentView {
                 target,
                 alias,
                 category,
+                ..
             } => {
                 let original = ranges
                     .first()

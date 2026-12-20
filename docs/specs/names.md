@@ -78,7 +78,7 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   - no name of that category that is not forgotten holds the wording as
     text: a new name with a generated alias;
   - one name the user chose the wording for
-    ([below](#who-a-wording-belongs-to)): that one;
+    ([names-wordings.md](names-wordings.md)): that one;
   - the holders show as one name: the group's root when it holds the
     wording, else the group's earliest holder (Decisions 24, 46);
   - otherwise, two holders that are apart, `Several` (Decision 46), and
@@ -134,22 +134,3 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   [names-actions.md](names-actions.md).
 - Two names that show apart and hold one wording are a duplicate
   (Decision 25): computed from `names()`.
-
-## Who a wording belongs to
-
-#1955 Decision 35. Each wording of a name says who put it there, and no
-document keeps a choice of its own.
-
-- *Attached*: mdoc, as it found or matched it. It may move when a fuller
-  name is found.
-- *Given*: the user, for one mention (Same as, New alias). It stays its
-  name's and decides no other mention.
-- *Chosen*: the user, for every mention: a Rename chooses every wording of
-  its name and of the names merged into it. It decides each new find, in
-  every document of the owner, until the user changes it.
-- A merge decides every wording the two groups hold at that moment, the
-  attached ones included, until the link goes. One found after the merge
-  is not decided by it.
-- Undo of the Rename or the merge takes the choice back.
-- Two names chosen for one wording are `Several`: the user is asked.
-- A move leaves the choice behind ([names-moves.md](names-moves.md#what-comes)).

@@ -3,8 +3,8 @@
 //! under `.lock`; a refused action returns before it changes anything, and
 //! the door writes the table only when it changed.
 use super::{
-    NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
-    table::{By, Holds, Name, NamesTable, Wording},
+    HeldAs, NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
+    table::{By, Decision, Holds, Name, NamesTable, Wording},
     valid_alias,
 };
 use crate::{Category, restore::parse_alias};
@@ -104,7 +104,8 @@ impl NamesTable {
             forgotten: false,
             came_forgotten: false,
             merged_into: None,
-            decided: Vec::new(),
+            decided: Decision::default(),
+            renamed: Decision::default(),
             changed,
         });
         Ok(self.names.len() - 1)
@@ -183,19 +184,45 @@ impl NamesTable {
     }
 
     /// Whether the user decided that `wording`, a text `name` holds, is
-    /// `name`'s: a Rename chose it or a merge that stands decided it, or
-    /// one the user corrected to it.
+    /// `name`'s: a Rename or a merge that stands, or one of those decided a
+    /// wording the user corrected to it.
     fn decided(&self, name: &Name, wording: &WordingId) -> bool {
-        let merged = |id: &WordingId| {
-            (self.names.iter()).any(|link| {
-                !link.forgotten && link.merged_into.is_some() && link.decided.contains(id)
-            })
-        };
         (name.wordings.iter())
             .filter(|held| {
                 held.id == *wording || name.now(&held.id).is_some_and(|(now, _)| now == wording)
             })
-            .any(|held| held.by == By::Chosen || merged(&held.id))
+            .filter(|held| !held.left)
+            .any(|held| {
+                held.by == By::Chosen || self.grouped(name, &held.id, |decision| decision.here)
+            })
+    }
+
+    /// Whether a decision on the group `name` shows in now, one `of` takes,
+    /// holds its `wording`: a name that parted from the group takes none of
+    /// its decisions along.
+    pub fn grouped(
+        &self,
+        name: &Name,
+        wording: &WordingId,
+        of: impl Fn(&Decision) -> bool,
+    ) -> bool {
+        let shown = self.shown_id(&name.id);
+        (self.names.iter())
+            .filter(|by| !by.forgotten)
+            .filter(|by| {
+                let link = by.merged_into.as_ref().map(|_| &by.decided);
+                (link.into_iter().chain([&by.renamed]))
+                    .any(|decision| of(decision) && decision.wordings.contains(wording))
+            })
+            .any(|by| self.shown_id(&by.id) == shown)
+    }
+
+    /// The wordings an action on every mention of the name at `at` decides:
+    /// not one given with one mention, nor one that left.
+    fn decidable(&self, at: usize) -> impl Iterator<Item = WordingId> {
+        (self.names[at].wordings.iter())
+            .filter(|held| held.by != By::Given && !held.left)
+            .map(|held| held.id.clone())
     }
 
     /// `movable`.
@@ -205,17 +232,23 @@ impl NamesTable {
         else {
             return true;
         };
-        let attached = (name.wordings.iter()).any(|held| held.id == *id && held.by == By::Attached);
-        attached && !self.decided(name, id)
+        (name.wordings.iter())
+            .filter(|held| held.id == *id || name.now(&held.id).is_some_and(|(now, _)| now == id))
+            .all(|held| held.by == By::Attached && !self.grouped(name, &held.id, |_| true))
     }
 
     /// `add_wording`: the id `name` holds `wording` under, else a new
-    /// one, put there by `by`.
+    /// one, put there by `by`. mdoc's find of one that left brings it back.
     pub fn add_wording(&mut self, name: &str, wording: &str, by: By) -> Result<NameRef, NameError> {
         let at = self.live(name)?;
         let name = &mut self.names[at];
-        let id = match name.holding(wording) {
-            Some(id) => id.clone(),
+        let id = match name.holding(wording).cloned() {
+            Some(id) => {
+                for held in name.wordings.iter_mut().filter(|held| held.id == id) {
+                    held.left &= by != By::Attached;
+                }
+                id
+            }
             None => {
                 let made = Wording {
                     by,
@@ -314,18 +347,137 @@ impl NamesTable {
         Ok(old_alias)
     }
 
-    /// The user chose every wording of `name` and of the names merged into
-    /// it. Answers each it changed, with who had put it there.
-    pub fn choose(&mut self, name: &str) -> Vec<(NameId, WordingId, By)> {
-        let mut before = Vec::new();
-        for at in self.reached(name) {
-            let name = &mut self.names[at];
-            for held in name.wordings.iter_mut().filter(|w| w.by != By::Chosen) {
-                before.push((name.id.clone(), held.id.clone(), held.by));
-                held.by = By::Chosen;
+    /// [`Self::rename`] as a step; `every`: of every mention, so it decides
+    /// `name`'s wordings and, while they show with it, those of the names
+    /// merged into it.
+    pub fn rename_step(
+        &mut self,
+        name: &str,
+        alias: &str,
+        every: bool,
+    ) -> Result<NameStepKind, NameError> {
+        let at = self.live(name)?;
+        let from_custom = self.names[at].custom;
+        let from_renamed = self.names[at].renamed.clone();
+        let from = self.rename(name, alias)?;
+        let mut chosen = Vec::new();
+        if every && from != alias {
+            chosen.extend(self.decidable(at));
+            chosen.retain(|id| {
+                let mut own = self.names[at].wordings.iter();
+                own.any(|held| held.id == *id && held.by == By::Attached)
+            });
+            let wordings = (self.reached(name).into_iter())
+                .filter(|&member| member != at)
+                .flat_map(|member| self.decidable(member))
+                .collect();
+            self.names[at].renamed = Decision {
+                wordings,
+                here: true,
+            };
+            self.put_by(at, &chosen, By::Attached, By::Chosen);
+        }
+        Ok(NameStepKind::Rename {
+            name: name.to_string(),
+            from,
+            to: alias.to_string(),
+            from_custom,
+            to_custom: self.names[at].custom,
+            chosen,
+            from_renamed,
+            to_renamed: self.names[at].renamed.clone(),
+        })
+    }
+
+    /// Each of `wordings` the name at `at` has by `from` is by `to`.
+    fn put_by(&mut self, at: usize, wordings: &[WordingId], from: By, to: By) {
+        for held in &mut self.names[at].wordings {
+            if held.by == from && wordings.contains(&held.id) {
+                held.by = to;
             }
         }
-        before
+    }
+
+    /// `leave_wording`: only one mdoc attached, which no merge or Rename of
+    /// its group decided, leaves. The user's choice stays.
+    pub fn leave_wording(&mut self, name: &str, wording: &str) -> Result<NameStepKind, NameError> {
+        self.live(name)?;
+        let leaves = self.movable(name, wording);
+        let held = self.held_as(name, wording).filter(|_| leaves);
+        let left = held.map(|held| HeldAs { left: true, ..held });
+        Ok(self.hold(left))
+    }
+
+    /// `choose_wording`.
+    pub fn choose_wording(
+        &mut self,
+        name: &str,
+        wording: &str,
+        from: &[NameId],
+    ) -> Result<NameStepKind, NameError> {
+        self.live(name)?;
+        let here = self.held_as(name, wording).ok_or(NameError::Changed)?;
+        let chosen = HeldAs {
+            by: By::Chosen,
+            left: false,
+            ..here
+        };
+        let taken = (from.iter())
+            .filter(|from| *from != name)
+            .filter_map(|from| self.held_as(from, wording))
+            .map(|held| HeldAs {
+                by: By::Attached,
+                left: true,
+                ..held
+            })
+            .collect::<Vec<_>>();
+        Ok(self.hold(std::iter::once(chosen).chain(taken)))
+    }
+
+    /// How live name `name` holds the text `wording`.
+    fn held_as(&self, name: &str, wording: &str) -> Option<HeldAs> {
+        let name = self.name(name).filter(|name| !name.forgotten)?;
+        let held = (name.wordings.iter()).find(|held| held.text() == Some(wording))?;
+        Some(HeldAs {
+            name: name.id.clone(),
+            wording: held.id.clone(),
+            by: held.by,
+            left: held.left,
+        })
+    }
+
+    fn wording_mut(&mut self, at: &HeldAs) -> Option<&mut Wording> {
+        (self.names.iter_mut().find(|name| name.id == at.name))
+            .and_then(|name| (name.wordings.iter_mut()).find(|held| held.id == at.wording))
+    }
+
+    /// Each wording held as `to` says from now on.
+    fn hold(&mut self, to: impl IntoIterator<Item = HeldAs>) -> NameStepKind {
+        let mut changed = Vec::new();
+        for to in to {
+            let Some(held) = self.wording_mut(&to) else {
+                continue;
+            };
+            let was = HeldAs {
+                by: held.by,
+                left: held.left,
+                ..to.clone()
+            };
+            (held.by, held.left) = (to.by, to.left);
+            changed.push((was, to));
+        }
+        NameStepKind::Wordings(changed)
+    }
+
+    /// Each wording still held as `from` says is held as `to` says again.
+    fn hold_again<'a>(&mut self, changed: impl Iterator<Item = (&'a HeldAs, &'a HeldAs)>) {
+        for (from, to) in changed {
+            if let Some(held) = self.wording_mut(from)
+                && (held.by, held.left) == (from.by, from.left)
+            {
+                (held.by, held.left) = (to.by, to.left);
+            }
+        }
     }
 
     /// `set_category`: the name `name` shows as and every name whose links
@@ -376,7 +528,7 @@ impl NamesTable {
     }
 
     /// `merge`: sets the link, which decides every wording the two groups
-    /// hold now.
+    /// hold now, but those given with one mention and those that left.
     pub fn merge(&mut self, name: &str, into: &str) -> Result<(), NameError> {
         let at = self.live(name)?;
         let into_at = self.live(into)?;
@@ -393,19 +545,22 @@ impl NamesTable {
         let decided = [name, &root]
             .into_iter()
             .flat_map(|group| self.reached(group))
-            .flat_map(|at| self.names[at].wordings.iter().map(|held| held.id.clone()))
+            .flat_map(|at| self.decidable(at))
             .collect();
         let changed = self.next();
         let name = &mut self.names[at];
         name.merged_into = Some(into.to_string());
-        name.decided = decided;
+        name.decided = Decision {
+            wordings: decided,
+            here: true,
+        };
         name.changed = changed;
         Ok(())
     }
 
     /// `unmerge`: clears the link of `name`, and what it decided; names
     /// merged into it stay.
-    pub fn unmerge(&mut self, name: &str) -> Result<(NameId, Vec<WordingId>), NameError> {
+    pub fn unmerge(&mut self, name: &str) -> Result<(NameId, Decision), NameError> {
         let at = self.live(name)?;
         let changed = self.next();
         let name = &mut self.names[at];
@@ -470,7 +625,8 @@ impl NamesTable {
         for at in self.reached(name) {
             let name = &mut self.names[at];
             name.wordings.clear();
-            name.decided.clear();
+            name.decided = Decision::default();
+            name.renamed = Decision::default();
             name.came_forgotten &= name.forgotten;
             name.forgotten = true;
         }
@@ -508,19 +664,14 @@ impl NamesTable {
                 to,
                 from_custom,
                 chosen,
+                from_renamed,
                 ..
             } => {
                 self.alias_is(name, to)?;
                 self.rename(name, from)?;
-                for (name, wording, by) in chosen {
-                    let held = (self.names.iter_mut())
-                        .filter(|held| held.id == *name)
-                        .flat_map(|held| &mut held.wordings)
-                        .find(|held| held.id == *wording);
-                    if let Some(held) = held {
-                        held.by = *by;
-                    }
-                }
+                let at = self.live(name)?;
+                self.put_by(at, chosen, By::Chosen, By::Attached);
+                self.names[at].renamed.clone_from(from_renamed);
                 self.set_custom(name, *from_custom)
             }
             // A category with no alias left refuses it, as `Changed`
@@ -533,7 +684,7 @@ impl NamesTable {
                 }
                 Ok(())
             }
-            NameStepKind::Merge { name, into } => {
+            NameStepKind::Merge { name, into, .. } => {
                 self.link_is(name, Some(into))?;
                 self.unmerge(name).map(drop)
             }
@@ -554,10 +705,15 @@ impl NamesTable {
                 text,
                 now,
             } => self.uncorrect(name, wording, text, now),
+            NameStepKind::Wordings(changed) => {
+                self.hold_again(changed.iter().map(|(was, is)| (is, was)));
+                Ok(())
+            }
         }
     }
 
-    /// `redo`: the step again, while the table is as the step found it.
+    /// `redo`: the step again, while the table is as the step found it. It
+    /// decides what the step decided, not what the names hold since.
     pub fn redo(&mut self, step: &NameStep) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
@@ -566,13 +722,15 @@ impl NamesTable {
                 from,
                 to,
                 to_custom,
+                chosen,
+                to_renamed,
                 ..
             } => {
                 self.alias_is(name, from)?;
                 self.rename(name, to)?;
-                if from != to {
-                    self.choose(name);
-                }
+                let at = self.live(name)?;
+                self.put_by(at, chosen, By::Attached, By::Chosen);
+                self.names[at].renamed.clone_from(to_renamed);
                 self.set_custom(name, *to_custom)
             }
             NameStepKind::Category { name, from, to } => {
@@ -588,9 +746,20 @@ impl NamesTable {
                     Err(NameError::Changed)
                 }
             }
-            NameStepKind::Merge { name, into } => {
+            NameStepKind::Merge {
+                name,
+                into,
+                decided,
+            } => {
                 self.link_is(name, None)?;
-                self.merge(name, into)
+                self.merge(name, into)?;
+                let at = self.live(name)?;
+                self.names[at].decided.clone_from(decided);
+                Ok(())
+            }
+            NameStepKind::Wordings(changed) => {
+                self.hold_again(changed.iter().map(|(was, is)| (was, is)));
+                Ok(())
             }
             NameStepKind::Unmerge { name, from, .. } => {
                 self.link_is(name, Some(from))?;

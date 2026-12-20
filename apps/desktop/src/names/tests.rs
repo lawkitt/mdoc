@@ -77,7 +77,8 @@ fn a_root_with_no_wording_stays_and_restores_its_members_fullest() {
             forgotten: false,
             came_forgotten: false,
             merged_into: into.map(Into::into),
-            decided: Vec::new(),
+            decided: Default::default(),
+            renamed: Default::default(),
             changed: 0,
         };
     let table = mdoc_vault::NamesTable {

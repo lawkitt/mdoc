@@ -652,10 +652,13 @@ impl Review {
             self.forget_here(&key);
         }
     }
-    /// Before proposals are replaced: one of a name its door holds
-    /// forgotten is named anew, as a scan names its wording. The forgotten
-    /// name takes no wording back, so it could not be saved under it.
-    pub fn name_forgotten_finds(&mut self) -> Result<(), String> {
+    /// Before its proposals are replaced, given another name or scanned for
+    /// more: each of a name its door holds forgotten is named anew, as a
+    /// scan names its wording, and one the user had split off is a person of
+    /// its own again. The forgotten name takes no wording back, so none
+    /// could be saved under it. Whether one was.
+    pub fn name_forgotten_finds(&mut self) -> Result<bool, String> {
+        let refused = |error: NameError| error.to_string();
         let finds: Vec<(u64, Category, Arc<str>)> = (self.variants().iter())
             .filter(|v| !v.kept && !v.mentions.is_empty())
             .filter(|v| {
@@ -664,8 +667,21 @@ impl Review {
             })
             .map(|v| (v.id, v.category, v.original.clone()))
             .collect();
+        let pins: Vec<(Range<usize>, Category, Arc<str>)> = (self.candidates().iter())
+            .filter_map(|mention| {
+                let pin = self.tracking.assignment(&mention.range)?;
+                let variant = self.variant(mention.variant)?;
+                (self.forgotten_here(pin.identity)).then(|| {
+                    (
+                        pin.range.clone(),
+                        variant.category,
+                        variant.original.clone(),
+                    )
+                })
+            })
+            .collect();
+        let named = !finds.is_empty() || !pins.is_empty();
         for (variant, category, wording) in finds {
-            let refused = |error: NameError| error.to_string();
             let target = match self.name_wording(&wording, category).map_err(refused)? {
                 Some((_, _, Some(here))) => here,
                 Some((key, alias, None)) => {
@@ -677,10 +693,18 @@ impl Review {
             };
             self.link_variant(variant, target)?;
         }
-        Ok(())
+        for (range, category, wording) in pins {
+            let identity = self.split_identity(category, &wording, None)?;
+            let key = self.identity(identity).map(|i| i.key.clone());
+            let name =
+                key.and_then(|key| super::saved::number(self.names.names.as_ref(), &key, &wording));
+            self.tracking.repin(&range, identity, name);
+        }
+        Ok(named)
     }
     /// The identities keyed `key` forgotten here; their replaced
-    /// occurrences stay.
+    /// occurrences stay, and so does each mention the user decided nothing
+    /// about: no Forget takes one out of what is left to review (#1996).
     fn forget_here(&mut self, key: &str) {
         let store = &self.identities;
         let ids: Vec<u64> = (store.ids())
@@ -690,7 +714,29 @@ impl Review {
         // reopened review keeps them (`restore_names`): a move or its Undo
         // reads them as the forgotten name's.
         for id in ids {
-            self.forget(id, true);
+            let open: HashSet<u64> = (self.variants().iter())
+                .filter(|v| self.own_identity(v.id) == Some(id) && !v.kept)
+                .map(|v| v.id)
+                .filter(|id| self.candidates().iter().any(|c| c.variant == *id))
+                .collect();
+            let pinned = (self.candidates().iter())
+                .filter_map(|c| self.tracking.assignment(&c.range))
+                .any(|pin| pin.identity == id);
+            if open.is_empty() && !pinned {
+                self.forget(id, true);
+                continue;
+            }
+            let decided: HashSet<u64> = (self.variants().iter())
+                .filter(|v| self.own_identity(v.id) == Some(id) && !open.contains(&v.id))
+                .map(|v| v.id)
+                .collect();
+            if !decided.is_empty() {
+                self.revision.advance();
+                self.candidates.forget(&decided);
+                self.discovery_version += 1;
+                let source = self.source.clone();
+                self.refresh(&source);
+            }
         }
     }
     /// Stop proposing `category`: forget its identities that are
@@ -1278,7 +1324,9 @@ impl Review {
             .insert(group, kept);
         self.sync_identity_variants();
     }
-    pub fn rename_identity(&mut self, id: u64, alias: &str) -> Result<(), String> {
+    /// Renames `id`, every mention of it; `one`: the one it has, which
+    /// decides no other.
+    pub fn rename_mentions(&mut self, id: u64, alias: &str, one: bool) -> Result<(), String> {
         self.revision.advance();
         if let Some(refusal) = self.alias_refusal(id, alias) {
             return Err(refusal.into());
@@ -1337,9 +1385,26 @@ impl Review {
                 "That alias belongs to another identity. Use Assign or Merge instead.".into(),
             );
         }
-        self.name_action(id, |door, key| door.rename(key, alias))?;
+        self.name_action(id, |door, key| match one {
+            true => door.rename_one(key, alias),
+            false => door.rename(key, alias),
+        })?;
         self.sync_identity_variants();
         Ok(())
+    }
+    pub fn rename_identity(&mut self, id: u64, alias: &str) -> Result<(), String> {
+        self.rename_mentions(id, alias, false)
+    }
+    /// Its door notes that the last find of `wording` went from `name` to
+    /// another name, in the current state's log when `step`: the Undo of
+    /// what took it brings it back.
+    pub(super) fn leave_wording(&mut self, name: &str, wording: &str, step: bool) {
+        // A name that does not hold it has nothing to lose.
+        if let Ok(left) = self.names.names.leave_wording(name, wording)
+            && step
+        {
+            self.record(left);
+        }
     }
     /// `act` on the name of identity `id` in its door, its step in the log.
     /// A refusal comes back as a message and changes nothing.

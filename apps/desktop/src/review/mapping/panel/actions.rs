@@ -51,6 +51,7 @@ impl DocumentView {
                     target: Some(target),
                     alias: None,
                     category: None,
+                    scope: crate::review::mapping::Scope::Mention,
                 },
                 cx,
             ),
@@ -84,6 +85,7 @@ impl DocumentView {
                     target: None,
                     alias: None,
                     category: None,
+                    scope: crate::review::mapping::Scope::Mention,
                 },
                 cx,
             );

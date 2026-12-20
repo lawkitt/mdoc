@@ -28,6 +28,9 @@ pub(super) enum Mapping {
         target: Option<u64>,
         alias: Option<String>,
         category: Option<Category>,
+        /// On one mention: it decides nothing for another, also when it is
+        /// the only one.
+        one: bool,
     },
 }
 
@@ -167,6 +170,7 @@ impl ReviewText {
             target: None,
             alias: Some(value.clone()),
             category: None,
+            one: scope == Scope::This,
         };
         let step = self.mention_step(super::StepKind::Rename, value, &range, id);
         self.step(step, |document, _| document.change_mapping(action))
@@ -205,6 +209,7 @@ impl ReviewText {
                 target: None,
                 alias: None,
                 category: Some(category),
+                one: scope == Scope::This,
             }
         };
         let step = self.mention_step(super::StepKind::Category, category.label(), &range, id);
@@ -342,7 +347,7 @@ impl ReviewText {
         let old = self.review.identity_snapshot();
         let prepared = self.prepare_mapping_change(&action, &source);
         let MappingChange { plans, assignments } = match prepared.and_then(|change| {
-            self.review.give_moved(&change.plans)?;
+            self.review.give_moved(&change.plans, &change.assignments)?;
             Ok(change)
         }) {
             Ok(change) => change,
@@ -413,6 +418,7 @@ impl ReviewText {
                 target,
                 ref alias,
                 category,
+                one,
             } => {
                 let ranges: HashSet<_> = ranges.iter().map(|r| (r.start, r.end)).collect();
                 let current = review
@@ -441,7 +447,7 @@ impl ReviewText {
                     review.recategorize_identity(target, category)?;
                 }
                 if let Some(alias) = alias {
-                    review.rename_identity(target, alias)?;
+                    review.rename_mentions(target, alias, one)?;
                 }
                 for c in review.candidates() {
                     if ranges.contains(&(c.range.start, c.range.end))

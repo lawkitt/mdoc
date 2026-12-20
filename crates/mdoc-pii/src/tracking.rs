@@ -828,6 +828,40 @@ impl Tracking {
         }
         merge(&mut self.assignments, vec![assignment], |a| a.range.start);
     }
+    /// A pin a saved review had, under the name it has now.
+    pub(crate) fn put_pin(
+        &mut self,
+        id: u64,
+        range: Range<usize>,
+        identity: u64,
+        name: Option<crate::names::NameRef>,
+    ) {
+        let pin = Assignment {
+            id,
+            range,
+            identity,
+            name,
+        };
+        merge(&mut self.assignments, vec![pin], |a| a.range.start);
+    }
+    /// The pin at `range` is of `identity`, named `name`, in every state that
+    /// has it: its own name was forgotten.
+    pub(crate) fn repin(
+        &mut self,
+        range: &Range<usize>,
+        identity: u64,
+        name: Option<crate::names::NameRef>,
+    ) {
+        let Some(id) = self.assignment(range).map(|pin| pin.id) else {
+            return;
+        };
+        let held = (self.journal.values_mut()).flat_map(|delta| {
+            (delta.removed_assignments.iter_mut()).chain(&mut delta.added_assignments)
+        });
+        for pin in (self.assignments.iter_mut().chain(held)).filter(|pin| pin.id == id) {
+            (pin.identity, pin.name) = (identity, name.clone());
+        }
+    }
     /// Identity correction retains the original, rather than adding an alias as
     /// another restoration layer. Undo still retains the previous exact Step.
     pub(crate) fn prepare_corrections(

@@ -22,10 +22,11 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   label read at none of them saves the wording's cues as `None`: every
   mention counts, never fewer than before.
 - Whose a wording is, and who chose that, is the table's to say
-  ([names.md](names.md#who-a-wording-belongs-to)); the review keeps no
+  ([names-wordings.md](names-wordings.md)); the review keeps no
   choice of its own.
-- A find of a name forgotten since is kept as a find of no name, with its
-  category, at a save and at an open (#1996).
+- A find of a name forgotten since, a mark by hand too, is kept as a find of
+  no name, with its category, at a save and at an open; only a Keep goes
+  with its name (#1996).
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
 - `restore` checks that every range and cue position lies on character

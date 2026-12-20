@@ -87,7 +87,7 @@ impl DocumentView {
             self.pii.error = Some(error.clone());
             cx.notify();
         }
-        matches!(named, Some(Ok(())))
+        matches!(named, Some(Ok(_)))
     }
     /// [`Self::follow_stored`], for an action on places in the text as
     /// shown: false, to be tried again, when following changed the text.

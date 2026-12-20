@@ -48,7 +48,8 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   the document restores that name no more.
 - It asks once per person, as the name they show as, with the words the
   document restores for them now, else their alias. A name merged into a
-  forgotten one is asked about as that one.
+  forgotten one is asked about as that one; one forgotten itself, merged
+  into a live one, as itself.
 - `agreed` holds the ids the user was told of, read under the same lock as
   the move: a name forgotten since asks again.
 - A name forgotten where the document is restores nothing there, so it is
@@ -77,7 +78,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   comes with no wording: an alias and a link.
 - The user's choice about a wording stays behind: the wording comes as
   *given*, its name's still, but decides no find there
-  ([names.md](names.md#who-a-wording-belongs-to)). A move back finds the
+  ([names-wordings.md](names-wordings.md)). A move back finds the
   choice as it was.
 - A name forgotten at either end comes forgotten, with no link or wording.
   A find of one forgotten where it goes comes as a find of no name.

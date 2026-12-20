@@ -6,7 +6,7 @@
 use super::{Holds, Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
-    names::{By, NameError, NameId, NameRef, Wording, WordingId},
+    names::{By, Decision, NameError, NameId, NameRef, Wording, WordingId},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -24,6 +24,9 @@ pub struct Uses<'a> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Incoming {
     pub names: Vec<IncomingName>,
+    /// The wordings only a decision on their group holds with their names:
+    /// one whose group comes apart here is its name's own from then on.
+    pub grouped: HashSet<WordingId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +41,9 @@ pub struct IncomingName {
     /// The nearest name on its links at the source that comes too, past one
     /// forgotten where they go; `None` when forgotten.
     pub merged_into: Option<NameId>,
+    /// What its link and a Rename of it decided, for no find here.
+    pub decided: Decision,
+    pub renamed: Decision,
 }
 
 impl Incoming {
@@ -91,39 +97,70 @@ impl Incoming {
             }
         }
         let comes = |id: &str| used.contains(id) || linked.contains(id);
+        let takes = |name: &Name, wording: &Wording| {
+            let come = wordings.get(name.id.as_str());
+            come.is_some_and(|come| come.contains(wording.id.as_str()))
+        };
+        Self::bring(from, &comes, &takes, &|id| to.forgot(id))
+    }
+
+    /// The names of `from` that `comes` takes, each with the wordings of it
+    /// `takes` does; `gone`: forgotten where they go, so each stays so,
+    /// linked to nothing.
+    pub fn bring(
+        from: &NamesTable,
+        comes: &impl Fn(&str) -> bool,
+        takes: &impl Fn(&Name, &Wording) -> bool,
+        gone: &impl Fn(&str) -> bool,
+    ) -> Self {
+        let mut grouped = HashSet::new();
         let names = (from.names.iter())
             .filter(|name| comes(&name.id))
             .map(|name| {
-                let come = wordings.get(name.id.as_str());
-                // One forgotten where they go stays so, linked to nothing.
-                let forgotten = name.forgotten || to.forgot(&name.id);
+                let forgotten = name.forgotten || gone(&name.id);
+                let wordings: Vec<Wording> = (name.wordings.iter())
+                    .filter(|held| !forgotten && takes(name, held))
+                    .map(came)
+                    .collect();
+                grouped.extend(
+                    (wordings.iter().filter(|held| held.by == By::Attached))
+                        .filter(|held| from.grouped(name, &held.id, |_| true))
+                        .map(|held| held.id.clone()),
+                );
+                let there = |decision: &Decision| Decision {
+                    wordings: match forgotten {
+                        true => Vec::new(),
+                        false => decision.wordings.clone(),
+                    },
+                    here: false,
+                };
                 IncomingName {
                     id: name.id.clone(),
                     alias: name.alias.clone(),
                     custom: name.custom,
                     category: name.category,
                     forgotten,
-                    wordings: (name.wordings.iter())
-                        .filter(|_| !forgotten)
-                        .filter(|held| come.is_some_and(|come| come.contains(held.id.as_str())))
-                        .map(|held| came(from, name, held))
-                        .collect(),
+                    wordings,
                     merged_into: (!forgotten)
-                        .then(|| nearest(from, name, &|id| comes(id) && !to.forgot(id)))
+                        .then(|| nearest(from, name, &|id| comes(id) && !gone(id)))
                         .flatten(),
+                    decided: there(&name.decided),
+                    renamed: there(&name.renamed),
                 }
             })
             .collect();
-        Self { names }
+        Self { names, grouped }
     }
 }
 
-/// `held`, a wording of `name`, as it goes elsewhere: the user's choice of
-/// it stays behind, so it decides no find there, but it stays its name's.
-fn came(from: &NamesTable, name: &Name, held: &Wording) -> Wording {
-    let movable = (held.text()).is_none_or(|text| from.movable(&name.id, text));
+/// `held` as it goes elsewhere: the user's choice of it stays behind, so it
+/// decides no find there, but it stays its name's.
+fn came(held: &Wording) -> Wording {
     Wording {
-        by: if movable { By::Attached } else { By::Given },
+        by: match held.by {
+            By::Attached => By::Attached,
+            By::Given | By::Chosen => By::Given,
+        },
         ..held.clone()
     }
 }
@@ -189,6 +226,7 @@ fn admit_into(
     let links = links(incoming, before, &fates);
     let aliases = aliases(incoming, before, &fates, to)?;
     let changed = to.revision + 1;
+    let mut brought: Vec<(&NameId, &WordingId)> = Vec::new();
     for ((name, fate), (link, alias)) in
         (incoming.names.iter().zip(&fates)).zip(links.into_iter().zip(aliases))
     {
@@ -204,14 +242,16 @@ fn admit_into(
                 forgotten: name.forgotten,
                 came_forgotten: name.forgotten,
                 merged_into: None,
-                decided: Vec::new(),
+                decided: Decision::default(),
+                renamed: Decision::default(),
                 changed,
             });
         }
         let held = (to.names.iter_mut().find(|held| held.id == name.id)).expect("a held name");
         if fate.arrives() {
             held.merged_into = link;
-            held.decided.clear();
+            held.decided.clone_from(&name.decided);
+            held.renamed.clone_from(&name.renamed);
             held.changed = changed;
         }
         if *fate == Fate::Again {
@@ -228,11 +268,25 @@ fn admit_into(
             // Its text may be held there under another id.
             let there = (wording.text()).and_then(|text| held.holding(text).cloned());
             held.wordings.push(Wording {
-                id: wording.id.clone(),
-                by: wording.by,
                 holds: there.map_or_else(|| wording.holds.clone(), Holds::Now),
+                ..wording.clone()
             });
+            brought.push((&name.id, &wording.id));
         }
+    }
+    // One whose group did not come, or came apart here, is its name's own.
+    let alone: Vec<_> = (brought.into_iter())
+        .filter(|(_, wording)| incoming.grouped.contains(*wording))
+        .filter(|(name, wording)| {
+            let held = to.name(name).expect("a held name");
+            !to.grouped(held, wording, |_| true)
+        })
+        .collect();
+    for (name, wording) in alone {
+        (to.names.iter_mut().filter(|held| held.id == *name))
+            .flat_map(|held| &mut held.wordings)
+            .filter(|held| held.id == *wording)
+            .for_each(|held| held.by = By::Given);
     }
     Ok(())
 }

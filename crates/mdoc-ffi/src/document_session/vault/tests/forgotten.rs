@@ -242,6 +242,54 @@ fn a_proposed_name_forgotten_since_stays_proposed_when_opened() {
     }
 }
 
+/// #1996: the same while the document is open, and for names marked by
+/// hand: still to decide, then replaced and saved as people of their own.
+#[test]
+fn a_mark_or_a_proposal_of_an_open_document_outlives_a_forget() {
+    for marked in [false, true] {
+        for reopen in [false, true] {
+            let case = format!("marked {marked}, reopen {reopen}");
+            let scratch = Scratch::new();
+            let vault = vault(&scratch);
+            let project = vault.create_project("Lease".into()).unwrap().id;
+            let letter = session("Ann Ray and Cyd Fox met Dan.", "Letter");
+            (letter.join_project(vault.clone(), project.clone())).unwrap();
+            propose(&letter, &["Dan"]);
+            letter.replace_all().unwrap();
+            let names = ["Ann Ray", "Cyd Fox"];
+            match marked {
+                true => names.iter().for_each(|name| {
+                    let mark = ReviewAction::Mark {
+                        range: at("Ann Ray and Cyd Fox", name, 0),
+                        category: Some(Category::Person),
+                    };
+                    letter.review(mark).unwrap();
+                }),
+                false => drop(propose(&letter, &names)),
+            }
+            let id = letter.save_into_vault(vault.clone()).unwrap().id;
+            for name in names {
+                forget_group(&vault, &project, &id_of(&vault, &project, name)).unwrap();
+            }
+            let letter = match reopen {
+                true => reopened(&vault, &id).0,
+                false => letter,
+            };
+            letter.follow_names().unwrap();
+            assert_eq!(letter.snapshot().unwrap().proposed, 2, "{case}");
+            letter.save_into_vault(vault.clone()).expect(&case);
+            assert!(vault.text_for_ai(id.clone()).is_err(), "{case}");
+            letter.replace_all().unwrap();
+            letter.save_into_vault(vault.clone()).expect(&case);
+            assert!(
+                !vault.text_for_ai(id.clone()).unwrap().contains("Ray"),
+                "{case}"
+            );
+            assert_eq!(reopened(&vault, &id).1.mentions.len(), 3, "{case}");
+        }
+    }
+}
+
 /// A name that is live with no words, brought by a link alone: its alias
 /// is none of them, so Fix the words has nothing to start from.
 #[test]
