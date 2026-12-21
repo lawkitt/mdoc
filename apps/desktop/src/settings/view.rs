@@ -77,7 +77,15 @@ impl Panel {
             .or_insert_with(|| cx.focus_handle())
             .clone()
             .tab_stop(enabled);
-        ui::reveal_focus(control.track_focus(&focus), focus, self.scroll.clone())
+        // A switch is centered beside its title and help text. Leave room
+        // for both beyond the fade, including at the larger interface size.
+        let margin = px(SCROLL_FADE) + ui::tokens::text(ui::tokens::TEXT_BODY) * 2.;
+        ui::reveal_focus_with_margin(
+            control.track_focus(&focus),
+            focus,
+            self.scroll.clone(),
+            margin,
+        )
     }
 
     pub(super) fn scrolled_control(
