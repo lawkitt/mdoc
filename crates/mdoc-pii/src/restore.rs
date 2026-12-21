@@ -1344,8 +1344,9 @@ pub enum WrittenOut {
     /// A whole known wording written out where no mark stands: a review
     /// opened over the text proposes it.
     Whole { wording: String },
-    /// A whole known wording an alias spells, which a review proposes
-    /// nothing inside (#2016): another alias for that name.
+    /// A whole known wording an alias spells, alone or with the words beside
+    /// it, where a review proposes nothing (#2016): another alias for that
+    /// name.
     AsAlias { alias: String },
     /// A whole known wording around a word its Not a name or Keep excuses,
     /// which no review proposes over that mark.
@@ -1377,7 +1378,7 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
     let marked =
         |r: &Range<usize>| (marks.excused.iter()).any(|e| e.start < r.end && r.start < e.end);
     let alias_of =
-        |r: &Range<usize>| (replaced.iter()).find(|at| at.start <= r.start && r.end <= at.end);
+        |r: &Range<usize>| (replaced.iter()).find(|at| at.start < r.end && r.start < at.end);
     if let Some((range, _)) =
         (places.iter()).find(|(r, _)| whole(r) && !marked(r) && alias_of(r).is_none())
     {
@@ -1407,8 +1408,15 @@ fn holds_generated_alias(text: &str) -> bool {
 /// Each generated alias `text` holds in any spelling a reply reads as one
 /// (`PERSON_7` for `person 7`).
 pub fn aliases_in(text: &str) -> HashSet<String> {
+    (alias_places(text).into_iter())
+        .map(|(_, alias)| alias)
+        .collect()
+}
+
+/// [`aliases_in`], each where it stands.
+pub fn alias_places(text: &str) -> Vec<(Range<usize>, String)> {
     (generated_tokens(text, &|_| None).into_iter())
-        .map(|(_, (category, number), _)| format!("{}_{number}", category.token()))
+        .map(|(range, (category, number), _)| (range, format!("{}_{number}", category.token())))
         .collect()
 }
 

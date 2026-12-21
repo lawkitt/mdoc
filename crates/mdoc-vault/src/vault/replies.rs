@@ -492,14 +492,9 @@ impl Vault {
     /// on: it may open later.
     pub(super) fn current_replies(&self) -> Result<(Vec<ReplySummary>, bool), VaultError> {
         self.rescan()?;
-        let unopened: Vec<String> =
-            (self.state().manifest.replies.damaged.keys().cloned()).collect();
-        for id in &unopened {
-            if let Err(VaultError::Io(error)) = self.load_record::<Reply>(id) {
-                return Err(VaultError::Io(error));
-            }
-        }
-        Ok((self.replies(), !unopened.is_empty()))
+        self.retry_unopened::<Reply>()?;
+        let unopened = !self.state().manifest.replies.damaged.is_empty();
+        Ok((self.replies(), unopened))
     }
 
     /// The reply `id` and the table it restores from, read under one

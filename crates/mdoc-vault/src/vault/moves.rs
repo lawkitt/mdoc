@@ -263,14 +263,7 @@ impl Vault {
         let lock = self.write_lock()?;
         self.load_record::<Project>(id)?;
         let (replies, _) = self.current_replies()?;
-        let unopened: Vec<String> =
-            (self.state().manifest.documents.damaged.keys().cloned()).collect();
-        for document in unopened {
-            match self.load_record::<Document>(&document) {
-                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
-                _ => continue,
-            }
-        }
+        self.retry_unopened::<Document>()?;
         if let Some((members, replies)) = asked {
             let documents: BTreeSet<String> = (self.documents_in(Some(id)).into_iter())
                 .map(|summary| summary.id)

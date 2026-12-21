@@ -225,12 +225,23 @@ fn cast_with(
             .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
             .map(|name| name.id.clone())
     };
+    let is = |alias: &str| alias == written || alias_key(names, alias) == key;
+    // The documents whose own records name someone by it: one that shows it
+    // unplaced since, as after a cut and a paste, still means them.
+    let naming: Vec<&String> = (votes.records.iter())
+        .filter(|record| (record.aliases.iter()).any(|a| a.name.is_some() && is(&a.alias)))
+        .filter_map(|record| record.document.as_ref())
+        .collect();
     let (mut cast, mut with) = (Vec::new(), Vec::new());
     for record in &votes.records {
         let ours = votes.owner.as_ref() == Some(&record.made_under)
             || (votes.document.is_some() && record.document == votes.document);
         for alias in &record.aliases {
-            if alias.alias != written && alias_key(names, &alias.alias) != key {
+            if !is(&alias.alias) {
+                continue;
+            }
+            let meant = (record.document.as_ref()).is_some_and(|own| naming.contains(&own));
+            if alias.name.is_none() && meant {
                 continue;
             }
             // A record another document made under another owner names

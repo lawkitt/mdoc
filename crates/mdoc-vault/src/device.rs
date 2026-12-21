@@ -112,7 +112,9 @@ fn made(access: &Access) -> Result<Device, VaultError> {
                 Err(VaultError::Damaged { .. }) => continue,
                 file => file?.records,
             };
+            // One a document only says is no number mdoc gave.
             (records.iter().flat_map(|record| &record.aliases))
+                .filter(|handed| handed.name.is_some())
                 .for_each(|handed| numbers.note(&handed.alias));
         }
     }
@@ -137,7 +139,7 @@ impl Access {
                 _ => ahead.kept = None,
             }
             drop(ahead);
-            self.show(&device);
+            self.show_numbers(&device.numbers);
             return Ok(device);
         }
         self.ahead().kept = None;
@@ -168,7 +170,7 @@ impl Access {
             });
         }
         drop(ahead);
-        self.show(device);
+        self.show_numbers(&device.numbers);
         Ok(())
     }
 
@@ -205,13 +207,11 @@ impl Access {
         }
     }
 
-    /// The device a write through this handle counts for, under `.lock`.
+    /// The device a write through this handle counts for, under `.lock`:
+    /// read each time, as another handle may have made the record anew.
     /// While its record cannot be read or made, an id of this handle's
     /// alone, so no save fails for it; the next write reads it again.
     pub(crate) fn device_id(&self) -> Result<String, VaultError> {
-        if let Some(id) = self.shown_device().clone() {
-            return Ok(id);
-        }
         match self.device() {
             Ok(device) => Ok(device.id),
             Err(VaultError::Crashed) => Err(VaultError::Crashed),
@@ -253,11 +253,6 @@ impl Access {
         let numbers = device.map(|device| device.numbers).unwrap_or_default();
         self.show_numbers(&numbers);
         numbers
-    }
-
-    fn show(&self, device: &Device) {
-        *self.shown_device() = Some(device.id.clone());
-        self.show_numbers(&device.numbers);
     }
 
     fn show_numbers(&self, numbers: &Numbers) {

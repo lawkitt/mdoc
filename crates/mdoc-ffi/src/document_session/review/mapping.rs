@@ -131,7 +131,8 @@ impl ReviewText {
     }
 
     /// Why identity `id`, in `scope` of the mention at `range`, may not take
-    /// `alias`. One it has it keeps.
+    /// `alias`. One it has it keeps, unless it was forgotten: its finds are
+    /// someone new.
     pub fn rename_refusal(
         &self,
         range: &Range<usize>,
@@ -139,7 +140,8 @@ impl ReviewText {
         id: u64,
         alias: &str,
     ) -> Option<String> {
-        if self.review.identity(id).is_some_and(|i| i.alias == alias) {
+        let same = self.review.identity(id).is_some_and(|i| i.alias == alias);
+        if same && !self.review.forgotten_here(id) {
             return None;
         }
         let split = !self.whole(range, scope, id);

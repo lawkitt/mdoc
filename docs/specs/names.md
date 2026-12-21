@@ -77,7 +77,7 @@ The types are `NamesTable`, `Name` and `Wording` in
   it may need in one write and hands back the rest; a crash leaves a gap.
 - A `device.enc` that is missing or does not open is made again with the
   next number, under a new device id, its counters above every alias a table
-  or an exit record holds.
+  or exit record names.
 - Two names still meet under one alias where a table is not the Vault's: a
   custom alias two tables gave, and a letter begun before the Vault
   ([names-commit.md](names-commit.md), Before the Vault). There the one that

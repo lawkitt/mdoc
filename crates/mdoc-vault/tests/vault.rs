@@ -840,6 +840,60 @@ fn a_change_shows_in_the_version_of_what_it_changed_alone() {
     assert_eq!(versions(&vault), after);
 }
 
+/// ADR 0127: a reply's version counts each change too, the Restore
+/// extension's save among them.
+#[test]
+fn a_reply_counts_its_save_its_edit_and_an_alias_given_in_it() {
+    use mdoc_vault::{ReplyChange, ReplyHandle, SharedFrom};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let letter = document(&vault, None, "Letter", "Ann Lee signed.");
+    let owner = Owner::Document(letter.id.clone());
+    let door = vault.names(&owner).unwrap();
+    let ann = (door.new_name(Category::Person, &["Ann Lee"], None).unwrap())[0]
+        .name
+        .clone();
+    let from = SharedFrom::Document(letter.id.clone());
+    let text = || "PERSON_9 agreed.".to_string();
+    let extension = ReplyHandle::open(&folder.root, &KEY).unwrap();
+    let id = (extension.save_shared_reply(&from, "Reply".into(), None, text()))
+        .unwrap()
+        .id;
+    let version = || folder.open().reply(&id).unwrap().version;
+    let mut seen = vec![mdoc_pii::names::Version::default(), version()];
+    let edit = "PERSON_9 agreed again.".to_string();
+    (vault.update_shared_reply(&id, &from, "Reply".into(), edit, ReplyChange::Edit)).unwrap();
+    seen.push(version());
+    vault.assign_reply_alias(&id, "PERSON_9", &ann).unwrap();
+    seen.push(version());
+    for (at, version) in seen.iter().enumerate() {
+        assert!(!seen[..at].contains(version), "{seen:?}");
+    }
+}
+
+/// A handle that read `device.enc` before another made it anew counts its
+/// next change, which takes no number, for the device there is now.
+#[test]
+fn a_change_after_the_device_record_is_made_anew_counts_for_the_new_device() {
+    let folder = Folder::new();
+    let (one, two) = (folder.open(), folder.open());
+    let letter = document(&one, None, "Letter", "Ann Lee signed.");
+    let old = one.document(&letter.id).unwrap().version;
+    std::fs::remove_file(folder.root.join("device.enc")).unwrap();
+    let other = document(&two, None, "Other", "Bob Hart paid.");
+    let new = two.document(&other.id).unwrap().version;
+    let changed = one.update_document(&letter.id, |d| d.notes = "Seen.".into());
+    let devices = |version: &mdoc_pii::names::Version| {
+        let counts = serde_json::to_value(version).unwrap();
+        (counts.as_array().unwrap().iter())
+            .map(|count| count[0].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(devices(&old), devices(&new));
+    let now = devices(&changed.unwrap().version);
+    assert!(now.contains(&devices(&new)[0]), "{now:?}");
+}
+
 #[test]
 fn a_scan_cut_short_or_beside_another_window_gives_no_number_twice() {
     let folder = Folder::new();

@@ -1734,7 +1734,7 @@ impl Review {
     }
     /// Whether the door forgot the name of identity `id`: its wordings
     /// name nothing here any more, and are asked of the door again.
-    pub(super) fn forgotten_here(&self, id: u64) -> bool {
+    pub fn forgotten_here(&self, id: u64) -> bool {
         (self.identity(id).filter(|i| !i.key.is_empty()))
             .and_then(|i| self.names.names.name(&i.key))
             .is_some_and(|name| name.forgotten)

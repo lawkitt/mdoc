@@ -102,6 +102,22 @@ fn a_rename_elsewhere_shows_when_the_window_is_active_again(cx: &mut TestAppCont
     assert_eq!(text_of(&view, cx), "CLIENT met Bob.");
 }
 
+/// A rename refused here reads the names as another handle left them: what
+/// changed shows all the same, as a later look finds nothing new.
+#[gpui::test]
+fn a_refused_rename_shows_a_rename_made_elsewhere(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, project, root) = letter(cx, dir.path());
+    let view = view_of(&tabs, cx, tab);
+    rename_elsewhere(&root, &project, "PERSON_1", "CLIENT");
+    view.update(cx, |view, cx| {
+        let ann = view.pii.review().active_identities()[0];
+        view.rename_identity(ann, "NAME_P1", cx).unwrap_err();
+    });
+    cx.run_until_parked();
+    assert_eq!(text_of(&view, cx), "CLIENT met Bob.");
+}
+
 /// A merge, then a Forget of the merged name alone, made elsewhere: each
 /// occurrence shows its own name's alias again and no wording comes back;
 /// a Forget of a name in no group leaves the text as it is (#1696).

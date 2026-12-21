@@ -147,3 +147,30 @@ fn a_reply_and_its_table_are_read_at_one_moment() {
     let (read, table) = vault.reply_names(&answer).unwrap();
     assert_eq!((read.title.as_str(), table.revision), ("Answer 2", 5));
 }
+
+/// A read of a member that fails once while a delete of its Project looks
+/// for them leaves it out of nothing: the delete moves it out with the rest.
+#[cfg(unix)]
+#[test]
+fn a_read_that_fails_once_leaves_no_member_in_a_deleted_project() {
+    use crate::{ProjectDocuments, vault::AFTER_OPEN};
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let (vault, ids) = base(&root);
+    let file = crate::manifest::document_path(&root, &ids.filed);
+    let mode = move |mode| {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // Another handle's reply, which the look reads after the documents.
+    let other = Vault::open(&root, &KEY).unwrap();
+    reply(&other, ReplyOwner::Project(ids.project.clone()));
+    // The first open is the Project's own.
+    AFTER_OPEN.set(Some(Box::new(move || {
+        mode(0o000);
+        AFTER_OPEN.set(Some(Box::new(move || mode(0o600))));
+    })));
+    (vault.delete_project(&ids.project, ProjectDocuments::MoveToUnfiled)).unwrap();
+    assert!(AFTER_OPEN.take().is_none());
+    assert_eq!(vault.document(&ids.filed).unwrap().project, None);
+}

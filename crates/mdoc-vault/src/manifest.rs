@@ -346,14 +346,7 @@ impl<T: Clone + PartialEq> Table<T> {
             match loaded {
                 Ok((record, stamp)) => {
                     checked.opened += 1;
-                    self.damaged.remove(id);
-                    self.ok.insert(
-                        id.clone(),
-                        Entry {
-                            summary: record.summary(),
-                            stamp: stamp.unwrap_or_default(),
-                        },
-                    );
+                    self.opened(id, &record, stamp);
                 }
                 Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
                     self.ok.remove(id);
@@ -375,6 +368,37 @@ impl<T: Clone + PartialEq> Table<T> {
             }
         }
         checked
+    }
+
+    fn opened<R: Record<Summary = T>>(&mut self, id: &str, record: &R, stamp: Option<Stamp>) {
+        self.damaged.remove(id);
+        let entry = Entry {
+            summary: record.summary(),
+            stamp: stamp.unwrap_or_default(),
+        };
+        self.ok.insert(id.to_string(), entry);
+    }
+
+    /// Read again each file that did not open, into the table when it does
+    /// now: whether any did. An I/O error is passed on, as the file may
+    /// open later; one that never opens stays `damaged`.
+    pub fn retry<R: Record<Summary = T>>(
+        &mut self,
+        sealer: &Sealer,
+        root: &Path,
+    ) -> io::Result<bool> {
+        let mut opened = false;
+        for id in self.damaged.keys().cloned().collect::<Vec<_>>() {
+            match load::<R>(sealer, &R::path(root, &id), &id) {
+                Ok((record, stamp)) => {
+                    self.opened(&id, &record, stamp);
+                    opened = true;
+                }
+                Err(LoadError::Io(e)) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                Err(_) => {}
+            }
+        }
+        Ok(opened)
     }
 }
 

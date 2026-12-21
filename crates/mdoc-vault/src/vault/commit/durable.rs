@@ -10,7 +10,7 @@ use std::{
 
 /// Rename `from` over `to`: on Windows durable when it returns, on Unix
 /// once [`sync_dir`] of `to`'s folder does.
-pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+pub(in crate::vault) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     return windows::move_through(from, to);
     #[cfg(not(windows))]
@@ -19,7 +19,7 @@ pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Make the renames and removals in `dir` durable; a folder that is not
 /// there holds none. Nothing on Windows, where [`rename`] writes through.
-pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(in crate::vault) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(test)]
     SYNCED.with_borrow_mut(|synced| synced.push(dir.to_path_buf()));
     #[cfg(unix)]

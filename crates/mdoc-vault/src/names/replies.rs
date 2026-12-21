@@ -7,7 +7,7 @@ use super::NamesTable;
 use crate::records::{HandedAlias, NameToken, Reply};
 use crate::replies::{self, Read, Votes};
 use mdoc_pii::names::NameId;
-use mdoc_pii::restore::{RestoreMap, RestoredText, Spelling, read_spellings};
+use mdoc_pii::restore::{RestoreMap, RestoredText, Spelling, alias_places, read_spellings};
 use std::{collections::HashSet, ops::Range};
 
 /// What a table reads of a reply and of a text for AI.
@@ -18,7 +18,8 @@ pub trait TableReplies {
     /// whatever surrounds them; then, outside them, a token written exactly
     /// as its name's alias, current or earlier, that is `placed`: one the
     /// document's review shows in its text. Any other is the document's own
-    /// word, not an alias handed out.
+    /// word, handed out as no one's: a loose spelling of a generated alias
+    /// and one no name has yet too, as a reply may repeat either.
     fn handed_aliases(
         &self,
         markdown: &str,
@@ -47,11 +48,11 @@ impl TableReplies for NamesTable {
         placed: &HashSet<String>,
     ) -> Vec<HandedAlias> {
         let mut handed: Vec<HandedAlias> = Vec::new();
-        let mut add = |alias: &str, id: &str| {
+        let mut add = |alias: &str, id: Option<&NameId>| {
             if !handed.iter().any(|seen| seen.alias == alias) {
                 handed.push(HandedAlias {
                     alias: alias.to_string(),
-                    name: Some(id.to_string()),
+                    name: id.cloned(),
                     with: Vec::new(),
                 });
             }
@@ -62,15 +63,31 @@ impl TableReplies for NamesTable {
             let written = markdown.get(range.clone());
             if let Some(written) = written.filter(|w| self.name(id).is_some_and(|n| n.alias == *w))
             {
-                add(written, id);
+                add(written, Some(id));
             }
         }
+        let mut names: Vec<Range<usize>> = (occurrences.iter()).map(|(r, _)| r.clone()).collect();
+        let clear = |names: &[Range<usize>], range: &Range<usize>| {
+            !(names.iter()).any(|r| r.start < range.end && range.start < r.end)
+        };
+        let mut words: Vec<String> = Vec::new();
         for (range, id) in exact_aliases(self, markdown) {
-            let inside =
-                (occurrences.iter()).any(|(r, _)| r.start < range.end && range.start < r.end);
-            if !inside && placed.contains(&markdown[range.clone()]) {
-                add(&markdown[range], &id);
+            let written = &markdown[range.clone()];
+            if !clear(&names, &range) {
+                continue;
             }
+            if placed.contains(written) {
+                add(written, Some(&id));
+                names.push(range);
+            } else {
+                words.push(written.to_string());
+            }
+        }
+        let loose = (alias_places(markdown).into_iter())
+            .filter(|(range, _)| clear(&names, range))
+            .map(|(_, alias)| alias);
+        for word in words.into_iter().chain(loose) {
+            add(&word, None);
         }
         // An alias stood for its whole group: the other live members, so
         // a reply reads no one once the group comes apart (the hub's Q1 on

@@ -15,7 +15,8 @@ use crate::{
     records::{Document, Project, Reply},
     seal::{Unseal, read_limited, temp_beside},
 };
-use durable::{retire, retire_unless, sync_dir};
+pub(super) use durable::{rename, sync_dir};
+use durable::{retire, retire_unless};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashSet},

@@ -340,7 +340,7 @@ fn sequence(seed: u64) -> Vec<Op> {
         let (b, park) = (rng.below(12) as u8, rng.below(4) > 0);
         if kind == DeleteProject && b % 4 == 3 {
             // The commit has some thirty writes: stop at any of them.
-            let stop = (document + b / 4 * 3) * 3 + b / 4;
+            let stop = rng.below(30) as u8;
             ops.push(op(CutDelete, stop, b, park));
             continue;
         }

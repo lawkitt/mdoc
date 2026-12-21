@@ -596,6 +596,29 @@ fn a_name_renamed_to_another_names_wording_does_not_leave() {
         })
     );
     assert!(vault.text_for_ai(&letter).is_err());
+
+    // Nor inside one that spells a name with the words beside it.
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = project_with(
+        &vault,
+        &[
+            person("PERSON_1", &["Bob Hart"]),
+            person("PERSON_2", &["Alex Lee"]),
+        ],
+    );
+    let bob = vault.names(&Owner::Project(project.clone())).unwrap();
+    let name = bob.names().remove(0);
+    let letter = document(&vault, Some(&project), "PERSON_1 Lee signed.");
+    let review = applied_review(0..8, &name.id, &name.wordings[0].0);
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    bob.rename(&name.id, "Alex").unwrap();
+    assert_eq!(
+        vault.written_out(&letter).unwrap(),
+        Some(WrittenOut::AsAlias {
+            alias: "Alex".into()
+        })
+    );
 }
 
 /// Codex on #1692, finding 3: a saved review that does not open over its

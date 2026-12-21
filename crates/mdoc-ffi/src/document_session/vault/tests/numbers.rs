@@ -87,7 +87,8 @@ fn a_letter_begun_before_the_vault_opens_raises_its_numbers() {
 /// Reader W on #2027: a letter of Lease says `PERSON_2` itself, and another
 /// letter there names Bob, who gets that number, or had it before the letter
 /// came. No exit of the first letter carries Bob, by hand, by the clipboard
-/// or for an AI, so a reply to it reads him nowhere.
+/// or for an AI, so a reply to it reads him nowhere, though Bob's own letter
+/// was copied too, and however the reply spells it.
 #[test]
 fn an_alias_a_letter_only_says_is_not_the_name_another_letter_gave_it_to() {
     for moved in [false, true] {
@@ -98,13 +99,9 @@ fn an_alias_a_letter_only_says_is_not_the_name_another_letter_gave_it_to() {
         let home = (!moved).then_some(lease.as_str());
         let bob = |first: &[&str]| {
             for name in first {
-                saved(
-                    &vault,
-                    Some(&lease),
-                    &format!("{name} paid."),
-                    &[name],
-                    "Paid",
-                );
+                let text = format!("{name} paid.");
+                let (_, paid) = saved(&vault, Some(&lease), &text, &[name], "Paid");
+                vault.text_for_ai(paid.id).unwrap();
             }
         };
         if moved {
@@ -129,8 +126,10 @@ fn an_alias_a_letter_only_says_is_not_the_name_another_letter_gave_it_to() {
         let from = SharedFrom::Document {
             id: letter.id.clone(),
         };
-        let read = vault.restore_text(from, "PERSON_2 called.".into()).unwrap();
-        assert_eq!(read.text, "PERSON_2 called.", "moved {moved}");
+        for reply in ["PERSON_2 called.", "Person 2 called."] {
+            let read = vault.restore_text(from.clone(), reply.into()).unwrap();
+            assert_eq!(read.text, reply, "moved {moved}");
+        }
     }
 }
 
@@ -207,4 +206,34 @@ fn a_number_given_twice_names_nobody_else_once_the_letters_meet() {
             "lost {lost}: it may be either"
         );
     }
+}
+
+/// Ann, still to decide here as `PERSON_1`, is forgotten through another
+/// handle. A rename of her find to that alias is refused, as the forgotten
+/// name keeps it, and names no one anew.
+#[test]
+fn a_refused_rename_to_a_forgotten_names_own_alias_changes_no_name() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Ann Lee signed.", "Letter");
+    letter.join_project(vault.clone(), lease.clone()).unwrap();
+    propose(&letter, &["Ann Lee"]);
+    letter.save_into_vault(vault.clone()).unwrap();
+    let owner = mdoc_vault::Owner::Project(lease.clone());
+    let names = || {
+        let other = mdoc_vault::Vault::open(scratch.path().join("vault"), &KEY).unwrap();
+        other.names(&owner).unwrap()
+    };
+    let ann = names().table().names[0].clone();
+    assert_eq!(ann.alias, "PERSON_1");
+    mdoc_pii::names::Names::forget(names().as_ref(), &ann.id).unwrap();
+    let before = names().table();
+    let rename = ReviewAction::Rename {
+        mention: letter.snapshot().unwrap().mentions[0].id,
+        scope: Scope::All,
+        alias: "PERSON_1".into(),
+    };
+    letter.review(rename).unwrap_err();
+    assert_eq!(names().table(), before);
 }

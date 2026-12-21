@@ -178,7 +178,6 @@ struct Shared {
     /// The numbers given, as this handle last read them.
     numbers: Mutex<Option<Numbers>>,
     ahead: Mutex<Ahead>,
-    device: Mutex<Option<String>>,
     /// The id its writes count for while the device's cannot be read.
     own_id: OnceLock<String>,
     /// The names each document's reviews bound to its mentions through
@@ -413,6 +412,19 @@ impl Vault {
         state.dirty |= changed && self.writes_manifest;
         state.seen |= changed;
         Ok(changed)
+    }
+
+    /// Read again each `R` the last check could not, so a failure that
+    /// passed leaves none out of the lists; an I/O error that stays is
+    /// passed on.
+    fn retry_unopened<R: Record>(&self) -> Result<(), VaultError> {
+        let mut state = self.state();
+        let table = R::table(&mut state.manifest);
+        if table.retry::<R>(&self.access.sealer, &self.root)? {
+            state.dirty |= self.writes_manifest;
+            state.seen = true;
+        }
+        Ok(())
     }
 
     /// Write the manifest now if a summary changed since it was written.
@@ -1170,7 +1182,16 @@ impl Access {
             let _ = temp.into_temp_path().keep();
             return Err(VaultError::Crashed);
         }
-        temp.persist(path).map_err(|error| error.error)?;
+        if kind == ObjectKind::Device {
+            // Its numbers are used by what is written next: on the disk
+            // before that, or a power loss gives one twice.
+            let temp = temp.into_temp_path();
+            commit::rename(&temp, path)?;
+            let _ = temp.keep();
+            commit::sync_dir(&self.root)?;
+        } else {
+            temp.persist(path).map_err(|error| error.error)?;
+        }
         if self.fault(kind, id, Stage::AfterRename) {
             return Err(VaultError::Crashed);
         }
@@ -1270,13 +1291,6 @@ impl Access {
 
     fn state(&self) -> MutexGuard<'_, State> {
         (self.shared.state)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// The device `device.enc` last showed this handle.
-    pub(crate) fn shown_device(&self) -> MutexGuard<'_, Option<String>> {
-        (self.shared.device)
             .lock()
             .unwrap_or_else(|e| e.into_inner())
     }

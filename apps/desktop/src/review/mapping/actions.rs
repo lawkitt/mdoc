@@ -321,10 +321,13 @@ impl DocumentView {
             return;
         }
         // The action is on what this window shows: what changed elsewhere
-        // since, it follows after the action, done or refused.
+        // since, every window follows after the action, done or refused.
         let Some(changed) = self.read_names(cx) else {
             return;
         };
+        if changed {
+            cx.emit(crate::workspace::TabEvent::NamesReloaded);
+        }
         // Refused before anything waiting is named: it changes no name.
         if let Some(refused) = self.rename_refused(&action) {
             self.pii.error = Some(refused);
@@ -344,9 +347,6 @@ impl DocumentView {
             }
         }
         self.change_read_mapping(action, apply, cx);
-        if changed {
-            cx.emit(crate::workspace::TabEvent::NamesReloaded);
-        }
     }
     /// Why the alias `action` gives is refused, as the names stand.
     fn rename_refused(&self, action: &MappingAction) -> Option<String> {
