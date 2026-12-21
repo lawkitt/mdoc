@@ -169,6 +169,9 @@ enum Kind {
     MoveNew,
     UndoMove,
     DeleteProject,
+    /// A Project's delete that a crash stops at its write `a`, then a
+    /// launch.
+    CutDelete,
     FillBox,
     PasteReply,
     Close,
@@ -186,9 +189,9 @@ enum Kind {
     Forget,
 }
 use Kind::{
-    Apply, Cancel, Close, CopyOut, CopyText, DeleteProject, FillBox, Forget, Mark, Merge, Move,
-    MoveNew, PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, ReplaceClipboard, Restart, Save,
-    Scan, Undo, UndoMove,
+    Apply, Cancel, Close, CopyOut, CopyText, CutDelete, DeleteProject, FillBox, Forget, Mark,
+    Merge, Move, MoveNew, PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, ReplaceClipboard,
+    Restart, Save, Scan, Undo, UndoMove,
 };
 
 /// How often each step comes.
@@ -217,6 +220,10 @@ const WEIGHTS: [(Kind, u64); 23] = [
     (Rename, 6),
     (Forget, 6),
 ];
+
+/// Whether a sequence draws [`CutDelete`]: once a Project's delete is one
+/// commit (#1962). A pinned sequence plays it meanwhile.
+const DRAWS_CUTS: bool = false;
 
 /// One step: `a` and `b` pick among what there is when it runs (a document,
 /// a name, a Project), so a sequence with steps left out still runs. Without
@@ -334,7 +341,12 @@ fn sequence(seed: u64) -> Vec<Op> {
             // move (#1542's last review, finding 3).
             ops.push(op(Move, document, 0, true));
         }
-        ops.push(op(kind, document, rng.below(12) as u8, rng.below(4) > 0));
+        let (b, park) = (rng.below(12) as u8, rng.below(4) > 0);
+        if DRAWS_CUTS && kind == DeleteProject && b % 4 == 3 {
+            ops.push(op(CutDelete, document + b / 4 * 3, b, park));
+            continue;
+        }
+        ops.push(op(kind, document, b, park));
         if kind == Merge && rng.below(3) > 0 {
             // Its Undo, in the member that made it or in another, and
             // perhaps its Redo.
@@ -428,6 +440,9 @@ struct World {
     /// keeps it for good (Decision 66), and a Project's delete brings it
     /// back there.
     own_unfiled: BTreeMap<String, Vec<NameRow>>,
+    /// Whom each id named, by the words any table ever gave it: a name may
+    /// arrive without words, and the table that had them be deleted since.
+    named: BTreeMap<String, BTreeSet<usize>>,
     /// Each document's place, the merges in force there and the notice, as
     /// the last check saw them: a move since brings those merges along.
     seen: Option<Seen>,
@@ -986,7 +1001,7 @@ impl Run<'_> {
                     self.show(document);
                 }
             }
-            Restart => unreachable!("run by the sequence"),
+            Restart | CutDelete => unreachable!("run by the sequence"),
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
             CopyText => self.copy_text(document)?,
             ReplaceClipboard => self.replace_clipboard(document)?,
@@ -1066,21 +1081,15 @@ impl Run<'_> {
         // links are taken only where the search's own merges join them:
         // to the name's own people, or, with none, to someone.
         let same = self.same(document);
-        let held = self.held();
-        let elsewhere: Vec<NameRow> = (held.names.into_values())
-            .chain(held.unfiled.into_values())
-            .chain(self.world.own_unfiled.values().cloned())
-            .flatten()
-            .collect();
+        self.remember();
         for side in [from, into] {
             // One that came with a move for a name linked to it brought no
-            // wording: another table that holds its id, or a document's own
-            // from when it was Unfiled, says whose it is.
-            let own = match names_of(side) {
-                own if own.is_empty() => (elsewhere.iter())
-                    .filter(|row| row.id == side.id)
-                    .flat_map(|row| &row.originals)
-                    .filter_map(|o| NAMES.iter().position(|(name, _)| name == o))
+            // wording: a table that holds its id, or held it once, says
+            // whose it is.
+            let own: Vec<usize> = match names_of(side) {
+                own if own.is_empty() => (self.world.named.get(&side.id).into_iter())
+                    .flatten()
+                    .copied()
                     .collect(),
                 own => own,
             };
@@ -1483,6 +1492,17 @@ impl Run<'_> {
                 })
             })
         })
+    }
+
+    /// Takes down whom each id names in the tables there are.
+    fn remember(&mut self) {
+        let held = self.held();
+        for row in (held.names.values().chain(held.unfiled.values())).flatten() {
+            let people = names_in(row);
+            if !people.is_empty() {
+                (self.world.named.entry(row.id.clone()).or_default()).extend(people);
+            }
+        }
     }
 
     /// Every Project's names as stored, and each document's place.
@@ -2424,6 +2444,7 @@ impl Run<'_> {
             }
         }
         self.world.seen = Some((places, pairs, notice));
+        self.remember();
     }
 
     /// What must hold after every step.
@@ -2886,6 +2907,7 @@ fn run_in(
         kept: BTreeSet::new(),
         left_unfiled: BTreeMap::new(),
         own_unfiled: BTreeMap::new(),
+        named: BTreeMap::new(),
         seen: None,
         places: Places::default(),
         agreed: Vec::new(),
@@ -2896,8 +2918,15 @@ fn run_in(
         boxes: HashMap::new(),
     };
     let mut session = Session::default();
-    let mut launches = ops.split(|op| op.kind == Restart).peekable();
-    while let Some(ops) = launches.next() {
+    // Each launch's steps, and the one that ends it.
+    let mut launches = Vec::new();
+    let mut rest = ops;
+    while let Some(at) = (rest.iter()).position(|op| matches!(op.kind, Restart | CutDelete)) {
+        launches.push((&rest[..at], Some(rest[at])));
+        rest = &rest[at + 1..];
+    }
+    launches.push((rest, None));
+    for (ops, last) in launches {
         let (tabs, cx) = boot_on_vault(app, session.clone(), &root);
         cx.simulate_resize(size(px(1400.), px(850.)));
         if world.documents.is_empty() {
@@ -2944,17 +2973,81 @@ fn run_in(
             let result = this.step(*op);
             result.map_err(|why| format!("after {}: {why}", print(&[*op])))?;
         }
-        if let Some(fault) = fault.filter(|_| launches.peek().is_none()) {
+        if let Some(fault) = fault.filter(|_| last.is_none()) {
             fault(&mut this)?;
         }
         this.end()?;
-        if launches.peek().is_some() {
+        if let Some(last) = last {
+            let projects = this.projects();
             session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
             tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
             cx.run_until_parked();
+            if last.kind == CutDelete && !projects.is_empty() {
+                let project = &projects[last.b as usize % projects.len()];
+                (cut_delete(&root, project, 1 + last.a as usize))
+                    .map_err(|why| format!("after {}: {why}", print(&[last])))?;
+            }
         }
     }
     Ok(world.reached)
+}
+
+/// Deletes `project` of the Vault in `root`, its documents going to
+/// Unfiled, with a crash at write `stop` of it. Opened again, the Vault
+/// holds every record as it was, byte for byte, or no record of the
+/// Project and every document, none of them in it (#1955 decision 15).
+fn cut_delete(root: &Path, project: &str, stop: usize) -> Result<(), String> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    /// The records under `dir`, but the manifest, the lock and temp files.
+    fn files(dir: &Path, found: &mut BTreeMap<std::path::PathBuf, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                files(&path, found);
+            } else if !name.starts_with('.') && !name.starts_with("manifest") {
+                found.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let read = || {
+        let mut found = BTreeMap::new();
+        files(root, &mut found);
+        found
+    };
+    // Counts from the delete on: none of an open's writes.
+    let left = Arc::new(AtomicUsize::new(usize::MAX));
+    let steps = left.clone();
+    let hook =
+        Arc::new(
+            move |_: &mdoc_vault::WriteStep<'_>| match steps.fetch_sub(1, Ordering::SeqCst) {
+                1 => mdoc_vault::Fault::Crash,
+                _ => mdoc_vault::Fault::Continue,
+            },
+        );
+    let vault = mdoc_vault::Vault::open_with_hook(root, &[3; 32], hook).unwrap();
+    let documents = vault.documents().len();
+    let before = read();
+    left.store(stop, Ordering::SeqCst);
+    drop(vault.delete_project(project, mdoc_vault::ProjectDocuments::MoveToUnfiled));
+    drop(vault);
+    let vault = mdoc_vault::Vault::open(root, &[3; 32]).unwrap();
+    let after = read();
+    if after == before {
+        return Ok(());
+    }
+    let of_it = (after.keys()).filter(|path| path.to_string_lossy().contains(project));
+    let of_it = of_it.count();
+    let inside = vault.documents_in(Some(project)).len();
+    match of_it == 0 && inside == 0 && vault.documents().len() == documents {
+        true => Ok(()),
+        false => Err(format!(
+            "a Project's delete cut short is half done: {of_it} of its records and {inside} documents left"
+        )),
+    }
 }
 
 /// `ops` with every step left out that breaking `rule` does not need, and
@@ -3266,8 +3359,8 @@ fn parse(printed: &str) -> Option<(u64, Vec<Op>)> {
             let [kind, a, b, park] = fields.split(", ").collect::<Vec<_>>()[..] else {
                 return None;
             };
-            let kind =
-                (WEIGHTS.iter().map(|(kind, _)| *kind)).find(|k| format!("{k:?}") == kind)?;
+            let kind = (WEIGHTS.iter().map(|(kind, _)| *kind).chain([CutDelete]))
+                .find(|k| format!("{k:?}") == kind)?;
             Some(op(
                 kind,
                 a.parse().ok()?,

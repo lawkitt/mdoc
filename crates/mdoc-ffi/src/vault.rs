@@ -53,6 +53,24 @@ pub struct Vault {
     pub(crate) during_save: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
+#[cfg(test)]
+impl Vault {
+    /// A Vault whose writes `hook` may stop as a crash would.
+    pub(crate) fn open_with_hook(
+        root: String,
+        key: &[u8; 32],
+        hook: mdoc_vault::FaultHook,
+    ) -> Arc<Self> {
+        let store = mdoc_vault::Vault::open_with_hook(root, key, hook).unwrap();
+        Arc::new(Self {
+            store,
+            writes: Mutex::new(()),
+            undo: Mutex::default(),
+            during_save: Mutex::default(),
+        })
+    }
+}
+
 /// Moves to undo, by the handle `DocumentMove::undo` gives.
 #[derive(Default)]
 struct Undo {

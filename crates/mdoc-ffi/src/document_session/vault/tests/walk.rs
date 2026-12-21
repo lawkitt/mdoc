@@ -7,7 +7,7 @@
 //! (`MDOC_WALK_SCRIPT`) and to pin: fixed, in `waiting.rs`; in [`KNOWN`]
 //! while its issue is open.
 use super::{
-    play::{self, Letters, Undone, mentions},
+    play::{self, Cut, Letters, Undone, mentions},
     *,
 };
 use crate::document_session::snapshot::{Mention, MentionState};
@@ -77,7 +77,7 @@ const LETTERS: [(&str, &[&str]); 12] = [
 const TITLES: [&str; 2] = ["Mr", "Ms"];
 
 /// A step by which the user decides whose the words are that it names.
-const DECIDES: [&str; 14] = [
+const DECIDES: [&str; 15] = [
     "mark",
     "new",
     "same",
@@ -90,13 +90,22 @@ const DECIDES: [&str; 14] = [
     "not",
     "not-one",
     "fix",
+    "list-rename",
     "list-merge",
     "unmerge",
 ];
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
+const KNOWN: [(&str, &str, u32); 15] = [
+    // A surname its letter joined to a full name, filed where that name is
+    // known, then forgotten there.
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee \
+         / B: draft Ann Lee = Mr Ann Lee met Bob. Lee paid. / B: back / B: forget Lee",
+        "a save is never refused",
+        2005,
+    ),
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
@@ -311,12 +320,46 @@ impl Random {
     }
 }
 
+/// Aliases no name may take: what mdoc gives a name, or will give a
+/// personal detail (ADR 0129), in the spellings a reply may read.
+const RESERVED: [&str; 8] = [
+    "PERSON_7",
+    "person-7",
+    "ACME-ORG_3",
+    "SURNAME_P1",
+    "ID_P2",
+    "id-p2",
+    "CLIENT-P3-led",
+    "ACME_ID_P1",
+];
+
+/// Whether `alias` is, or holds, a word and a number (`PERSON_7`) of a
+/// category, or any word and a `P` number (`ID_P2`): read here by its
+/// parts, not by the app's matcher.
+fn reserved(alias: &str) -> bool {
+    let parts: Vec<String> = (alias.split(['_', '-']))
+        .map(str::to_ascii_uppercase)
+        .collect();
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let given = [
+        "PERSON", "ORG", "EMAIL", "URL", "PHONE", "ADDRESS", "IDENTITY", "TAX", "BANK", "CASE",
+        "DATE", "REDACTED",
+    ];
+    parts.windows(2).any(|pair| {
+        let word = !pair[0].is_empty() && pair[0].bytes().all(|b| b.is_ascii_uppercase());
+        (given.contains(&pair[0].as_str()) && number(&pair[1]))
+            || (word && pair[1].strip_prefix('P').is_some_and(number))
+    })
+}
+
 /// The steps of `seed`, each with its letter: `A: scan Ann Lee|Bob`.
 fn sequence(seed: u64) -> Vec<String> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9));
     // Exits and replies draw from a stream of their own, so the other
     // steps of a seed stay as they were.
     let mut exits = Random(seed.wrapping_mul(0x5EED_0E17).wrapping_add(1));
+    // And so do drafts, a Project's delete and reserved aliases.
+    let mut more = Random(seed.wrapping_mul(0x0DE1_E7ED).wrapping_add(2));
     let mut near = [&[0, 1, 2][..], &[0, 4, 5], &[3, 4], &[6, 7]][random.below(4)];
     match exits.below(5) {
         0 => near = &[8, 9, 10],
@@ -329,7 +372,13 @@ fn sequence(seed: u64) -> Vec<String> {
     for name in names {
         let (text, words) = LETTERS[near[random.below(near.len())]];
         letters.push((name, text, words, false));
-        steps.push(format!("{name}: doc {text}"));
+        steps.push(match more.below(4) {
+            0 => {
+                let (one, two) = (more.below(words.len()), more.below(words.len()));
+                format!("{name}: draft {}|{} = {text}", words[one], words[two])
+            }
+            _ => format!("{name}: doc {text}"),
+        });
     }
     for at in 0..6 + random.below(6) {
         let picked = random.below(letters.len());
@@ -402,6 +451,19 @@ fn sequence(seed: u64) -> Vec<String> {
             };
             steps.push(format!("{who}: {exit}"));
         }
+        let (name, _, words, _) = letters[more.below(letters.len())];
+        let word = words[more.below(words.len())];
+        let step = match more.below(20) {
+            0 => "delete".to_owned(),
+            1 => format!("delete {}", 1 + more.below(12)),
+            2 => format!("rename {word}|{}", RESERVED[more.below(RESERVED.len())]),
+            3 => format!(
+                "list-rename {word}|{}",
+                RESERVED[more.below(RESERVED.len())]
+            ),
+            _ => continue,
+        };
+        steps.push(format!("{name}: {step}"));
     }
     steps
 }
@@ -489,8 +551,27 @@ type Marks = BTreeMap<String, Option<usize>>;
 /// letter's Not a name marks before and after it.
 type Step = (String, Vec<Word>, Marks, Marks);
 
+/// Rules `main` breaks until the commit that builds them, each with its
+/// probe: a run passes over them, a probe does not (#1962).
+const WAITS: [&str; 3] = [RENUMBERS, REFUSED, WHOLE];
+const RENUMBERS: &str = "a move renumbers no alias mdoc gave";
+const REFUSED: &str = "a reserved alias is refused";
+const WHOLE: &str = "a Project's delete is done whole or not at all";
+
+/// A letter a step moves: where from and where to, each table as it stood,
+/// and the wordings the letter's copies and replies carry.
+struct Landing {
+    letter: String,
+    to: String,
+    left: Vec<NameView>,
+    joined: Vec<NameView>,
+    carried: BTreeSet<String>,
+}
+
 struct Walk {
     letters: Letters,
+    /// Whether the rules of [`WAITS`] count too.
+    strict: bool,
     texts: BTreeMap<String, String>,
     /// Whether Fix the words was used in any letter.
     corrected: bool,
@@ -573,6 +654,7 @@ impl Walk {
     fn new() -> Self {
         Self {
             letters: Letters::new(),
+            strict: false,
             texts: BTreeMap::new(),
             corrected: false,
             decided: BTreeSet::new(),
@@ -595,7 +677,8 @@ impl Walk {
                 let mut places =
                     places.map_err(|why| ("the text stays", format!("{name}: {why}")))?;
                 // Forgotten by the walk's own record of its Forgets (reader
-                // O, item 2), not by the words the text shows.
+                // O, item 2), not by the words the text shows; one that came
+                // here forgotten from there too.
                 let place = self.place_of(name);
                 let table = self.table(&place);
                 for p in places
@@ -603,7 +686,7 @@ impl Walk {
                     .filter(|p| p.state == MentionState::Replaced)
                 {
                     let held = holder(&table, &p.alias).and_then(|id| root(&table, &id));
-                    p.forgotten = held.is_some_and(|root| self.forgot_in(&place, &table, &root));
+                    p.forgotten = held.is_some_and(|root| self.dead_in(&place, &table, &root));
                 }
                 Ok((name.clone(), places))
             })
@@ -618,24 +701,29 @@ impl Walk {
             self.texts.insert(letter.into(), text.into());
             return Ok(false);
         }
+        if let Some((found, text)) =
+            (act.strip_prefix("draft ")).and_then(|draft| draft.split_once(" = "))
+        {
+            self.letters.draft(letter, found, text);
+            self.texts.insert(letter.into(), text.into());
+            // What it replaced, it accepted, as `all` does.
+            let after = self.views()?;
+            self.decided
+                .extend(after[letter].iter().map(|p| p.words.clone()));
+            self.read_now(letter, "all", &after, &after, Marks::new());
+            self.undone = None;
+            return Ok(true);
+        }
         let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
         if EXITS.contains(&verb) {
             return self.exit(step, letter, verb, rest);
         }
         let before = self.views()?;
-        // Where a move lands, as its table stood, and what the letter uses.
-        let landing = match verb {
-            "move" => Some("1".to_string()),
-            "back" => Some("0".to_string()),
-            "unfile" => Some(letter.to_string()),
-            _ => None,
-        };
-        let landing = landing.map(|to| {
-            let held: BTreeSet<String> = (self.table(&to).iter())
-                .flat_map(|n| n.wordings.iter().map(|(id, _)| id.to_string()))
-                .collect();
-            (to, held, self.carried_wordings(letter))
-        });
+        let landings = self.landings(letter, verb);
+        // A rename to a reserved alias, and every table as it stood.
+        let asked = rest.split_once('|').map(|(_, alias)| alias.to_owned());
+        let asked = asked.filter(|alias| verb.contains("rename") && reserved(alias));
+        let asked = asked.map(|alias| (alias, self.tables()));
         self.corrected |= verb == "fix";
         let marks_before = self.not_names.get(letter).cloned().unwrap_or_default();
         // The name a Forget acts on, and its group, as the step picks it.
@@ -652,6 +740,9 @@ impl Walk {
                 let may = DECIDES.contains(&verb) || verb == "forget";
                 (self.letters.play(letter, "save"))
                     .map_err(|saved| ("a save is never refused", format!("{why}, {saved:?}")))?;
+                if let Some((alias, tables)) = &asked {
+                    self.a_reserved_alias_is_refused(alias, tables)?;
+                }
                 return match may {
                     true => Ok(false),
                     false => Err(("an action is never refused", format!("{verb}: {why}"))),
@@ -659,8 +750,33 @@ impl Walk {
             }
         }
         let after = self.views()?;
-        if let Some((to, held, carried)) = landing {
-            self.a_move_brings_only_what_its_letter_uses(letter, &to, &held, &carried)?;
+        if let Some(cut) = self.letters.cut.take() {
+            self.a_delete_is_done_whole_or_not_at_all(&cut)?;
+        }
+        if let Some((alias, tables)) = &asked {
+            self.a_reserved_alias_is_refused(alias, tables)?;
+        }
+        // One a delete cut short left where it was landed nowhere.
+        for landing in &landings {
+            if self.place_of(&landing.letter) == landing.to {
+                let held = (landing.joined.iter())
+                    .flat_map(|n| n.wordings.iter().map(|(id, _)| id.to_string()))
+                    .collect();
+                let (of, to) = (&landing.letter, &landing.to);
+                self.a_move_brings_only_what_its_letter_uses(of, to, &held, &landing.carried)?;
+                self.a_move_renumbers_no_alias(landing)?;
+            }
+        }
+        if verb == "delete" {
+            // Every letter was opened again; a Project's replies go with it.
+            self.steps.clear();
+            let gone = |id: &String| self.letters.vault.store().project(id).is_err();
+            let gone: Vec<String> = (self.letters.projects.iter())
+                .filter(|id| gone(id))
+                .cloned()
+                .collect();
+            self.replies
+                .retain(|r| !matches!(&r.from, SharedFrom::Project { id } if gone.contains(id)));
         }
         self.forgot.extend(forgets);
         if DECIDES.contains(&verb) {
@@ -710,6 +826,111 @@ impl Walk {
         Ok(true)
     }
 
+    /// The letters `verb` moves, played in `letter`, and where each goes.
+    fn landings(&self, letter: &str, verb: &str) -> Vec<Landing> {
+        let home = self.letters.home(letter);
+        let moved: Vec<(String, String)> = match verb {
+            "move" => vec![(letter.into(), self.letters.now[1].to_string())],
+            "back" => vec![(letter.into(), self.letters.now[0].to_string())],
+            "unfile" => vec![(letter.into(), letter.into())],
+            // Each of the Project's goes home to its own table.
+            "delete" if home.is_some() => (self.letters.open.keys())
+                .filter(|other| self.letters.home(other) == home)
+                .map(|other| (other.clone(), other.clone()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        (moved.into_iter())
+            .map(|(letter, to)| Landing {
+                left: self.table(&self.place_of(&letter)),
+                joined: self.table(&to),
+                carried: self.carried_wordings(&letter),
+                letter,
+                to,
+            })
+            .collect()
+    }
+
+    /// The table of every letter's place and of both Projects, by place.
+    fn tables(&self) -> BTreeMap<String, Vec<NameView>> {
+        let letters = self.letters.open.keys().map(|letter| self.place_of(letter));
+        (letters.chain(self.letters.now.map(|now| now.to_string())))
+            .map(|place| (place.clone(), self.table(&place)))
+            .collect()
+    }
+
+    /// `broken`, unless the rule still waits for the commit that builds it.
+    fn waited(&self, broken: Broken) -> Result<(), Broken> {
+        match !self.strict && WAITS.contains(&broken.0) {
+            true => Ok(()),
+            false => Err(broken),
+        }
+    }
+
+    /// #1955 decision 6: numbers are the Vault's, so a name that arrives
+    /// where its id was not known keeps the alias mdoc gave it.
+    fn a_move_renumbers_no_alias(&self, landing: &Landing) -> Result<(), Broken> {
+        let now = self.table(&landing.to);
+        for name in landing.left.iter().filter(|n| !n.custom) {
+            if landing.joined.iter().any(|n| n.id == name.id) {
+                continue;
+            }
+            if let Some(new) = now.iter().find(|n| n.id == name.id)
+                && new.alias != name.alias
+            {
+                let (letter, to) = (&landing.letter, &landing.to);
+                let what = format!("{letter} to {to}: {} is now {}", name.alias, new.alias);
+                self.waited((RENUMBERS, what))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// #1955 decision 6: no name of any table took the reserved `alias` it
+    /// never held; one it held, it may take back.
+    fn a_reserved_alias_is_refused(
+        &self,
+        alias: &str,
+        before: &BTreeMap<String, Vec<NameView>>,
+    ) -> Result<(), Broken> {
+        for (place, was) in before {
+            for name in self.table(place).iter().filter(|n| n.alias == alias) {
+                let held = (was.iter().filter(|n| n.id == name.id))
+                    .any(|n| n.alias == alias || n.earlier.iter().any(|e| e == alias));
+                if !held {
+                    let what = format!("{alias} was given in {place}");
+                    self.waited((REFUSED, what))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// #1955 decision 15: a Project's delete stopped by a crash left every
+    /// record as it was, byte for byte, or, once the Vault is opened again,
+    /// no record of the Project and each of its letters Unfiled.
+    fn a_delete_is_done_whole_or_not_at_all(&self, cut: &Cut) -> Result<(), Broken> {
+        if cut.after == cut.before {
+            return Ok(());
+        }
+        let of_it: Vec<&String> = (cut.after.keys())
+            .filter(|path| path.contains(&cut.project))
+            .collect();
+        let store = self.letters.vault.store();
+        let inside: Vec<String> = (store.documents().into_iter())
+            .filter(|d| d.project.as_ref() == Some(&cut.project))
+            .map(|d| d.title)
+            .collect();
+        let lost = self.texts.len() - store.documents().len();
+        match of_it.is_empty() && inside.is_empty() && lost == 0 {
+            true => Ok(()),
+            false => {
+                let what = format!("left {of_it:?}, with {inside:?} in it and {lost} lost");
+                self.waited((WHOLE, what))
+            }
+        }
+    }
+
     /// The mention `named` (`Lee#1`) in `letter` as `views` show it.
     fn mention_of(&self, views: &Views, letter: &str, named: &str) -> Option<Place> {
         let (named, nth) = named.split_once('#').unwrap_or((named, "0"));
@@ -744,7 +965,8 @@ impl Walk {
     /// one its Project's list holds it under, as the step picks it, and
     /// every name of its group, each with that Project.
     fn forget_of(&self, letter: &str, named: &str) -> Vec<(String, String)> {
-        let place = self.letters.home(letter).unwrap_or(0).to_string();
+        let place = (self.letters.home(letter)).unwrap_or(self.letters.now[0]);
+        let place = place.to_string();
         let table = self.table(&place);
         let named = named.split('#').next().unwrap();
         let Some(name) = (table.iter()).find(|n| n.wordings.iter().any(|(_, w)| **w == *named))
@@ -1031,7 +1253,7 @@ impl Walk {
         match (&saved.from, &saved.by) {
             (SharedFrom::Document { .. }, Some(by)) => (Some(by.clone()), self.place_of(by)),
             _ => {
-                let home = self.letters.home(letter).unwrap_or(0);
+                let home = self.letters.home(letter).unwrap_or(self.letters.now[0]);
                 let place = (self.letters.projects.iter())
                     .position(|p| matches!(&saved.from, SharedFrom::Project { id } if id == p))
                     .unwrap_or(home);
@@ -1303,7 +1525,7 @@ impl Walk {
             let shown = places.iter().filter(|p| !p.forgotten);
             shows.extend(shown.map(|p| (home.clone(), p.alias.clone(), p.words.clone())));
             // Renamed, or merged: the new alias has what the old one had.
-            if ["rename", "rename-one", "merge", "same-all"].contains(&verb) {
+            if ["rename", "rename-one", "list-rename", "merge", "same-all"].contains(&verb) {
                 for (was, now) in before[name].iter().zip(places) {
                     let had = (self.read.iter())
                         .filter(|(of, alias, _)| *of == home && *alias == was.alias)
@@ -1313,7 +1535,7 @@ impl Walk {
             }
         }
         shows.retain(|word| self.read.insert(word.clone()));
-        match ["reopen", "move", "back", "unfile"].contains(&verb) {
+        match ["reopen", "move", "back", "unfile", "delete"].contains(&verb) {
             // Opened again, it has nothing to undo.
             true => self.steps.retain(|(of, ..)| of != letter),
             false if ["scan", "undo", "redo", "forget", "unmerge"].contains(&verb) => {}
@@ -1408,7 +1630,7 @@ impl Walk {
     ) -> Result<(), Broken> {
         let verb = act.split(' ').next().unwrap();
         let names = [
-            "merge", "same-all", "unmerge", "undo", "redo", "move", "back", "unfile",
+            "merge", "same-all", "unmerge", "undo", "redo", "move", "back", "unfile", "delete",
         ];
         let here = ["scan", "mark", "fix", "new", "same", "rename-one", "not"];
         for (letter, was) in before {
@@ -1610,9 +1832,13 @@ impl Walk {
     }
 }
 
-/// The name that holds `alias` in `table`.
+/// The name that holds `alias` in `table`, now or before: an alias is its
+/// name's for good (#1527 Decision 27).
 fn holder(table: &[NameView], alias: &str) -> Option<String> {
-    (table.iter().find(|n| n.alias == alias)).map(|n| n.id.to_string())
+    let before = |n: &&NameView| n.earlier.iter().any(|a| a == alias);
+    (table.iter().find(|n| n.alias == alias))
+        .or_else(|| table.iter().find(before))
+        .map(|n| n.id.to_string())
 }
 
 /// The name a replaced mention of `words` stood for, read apart from its
@@ -1741,7 +1967,8 @@ fn shortened(mut steps: Vec<String>, rule: &str) -> Vec<String> {
             let gone = fewer.remove(at);
             let letter = gone.split(": ").next().unwrap();
             let is_of = |step: &String| step.split(": ").next() == Some(letter);
-            if gone.contains(": doc ") && fewer.iter().any(is_of) {
+            let begins = gone.contains(": doc ") || gone.contains(": draft ");
+            if begins && fewer.iter().any(is_of) {
                 continue;
             }
             if walk(&fewer).0.is_some_and(|(broke, _)| broke == rule) {

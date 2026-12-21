@@ -1,0 +1,4 @@
+# #2025, the search's mistake: two finds of Northwind Ltd, linked by their
+# words on a move, came home from a deleted Project, the first without its
+# words. Only that Project's table had said whose it was.
+(3501000031, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 2, true), op(DeleteProject, 2, 5, true), op(Merge, 2, 0, true), ])

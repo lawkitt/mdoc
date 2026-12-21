@@ -1,0 +1,3 @@
+# #1962: a crash in a Project's delete leaves it half done, until the
+# delete is one commit.
+open a Project's delete cut short is half done: (1962, &[op(Mark, 0, 0, true), op(Mark, 1, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(CutDelete, 7, 0, true), ])

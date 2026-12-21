@@ -9,7 +9,11 @@ use crate::{
     },
     vault::{DocumentMove, MoveAnswer},
 };
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 /// Why a step was not done: the app refused it, or it names what is not there.
 #[derive(Debug)]
@@ -24,15 +28,52 @@ fn refused(why: impl std::fmt::Debug) -> Undone {
 
 pub(super) struct Letters {
     pub(super) vault: Arc<Vault>,
-    /// The Project every letter starts in, and the one `move` goes to.
-    pub(super) projects: [String; 2],
+    /// Every Project there was: a letter's home is its place here.
+    pub(super) projects: Vec<String>,
+    /// The Project a letter starts in and `back` goes to, and the one
+    /// `move` goes to; another takes the place of one deleted.
+    pub(super) now: [usize; 2],
     pub(super) open: BTreeMap<String, Arc<DocumentSession>>,
     /// The Project each letter is in; none when Unfiled.
     homes: BTreeMap<String, Option<usize>>,
     /// Whether each letter follows what another one did.
     pub(super) follows: bool,
+    /// The last Project delete that was cut short, until it is judged.
+    pub(super) cut: Option<Cut>,
     /// Last: the Vault closes before its folder goes.
     pub(super) scratch: Scratch,
+}
+
+/// A Project's delete stopped as by a crash, and what the Vault's folder
+/// held before it and once the Vault was opened again.
+pub(super) struct Cut {
+    pub(super) project: String,
+    pub(super) before: Files,
+    pub(super) after: Files,
+}
+
+/// Every record of a Vault's folder, by its path in it, as its bytes.
+pub(super) type Files = BTreeMap<String, Vec<u8>>;
+
+/// The records under `root`: not the manifest, which any open may write
+/// again, nor the lock and temp files.
+fn files(root: &Path) -> Files {
+    fn read(dir: &Path, root: &Path, found: &mut Files) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                read(&path, root, found);
+            } else if !name.starts_with('.') && !name.starts_with("manifest") {
+                let at = path.strip_prefix(root).unwrap();
+                let at = at.to_string_lossy().replace('\\', "/");
+                found.insert(at, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut found = Files::new();
+    read(root, root, &mut found);
+    found
 }
 
 impl Letters {
@@ -43,7 +84,9 @@ impl Letters {
         Self {
             scratch,
             vault,
-            projects,
+            projects: projects.into(),
+            now: [0, 1],
+            cut: None,
             open: BTreeMap::new(),
             homes: BTreeMap::new(),
             follows: true,
@@ -53,10 +96,80 @@ impl Letters {
     /// A new letter of `text`; one named `Q…` is of the second Project.
     pub(super) fn write(&mut self, letter: &str, text: &str) {
         let session = session(text, letter);
-        let home = usize::from(letter.starts_with('Q'));
+        let home = self.now[usize::from(letter.starts_with('Q'))];
         (session.join_project(self.vault.clone(), self.projects[home].clone())).unwrap();
         self.homes.insert(letter.into(), Some(home));
         self.open.insert(letter.into(), session);
+    }
+
+    /// A new letter of `text` in no Project: `found` (`Ann Lee|Bob`) is
+    /// found and replaced before its first save.
+    pub(super) fn draft(&mut self, letter: &str, found: &str, text: &str) {
+        let session = session(text, letter);
+        self.homes.insert(letter.into(), None);
+        self.open.insert(letter.into(), session.clone());
+        self.act(letter, &format!("scan {found}")).unwrap();
+        self.act(letter, "all").unwrap();
+        session.save_into_vault(self.vault.clone()).unwrap();
+    }
+
+    /// Deletes the Project `letter` is in, its letters going to Unfiled;
+    /// with `stop`, a crash stops the delete at that many of its writes, if
+    /// it has as many. The letters are then opened again.
+    fn delete(&mut self, letter: &str, stop: Option<usize>) -> Result<(), Undone> {
+        let home = self.homes[letter].ok_or(Undone::Missing)?;
+        let project = self.projects[home].clone();
+        let mut ids = BTreeMap::new();
+        for (name, session) in &self.open {
+            let saved = session
+                .save_into_vault(self.vault.clone())
+                .map_err(refused)?;
+            ids.insert(name.clone(), saved.id);
+        }
+        self.open.clear();
+        let unfiled = ProjectDocuments::MoveToUnfiled;
+        match stop {
+            None => (self.vault.delete_project(project.clone(), unfiled)).map_err(refused)?,
+            Some(stop) => {
+                let root = self.scratch.path().join("vault");
+                let (armed, steps) = (Arc::new(AtomicUsize::new(0)), AtomicUsize::new(0));
+                let arm = armed.clone();
+                let hook = Arc::new(move |_: &mdoc_vault::WriteStep<'_>| {
+                    let on = arm.load(Ordering::SeqCst) == 1;
+                    match on && steps.fetch_add(1, Ordering::SeqCst) + 1 == stop {
+                        true => mdoc_vault::Fault::Crash,
+                        false => mdoc_vault::Fault::Continue,
+                    }
+                });
+                // The handle before it goes first, with what it still writes.
+                self.vault = Vault::open_with_hook(root.display().to_string(), &KEY, hook);
+                let before = files(&root);
+                armed.store(1, Ordering::SeqCst);
+                drop(self.vault.delete_project(project.clone(), unfiled));
+                self.vault = vault(&self.scratch);
+                self.cut = Some(Cut {
+                    project: project.clone(),
+                    before,
+                    after: files(&root),
+                });
+            }
+        }
+        for (name, id) in ids {
+            let place = self.vault.store().document(&id).map_err(refused)?.project;
+            let place = place.and_then(|id| self.projects.iter().position(|p| *p == id));
+            self.homes.insert(name.clone(), place);
+            let session = DocumentSession::new();
+            (session.open_from_vault(self.vault.clone(), id)).map_err(refused)?;
+            self.open.insert(name, session);
+        }
+        if self.vault.store().project(&project).is_err() {
+            let another = self.vault.create_project("Another".into()).unwrap().id;
+            self.projects.push(another);
+            for now in self.now.iter_mut().filter(|now| **now == home) {
+                *now = self.projects.len() - 1;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn home(&self, letter: &str) -> Option<usize> {
@@ -94,12 +207,15 @@ impl Letters {
     }
 
     fn act(&mut self, letter: &str, step: &str) -> Result<(), Undone> {
+        let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
+        if verb == "delete" {
+            return self.delete(letter, rest.parse().ok());
+        }
         let session = self.open[letter].clone();
         let (vault, project) = (
             self.vault.clone(),
-            &self.projects[self.homes[letter].unwrap_or(0)],
+            &self.projects[self.homes[letter].unwrap_or(self.now[0])],
         );
-        let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
         let (name, other) = rest.split_once('|').unwrap_or((rest, ""));
         let mention = |name: &str| self.mention(letter, name).ok_or(Undone::Missing);
         let identity = |name: &str| mention(name)?.identity.ok_or(Undone::Missing);
@@ -218,8 +334,8 @@ impl Letters {
                 let id = session.save_into_vault(vault.clone()).map_err(refused)?.id;
                 if verb != "reopen" {
                     let home = match verb {
-                        "move" => Some(1),
-                        "back" => Some(0),
+                        "move" => Some(self.now[1]),
+                        "back" => Some(self.now[0]),
                         _ => None,
                     };
                     if home == self.homes[letter] {

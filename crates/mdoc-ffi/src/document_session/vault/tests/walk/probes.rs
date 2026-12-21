@@ -223,3 +223,55 @@ fn a_move_brings_no_wording_of_a_name_between_on_the_links() {
         assert_eq!(walk.play("Q: copy").map_err(|(rule, _)| rule), Ok(true));
     }
 }
+
+/// What `script` breaks when the rules that wait count too (#1962): its
+/// last step, played after the others.
+fn breaks(script: &str) -> Option<&'static str> {
+    let mut walk = Walk::new();
+    walk.strict = true;
+    let steps = script.split(" / ");
+    (steps.into_iter()).find_map(|step| walk.play(step).err().map(|(rule, _)| rule))
+}
+
+/// #1955 decision 6: two letters begun in no Project, each with its own
+/// first person, are filed in one Project: neither alias changes. `main`
+/// gives both PERSON_1.
+#[test]
+fn filing_two_drafts_in_one_project_renumbers_no_alias() {
+    let filed = "A: draft Ann Lee = Ann Lee called. / B: draft Bob Hart = Bob Hart paid. \
+                 / A: back / B: back";
+    assert_eq!(breaks(filed), Some(RENUMBERS));
+}
+
+/// #1955 decision 6: the Personal shape is no name's to take, by the
+/// review's Rename or the names list's. A generated one is refused already.
+#[test]
+fn a_rename_to_a_reserved_alias_is_refused() {
+    for verb in ["rename", "list-rename"] {
+        for alias in RESERVED {
+            let script = format!(
+                "A: doc Ann Lee called. / A: scan Ann Lee / A: all / A: {verb} Ann Lee|{alias}"
+            );
+            let personal = alias.to_uppercase().contains("_P") || alias.contains("-P");
+            let expected = (personal || alias.contains("-p")) && !alias.contains("person");
+            assert_eq!(
+                breaks(&script),
+                expected.then_some(REFUSED),
+                "{verb} {alias}"
+            );
+        }
+    }
+}
+
+/// #1955 decision 15: a Project's delete stopped at each of its writes.
+#[test]
+fn a_delete_cut_short_is_whole_or_nothing() {
+    let broken = (1..=12).filter(|stop| {
+        let script = format!(
+            "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
+             / B: scan Bob Hart / B: all / A: copy / A: reply-project 0 / A: delete {stop}"
+        );
+        breaks(&script) == Some(WHOLE)
+    });
+    assert!(broken.count() > 0);
+}
