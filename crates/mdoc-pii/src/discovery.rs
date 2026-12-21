@@ -32,6 +32,9 @@ pub struct DiscoveryInput {
     pub(super) address: Vec<bool>,
     /// Addresses replaced already, in source order: a neighbour too.
     pub(super) replaced: Vec<Range<usize>>,
+    /// Every replaced occurrence, in source order: the alias there is its
+    /// name's, whatever it spells (#2016).
+    pub(super) applied: Vec<Range<usize>>,
     /// Web addresses: a mention is a whole address
     /// ([`crate::web::whole`]), and one shields the names, emails and IDs inside it
     /// even when kept.
@@ -219,6 +222,7 @@ impl DiscoveryInput {
         };
         hits.retain(|(index, range)| {
             self.enabled[*index]
+                && !crate::intersects(&self.applied, range)
                 && !self.excluded.contains(&(range.start, range.end))
                 && !inside_kept(range)
                 && exact_boundary(source, range, &self.originals[*index])

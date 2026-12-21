@@ -1235,6 +1235,9 @@ impl Review {
                 .filter(|a| a.step.category == Category::Address)
                 .map(|a| a.range.clone())
                 .collect(),
+            applied: (self.tracking.applied.iter())
+                .map(|a| a.range.clone())
+                .collect(),
             url: self
                 .variants()
                 .iter()

@@ -97,7 +97,7 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 18] = [
+const KNOWN: [(&str, &str, u32); 15] = [
     // A surname its letter joined to a full name, filed where that name is
     // known, then forgotten there.
     (
@@ -158,32 +158,6 @@ const KNOWN: [(&str, &str, u32); 18] = [
         "an alias restores its own words",
         2007,
     ),
-    // A custom alias that spells another name's wording in the text is
-    // proposed as that name.
-    (
-        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex Lee|Lee|Bob / A: all \
-         / A: rename Bob|Alex",
-        "the text stays",
-        2016,
-    ),
-    (
-        "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Alex|Bob Penrow|Bob \
-         / A: fix Bob Penrow|Bob / A: all / A: rename Bob#1|Alex",
-        "the text stays",
-        2016,
-    ),
-    (
-        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. / B: scan Bob Penrow|Alex|Penrow \
-         / B: all / B: rename Bob Penrow|Alex",
-        "the text stays",
-        2016,
-    ),
-    (
-        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex|Lee|Alex Lee / A: all \
-         / A: rename Alex Lee|Alex",
-        "the text stays",
-        2016,
-    ),
     // A lone word of a name another letter knows is counted, and no step
     // proposes it.
     (
@@ -198,6 +172,14 @@ const KNOWN: [(&str, &str, u32); 18] = [
         "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Penrow|Bob Penrow \
          / A: fix Bob Penrow|Penrow / A: scan Bob Penrow|Bob / A: not Bob / A: copy",
         "a refusal names its remedy",
+        2017,
+    ),
+    // A custom alias that spells a known name does not leave, and a reopen
+    // proposes nothing inside it: only a rename lets the text go.
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all / A: rename Lee|Bob \
+         / A: copy",
+        "a reopen shows what stops a copy",
         2017,
     ),
     // The one New alias leaves to itself still reads the other's words.
@@ -227,7 +209,7 @@ const KNOWN: [(&str, &str, u32); 18] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 18] = [
+const FIXED: [(&str, u32); 22] = [
     // A forgotten name's wording replaced in part blocks (#2001).
     (
         "A: doc Dee paid 12 Harbour Street, Leeds today. / B: doc Dee met 12 Harbour Street, Leeds. \
@@ -328,6 +310,28 @@ const FIXED: [(&str, u32); 18] = [
          / C: scan Lee Kim / C: replace-one Lee / C: reopen / C: undo / C: reopen / C: all \
          / C: copy",
         2006,
+    ),
+    // A custom alias that spells another name's wording in the text was
+    // proposed as that name.
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex Lee|Lee|Bob / A: all \
+         / A: rename Bob|Alex",
+        2016,
+    ),
+    (
+        "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Alex|Bob Penrow|Bob \
+         / A: fix Bob Penrow|Bob / A: all / A: rename Bob#1|Alex",
+        2016,
+    ),
+    (
+        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. / B: scan Bob Penrow|Alex|Penrow \
+         / B: all / B: rename Bob Penrow|Alex",
+        2016,
+    ),
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex|Lee|Alex Lee / A: all \
+         / A: rename Alex Lee|Alex",
+        2016,
     ),
 ];
 

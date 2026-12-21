@@ -12,3 +12,5 @@
   whole or gone when you open it again, never half deleted.
 - A move to a Project where you forgot two merged names now asks about both,
   not only the one they show as (#2013).
+- A custom alias that spells someone's name is no longer proposed as that
+  person, so a reply can't put them in the other one's place (#2016).
