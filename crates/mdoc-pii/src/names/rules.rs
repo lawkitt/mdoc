@@ -7,7 +7,10 @@ use super::{
     table::{By, Decision, Holds, Name, NamesTable, Wording},
     valid_alias,
 };
-use crate::{Category, restore::parse_alias};
+use crate::{
+    Category,
+    restore::{holds_generated_alias, is_generated_alias, parse_alias},
+};
 use std::collections::BTreeSet;
 
 /// Makes a new name's id.
@@ -351,10 +354,16 @@ impl NamesTable {
             .collect())
     }
 
-    /// Refuses an alias `name` (or a new name, for `None`) may not take.
+    /// Refuses an alias `name` (or a new name, for `None`) may not take:
+    /// one that a reply reads as a generated alias other than itself
+    /// (`PERSON-2`, `person_2`, `PERSON_2x`, `ACME-PERSON_2`), as it could
+    /// not tell the two apart (#1955, correction 8).
     fn check_new_alias(&self, alias: &str, name: Option<&str>) -> Result<(), NameError> {
         if !valid_alias(alias) {
             return Err(NameError::InvalidAlias);
+        }
+        if holds_generated_alias(alias) && !is_generated_alias(alias) {
+            return Err(NameError::GeneratedAlias);
         }
         match self.alias_holder(alias) {
             Some(by) if Some(by) != name => Err(NameError::AliasHeld {

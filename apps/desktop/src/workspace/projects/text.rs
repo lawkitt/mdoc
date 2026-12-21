@@ -321,6 +321,10 @@ pub(crate) fn alias_held(alias: &str) -> String {
 }
 pub(crate) const INVALID_ALIAS: &str =
     "An alias starts with a letter and holds only letters, digits, - and _.";
+/// A custom alias that reads as a generated one, or holds one (#1955,
+/// correction 8).
+pub(crate) const GENERATED_ALIAS: &str =
+    "An alias may not look like one mdoc gives, such as PERSON_1.";
 /// Merge refused across categories (Decision 48): the user changes one first.
 pub(crate) fn other_category(theirs: &str) -> String {
     format!("That name's category is {theirs}. Give this one the same category first, then merge.")

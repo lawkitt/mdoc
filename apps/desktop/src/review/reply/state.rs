@@ -320,31 +320,6 @@ mod tests {
         }]
     }
 
-    /// Codex on #1724, P1: a forgotten name's custom alias stays as
-    /// written in the box, as on the saved page; it is never read as a
-    /// looser spelling of another name's alias.
-    #[test]
-    fn a_forgotten_custom_alias_is_no_spelling_of_another_alias() {
-        let mut names = anna();
-        names.push(NameView {
-            id: "b".into(),
-            alias: "PERSON-1".into(),
-            custom: true,
-            earlier: Vec::new(),
-            category: Category::Person,
-            wordings: Vec::new(),
-            held: Vec::new(),
-            corrected: Vec::new(),
-            forgotten: true,
-            merged_into: None,
-        });
-        let mut reply = ReplyBox::default();
-        reply.edited("PERSON-1 paid PERSON_1.", false);
-        reply.refresh(names);
-        assert_eq!(reply.restored().text, "PERSON-1 paid Anna Petrova.");
-        assert_eq!(reply.restored().unresolved.len(), 1);
-    }
-
     /// Codex on #1738, P2: a reply read with a table its door has not
     /// followed yet, another handle having moved its document between the
     /// two, restores from that table, as its Reply page does.

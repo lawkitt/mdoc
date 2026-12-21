@@ -114,7 +114,15 @@ impl Document {
         // document's own marks (Decision 49), by place, never by spelling.
         // Each excuses its own text only, never a longer name around it.
         let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        let missed = RestoreMap::from_names(known.counted()).known_names_except(&sent, &exempt);
+        // Its replaced occurrences, each an alias where it leaves: a lone
+        // word is never read inside one, nor anywhere else by an alias's
+        // spelling (#1958).
+        let applied = self.review.iter().flat_map(|review| &review.applied);
+        let replaced: Vec<Range<usize>> = (applied.map(|applied| &applied.range))
+            .map(|range| rendered_range(render, range))
+            .collect();
+        let missed =
+            RestoreMap::from_names(known.counted()).known_names_except(&sent, &exempt, &replaced);
         // In a Project no Keep lets it leave, though its table may not hold
         // the name kept (#1429).
         let kept = (self.review.iter().flat_map(|review| &review.exclusions))
@@ -236,14 +244,20 @@ pub(super) fn shown_occurrences(
     (review.applied.iter())
         .filter_map(|applied| {
             let shown = table.shown_id(&applied.name.name)?;
-            let start = moved(render, applied.range.start);
-            let end = match render.iter().find(|(range, _)| *range == applied.range) {
-                Some((_, alias)) => start + alias.len(),
-                None => moved(render, applied.range.end),
-            };
-            Some((start..end, shown.to_string()))
+            Some((rendered_range(render, &applied.range), shown.to_string()))
         })
         .collect()
+}
+
+/// Where a replaced occurrence of the stored text, `range`, stands once
+/// `render` is made: the alias its name shows as now.
+fn rendered_range(render: &[(Range<usize>, String)], range: &Range<usize>) -> Range<usize> {
+    let start = moved(render, range.start);
+    let end = match render.iter().find(|(edit, _)| edit == range) {
+        Some((_, alias)) => start + alias.len(),
+        None => moved(render, range.end),
+    };
+    start..end
 }
 
 impl Known {

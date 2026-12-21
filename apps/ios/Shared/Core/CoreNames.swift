@@ -77,6 +77,7 @@ extension NameRefusal {
         switch refusal {
         case .AliasHeld(let alias, let by): self = .aliasHeld(alias: alias, by: by)
         case .InvalidAlias: self = .invalidAlias
+        case .GeneratedAlias: self = .generatedAlias
         case .OtherCategory(let category): self = .otherCategory(category)
         case .Changed, .Gone: self = .changed
         case .Store(let message): self = .storage(message)

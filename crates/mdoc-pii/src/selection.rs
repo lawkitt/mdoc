@@ -97,6 +97,24 @@ impl Review {
             let at = plan.range.start - reach.start..plan.range.end - reach.start;
             after.replace_range(at, &plan.after);
         }
+        // Where each alias stands in it: the plans' and the occurrences
+        // already replaced, so a lone word is never read in one.
+        let planned_at = |r: &Range<usize>| planned.plans.iter().any(|p| p.range == *r);
+        let mut aliases: Vec<(Range<usize>, usize)> = (self.applied().iter())
+            .map(|applied| applied.range.clone())
+            .filter(|r| reach.start <= r.start && r.end <= reach.end && !planned_at(r))
+            .map(|r| (r.clone(), r.len()))
+            .chain((planned.plans.iter()).map(|p| (p.range.clone(), p.after.len())))
+            .collect();
+        aliases.sort_by_key(|(range, _)| range.start);
+        let mut shift = 0isize;
+        let replaced: Vec<Range<usize>> = (aliases.into_iter())
+            .map(|(range, len)| {
+                let start = (range.start as isize - reach.start as isize + shift) as usize;
+                shift += len as isize - range.len() as isize;
+                start..start + len
+            })
+            .collect();
         let not = NotClean {
             proposals: planned.proposals,
             // Text the review does not hold counts as changed, as does an
@@ -105,7 +123,7 @@ impl Review {
             changed_since_scan: *self.source != *source
                 || self.awaiting_discovery()
                 || self.unscanned_in(&reach),
-            known_names: known.known_names(&after),
+            known_names: known.known_names_except(&after, &[], &replaced),
         };
         Ok(if not == NotClean::default() {
             SelectionCheck::Clean

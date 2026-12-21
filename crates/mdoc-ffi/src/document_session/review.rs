@@ -1033,42 +1033,6 @@ mod tests {
         start..start + wording.len()
     }
 
-    /// An alias as written names the name whose alias it is (Codex on
-    /// #1719, finding 2): a custom `PERSON-2` restores to its own name,
-    /// not to the name whose generated `PERSON_2` it also reads as, in a
-    /// reply and at the head of its row. Forgotten, it stays as written.
-    #[test]
-    fn a_custom_alias_restores_to_its_own_name() {
-        let text = "Carl Ames met Boris Kay.";
-        let mut document = document(
-            text,
-            &[
-                ("Carl Ames", Category::Person),
-                ("Boris Kay", Category::Person),
-            ],
-        );
-        document.replace_all().unwrap();
-        let carl = range(&document.text.clone(), "PERSON_1", 0);
-        document.rename(carl, Scope::All, "PERSON-2").unwrap();
-        assert_eq!(document.text, "PERSON-2 met PERSON_2.");
-        let restored = |document: &ReviewText| {
-            let names = document.review.names().names();
-            crate::text::RestoredReply::of_names(names, "PERSON-2 and PERSON_2 met.").text
-        };
-        assert_eq!(restored(&document), "Carl Ames and Boris Kay met.");
-        document.sync_ids();
-        let rows = super::super::snapshot::of("", &Default::default(), &document, None, true);
-        let carl = (rows.identities.iter())
-            .find(|row| row.alias == "PERSON-2")
-            .unwrap();
-        assert_eq!(carl.originals[0], "Carl Ames");
-        let names = document.door.names();
-        names
-            .forget(&names.alias_holder("PERSON-2").unwrap())
-            .unwrap();
-        assert_eq!(restored(&document), "PERSON-2 and Boris Kay met.");
-    }
-
     // ---- Undo and redo ---------------------------------------------
 
     /// What the review screen shows, without the history's ends.

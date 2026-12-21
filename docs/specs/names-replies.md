@@ -37,14 +37,9 @@ pub struct NameToken {
   a save its own reading.
 - A token that is an alias as written names that alias's holder,
   exact, as an alias has one name for good. A looser spelling of
-  a generated alias (`date-1` for `DATE_1`) names its holder only where
-  no alias as written covers that text: today's matcher gives the loose
-  reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
-  name.
-- A custom alias held as written that the matcher also reads as a
-  generated alias (`PERSON-1`, not `PERSON__1`) reads as no one, copied
-  itself or not, where a handoff carried that alias for someone else
-  (#1810).
+  a generated alias (`date-1` for `DATE_1`) names that alias's holder.
+  No custom alias reads as a generated one (`rename` refuses it,
+  [names.md](names.md)), so no spelling has two readings.
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
 - Text sent while X was merged into Y carries Y's alias, so after an

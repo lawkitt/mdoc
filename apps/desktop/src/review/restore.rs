@@ -138,8 +138,16 @@ impl DocumentView {
         if self.project.link().is_none() {
             excused.extend(review.kept_mentions().into_iter().map(|(range, ..)| range));
         }
-        RestoreMap::from_restorable(self.known_identities())
-            .known_names_except(self.editor.read(cx).text(), &excused)
+        // Its replaced occurrences hold aliases: a lone word is never read
+        // in one, nor anywhere else by an alias's spelling (#1958).
+        let replaced: Vec<_> = (review.applied().iter())
+            .map(|applied| applied.range.clone())
+            .collect();
+        RestoreMap::from_restorable(self.known_identities()).known_names_except(
+            self.editor.read(cx).text(),
+            &excused,
+            &replaced,
+        )
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

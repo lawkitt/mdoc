@@ -108,6 +108,9 @@ pub(super) struct SetAside {
 }
 /// The names a door links into each name, by that name's id.
 type Links = HashMap<String, Vec<String>>;
+/// A custom alias refused for reading as a generated one (#1955,
+/// correction 8).
+const GENERATED_ALIAS: &str = "An alias may not look like one mdoc gives, such as PERSON_1.";
 /// A merge of two categories, refused (Decision 48 of #1527).
 const OTHER_CATEGORY: &str = "Give both the same category first, then merge them.";
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
@@ -1397,6 +1400,7 @@ impl Review {
                 Err("That alias belongs to another identity. Use Assign or Merge instead.".into())
             }
             Err(NameError::InvalidAlias) => Err("Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".into()),
+            Err(NameError::GeneratedAlias) => Err(GENERATED_ALIAS.into()),
             Err(NameError::NoAlias(category)) => {
                 Err(format!("No {} alias is left.", category.token()))
             }
@@ -1836,6 +1840,7 @@ impl Review {
                 "That alias belongs to another identity. Use Assign or Merge instead.".to_string()
             }
             NameError::InvalidAlias => "Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".to_string(),
+            NameError::GeneratedAlias => GENERATED_ALIAS.to_string(),
             e => e.to_string(),
         }
         };

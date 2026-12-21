@@ -746,8 +746,8 @@ impl RestoreMap {
         }
     }
     /// The reverse of [`Self::restore`]: replace every known original in
-    /// `text` with its identity's alias (exact wording, whole words, longest
-    /// first). Returns the text and how many names were replaced. Names this
+    /// `text` with its identity's alias (exact wording or in capitals, whole
+    /// words, longest first). Returns the text and how many names were replaced. Names this
     /// map doesn't know stay as they are; no detection runs.
     pub fn pseudonymize(&self, text: &str) -> (String, usize) {
         let found = self.originals_in(text, &[]);
@@ -821,21 +821,30 @@ impl RestoreMap {
         out
     }
     /// How many names of this map still appear in `text`: by an original
-    /// wording (exact, whole words), or by a lone word of a multi-word
-    /// person original ("Марина" of "Марина Сергеевна"): names a
-    /// pseudonymized text did not replace. Counted by alias, as
-    /// a document's mapping and its Project's list one person twice. Text and
-    /// originals are read as detection reads them (`view`): "Ann&#97;
-    /// Petrova" is "Anna Petrova".
+    /// wording (whole words, as written or in capitals), or by a lone word
+    /// of a multi-word person original ("Марина" of "Марина Сергеевна",
+    /// "МАРИНА"): names a pseudonymized text did not replace. Counted by
+    /// alias, as a document's mapping and its Project's list one person
+    /// twice. Text and originals are read as detection reads them
+    /// (`view`): "Ann&#97; Petrova" is "Anna Petrova". An alias in the text
+    /// hides nothing by its spelling: another name's custom alias `Anna`
+    /// is Anna Petrova's first name here (#1958).
     pub fn known_names(&self, text: &str) -> usize {
-        self.known_names_except(text, &[])
+        self.known_names_except(text, &[], &[])
     }
     /// [`Self::known_names`] without the matches that lie wholly inside one
     /// of `excused`, ranges of `text`: a Keep or Not a name excuses its own
-    /// text, never a longer name around it nor one across two of them. A
-    /// text that reads otherwise than written (a character reference)
-    /// excuses nothing.
-    pub fn known_names_except(&self, text: &str, excused: &[Range<usize>]) -> usize {
+    /// text, never a longer name around it nor one across two of them.
+    /// `replaced` are the ranges of `text` its review replaced, each an
+    /// alias: a lone word inside one is that alias's, as a custom alias may
+    /// share a word with an original. A text that reads otherwise than
+    /// written (a character reference) excuses nothing and takes no range.
+    pub fn known_names_except(
+        &self,
+        text: &str,
+        excused: &[Range<usize>],
+        replaced: &[Range<usize>],
+    ) -> usize {
         let decoded = super::view::decoded(text);
         let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
         let references = self
@@ -844,11 +853,11 @@ impl RestoreMap {
             .flat_map(|identity| &identity.originals)
             .any(|original| changed(original));
         if !references && matches!(decoded, Cow::Borrowed(_)) {
-            return self.leftovers(text, excused);
+            return self.leftovers(text, excused, replaced);
         }
-        let excused = match decoded {
-            Cow::Borrowed(_) => excused,
-            Cow::Owned(_) => &[],
+        let (excused, replaced) = match decoded {
+            Cow::Borrowed(_) => (excused, replaced),
+            Cow::Owned(_) => (&[][..], &[][..]),
         };
         let entries = (self
             .identities
@@ -868,16 +877,15 @@ impl RestoreMap {
             }
         })
         .collect();
-        Self::build(entries, self.retired.clone()).leftovers(&decoded, excused)
+        Self::build(entries, self.retired.clone()).leftovers(&decoded, excused, replaced)
     }
-    fn leftovers(&self, text: &str, excused: &[Range<usize>]) -> usize {
+    fn leftovers(&self, text: &str, excused: &[Range<usize>], replaced: &[Range<usize>]) -> usize {
         let whole = self.originals_in(text, excused);
-        // A word inside a whole original or an alias is no leftover of its
-        // own: a custom alias may share a word with an original.
-        let taken: Vec<Range<usize>> = whole
-            .iter()
-            .map(|(range, _)| range.clone())
-            .chain(self.tokens(text).into_iter().map(|token| token.range))
+        // A word inside a whole original or a replaced occurrence is no
+        // leftover of its own: a custom alias may share a word with an
+        // original. Only the review's ranges say where an alias stands.
+        let taken: Vec<Range<usize>> = (whole.iter().map(|(range, _)| range.clone()))
+            .chain(replaced.iter().cloned())
             .collect();
         let words = self.name_words_in(text).into_iter().filter(|(range, _)| {
             !taken
@@ -899,7 +907,7 @@ impl RestoreMap {
     /// 3+ letters, not starting lowercase, no courtesy title, so
     /// "Ms", "van" and initials never count.
     fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
-        let mut patterns: Vec<&str> = Vec::new();
+        let mut patterns: Vec<Cow<'_, str>> = Vec::new();
         let mut owners = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
             if identity.category != Category::Person {
@@ -920,9 +928,13 @@ impl RestoreMap {
                 for word in words {
                     let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
                         && !word.starts_with(char::is_lowercase);
-                    if name_like && !patterns.contains(&word) {
-                        patterns.push(word);
-                        owners.push(index);
+                    // As written, and in capitals ("ANNA").
+                    let upper = word.to_uppercase();
+                    for word in [Cow::Borrowed(word), Cow::Owned(upper)] {
+                        if name_like && !patterns.contains(&word) {
+                            patterns.push(word);
+                            owners.push(index);
+                        }
                     }
                 }
             }
@@ -930,7 +942,8 @@ impl RestoreMap {
         if patterns.is_empty() {
             return Vec::new();
         }
-        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
+        let Ok(matcher) = aho_corasick::AhoCorasick::new(patterns.iter().map(|p| p.as_bytes()))
+        else {
             return Vec::new();
         };
         matcher
@@ -961,6 +974,12 @@ impl RestoreMap {
                 }
                 patterns.push(Cow::Borrowed(original.as_ref()));
                 owners.push(index);
+                // In capitals too: "ANNA PETROVA" is Anna Petrova.
+                let upper = original.to_uppercase();
+                if !raw && upper != original.as_ref() {
+                    patterns.push(Cow::Owned(upper));
+                    owners.push(index);
+                }
             }
         }
         if patterns.is_empty() {
@@ -1176,6 +1195,17 @@ fn word_end(text: &str, at: usize) -> bool {
 }
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
+}
+
+/// Whether `text` is, or holds, a spelling the reply matcher reads as a
+/// generated alias (`PERSON_1`, `person 1`, `PERSON-1-led`).
+pub fn holds_generated_alias(text: &str) -> bool {
+    !generated_tokens(text, &|_| None).is_empty()
+}
+
+/// Whether `alias` is a generated alias as mdoc writes one (`PERSON_1`).
+pub fn is_generated_alias(alias: &str) -> bool {
+    matched_alias(alias).as_deref() == Some(alias)
 }
 
 /// The generated alias the matcher reads all of `written` as, if any.

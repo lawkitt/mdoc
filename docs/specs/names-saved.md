@@ -75,6 +75,12 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - A Keep or Not a name excuses only matches wholly inside it, never
   `Northwind Medical` around a kept `Northwind`; a character reference
   in the text excuses none.
+- A wording counts as written and in capitals (`ANNA PETROVA`), and so
+  does a lone word of a person's wording of two or more words (`Anna`,
+  `ANNA`). A lone word inside one of the document's replaced occurrences
+  is that alias's; nowhere else does an alias hide one by its spelling:
+  `Anna` left in the text is Anna Petrova's first name though another
+  name's custom alias is `Anna` (#1958, correction 11 of #1955).
 - `left_off` lists the wordings whose mark here Undo took back, until the
   document names one again, as references (Decision 55). The review keeps
   it outside its undo history: the host hands `Review::marks()`, read

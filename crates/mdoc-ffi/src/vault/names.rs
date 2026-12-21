@@ -49,6 +49,9 @@ pub enum TableRefusal {
     AliasHeld { alias: String, by: String },
     #[error("An alias starts with a letter and holds only letters, digits, - and _.")]
     InvalidAlias,
+    /// A custom alias that reads as a generated one, or holds one.
+    #[error("An alias may not look like one mdoc gives, such as PERSON_1.")]
+    GeneratedAlias,
     /// Merge across categories: `category` is the other name's.
     #[error("That name's category is another one.")]
     OtherCategory { category: Category },
@@ -69,6 +72,7 @@ impl From<NameError> for TableRefusal {
         match error {
             NameError::AliasHeld { alias, by } => Self::AliasHeld { alias, by },
             NameError::InvalidAlias => Self::InvalidAlias,
+            NameError::GeneratedAlias => Self::GeneratedAlias,
             NameError::Gone => Self::Gone,
             NameError::Store(message) => Self::Store { message },
             // Its category is filled in by `merge_name`, which knows it.
