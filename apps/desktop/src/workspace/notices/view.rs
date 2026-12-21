@@ -250,6 +250,7 @@ impl Workspace {
         let p = theme.pdf_style();
         let accent = theme.accent();
         let version = banner.version.clone();
+        let compact = self.sidebar.width() < 220.;
         let (title, detail) = match banner.kind {
             BannerKind::Available => (
                 text::UPDATE_AVAILABLE.to_string(),
@@ -269,7 +270,10 @@ impl Workspace {
                     text::available_detail(&version),
                 ),
             },
-            BannerKind::Ready => (text::UPDATE_READY.to_string(), text::ready_detail(&version)),
+            BannerKind::Ready => (
+                text::UPDATE_READY.to_string(),
+                text::ready_detail(&version, compact),
+            ),
             BannerKind::Failed => (
                 text::UPDATE_FAILED.to_string(),
                 text::failed_detail(&version),
@@ -277,96 +281,100 @@ impl Workspace {
             BannerKind::Updated => unreachable!(),
         };
         let ready = banner.kind == BannerKind::Ready;
-        // Give the action the full line when the sidebar is pulled in.
-        let compact = self.sidebar.width() < 220.;
         let icon = match banner.kind {
             BannerKind::Ready => ui::Icon::Check,
             BannerKind::Failed => ui::Icon::Refresh,
             _ => ui::Icon::Download,
         };
+        let action = ui::focus_ring("update-banner", theme)
+            .when(cfg!(test), |v| v.debug_selector(|| "update-banner".into()))
+            .role(gpui::Role::Button)
+            .aria_label(text::card_label(&title, &detail))
+            .key_context("UiControl")
+            .tab_index(0)
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap_2()
+            .cursor_pointer()
+            .when(!compact, |v| {
+                v.child(
+                    gpui::svg()
+                        .data(icon.data())
+                        .size(px(14.))
+                        .flex_shrink_0()
+                        .text_color(p.header_fg),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            // This click restarts the app. Keep the action
+                            // visible even at the narrowest sidebar width.
+                            .when(!ready, |v| v.truncate())
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
+                            .text_color(p.header_muted)
+                            .child(detail),
+                    ),
+            )
+            .when(!compact, |v| {
+                v.child(
+                    div()
+                        .size(px(8.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(if ready {
+                            accent
+                        } else {
+                            style::markdown_style(theme).alert_warning
+                        }),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_update_card(banner.kind, window, cx)
+            }));
+        // Dismiss must be a separate keyboard target from Restart now.
+        let dismiss = ui::close_control("dismiss-update-banner", theme)
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "dismiss-update-banner".into())
+            })
+            .aria_label(text::DISMISS_UPDATE)
+            .size(px(24.))
+            .text_color(p.header_muted)
+            .on_click(|event, window, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    window.focus_next(cx);
+                }
+                Self::dismiss_update_card(cx);
+            });
         Some(
-            crate::ui::focus_ring("update-banner", theme)
-                .when(cfg!(test), |v| v.debug_selector(|| "update-banner".into()))
-                .role(gpui::Role::Button)
-                .aria_label(text::card_label(&title, &detail))
-                .key_context("UiControl")
-                .tab_index(0)
+            div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_2()
+                .pl_2()
+                .pr_1()
                 .py(px(6.))
                 .mb_1()
-                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
+                .rounded(px(ui::tokens::RADIUS_CONTROL))
                 .border_1()
                 .border_color(p.border)
                 .bg(p.bg)
-                .cursor_pointer()
                 .hover(move |s| s.border_color(p.header_muted))
-                .when(!compact, |v| {
-                    v.child(
-                        gpui::svg()
-                            .data(icon.data())
-                            .size(px(14.))
-                            .flex_shrink_0()
-                            .text_color(p.header_fg),
-                    )
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                // This click restarts the app. Keep the action
-                                // visible even at the narrowest sidebar width.
-                                .when(!ready, |v| v.truncate())
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                                .text_color(p.header_muted)
-                                .child(detail),
-                        ),
-                )
-                .when(!compact, |v| {
-                    v.child(
-                        div()
-                            .size(px(8.))
-                            .flex_shrink_0()
-                            .rounded_full()
-                            .bg(if ready {
-                                accent
-                            } else {
-                                style::markdown_style(theme).alert_warning
-                            }),
-                    )
-                })
-                .child(
-                    div()
-                        .id("dismiss-update-banner")
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "dismiss-update-banner".into())
-                        })
-                        .aria_label(crate::ui::text::DISMISS)
-                        .px_1()
-                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                        .text_color(p.header_muted)
-                        .hover(move |s| s.bg(p.placeholder_bg))
-                        .child("×")
-                        .on_click(|_, _, cx| {
-                            cx.stop_propagation();
-                            Self::dismiss_update_card(cx);
-                        }),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_update_card(banner.kind, window, cx)
-                }))
+                .child(action)
+                .child(dismiss)
                 .into_any_element(),
         )
     }
