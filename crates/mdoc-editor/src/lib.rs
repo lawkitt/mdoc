@@ -489,8 +489,9 @@ pub struct SelectionAction {
     pub label: SharedString,
     /// Right-click item label, e.g. "Replace with alias".
     pub menu_label: SharedString,
+    /// Shown beside the action in the context menu.
     pub shortcut: SharedString,
-    /// Why the action is unavailable; the pill and item show disabled.
+    /// Why the action is unavailable. The menu shows the reason and the pill hides.
     pub disabled: Option<SharedString>,
     /// Hover tint for the pill.
     pub accent: Hsla,
@@ -2900,6 +2901,32 @@ impl EditorState {
             .find(|d| d.range.start <= offset && offset < d.range.end)
     }
 
+    /// Use the gap after a short table tail when the pill would obscure
+    /// the next value. Stay close to the selection even in tall, wrapped rows.
+    fn table_pill_top(&self, end: Bounds<Pixels>) -> Option<Pixels> {
+        let origin = self.last_bounds?.top();
+        let y = end.center().y - origin;
+        let row = self
+            .line_tops
+            .partition_point(|top| *top <= y)
+            .checked_sub(1)?;
+        let table = self.table_rows.get(row)?.as_ref()?;
+        let last = if table.is_last { row } else { row + 1 };
+        if !self.table_rows.get(last)?.as_ref()?.is_last {
+            return None;
+        }
+        let top = self.line_tops[last] + self.line_h(last) + px(6.);
+        // A paragraph may immediately follow the table without a blank line.
+        if let Some(next) = self.line_tops.get(last + 1)
+            && *next < top + px(SELECTION_PILL_HEIGHT)
+            && !self.wrapped.get(last + 1)?.text.is_empty()
+        {
+            return None;
+        }
+        let gap = origin + top - end.bottom();
+        (gap >= px(4.) && gap <= self.line_height * 3.).then_some(origin + top)
+    }
+
     /// A compact pill just below the settled selection's end (above it near
     /// the window bottom) offering the host's selection action.
     /// An action the selection cannot take shows no pill; the right-click
@@ -2934,56 +2961,31 @@ impl EditorState {
         })?;
         let st = self.markdown_style.as_ref();
         let bg = st.map_or(rgb(0x26262b).into(), |s| s.popover_bg);
-        let border = st.map_or(rgb(0x45454c).into(), |s| s.popover_border);
         let fg = st.map_or(rgb(0xe6e6e6).into(), |s| s.popover_fg);
         let accent = action.accent;
-        // Below the selection, so it never covers the line (or table row)
-        // above; over it only when the window has no room below.
-        let (corner, at) =
-            if end.bottom() + px(4. + SELECTION_PILL_HEIGHT) <= window.viewport_size().height {
-                (
-                    gpui::Anchor::TopRight,
-                    point(end.right(), end.bottom() + px(4.)),
-                )
-            } else {
-                (
-                    gpui::Anchor::BottomRight,
-                    point(end.right(), end.top() - px(4.)),
-                )
-            };
-        let muted = Hsla {
-            a: fg.a * 0.55,
-            ..fg
+        let middle = end.center().x;
+        let limit = window.viewport_size().height - EDGE - px(SELECTION_PILL_HEIGHT);
+        let below = self
+            .table_pill_top(end)
+            .filter(|top| *top <= limit)
+            .unwrap_or(end.bottom() + px(4.));
+        let (corner, at) = if below <= limit {
+            (gpui::Anchor::TopCenter, point(middle, below))
+        } else {
+            (
+                gpui::Anchor::BottomCenter,
+                point(middle, end.top() - px(4.)),
+            )
         };
-        let tint = Hsla { a: 0.14, ..accent };
-        // A compact action chip: a tiny proposal-coloured token (what the
-        // selection becomes), the label, and its shortcut.
+        let tint = Hsla { a: 0.16, ..accent };
         let main = div()
             .id("selection-action-main")
             .h_full()
-            .pl(px(6.))
-            .pr(px(7.))
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap(px(5.))
-            .child(
-                div()
-                    .size(px(9.))
-                    .rounded(px(3.))
-                    .border_1()
-                    .border_color(accent)
-                    .bg(Hsla { a: 0.25, ..accent }),
-            )
+            .font_weight(FontWeight::SEMIBOLD)
             .child((self.selection_label)(action.label))
-            .when(!action.shortcut.is_empty(), |v| {
-                v.child(
-                    div()
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(muted)
-                        .child(action.shortcut.clone()),
-                )
-            })
             // Keep the editor from moving the caret under the pill.
             .on_mouse_down(
                 MouseButton::Left,
@@ -2992,7 +2994,7 @@ impl EditorState {
                     cx.emit(EditorEvent::SelectionAction);
                 }),
             )
-            .when(action.choice.is_some(), |v| v.hover(move |s| s.bg(tint)));
+            .hover(move |s| s.bg(tint));
         // "Person ▾": the host's chooser opens below or above this part.
         let choice = action.choice.clone().map(|choice| {
             let bounds = self.selection_choice_bounds.clone();
@@ -3000,13 +3002,14 @@ impl EditorState {
                 .id("selection-action-choice")
                 .relative()
                 .h_full()
-                .pl(px(6.))
-                .pr(px(7.))
+                .pl(px(8.))
+                .pr(px(9.))
                 .flex()
                 .items_center()
                 .gap(px(5.))
                 .border_l_1()
-                .border_color(border)
+                .border_color(Hsla { a: 0.12, ..fg })
+                .bg(Hsla { a: 0.045, ..fg })
                 .when(choice.open, |v| v.bg(tint))
                 .hover(move |s| s.bg(tint))
                 .child(div().size(px(7.)).rounded_full().bg(choice.accent))
@@ -3034,18 +3037,17 @@ impl EditorState {
             .h(px(SELECTION_PILL_HEIGHT))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(px(8.))
             .overflow_hidden()
-            .bg(bg)
+            .bg(Hsla { a: 1., ..bg })
             .border_1()
-            .border_color(border)
-            .shadow_md()
+            .border_color(Hsla { a: 0.18, ..fg })
+            .shadow_sm()
             .text_size(px(st.map_or(12., |s| (s.popover_text * 12. / 13.).round())))
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
             .child(main)
-            .children(choice)
-            .hover(move |s| s.border_color(Hsla { a: 0.7, ..accent }));
+            .children(choice);
         Some(
             gpui::deferred(
                 gpui::anchored()
@@ -4902,7 +4904,7 @@ pub(crate) fn paint_doc_icon(
 }
 
 /// The selection action pill's height.
-const SELECTION_PILL_HEIGHT: f32 = 22.;
+const SELECTION_PILL_HEIGHT: f32 = 26.;
 
 /// The gutter grip's left edge for an editor whose content starts at
 /// `bounds_left` — THE grip x formula, shared by prepaint (fresh geometry)

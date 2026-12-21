@@ -1,11 +1,57 @@
 //! The selection pill's category menu: "Replace · Person ▾" adds the
 //! selection in a picked category.
 use crate::{document::DocumentView, review::PiiAddCandidateAs};
-use gpui::{AnyElement, Context, Focusable, SharedString, Window, point, prelude::*, px};
+use gpui::{
+    Anchor, AnyElement, Bounds, Context, Focusable, Pixels, SharedString, Window, point,
+    prelude::*, px,
+};
 use mdoc_pii::Category;
 
-/// Room the menu needs below the pill to open downward.
-const MENU_HEIGHT: f32 = 340.;
+const MENU_WIDTH: f32 = 240.;
+
+/// Prefer opening below the category. If the full list fits neither above
+/// nor below, try beside the pill before scrolling the longer side.
+fn menu_placement(anchor: Bounds<Pixels>, window: &Window) -> (crate::ui::Placement, Pixels) {
+    let viewport = window.viewport_size();
+    let margin = px(8.);
+    let gap = px(4.);
+    let below = viewport.height - anchor.bottom() - gap - margin;
+    let above = anchor.top() - gap - margin;
+    // Estimate the full list only to choose a side. The available space
+    // caps its actual height, including at larger interface sizes.
+    let body = crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY);
+    let row = body * 1.5 + px(10.);
+    let height = row * Category::ALL.len() as f32 + px(35.); // padding and three dividers
+    let fits_right = anchor.right() + px(MENU_WIDTH + 6.) + margin <= viewport.width;
+    let (corner, position, room) = if above.max(below) < height && fits_right {
+        (
+            Anchor::TopLeft,
+            point(anchor.right() + px(6.), anchor.center().y - height / 2.),
+            viewport.height - margin * 2.,
+        )
+    } else if below < height && above > below {
+        (
+            Anchor::BottomLeft,
+            // Leave the selected value to the left of the menu when possible.
+            point(anchor.center().x, anchor.top() - gap),
+            above,
+        )
+    } else {
+        (
+            Anchor::TopLeft,
+            point(anchor.left(), anchor.bottom() + gap),
+            below,
+        )
+    };
+    (
+        crate::ui::Placement {
+            corner: Some(corner),
+            position: Some(position),
+            margin: Some(margin),
+        },
+        room,
+    )
+}
 
 impl DocumentView {
     /// ⇧⌘⌥P, or the pill's ▾: open the category menu for the selection with
@@ -32,6 +78,7 @@ impl DocumentView {
             return;
         }
         self.pii.selection_menu = Some(editor.selection());
+        self.pii.selection_menu_scroll = gpui::ScrollHandle::new();
         let row = self.selection_menu_row(guess, cx);
         window.focus(&row, cx);
         self.sync_selection_action(cx);
@@ -53,9 +100,7 @@ impl DocumentView {
     fn selection_menu_row(&self, category: Category, cx: &gpui::App) -> gpui::FocusHandle {
         self.pii.popup_control_focus(selection_row_id(category), cx)
     }
-    /// The open menu under (or, without room, over) the pill's "Person ▾" part:
-    /// each category with the alias it would give, the guess ticked. It holds
-    /// focus like the mention bar's category menu.
+    /// The pill's category list, with the current guess checked.
     pub(in crate::review) fn selection_menu(
         &self,
         window: &Window,
@@ -78,11 +123,16 @@ impl DocumentView {
         }
         let enabled = !self.pii.scanning();
         let back = editor.focus_handle(cx);
+        let (placement, room) = menu_placement(anchor, window);
+        let scroll = &self.pii.selection_menu_scroll;
         let menu = crate::ui::panel("selection-category-menu", self.theme.get())
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "selection-category-menu".into())
             })
-            .w(px(240.))
+            .w(px(MENU_WIDTH))
+            .max_h(room)
+            .overflow_y_scroll()
+            .track_scroll(scroll)
             .p_1()
             .flex()
             .flex_col()
@@ -111,41 +161,23 @@ impl DocumentView {
                         window.focus(&editor, cx);
                         this.add_manual_candidate(Some(category), window, cx);
                     }));
+                let row = crate::ui::reveal_focus(
+                    row,
+                    self.selection_menu_row(category, cx),
+                    scroll.clone(),
+                );
                 [
-                    super::popup_render::starts_group(category)
-                        .then(|| crate::ui::menu_divider(self.theme.get()).into_any_element()),
+                    super::popup_render::starts_group(category).then(|| {
+                        crate::ui::menu_divider(self.theme.get())
+                            .flex_shrink_0()
+                            .into_any_element()
+                    }),
                     Some(row.into_any_element()),
                 ]
                 .into_iter()
                 .flatten()
             }));
-        // Away from the selection, like the pill: below it, and over it
-        // only when the window has no room below.
-        let (corner, at) =
-            if anchor.bottom() + px(4. + MENU_HEIGHT) <= window.viewport_size().height {
-                (
-                    gpui::Anchor::TopLeft,
-                    point(anchor.left(), anchor.bottom() + px(4.)),
-                )
-            } else {
-                (
-                    gpui::Anchor::BottomLeft,
-                    point(anchor.left(), anchor.top() - px(4.)),
-                )
-            };
-        Some(
-            crate::ui::popover(
-                crate::ui::Placement {
-                    corner: Some(corner),
-                    position: Some(at),
-                    margin: Some(px(8.)),
-                },
-                3,
-                menu,
-                cx,
-            )
-            .into_any_element(),
-        )
+        Some(crate::ui::popover(placement, 3, menu, cx).into_any_element())
     }
 }
 

@@ -1508,13 +1508,7 @@ impl DocumentView {
                     .rounded_full()
                     .bg(theme.category(category)),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_ellipsis()
-                    .child(t(category.label())),
-            )
+            .child(div().flex_1().min_w_0().child(t(category.label())))
     }
     fn menu_heading(&self, text: &'static str) -> gpui::Div {
         div()

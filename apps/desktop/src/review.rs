@@ -121,6 +121,7 @@ pub(crate) struct ReviewUi {
     /// it closes when the selection changes.
     selection_menu: Option<Range<usize>>,
     selection_menu_focus: FocusHandle,
+    selection_menu_scroll: gpui::ScrollHandle,
     focus: FocusHandle,
     job: Option<ScanJob>,
     /// When the running scan started, for the toolbar stage label.
@@ -211,6 +212,7 @@ impl ReviewUi {
             manual_activation: false,
             selection_menu: None,
             selection_menu_focus: cx.focus_handle(),
+            selection_menu_scroll: gpui::ScrollHandle::new(),
             focus: cx.focus_handle(),
             job: None,
             scan_started: std::time::Instant::now(),
