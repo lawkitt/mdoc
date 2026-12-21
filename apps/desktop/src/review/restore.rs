@@ -328,7 +328,7 @@ impl DocumentView {
             crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
         }
         let source = self.project.link().map_or_else(
-            || text::THIS_DOCUMENT.to_string(),
+            || crate::i18n::t(text::THIS_DOCUMENT).to_string(),
             |l| format!("“{}”", l.name),
         );
         let notice = text::pseudonymized_clipboard(count, &source);
@@ -362,7 +362,7 @@ impl DocumentView {
             );
         }
         let source = self.project.link().map_or_else(
-            || text::THIS_DOCUMENT.to_string(),
+            || crate::i18n::t(text::THIS_DOCUMENT).to_string(),
             |l| format!("“{}”", l.name),
         );
         let notice = text::restored_clipboard(restored.restored, restored.unrecognised, &source);

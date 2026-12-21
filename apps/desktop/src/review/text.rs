@@ -46,7 +46,7 @@ pub(super) const REPLACE_WITH_ALIAS: &str = "Replace with alias";
 
 /// The list's question for several places of `wording`.
 pub(super) fn source_which(wording: &str) -> String {
-    format!("Replace which \u{201c}{wording}\u{201d}?")
+    crate::i18n::phrase("Replace which “{wording}”?", &[("wording", &wording)])
 }
 /// The list's detail: the same words may name different people.
 pub(super) const SOURCE_WHICH_DETAIL: &str = "The same words can name different people. Pick one to mark only that one; the others stay as written.";
@@ -56,7 +56,9 @@ pub(super) fn source_place(number: usize, around: &str) -> String {
 }
 /// Mark every place.
 pub(super) fn source_all(count: usize) -> String {
-    format!("All {count}")
+    crate::i18n::localized("All {n} places", &[("n", &count)], || {
+        format!("All {count}")
+    })
 }
 pub(super) const SOURCE_TEXT_CHANGED: &str = "The text changed. Select it again.";
 pub(super) const SOURCE_ONLY_REFUSED: &str = "This place can't be marked alone without changing another. Choose All, or mark it in the text.";
@@ -628,6 +630,19 @@ pub(super) const THIS_DOCUMENT: &str = "this document";
 
 /// Pseudonymize Clipboard's notice: `count` names replaced from `source`.
 pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
+    if crate::i18n::Language::active() != Default::default() {
+        return if count == 0 {
+            crate::i18n::phrase(
+                "No names from {source} were found in the clipboard. It is unchanged.",
+                &[("source", &source)],
+            )
+        } else {
+            crate::i18n::phrase(
+                "Clipboard · {source} · Names replaced: {n}. Unknown names were left unchanged. Check before pasting.",
+                &[("source", &source), ("n", &count)],
+            )
+        };
+    }
     match count {
         0 => format!("No names from {source} were found in the clipboard. It is unchanged."),
         n => format!(
@@ -640,6 +655,19 @@ pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
 
 /// Restore Clipboard's notice: names restored and aliases left unrecognized.
 pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &str) -> String {
+    if crate::i18n::Language::active() != Default::default() {
+        let key = match (restored, unrecognised) {
+            (0, 0) => "No aliases from {source} were found in the clipboard. It is unchanged.",
+            (_, 0) => "Clipboard · {source} · Names restored: {n}",
+            _ => {
+                "Clipboard · {source} · Names restored: {n}. Unrecognized aliases left unchanged: {m}."
+            }
+        };
+        return crate::i18n::phrase(
+            key,
+            &[("source", &source), ("n", &restored), ("m", &unrecognised)],
+        );
+    }
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     match (restored, unrecognised) {
@@ -664,16 +692,20 @@ pub(super) const CLIPBOARD_HAS_NO_REPLY: &str =
     "The clipboard has no text. Copy the AI's reply first.";
 /// Why `action` can't restore: the tab has no aliases.
 pub(super) fn needs_aliases(action: &str) -> String {
-    format!(
-        "{action} needs a document whose names were replaced with aliases. \
-         Replace the names, copy the text for the AI, then paste its reply here."
+    let action = crate::i18n::translation(action).unwrap_or(action);
+    crate::i18n::phrase(
+        "{action} needs a document whose names were replaced with aliases. Replace the names, copy the text for the AI, then paste its reply here.",
+        &[("action", &action)],
     )
 }
 
 /// A new document's review whose names couldn't join its table in the
 /// Vault: its review isn't written until they do.
 pub(crate) fn names_not_in_vault(error: impl Display) -> String {
-    format!("Its names could not be saved: {error}")
+    crate::i18n::phrase(
+        "Its names could not be saved: {error}",
+        &[("error", &crate::i18n::message(error.to_string()))],
+    )
 }
 pub(crate) const ALIASES_CHANGED: &str = "its aliases changed on joining the Vault";
 pub(crate) const NAMES_IN_MEMORY: &str = "they are not in the Vault yet";

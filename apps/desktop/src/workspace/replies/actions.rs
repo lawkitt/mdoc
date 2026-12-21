@@ -29,7 +29,8 @@ impl Workspace {
             // A pasted document becomes one at its first write; the box's
             // reply is saved with the next change after that.
             if open {
-                self.notices.post(text::NOT_IN_MDOC_OPEN.to_string());
+                self.notices
+                    .post(crate::i18n::t(text::NOT_IN_MDOC_OPEN).to_string());
                 cx.notify();
             }
             return;
@@ -53,14 +54,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(document) = self.tab_document(tab, cx) else {
-            self.notices.post(text::NOT_IN_MDOC_PASTE.to_string());
+            self.notices
+                .post(crate::i18n::t(text::NOT_IN_MDOC_PASTE).to_string());
             cx.notify();
             return;
         };
         // Its aliases are the document's as it shows them; a move waiting
         // to run would read them in another mapping.
         if self.projects.moving.contains(&document) {
-            self.notices.post(text::MOVING.to_string());
+            self.notices.post(crate::i18n::t(text::MOVING).to_string());
             cx.notify();
             return;
         }
@@ -107,7 +109,8 @@ impl Workspace {
     fn names_unsaved(&self, tab: u64, cx: &Context<Self>) -> Option<&'static str> {
         let view = self.tab_view(tab)?;
         let view = view.read(cx);
-        view.unsaved(cx).then_some(text::DOCUMENT_NAMES_UNSAVED)
+        view.unsaved(cx)
+            .then_some(crate::i18n::t(text::DOCUMENT_NAMES_UNSAVED))
     }
 
     /// Save a reply at the head of the writer's queue, after what its

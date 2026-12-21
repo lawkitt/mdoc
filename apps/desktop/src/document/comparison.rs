@@ -126,7 +126,7 @@ impl ResultRecord {
     }
     pub fn text(&self, raw: bool) -> String {
         if let Some(error) = &self.error {
-            return error.clone();
+            return crate::i18n::translation(error).unwrap_or(error).to_owned();
         }
         let key = if raw {
             "recognition_text"
@@ -270,17 +270,21 @@ pub fn save_report(path: &Path, records: &[ResultRecord]) -> Result<(), String> 
 /// Warnings as people read them: "none", the text, or several joined by "; ".
 fn warning_text(value: &serde_json::Value) -> String {
     match value {
-        serde_json::Value::Array(items) if items.is_empty() => text::NONE.into(),
+        serde_json::Value::Array(items) if items.is_empty() => crate::i18n::t(text::NONE).into(),
         serde_json::Value::Array(items) => items
             .iter()
             .map(|item| {
-                item.as_str()
-                    .map_or_else(|| item.to_string(), str::to_owned)
+                item.as_str().map_or_else(
+                    || item.to_string(),
+                    |s| crate::i18n::translation(s).unwrap_or(s).to_owned(),
+                )
             })
             .collect::<Vec<_>>()
             .join("; "),
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Null => text::NONE.into(),
+        serde_json::Value::String(text) => {
+            crate::i18n::translation(text).unwrap_or(text).to_owned()
+        }
+        serde_json::Value::Null => crate::i18n::t(text::NONE).into(),
         other => other.to_string(),
     }
 }

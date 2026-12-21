@@ -1249,7 +1249,7 @@ impl DocumentView {
                         .flex_shrink_0()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(style::markdown_style(theme).alert_warning)
-                        .child(error),
+                        .child(crate::i18n::message(error)),
                 )
             });
         // The editor records geometry during paint, after this popup is

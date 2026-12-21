@@ -136,6 +136,7 @@ enum DocxJob {
 
 #[derive(Default)]
 pub(crate) struct PreviewState {
+    header_language: crate::i18n::Language,
     split_ratio: Option<f32>,
     visible: bool,
     /// An Original tool chosen from View or the palette before the pages
@@ -637,19 +638,6 @@ impl PreviewState {
                 })
             });
         self.docx = pending.docx;
-        if let Some(source) = self.source.as_ref() {
-            let name = source
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            let note = self.docx.is_some().then_some(DOCX_NOTE.into());
-            pending.pdf.update(cx, |pdf, cx| {
-                pdf.set_display_name(text::source_name(&name), cx);
-                // An expected limitation, not a notice (README media decision 9).
-                pdf.set_source_note(note, cx);
-            });
-        }
         self.subscription = Some(cx.observe(&pending.pdf, |_, _, cx| cx.notify()));
         // The source selection's right-click items (#1562).
         let weak = cx.entity().downgrade();
@@ -730,6 +718,14 @@ pub(crate) struct SourceDisplay {
 }
 
 impl DocumentView {
+    pub(super) fn refresh_source_language(&mut self, cx: &mut Context<Self>) {
+        if self.preview.pdf.is_some()
+            && self.preview.header_language != crate::i18n::Language::active()
+        {
+            self.sync_source_controls(cx);
+        }
+    }
+
     /// The Source header's "💬 N" and "Hidden text (N)", and the rail,
     /// follow Show comments and Show hidden text.
     pub(crate) fn sync_source_controls(&mut self, cx: &mut Context<Self>) {
@@ -737,6 +733,7 @@ impl DocumentView {
         let Some(pdf) = self.preview.pdf().cloned() else {
             return;
         };
+        self.preview.header_language = crate::i18n::Language::active();
         let comments = self.preview.comments.clone();
         if let Some(rail) = &comments {
             rail.update(cx, |rail, cx| rail.set_shown(display.comments, cx));
@@ -758,9 +755,9 @@ impl DocumentView {
                 id: "source-comments",
                 label: text::comments_toggle(count).into(),
                 description: if display.comments {
-                    text::HIDE_COMMENTS
+                    crate::i18n::t(text::HIDE_COMMENTS)
                 } else {
-                    text::SHOW_COMMENTS
+                    crate::i18n::t(text::SHOW_COMMENTS)
                 }
                 .into(),
                 on: display.comments,
@@ -775,9 +772,9 @@ impl DocumentView {
                 id: "source-hidden-text",
                 label: text::hidden_text(hidden).into(),
                 description: if display.hidden_text {
-                    text::HIDE_HIDDEN_TEXT
+                    crate::i18n::t(text::HIDE_HIDDEN_TEXT)
                 } else {
-                    text::SHOW_HIDDEN_TEXT
+                    crate::i18n::t(text::SHOW_HIDDEN_TEXT)
                 }
                 .into(),
                 on: display.hidden_text,
@@ -787,7 +784,20 @@ impl DocumentView {
                 }),
             });
         }
-        pdf.update(cx, |pdf, cx| pdf.set_header_toggles(toggles, cx));
+        pdf.update(cx, |pdf, cx| {
+            if let Some(source) = self.preview.attachment.as_ref() {
+                let name = source.file_name().unwrap_or_default().to_string_lossy();
+                pdf.set_display_name(text::source_name(name), cx);
+                pdf.set_source_note(
+                    self.preview
+                        .docx
+                        .is_some()
+                        .then(|| crate::i18n::t(DOCX_NOTE).into()),
+                    cx,
+                );
+            }
+            pdf.set_header_toggles(toggles, cx)
+        });
     }
 
     /// Show comments or Show hidden text changed, here or in another tab:
@@ -941,6 +951,7 @@ impl DocumentView {
         // Sticky fit responds to sidebar/window resizing until manually zoomed.
         let activity_theme = self.theme.clone();
         pdf.update(cx, |pdf, cx| {
+            pdf.set_ui_labels(crate::i18n::t);
             pdf.set_loading_indicator(Rc::new(move |label| {
                 crate::ui::activity(label.clone(), label, activity_theme.get()).into_any_element()
             }));

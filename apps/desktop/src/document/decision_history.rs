@@ -3,6 +3,7 @@
 //! it. Keyboard reach and Esc follow the ⋯ menu.
 use super::DocumentView;
 use crate::document::text;
+use crate::i18n::{phrase, t};
 use crate::ui;
 use crate::ui::MenuPanel;
 use gpui::{App, Context, FocusHandle, Window, div, prelude::*, px};
@@ -71,7 +72,7 @@ impl DocumentView {
             .child(
                 ui::header_menu_icon(
                     "header-history",
-                    text::WHAT_YOU_DID,
+                    t(text::WHAT_YOU_DID),
                     ui::Icon::Clock,
                     theme,
                     open,
@@ -99,7 +100,7 @@ impl DocumentView {
             .pii
             .decisions()
             .rows(&path)
-            .map(|(entry, state)| (entry.label(), entry.time().to_owned(), state))
+            .map(|(entry, state)| (history_label(entry), entry.time().to_owned(), state))
             .collect();
         let empty = rows.is_empty();
         let mut handles = self.history.rows.borrow_mut();
@@ -115,8 +116,8 @@ impl DocumentView {
                 let reachable = state != EntryState::PastLimit;
                 let note = match state {
                     EntryState::Done => None,
-                    EntryState::Undone => Some(text::UNDONE),
-                    EntryState::PastLimit => Some(text::PAST_LIMIT),
+                    EntryState::Undone => Some(t(text::UNDONE)),
+                    EntryState::PastLimit => Some(t(text::PAST_LIMIT)),
                 };
                 let id = format!("decision-{i}");
                 let focus = handles[i].clone().tab_stop(reachable);
@@ -128,9 +129,9 @@ impl DocumentView {
                         None => format!("{label} · {time}"),
                     })
                     .aria_description(match state {
-                        EntryState::Done => text::UNDO_BACK_TO_HERE,
-                        EntryState::Undone => text::REDO_UP_TO_HERE,
-                        EntryState::PastLimit => text::PAST_LIMIT,
+                        EntryState::Done => t(text::UNDO_BACK_TO_HERE),
+                        EntryState::Undone => t(text::REDO_UP_TO_HERE),
+                        EntryState::PastLimit => t(text::PAST_LIMIT),
                     })
                     .key_context("UiControl")
                     .tab_index(0)
@@ -200,7 +201,7 @@ impl DocumentView {
                     },
                 )
                 .role(gpui::Role::Menu)
-                .aria_label(text::WHAT_YOU_DID)
+                .aria_label(t(text::WHAT_YOU_DID))
                 .menu_dismiss(cx, |this, event, window, cx| {
                     // A press on the clock button is its toggle's.
                     if this.history.bounds.get().contains(&event.position) {
@@ -227,7 +228,7 @@ impl DocumentView {
                         .px(px(12.))
                         .pt_1()
                         .font_weight(gpui::FontWeight::MEDIUM)
-                        .child(text::WHAT_YOU_DID),
+                        .child(t(text::WHAT_YOU_DID)),
                 )
                 .when(empty, |v| {
                     v.child(
@@ -235,7 +236,7 @@ impl DocumentView {
                             .px(px(12.))
                             .pt_1()
                             .text_color(p.header_muted)
-                            .child(text::NO_DECISIONS_YET),
+                            .child(t(text::NO_DECISIONS_YET)),
                     )
                 })
                 .child(
@@ -258,10 +259,66 @@ impl DocumentView {
                         .pb_1()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
-                        .child(text::FOOTER),
+                        .child(t(text::FOOTER)),
                 ),
             cx,
         )
         .into_any_element()
     }
+}
+
+/// Render decision copy on the UI thread; the log retains its original data.
+fn history_label(entry: &mdoc_pii::decisions::Entry) -> String {
+    use mdoc_pii::decisions::{
+        Decision as D,
+        Mentions::{Many, One},
+    };
+    if crate::i18n::Language::active().tag() == "en" {
+        return entry.label();
+    }
+    entry
+        .decisions()
+        .iter()
+        .map(|decision| match decision {
+            D::Apply(One(v)) => phrase("Applied “{original}”", &[("original", v)]),
+            D::Apply(Many(n)) => phrase("Applied {count} replacements", &[("count", n)]),
+            D::Keep(One(v)) => phrase("Kept “{original}”", &[("original", v)]),
+            D::Keep(Many(n)) => phrase("Kept {count} originals", &[("count", n)]),
+            D::Repropose(One(v)) => phrase("Proposed “{original}” again", &[("original", v)]),
+            D::Repropose(Many(n)) => phrase("Proposed {count} mentions again", &[("count", n)]),
+            D::UndoReplacement(One(v)) => {
+                phrase("Undid replacement of “{original}”", &[("original", v)])
+            }
+            D::UndoReplacement(Many(n)) => phrase("Undid {count} replacements", &[("count", n)]),
+            D::NotAName(One(v)) => phrase("“{original}” is not a name", &[("original", v)]),
+            D::NotAName(Many(n)) => phrase("Took off {count} marks", &[("count", n)]),
+            D::Rename { original, alias } => phrase(
+                "Renamed “{original}” to {alias}",
+                &[("original", original), ("alias", alias)],
+            ),
+            D::Category { original, category } => phrase(
+                "Changed “{original}” to {category}",
+                &[("original", original), ("category", &t(category.label()))],
+            ),
+            D::Merge { from, into } => phrase(
+                "Merged “{from}” into “{into}”",
+                &[("from", from), ("into", into)],
+            ),
+            D::Split {
+                original,
+                category: None,
+            } => phrase("Separated “{original}”", &[("original", original)]),
+            D::Split {
+                original,
+                category: Some(category),
+            } => phrase(
+                "Separated “{original}” as {category}",
+                &[("original", original), ("category", &t(category.label()))],
+            ),
+            D::Add { original, .. } => phrase("Added “{original}”", &[("original", original)]),
+            D::Restore(One(v)) => phrase("Restored “{original}”", &[("original", v)]),
+            D::Restore(Many(n)) => phrase("Restored {count} names", &[("count", n)]),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }

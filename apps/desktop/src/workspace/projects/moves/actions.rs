@@ -421,7 +421,7 @@ impl Workspace {
                 }
                 let place = match &moved.project {
                     Some(project) => text::quoted_name(&project.name),
-                    None => text::UNFILED.to_string(),
+                    None => crate::i18n::t(text::UNFILED).to_string(),
                 };
                 let text = match moving {
                     Moving::Undo => text::moved_back(&title, &place),

@@ -456,7 +456,10 @@ pub(crate) const PDF_ENCRYPTION_UNSUPPORTED: &str =
 pub(crate) const PDF_DAMAGED: &str = "This PDF is damaged or incomplete, so it can't be previewed.";
 
 pub(crate) fn encryption_unsupported(scheme: impl Display) -> String {
-    format!("This document uses {scheme} encryption, which mdoc can’t unlock.")
+    crate::i18n::phrase(
+        "This document uses {scheme} encryption, which mdoc can’t unlock.",
+        &[("scheme", &scheme)],
+    )
 }
 
 /// The one sentence the preview pane shows for a failed DOCX preview. The
@@ -673,15 +676,22 @@ pub(crate) fn ocr_summary(
     dpi: impl Display,
     minimum_confidence: impl Display,
 ) -> String {
-    format!(
-        "{} · {} DPI · minimum confidence {} · Force · CPU",
-        model, dpi, minimum_confidence
+    phrase(
+        "{model} · {dpi} DPI · minimum confidence {confidence} · Force · CPU",
+        &[
+            ("model", &model),
+            ("dpi", &dpi),
+            ("confidence", &minimum_confidence),
+        ],
     )
 }
 
 /// A run's pseudonymization settings.
 pub(crate) fn pii_summary(model: impl Display, threshold: impl Display) -> String {
-    format!("{} · threshold {} · CPU", model, threshold)
+    phrase(
+        "{model} · threshold {threshold} · CPU",
+        &[("model", &model), ("threshold", &threshold)],
+    )
 }
 
 /// The report's renderer, in its OCR identity.
@@ -691,7 +701,10 @@ pub(crate) const SPAN_CONFIDENCE: &str = "GLiNER2 span confidence";
 
 /// A pseudonymization run's measurements.
 pub(crate) fn candidates(count: impl Display) -> String {
-    format!("{count} candidates · confidence and count are not accuracy scores")
+    phrase(
+        "{count} candidates · confidence and count are not accuracy scores",
+        &[("count", &count)],
+    )
 }
 
 /// An OCR run's measurements for one page.
@@ -702,9 +715,15 @@ pub(crate) fn page_measurements(
     preparation: impl Display,
     warnings: impl Display,
 ) -> String {
-    format!(
-        "Page {} · render {} ms · recognition {} ms · preparation {} ms · warnings {}",
-        page, render, recognition, preparation, warnings
+    phrase(
+        "Page {page} · render {render} ms · recognition {recognition} ms · preparation {preparation} ms · warnings {warnings}",
+        &[
+            ("page", &page),
+            ("render", &render),
+            ("recognition", &recognition),
+            ("preparation", &preparation),
+            ("warnings", &warnings),
+        ],
     )
 }
 
@@ -716,9 +735,16 @@ pub(crate) fn prediction(
     start: impl Display,
     end: impl Display,
 ) -> String {
-    format!(
-        "{}  [{}]  {:.3}  bytes {}–{}",
-        text, category, confidence, start, end
+    let confidence = format!("{confidence:.3}");
+    phrase(
+        "{text}  [{category}]  {confidence}  bytes {start}–{end}",
+        &[
+            ("text", &text),
+            ("category", &category),
+            ("confidence", &confidence),
+            ("start", &start),
+            ("end", &end),
+        ],
     )
 }
 
@@ -744,9 +770,9 @@ pub(crate) const THRESHOLD_OUT_OF_RANGE: &str =
     "Threshold/confidence must be finite and between 0 and 1.";
 
 pub(crate) fn model_not_ready(model: impl Display) -> String {
-    format!(
-        "{} is not ready. Download/repair it in Settings first.",
-        model
+    phrase(
+        "{model} is not ready. Download/repair it in Settings first.",
+        &[("model", &model)],
     )
 }
 
@@ -759,7 +785,10 @@ pub(crate) const COMPARE_PII_MODELS: &str = "Compare pseudonymization models";
 pub(crate) const NEW_COMPARISON: &str = "New comparison";
 
 pub(crate) fn captured_input(hash: impl Display, snapshot: impl Display) -> String {
-    format!("Captured input SHA-256: {} · {}", hash, snapshot)
+    phrase(
+        "Captured input SHA-256: {hash} · {snapshot}",
+        &[("hash", &hash), ("snapshot", &snapshot)],
+    )
 }
 
 pub(crate) const PDF_SNAPSHOT: &str = "PDF snapshot";
@@ -767,7 +796,7 @@ pub(crate) const MARKDOWN_SNAPSHOT: &str = "Full text";
 
 /// A run's row, numbered from 1.
 pub(crate) fn run_number(number: impl Display) -> String {
-    format!("Run {}", number)
+    phrase("Run {number}", &[("number", &number)])
 }
 
 pub(crate) const MINIMUM_CONFIDENCE: &str = "minimum confidence";

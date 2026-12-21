@@ -259,7 +259,7 @@ impl Workspace {
                     .pt_2()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(category.label())
+                    .child(crate::i18n::t(category.label()))
                     .into_any_element(),
             );
             for row in rows {
@@ -419,7 +419,7 @@ impl Workspace {
             let unmerge = self
                 .page_control(
                     SharedString::from(format!("project-unmerge-{}", member.alias)),
-                    text::UNMERGE,
+                    crate::i18n::t(text::UNMERGE),
                     cx,
                 )
                 .on_click(
@@ -444,7 +444,8 @@ impl Workspace {
         }
         for duplicate in &row.duplicates {
             let other = &duplicate.other;
-            let category = (other.category != name.category).then(|| other.category.label());
+            let category =
+                (other.category != name.category).then(|| crate::i18n::t(other.category.label()));
             let (project, id, into) = (project.to_string(), name.id.clone(), other.id.clone());
             body = body.child(
                 div()
@@ -483,7 +484,10 @@ impl Workspace {
                 } => {
                     let theirs = names.shown(into).map(|n| n.category);
                     match theirs {
-                        Some(theirs) => (text::other_category(theirs.label()), Some(theirs)),
+                        Some(theirs) => (
+                            text::other_category(crate::i18n::t(theirs.label())),
+                            Some(theirs),
+                        ),
                         None => (text::NAME_CHANGED.into(), None),
                     }
                 }
@@ -497,14 +501,14 @@ impl Workspace {
                     .min_w_0()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(warning)
-                    .child(reason),
+                    .child(crate::i18n::message(reason)),
             );
             if let Some(category) = offer {
                 let (project, id) = (project.to_string(), name.id.clone());
                 refused = refused.child(
                     self.page_control(
                         SharedString::from(format!("project-make-{alias}-{}", category.token())),
-                        text::make_it(category.label()),
+                        text::make_it(crate::i18n::t(category.label())),
                         cx,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -763,11 +767,11 @@ impl Workspace {
     pub(super) fn no_names(&self, filter: &str) -> gpui::Div {
         let p = self.window.theme.get().pdf_style();
         empty_line(
-            if filter.is_empty() {
+            crate::i18n::t(if filter.is_empty() {
                 text::NO_NAMES
             } else {
                 text::NO_NAMES_MATCH
-            },
+            }),
             p,
         )
     }

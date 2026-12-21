@@ -118,12 +118,12 @@ pub(crate) fn project_row_tooltip(name: impl Display) -> String {
 
 /// Unfiled's delete button for the chosen documents.
 pub(crate) fn delete_chosen(chosen: impl Display) -> String {
-    format!("Delete {chosen}…")
+    crate::i18n::phrase("Delete {chosen}…", &[("chosen", &chosen)])
 }
 
 /// That button, as a screen reader names it.
 pub(crate) fn delete_chosen_label(chosen: impl Display) -> String {
-    format!("Delete {chosen} documents")
+    crate::i18n::phrase("Delete {chosen} documents", &[("chosen", &chosen)])
 }
 
 /// Unfiled's row that shows the documents past its newest seven.

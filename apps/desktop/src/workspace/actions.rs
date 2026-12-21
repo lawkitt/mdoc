@@ -124,7 +124,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(view) = self.active_view() else {
-            self.notices.post(text::OPEN_BEFORE_COMPARING);
+            self.notices
+                .post(crate::i18n::t(text::OPEN_BEFORE_COMPARING));
             cx.notify();
             return;
         };
@@ -152,7 +153,8 @@ impl Workspace {
                     .cloned()
                     .or_else(|| view.read(cx).session.source.clone());
                 let Some(source) = source else {
-                    self.notices.post(text::OCR_COMPARISON_NEEDS_PDF);
+                    self.notices
+                        .post(crate::i18n::t(text::OCR_COMPARISON_NEEDS_PDF));
                     cx.notify();
                     return;
                 };
@@ -160,7 +162,8 @@ impl Workspace {
             }
             settings::Model::Pii(_) => {
                 if !view.read(cx).can_copy_markdown() {
-                    self.notices.post(text::CONVERT_BEFORE_COMPARING);
+                    self.notices
+                        .post(crate::i18n::t(text::CONVERT_BEFORE_COMPARING));
                     cx.notify();
                     return;
                 }
@@ -204,13 +207,13 @@ impl Workspace {
                             ..Default::default()
                         },
                         move |window, cx| {
-                            window.set_window_title(
+                            window.set_window_title(crate::i18n::t(
                                 if matches!(input, comparison::Input::Pdf(_)) {
                                     text::COMPARE_OCR_TITLE
                                 } else {
                                     text::COMPARE_PSEUDONYMIZATION_TITLE
                                 },
-                            );
+                            ));
                             let view = cx.new(|cx| {
                                 comparison_ui::View::new(
                                     (input, hash),
@@ -230,7 +233,7 @@ impl Workspace {
             }
             Err(e) => {
                 let _ = this.update(cx, |this, cx| {
-                    this.notices.post(e);
+                    this.notices.post(crate::i18n::message(e));
                     cx.notify();
                 });
             }

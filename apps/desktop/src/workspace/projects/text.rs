@@ -9,17 +9,20 @@ use crate::i18n::{localized, phrase, t};
 
 /// An export that could not read its Project.
 pub(crate) fn export_failed(error: impl std::fmt::Display) -> String {
-    format!("Could not export the Project: {error}")
+    phrase(
+        "Could not export the Project: {error}",
+        &[("error", &error)],
+    )
 }
 /// The folder picker's button.
 pub(crate) fn export_here(name: &str) -> String {
-    format!("Export \u{201c}{name}\u{201d} Here")
+    phrase("Export “{name}” Here", &[("name", &name)])
 }
 /// The folder picker did not open.
 pub(crate) fn chooser_failed(name: &str, error: impl std::fmt::Display) -> String {
-    format!(
-        "Could not export \u{201c}{name}\u{201d}: the folder chooser \
-         didn't open. {error}"
+    phrase(
+        "Could not export “{name}”: the folder chooser didn't open. {error}",
+        &[("name", &name), ("error", &error)],
     )
 }
 /// A title in curly quotes, as a notice lists it.
@@ -29,10 +32,9 @@ pub(crate) fn quoted(title: impl std::fmt::Display) -> String {
 
 /// Why an export did not start: these could not be saved first.
 pub(crate) fn unsaved_notice(name: &str, unsaved: &[String]) -> String {
-    format!(
-        "Could not export \u{201c}{name}\u{201d}: {} could not be saved, so the export \
-         would miss the latest changes. Nothing was exported.",
-        unsaved.join(", ")
+    phrase(
+        "Could not export “{name}”: {unsaved} could not be saved, so the export would miss the latest changes. Nothing was exported.",
+        &[("name", &name), ("unsaved", &unsaved.join(", "))],
     )
 }
 
@@ -43,19 +45,31 @@ pub(crate) fn exported_notice(
 ) -> String {
     let exported = match exported {
         Ok(exported) => exported,
-        Err(error) => return format!("Could not export \u{201c}{name}\u{201d}: {error}"),
+        Err(error) => {
+            return phrase(
+                "Could not export “{name}”: {error}",
+                &[("name", &name), ("error", &error)],
+            );
+        }
     };
     let folder = dunce::simplified(&exported.folder).display().to_string();
-    let written = match exported.documents {
+    let n = exported.documents;
+    let written = localized("{n} documents", &[("n", &n)], || match n {
         1 => "1 document".to_string(),
         n => format!("{n} documents"),
-    };
-    let mut notice = format!("Exported {written} of \u{201c}{name}\u{201d} to {folder}.");
+    });
+    let mut notice = phrase(
+        "Exported {written} of “{name}” to {folder}.",
+        &[("written", &written), ("name", &name), ("folder", &folder)],
+    );
     if !exported.failed.is_empty() {
         let failed: Vec<String> = (exported.failed.iter())
             .map(|(title, error)| format!("\u{201c}{title}\u{201d} ({error})"))
             .collect();
-        notice.push_str(&format!(" Not written in full: {}.", failed.join(", ")));
+        notice.push_str(&phrase(
+            " Not written in full: {failed}.",
+            &[("failed", &failed.join(", "))],
+        ));
     }
     notice
 }
@@ -305,7 +319,10 @@ pub(crate) fn forget_button(count: usize) -> &'static str {
 /// Forget's answer after another window or app merged or forgot that
 /// identity meanwhile (#1706).
 pub(crate) fn forget_identity_gone(alias: &str) -> String {
-    format!("Nothing was forgotten: another window or app changed “{alias}” since you were asked.")
+    phrase(
+        "Nothing was forgotten: another window or app changed “{alias}” since you were asked.",
+        &[("alias", &alias)],
+    )
 }
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
@@ -316,14 +333,20 @@ pub(crate) const UNUSED: &str = "Unused";
 /// (Decision 25), with its category when that differs (Decision 75).
 pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
     match category {
-        Some(category) => format!("Same name as {alias} ({category})"),
-        None => format!("Same name as {alias}"),
+        Some(category) => phrase(
+            "Same name as {alias} ({category})",
+            &[("alias", &alias), ("category", &category)],
+        ),
+        None => phrase("Same name as {alias}", &[("alias", &alias)]),
     }
 }
 pub(crate) const MERGE: &str = "Merge";
 /// A name linked into the row's, with its Unmerge.
 pub(crate) fn merged_name(alias: &str, wording: &str) -> String {
-    format!("Merged: {alias} · {wording}")
+    phrase(
+        "Merged: {alias} · {wording}",
+        &[("alias", &alias), ("wording", &wording)],
+    )
 }
 pub(crate) const UNMERGE: &str = "Unmerge";
 pub(crate) const RENAME_NAME: &str = "Rename";
@@ -331,17 +354,23 @@ pub(crate) const NEW_ALIAS: &str = "New alias";
 pub(crate) const SAVE_ALIAS: &str = "Save";
 /// A rename to an alias another name holds or held (Decision 27).
 pub(crate) fn alias_held(alias: &str) -> String {
-    format!("{alias} is another name's alias, given to it or used before. Choose another alias.")
+    phrase(
+        "{alias} is another name's alias, given to it or used before. Choose another alias.",
+        &[("alias", &alias)],
+    )
 }
 pub(crate) const INVALID_ALIAS: &str =
     "An alias starts with a letter and holds only letters, digits, - and _.";
 /// Merge refused across categories (Decision 48): the user changes one first.
 pub(crate) fn other_category(theirs: &str) -> String {
-    format!("That name's category is {theirs}. Give this one the same category first, then merge.")
+    phrase(
+        "That name's category is {theirs}. Give this one the same category first, then merge.",
+        &[("theirs", &theirs)],
+    )
 }
 /// Gives the row's name the other's category.
 pub(crate) fn make_it(category: &str) -> String {
-    format!("Change to {category}")
+    phrase("Change to {category}", &[("category", &category)])
 }
 /// Any other refusal: the list changed under the action.
 pub(crate) const NAME_CHANGED: &str = "That name changed meanwhile. Try again.";
@@ -403,22 +432,33 @@ pub(crate) fn day_month(day: impl std::fmt::Display, month: usize) -> String {
 
 /// Projects that could not be read when the Vault opened.
 pub(crate) fn projects_not_opened(failed: usize) -> String {
-    if failed == 1 {
-        "1 Project could not be opened. It is damaged or saved with another key.".into()
-    } else {
-        format!(
-            "{failed} Projects could not be opened. They are damaged or saved with \
-                     another key."
-        )
-    }
+    localized(
+        "{failed} Projects could not be opened. They are damaged or saved with another key.",
+        &[("failed", &failed)],
+        || {
+            if failed == 1 {
+                "1 Project could not be opened. It is damaged or saved with another key.".into()
+            } else {
+                format!(
+                    "{failed} Projects could not be opened. They are damaged or saved with another key."
+                )
+            }
+        },
+    )
 }
 /// A move that could not start.
 pub(crate) fn could_not_move_curly(title: &str, error: impl std::fmt::Display) -> String {
-    format!("Could not move \u{201c}{title}\u{201d}: {error}")
+    phrase(
+        "Could not move “{title}”: {error}",
+        &[("title", &title), ("error", &error)],
+    )
 }
 /// A move the Vault refused.
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {
-    format!("Could not move “{title}”: {error}")
+    phrase(
+        "Could not move “{title}”: {error}",
+        &[("title", &title), ("error", &error)],
+    )
 }
 /// Asks before a move to Project `place`, which forgot `names`.
 pub(crate) fn forgotten_there(names: &[&str], place: &str) -> String {
@@ -452,24 +492,43 @@ pub(crate) const MOVE: &str = "Move";
 pub(crate) const UNFILED: &str = "Unfiled";
 /// The toast after an Undo.
 pub(crate) fn moved_back(title: &str, place: &str) -> String {
-    format!("“{title}” moved back to {place}.")
+    phrase(
+        "“{title}” moved back to {place}.",
+        &[("title", &title), ("place", &place)],
+    )
 }
 /// The toast after a move, with the aliases it renumbered.
 pub(crate) fn moved(title: &str, place: &str, renumbered: usize) -> String {
     if renumbered > 0 {
-        format!(
-            "“{title}” moved to {place}. {renumbered} {} renumbered to fit.",
-            if renumbered == 1 { "alias" } else { "aliases" }
+        localized(
+            "“{title}” moved to {place}. {renumbered} aliases renumbered to fit.",
+            &[
+                ("title", &title),
+                ("place", &place),
+                ("renumbered", &renumbered),
+            ],
+            || {
+                format!(
+                    "“{title}” moved to {place}. {renumbered} {} renumbered to fit.",
+                    if renumbered == 1 { "alias" } else { "aliases" }
+                )
+            },
         )
     } else {
-        format!("“{title}” moved to {place}.")
+        phrase(
+            "“{title}” moved to {place}.",
+            &[("title", &title), ("place", &place)],
+        )
     }
 }
 /// A move took apart names merged where the document came from: the place
 /// it joined holds them apart, and a move links no two names there (#1527
 /// Decision 21).
 pub(crate) fn merged_names_apart(title: &str) -> String {
-    format!("Names merged where “{title}” came from are apart here. You can merge them again.")
+    phrase(
+        "Names merged where “{title}” came from are apart here. You can merge them again.",
+        &[("title", &title)],
+    )
 }
 /// Deleting a Project: the question.
 pub(crate) fn delete_project_question(name: &str) -> String {
@@ -520,14 +579,17 @@ fn with_reply_warning(choice: String, documents: usize, n: usize) -> String {
 pub(crate) const DELETE_DOCUMENTS: &str = "Delete Documents";
 /// A delete whose member could not be saved first.
 pub(crate) fn delete_member_not_saved(name: &str, error: impl std::fmt::Display) -> String {
-    format!(
-        "Could not delete the Project: \u{201c}{name}\u{201d} could not be \
-                         saved first, so nothing was moved. {error}"
+    phrase(
+        "Could not delete the Project: “{name}” could not be saved first, so nothing was moved. {error}",
+        &[("name", &name), ("error", &error)],
     )
 }
 /// A delete the Vault refused.
 pub(crate) fn could_not_delete(error: impl std::fmt::Display) -> String {
-    format!("Could not delete the Project: {error}")
+    phrase(
+        "Could not delete the Project: {error}",
+        &[("error", &error)],
+    )
 }
 /// A delete whose members changed after its question.
 pub(crate) const DELETE_CHANGED: &str = "The Project's documents or AI replies changed before it was deleted, \

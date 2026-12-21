@@ -410,6 +410,7 @@ impl DocumentView {
             self.preview
                 .message()
                 .cloned()
+                .map(crate::i18n::message)
                 .unwrap_or_else(|| t(text::NO_PREVIEW_TITLE).into())
         };
         div()
@@ -440,6 +441,7 @@ impl DocumentView {
     ) -> gpui::AnyElement {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
+        let detail = crate::i18n::message(detail);
         let accent = if failure {
             style::markdown_style(theme).alert_caution
         } else {

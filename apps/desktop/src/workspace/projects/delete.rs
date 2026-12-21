@@ -338,7 +338,7 @@ impl Workspace {
         for member in members {
             self.projects.moving.remove(member);
         }
-        self.notices.post(text::DELETE_CHANGED);
+        self.notices.post(crate::i18n::t(text::DELETE_CHANGED));
         self.delete_project(project_id, window, cx);
         cx.notify();
         Ran::Ended

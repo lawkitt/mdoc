@@ -213,7 +213,7 @@ impl Workspace {
                     .py_1()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                     .text_color(p.header_muted)
-                    .child(text::NO_NAMES_TO_CHOOSE),
+                    .child(crate::i18n::t(text::NO_NAMES_TO_CHOOSE)),
             );
         }
         // A long list scrolls; the question and Leave unresolved stay.
@@ -242,11 +242,16 @@ impl Workspace {
             );
         }
         panel = panel.child(ui::menu_divider(theme)).child(
-            ui::control("reply-alias-leave", text::LEAVE_UNRESOLVED, theme, true)
-                .when(cfg!(test), |v| {
-                    v.debug_selector(|| "reply-alias-leave".into())
-                })
-                .on_click(cx.listener(|this, _, window, cx| this.close_alias_menu(window, cx))),
+            ui::control(
+                "reply-alias-leave",
+                crate::i18n::t(text::LEAVE_UNRESOLVED),
+                theme,
+                true,
+            )
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "reply-alias-leave".into())
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.close_alias_menu(window, cx))),
         );
         Some(
             ui::popover(

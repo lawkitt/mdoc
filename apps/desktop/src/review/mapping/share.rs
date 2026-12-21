@@ -607,54 +607,63 @@ impl DocumentView {
     /// Hovering a replacement shows what it is; a click opens the mention
     /// bar.
     pub(crate) fn replacement_tip(&self, window: &Window, cx: &App) -> Option<AnyElement> {
-        let annotation = self.editor.read(cx).hovered_annotation()?;
-        // While the popup is open a click moves it; tips would only stack
-        // over it.
-        if self.pii.popup.is_some() {
+        let editor = self.editor.read(cx);
+        let annotation = editor.hovered_annotation()?;
+        let bounds = editor.annotation_bounds(annotation)?;
+        // The last hover can outlive the pointer or window focus.
+        if self.pii.popup.is_some()
+            || !window.is_window_active()
+            || !bounds.contains(&window.mouse_position())
+        {
             return None;
         }
         let review = &self.pii.review;
-        let kept = annotation & KEPT_ID != 0;
-        let (alias, category, applied) = if kept {
-            // A kept original: its entity's name, from the review
-            // or the record taken when it was unticked.
+        let (category, label) = if annotation & KEPT_ID != 0 {
             let Some(Selection::Kept {
                 identity, original, ..
             }) = self.kept_selection((annotation & !KEPT_ID) as usize)
             else {
                 return None;
             };
-            match review.identity(identity) {
-                Some(i) => (i.alias.clone(), i.category, false),
-                None => {
-                    let name = self.pii.mapping.kept_names.get(&original)?;
-                    (name.alias.clone(), name.category, false)
-                }
+            let category = review.identity(identity).map(|i| i.category).or_else(|| {
+                self.pii
+                    .mapping
+                    .kept_names
+                    .get(&original)
+                    .map(|n| n.category)
+            })?;
+            (category, t(text::KEPT_AS_WRITTEN).to_owned())
+        } else if annotation & APPLIED_ID != 0 {
+            let occurrence = review.applied_occurrence(annotation & !APPLIED_ID)?;
+            let identity = review.identity(occurrence.step.identity)?;
+            if editor.text().get(occurrence.range.clone())? != occurrence.step.after.as_ref() {
+                return None;
             }
-        } else {
-            let (identity, applied) = if annotation & APPLIED_ID != 0 {
-                (
-                    review
-                        .applied_occurrence(annotation & !APPLIED_ID)?
-                        .step
-                        .identity,
-                    true,
-                )
+            // For AI already shows the alias. Use this occurrence's current
+            // wording, never a different spelling or a forgotten name.
+            let label = if self.pii.for_ai() {
+                match review.split_wording(occurrence) {
+                    Ok(original) if original.as_ref() != occurrence.step.after.as_ref() => {
+                        phrase("Original: {original}", &[("original", &original)])
+                    }
+                    _ => t("Replaced").to_owned(),
+                }
             } else {
-                let candidate = review.candidate(annotation)?;
-                (
-                    review.occurrence_identity(candidate.variant, &candidate.range)?,
-                    false,
+                localized(
+                    "Replaced with {alias}",
+                    &[("alias", &identity.alias)],
+                    || text::replaced_with(&identity.alias),
                 )
             };
-            let identity = review.identity(identity)?;
-            (identity.alias.clone(), identity.category, applied)
+            (identity.category, label)
+        } else {
+            let candidate = review.candidate(annotation)?;
+            let id = review.occurrence_identity(candidate.variant, &candidate.range)?;
+            (
+                review.identity(id)?.category,
+                t(text::NEEDS_REVIEW).to_owned(),
+            )
         };
-        let bounds = self.editor.read(cx).annotation_bounds(annotation)?;
-        // The editor keeps its last hover when the pointer leaves it.
-        if !bounds.contains(&window.mouse_position()) {
-            return None;
-        }
         let theme = self.theme.get();
         let p = theme.palette();
         Some(
@@ -676,26 +685,18 @@ impl DocumentView {
                             .text_color(p.text)
                             .shadow(crate::ui::tokens::floating_shadow(theme))
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            // The state alone (#1432): what the click opens
-                            // tells the rest.
+                            .max_w((window.viewport_size().width - px(16.)).min(px(480.)))
                             .flex()
                             .items_center()
                             .gap(px(6.))
                             .child(
                                 div()
                                     .size(px(7.))
+                                    .flex_shrink_0()
                                     .rounded_full()
                                     .bg(theme.category(category)),
                             )
-                            .child(if kept {
-                                t(text::KEPT_AS_WRITTEN).to_string()
-                            } else if applied {
-                                localized("Replaced with {alias}", &[("alias", &alias)], || {
-                                    text::replaced_with(&alias)
-                                })
-                            } else {
-                                t(text::NEEDS_REVIEW).to_string()
-                            }),
+                            .child(div().min_w_0().text_ellipsis().child(label)),
                         cx,
                     )),
             )

@@ -107,24 +107,34 @@ pub(crate) fn untitled_file(number: usize) -> String {
     }
 }
 /// A document, or its source, that could not be read from the Vault.
-pub(crate) fn could_not_open(error: impl std::fmt::Display) -> String {
-    format!("Could not open the document. {error}")
+pub(crate) fn could_not_open(
+    language: crate::i18n::Language,
+    error: impl std::fmt::Display,
+) -> String {
+    language
+        .translate("Could not open the document. {error}")
+        .replace("{error}", &error.to_string())
 }
-pub(crate) fn source_not_opened(error: impl std::fmt::Display) -> String {
-    format!("Could not open the document's source. {error}")
+pub(crate) fn source_not_opened(
+    language: crate::i18n::Language,
+    error: impl std::fmt::Display,
+) -> String {
+    language
+        .translate("Could not open the document's source. {error}")
+        .replace("{error}", &error.to_string())
 }
 /// Where the Original would be when the original can't be shown.
 pub(crate) const ORIGINAL_MISSING: &str = "The original file is missing from the Vault, so it can't be shown. \
                          The text is not affected.";
-pub(crate) fn original_not_opened(error: impl std::fmt::Display) -> String {
-    format!(
-        "The original file could not be opened, so it can't be shown. The \
-                         text is not affected. {error}"
-    )
+pub(crate) fn original_not_opened(
+    language: crate::i18n::Language,
+    error: impl std::fmt::Display,
+) -> String {
+    language.translate("The original file could not be opened, so it can't be shown. The text is not affected. {error}").replace("{error}", &error.to_string())
 }
 /// A tab that waited for the Vault, when it can't be had.
 pub(crate) fn document_cannot_open(why: impl std::fmt::Display) -> String {
-    format!("This document can't open. {why}")
+    phrase("This document can't open. {why}", &[("why", &why)])
 }
 
 // ---- The quit and the session -----------------------------------------------

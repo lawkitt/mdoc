@@ -1,6 +1,7 @@
 //! How the Model comparison window draws: the models to compare and their
 //! settings, the run and export controls, and the results.
 use super::{CloseComparison, View};
+use crate::i18n::{t, translation};
 use crate::{
     document::{
         comparison::{Config, Input},
@@ -72,14 +73,20 @@ impl Render for View {
                             .flex_1()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_HEADING))
                             .child(if is_ocr {
-                                text::COMPARE_OCR_MODELS
+                                t(text::COMPARE_OCR_MODELS)
                             } else {
-                                text::COMPARE_PII_MODELS
+                                t(text::COMPARE_PII_MODELS)
                             }),
                     )
                     .child(
-                        control("new-comparison", text::NEW_COMPARISON, theme, !self.running)
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        control(
+                            "new-comparison",
+                            t(text::NEW_COMPARISON),
+                            theme,
+                            !self.running,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 if this.running {
                                     return;
                                 }
@@ -92,15 +99,15 @@ impl Render for View {
                                 let _ = owner.update(cx, |owner, cx| {
                                     owner.open_comparison(kind, window, cx)
                                 });
-                            })),
+                            },
+                        )),
                     )
                     .child(
-                        control("close-comparison", crate::ui::text::CLOSE, theme, true).on_click(
-                            cx.listener(|this, _, window, _| {
+                        control("close-comparison", t(crate::ui::text::CLOSE), theme, true)
+                            .on_click(cx.listener(|this, _, window, _| {
                                 this.cancel.store(true, Ordering::Relaxed);
                                 window.remove_window();
-                            }),
-                        ),
+                            })),
                     ),
             )
             .child(
@@ -109,9 +116,9 @@ impl Render for View {
                     .child(text::captured_input(
                         &self.input_hash,
                         if is_ocr {
-                            text::PDF_SNAPSHOT
+                            t(text::PDF_SNAPSHOT)
                         } else {
-                            text::MARKDOWN_SNAPSHOT
+                            t(text::MARKDOWN_SNAPSHOT)
                         },
                     )),
             )
@@ -177,9 +184,9 @@ impl Render for View {
                                         crate::ui::tokens::TEXT_CAPTION,
                                     ))
                                     .child(if is_ocr {
-                                        text::MINIMUM_CONFIDENCE
+                                        t(text::MINIMUM_CONFIDENCE)
                                     } else {
-                                        text::THRESHOLD
+                                        t(text::THRESHOLD)
                                     }),
                             )
                             .child(
@@ -213,7 +220,7 @@ impl Render for View {
                                 }))
                             })
                             .child(
-                                control(("qa-run", index), text::RUN, theme, !self.running)
+                                control(("qa-run", index), t(text::RUN), theme, !self.running)
                                     .on_click(
                                         cx.listener(move |this, _, _, cx| {
                                             this.run(vec![index], cx)
@@ -224,7 +231,7 @@ impl Render for View {
             )
             .when(is_ocr, |v| {
                 v.child(
-                    div().flex().gap_2().child(text::PAGES).child(
+                    div().flex().gap_2().child(t(text::PAGES)).child(
                         div()
                             .w(px(170.))
                             .border_1()
@@ -240,7 +247,7 @@ impl Render for View {
                                                 .collect::<Vec<_>>()
                                                 .join(", ")
                                         })
-                                        .unwrap_or_else(|| text::ALL_PAGES_FROZEN.into()),
+                                        .unwrap_or_else(|| t(text::ALL_PAGES_FROZEN).into()),
                                 )
                             }),
                     ),
@@ -251,13 +258,13 @@ impl Render for View {
                     .flex()
                     .gap_2()
                     .child(
-                        control("run-both", text::RUN_BOTH, theme, !self.running)
+                        control("run-both", t(text::RUN_BOTH), theme, !self.running)
                             .on_click(cx.listener(|this, _, _, cx| this.run(vec![0, 1], cx))),
                     )
                     .child(
                         control(
                             "cancel-comparison",
-                            crate::ui::text::CANCEL,
+                            t(crate::ui::text::CANCEL),
                             theme,
                             self.running,
                         )
@@ -271,7 +278,7 @@ impl Render for View {
                     .child(
                         control(
                             "export-comparison",
-                            text::EXPORT_REPORT,
+                            t(text::EXPORT_REPORT),
                             theme,
                             !self.records.is_empty(),
                         )
@@ -281,7 +288,7 @@ impl Render for View {
                         v.child(
                             control(
                                 "export-ocr-markdown",
-                                text::SAVE_MARKDOWN,
+                                t(text::SAVE_MARKDOWN),
                                 theme,
                                 !self.records.is_empty(),
                             )
@@ -293,9 +300,9 @@ impl Render for View {
                         v.child(ui::activity(
                             "comparison-activity",
                             if self.cancel.load(Ordering::Relaxed) {
-                                text::CANCELLING_AFTER_STEP
+                                t(text::CANCELLING_AFTER_STEP)
                             } else {
-                                text::COMPARING_MODELS
+                                t(text::COMPARING_MODELS)
                             },
                             theme,
                         ))
@@ -305,7 +312,7 @@ impl Render for View {
                 v.child(
                     div()
                         .text_color(style::markdown_style(theme).alert_warning)
-                        .child(e),
+                        .child(translation(&e).unwrap_or(&e).to_owned()),
                 )
             })
             .child(
@@ -337,7 +344,7 @@ impl Render for View {
                         .flex()
                         .gap_2()
                         .child(
-                            control("show-raw-ocr", text::RECOGNITION_OUTPUT, theme, true)
+                            control("show-raw-ocr", t(text::RECOGNITION_OUTPUT), theme, true)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.raw = true;
                                     this.update_display();
@@ -345,7 +352,7 @@ impl Render for View {
                                 })),
                         )
                         .child(
-                            control("show-prepared-ocr", text::PREPARED_MARKDOWN, theme, true)
+                            control("show-prepared-ocr", t(text::PREPARED_MARKDOWN), theme, true)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.raw = false;
                                     this.update_display();
@@ -388,7 +395,7 @@ impl Render for View {
                 )
             })
             .when(self.records.is_empty(), |v| {
-                v.child(div().flex_1().child(text::RESULTS_READ_ONLY))
+                v.child(div().flex_1().child(t(text::RESULTS_READ_ONLY)))
             })
     }
 }

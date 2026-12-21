@@ -825,7 +825,7 @@ impl DocumentView {
                             div()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(style::markdown_style(theme).alert_warning)
-                                .child(error),
+                                .child(crate::i18n::message(error)),
                         )
                     })
                     .children(self.project_names_section(cx))

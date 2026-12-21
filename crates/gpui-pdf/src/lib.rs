@@ -1016,6 +1016,7 @@ pub struct PdfView {
     style: PdfStyleFn,
     quality: PdfQualityFn,
     loading_indicator: Option<Rc<dyn Fn(SharedString) -> gpui::AnyElement>>,
+    ui_label: fn(&'static str) -> &'static str,
     /// The parsed PDF (shared with the background render tasks); `None` until the
     /// off-thread load finishes.
     pdf: Option<Arc<Document>>,
@@ -1222,6 +1223,7 @@ impl PdfView {
             style,
             quality,
             loading_indicator: None,
+            ui_label: std::convert::identity,
             pdf: None,
             locked: false,
             unsupported_encryption: false,
@@ -1462,6 +1464,15 @@ impl PdfView {
     /// succeed) rather than parsing it (it fails the same way every time).
     pub fn load_error_retryable(&self) -> bool {
         self.load_error_retryable
+    }
+
+    /// Supply live translations for the viewer's interface copy.
+    pub fn set_ui_labels(&mut self, label: fn(&'static str) -> &'static str) {
+        self.ui_label = label;
+    }
+
+    fn ui_label(&self, key: &'static str) -> &'static str {
+        (self.ui_label)(key)
     }
 
     /// Customize active load feedback without changing parsing or page scheduling.
@@ -2218,27 +2229,27 @@ impl PdfView {
     /// A tool's menu label: its name, with the zoom where it helps.
     fn tool_label(&self, tool: Tool) -> SharedString {
         match tool {
-            Tool::Outline => "Document outline".into(),
-            Tool::Prev => "Previous page".into(),
-            Tool::Page => "Go to page…".into(),
-            Tool::Next => "Next page".into(),
-            Tool::ZoomOut => "Zoom out".into(),
-            Tool::ZoomReset => {
-                format!("Reset zoom ({}%)", (self.zoom * 100.0).round() as i32).into()
-            }
-            Tool::ZoomIn => "Zoom in".into(),
-            Tool::FitWidth => "Fit width".into(),
-            Tool::FitPage => "Fit page".into(),
+            Tool::Outline => self.ui_label("Document outline").into(),
+            Tool::Prev => self.ui_label("Previous page").into(),
+            Tool::Page => self.ui_label("Go to page…").into(),
+            Tool::Next => self.ui_label("Next page").into(),
+            Tool::ZoomOut => self.ui_label("Zoom out").into(),
+            Tool::ZoomReset => self
+                .ui_label("Reset zoom ({n}%)")
+                .replace("{n}", &((self.zoom * 100.0).round() as i32).to_string())
+                .into(),
+            Tool::ZoomIn => self.ui_label("Zoom in").into(),
+            Tool::FitWidth => self.ui_label("Fit width").into(),
+            Tool::FitPage => self.ui_label("Fit page").into(),
             Tool::Tone => self.tone_label().into(),
-            Tool::Find => "Find".into(),
-            Tool::More => "Original options".into(),
+            Tool::Find => self.ui_label("Find").into(),
+            Tool::More => self.ui_label("Original options").into(),
         }
     }
 
-    /// One name for the paper toggle, checked while it is on: a label that
-    /// flipped to the opposite action read as the wrong state.
+    /// One name for the paper toggle, checked while it is on.
     fn tone_label(&self) -> &'static str {
-        "Original paper"
+        self.ui_label("Original paper")
     }
 
     /// Whether a toggle tool is on (`None` for plain actions).
@@ -2303,7 +2314,7 @@ impl PdfView {
             match end {
                 true => resting_control(id, label, style)
                     .when(cfg!(test), |v| v.debug_selector(move || id.into()))
-                    .aria_label(format!("{name}, unavailable"))
+                    .aria_label(self.ui_label("{name}, unavailable").replace("{name}", name))
                     .opacity(0.35)
                     .cursor(gpui::CursorStyle::Arrow),
                 false => self.control(id, label).aria_label(name).on_click(click),
@@ -2314,45 +2325,55 @@ impl PdfView {
                 .page_counter(total, current, style, cx)
                 .into_any_element(),
             Tool::Outline => on(self.control("pdf-toc", "≡"))
-                .aria_label("Document outline")
+                .aria_label(self.ui_label("Document outline"))
                 .on_click(cx.listener(action))
-                .tooltip(self.tip("Table of contents"))
+                .tooltip(self.tip(self.ui_label("Table of contents")))
                 .into_any_element(),
-            Tool::Prev => arrow("pdf-prev", "‹", "Previous page", current == 0)
-                .tooltip(self.tip("Previous page (PageUp)"))
-                .into_any_element(),
-            Tool::Next => arrow("pdf-next", "›", "Next page", current + 1 >= total)
-                .tooltip(self.tip("Next page (PageDown)"))
-                .into_any_element(),
+            Tool::Prev => arrow(
+                "pdf-prev",
+                "‹",
+                self.ui_label("Previous page"),
+                current == 0,
+            )
+            .tooltip(self.tip(self.ui_label("Previous page (PageUp)")))
+            .into_any_element(),
+            Tool::Next => arrow(
+                "pdf-next",
+                "›",
+                self.ui_label("Next page"),
+                current + 1 >= total,
+            )
+            .tooltip(self.tip(self.ui_label("Next page (PageDown)")))
+            .into_any_element(),
             Tool::ZoomOut => self
                 .control("pdf-zoom-out", "−")
-                .aria_label("Zoom out")
+                .aria_label(self.ui_label("Zoom out"))
                 .on_click(cx.listener(action))
-                .tooltip(self.tip("Zoom out (⌘−)"))
+                .tooltip(self.tip(self.ui_label("Zoom out (⌘−)")))
                 .into_any_element(),
             Tool::ZoomReset => self
                 .control(
                     "pdf-zoom-reset",
                     format!("{}%", (self.zoom * 100.0).round() as i32),
                 )
-                .aria_label("Reset zoom")
+                .aria_label(self.ui_label("Reset zoom"))
                 .on_click(cx.listener(action))
-                .tooltip(self.tip("Reset zoom (⌘0)"))
+                .tooltip(self.tip(self.ui_label("Reset zoom (⌘0)")))
                 .into_any_element(),
             Tool::ZoomIn => self
                 .control("pdf-zoom-in", "+")
-                .aria_label("Zoom in")
+                .aria_label(self.ui_label("Zoom in"))
                 .on_click(cx.listener(action))
-                .tooltip(self.tip(if cfg!(target_os = "macos") {
+                .tooltip(self.tip(self.ui_label(if cfg!(target_os = "macos") {
                     "Zoom in (⌘+)"
                 } else {
                     "Zoom in (Ctrl+=)"
-                }))
+                })))
                 .into_any_element(),
             Tool::FitWidth => on(self.control("pdf-fit-width", "↔"))
-                .aria_label("Fit width")
+                .aria_label(self.ui_label("Fit width"))
                 .on_click(cx.listener(action))
-                .tooltip(self.tip("Fit width"))
+                .tooltip(self.tip(self.ui_label("Fit width")))
                 .into_any_element(),
             // "⤢" drew at about half the size of its neighbours.
             Tool::FitPage => on(self.control("pdf-fit-page", "").child(
@@ -2361,9 +2382,9 @@ impl PdfView {
                     .size(px(13.0))
                     .text_color(style.header_fg),
             ))
-            .aria_label("Fit page")
+            .aria_label(self.ui_label("Fit page"))
             .on_click(cx.listener(action))
-            .tooltip(self.tip("Fit page"))
+            .tooltip(self.tip(self.ui_label("Fit page")))
             .into_any_element(),
             Tool::Tone => on(self.control("pdf-page-tone", "◐"))
                 .aria_label(self.tone_label())
@@ -2378,9 +2399,9 @@ impl PdfView {
                     .size(px(14.0))
                     .text_color(style.header_fg),
             ))
-            .aria_label("Find")
+            .aria_label(self.ui_label("Find"))
             .on_click(cx.listener(action))
-            .tooltip(self.tip("Find in source"))
+            .tooltip(self.tip(self.ui_label("Find in source")))
             .into_any_element(),
             Tool::More => div().into_any_element(),
         }
@@ -2418,7 +2439,7 @@ impl PdfView {
             })
             .flex_shrink_0()
             .role(gpui::Role::Button)
-            .aria_label("Go to page")
+            .aria_label(self.ui_label("Go to page"))
             .key_context("PdfControl")
             .tab_index(0)
             // Short counts keep it small; longer ones grow it.
@@ -2440,7 +2461,7 @@ impl PdfView {
             .hover(|s| s.bg(style.placeholder_bg))
             .child(counter_label)
             .on_click(cx.listener(|this, _, window, cx| this.run_tool(Tool::Page, window, cx)))
-            .tooltip(self.tip("Go to page (⌘⌥G)"))
+            .tooltip(self.tip(self.ui_label("Go to page (⌘⌥G)")))
     }
 
     /// The More button, with its menu of `overflow` below it while open.
@@ -2455,7 +2476,7 @@ impl PdfView {
         let button = self
             .control("pdf-more", "⋯")
             .track_focus(&self.more_focus)
-            .aria_label("Original options")
+            .aria_label(self.ui_label("Original options"))
             .aria_expanded(self.more_open)
             .when(self.more_open, |c| c.bg(style.placeholder_bg))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2467,7 +2488,9 @@ impl PdfView {
                 }
                 cx.notify();
             }))
-            .when(!self.more_open, |c| c.tooltip(self.tip("Original options")))
+            .when(!self.more_open, |c| {
+                c.tooltip(self.tip(self.ui_label("Original options")))
+            })
             .child(
                 gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
                     .absolute()
@@ -2479,7 +2502,7 @@ impl PdfView {
                 .id("pdf-more-menu")
                 .when(cfg!(test), |v| v.debug_selector(|| "pdf-more-menu".into()))
                 .role(gpui::Role::Menu)
-                .aria_label("Original options")
+                .aria_label(self.ui_label("Original options"))
                 .key_context("PdfMenu")
                 .on_action(
                     cx.listener(|this, _: &MenuNext, window, cx| this.step_more(false, window, cx)),
@@ -2725,7 +2748,12 @@ impl Render for PdfView {
         let style = (self.style)();
 
         if let Some(err) = &self.load_error {
-            return load_failed(style, err.clone()).into_any_element();
+            return load_failed(
+                style,
+                err.clone(),
+                self.ui_label("This PDF couldn’t be opened"),
+            )
+            .into_any_element();
         }
         if self.dims.is_empty() {
             return div()
@@ -2735,8 +2763,8 @@ impl Render for PdfView {
                 .justify_center()
                 .bg(style.bg)
                 .child(self.loading_indicator.as_ref().map_or_else(
-                    || loading(style).into_any_element(),
-                    |render| render("Loading PDF…".into()),
+                    || loading(style, self.ui_label("Loading PDF…")).into_any_element(),
+                    |render| render(self.ui_label("Loading PDF…").into()),
                 ))
                 .into_any_element();
         }
@@ -2805,15 +2833,27 @@ impl Render for PdfView {
                                 || {
                                     div()
                                         .text_color(style.placeholder_fg)
-                                        .child(format!("Page {}", i + 1))
+                                        .child(
+                                            self.ui_label("Page {n}")
+                                                .replace("{n}", &(i + 1).to_string()),
+                                        )
                                         .into_any_element()
                                 },
-                                |render| render(format!("Preparing page {}…", i + 1).into()),
+                                |render| {
+                                    render(
+                                        self.ui_label("Preparing page {n}…")
+                                            .replace("{n}", &(i + 1).to_string())
+                                            .into(),
+                                    )
+                                },
                             )
                         } else {
                             div()
                                 .text_color(style.placeholder_fg)
-                                .child(format!("Page {}", i + 1))
+                                .child(
+                                    self.ui_label("Page {n}")
+                                        .replace("{n}", &(i + 1).to_string()),
+                                )
                                 .into_any_element()
                         },
                     ),
@@ -3235,9 +3275,9 @@ impl Render for PdfView {
                 // count reads "0 / 0" rather than repeating it.
                 "0 / 0".to_string()
             } else if searching {
-                "searching…".to_string()
+                self.ui_label("searching…").to_string()
             } else if self.matches.is_empty() {
-                "no results".to_string()
+                self.ui_label("no results").to_string()
             } else {
                 format!(
                     "{} / {}",
@@ -3277,9 +3317,11 @@ impl Render for PdfView {
                     .child(SharedString::from(self.search_query.clone()))
                     .child(caret())
             } else {
-                field
-                    .child(caret())
-                    .child(div().text_color(style.header_muted).child("Find…"))
+                field.child(caret()).child(
+                    div()
+                        .text_color(style.header_muted)
+                        .child(self.ui_label("Find…")),
+                )
             };
             root.child(deferred(
                 div()
@@ -3302,7 +3344,7 @@ impl Render for PdfView {
                     .text_size(px(style.chrome_text))
                     .child(field)
                     .child(if searching && let Some(render) = &self.loading_indicator {
-                        render("Searching…".into())
+                        render(self.ui_label("Searching…").into())
                     } else {
                         div()
                             .text_color(style.header_muted)
@@ -3312,19 +3354,19 @@ impl Render for PdfView {
                     .child(
                         self.control("pdf-find-prev", "‹")
                             .on_click(cx.listener(|this, _, _w, cx| this.prev_match(cx)))
-                            .tooltip(self.tip("Previous match (⇧⏎ / ⌘⇧G)")),
+                            .tooltip(self.tip(self.ui_label("Previous match (⇧⏎ / ⌘⇧G)"))),
                     )
                     .child(
                         self.control("pdf-find-next", "›")
                             .on_click(cx.listener(|this, _, _w, cx| this.next_match(cx)))
-                            .tooltip(self.tip("Next match (⏎ / ⌘G)")),
+                            .tooltip(self.tip(self.ui_label("Next match (⏎ / ⌘G)"))),
                     )
                     .child(
                         self.control("pdf-find-close", "✕")
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.close_search(window, cx)),
                             )
-                            .tooltip(self.tip("Close (Esc)")),
+                            .tooltip(self.tip(self.ui_label("Close (Esc)"))),
                     ),
             ))
         } else {
@@ -3339,7 +3381,7 @@ impl Render for PdfView {
                         .id("pdf-copy-menu")
                         .when(cfg!(test), |v| v.debug_selector(|| "pdf-copy-menu".into()))
                         .role(gpui::Role::Menu)
-                        .aria_label("Selection")
+                        .aria_label(self.ui_label("Selection"))
                         .occlude()
                         .min_w(px(120.))
                         .py(px(4.))
@@ -3358,12 +3400,12 @@ impl Render for PdfView {
                             div()
                                 .id("pdf-copy")
                                 .role(gpui::Role::MenuItem)
-                                .aria_label("Copy")
+                                .aria_label(self.ui_label("Copy"))
                                 .px(px(10.))
                                 .py(px(4.))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(style.placeholder_bg))
-                                .child("Copy")
+                                .child(self.ui_label("Copy"))
                                 .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
                         )
                         .children(self.select.menu_items.iter().enumerate().map(|(i, item)| {
@@ -3459,7 +3501,7 @@ impl Render for PdfView {
                     .cursor_pointer()
                     .hover(|s| s.bg(style.placeholder_bg))
                     .child("↑")
-                    .tooltip(self.tip("Scroll to top (Home)"))
+                    .tooltip(self.tip(self.ui_label("Scroll to top (Home)")))
                     .on_click(cx.listener(|this, _, _window, cx| this.go_to_page(0, cx)))
             })
         };
@@ -3597,8 +3639,8 @@ impl Render for PdfView {
                     row.child(
                         close_control("pdf-close", &(self.style)())
                             .when(cfg!(test), |v| v.debug_selector(|| "pdf-close".into()))
-                            .aria_label("Close Original")
-                            .tooltip(self.tip("Close Original"))
+                            .aria_label(self.ui_label("Close Original"))
+                            .tooltip(self.tip(self.ui_label("Close Original")))
                             .on_click(move |_, window, cx| on_close(window, cx)),
                     )
                 }),
@@ -3697,7 +3739,7 @@ fn allowed_uri(uri: &str) -> bool {
 
 /// The terminal-failure pane: the file name stays in the tab; the pane says
 /// why the viewer is empty (instead of an eternal "Loading PDF…").
-fn load_failed(style: PdfStyle, err: SharedString) -> impl IntoElement {
+fn load_failed(style: PdfStyle, err: SharedString, heading: &'static str) -> impl IntoElement {
     div()
         .size_full()
         .flex()
@@ -3706,11 +3748,7 @@ fn load_failed(style: PdfStyle, err: SharedString) -> impl IntoElement {
         .items_center()
         .justify_center()
         .bg(style.bg)
-        .child(
-            div()
-                .text_color(style.placeholder_fg)
-                .child("This PDF couldn’t be opened"),
-        )
+        .child(div().text_color(style.placeholder_fg).child(heading))
         .child(
             div()
                 .text_size(px(style.chrome_text))
@@ -3720,14 +3758,14 @@ fn load_failed(style: PdfStyle, err: SharedString) -> impl IntoElement {
         )
 }
 
-fn loading(style: PdfStyle) -> impl IntoElement {
+fn loading(style: PdfStyle, label: &'static str) -> impl IntoElement {
     div()
         .size_full()
         .flex()
         .items_center()
         .justify_center()
         .bg(style.bg)
-        .child(div().text_color(style.placeholder_fg).child("Loading PDF…"))
+        .child(div().text_color(style.placeholder_fg).child(label))
 }
 
 /// A minimal themed tooltip view — gpui's `.tooltip()` takes any view, and we don't

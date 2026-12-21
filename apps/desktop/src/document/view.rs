@@ -375,6 +375,7 @@ impl Render for DocumentView {
         // Original as the whole view: the switch leaves it, so its bar
         // shows the file alone and no close (#1436). With no switch shown,
         // close stays the way out.
+        self.refresh_source_language(cx);
         if let Some(pdf) = self.preview.pdf() {
             let switch = !(self.lifecycle.loading()
                 || self.lifecycle.unavailable()

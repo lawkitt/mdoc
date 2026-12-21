@@ -677,7 +677,7 @@ impl DocumentView {
         };
         base.aria_label(format!(
             "{original}: {before}{word}{after}{}",
-            if applied { text::COMMA_APPLIED } else { "" }
+            if applied { t(text::COMMA_APPLIED) } else { "" }
         ))
         .when(cfg!(test), |v| {
             v.debug_selector(move || format!("mention-{annotation}"))

@@ -53,10 +53,11 @@ pub(in crate::workspace) fn load_from_vault(
     vault: &mdoc_vault::Vault,
     id: mdoc_store::document_id::VaultId,
     viewing: Option<PathBuf>,
+    language: crate::i18n::Language,
 ) -> Result<Loaded, String> {
     let stored = vault
         .document(id.as_str())
-        .map_err(|error| text::could_not_open(&error))?;
+        .map_err(|error| text::could_not_open(language, &error))?;
     let original = (stored.original.as_ref()).filter(|original| {
         saving::intake::needs_conversion(std::path::Path::new(&original.info.file_name))
     });
@@ -68,12 +69,13 @@ pub(in crate::workspace) fn load_from_vault(
             match vault.copy_original_to(id.as_str(), &dir, &original.info.file_name) {
                 Ok(copy) => (Some(copy), None),
                 Err(error) if stored.pending_conversion() => {
-                    return Err(text::source_not_opened(&error));
+                    return Err(text::source_not_opened(language, &error));
                 }
-                Err(mdoc_vault::VaultError::NotFound { .. }) => {
-                    (None, Some(text::ORIGINAL_MISSING.to_string()))
-                }
-                Err(error) => (None, Some(text::original_not_opened(&error))),
+                Err(mdoc_vault::VaultError::NotFound { .. }) => (
+                    None,
+                    Some(language.translate(text::ORIGINAL_MISSING).to_string()),
+                ),
+                Err(error) => (None, Some(text::original_not_opened(language, &error))),
             }
         }
         _ => (None, None),
@@ -92,8 +94,8 @@ pub(in crate::workspace) fn load_from_vault(
         Some(project) => mdoc_vault::Owner::Project(project.clone()),
         None => mdoc_vault::Owner::Document(id.as_str().to_string()),
     };
-    let names =
-        (vault.names_of(id.as_str(), &owner)).map_err(|error| text::could_not_open(&error))?;
+    let names = (vault.names_of(id.as_str(), &owner))
+        .map_err(|error| text::could_not_open(language, &error))?;
     // Its table as stored before it opens, another handle's changes
     // included (Decision 35; names-actions.md, `reload`).
     let reloaded = (names.reload().unwrap_or(false))
@@ -310,8 +312,9 @@ impl Workspace {
             DocumentId::Vault(document) => match self.vault.vault().cloned() {
                 Some(vault) => {
                     let viewing = self.viewing_dir(id);
+                    let language = crate::i18n::Language::active();
                     cx.background_executor()
-                        .spawn(async move { load_from_vault(&vault, document, viewing) })
+                        .spawn(async move { load_from_vault(&vault, document, viewing, language) })
                 }
                 None => {
                     match self.vault.unavailable() {

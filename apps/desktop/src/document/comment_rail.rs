@@ -562,7 +562,7 @@ impl CommentRail {
                                 .flex_shrink_0()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
-                                .child(text::RESOLVED),
+                                .child(crate::i18n::t(text::RESOLVED)),
                         )
                     }),
             )
@@ -570,7 +570,7 @@ impl CommentRail {
                 div()
                     .when(!expanded, |v| v.line_clamp(2))
                     .child(if c.text.trim().is_empty() {
-                        text::EMPTY_COMMENT.to_owned()
+                        crate::i18n::t(text::EMPTY_COMMENT).to_owned()
                     } else {
                         c.text.clone()
                     }),
@@ -628,7 +628,7 @@ impl CommentRail {
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .cursor_pointer()
-            .child(text::RESOLVED)
+            .child(crate::i18n::t(text::RESOLVED))
             .on_click(cx.listener(move |rail, _, _, cx| rail.toggle(i, cx)))
             // Its thread is what ⌘C copies there, as on the open card.
             .on_action(copy_card(card_text(&self.threads[i]), cx))

@@ -613,11 +613,11 @@ impl Element for EditorElement {
                     .map(|(l, _)| l)
                     .unwrap_or_default();
                 let lang_text: SharedString = if lang.is_empty() {
-                    "text ▾".into()
+                    format!("{} ▾", editor.ui_label("text")).into()
                 } else {
                     format!("{lang} ▾").into()
                 };
-                let copy_text: SharedString = SharedString::new_static("Copy");
+                let copy_text: SharedString = editor.ui_label("Copy");
                 let lang_w = shape(window, &lang_text, st.quote) + px(12.);
                 let copy_w = shape(window, &copy_text, st.quote) + px(12.);
                 // Beside a narrow card; over the top edge of one that fills
