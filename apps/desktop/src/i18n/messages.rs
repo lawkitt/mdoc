@@ -168,7 +168,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "화면 모양",
         ],
         "Follow the system or choose a theme." => &[
-            "Используйте системную тему или выберите другую.",
+            "Выберите тему или используйте системную.",
             "Usa el tema del sistema o elige otro.",
             "Use o tema do sistema ou escolha outro.",
             "Suivez le système ou choisissez un thème.",
@@ -234,7 +234,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "인터페이스 글자 크기",
         ],
         "Changes text across the app. Documents keep their own zoom." => &[
-            "Меняет размер текста в приложении. Масштаб документов сохраняется.",
+            "Меняет размер текста во всём приложении. Масштаб документов сохраняется.",
             "Cambia el texto de la aplicación. Los documentos conservan su zoom.",
             "Altera o texto do aplicativo. Os documentos mantêm o zoom.",
             "Modifie le texte de l’application. Chaque document garde son zoom.",
@@ -431,7 +431,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "अपने आप अपडेट जाँचें",
             "자동 업데이트 확인",
         ],
-        "Check when mdoc starts." | "Check when mdoc starts" => &[
+        "Check when mdoc starts." => &[
             "Проверять обновления при запуске mdoc.",
             "Buscar actualizaciones al iniciar mdoc.",
             "Verificar ao iniciar o mdoc.",
@@ -441,6 +441,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "mdoc の起動時に確認します。",
             "mdoc शुरू होने पर जाँचें।",
             "mdoc 시작 시 확인합니다.",
+        ],
+        "Check when mdoc starts" => &[
+            "Проверять обновления при запуске mdoc",
+            "Buscar actualizaciones al iniciar mdoc",
+            "Verificar ao iniciar o mdoc",
+            "Vérifier au lancement de mdoc",
+            "Beim Start von mdoc prüfen",
+            "启动 mdoc 时检查更新",
+            "mdoc の起動時に確認します",
+            "mdoc शुरू होने पर जाँचें",
+            "mdoc 시작 시 확인합니다",
         ],
         "Include pre-releases" => &[
             "Предварительные версии",
@@ -454,7 +465,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "사전 출시 버전 포함",
         ],
         "This build always includes pre-releases." => &[
-            "В этой сборке всегда доступны предварительные версии.",
+            "В этой сборке поиск предварительных версий всегда включён.",
             "Esta compilación siempre incluye versiones preliminares.",
             "Esta compilação sempre inclui versões de teste.",
             "Cette version inclut toujours les préversions.",
@@ -542,7 +553,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "릴리스 보기 ↗",
         ],
         "You have mdoc {version}." => &[
-            "У вас mdoc {version}.",
+            "Установлена версия mdoc {version}.",
             "Tienes mdoc {version}.",
             "Você usa o mdoc {version}.",
             "Vous utilisez mdoc {version}.",
@@ -553,7 +564,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "현재 버전은 mdoc {version}입니다.",
         ],
         "mdoc {version} is the latest version." => &[
-            "У вас последняя версия mdoc {version}.",
+            "У вас последняя версия mdoc — {version}.",
             "mdoc {version} es la última versión.",
             "O mdoc {version} é a versão mais recente.",
             "mdoc {version} est à jour.",
@@ -564,7 +575,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "mdoc {version}은 최신 버전입니다.",
         ],
         "mdoc {available} is available. You have {current}." => &[
-            "Доступна версия mdoc {available}. У вас {current}.",
+            "Доступна версия mdoc {available}. Сейчас у вас {current}.",
             "Ya está disponible mdoc {available}. Tienes la versión {current}.",
             "O mdoc {available} está disponível. Você usa a versão {current}.",
             "mdoc {available} est disponible. Vous utilisez la version {current}.",
@@ -2328,7 +2339,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "{formats}, 이미지 또는 Markdown",
         ],
         "Dev" => &[
-            "Для разработки",
+            "Сборка для разработчиков",
             "Desarrollo",
             "Desenvolvimento",
             "Développement",
