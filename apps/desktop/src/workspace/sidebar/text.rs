@@ -74,23 +74,23 @@ pub(crate) fn project_stop(name: impl Display) -> String {
 
 /// The delete question for one document, by its title.
 pub(crate) fn delete_one(title: impl Display) -> String {
-    format!("Delete “{title}”?")
+    crate::i18n::phrase("Delete “{title}”?", &[("title", &title)])
 }
 
 /// The delete question for several documents.
 pub(crate) fn delete_many(count: impl Display) -> String {
-    format!("Delete {count} documents?")
+    crate::i18n::phrase("Delete {count} documents?", &[("count", &count)])
 }
 
 /// What the delete question says goes, for `count` documents.
 pub(crate) fn delete_detail(count: usize) -> &'static str {
-    if count == 1 {
+    crate::i18n::t(if count == 1 {
         "Its text, original, names and AI replies are deleted from this computer. This \
          cannot be undone."
     } else {
         "Their text, originals, names and AI replies are deleted from this computer. This \
          cannot be undone."
-    }
+    })
 }
 
 pub(crate) fn could_not_delete(error: impl Display) -> String {

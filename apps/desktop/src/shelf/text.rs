@@ -132,6 +132,14 @@ fn category_noun(category: Category, count: usize) -> &'static str {
 /// its noun on its line ("1 phone number"): a long list wraps at the dots.
 pub(crate) fn breakdown(replaced: &[(Category, usize)]) -> String {
     let names: usize = replaced.iter().map(|(_, n)| n).sum();
+    if crate::i18n::translation("{n} names").is_some() {
+        let mut summary = phrase("{n} names", &[("n", &names)]);
+        for (category, n) in replaced {
+            summary.push_str(" · ");
+            summary.push_str(&format!("{} {n}", t(category.label())));
+        }
+        return summary;
+    }
     let categories = replaced
         .iter()
         .map(|(category, n)| format!("{n} {}", category_noun(*category, *n)).replace(' ', "\u{a0}"))
@@ -186,26 +194,37 @@ pub(crate) const CHOOSE_WHOSE_NAMES: &str = "Choose whose names to use";
 pub(crate) const CLIPBOARD_NAMES_FROM: &str = "Clipboard names from";
 /// The source line: whose names the buttons use.
 pub(crate) fn names_from(source: impl Display) -> String {
-    format!("Names from {}", source)
+    phrase("Names from {source}", &[("source", &source)])
 }
 /// A clipboard action with no text to act on.
 pub(crate) const NO_TEXT: &str = "The clipboard has no text";
 /// What Replace names did: how many names it replaced.
 pub(crate) fn names_replaced(count: usize) -> String {
     match count {
-        0 => "No known names found".to_string(),
-        1 => "1 name replaced".to_string(),
-        n => format!("{n} names replaced"),
+        0 => t("No known names found").to_string(),
+        1 if crate::i18n::translation("{n} names replaced").is_none() => {
+            "1 name replaced".to_string()
+        }
+        n => phrase("{n} names replaced", &[("n", &n)]),
     }
 }
 impl ClipboardRestore {
     /// "7 names restored · 1 unrecognized".
     pub(crate) fn summary(&self) -> String {
-        format!(
-            "{} {} restored · {} unrecognized",
-            self.restored,
-            if self.restored == 1 { "name" } else { "names" },
-            self.unrecognised
+        localized(
+            "{restored} names restored · {unknown} unrecognized",
+            &[
+                ("restored", &self.restored),
+                ("unknown", &self.unrecognised),
+            ],
+            || {
+                format!(
+                    "{} {} restored · {} unrecognized",
+                    self.restored,
+                    if self.restored == 1 { "name" } else { "names" },
+                    self.unrecognised
+                )
+            },
         )
     }
 }
@@ -217,7 +236,7 @@ pub(crate) const SETTINGS: &str = crate::commands::table::SETTINGS.label;
 pub(crate) const QUIT: &str = crate::commands::table::QUIT.label;
 /// The row above the Clipboard section once an update is ready.
 pub(crate) fn restart_to_update(version: impl Display) -> String {
-    format!("Restart to update to {version}")
+    phrase("Restart to update to {version}", &[("version", &version)])
 }
 
 // ---- The setting and the first-close note -----------------------------------
@@ -245,10 +264,9 @@ pub(crate) const GOT_IT: &str = "Got it";
 /// The notice when the note's Quit when windows close could not save the
 /// switch.
 pub(crate) fn quit_when_windows_close_not_saved(error: impl Display) -> String {
-    format!(
-        "Could not save \u{201c}Quit when windows close\u{201d}: {error}. \
-         Turn off Settings \u{203a} General \u{203a} {} to try again.",
-        SETTING
+    phrase(
+        "Could not save “Quit when windows close”: {error}. Turn off Settings › General › {setting} to try again.",
+        &[("error", &error), ("setting", &t(SETTING))],
     )
 }
 

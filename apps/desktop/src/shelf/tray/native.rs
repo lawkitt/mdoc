@@ -377,9 +377,9 @@ fn show_menu(owner: HWND) {
     // The rows' words, as `w!` would spell them: UTF-16 with a NUL.
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (open_mdoc, settings, quit) = (
-        wide(crate::shelf::text::OPEN_MDOC),
-        wide(crate::shelf::text::SETTINGS),
-        wide(crate::shelf::text::QUIT),
+        wide(crate::i18n::t(crate::shelf::text::OPEN_MDOC)),
+        wide(crate::i18n::t(crate::shelf::text::SETTINGS)),
+        wide(crate::i18n::t(crate::shelf::text::QUIT)),
     );
     // SAFETY: a new menu, destroyed below; `owner` is live, and the rows'
     // words outlive the calls that copy them.

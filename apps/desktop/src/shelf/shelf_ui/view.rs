@@ -6,7 +6,7 @@ use super::{
     FOOTER, PADDING, PICKER_HEADING, SECTION_GAP, SOURCE_LINE, ShelfCopyForAi, ShelfCopyRow,
     ShelfDown, ShelfUp, ShelfView, surface,
 };
-use crate::{shelf::text, ui};
+use crate::{i18n::t, shelf::text, ui};
 use gpui::{
     AnyElement, Context, ExternalPaths, IntoElement, Render, SharedString, Window, div, prelude::*,
     px,
@@ -23,6 +23,7 @@ impl ShelfView {
         let theme = self.theme.get();
         ui::control(id, label, theme, true)
             .h(px(ACTION_ROW))
+            .whitespace_nowrap()
             .flex()
             .items_center()
             .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
@@ -53,6 +54,11 @@ impl ShelfView {
         ui::control(id, label, theme, enabled)
             .flex_1()
             .h(px(CLIPBOARD_BUTTONS))
+            .whitespace_nowrap()
+            .px_1()
+            .py_0()
+            .min_w_0()
+            .text_center()
             .flex()
             .items_center()
             .justify_center()
@@ -72,7 +78,7 @@ impl ShelfView {
         let buttons = if enabled && self.clipboard_locked(cx) {
             div().flex().flex_row().child(self.clipboard_button(
                 "shelf-unlock",
-                text::UNLOCK_IN_MDOC,
+                t(text::UNLOCK_IN_MDOC),
                 true,
                 cx,
                 |this, window, cx| this.clipboard(ClipboardRow::Restore, window, cx),
@@ -84,14 +90,14 @@ impl ShelfView {
                 .gap(px(6.))
                 .child(self.clipboard_button(
                     "shelf-pseudonymize",
-                    text::PSEUDONYMIZE,
+                    t(text::PSEUDONYMIZE),
                     enabled,
                     cx,
                     |this, window, cx| this.clipboard(ClipboardRow::Pseudonymize, window, cx),
                 ))
                 .child(self.clipboard_button(
                     "shelf-restore",
-                    text::RESTORE,
+                    t(text::RESTORE),
                     enabled,
                     cx,
                     |this, window, cx| this.clipboard(ClipboardRow::Restore, window, cx),
@@ -99,7 +105,7 @@ impl ShelfView {
         };
         let line = self
             .source_line()
-            .unwrap_or_else(|| text::NAMES_APPEAR.into());
+            .unwrap_or_else(|| t(text::NAMES_APPEAR).into());
         let source = div()
             .h(px(SOURCE_LINE))
             .px(px(4.))
@@ -123,7 +129,7 @@ impl ShelfView {
                 v.child(
                     ui::control("shelf-pick", "▾", theme, true)
                         .track_focus(&self.pick_button)
-                        .aria_label(text::CHOOSE_WHOSE_NAMES)
+                        .aria_label(t(text::CHOOSE_WHOSE_NAMES))
                         .px(px(4.))
                         .py_0()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
@@ -148,7 +154,7 @@ impl ShelfView {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
-                    .child(text::CLIPBOARD),
+                    .child(t(text::CLIPBOARD)),
             )
             .child(buttons)
             .child(source)
@@ -169,7 +175,7 @@ impl ShelfView {
                     .items_center()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
-                    .child(text::CLIPBOARD_NAMES_FROM),
+                    .child(t(text::CLIPBOARD_NAMES_FROM)),
             )
             .children(self.sources.iter().enumerate().map(|(i, source)| {
                 let chosen = self.source.as_ref() == Some(source);
@@ -178,6 +184,7 @@ impl ShelfView {
                     .track_focus(&self.picker_rows[i])
                     .w_full()
                     .h(px(ACTION_ROW))
+                    .whitespace_nowrap()
                     .flex()
                     .items_center()
                     .role(gpui::Role::RadioButton)
@@ -200,7 +207,7 @@ impl ShelfView {
             .items_center()
             .child(self.action_row(
                 "shelf-open-mdoc",
-                text::OPEN_MDOC,
+                t(text::OPEN_MDOC),
                 cx,
                 |this, window, cx| this.open_mdoc(window, cx),
             ))
@@ -208,7 +215,7 @@ impl ShelfView {
             .child(
                 ui::header_icon(
                     "shelf-settings",
-                    text::SETTINGS,
+                    t(text::SETTINGS),
                     ui::Icon::Settings,
                     theme,
                     false,
@@ -216,7 +223,7 @@ impl ShelfView {
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
             )
             .child(
-                self.action_row("shelf-quit", text::QUIT, cx, |this, window, cx| {
+                self.action_row("shelf-quit", t(text::QUIT), cx, |this, window, cx| {
                     this.quit(window, cx)
                 }),
             )

@@ -21,12 +21,12 @@ use std::{
     task::{Poll, Waker},
 };
 
-actions!(confirm_dialog, [Discard]);
+actions!(confirm_dialog, [Discard, Cancel]);
 
 /// The dialog's key context.
 pub(crate) const DIALOG: &str = "ConfirmDialog";
 
-/// ⌘D / Alt+D answers Don't Save, from the shortcuts table.
+/// Escape cancels and ⌘D / Alt+D answers Don't Save.
 pub fn bind_keys(cx: &mut App) {
     let bindings =
         crate::commands::shortcuts::bindings(crate::commands::shortcuts::Owner::Dialog, cx);
@@ -178,7 +178,11 @@ impl ConfirmDialog {
     /// something is red; the others are outlined.
     fn button(&self, index: usize, theme: Theme, cx: &mut Context<Self>) -> ui::Control {
         let (button, focus) = &self.buttons[index];
-        let label = button.label().clone();
+        // The original label still identifies Cancel and Don't Save for
+        // keyboard shortcuts and platform ordering.
+        let label = crate::i18n::translation(button.label())
+            .map(gpui::SharedString::from)
+            .unwrap_or_else(|| button.label().clone());
         let critical = self.level == gpui::PromptLevel::Critical;
         let loses = self.level == gpui::PromptLevel::Warning
             && index != 0
@@ -237,7 +241,8 @@ impl Render for ConfirmDialog {
         let theme = self.theme;
         let palette = theme.pdf_style();
         let size = window.viewport_size();
-        ui::sheet_scrim("confirm-overlay", theme, 96.)
+        let top = (size.height.as_f32() - 360.).clamp(12., 96.);
+        ui::sheet_scrim("confirm-overlay", theme, top)
             .w(size.width)
             .h(size.height)
             .child(
@@ -254,6 +259,7 @@ impl Render for ConfirmDialog {
                 // buttons 16 below them.
                 .w(px(super::tokens::DIALOG_WIDTH))
                 .max_w_full()
+                .max_h(size.height - px(top + 12.))
                 .p_6()
                 .flex()
                 .flex_col()
@@ -265,22 +271,37 @@ impl Render for ConfirmDialog {
                         None => cx.propagate(),
                     }
                 }))
-                .on_key_down(cx.listener(Self::key_down))
-                .child(ui::card_title(self.message.clone()))
-                // A second paragraph is the part not to miss: in full strength.
-                .when_some(self.detail.clone(), |v, detail| {
-                    match detail.split_once("\n\n") {
-                        Some((first, notable)) => {
-                            v.child(ui::card_text(first.to_string(), theme)).child(
-                                ui::card_text(notable.to_string(), theme)
-                                    .pt_1()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(palette.header_fg),
-                            )
-                        }
-                        None => v.child(ui::card_text(detail, theme)),
+                .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+                    if let Some(index) = this.cancel_index() {
+                        this.answer(index, cx);
                     }
-                })
+                }))
+                .on_key_down(cx.listener(Self::key_down))
+                .child(
+                    div()
+                        .id("confirm-copy")
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(ui::card_title(self.message.clone()).flex_shrink_0())
+                        // A second paragraph is the part not to miss: in full strength.
+                        .when_some(self.detail.clone(), |v, detail| {
+                            match detail.split_once("\n\n") {
+                                Some((first, notable)) => v
+                                    .child(ui::card_text(first.to_string(), theme).flex_shrink_0())
+                                    .child(
+                                        ui::card_text(notable.to_string(), theme)
+                                            .flex_shrink_0()
+                                            .pt_1()
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(palette.header_fg),
+                                    ),
+                                None => v.child(ui::card_text(detail, theme).flex_shrink_0()),
+                            }
+                        }),
+                )
                 .child({
                     let (leading, trailing) = self.order();
                     let leading: Vec<_> = leading
@@ -293,6 +314,7 @@ impl Render for ConfirmDialog {
                         .collect();
                     div()
                         .flex()
+                        .flex_shrink_0()
                         .justify_end()
                         .items_center()
                         .gap_2()

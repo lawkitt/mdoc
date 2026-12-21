@@ -51,14 +51,25 @@ fn separate_step(document: &ShelfDocument) -> bool {
     ) && crate::i18n::Language::active() != crate::i18n::Language::default()
 }
 
+// A translated refusal can fill the width of the shelf on its own.
+fn separate_state(document: &ShelfDocument) -> bool {
+    !document.readiness.is_ready()
+        && crate::i18n::Language::active() != crate::i18n::Language::default()
+}
+
 /// A row's height: a ready row with prose shows its two preview lines.
 pub(super) fn height(document: &ShelfDocument) -> f32 {
-    if document.readiness.is_ready() && document.preview.is_some() {
+    let base = if document.readiness.is_ready() && document.preview.is_some() {
         READY_ROW
     } else if separate_step(document) {
         WAITING_ROW + ui::tokens::SMALL_BUTTON + ROW_INNER_GAP
     } else {
         WAITING_ROW
+    };
+    if separate_state(document) {
+        base + META_LINE + ROW_INNER_GAP
+    } else {
+        base
     }
 }
 
@@ -462,6 +473,23 @@ impl ShelfRows {
         if count.is_some() {
             meta.push_str(" · ");
         }
+        let state = (!ready).then(|| {
+            let state = document.state();
+            let state = if refused {
+                text::not_copied(state)
+            } else {
+                state
+            };
+            label(state, theme.proposed()).mr(px(6.))
+        });
+        let (above, inline) = if separate_state(document) {
+            (
+                state.map(|badge| div().h(px(META_LINE)).flex().items_center().child(badge)),
+                None,
+            )
+        } else {
+            (None, state)
+        };
         let meta = div()
             .h(px(META_LINE))
             .flex()
@@ -474,15 +502,7 @@ impl ShelfRows {
             .when(ready && refused, |line| {
                 line.child(label(crate::i18n::t(text::NOT_COPIED), theme.proposed()).mr(px(6.)))
             })
-            .when(!ready, |line| {
-                let state = document.state();
-                let state = if refused {
-                    text::not_copied(state)
-                } else {
-                    state
-                };
-                line.child(label(state, theme.proposed()).mr(px(6.)))
-            })
+            .children(inline)
             .child(meta)
             .children(count);
         ui::focus_ring(("shelf-row", index), theme)
@@ -502,6 +522,7 @@ impl ShelfRows {
             .hover(move |s| s.bg(theme.palette().hover))
             .child(header)
             .children(preview)
+            .children(above)
             .child(meta)
             .children(below)
             .on_mouse_down(

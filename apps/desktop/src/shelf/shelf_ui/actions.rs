@@ -202,7 +202,7 @@ impl ShelfView {
             _ => return,
         };
         let summary = match cx.read_from_clipboard().and_then(|item| item.text()) {
-            None => text::NO_TEXT.to_string(),
+            None => crate::i18n::t(text::NO_TEXT).to_string(),
             Some(text) => match row {
                 ClipboardRow::Restore => {
                     let restored = shelf::restore_clipboard(&text, names);

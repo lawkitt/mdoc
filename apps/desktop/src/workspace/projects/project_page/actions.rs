@@ -104,7 +104,7 @@ impl Workspace {
             gpui::PromptLevel::Critical,
             &text::forget_identity_question(&aliases),
             Some(&text::forget_identity_detail(aliases.len(), changed)),
-            &[text::FORGET_IDENTITY, crate::ui::text::CANCEL],
+            &[text::forget_button(aliases.len()), crate::ui::text::CANCEL],
             window,
             cx,
         );

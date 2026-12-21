@@ -116,7 +116,7 @@ fn forget_asks_first_and_takes_the_names_merged_into_it(cx: &mut TestAppContext)
     assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
 
     click(cx, "project-forget-PERSON_1".into());
-    cx.simulate_prompt_answer("Forget Identity");
+    cx.simulate_prompt_answer("Forget Identities");
     cx.run_until_parked();
     let left = table_aliases(&tabs, cx, &id);
     assert!(
@@ -151,7 +151,7 @@ fn forget_asks_again_when_another_handle_changed_its_group(cx: &mut TestAppConte
     assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
     assert!(cx.pending_prompt().is_some(), "it asks again");
 
-    cx.simulate_prompt_answer("Forget Identity");
+    cx.simulate_prompt_answer("Forget Identities");
     cx.run_until_parked();
     let left = table_aliases(&tabs, cx, &id);
     assert!(
@@ -217,7 +217,7 @@ fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppCon
     assert!(shown(cx, "project-identity-PERSON_1".into()));
 
     click(cx, "project-forget-PERSON_1".into());
-    cx.simulate_prompt_answer("Forget Identity");
+    cx.simulate_prompt_answer("Forget Identities");
     cx.run_until_parked();
     let held = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| {
@@ -324,7 +324,7 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     );
 
     // Asked about the group as it is now, Forget takes both.
-    cx.simulate_prompt_answer("Forget Identity");
+    cx.simulate_prompt_answer("Forget Identities");
     cx.run_until_parked();
     let left = table_aliases(&tabs, cx, &id);
     assert!(

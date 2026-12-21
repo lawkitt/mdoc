@@ -198,6 +198,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (text, action) = self.vault_banner()?;
+        let text = crate::i18n::translation(&text)
+            .map(gpui::SharedString::from)
+            .unwrap_or(text);
         let theme = self.window.theme.get();
         Some(
             div()
@@ -209,7 +212,7 @@ impl Workspace {
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .child(div().flex_1().min_w_0().child(text))
                 .children(action.map(|action| {
-                    ui::control("unlock-vault", action, theme, true)
+                    ui::control("unlock-vault", t(action), theme, true)
                         .when(cfg!(test), |v| v.debug_selector(|| "unlock-vault".into()))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.unlock_projects(window, cx)),

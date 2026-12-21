@@ -362,7 +362,7 @@ impl Workspace {
                 .child(
                     self.page_control(
                         SharedString::from(format!("project-forget-{alias}")),
-                        text::FORGET_IDENTITY_MENU,
+                        crate::i18n::t(text::FORGET_IDENTITY_MENU),
                         cx,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {

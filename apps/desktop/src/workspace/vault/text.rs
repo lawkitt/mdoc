@@ -2,6 +2,7 @@
 //! the Keychain explainer, the recovery key and the user-wide lists is a
 //! constant or a function here.
 
+use crate::i18n::{phrase, t};
 use mdoc_store::os_key::KeyError;
 use mdoc_vault::VaultError;
 
@@ -61,7 +62,10 @@ pub(crate) const KEY_DOES_NOT_OPEN: &str = "The key on this computer doesn't ope
                          and open it again to enter your recovery key.";
 /// The nudge's dismissal could not be saved.
 pub(crate) fn reminder_not_saved(error: impl std::fmt::Display) -> String {
-    format!("Could not save that the reminder was closed: {error}")
+    phrase(
+        "Could not save that the reminder was closed: {error}",
+        &[("error", &error)],
+    )
 }
 /// The first-Project nudge and its buttons.
 pub(crate) const NUDGE: &str = "Save your recovery key. It's the only way to open your documents \
@@ -77,27 +81,37 @@ pub(crate) const RECOVERY_PLACEHOLDER: &str = "ABCD EFGH IJKL …";
 pub(crate) const RECOVERY_KEY: &str = "Recovery key";
 /// The documents opened, but the key could not be kept.
 pub(crate) fn key_not_kept(why: impl std::fmt::Display) -> String {
-    format!(
+    phrase(
         "Your documents are open, but this computer couldn't keep the \
-                                 recovery key, so mdoc asks for it at the next launch. {why}"
+                                 recovery key, so mdoc asks for it at the next launch. {why}",
+        &[("why", &why)],
     )
 }
 /// A recovery key that did not open the documents.
 pub(crate) const WRONG_RECOVERY_KEY: &str =
     "That recovery key doesn't open these documents. Check each group and try again.";
 pub(crate) fn could_not_open_with_it(error: impl std::fmt::Display) -> String {
-    format!("mdoc could not open the documents with it. {error}")
+    phrase(
+        "mdoc could not open the documents with it. {error}",
+        &[("error", &error)],
+    )
 }
 
 // ---- The user-wide lists --------------------------------------------------
 
 pub(crate) fn lists_not_opened(error: impl std::fmt::Display) -> String {
-    format!("Your Always and Never lists could not be opened: {error}")
+    phrase(
+        "Your Always and Never lists could not be opened: {error}",
+        &[("error", &error)],
+    )
 }
 pub(crate) const LISTS_UNAVAILABLE: &str =
     "Could not save your Always and Never lists: documents are unavailable.";
 pub(crate) fn lists_not_saved(error: impl std::fmt::Display) -> String {
-    format!("Could not save your Always and Never lists: {error}")
+    phrase(
+        "Could not save your Always and Never lists: {error}",
+        &[("error", &error)],
+    )
 }
 
 // ---- Opening the Vault ----------------------------------------------------
@@ -109,25 +123,31 @@ pub(crate) const WAITS_FOR_RECOVERY_KEY: &str = "Documents can't be added until 
                                                  Home.";
 /// A tab that waited for the Vault, when it can't be had.
 pub(crate) fn document_cannot_open(why: impl std::fmt::Display) -> String {
-    format!("This document can't open. {why}")
+    phrase("This document can't open. {why}", &[("why", &why)])
 }
 /// Intake with no Vault this run.
 pub(crate) fn cannot_add(why: impl std::fmt::Display) -> String {
-    format!("Documents can't be added. {why}")
+    phrase("Documents can't be added. {why}", &[("why", &why)])
 }
 
 /// Why no key could be read.
 pub(crate) fn key_unavailable(error: &KeyError) -> String {
     match error {
-        KeyError::NoKeyStore => "mdoc keeps documents encrypted with a key held by the macOS \
+        KeyError::NoKeyStore => t(
+            "mdoc keeps documents encrypted with a key held by the macOS \
             Keychain, Windows data protection or a Secret Service keyring, and this system has \
-            none."
-            .into(),
-        KeyError::KeyringUnavailable(why) => format!(
+            none.",
+        )
+        .into(),
+        KeyError::KeyringUnavailable(why) => phrase(
             "mdoc keeps documents encrypted with a key in a Secret Service keyring (GNOME \
-             Keyring or KWallet), which is not available: {why}"
+             Keyring or KWallet), which is not available: {why}",
+            &[("why", &why)],
         ),
-        error => format!("mdoc could not read the key that encrypts documents. {error}"),
+        error => phrase(
+            "mdoc could not read the key that encrypts documents. {error}",
+            &[("error", &error)],
+        ),
     }
 }
 
@@ -135,9 +155,13 @@ pub(crate) fn key_unavailable(error: &KeyError) -> String {
 pub(crate) fn vault_unavailable(error: &VaultError) -> String {
     match error {
         VaultError::WrongKey => {
-            "mdoc's documents were encrypted with a different key, so they can't be opened.".into()
+            t("mdoc's documents were encrypted with a different key, so they can't be opened.")
+                .into()
         }
-        error => format!("mdoc could not open its documents. {error}"),
+        error => phrase(
+            "mdoc could not open its documents. {error}",
+            &[("error", &error)],
+        ),
     }
 }
 

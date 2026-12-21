@@ -3,6 +3,8 @@
 //! is a constant or a function here, with its counts and plurals worded only
 //! here.
 
+use crate::i18n::{localized, phrase, t};
+
 // ---- Export ---------------------------------------------------------------
 
 /// An export that could not read its Project.
@@ -262,32 +264,44 @@ pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
 pub(crate) fn forget_identity_question(aliases: &[String]) -> String {
     let quoted: Vec<String> = aliases.iter().map(|alias| format!("“{alias}”")).collect();
     match quoted.as_slice() {
-        [] => "Forget identity?".into(),
-        [one] => format!("Forget identity {one}?"),
-        [rest @ .., last] => format!("Forget identities {} and {last}?", rest.join(", ")),
+        [] => t("Forget identity?").into(),
+        [one] => phrase("Forget identity {alias}?", &[("alias", one)]),
+        [rest @ .., last] => localized(
+            "Forget identities {aliases}?",
+            &[("aliases", &quoted.join(", "))],
+            || format!("Forget identities {} and {last}?", rest.join(", ")),
+        ),
     }
 }
 /// The detail under Forget's question for `count` identities; `changed`:
 /// it asks again because the identities changed while it asked (#1665).
 pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
-    let changed = match changed {
-        true => "The identities to forget changed since you were asked. ",
-        false => "",
+    // After forgetting a merged group each name shows its own alias again.
+    let detail = if count > 1 {
+        t(
+            "Their originals are forgotten from this Project and its documents. In document text, each merged name shows its own alias again. This cannot be undone.",
+        )
+    } else {
+        t(
+            "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.",
+        )
     };
-    // A forgotten name shows as itself (names.md, forget), so a merged
-    // group's text changes: each merged name shows its own alias again.
-    let (whose, text) = match count > 1 {
-        true => (
-            "Their",
-            "In document text, each merged name shows its own alias again.",
-        ),
-        false => ("Its", "Document text is untouched."),
-    };
-    format!(
-        "{changed}{whose} originals are forgotten from this Project and its documents. {text} This cannot be undone."
-    )
+    if changed {
+        format!(
+            "{} {detail}",
+            t("The identities to forget changed since you were asked.")
+        )
+    } else {
+        detail.into()
+    }
 }
-pub(crate) const FORGET_IDENTITY: &str = "Forget Identity";
+pub(crate) fn forget_button(count: usize) -> &'static str {
+    if count > 1 {
+        "Forget Identities"
+    } else {
+        "Forget Identity"
+    }
+}
 /// Forget's answer after another window or app merged or forgot that
 /// identity meanwhile (#1706).
 pub(crate) fn forget_identity_gone(alias: &str) -> String {
@@ -409,22 +423,28 @@ pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> Stri
 /// Asks before a move to Project `place`, which forgot `names`.
 pub(crate) fn forgotten_there(names: &[&str], place: &str) -> String {
     let names = match names {
+        _ if crate::i18n::translation("You forgot {names} in “{place}”.").is_some() => {
+            names.join(", ")
+        }
         [one] => one.to_string(),
         [one, two] => format!("{one} and {two}"),
         [more @ .., last] => format!("{}, and {last}", more.join(", ")),
         [] => String::new(),
     };
-    format!("You forgot {names} in “{place}”.")
+    phrase(
+        "You forgot {names} in “{place}”.",
+        &[("names", &names), ("place", &place)],
+    )
 }
 /// What that move does, and how to take it back.
 pub(crate) fn forgotten_there_detail(names: usize) -> &'static str {
-    if names == 1 {
+    t(if names == 1 {
         "If you move this document there, mdoc can't restore the name in it or in its replies. \
          You can move the document back to restore it."
     } else {
         "If you move this document there, mdoc can't restore these names in it or in its replies. \
          You can move the document back to restore them."
-    }
+    })
 }
 /// The question's button that moves it.
 pub(crate) const MOVE: &str = "Move";
@@ -453,46 +473,48 @@ pub(crate) fn merged_names_apart(title: &str) -> String {
 }
 /// Deleting a Project: the question.
 pub(crate) fn delete_project_question(name: &str) -> String {
-    format!("Delete the Project “{name}”?")
+    phrase("Delete the Project “{name}”?", &[("name", &name)])
 }
 /// The question's detail for a Project with no documents and `replies` of
 /// its own, and its button.
 pub(crate) fn delete_empty_detail(replies: usize) -> String {
-    let names = "Its names are deleted from this computer. This cannot be undone.";
-    match replies {
-        0 => names.into(),
-        n => format!("{names}\n\n{}.", replies_lost(n)),
-    }
+    let names = t("Its names are deleted from this computer. This cannot be undone.");
+    with_reply_warning(names.to_string(), 0, replies)
 }
 pub(crate) const DELETE_BUTTON: &str = "Delete";
-/// The question's detail with `count` documents and `replies` of the
-/// Project's own, which go whichever answer is taken.
+/// Moving a document keeps its replies, but the Project's own replies
+/// are lost whichever action is chosen.
 pub(crate) fn delete_detail(count: usize, replies: usize) -> String {
-    let (choice, them) = if count == 1 {
-        let choice = "Move its document to Unfiled, keeping its name replacements, or delete it \
-                      with the Project. This cannot be undone.";
-        (choice.to_string(), "document")
+    let choice = if count == 1 {
+        t("Move its document to Unfiled, keeping its name replacements, or delete it with the Project. This cannot be undone.").into()
     } else {
-        let choice = format!(
-            "Move its {count} documents to Unfiled, keeping their name replacements, or delete \
-             them with the Project. This cannot be undone."
-        );
-        (choice, "documents")
+        phrase(
+            "Move its {count} documents to Unfiled, keeping their name replacements, or delete them with the Project. This cannot be undone.",
+            &[("count", &count)],
+        )
     };
-    match replies {
-        0 => choice,
-        n => format!(
-            "{choice}\n\n{}, even if you move the {them} to Unfiled.",
-            replies_lost(n)
-        ),
-    }
+    with_reply_warning(choice, count, replies)
 }
-/// The Project's own replies, gone with it.
-fn replies_lost(n: usize) -> String {
-    match n {
-        1 => "1 saved AI reply will be permanently deleted".into(),
-        n => format!("{n} saved AI replies will be permanently deleted"),
+
+fn with_reply_warning(choice: String, documents: usize, n: usize) -> String {
+    if n == 0 {
+        return choice;
     }
+    let key = if documents == 0 {
+        "{n} saved AI replies will be permanently deleted."
+    } else {
+        "{n} saved AI replies will be permanently deleted, even if you move the documents to Unfiled."
+    };
+    let warning = localized(key, &[("n", &n)], || {
+        let replies = if n == 1 { "reply" } else { "replies" };
+        let suffix = match documents {
+            0 => ".",
+            1 => ", even if you move the document to Unfiled.",
+            _ => ", even if you move the documents to Unfiled.",
+        };
+        format!("{n} saved AI {replies} will be permanently deleted{suffix}")
+    });
+    format!("{choice}\n\n{warning}")
 }
 /// The question's buttons with documents.
 pub(crate) const DELETE_DOCUMENTS: &str = "Delete Documents";

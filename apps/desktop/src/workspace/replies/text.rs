@@ -40,20 +40,20 @@ pub(crate) fn could_not_save(why: impl Display) -> String {
 pub(crate) const INVALID_ID: &str = "Invalid id.";
 /// The notice when Promote failed with `error`.
 pub(crate) fn could_not_promote(error: impl Display) -> String {
-    format!("Could not promote the AI reply: {error}.")
+    phrase(
+        "Could not promote the AI reply: {error}.",
+        &[("error", &error)],
+    )
 }
 
 // Delete.
 
-/// The reply the delete question names when its title is unknown.
-pub(crate) const THIS_REPLY: &str = "this reply";
-/// A reply's title in the delete question, quoted.
-pub(crate) fn quoted(title: impl Display) -> String {
-    format!("“{title}”")
-}
-/// The delete question, for `title` (from [`quoted`] or [`THIS_REPLY`]).
-pub(crate) fn delete_title(title: impl Display) -> String {
-    format!("Delete {title}?")
+/// Use a complete question when the reply's title is unavailable.
+pub(crate) fn delete_title(title: Option<&str>) -> String {
+    match title {
+        Some(title) => phrase("Delete “{title}”?", &[("title", &title)]),
+        None => crate::i18n::t("Delete this reply?").into(),
+    }
 }
 /// The delete question's detail.
 pub(crate) const DELETE_DETAIL: &str =
@@ -62,7 +62,10 @@ pub(crate) const DELETE_DETAIL: &str =
 pub(crate) const DELETE: &str = "Delete";
 /// The notice when the delete failed with `error`.
 pub(crate) fn could_not_delete(error: impl Display) -> String {
-    format!("Could not delete the AI reply: {error}")
+    phrase(
+        "Could not delete the AI reply: {error}",
+        &[("error", &error)],
+    )
 }
 
 // The Reply page.

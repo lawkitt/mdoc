@@ -99,7 +99,11 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn notice_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.notices.message().map(str::to_owned).map(|notice| {
+        self.notices.message().map(|notice| {
+            // Keep the original notice for withdrawal when the Vault opens.
+            let notice = crate::i18n::translation(notice)
+                .unwrap_or(notice)
+                .to_owned();
             let theme = self.window.theme.get();
             div()
                 .flex()

@@ -148,8 +148,8 @@ impl Workspace {
             crate::shelf::menu_bar::reveal_if_hidden(window, cx);
             let answer = crate::ui::confirm_dialog::ask(
                 PromptLevel::Warning,
-                text::TAB_LIST_NOT_SAVED,
-                Some(text::TAB_LIST_DETAIL),
+                crate::i18n::t(text::TAB_LIST_NOT_SAVED),
+                Some(crate::i18n::t(text::TAB_LIST_DETAIL)),
                 &[crate::ui::text::CANCEL, text::QUIT_WITHOUT_SESSION],
                 window,
                 cx,

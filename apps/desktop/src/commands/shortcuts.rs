@@ -1337,12 +1337,20 @@ pub static SHORTCUTS: &[Shortcut] = &[
     row(
         Popup,
         text::CLOSE_THE_POPUP,
-        &[on!(
-            Pii,
-            Some("PseudonymReview"),
-            &["escape"],
-            pii::PiiClosePopup
-        )],
+        &[
+            on!(
+                Pii,
+                Some("PseudonymReview"),
+                &["escape"],
+                pii::PiiClosePopup
+            ),
+            on!(
+                Dialog,
+                Some(confirm_dialog::DIALOG),
+                &["escape"],
+                confirm_dialog::Cancel
+            ),
+        ],
     ),
     row(
         Popup,

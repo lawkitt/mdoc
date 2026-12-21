@@ -691,11 +691,11 @@ impl Workspace {
         };
         let title = (vault.replies().into_iter())
             .find(|reply| reply.id == id)
-            .map_or_else(|| text::THIS_REPLY.to_string(), |r| text::quoted(&r.title));
+            .map(|r| r.title);
         let answer = crate::ui::confirm_dialog::ask(
             PromptLevel::Critical,
-            &text::delete_title(title),
-            Some(text::DELETE_DETAIL),
+            &text::delete_title(title.as_deref()),
+            Some(crate::i18n::t(text::DELETE_DETAIL)),
             &[text::DELETE, crate::ui::text::CANCEL],
             window,
             cx,
