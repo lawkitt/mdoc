@@ -47,8 +47,8 @@ pub struct NameToken {
 - A reply's save reads the table and writes the reply under one lock
   ([names-commit.md](names-commit.md)).
 - Where an alias came from (#1781, replacing Decision 57): an alias the
-  handoffs of the owner's documents carried names the one name they all
-  read it as now, and no one where they disagree; one no handoff carried
+  exit records of the owner's table carried names the one name they all
+  read it as now, and no one where they disagree; one no record carried
   names its holder. A move's entry reads as its name while that name
   holds the alias, else as no one, for a reply from its own document or
   its Project as a whole. Text nobody recorded never restores the name a
@@ -64,39 +64,43 @@ pub struct NameToken {
 ## What was handed out
 
 ```rust
-// crates/mdoc-vault/src/records.rs; docs/<id>/handoffs.enc
-pub struct Handoff {
+// crates/mdoc-vault/src/records.rs; records/<project id>.enc and docs/<id>/records.enc
+pub struct ExitRecord {
     pub id: String,
-    pub project: Option<String>,   // the Project it left from
+    pub made_under: Owner,         // the table it was made under
+    pub document: Option<String>,  // the document it left from
     pub aliases: Vec<HandedAlias>, // each once, in order
+    pub request: Option<String>,   // a connected app's request id (milestone 13)
     pub moved: bool,               // a move's entry, below
 }
 pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 ```
 
-- `Vault::hand_out` is the exit of Copy for AI, Share and the shelf's
-  copy and drag, the mobile core's `text_for_ai` included: `text_for_ai`'s
-  check and the record in one moment under `.lock` (#1776). A refusal
-  records nothing.
-- It records each token written exactly as its name's alias, current or
-  earlier, with that name's id; never text, a wording, a title or a time.
-  A handoff equal to one kept (same Project, same aliases) is not added.
-- A selection copied by hand, Copy text, Export text and the clipboard
-  replace record nothing; connector reads join with #1783.
-- A move leaves each handoff as it is: its names keep their ids where they
-  go, and one that did not come names no one there.
-- Forget writes nothing to it; a forgotten name restores nothing.
-  Deleting the Document deletes the file with its folder.
-- A move writes one `moved` entry, bringing no name: each alias the
-  text or a reply token showed that the destination gives another name
-  (#1826), and each alias (current, earlier, its group's) a name it
-  brings shows no more (#1824, costs as #1809), with its id there (none
-  if forgotten), and its old Project.
-- `Vault::handoffs` reads it; `Vault::reply_origin` reads replies by it,
-  and `Vault::reply_places` names the places whose handoffs (never move
-  entries) carried most of a reply's aliases: the Restore extension and
-  its shortcut use that place only when it is one, else ask; never the
-  last copy (#1781).
+- `Vault::exit(Exit)` is every exit (#1955 decision 7): under `.lock` it
+  refuses a blocking exit as `text_for_ai` does, or records the aliases
+  the text carried. A refusal records nothing. `Exit::Copy` is Copy for
+  AI, Share and the shelf; `Exit::Connector` a connected app's read, with
+  its activity line, reading the label and headings too.
+- A record holds each alias the text shows with its name's id, never
+  text, a wording, a title or a time. One equal to a record a file keeps
+  is not added there. It is written in one commit to its owner's file
+  (`records/<project id>.enc`; the document's own while Unfiled) and its
+  document's (`docs/<id>/records.enc`).
+- Only a delete removes one: a document's delete its own file, a
+  Project's delete the Project's; with Move to Unfiled, the documents'
+  copies still name the deleted Project.
+- A record is a use: Undo hands back no name an exit carried
+  ([names-saved.md](names-saved.md)).
+- A move writes one `moved` entry to its document's file, bringing no
+  name: each alias the text or a reply token showed that the destination
+  gives another name (#1826), and each alias (current, earlier, its
+  group's) a name it brings shows no more (#1824, costs as #1809), with
+  its id there (none if forgotten), made under the table it left.
+- `Vault::reply_origin` reads replies by the records of the owner's file
+  and its documents', each once; `Vault::reply_places` names
+  the places whose records (never move entries) carried most of a reply's
+  aliases: the Restore extension and its shortcut use that place only
+  when it is one, else ask; never the last copy (#1781).
 
 ## Restoring
 

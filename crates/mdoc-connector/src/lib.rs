@@ -130,10 +130,43 @@ pub enum Read {
 impl Read {
     /// The document this read handed text of out, if it did: its text, its
     /// outline or a part; a "needs review" answer hands nothing out.
-    fn handed_out(&self) -> Option<(&str, Option<usize>)> {
+    /// With all the text it hands out, a line each: what its exit's
+    /// record reads the aliases of (#1955 decision 7).
+    fn handed_out(&self) -> Option<(&str, Option<usize>, String)> {
         match self {
-            Self::Text { doc_id, .. } | Self::Outline { doc_id, .. } => Some((doc_id, None)),
-            Self::Part { doc_id, part, .. } => Some((doc_id, Some(*part))),
+            Self::Text {
+                doc_id,
+                label,
+                text,
+            } => Some((doc_id, None, [label.as_str(), text].join("\n"))),
+            Self::Outline {
+                doc_id,
+                label,
+                note,
+                parts,
+                ..
+            } => {
+                let headings = (parts.iter()).flat_map(|part| &part.headings);
+                let lines: Vec<&str> = [label.as_str(), note]
+                    .into_iter()
+                    .chain(headings.map(|h| h.text.as_str()))
+                    .collect();
+                Some((doc_id, None, lines.join("\n")))
+            }
+            Self::Part {
+                doc_id,
+                label,
+                part,
+                headings,
+                text,
+                ..
+            } => {
+                let lines: Vec<&str> = std::iter::once(label.as_str())
+                    .chain(headings.iter().map(|h| h.text.as_str()))
+                    .chain([text.as_str()])
+                    .collect();
+                Some((doc_id, Some(*part), lines.join("\n")))
+            }
             Self::NeedsReview { .. } => None,
         }
     }
@@ -296,14 +329,19 @@ impl Connector {
         part: Option<usize>,
     ) -> Result<Read, ConnectorError> {
         let keep = |share: &mut Share, project: &str, (read, at): &(Read, ReadAt)| {
-            let Some((document, part)) = read.handed_out() else {
+            let Some((document, part, text)) = read.handed_out() else {
                 return Ok(true);
             };
-            let vault = &self.vault;
-            if vault
-                .record_ai_read(project, app, document, part, *at)?
-                .is_none()
-            {
+            let exit = mdoc_vault::Exit::Connector {
+                project,
+                app,
+                document,
+                part,
+                at: *at,
+                text: &text,
+                request: None,
+            };
+            if self.vault.exit(exit)?.is_none() {
                 return Ok(false);
             }
             share.served.insert((app.to_string(), document.to_string()));

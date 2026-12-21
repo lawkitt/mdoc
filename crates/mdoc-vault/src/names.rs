@@ -38,7 +38,8 @@ use std::{
 };
 
 /// Whose table: a Project's, or an Unfiled Document's.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Owner {
     Project(String),
     /// An Unfiled Document.

@@ -5,8 +5,8 @@
 mod activity;
 mod commit;
 mod deliveries;
+mod exits;
 mod export;
-mod handoffs;
 mod moves;
 mod readiness;
 mod replies;
@@ -14,6 +14,7 @@ mod staging;
 
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
 pub use deliveries::{Delivered, NewDelivery};
+pub use exits::{Exit, Exited};
 pub use export::{Exported, ORIGINALS};
 pub use moves::{Move, MoveUndo, Moved, ProjectDocuments};
 pub use readiness::{AiRead, AiText, ReadAt, Readiness};
@@ -1336,11 +1337,24 @@ impl Access {
                 ReplyOwner::Project(id) => *owner == Owner::Project(id.clone()),
                 ReplyOwner::Document(id) => members.iter().any(|member| member.id == *id),
             });
-        Ok((members.iter())
+        // What an exit carried, the acting document's own exits too: a
+        // reply may still name it (#1955 decision 8).
+        let ids: Vec<String> = members.iter().map(|summary| summary.id.clone()).collect();
+        let replies: Vec<NameId> = replies
+            .flat_map(|reply| reply.names.iter().cloned())
+            .collect();
+        let members: Vec<NameId> = (members.iter())
             .filter(|summary| besides.is_none_or(|besides| summary.id != besides))
             .flat_map(|summary| summary.names.iter().cloned())
-            .chain(replies.flat_map(|reply| reply.names.iter().cloned()))
+            .collect();
+        drop(state);
+        let carried = (self.owner_records(owner, &ids)?.into_iter())
+            .flat_map(|record| record.aliases)
+            .filter_map(|alias| alias.name);
+        Ok((members.into_iter())
+            .chain(replies)
             .chain(unsaved)
+            .chain(carried)
             .collect())
     }
 

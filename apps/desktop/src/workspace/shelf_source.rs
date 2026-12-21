@@ -176,19 +176,23 @@ impl Workspace {
     }
 
     /// Row `key`'s document as it leaves now, at an exit only: the Vault's
-    /// outbound check again, with the aliases its text carries recorded as
-    /// a handoff (`Vault::hand_out`, #1776). A record that can't be
+    /// outbound check again, with the aliases its text carries recorded
+    /// (`Vault::exit`, #1955 decision 7). A record that can't be
     /// written withholds the text as [`Withheld::Unrecorded`], never as a
     /// review to finish. `None` outside the Vault, where a row is never
     /// ready.
     pub(crate) fn hand_out(&self, key: &ShelfKey, cx: &App) -> Option<Result<String, Withheld>> {
         let vault = self.vault.vault()?;
+        let copy = |document: &str| {
+            let exited = vault.exit(mdoc_vault::Exit::Copy { document });
+            exited.map(|exited| exited.map(|exited| exited.text).unwrap_or_default())
+        };
         let handed = match key {
             ShelfKey::Tab(id) => match self.tabs.get(*id)?.view()?.read(cx).session.document.id() {
-                Some(DocumentId::Vault(document)) => vault.hand_out(document.as_str()),
+                Some(DocumentId::Vault(document)) => copy(document.as_str()),
                 _ => return None,
             },
-            ShelfKey::Document(id) => vault.hand_out(id.as_str()),
+            ShelfKey::Document(id) => copy(id.as_str()),
         };
         Some(handed.map_err(|error| match error {
             VaultError::NotReady(readiness) => Withheld::Refused(readiness),

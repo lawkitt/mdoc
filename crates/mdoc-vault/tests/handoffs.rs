@@ -8,8 +8,26 @@ use common::{Folder, Person, new_document, new_project, person, seed};
 use mdoc_pii::Review;
 use mdoc_pii::names::{NameRef, Names};
 use mdoc_pii::saved::{SavedApplied, SavedReview};
-use mdoc_vault::{NewReply, Owner, ProjectDocuments, ReplyOwner, Vault, VaultError};
+use mdoc_vault::{
+    Exit, ExitRecord, NewReply, Owner, ProjectDocuments, ReplyOwner, Vault, VaultError,
+};
 use std::ops::Range;
+
+/// Copy for AI's exit, and a document's records of its exits.
+trait Exits {
+    fn hand_out(&self, id: &str) -> Result<String, VaultError>;
+    fn handoffs(&self, id: &str) -> Result<Vec<ExitRecord>, VaultError>;
+}
+
+impl Exits for Vault {
+    fn hand_out(&self, id: &str) -> Result<String, VaultError> {
+        let exited = self.exit(Exit::Copy { document: id })?;
+        Ok(exited.expect("a copy always leaves or is refused").text)
+    }
+    fn handoffs(&self, id: &str) -> Result<Vec<ExitRecord>, VaultError> {
+        self.records(id)
+    }
+}
 
 /// A Ready Document of `project` holding `text`, each of `applied`
 /// replaced as that name's first wording.
@@ -131,7 +149,7 @@ fn a_handed_out_alias_keeps_its_name_across_a_move_and_a_restart() {
     );
     assert_eq!(restores(&vault, &there, &bob).as_deref(), Some("Bob Hart"));
     let handoffs = vault.handoffs(&letter).unwrap();
-    assert_eq!(handoffs[0].project.as_deref(), Some(from.as_str()));
+    assert_eq!(handoffs[0].project(), Some(from.as_str()));
 }
 
 /// A name only a handoff still uses (the letter no longer mentions Anna)
@@ -280,8 +298,8 @@ fn two_handoffs_of_one_alias_keep_their_own_names_and_projects() {
     let handoffs = vault.handoffs(&letter).unwrap();
     let handoffs: Vec<_> = handoffs.into_iter().filter(|h| !h.moved).collect();
     assert_eq!(handoffs.len(), 2);
-    assert_eq!(handoffs[0].project.as_deref(), Some(from.as_str()));
-    assert_eq!(handoffs[1].project.as_deref(), Some(to.as_str()));
+    assert_eq!(handoffs[0].project(), Some(from.as_str()));
+    assert_eq!(handoffs[1].project(), Some(to.as_str()));
     let read = |at: usize| {
         let handoff = &handoffs[at];
         let handed = handoff

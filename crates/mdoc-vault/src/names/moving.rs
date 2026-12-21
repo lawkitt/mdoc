@@ -8,7 +8,8 @@ use super::{
     MemoryNames, Name, NamesTable,
     admit::{Incoming, IncomingName, Uses, admit},
 };
-use crate::records::{HandedAlias, Handoff, Reply};
+use crate::names::Owner;
+use crate::records::{ExitRecord, HandedAlias, Reply};
 use mdoc_pii::{
     Recognizer, Review,
     names::{NameError, NameId, NameRef, NewId, Standing, WordingId},
@@ -33,10 +34,12 @@ pub struct Carried<'a> {
     pub review: &'a SavedReview,
     /// Its own replies.
     pub replies: &'a [Reply],
-    /// Its handoffs, oldest first.
-    pub handoffs: &'a [Handoff],
-    /// The Project it leaves; `None`: Unfiled.
-    pub project: Option<&'a str>,
+    /// Its exit records, oldest first.
+    pub handoffs: &'a [ExitRecord],
+    /// The table it leaves.
+    pub made_under: &'a Owner,
+    /// Its id.
+    pub document: &'a str,
 }
 
 /// [`Carried`] as it reads in the table it joins.
@@ -44,8 +47,8 @@ pub struct Carried<'a> {
 pub struct Carry {
     pub text: String,
     pub review: SavedReview,
-    /// Its handoffs with this move's own entry, when it has one.
-    pub handoffs: Option<Vec<Handoff>>,
+    /// Its exit records with this move's own entry, when it has one.
+    pub handoffs: Option<Vec<ExitRecord>>,
     /// The table it joins, with what it brought.
     pub table: NamesTable,
     /// The names applied in its text whose alias changed.
@@ -393,10 +396,12 @@ pub fn carry(
     let (review, text) = review.rendered(carried.text, &now, &alias);
     let mut moved = carried.handoffs.to_vec();
     if !collided.is_empty() {
-        moved.push(Handoff {
+        moved.push(ExitRecord {
             id: new_id().map_err(Refused::Names)?,
-            project: carried.project.map(str::to_string),
+            made_under: carried.made_under.clone(),
+            document: Some(carried.document.to_string()),
             aliases: collided,
+            request: None,
             moved: true,
         });
     }

@@ -777,16 +777,28 @@ impl RestoreMap {
     /// words, longest first). Returns the text and how many names were replaced. Names this
     /// map doesn't know stay as they are; no detection runs.
     pub fn pseudonymize(&self, text: &str) -> (String, usize) {
+        let (out, replaced) = self.pseudonymized(text);
+        (out, replaced.len())
+    }
+    /// [`Self::pseudonymize`], with where each alias stands in the text it
+    /// gives, the wording it replaced and its name's id: the marks
+    /// [`unmarked`] reads.
+    pub fn pseudonymized(&self, text: &str) -> (String, Vec<(Range<usize>, String, String)>) {
         let found = self.originals_in(text, &[]);
         let mut out = String::with_capacity(text.len());
+        let mut replaced = Vec::with_capacity(found.len());
         let mut last = 0;
         for (range, owner) in &found {
             out.push_str(&text[last..range.start]);
-            out.push_str(&self.identities[self.shown[*owner]].alias);
+            let identity = &self.identities[self.shown[*owner]];
+            let start = out.len();
+            out.push_str(&identity.alias);
+            let wording = text[range.clone()].to_string();
+            replaced.push((start..out.len(), wording, identity.id.clone()));
             last = range.end;
         }
         out.push_str(&text[last..]);
-        (out, found.len())
+        (out, replaced)
     }
     /// A title as a window over any app shows it (#1913): each known wording
     /// replaced by its name's alias wherever it stands, joined to letters or

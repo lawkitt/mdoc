@@ -15,7 +15,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
 ## The move
 
 - `move_document`, under `.lock`, reads the document, its own replies and
-  handoffs and both tables as stored, and writes one commit. The table it
+  exit records and both tables as stored, and writes one commit. The table it
   joins is an empty one for a new Project and for an Unfiled document's
   first entry.
 - A name and a wording keep their ids in every table, so no reference, no
@@ -61,7 +61,8 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   occurrences and assignments refer to, the names the document's own
   replies' tokens name, and each name on the merge links of one the
   destination does not hold.
-- Its handoffs' names come as reply tokens' do, unless forgotten (#1776).
+- The names its exit records carried come as reply tokens' do, unless
+  forgotten (#1776).
 - A wording with no mention, pending or replaced, nor mark is no use: it
   stays behind unless its name comes anyway.
 - So do all the wordings, forms too, of someone only the table it leaves

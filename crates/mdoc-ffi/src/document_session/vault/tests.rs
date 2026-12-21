@@ -1693,6 +1693,46 @@ fn an_undone_mark_keeps_a_name_another_letter_uses() {
     }
 }
 
+/// Reader P on #2014, P2: an exit's record is a use too. A Copy for AI
+/// carried the mark's alias out; an Undo of the mark after it keeps the
+/// name, the occurrence a proposal again, and a reply to that copy still
+/// restores it (#1955 decision 8).
+#[test]
+fn an_undone_mark_keeps_a_name_a_copy_carried() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Ann Lee met Bob Hart.";
+    let (session, saved) = saved(&vault, Some(&project), text, &["Ann Lee"], "Letter");
+    let now = session.snapshot().unwrap().text;
+    (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
+    session.replace_all().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let sent = vault.text_for_ai(saved.id.clone()).unwrap();
+    assert!(sent.ends_with("PERSON_1 met PERSON_2."), "{sent}");
+    session.undo().unwrap();
+    session.undo().unwrap();
+    let view = session.snapshot().unwrap();
+    let bob = (view.mentions.iter()).find(|m| m.original == "Bob Hart");
+    assert_eq!(
+        bob.map(|m| m.state),
+        Some(MentionState::Proposed),
+        "{view:?}"
+    );
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(vault.text_for_ai(saved.id.clone()).is_err());
+    let reply = (vault.store())
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Project(project.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_2 left.".into(),
+        })
+        .unwrap();
+    let restored = vault.store().restore_reply(&reply.id).unwrap().text;
+    assert_eq!(restored, "Bob Hart left.");
+}
+
 /// Q5 on #1961: the name an undone hand mark handed back is nobody's in
 /// the Project: a letter that joins it after proposes no one for the
 /// word, where a name stayed it would be that name's.

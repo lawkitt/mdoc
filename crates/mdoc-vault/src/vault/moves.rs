@@ -292,8 +292,12 @@ impl Vault {
                 return Ok(false);
             }
         }
-        // Its AI activity first: a failure there leaves the Project whole.
+        // Its AI activity and the exit records made under it first: a
+        // failure there leaves the Project whole. Its documents keep their
+        // own copies, which still name it (#1955 correction 5).
         self.delete_activity_locked(&lock, id)?;
+        self.check_alive()?;
+        super::remove_sealed(&crate::manifest::project_records_path(&self.root, id))?;
         for document in self.documents_in(Some(id)) {
             match documents {
                 ProjectDocuments::MoveToUnfiled => {

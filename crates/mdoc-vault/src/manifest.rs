@@ -441,9 +441,14 @@ pub(crate) fn original_path(root: &Path, id: &str) -> PathBuf {
     document_dir(root, id).join("original.enc")
 }
 
-/// A Document's AI handoffs, in its folder, so they go with it.
-pub(crate) fn handoffs_path(root: &Path, id: &str) -> PathBuf {
-    document_dir(root, id).join("handoffs.enc")
+/// A Document's exit records, in its folder, so they go with it.
+pub(crate) fn records_path(root: &Path, id: &str) -> PathBuf {
+    document_dir(root, id).join("records.enc")
+}
+
+/// The exit records made under a Project, kept apart from its record.
+pub(crate) fn project_records_path(root: &Path, id: &str) -> PathBuf {
+    root.join("records").join(format!("{id}.enc"))
 }
 
 /// The entries of `dir`; none when it does not exist.
@@ -519,6 +524,7 @@ pub(crate) fn write_dirs(root: &Path) -> Vec<PathBuf> {
         root.join("replies"),
         root.join("activity"),
         root.join("names"),
+        root.join("records"),
     ];
     if let Ok(entries) = std::fs::read_dir(root.join("docs")) {
         dirs.extend(

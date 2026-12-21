@@ -75,8 +75,8 @@ staged, then published by one small record. In order:
   nothing is written. Under the Vault's own key it is
   `VaultError::Damaged` for `ObjectKind::Commit`, which every read and
   write above answers while it lies there.
-- A move's entries: the Document, its handoffs when the move adds its own
-  entry, the destination's table and a new Project's record. The source's table,
+- A move's entries: the Document, its exit records when the move adds its
+  own entry, the destination's table and a new Project's record. The source's table,
   which a move does not change, is not written (Decision 69).
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
   rename and removal: a crash at any of them leaves, after reopening, the
@@ -131,7 +131,7 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   change.
 - The connector's receipt names the table too: `ReadAt::names` is the
   revision of the table the text was checked against, and
-  `record_ai_read` answers `Ok(None)` when it moved, as for the Document's
+  `Vault::exit(Exit::Connector)` answers `Ok(None)` when it moved, as for the Document's
   and the Project's. A name made in the Project between the check and the
   release bumps neither of those two.
 

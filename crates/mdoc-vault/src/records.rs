@@ -1,6 +1,7 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
+use crate::names::Owner;
 use mdoc_pii::{Category, names::NameId, saved::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
@@ -511,23 +512,41 @@ impl ReplySummary {
     }
 }
 
-/// One AI handoff of a Document (#1776): the aliases its text carried
-/// and the name each read then. No text, wording, title or time
-/// (docs/specs/names-replies.md, What was handed out).
+/// One exit's record (#1955 decisions 7, 8 and 14): the aliases the text
+/// that left carried and the name each read then, under the table it was
+/// made under. No text, wording, title or time
+/// (docs/specs/names-replies.md, What was handed out). Kept in its
+/// owner's file and in its document's; only a delete removes one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Handoff {
+pub struct ExitRecord {
     pub id: String,
-    /// The Project it left from; `None`: Unfiled. A move keeps it.
+    /// Whose table it was made under. A move keeps it.
+    pub made_under: Owner,
+    /// The document it left from; `None` for text of no document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
+    pub document: Option<String>,
     /// Each alias it carried once, in the order the text gives them.
     pub aliases: Vec<HandedAlias>,
+    /// A connected AI app's request, when it names one (milestone 13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
     /// Not text handed out but a move's entry (#1781): each alias the
     /// document showed in `project` for a name the table it joined gives
     /// another name, with that name's id there, none for a forgotten
     /// one. Text nobody recorded
     /// reads such an alias as no one while another name holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moved: bool,
+}
+
+impl ExitRecord {
+    /// The Project it was made under; `None`: an Unfiled document's.
+    pub fn project(&self) -> Option<&str> {
+        match &self.made_under {
+            Owner::Project(id) => Some(id),
+            Owner::Document(_) => None,
+        }
+    }
 }
 
 /// An alias a handoff carried and the name it read in the table it left

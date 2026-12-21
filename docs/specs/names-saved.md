@@ -103,7 +103,9 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   own id and alias (Q5 on #1961).
 - The hand-back spares a name something else uses when the Undo runs:
   another document of its owner that refers to it, saved or only open, a
-  reply of the owner whose tokens bound it, a Same as or a merge. Its
+  reply of the owner whose tokens bound it, an exit record that carried
+  its alias, its own document's too ([names-replies.md](names-replies.md)),
+  a Same as or a merge. Its
   wording stays its own, and the occurrence is a proposal again. The
   check and the Undo are one transaction ([names-commit.md](names-commit.md)).
 - A save that names a mention by a wording an Undo handed back gives the

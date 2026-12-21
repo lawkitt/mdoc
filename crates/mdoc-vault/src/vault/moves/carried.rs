@@ -2,7 +2,7 @@
 //! move): what the document's review, its own replies and its handoffs use
 //! comes from the table it leaves into the table it joins, and the
 //! document, that table and its handoffs are written as one commit.
-use super::super::{Vault, WriteLock, commit::Entry, handoffs::HandoffsFile};
+use super::super::{Vault, WriteLock, commit::Entry, exits::RecordsFile};
 use crate::{
     ObjectKind, VaultError,
     names::{self, AskedName, Carried, Carry, NamesTable, Owner, Refused, asked, carry},
@@ -38,13 +38,16 @@ impl Vault {
         let replies = self.own_replies(&document.id)?;
         // Handoffs that cannot be read for now refuse the move, as a reply
         // does: they may not stay with ids of the table it leaves.
-        let handoffs = self.handoffs_file(&document.id)?.handoffs;
+        let handoffs = (self.access)
+            .records_file(ObjectKind::Records, &document.id)?
+            .records;
         let carried = Carried {
             text: &document.markdown,
             review,
             replies: &replies,
             handoffs: &handoffs,
-            project: document.project.as_deref(),
+            made_under: &from,
+            document: &document.id,
         };
         let asks = asked(&carried, &source, &joined);
         if agreed.is_some_and(|agreed| asks.iter().any(|name| !agreed.contains(&name.id))) {
@@ -116,11 +119,11 @@ impl Vault {
             entries.push(put(ObjectKind::Names, to.id(), serde_json::to_vec(table))?);
         }
         if let Some(handoffs) = &carried.handoffs {
-            let file = HandoffsFile {
-                handoffs: handoffs.clone(),
+            let file = RecordsFile {
+                records: handoffs.clone(),
             };
             entries.push(put(
-                ObjectKind::Handoffs,
+                ObjectKind::Records,
                 &document.id,
                 serde_json::to_vec(&file),
             )?);
