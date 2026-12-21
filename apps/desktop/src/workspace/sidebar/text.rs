@@ -134,8 +134,8 @@ pub(crate) const DELETE_FROM_UNFILED: &str = "Move it to Unfiled first.";
 
 pub(crate) fn delete_documents(count: usize) -> String {
     if count > 1 {
-        format!("Delete {count} Documents…")
+        crate::i18n::phrase("Delete {count} Documents…", &[("count", &count)])
     } else {
-        "Delete Document…".to_string()
+        crate::i18n::t("Delete Document…").to_string()
     }
 }

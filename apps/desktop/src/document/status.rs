@@ -3,6 +3,7 @@
 //! notices above the text.
 use super::{DocumentView, ExtractNative, OcrState, RunOcr, view::button};
 use crate::document::text;
+use crate::i18n::t;
 use crate::{
     document::preview::RetryPreview,
     ui,
@@ -58,13 +59,13 @@ impl DocumentView {
             let cancelled = self.conversion_cancelled();
             let running = self.import.busy();
             let (title, busy) = if self.import.stopping() {
-                (crate::ui::text::CANCELLING, true)
+                (t(crate::ui::text::CANCELLING), true)
             } else if running {
                 (
                     if self.import.recognizing() {
-                        text::RECOGNIZING_TEXT
+                        t(text::RECOGNIZING_TEXT)
                     } else {
-                        text::CONVERTING_TO_MARKDOWN
+                        t(text::CONVERTING_TO_MARKDOWN)
                     },
                     true,
                 )
@@ -95,14 +96,19 @@ impl DocumentView {
                 .when(running && !self.import.stopping(), |v| {
                     v.child(
                         div().flex().child(
-                            ui::control("cancel-conversion", crate::ui::text::CANCEL, theme, true)
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "cancel-conversion".into())
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.import.stop();
-                                    cx.notify();
-                                })),
+                            ui::control(
+                                "cancel-conversion",
+                                t(crate::ui::text::CANCEL),
+                                theme,
+                                true,
+                            )
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "cancel-conversion".into())
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.import.stop();
+                                cx.notify();
+                            })),
                         ),
                     )
                 })
@@ -149,9 +155,9 @@ impl DocumentView {
                 .child(ui::activity(
                     "recognition-activity",
                     if stopping {
-                        crate::ui::text::CANCELLING
+                        t(crate::ui::text::CANCELLING)
                     } else {
-                        text::RECOGNIZING_TEXT
+                        t(text::RECOGNIZING_TEXT)
                     },
                     theme,
                 ))
@@ -160,14 +166,19 @@ impl DocumentView {
                 .when(!stopping, |v| {
                     v.child(
                         div().flex().child(
-                            ui::control("cancel-recognition", crate::ui::text::CANCEL, theme, true)
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "cancel-recognition".into())
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.import.stop();
-                                    cx.notify();
-                                })),
+                            ui::control(
+                                "cancel-recognition",
+                                t(crate::ui::text::CANCEL),
+                                theme,
+                                true,
+                            )
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "cancel-recognition".into())
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.import.stop();
+                                cx.notify();
+                            })),
                         ),
                     )
                 })
@@ -180,14 +191,16 @@ impl DocumentView {
                         ui::setup_progress("ocr-setup-progress", state, cancelling, theme)
                             .into_any_element()
                     }
-                    None => ui::activity("ocr-setup-progress", crate::ui::text::PREPARING, theme)
-                        .into_any_element(),
+                    None => {
+                        ui::activity("ocr-setup-progress", t(crate::ui::text::PREPARING), theme)
+                            .into_any_element()
+                    }
                 })
                 .child(
                     ui::card_actions().child(
                         crate::ui::action_control(
                             "cancel-ocr-setup",
-                            crate::ui::text::CANCEL,
+                            t(crate::ui::text::CANCEL),
                             theme,
                             progress.is_some() && !cancelling,
                         )
@@ -495,7 +508,7 @@ impl DocumentView {
                     )
                     .when(id == "ocr-notice", |v| {
                         v.child(
-                            ui::control("show-markdown", text::SHOW, theme, true).on_click(
+                            ui::control("show-markdown", t(text::SHOW), theme, true).on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.leave_original(window, cx);
                                     cx.notify();
@@ -508,7 +521,7 @@ impl DocumentView {
                             .role(gpui::Role::Button)
                             .key_context("UiControl")
                             .tab_index(0)
-                            .aria_label(text::DISMISS_NOTICE)
+                            .aria_label(t(text::DISMISS_NOTICE))
                             .when(cfg!(test), |v| {
                                 v.debug_selector(move || format!("{id}-dismiss"))
                             })

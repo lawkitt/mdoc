@@ -3,6 +3,7 @@
 //! with the address to type, for a link or the selected words (#1436).
 
 use super::{DocumentView, ReadingView, SaveLink, text};
+use crate::i18n::t;
 use crate::ui::{self, MenuPanel, text_field::SearchInput};
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable, Window, anchored, deferred, div,
@@ -54,7 +55,7 @@ impl DocumentView {
             let mut field = SearchInput::new(cx)
                 .with_theme(self.theme.clone())
                 .with_key_context("LinkAddress")
-                .with_placeholder(text::LINK_ADDRESS);
+                .with_placeholder(t(text::LINK_ADDRESS));
             field.set_value(address, cx);
             field
         });
@@ -146,7 +147,7 @@ impl DocumentView {
         };
         let theme = self.theme.get();
         let action =
-            |id: &'static str, label: &'static str| ui::link_button(id, label, theme, true);
+            |id: &'static str, label: &'static str| ui::link_button(id, t(label), theme, true);
         let remove =
             || action("link-remove", text::LINK_REMOVE).text_color(theme.palette().secondary);
         let bare = card.link.as_ref().is_some_and(Link::is_bare);

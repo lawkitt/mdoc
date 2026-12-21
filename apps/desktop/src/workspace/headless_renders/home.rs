@@ -214,12 +214,23 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         }
     })?;
     d.capture("welcome")?;
+    // The first-run language group shares its controls with General, but
+    // wraps in the narrower welcome column and applies the choice here.
+    languages::select(d, "ru")?;
+    d.change(|w, window, cx| {
+        w.welcome.as_mut().unwrap().languages_open = true;
+        window.focus(&w.window.focus, cx);
+        cx.notify();
+    })?;
+    d.capture("welcome-language")?;
+    languages::select(d, "en")?;
     d.change(|w, _, cx| {
         // As a declined dialog leaves it: the Vault denied too.
         w.vault.opened(crate::workspace::vault::Opening::Key(
             mdoc_store::os_key::KeyError::KeyDenied,
         ));
         if let Some(welcome) = w.welcome.as_mut() {
+            welcome.languages_open = false;
             welcome.denied = true;
         }
         cx.notify();

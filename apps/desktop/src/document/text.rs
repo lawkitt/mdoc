@@ -4,7 +4,7 @@
 //! Model comparison window, each a constant or a function, with their counts
 //! and plurals worded here.
 use super::comment_rail::Thread;
-use crate::ui;
+use crate::i18n::{phrase, t};
 use mdoc_import::comments::Comment;
 use mdoc_import::docx_preview::PreviewError;
 use std::fmt::Display;
@@ -61,9 +61,13 @@ pub(crate) fn recognized_by(
     dpi: impl Display,
     minimum_confidence: impl Display,
 ) -> String {
-    format!(
-        "Text recognized by {} · {} DPI · minimum confidence {}",
-        model, dpi, minimum_confidence
+    phrase(
+        "Text recognized by {model} · {dpi} DPI · minimum confidence {confidence}",
+        &[
+            ("model", &model),
+            ("dpi", &dpi),
+            ("confidence", &minimum_confidence),
+        ],
     )
 }
 
@@ -72,19 +76,20 @@ pub(crate) fn recognized_by(
 /// The header's next action while names wait for a decision.
 /// "Replace 5 names in 6 places"; "Replace 5 names" when each is in one.
 pub(crate) fn replace_names_label(names: usize, places: usize) -> String {
-    let unit = if names == 1 { "name" } else { "names" };
-    if places > names {
-        format!("Replace {names} {unit} in {places} places")
-    } else {
-        format!("Replace {names} {unit}")
-    }
+    let key = match (names, places > names) {
+        (1, false) => "Replace 1 name",
+        (1, true) => "Replace 1 name in {places} places",
+        (_, false) => "Replace {names} names",
+        (_, true) => "Replace {names} names in {places} places",
+    };
+    phrase(key, &[("names", &names), ("places", &places)])
 }
 /// The header's next action while only uncertain mentions wait: their
 /// cards, since replacing can't settle them.
 pub(crate) fn review_names_label(names: usize) -> String {
     match names {
-        1 => "Review 1 name".into(),
-        n => format!("Review {n} names"),
+        1 => t("Review 1 name").into(),
+        n => phrase("Review {n} names", &[("n", &n)]),
     }
 }
 /// The header's first action on a document: look for names.
@@ -130,7 +135,7 @@ pub(crate) const FIND_NAMES_TO_REPLACE: &str = "Find names to replace";
 /// The header's line for what the conversion left out, as a screen reader
 /// reads it.
 pub(crate) fn left_out(line: impl Display) -> String {
-    format!("Left out of the text: {line}")
+    phrase("Left out of the text: {line}", &[("line", &line)])
 }
 
 pub(crate) const HIDE_REPLACEMENTS: &str = "Hide names";
@@ -154,7 +159,7 @@ pub(crate) const SOURCE: &str = "Original";
 
 /// The Spelling row, with how many words are flagged.
 pub(crate) fn spelling_count(misspelled: impl Display) -> String {
-    format!("Spelling · {misspelled}")
+    phrase("Spelling · {misspelled}", &[("misspelled", &misspelled)])
 }
 
 // ---- The empty page -------------------------------------------------------------
@@ -170,20 +175,20 @@ pub(crate) const THIS_COMPUTER: &str = "this computer";
 
 /// The privacy line's explanation, on hover.
 pub(crate) fn runs_on(machine: impl Display) -> String {
-    format!(
-        "Detection, conversion and Projects run on {machine}. mdoc goes online only \
-         to check for updates and to download models you choose."
+    phrase(
+        "Detection, conversion and Projects run on {machine}.",
+        &[("machine", &machine)],
     )
 }
 
 /// The privacy line with its explanation, as a screen reader reads it.
 pub(crate) fn stay_on_detail(machine: impl Display, detail: impl Display) -> String {
-    format!("Documents stay on {machine}. {detail}")
+    format!("{}. {detail}", stay_on(machine))
 }
 
 /// The empty page's privacy line.
 pub(crate) fn stay_on(machine: impl Display) -> String {
-    format!("Documents stay on {machine}")
+    phrase("Documents stay on {machine}", &[("machine", &machine)])
 }
 
 // ---- The conversion card -----------------------------------------------------
@@ -476,19 +481,24 @@ pub(crate) fn comments_on_line(count: usize, card: impl FnOnce() -> String) -> S
 // ---- Find and Replace -------------------------------------------------------------
 
 pub(crate) fn replace_all_status(replaced: usize, formatting: usize, alias: usize) -> String {
-    let mut status = format!("Replaced {replaced}");
+    let status = phrase("Replaced {replaced}", &[("replaced", &replaced)]);
     let mut skipped = Vec::new();
     if formatting > 0 {
-        skipped.push(format!("{formatting} (formatting)"));
+        skipped.push(phrase(
+            "{formatting} (formatting)",
+            &[("formatting", &formatting)],
+        ));
     }
     if alias > 0 {
-        skipped.push(format!("{alias} (alias)"));
+        skipped.push(phrase("{alias} (alias)", &[("alias", &alias)]));
     }
-    if !skipped.is_empty() {
-        status.push_str(" · skipped ");
-        status.push_str(&skipped.join(" · "));
+    if skipped.is_empty() {
+        return status;
     }
-    status
+    phrase(
+        "{replaced} · skipped {details}",
+        &[("replaced", &status), ("details", &skipped.join(" · "))],
+    )
 }
 
 /// Why Replace left a match.
@@ -504,20 +514,21 @@ pub(crate) fn find_counter(
     matches: usize,
 ) -> (String, gpui::SharedString) {
     if empty_query {
-        ("0 / 0".into(), "No search".into())
+        ("0 / 0".into(), t("No search").into())
     } else if searching {
-        ("Searching…".into(), "Searching…".into())
+        let label = t("Searching…");
+        (label.into(), label.into())
     } else if matches == 0 {
-        ("0 matches".into(), "No matches".into())
+        (t("0 matches").into(), t("No matches").into())
     } else {
         let position = active.map_or(0, |index| index + 1);
-        let spoken = if position == 0 {
-            format!(
-                "{matches} {}",
-                if matches == 1 { "match" } else { "matches" }
-            )
-        } else {
-            ui::text::position_of("Match", position, matches)
+        let spoken = match (position, matches) {
+            (0, 1) => t("1 match").to_string(),
+            (0, _) => phrase("{matches} matches", &[("matches", &matches)]),
+            _ => phrase(
+                "Match {position} of {total}",
+                &[("position", &position), ("total", &matches)],
+            ),
         };
         (format!("{position} / {matches}"), spoken.into())
     }

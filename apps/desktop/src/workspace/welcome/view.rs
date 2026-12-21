@@ -2,6 +2,7 @@
 //! under the title row, its page count, heading, body and buttons.
 
 use super::text;
+use crate::i18n::{Language, t};
 use crate::ui;
 use crate::ui::tokens::{TEXT_BODY, TEXT_DISPLAY, TEXT_LEAD, TEXT_SMALL, text as size};
 use crate::workspace::Workspace;
@@ -18,11 +19,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let welcome = self.welcome.as_ref()?;
-        let (page, denied, model) = (welcome.page, welcome.denied, welcome.model);
+        let (page, model) = (welcome.page, welcome.model);
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
+        let expanded = welcome.languages_open;
+        let picker = (page == 1 && expanded).then(|| {
+            self.settings.update(cx, |panel, cx| {
+                panel.language_picker(theme, Some(welcome.scroll.clone()), cx)
+            })
+        });
         let body = if page == 1 {
-            self.welcome_first(denied, cx)
+            self.welcome_first(welcome, cx)
         } else {
             self.welcome_second(cx)
         };
@@ -49,6 +56,7 @@ impl Workspace {
                 .child(
                     div()
                         .id("welcome-scroll")
+                        .track_scroll(&welcome.scroll)
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
@@ -61,6 +69,9 @@ impl Workspace {
                             div()
                                 .w_full()
                                 .max_w(px(COLUMN))
+                                .flex_shrink_0()
+                                .h_auto()
+                                .self_start()
                                 .flex()
                                 .flex_col()
                                 .gap(px(24.))
@@ -77,7 +88,7 @@ impl Workspace {
                                             v.child(
                                                 ui::link_button(
                                                     "welcome-back",
-                                                    text::BACK,
+                                                    t(text::BACK),
                                                     theme,
                                                     true,
                                                 )
@@ -90,8 +101,47 @@ impl Workspace {
                                                 })),
                                             )
                                         })
-                                        .child(text::page_of(page, if model == 0 { 1 } else { 2 })),
+                                        .child(text::page_of(page, if model == 0 { 1 } else { 2 }))
+                                        .when(page == 1, |v| {
+                                            v.child(div().flex_1()).child(
+                                                ui::link_button(
+                                                    "welcome-language",
+                                                    Language::active().name(),
+                                                    theme,
+                                                    true,
+                                                )
+                                                .flex()
+                                                .whitespace_nowrap()
+                                                .items_center()
+                                                .gap_1()
+                                                .map(|v| {
+                                                    ui::reveal_focus(
+                                                        v.track_focus(&welcome.language_button),
+                                                        welcome.language_button.clone(),
+                                                        welcome.scroll.clone(),
+                                                    )
+                                                })
+                                                .aria_label(format!(
+                                                    "{} · {}",
+                                                    t("Interface language"),
+                                                    Language::active().name()
+                                                ))
+                                                .aria_expanded(expanded)
+                                                .when(cfg!(test), |v| {
+                                                    v.debug_selector(|| "welcome-language".into())
+                                                })
+                                                .child(if expanded { "▴" } else { "▾" })
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    if let Some(welcome) = this.welcome.as_mut() {
+                                                        welcome.languages_open =
+                                                            !welcome.languages_open;
+                                                        cx.notify();
+                                                    }
+                                                })),
+                                            )
+                                        }),
                                 )
+                                .children(picker)
                                 .child(body),
                         ),
                 )
@@ -103,11 +153,12 @@ impl Workspace {
         div()
             .text_size(size(TEXT_DISPLAY))
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(title)
+            .child(t(title))
     }
 
     /// What mdoc does, the Keychain step and Continue.
-    fn welcome_first(&self, denied: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn welcome_first(&self, welcome: &super::Welcome, cx: &mut Context<Self>) -> AnyElement {
+        let denied = welcome.denied;
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let line = |icon: ui::Icon, words: &'static str| {
@@ -123,7 +174,7 @@ impl Workspace {
                         .flex_shrink_0()
                         .text_color(p.header_muted),
                 )
-                .child(div().min_w_0().child(words))
+                .child(div().min_w_0().child(t(words)))
         };
         let keychain = cfg!(target_os = "macos").then(|| {
             div()
@@ -137,13 +188,13 @@ impl Workspace {
                     div()
                         .text_size(size(TEXT_LEAD))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(text::PRIVATE),
+                        .child(t(text::PRIVATE)),
                 )
                 .child(
                     div()
                         .text_size(size(TEXT_BODY))
                         .text_color(p.header_muted)
-                        .child(text::KEYCHAIN),
+                        .child(t(text::KEYCHAIN)),
                 )
         });
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
@@ -169,21 +220,28 @@ impl Workspace {
                         .when(cfg!(test), |v| v.debug_selector(|| "welcome-denied".into()))
                         .text_size(size(TEXT_BODY))
                         .text_color(caution)
-                        .child(text::DENIED),
+                        .child(t(text::DENIED)),
                 )
             })
             .child(
                 div().flex().child(
                     ui::filled_button(
                         "welcome-continue",
-                        if denied {
+                        t(if denied {
                             text::TRY_AGAIN
                         } else {
                             text::CONTINUE
-                        },
+                        }),
                         theme,
                         true,
                     )
+                    .map(|v| {
+                        ui::reveal_focus(
+                            v.whitespace_nowrap().track_focus(&welcome.continue_button),
+                            welcome.continue_button.clone(),
+                            welcome.scroll.clone(),
+                        )
+                    })
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "welcome-continue".into())
                     })
@@ -216,16 +274,18 @@ impl Workspace {
                         div()
                             .text_size(size(TEXT_BODY))
                             .text_color(p.header_muted)
-                            .child(text::SAMPLE_NOTE),
+                            .child(t(text::SAMPLE_NOTE)),
                     ),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap_2()
                     .child(
-                        ui::filled_button("welcome-download", text::DOWNLOAD, theme, true)
+                        ui::filled_button("welcome-download", t(text::DOWNLOAD), theme, true)
+                            .whitespace_nowrap()
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "welcome-download".into())
                             })
@@ -234,7 +294,8 @@ impl Workspace {
                             })),
                     )
                     .child(
-                        ui::primary_button("welcome-not-now", text::NOT_NOW, theme, true)
+                        ui::primary_button("welcome-not-now", t(text::NOT_NOW), theme, true)
+                            .whitespace_nowrap()
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "welcome-not-now".into())
                             })

@@ -25,10 +25,16 @@ impl Panel {
     fn select_language(
         &mut self,
         language: Language,
+        first_run: bool,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
         self.choose_language(language, cx);
+        if first_run && !self.language_error {
+            self.language.activate_for_welcome();
+            // The welcome owns the visible view, not the Settings panel.
+            window.refresh();
+        }
         // Keep focus on the checked radio even if saving failed.
         if let Some(index) = Language::all().position(|l| l == self.language)
             && let Some(focus) = self
@@ -41,7 +47,23 @@ impl Panel {
     }
 
     pub(super) fn language_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        self.language_picker(theme, None, cx)
+    }
+
+    pub(crate) fn language_picker(
+        &self,
+        theme: Theme,
+        welcome_scroll: Option<gpui::ScrollHandle>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let title = t("Interface language");
+        let first_run = welcome_scroll.is_some();
+        let hint = if self.language_error {
+            t("Could not save the language.")
+        } else {
+            self.language
+                .translate("Quit and reopen mdoc to change the interface language.")
+        };
         div()
             .flex()
             .flex_col()
@@ -68,9 +90,25 @@ impl Panel {
                         let radio = Self::radio(id.clone(), language.name(), selected, theme)
                             .tab_stop(selected)
                             .child(language.name());
-                        self.reveal(id, radio, selected, cx)
+                        let control = if let Some(scroll) = &welcome_scroll {
+                            let focus = self
+                                .controls
+                                .borrow_mut()
+                                .entry(id)
+                                .or_insert_with(|| cx.focus_handle())
+                                .clone()
+                                .tab_stop(selected);
+                            crate::ui::reveal_focus(
+                                radio.track_focus(&focus),
+                                focus,
+                                scroll.clone(),
+                            )
+                        } else {
+                            self.reveal(id, radio, selected, cx)
+                        };
+                        control
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_language(language, window, cx);
+                                this.select_language(language, first_run, window, cx);
                             }))
                             .on_key_down(cx.listener(
                                 move |this, event: &gpui::KeyDownEvent, window, cx| {
@@ -87,29 +125,25 @@ impl Panel {
                                         _ => return,
                                     };
                                     if let Some(choice) = Language::all().nth(next) {
-                                        this.select_language(choice, window, cx);
+                                        this.select_language(choice, first_run, window, cx);
                                     }
                                     cx.stop_propagation();
                                 },
                             ))
                     })),
             )
-            .child(
-                div()
-                    .text_size(tokens::text(tokens::TEXT_SMALL))
-                    .text_color(if self.language_error {
-                        theme.palette().review
-                    } else {
-                        theme.pdf_style().header_muted
-                    })
-                    .child(if self.language_error {
-                        t("Could not save the language.")
-                    } else {
-                        // Readable even when returning from an unfamiliar language.
-                        self.language
-                            .translate("Quit and reopen mdoc to change the interface language.")
-                    }),
-            )
+            .when(!first_run || self.language_error, |v| {
+                v.child(
+                    crate::ui::live_text("interface-language-hint", hint)
+                        .text_size(tokens::text(tokens::TEXT_SMALL))
+                        .text_color(if self.language_error {
+                            theme.palette().review
+                        } else {
+                            theme.pdf_style().header_muted
+                        })
+                        .child(hint),
+                )
+            })
             .into_any_element()
     }
 }

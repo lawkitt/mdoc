@@ -7,7 +7,10 @@ use gpui::{div, prelude::*, px};
 /// The group around the segments, a radio group for assistive tech.
 pub fn segmented(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful<gpui::Div> {
     segmented_track(
-        div().id(id).role(gpui::Role::RadioGroup).aria_label(label),
+        div()
+            .id(id)
+            .role(gpui::Role::RadioGroup)
+            .aria_label(crate::i18n::t(label)),
         theme,
     )
 }
@@ -45,11 +48,11 @@ pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::State
     let option = div()
         .id(label)
         .role(gpui::Role::RadioButton)
-        .aria_label(label)
+        .aria_label(crate::i18n::t(label))
         .aria_toggled(selected.into())
         .tab_stop(true)
         .key_context("UiControl")
-        .child(label);
+        .child(crate::i18n::t(label));
     segment_look(option, selected, theme)
 }
 
@@ -88,7 +91,7 @@ pub fn text_tabs(id: &'static str, label: &'static str, theme: Theme) -> gpui::S
     div()
         .id(id)
         .role(gpui::Role::TabList)
-        .aria_label(label)
+        .aria_label(crate::i18n::t(label))
         .flex()
         .gap(px(16.))
         .border_b_1()
@@ -106,6 +109,7 @@ pub fn text_tab(
     let label = label.into();
     super::focus_ring(id, theme)
         .role(gpui::Role::Tab)
+        .whitespace_nowrap()
         .aria_label(label.clone())
         .aria_selected(selected)
         .tab_stop(true)

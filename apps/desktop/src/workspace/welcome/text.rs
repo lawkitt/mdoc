@@ -6,7 +6,7 @@ pub(crate) fn page_of(page: u8, pages: u8) -> String {
     if pages < 2 {
         String::new()
     } else {
-        format!("{page} of {pages}")
+        crate::i18n::phrase("{page} of {pages}", &[("page", &page), ("pages", &pages)])
     }
 }
 
@@ -32,12 +32,15 @@ pub(crate) const MODEL_TITLE: &str = "Find names automatically";
 /// The model's line, with its download's size in megabytes when known.
 pub(crate) fn model_body(megabytes: Option<u64>) -> String {
     match megabytes {
-        Some(megabytes) => format!(
+        Some(megabytes) => crate::i18n::phrase(
             "Download the detection model ({megabytes} MB) to find names and identifiers on \
-             this computer."
+             this computer.",
+            &[("megabytes", &megabytes)],
         ),
-        None => "Download the detection model to find names and identifiers on this computer."
-            .to_string(),
+        None => crate::i18n::t(
+            "Download the detection model to find names and identifiers on this computer.",
+        )
+        .to_string(),
     }
 }
 pub(crate) const SAMPLE_NOTE: &str =

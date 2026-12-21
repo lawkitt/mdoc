@@ -89,7 +89,9 @@ fn format_items() -> Vec<MenuItem> {
     let mut grid = vec![item(&table::INSERT_TABLE), MenuItem::separator()];
     grid.extend(groups(&table::TABLE));
     let mut items = groups(blocks);
-    items.push(MenuItem::submenu(Menu::new(text::TABLE).items(grid)));
+    items.push(MenuItem::submenu(
+        Menu::new(crate::i18n::t(text::TABLE)).items(grid),
+    ));
     items.push(MenuItem::separator());
     items.extend(groups(rest));
     items

@@ -2,7 +2,9 @@
 //! pseudonymized document out, and an AI reply box that restores in place
 //! with Copy reply and Open as tab.
 use super::Selection;
+use crate::i18n::t;
 use crate::review::text::{self, review_tab_label, share_status};
+use crate::review::view::counted;
 use crate::{
     document::{DocumentView, Inspector},
     review::refusal::Step,
@@ -27,18 +29,28 @@ impl DocumentView {
                 }))
         };
         // Quiet text tabs, as the sidebar's Library | Outline.
-        ui::text_tabs("inspector-tabs", text::INSPECTOR, theme)
+        let pending = self.pending_decision_count(cx);
+        let names = if pending == 0 {
+            t("Names").to_string()
+        } else {
+            counted("Names · {n}", pending, review_tab_label)
+        };
+        ui::text_tabs("inspector-tabs", t(text::INSPECTOR), theme)
             .flex_shrink_0()
             .mx_4()
             .mt_3()
             .mb_2()
+            .child(tab("inspector-review", names, Inspector::Review))
             .child(tab(
-                "inspector-review",
-                review_tab_label(self.pending_decision_count(cx)),
-                Inspector::Review,
+                "inspector-share",
+                t(text::SHARE).into(),
+                Inspector::Share,
             ))
-            .child(tab("inspector-share", text::SHARE.into(), Inspector::Share))
-            .child(tab("inspector-notes", text::NOTES.into(), Inspector::Notes))
+            .child(tab(
+                "inspector-notes",
+                t(text::NOTES).into(),
+                Inspector::Notes,
+            ))
             .into_any_element()
     }
 
@@ -139,7 +151,7 @@ impl DocumentView {
                     .when(aliases || self.reply.exists(), |v| {
                         v.children(self.reply_section(cx))
                     })
-                    .child(section(text::PROJECT))
+                    .child(section(t(text::PROJECT)))
                     .child(match &link {
                         Some(link) => ui::control("share-project-page", "", theme, true)
                             .when(cfg!(test), |v| {
@@ -191,7 +203,7 @@ impl DocumentView {
                                             .child(
                                                 ui::action_control(
                                                     "share-move-to-project",
-                                                    text::MOVE_TO_PROJECT,
+                                                    t(text::MOVE_TO_PROJECT),
                                                     theme,
                                                     true,
                                                 )
@@ -217,7 +229,7 @@ impl DocumentView {
                                 .child(
                                     ui::primary_button(
                                         "share-new-project",
-                                        text::MOVE_TO_NEW_PROJECT,
+                                        t(text::MOVE_TO_NEW_PROJECT),
                                         theme,
                                         true,
                                     )
@@ -259,7 +271,7 @@ impl DocumentView {
                 text::replace_names_and_copy(self.pending_name_count(cx))
             }
             Some(step) => step.label(),
-            None => ui::copy_label(copied && self.copied_for_ai, text::COPY_FOR_AI).into(),
+            None => ui::copy_label(copied && self.copied_for_ai, t(text::COPY_FOR_AI)).into(),
         }
     }
 
@@ -571,11 +583,11 @@ impl DocumentView {
                                     .bg(theme.category(category)),
                             )
                             .child(if kept {
-                                text::KEPT_AS_WRITTEN.to_string()
+                                t(text::KEPT_AS_WRITTEN).to_string()
                             } else if applied {
                                 text::replaced_with(&alias)
                             } else {
-                                text::NEEDS_REVIEW.to_string()
+                                t(text::NEEDS_REVIEW).to_string()
                             }),
                         cx,
                     )),

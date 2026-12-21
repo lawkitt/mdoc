@@ -442,7 +442,7 @@ impl MappingUi {
                         text::FIND_ALIAS_OR_ORIGINAL => "ReplacementSearch",
                         _ => "SettingsInput",
                     })
-                    .with_placeholder(placeholder);
+                    .with_placeholder(crate::i18n::t(placeholder));
                 // The Inspector's search draws its focus on its whole field,
                 // not on the text inside it.
                 if placeholder == text::FIND_ALIAS_OR_ORIGINAL {

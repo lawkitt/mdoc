@@ -654,7 +654,7 @@ impl Element for SearchInputElement {
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
         let display: SharedString = if input.content.is_empty() {
-            input.placeholder.into()
+            crate::i18n::t(input.placeholder).into()
         } else {
             input.shown().into()
         };
@@ -788,8 +788,8 @@ impl Render for SearchInput {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         gpui_pdf::focus_ring("search-input", (self.focus_accent)())
             .role(self.accessible_role())
-            .aria_label(self.label.unwrap_or(self.placeholder))
-            .aria_placeholder(self.placeholder)
+            .aria_label(crate::i18n::t(self.label.unwrap_or(self.placeholder)))
+            .aria_placeholder(crate::i18n::t(self.placeholder))
             .aria_value(self.accessible_value())
             .flex()
             .flex_1()

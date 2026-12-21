@@ -2,7 +2,9 @@
 //! blue double underline while the text keeps the alias; For AI shows the
 //! aliases as they leave, read-only. Either way a name is one unit the caret
 //! steps over, and a switch keeps the caret and its line where they were.
+use super::view::counted;
 use crate::document::{DocumentView, ReadingView};
+use crate::i18n::t;
 use gpui::{App, Context, Window, div, prelude::*, px};
 use mdoc_editor::NameSpan;
 
@@ -242,8 +244,20 @@ impl DocumentView {
         let kept = self.kept_mention_count(cx);
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
         let mut counts: Vec<String> = [
-            (applied > 0).then(|| crate::document::text::places_replaced(applied)),
-            (kept > 0).then(|| crate::document::text::kept_count(kept)),
+            (applied > 0).then(|| {
+                counted(
+                    "{n} places replaced",
+                    applied,
+                    crate::document::text::places_replaced,
+                )
+            }),
+            (kept > 0).then(|| {
+                counted(
+                    "{n} kept as written",
+                    kept,
+                    crate::document::text::kept_count,
+                )
+            }),
         ]
         .into_iter()
         .flatten()
@@ -268,8 +282,12 @@ impl DocumentView {
                 "for-ai-pending",
                 format!(
                     "{} · {} →",
-                    crate::document::text::still_to_decide(pending),
-                    crate::document::text::REVIEW_LINK
+                    counted(
+                        "{n} names still need a decision",
+                        pending,
+                        crate::document::text::still_to_decide
+                    ),
+                    t(crate::document::text::REVIEW_LINK)
                 ),
             )
             .on_click(cx.listener(|this, _, window, cx| this.review_first_pending(window, cx)))
@@ -279,12 +297,12 @@ impl DocumentView {
                 "for-ai-step",
                 format!(
                     "{} · {} →",
-                    crate::document::text::NOT_READY_TO_COPY,
+                    t(crate::document::text::NOT_READY_TO_COPY),
                     match step {
                         crate::review::refusal::Step::FindNames => {
-                            crate::document::text::FIND_NAMES
+                            t(crate::document::text::FIND_NAMES)
                         }
-                        _ => crate::document::text::REVIEW_LINK,
+                        _ => t(crate::document::text::REVIEW_LINK),
                     }
                 ),
             )
@@ -295,13 +313,13 @@ impl DocumentView {
             ForAiState::Checking => div()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(p.header_fg)
-                .child(crate::document::text::CHECKING_NAMES)
+                .child(t(crate::document::text::CHECKING_NAMES))
                 .into_any_element(),
             state @ (ForAiState::Ready | ForAiState::NothingReplaced) => {
                 let state = if state == ForAiState::Ready {
-                    crate::document::text::READY_TO_COPY
+                    t(crate::document::text::READY_TO_COPY)
                 } else {
-                    crate::document::text::NOTHING_REPLACED
+                    t(crate::document::text::NOTHING_REPLACED)
                 };
                 div()
                     .font_weight(gpui::FontWeight::MEDIUM)
@@ -338,9 +356,9 @@ impl DocumentView {
                         .flat_map(|part| [div().child("·"), div().child(part)]),
                 )
                 .child(div().child(if kept > 0 {
-                    crate::document::text::KEPT_STAY_VISIBLE
+                    t(crate::document::text::KEPT_STAY_VISIBLE)
                 } else {
-                    crate::document::text::CHECK_FOR_MISSED
+                    t(crate::document::text::CHECK_FOR_MISSED)
                 }))
                 .into_any_element(),
         )
@@ -380,7 +398,7 @@ impl DocumentView {
                         .pb(px(4.))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(p.header_fg)
-                        .child(crate::document::text::INCLUDED_IN_COPY),
+                        .child(t(crate::document::text::INCLUDED_IN_COPY)),
                 )
                 .child(note)
                 .into_any_element()

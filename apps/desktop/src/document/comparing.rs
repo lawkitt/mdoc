@@ -3,6 +3,7 @@
 //! opens a pair; while one shows, its name and × stand in for the view
 //! switch. Without room for both, Text shows alone until there is.
 use super::{DocumentView, ReadingView, SIDE_BY_SIDE_WIDTH};
+use crate::i18n::t;
 use crate::{commands::table, document::text, ui, ui::MenuPanel};
 use gpui::{App, Context, Entity, FocusHandle, Pixels, Window, div, prelude::*, px};
 use mdoc_editor::EditorState;
@@ -18,8 +19,8 @@ pub(crate) enum Pair {
 impl Pair {
     fn label(self) -> &'static str {
         match self {
-            Pair::Original => text::PAIR_ORIGINAL,
-            Pair::ForAi => text::PAIR_FOR_AI,
+            Pair::Original => t(text::PAIR_ORIGINAL),
+            Pair::ForAi => t(text::PAIR_FOR_AI),
         }
     }
 }
@@ -423,10 +424,10 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let says = match (self.could_compare(window), pair) {
-            (true, Pair::Original) => text::CLOSE_PANEL_FOR_ORIGINAL,
-            (true, Pair::ForAi) => text::CLOSE_PANEL_FOR_AI,
-            (false, Pair::Original) => text::WIDEN_FOR_ORIGINAL,
-            (false, Pair::ForAi) => text::WIDEN_FOR_AI,
+            (true, Pair::Original) => t(text::CLOSE_PANEL_FOR_ORIGINAL),
+            (true, Pair::ForAi) => t(text::CLOSE_PANEL_FOR_AI),
+            (false, Pair::Original) => t(text::WIDEN_FOR_ORIGINAL),
+            (false, Pair::ForAi) => t(text::WIDEN_FOR_AI),
         };
         Some(
             div()
@@ -446,7 +447,7 @@ impl DocumentView {
                         .child(says),
                 )
                 .child(
-                    ui::control("leave-compare", text::STOP_COMPARING, theme, true)
+                    ui::control("leave-compare", t(text::STOP_COMPARING), theme, true)
                         .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
                         .track_focus(&self.comparing.button)
                         .on_click(cx.listener(|this, _, window, cx| this.leave_pair(window, cx))),
@@ -477,7 +478,7 @@ impl DocumentView {
         };
         let button = ui::header_menu_icon(
             "header-compare",
-            text::COMPARE,
+            t(text::COMPARE),
             ui::Icon::Compare,
             theme,
             self.comparing.open,
@@ -510,7 +511,7 @@ impl DocumentView {
             }));
         let close = ui::header_icon(
             "leave-compare",
-            text::STOP_COMPARING,
+            t(text::STOP_COMPARING),
             ui::Icon::Close,
             theme,
             false,

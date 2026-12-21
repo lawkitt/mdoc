@@ -812,7 +812,7 @@ impl Workspace {
                     MenuItem::new(
                         "more-move",
                         Icon::FolderInput,
-                        crate::workspace::text::MOVE_TO,
+                        crate::i18n::t(crate::workspace::text::MOVE_TO),
                         1,
                         |_, _| {},
                     )
@@ -829,7 +829,7 @@ impl Workspace {
                 vec![MenuItem::new(
                     "menu-open",
                     Icon::Document,
-                    crate::workspace::text::OPEN,
+                    crate::i18n::t(crate::workspace::text::OPEN),
                     1,
                     move |window, cx| {
                         workspace
@@ -861,7 +861,7 @@ impl Workspace {
                 MenuItem::new(
                     "menu-move-to-unfiled",
                     Icon::Inbox,
-                    crate::workspace::projects::MOVE_TO_UNFILED,
+                    crate::i18n::t(crate::workspace::projects::MOVE_TO_UNFILED),
                     1,
                     move |window, cx| {
                         workspace
@@ -879,7 +879,7 @@ impl Workspace {
             MenuItem::new(
                 "more-move",
                 Icon::FolderInput,
-                crate::workspace::text::MOVE_TO,
+                crate::i18n::t(crate::workspace::text::MOVE_TO),
                 1,
                 move |window, cx| {
                     move_to
@@ -912,7 +912,10 @@ impl Workspace {
                     |_, _| {},
                 )
                 .destructive()
-                .enabled(false, Some(super::text::DELETE_FROM_UNFILED)),
+                .enabled(
+                    false,
+                    Some(crate::i18n::t(super::text::DELETE_FROM_UNFILED)),
+                ),
             );
         } else if !self.projects.moving.contains(document) {
             // The sidebar's chosen rows go together; a header ⋯ deletes its

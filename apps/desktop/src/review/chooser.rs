@@ -1,7 +1,9 @@
 //! The field chooser: when several hidden fields share one row, a list to
 //! pick one of them.
 use super::text;
+use super::view::localized;
 use super::{APPLIED_ID, Popup};
+use crate::i18n::t;
 use crate::{
     document::DocumentView,
     review::{PiiClosePopup, PiiNextChoice, PiiOpenChoice, PiiPreviousChoice},
@@ -39,7 +41,7 @@ impl DocumentView {
         let review = &self.pii.review;
         let applied = review.applied_occurrence(id)?;
         let wording = review.applied_wording(applied);
-        Some(format!("{} · {wording}", applied.step.category.label()))
+        Some(format!("{} · {wording}", t(applied.step.category.label())))
     }
     fn choose_step(&mut self, backwards: bool, cx: &mut Context<Self>) {
         if let Some(selected) = self.pii.step_choice(backwards) {
@@ -113,11 +115,15 @@ impl DocumentView {
                                             crate::ui::tokens::TEXT_SMALL,
                                         ))
                                         .text_color(palette.header_muted)
-                                        .child(text::choose_a_field(count)),
+                                        .child(localized(
+                                            "Choose a field · {count}",
+                                            &[("count", &count)],
+                                            || text::choose_a_field(count),
+                                        )),
                                 )
                                 .child(
                                     ui::close_control("chooser-close", self.theme.get())
-                                        .aria_label(text::CLOSE_FIELD_CHOOSER)
+                                        .aria_label(t(text::CLOSE_FIELD_CHOOSER))
                                         .on_click(|_, window, cx| {
                                             window.dispatch_action(Box::new(PiiClosePopup), cx)
                                         }),
@@ -137,13 +143,13 @@ impl DocumentView {
                                                 this.pii.review.variant(id >> 32).map(|g| {
                                                     format!(
                                                         "{} · {}",
-                                                        g.category.label(),
+                                                        t(g.category.label()),
                                                         g.original
                                                     )
                                                 })
                                             }
                                             .unwrap_or_else(|| {
-                                                text::FIELD_NO_LONGER_AVAILABLE.into()
+                                                t(text::FIELD_NO_LONGER_AVAILABLE).into()
                                             });
                                             let tooltip = crate::ui::style::tooltip(
                                                 label.clone(),

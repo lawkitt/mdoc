@@ -4,6 +4,7 @@
 //! document promoted from a saved reply.
 use super::{AUTOSAVE_DELAY, DocumentView, Inspector};
 use crate::document::text;
+use crate::i18n::t;
 use crate::{ui, workspace};
 use gpui::{
     AnyElement, Context, Entity, Focusable, Subscription, Task, Window, div, prelude::*, px,
@@ -135,7 +136,7 @@ impl DocumentView {
         let text = self.notes.text.clone();
         let scroll = self.notes.scroll.clone();
         let editor = cx.new(|cx| {
-            let mut editor = EditorState::new(window, cx).with_placeholder(text::EMPTY_HINT);
+            let mut editor = EditorState::new(window, cx).with_placeholder(t(text::EMPTY_HINT));
             editor.set_plain_text(true);
             editor.set_autoscroll(scroll);
             editor.set_text(text, cx);
@@ -228,14 +229,14 @@ impl DocumentView {
                     .flex_col()
                     .gap_2()
                     .child(
-                        muted(text::NOTES_PRIVATE)
+                        muted(t(text::NOTES_PRIVATE))
                             .when(cfg!(test), |v| v.debug_selector(|| "notes-private".into())),
                     )
                     .child(
                         // The editor tracks its own handle; the box rings it.
                         ui::focus_ring("notes-box", theme)
                             .ring_for(&focus)
-                            .aria_label(text::NOTES)
+                            .aria_label(t(text::NOTES))
                             .when(cfg!(test), |v| v.debug_selector(|| "notes-box".into()))
                             .key_context("NotesBox")
                             .flex_1()
@@ -255,7 +256,7 @@ impl DocumentView {
                     )
                     .into_any_element()
             }
-            None => muted(text::NOTES_UNAVAILABLE)
+            None => muted(t(text::NOTES_UNAVAILABLE))
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "notes-unavailable".into())
                 })
@@ -308,7 +309,7 @@ impl DocumentView {
         } else {
             (text::SAMPLE_REPLACED, text::PREVIEW_FOR_AI)
         };
-        let (strip, next) = ui::guide_strip("sample-guide", words, action, theme);
+        let (strip, next) = ui::guide_strip("sample-guide", t(words), t(action), theme);
         Some(
             strip
                 .mb(px(20.))
@@ -343,14 +344,14 @@ impl DocumentView {
                     .when(cfg!(test), |v| v.debug_selector(|| "from-reply".into()))
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::FROM_A_DELETED_REPLY)
+                    .child(t(text::FROM_A_DELETED_REPLY))
                     .into_any_element(),
             );
         }
         Some(
-            ui::control("from-reply", text::FROM_AI_REPLY, theme, true)
+            ui::control("from-reply", t(text::FROM_AI_REPLY), theme, true)
                 .when(cfg!(test), |v| v.debug_selector(|| "from-reply".into()))
-                .aria_label(text::OPEN_THE_REPLY)
+                .aria_label(t(text::OPEN_THE_REPLY))
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(theme.accent())
                 .on_click(cx.listener(|this, _, _, cx| this.open_source_reply(cx)))

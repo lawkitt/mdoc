@@ -6,6 +6,7 @@
 //! GPL-3.0-or-later; see THIRD-PARTY-LICENSES.html.
 use crate::document::DocumentView;
 use crate::document::text::{self, replace_all_status};
+use crate::i18n::t;
 use gpui::{App, Context, Focusable, SharedString, Window, actions, px};
 use mdoc_editor::{SearchIndex, SearchMatch, SearchOptions};
 use std::{ops::Range, sync::Arc};
@@ -385,8 +386,8 @@ impl DocumentView {
             Some(skip) => {
                 self.search.status = Some(
                     match skip {
-                        ReplaceSkip::Formatting => text::SKIPPED_FORMATTING,
-                        ReplaceSkip::Alias => text::SKIPPED_ALIAS,
+                        ReplaceSkip::Formatting => t(text::SKIPPED_FORMATTING),
+                        ReplaceSkip::Alias => t(text::SKIPPED_ALIAS),
                     }
                     .into(),
                 );
@@ -456,7 +457,7 @@ impl DocumentView {
     ) -> bool {
         // For AI shows what is copied; it is read, never changed.
         if self.comparing_texts() || self.reading_view() == crate::document::ReadingView::ForAi {
-            self.search.status = Some(text::REPLACE_IN_TEXT.into());
+            self.search.status = Some(t(text::REPLACE_IN_TEXT).into());
             cx.notify();
             return false;
         }

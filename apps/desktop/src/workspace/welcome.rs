@@ -53,8 +53,12 @@ pub(in crate::workspace) fn guard<E: InteractiveElement>(
 }
 
 /// Where the welcome stands.
-#[derive(Default)]
 pub(in crate::workspace) struct Welcome {
+    pub(in crate::workspace) languages_open: bool,
+    menu_language: crate::i18n::Language,
+    language_button: gpui::FocusHandle,
+    continue_button: gpui::FocusHandle,
+    scroll: gpui::ScrollHandle,
     /// 1 or 2.
     pub(in crate::workspace) page: u8,
     /// macOS's dialog was declined: page 1 says so, with Try again.
@@ -76,6 +80,11 @@ impl Workspace {
             page: 1,
             denied: false,
             model: model_bytes(),
+            languages_open: false,
+            menu_language: crate::i18n::Language::active(),
+            scroll: gpui::ScrollHandle::new(),
+            language_button: cx.focus_handle().tab_stop(true),
+            continue_button: cx.focus_handle().tab_stop(true),
         });
         cx.notify();
     }
@@ -87,6 +96,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Commit the welcome's language to the native menus once on
+        // Continue, rather than rebuilding them for each arrow key.
+        if let Some(welcome) = self.welcome.as_mut() {
+            welcome.languages_open = false;
+            let language = crate::i18n::Language::active();
+            if welcome.menu_language != language {
+                welcome.menu_language = language;
+                let views = self.live_view_items(cx);
+                cx.defer(move |cx| crate::commands::menus::set_live_views(&views, cx));
+            }
+        }
         if self.vault.needs_key() && self.unlock_vault(window, cx).is_err() {
             if let Some(welcome) = self.welcome.as_mut() {
                 welcome.denied = true;
@@ -115,6 +135,8 @@ impl Workspace {
             return;
         }
         if let Some(welcome) = self.welcome.as_mut() {
+            welcome.scroll.set_offset(Default::default());
+            window.focus(&self.window.focus, cx);
             welcome.page = 2;
             welcome.denied = false;
         }
@@ -124,6 +146,7 @@ impl Workspace {
     /// Page 2's Back.
     pub(in crate::workspace) fn welcome_back(&mut self, cx: &mut Context<Self>) {
         if let Some(welcome) = self.welcome.as_mut() {
+            welcome.scroll.set_offset(Default::default());
             welcome.page = 1;
         }
         cx.notify();

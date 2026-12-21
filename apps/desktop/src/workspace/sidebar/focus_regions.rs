@@ -311,6 +311,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Home is not mounted during first run. Cycle only the visible
+        // controls instead of redirecting focus to its hidden region.
+        if self.welcome.is_some() {
+            ui::cycle(window, cx, None, backwards);
+            return;
+        }
         let from = self.note_region_focus(window, cx);
         if self.window.focus.is_focused(window) && self.showing_overview(cx) {
             let home = self.focus_regions.home().clone();

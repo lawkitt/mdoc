@@ -4,7 +4,9 @@ use super::{
     Applying, MappingAction,
     popup::{self, Scope, Step},
 };
+use crate::i18n::{phrase, t};
 use crate::review::text;
+use crate::review::view::{counted, localized};
 use crate::ui::MenuPanel;
 use crate::{
     document::DocumentView,
@@ -22,6 +24,22 @@ use std::{ops::Range, sync::Arc, time::Duration};
 const CARD_PAD: gpui::Pixels = px(12.);
 /// Between the card's rows.
 const CARD_GAP: gpui::Pixels = px(6.);
+
+fn possible_matches_label(n: usize) -> String {
+    let key = "{n} possible matches";
+    if crate::i18n::translation(key).is_none() {
+        return text::possible_matches(n);
+    }
+    format!("{} · {} →", phrase(key, &[("n", &n)]), t("Review"))
+}
+
+fn replace_label(n: usize) -> String {
+    if n == 1 {
+        t("Replace here").to_owned()
+    } else {
+        counted("Replace in {n} places", n, text::replace_in)
+    }
+}
 
 /// The quiet button look: a thin border, regular weight.
 fn secondary(v: crate::ui::Control, theme: crate::ui::style::Theme) -> crate::ui::Control {
@@ -54,11 +72,15 @@ impl DocumentView {
         let different = {
             let doubt = doubt.clone();
             secondary(
-                self.popup_control("doubt-different", text::DIFFERENT_PERSON, enabled, cx),
+                self.popup_control("doubt-different", t(text::DIFFERENT_PERSON), enabled, cx),
                 theme,
             )
             .tooltip(crate::ui::style::tooltip(
-                text::gets_own_alias(&name),
+                localized(
+                    "“{name}” gets an alias of its own",
+                    &[("name", &name)],
+                    || text::gets_own_alias(&name),
+                ),
                 theme,
             ))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -68,11 +90,15 @@ impl DocumentView {
         let same = {
             let doubt = doubt.clone();
             secondary(
-                self.popup_control("doubt-same", text::SAME_PERSON, enabled, cx),
+                self.popup_control("doubt-same", t(text::SAME_PERSON), enabled, cx),
                 theme,
             )
             .tooltip(crate::ui::style::tooltip(
-                text::becomes_alias(&name, alias),
+                localized(
+                    "“{name}” becomes {alias} too",
+                    &[("name", &name), ("alias", &alias)],
+                    || text::becomes_alias(&name, alias),
+                ),
                 theme,
             ))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -88,7 +114,11 @@ impl DocumentView {
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                     .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(text::same_person_as(&name, &known)),
+                    .child(localized(
+                        "Is {name} the same person as {known}?",
+                        &[("name", &name), ("known", &known)],
+                        || text::same_person_as(&name, &known),
+                    )),
             )
             .child(
                 div()
@@ -578,8 +608,16 @@ impl DocumentView {
                     }))
             };
             let (previous, next) = (
-                text::previous_mention_of(&alias),
-                text::next_mention_of(&alias),
+                localized(
+                    "Previous mention of {alias} (←)",
+                    &[("alias", &alias)],
+                    || text::previous_mention_of(&alias),
+                ),
+                localized(
+                    "Next mention of {alias} (→)",
+                    &[("alias", &alias)],
+                    || text::next_mention_of(&alias),
+                ),
             );
             div()
                 .flex_shrink_0()
@@ -590,26 +628,40 @@ impl DocumentView {
                 .child(step(
                     "direct-prev",
                     "‹",
-                    text::PREVIOUS_MENTION,
+                    t(text::PREVIOUS_MENTION),
                     previous,
                     Step::Previous,
                 ))
                 .child(
                     crate::ui::live_text(
                         "direct-position",
-                        crate::ui::text::position_of(text::MENTION, index + 1, mentions.len()),
+                        localized(
+                            "Mention {at} of {of}",
+                            &[("at", &(index + 1)), ("of", &mentions.len())],
+                            || {
+                                crate::ui::text::position_of(
+                                    text::MENTION,
+                                    index + 1,
+                                    mentions.len(),
+                                )
+                            },
+                        ),
                     )
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "direct-position".into())
                     })
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
-                    .child(text::place_of(index + 1, mentions.len())),
+                    .child(localized(
+                        "{at} of {of}",
+                        &[("at", &(index + 1)), ("of", &mentions.len())],
+                        || text::place_of(index + 1, mentions.len()),
+                    )),
                 )
                 .child(step(
                     "direct-next",
                     "›",
-                    text::NEXT_MENTION,
+                    t(text::NEXT_MENTION),
                     next,
                     Step::Next,
                 ))
@@ -667,7 +719,7 @@ impl DocumentView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .aria_label(text::CLOSE_REPLACEMENT_POPUP)
+                            .aria_label(t(text::CLOSE_REPLACEMENT_POPUP))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_pii_popup(&PiiClosePopup, window, cx)
                             })),
@@ -703,11 +755,11 @@ impl DocumentView {
                                 )
                                 // A kept mention's menu holds only Not a name.
                                 .child(match (&owner, identity.is_some() || kept) {
-                                    (Some(owner), _) => format!("{} · {owner} ▾", category.label()),
-                                    (None, true) => format!("{} ▾", category.label()),
-                                    (None, false) => category.label().to_string(),
+                                    (Some(owner), _) => format!("{} · {owner} ▾", t(category.label())),
+                                    (None, true) => format!("{} ▾", t(category.label())),
+                                    (None, false) => t(category.label()).to_string(),
                                 })
-                                .aria_label(text::CORRECT_CATEGORY)
+                                .aria_label(t(text::CORRECT_CATEGORY))
                                 .when(identity.is_some() || kept, |v| {
                                     v.on_click(cx.listener(|this, _, window, cx| {
                                         this.pii.mapping.toggle_category_picker();
@@ -760,11 +812,11 @@ impl DocumentView {
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(palette.header_muted)
                                 .child(if kept {
-                                    text::KEPT_AS_WRITTEN
+                                    t(text::KEPT_AS_WRITTEN)
                                 } else if applied {
-                                    text::REPLACED
+                                    t(text::REPLACED)
                                 } else {
-                                    text::NEEDS_REVIEW
+                                    t(text::NEEDS_REVIEW)
                                 }),
                         ),
                 )
@@ -793,9 +845,9 @@ impl DocumentView {
                                 .items_center()
                                 .text_color(palette.header_muted)
                                 .child(if identity.is_some() && !applied {
-                                    text::SUGGESTED
+                                    t(text::SUGGESTED)
                                 } else {
-                                    text::FOR_AI
+                                    t(text::FOR_AI)
                                 }),
                         )
                         .child(
@@ -878,7 +930,7 @@ impl DocumentView {
                                         div()
                                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                             .text_color(palette.header_muted)
-                                            .child(text::VISIBLE_IN_AI_COPY),
+                                            .child(t(text::VISIBLE_IN_AI_COPY)),
                                     )
                                 })
                                 .when_some(same_as, |v, name| {
@@ -907,7 +959,7 @@ impl DocumentView {
                         div().flex().child(
                             self.popup_control(
                                 "doubt-elsewhere",
-                                text::possible_matches(doubts.len()),
+                                possible_matches_label(doubts.len()),
                                 enabled,
                                 cx,
                             )
@@ -955,7 +1007,7 @@ impl DocumentView {
                         crate::ui::filled_button(id, "", theme, on)
                             .aria_label(label)
                             .min_w_0()
-                            .child(div().min_w_0().truncate().child(text::REPLACE))
+                            .child(div().min_w_0().truncate().child(t(text::REPLACE)))
                             .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
                             .track_focus(&self.pii.popup_control_focus(id, cx))
                     };
@@ -978,7 +1030,7 @@ impl DocumentView {
                         secondary(
                             self.fixed_control(
                                 "direct-not-a-name-button",
-                                text::NOT_A_NAME,
+                                t(text::NOT_A_NAME),
                                 enabled && pending > 0,
                                 cx,
                             ),
@@ -990,16 +1042,20 @@ impl DocumentView {
                         secondary(
                             self.fixed_control(
                                 "direct-keep",
-                                text::KEEP_AS_WRITTEN,
+                                t(text::KEEP_AS_WRITTEN),
                                 enabled && pending + replaced > 0,
                                 cx,
                             ),
                             theme,
                         )
                         .flex_shrink_0()
-                        .aria_label(text::keep_in(pending + replaced))
+                        .aria_label(counted(
+                            "Keep as written in {n} places",
+                            pending + replaced,
+                            text::keep_in,
+                        ))
                         .tooltip(crate::ui::style::tooltip(
-                            text::KEEP_SHARES_AS_WRITTEN.to_string(),
+                            t(text::KEEP_SHARES_AS_WRITTEN).to_string(),
                             theme,
                         ))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1030,12 +1086,16 @@ impl DocumentView {
                                         .w_full()
                                         .pb(px(4.))
                                         .text_color(palette.header_fg)
-                                        .child(text::keep_everywhere(places)),
+                                        .child(counted(
+                                            "The AI copy will show this name in all {n} places.",
+                                            places,
+                                            text::keep_everywhere,
+                                        )),
                                 )
                                 .child(
                                     quiet(self.fixed_control(
                                         "direct-keep-cancel",
-                                        crate::ui::text::CANCEL,
+                                        t(crate::ui::text::CANCEL),
                                         true,
                                         cx,
                                     ))
@@ -1048,14 +1108,18 @@ impl DocumentView {
                                     secondary(
                                         self.fixed_control(
                                             "direct-keep-confirm",
-                                            text::keep_all(places),
+                                            counted("Keep all {n}", places, text::keep_all),
                                             enabled,
                                             cx,
                                         ),
                                         theme,
                                     )
                                     .flex_shrink_0()
-                                    .aria_label(text::keep_in(places))
+                                    .aria_label(counted(
+                                        "Keep as written in {n} places",
+                                        places,
+                                        text::keep_in,
+                                    ))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.confirm_keep(window, cx),
                                     )),
@@ -1065,11 +1129,11 @@ impl DocumentView {
                                 v.child(
                                     quiet(self.fixed_control(
                                         "direct-cancel-addition",
-                                        crate::ui::text::CANCEL,
+                                        t(crate::ui::text::CANCEL),
                                         enabled,
                                         cx,
                                     ))
-                                    .aria_label(text::CANCEL_ADDITION)
+                                    .aria_label(t(text::CANCEL_ADDITION))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.cancel_addition(window, cx),
                                     )),
@@ -1080,7 +1144,7 @@ impl DocumentView {
                                     v.child(
                                         primary(
                                             "direct-apply",
-                                            text::replace_in(self.replace_count(pending)),
+                                            replace_label(self.replace_count(pending)),
                                             enabled,
                                         )
                                         .on_click(
@@ -1095,11 +1159,15 @@ impl DocumentView {
                                 v.child(
                                     quiet(self.fixed_control(
                                         "direct-keep",
-                                        text::REVIEW_AGAIN,
+                                        t(text::REVIEW_AGAIN),
                                         enabled && kept_here > 0,
                                         cx,
                                     ))
-                                    .aria_label(text::review_again_in(kept_here))
+                                    .aria_label(counted(
+                                        "Review again in {n} places",
+                                        kept_here,
+                                        text::review_again_in,
+                                    ))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| {
                                             this.toggle_replace(window, cx);
@@ -1111,7 +1179,7 @@ impl DocumentView {
                                 .child(
                                     primary(
                                         "direct-replace-kept",
-                                        text::replace_in(kept_here),
+                                        replace_label(kept_here),
                                         enabled && kept_here > 0,
                                     )
                                     .on_click(cx.listener(
@@ -1127,12 +1195,16 @@ impl DocumentView {
                                 v.child(
                                     quiet(self.fixed_control(
                                         "direct-undo",
-                                        text::REVIEW_AGAIN,
+                                        t(text::REVIEW_AGAIN),
                                         enabled,
                                         cx,
                                     ))
                                     .tooltip(crate::ui::style::tooltip(
-                                        text::undo_replacement_in(replaced),
+                                        counted(
+                                            "Undo replacement in {n} places",
+                                            replaced,
+                                            text::undo_replacement_in,
+                                        ),
                                         theme,
                                     ))
                                     .on_click(cx.listener(
@@ -1148,7 +1220,7 @@ impl DocumentView {
                                 v.child(keep).child(div().flex_1()).child(
                                     primary(
                                         "direct-apply",
-                                        text::replace_in(self.replace_count(pending)),
+                                        replace_label(self.replace_count(pending)),
                                         enabled,
                                     )
                                     .on_click(cx.listener(
@@ -1417,7 +1489,7 @@ impl DocumentView {
     ) -> crate::ui::Control {
         let theme = self.theme.get();
         self.menu_control(id, enabled, cx)
-            .aria_label(category.label())
+            .aria_label(t(category.label()))
             .aria_toggled(checked.into())
             .w_full()
             .flex()
@@ -1441,7 +1513,7 @@ impl DocumentView {
                     .flex_1()
                     .min_w_0()
                     .text_ellipsis()
-                    .child(category.label()),
+                    .child(t(category.label())),
             )
     }
     fn menu_heading(&self, text: &'static str) -> gpui::Div {
@@ -1531,12 +1603,19 @@ impl DocumentView {
             v.child(div().h(px(1.)).my_1().bg(palette.border))
         })
         .child(
-            self.menu_row("direct-not-a-name", text::NOT_A_NAME, "", None, enabled, cx)
-                .aria_label(text::NOT_A_NAME)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pii.mapping.close_pickers();
-                    this.not_a_name(window, cx);
-                })),
+            self.menu_row(
+                "direct-not-a-name",
+                t(text::NOT_A_NAME),
+                "",
+                None,
+                enabled,
+                cx,
+            )
+            .aria_label(t(text::NOT_A_NAME))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.pii.mapping.close_pickers();
+                this.not_a_name(window, cx);
+            })),
         )
         .into_any_element()
     }
@@ -1567,7 +1646,10 @@ impl DocumentView {
             .text_color(accent)
             .font_weight(gpui::FontWeight::MEDIUM)
             .hover(move |s| s.bg(palette.placeholder_bg))
-            .tooltip(crate::ui::style::tooltip(text::RENAME_ALIAS.into(), theme))
+            .tooltip(crate::ui::style::tooltip(
+                t(text::RENAME_ALIAS).into(),
+                theme,
+            ))
             .child(mapping.alias.clone())
             .child(
                 div()
@@ -1667,8 +1749,14 @@ impl DocumentView {
             )
         })
         .child(
-            self.menu_action_row("direct-new-alias", text::NEW_ALIAS, new_alias, enabled, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+            self.menu_action_row(
+                "direct-new-alias",
+                t(text::NEW_ALIAS),
+                new_alias,
+                enabled,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
         )
         // The name it stands for now, ticked, before the others.
         .child(crate::ui::menu_divider(self.theme.get()))
@@ -1721,7 +1809,7 @@ impl DocumentView {
                                 .when(cfg!(test), |v| {
                                     v.debug_selector(move || format!("target-{target}"))
                                 })
-                                .aria_label(text::use_alias(&alias, &original, category.label()))
+                                .aria_label(text::use_alias(&alias, &original, t(category.label())))
                                 .w_full()
                                 .h(px(30.))
                                 .flex()
@@ -1884,16 +1972,20 @@ impl DocumentView {
             .flex()
             .gap(px(20.))
             .role(gpui::Role::RadioGroup)
-            .aria_label(text::WHERE_TO_REPLACE)
+            .aria_label(t(text::WHERE_TO_REPLACE))
             .children([Scope::Entity, Scope::Mention].into_iter().map(|scope| {
                 let (label, tip) = match scope {
                     Scope::Mention => (
-                        text::ONLY_HERE.to_string(),
-                        text::ONLY_THIS_MENTION.to_string(),
+                        t(text::ONLY_HERE).to_string(),
+                        t(text::ONLY_THIS_MENTION).to_string(),
                     ),
                     _ => (
-                        text::all_places(mentions),
-                        text::all_mentions_of(mentions, alias),
+                        counted("All {n} places", mentions, text::all_places),
+                        localized(
+                            "All {n} mentions of {alias}, in every spelling",
+                            &[("n", &mentions), ("alias", &alias)],
+                            || text::all_mentions_of(mentions, alias),
+                        ),
                     ),
                 };
                 // Under ⌘ the scope is this wording; it reads as All.

@@ -3,7 +3,8 @@ use super::{
     DropTarget, PanelDrag, PanelMenu,
     panel::{PanelEntry, PanelItem, ROW_HEIGHT, ReplacementRow},
 };
-use crate::review::text;
+use crate::i18n::t;
+use crate::review::{text, view::localized};
 use crate::ui::MenuPanel;
 use crate::{document::DocumentView, review::APPLIED_ID, ui, ui::style};
 use gpui::{
@@ -220,7 +221,15 @@ impl DocumentView {
                 v.debug_selector(move || format!("replacement-category-{}", category.token()))
             })
             .role(gpui::Role::Heading)
-            .aria_label(text::category_heading(category.label(), entities, mentions))
+            .aria_label(localized(
+                "{category}, {entities} names, {mentions} mentions",
+                &[
+                    ("category", &t(category.label())),
+                    ("entities", &entities),
+                    ("mentions", &mentions),
+                ],
+                || text::category_heading(t(category.label()), entities, mentions),
+            ))
             .w_full()
             .h(px(ROW_HEIGHT))
             .px(px(ROW_INSET))
@@ -243,7 +252,10 @@ impl DocumentView {
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(palette.header_fg)
-                    .child(text::category_group(category)),
+                    .child(
+                        crate::i18n::translation(category.label())
+                            .unwrap_or_else(|| text::category_group(category)),
+                    ),
             )
             .into_any_element()
     }
@@ -345,7 +357,7 @@ impl DocumentView {
                 .flex_shrink_0()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(palette.header_muted)
-                .child(text::KEPT_TAG)
+                .child(crate::i18n::translation("Kept").unwrap_or(text::KEPT_TAG))
                 .into_any_element()
         } else {
             let alias = row.alias.clone();
@@ -389,9 +401,9 @@ impl DocumentView {
                 v.debug_selector(move || format!("entity-expand-{id}"))
             })
             .aria_label(if expanded {
-                text::HIDE_MENTIONS
+                t(text::HIDE_MENTIONS)
             } else {
-                text::SHOW_MENTIONS
+                t(text::SHOW_MENTIONS)
             })
             .flex_shrink_0()
             .min_w(px(COUNT_WIDTH + 2. + CHEVRON_SIZE))
@@ -438,13 +450,26 @@ impl DocumentView {
                 cx.stop_propagation();
                 this.toggle_group(id, cx);
             }));
-        base.aria_label(text::identity_row(
-            &row.original,
-            &row.alias,
-            row.mentions,
-            row.applied,
-            row.kept,
-            expanded,
+        base.aria_label(localized(
+            "{original} to {alias}, {mentions} mentions, {applied} applied, {kept} kept, {state}",
+            &[
+                ("original", &row.original),
+                ("alias", &row.alias),
+                ("mentions", &row.mentions),
+                ("applied", &row.applied),
+                ("kept", &row.kept),
+                ("state", &t(if expanded { "expanded" } else { "collapsed" })),
+            ],
+            || {
+                text::identity_row(
+                    &row.original,
+                    &row.alias,
+                    row.mentions,
+                    row.applied,
+                    row.kept,
+                    expanded,
+                )
+            },
         ))
         .when(cfg!(test), |v| {
             v.debug_selector(move || format!("identity-{id}"))
@@ -456,7 +481,11 @@ impl DocumentView {
         .child(
             self.tick_box(
                 SharedString::from(format!("entity-tick-{id}")),
-                text::replace_with(&row.original, &row.alias),
+                localized(
+                    "Replace {original} with {alias}",
+                    &[("original", &row.original), ("alias", &row.alias)],
+                    || text::replace_with(&row.original, &row.alias),
+                ),
                 tick,
                 cx,
                 move |this, window, cx| this.toggle_entity(id, window, cx),
@@ -512,36 +541,42 @@ impl DocumentView {
         let (before, word, after) = self.readable_mention(&range, cx);
         let start = range.start;
         let tick_range = range.clone();
-        base.aria_label(text::original_kept(&word))
-            .when(cfg!(test), |v| {
-                v.debug_selector(move || format!("kept-{start}"))
-            })
-            .pl(px(MENTION_INSET))
-            .pr_3()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-            .text_color(palette.header_muted)
-            .child(guide(colors.guide_for(false, false)))
-            .child(
-                self.tick_box(
-                    SharedString::from(format!("kept-tick-{start}")),
-                    text::replace_word(&word),
-                    ui::Check::Off,
-                    cx,
-                    move |this, _, cx| this.retick_mention(id, tick_range.clone(), cx),
-                )
-                .when(cfg!(test), |v| {
-                    v.debug_selector(move || format!("kept-tick-{start}"))
+        base.aria_label(localized(
+            "{word}: original kept",
+            &[("word", &word)],
+            || text::original_kept(&word),
+        ))
+        .when(cfg!(test), |v| {
+            v.debug_selector(move || format!("kept-{start}"))
+        })
+        .pl(px(MENTION_INSET))
+        .pr_3()
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+        .text_color(palette.header_muted)
+        .child(guide(colors.guide_for(false, false)))
+        .child(
+            self.tick_box(
+                SharedString::from(format!("kept-tick-{start}")),
+                localized("Replace {word}", &[("word", &word)], || {
+                    text::replace_word(&word)
                 }),
+                ui::Check::Off,
+                cx,
+                move |this, _, cx| this.retick_mention(id, tick_range.clone(), cx),
             )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .text_ellipsis()
-                    .child(format!("{before}{word}{after}")),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| this.open_kept_row(start, window, cx)))
-            .into_any_element()
+            .when(cfg!(test), |v| {
+                v.debug_selector(move || format!("kept-tick-{start}"))
+            }),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_ellipsis()
+                .child(format!("{before}{word}{after}")),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.open_kept_row(start, window, cx)))
+        .into_any_element()
     }
 
     /// A place that may be someone else (#1880): its snippet and where it
@@ -558,41 +593,45 @@ impl DocumentView {
         let palette = theme.pdf_style();
         let colors = RowColors::new(theme);
         let start = range.start;
-        base.aria_label(text::possible_match_of(name))
-            .when(cfg!(test), |v| {
-                v.debug_selector(move || format!("doubt-{start}"))
-            })
-            .pl(px(MENTION_INSET))
-            .pr_3()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-            .child(guide(colors.guide_for(false, false)))
-            // Where a checkbox would be: this place is not ticked or kept.
-            .child(div().flex_shrink_0().size(px(15.)))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .text_ellipsis()
-                    .text_color(palette.header_fg)
-                    .child(name.to_string()),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(palette.header_muted)
-                    .child(text::POSSIBLE_MATCH_ROW),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.pii.dismiss_popup();
-                if this.comparing_texts() || this.pii.for_ai {
-                    this.reveal_replacement_offset(start, cx);
-                    this.flash_in_for_ai(range.clone(), cx);
-                    cx.notify();
-                } else {
-                    this.open_card_at(start, window, cx)
-                }
-            }))
-            .into_any_element()
+        base.aria_label(localized(
+            "{word}: possible match, review on its card",
+            &[("word", &name)],
+            || text::possible_match_of(name),
+        ))
+        .when(cfg!(test), |v| {
+            v.debug_selector(move || format!("doubt-{start}"))
+        })
+        .pl(px(MENTION_INSET))
+        .pr_3()
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+        .child(guide(colors.guide_for(false, false)))
+        // Where a checkbox would be: this place is not ticked or kept.
+        .child(div().flex_shrink_0().size(px(15.)))
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_ellipsis()
+                .text_color(palette.header_fg)
+                .child(name.to_string()),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_color(palette.header_muted)
+                .child(t(text::POSSIBLE_MATCH_ROW)),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.pii.dismiss_popup();
+            if this.comparing_texts() || this.pii.for_ai {
+                this.reveal_replacement_offset(start, cx);
+                this.flash_in_for_ai(range.clone(), cx);
+                cx.notify();
+            } else {
+                this.open_card_at(start, window, cx)
+            }
+        }))
+        .into_any_element()
     }
 
     fn mention_selected(&self, annotation: u64) -> bool {
@@ -656,7 +695,9 @@ impl DocumentView {
         .child(
             self.tick_box(
                 SharedString::from(format!("mention-tick-{annotation}")),
-                text::replace_word(&word),
+                localized("Replace {word}", &[("word", &word)], || {
+                    text::replace_word(&word)
+                }),
                 ui::Check::On,
                 cx,
                 move |this, _, cx| this.toggle_mention(annotation, cx),
@@ -734,7 +775,7 @@ impl DocumentView {
             .children(Category::ALL.into_iter().map(|category| {
                 self.menu_row(
                     SharedString::from(format!("panel-category-{}", category.token())),
-                    category.label(),
+                    t(category.label()),
                     "",
                     Some(category == current),
                     enabled,
@@ -752,13 +793,20 @@ impl DocumentView {
                     .bg(self.theme.get().pdf_style().border),
             )
             .child(
-                self.menu_row("panel-not-a-name", text::NOT_A_NAME, "", None, enabled, cx)
-                    .aria_label(text::NOT_A_NAME)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.pii.mapping.panel_menu = None;
-                        this.not_a_name_identity(id, cx);
-                    })),
+                self.menu_row(
+                    "panel-not-a-name",
+                    t(text::NOT_A_NAME),
+                    "",
+                    None,
+                    enabled,
+                    cx,
+                )
+                .aria_label(t(text::NOT_A_NAME))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.pii.mapping.panel_menu = None;
+                    this.not_a_name_identity(id, cx);
+                })),
             )
             .into_any_element()
     }

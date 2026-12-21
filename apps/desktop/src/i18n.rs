@@ -41,6 +41,12 @@ impl Language {
         ACTIVE.get()
     }
 
+    /// First run has no document UI open yet. Apply a saved choice before
+    /// the user proceeds to the rest of setup.
+    pub fn activate_for_welcome(self) {
+        ACTIVE.set(self);
+    }
+
     pub fn translate(self, english: &'static str) -> &'static str {
         self.translation(english).unwrap_or(english)
     }
