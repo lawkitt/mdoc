@@ -984,12 +984,22 @@ impl Walk {
         self.decided.extend(words.map(|p| p.words.clone()));
         let place = self.place_of(letter);
         let table = self.table(&place);
-        let own = |words: &str| {
+        // The name the copy meant: of those holding its words, the one
+        // holding the alias it showed, or held then, as its record names
+        // the letter's own name (walk seed 1031000835); else as the words
+        // read now.
+        let own = |words: &str, showed: &str| {
+            let held = |n: &&NameView| n.alias == showed || n.earlier.iter().any(|a| a == showed);
+            let holding = (table.iter())
+                .filter(|n| !n.forgotten && n.wordings.iter().any(|(_, w)| &**w == words));
+            if let [one] = holding.filter(held).collect::<Vec<_>>().as_slice() {
+                return Some(one.id.to_string());
+            }
             let now = after[letter].iter().find(|p| p.words == words)?;
             own_name(&table, words, &now.alias)
         };
         let aliases: Vec<_> = (showed.into_iter())
-            .filter_map(|(alias, words)| Some((alias, words.clone(), own(&words)?)))
+            .filter_map(|(alias, words)| Some((alias.clone(), words.clone(), own(&words, &alias)?)))
             .collect();
         (self.early).extend(aliases.iter().map(|(.., id)| (id.clone(), given.clone())));
         self.copies.push(Carried {

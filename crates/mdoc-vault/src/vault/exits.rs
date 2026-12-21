@@ -476,17 +476,25 @@ impl Vault {
     /// The writes that hand Project `project`'s records, as it is deleted,
     /// to the file of each other Project their documents are in now: they
     /// stay with that Project once the document is deleted (reader AD on
-    /// #2027), as they would had they been made there.
+    /// #2027), as they would had they been made there. A damaged file is
+    /// passed over, as the delete passed it over before (reader AE): what
+    /// can't be read can't be handed on, and the delete still goes ahead.
+    /// A record is in one Project's file at a time, so none is there twice.
     pub(super) fn hand_on_records(&self, project: &str) -> Result<Vec<Entry>, VaultError> {
+        let projects: HashSet<String> = self.projects().into_iter().map(|p| p.id).collect();
         let homes: HashMap<String, String> = (self.documents().into_iter())
             .filter_map(|d| Some((d.id, d.project.filter(|p| p != project)?)))
+            .filter(|(_, home)| projects.contains(home))
             .collect();
+        let readable = |id: &str| match self.access.records_file(ObjectKind::ProjectRecords, id) {
+            Err(VaultError::Damaged { .. }) => Ok(None),
+            read => read.map(Some),
+        };
+        let Some(own) = readable(project)? else {
+            return Ok(Vec::new());
+        };
         let mut handed: Vec<(String, Vec<ExitRecord>)> = Vec::new();
-        for record in self
-            .access
-            .records_file(ObjectKind::ProjectRecords, project)?
-            .records
-        {
+        for record in own.records {
             let Some(home) = (record.document.as_ref()).and_then(|d| homes.get(d)) else {
                 continue;
             };
@@ -497,22 +505,15 @@ impl Vault {
         }
         let mut entries = Vec::new();
         for (home, records) in handed {
-            let mut file = self
-                .access
-                .records_file(ObjectKind::ProjectRecords, &home)?;
-            let had = file.records.len();
-            for record in records {
-                if !(file.records.iter()).any(|kept| kept.id == record.id) {
-                    file.records.push(record);
-                }
-            }
-            if file.records.len() > had {
-                entries.push(Entry::Put {
-                    kind: ObjectKind::ProjectRecords,
-                    id: home,
-                    plain: serde_json::to_vec(&file).map_err(io::Error::from)?,
-                });
-            }
+            let Some(mut file) = readable(&home)? else {
+                continue;
+            };
+            file.records.extend(records);
+            entries.push(Entry::Put {
+                kind: ObjectKind::ProjectRecords,
+                id: home,
+                plain: serde_json::to_vec(&file).map_err(io::Error::from)?,
+            });
         }
         Ok(entries)
     }

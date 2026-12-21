@@ -329,3 +329,16 @@ fn a_place_picked_speaks_for_every_copy() {
                   / A: copy / A: move";
     assert_eq!(breaks(script), None);
 }
+
+/// Walk seed 1031000835: letter B, begun before the Vault, calls its own
+/// Lee `PERSON_2` in a copy. Filed beside A, that name is linked to A's Lee
+/// and keeps `PERSON_2`. B then types `PERSON_2`: the earlier copy named the
+/// person who has it, so B's next copy means Lee by it too. The walk keeps
+/// the name the copy meant, the letter's own, as the Vault records it.
+#[test]
+fn an_early_copy_named_the_letters_own_name() {
+    let script = "A: early-filed Mr Ann Lee|Ann = Mr Ann Lee met Bob. Lee paid. \
+                  / B: early-filed Ann|Lee = Mr Ann Lee met Bob. Lee paid. \
+                  / B: type PERSON_2 / B: hand / B: reply 0";
+    assert_eq!(breaks(script), None);
+}

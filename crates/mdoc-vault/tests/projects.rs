@@ -553,3 +553,61 @@ fn only_newer_text_or_review_refuses_a_stale_write() {
         (newer.revision, Some(review))
     );
 }
+
+/// Reader AE on #2027, AE4: a Project's delete hands its records on to the
+/// Project each letter is in now. A damaged records file, its own or the
+/// receiving one's, is passed over: the delete still goes ahead, as it did
+/// before records were handed on.
+#[test]
+fn a_damaged_records_file_does_not_stop_a_projects_delete() {
+    for damaged in ["own", "receiving"] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let lease = common::new_project(&vault, "Lease", &[]).id;
+        let b = common::new_project(&vault, "B", &[]).id;
+        let letter = common::handed(&vault, &lease, "PERSON_1 wrote.");
+        common::handed(&vault, &b, "PERSON_2 paid.");
+        let moved = vault.move_document(&letter, Some(&b), &[]).unwrap();
+        assert!(moved.done().is_some());
+        drop(vault);
+        let id = if damaged == "own" { &lease } else { &b };
+        let path = folder.root.join("records").join(format!("{id}.enc"));
+        std::fs::write(&path, b"damaged").unwrap();
+        let vault = folder.open();
+        (vault.delete_project(&lease, ProjectDocuments::Delete)).unwrap();
+        let left: Vec<String> = vault.projects().into_iter().map(|p| p.id).collect();
+        assert_eq!(left, [b.as_str()], "{damaged}");
+    }
+}
+
+/// Reader AE on #2027, AE3: a letter passed over at its Project's delete,
+/// unreadable then, still names that Project. Deleting the Project it was
+/// first copied in hands no records to the one that is gone, and leaves no
+/// file of either behind.
+#[test]
+fn records_are_not_handed_to_a_project_that_is_gone() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = common::new_project(&vault, "Lease", &[]).id;
+    let gone = common::new_project(&vault, "M", &[]).id;
+    let letter = common::handed(&vault, &lease, "PERSON_1 wrote.");
+    let moved = vault.move_document(&letter, Some(&gone), &[]).unwrap();
+    assert!(moved.done().is_some());
+    drop(vault);
+    let path = (common::tree(&folder.root).into_keys())
+        .find(|p| p.to_string_lossy().contains(&letter) && p.ends_with("doc.enc"))
+        .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::write(&path, b"damaged").unwrap();
+    let vault = folder.open();
+    (vault.delete_project(&gone, ProjectDocuments::MoveToUnfiled)).unwrap();
+    drop(vault);
+    std::fs::write(&path, &bytes).unwrap();
+    let vault = folder.open();
+    assert_eq!(vault.document(&letter).unwrap().project, Some(gone.clone()));
+    (vault.delete_project(&lease, ProjectDocuments::Delete)).unwrap();
+    let left: Vec<String> = (common::files(&folder.root).into_keys())
+        .filter(|path| path.contains(gone.as_str()) || path.contains(lease.as_str()))
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+}
