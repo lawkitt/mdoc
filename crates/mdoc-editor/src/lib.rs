@@ -2540,14 +2540,17 @@ impl EditorState {
         if self.layout_is_stale() {
             return;
         }
-        let annotation = if self.annotation_revision == self.content_gen {
-            self.annotation_bounds
-                .iter()
-                .find(|(_, bounds)| bounds.contains(&event.position))
-                .map(|(id, _)| *id)
-        } else {
-            None
-        };
+        // A drag crossing a name is not a hover. Clear the previous hit
+        // here so releasing over the name cannot reveal a tooltip either.
+        let annotation =
+            if event.pressed_button.is_none() && self.annotation_revision == self.content_gen {
+                self.annotation_bounds
+                    .iter()
+                    .find(|(_, bounds)| bounds.contains(&event.position))
+                    .map(|(id, _)| *id)
+            } else {
+                None
+            };
         if annotation != self.annotation_hover {
             self.annotation_hover = annotation;
             cx.emit(EditorEvent::HoverAnnotation(annotation));

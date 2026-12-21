@@ -642,6 +642,15 @@ impl DocumentView {
             // For AI already shows the alias. Use this occurrence's current
             // wording, never a different spelling or a forgotten name.
             let label = if self.pii.for_ai() {
+                // Only hovering the visible alias may reveal its wording.
+                // A gutter marker can stand for several hidden names.
+                if self.reading_view() != crate::document::ReadingView::ForAi
+                    || window.last_input_was_keyboard()
+                    || editor.is_selecting()
+                    || editor.annotation_is_hidden(annotation)
+                {
+                    return None;
+                }
                 match review.split_wording(occurrence) {
                     Ok(original) if original.as_ref() != occurrence.step.after.as_ref() => {
                         phrase("Original: {original}", &[("original", &original)])
