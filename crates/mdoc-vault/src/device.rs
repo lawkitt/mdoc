@@ -39,8 +39,10 @@ pub(crate) struct Ahead {
     kept: Option<Kept>,
 }
 
-/// `device.enc` holds `stored`; of those, `given` are given.
+/// `device.enc`, of the device `id`, holds `stored`; of those, `given` are
+/// given.
 struct Kept {
+    id: String,
     given: Numbers,
     stored: Numbers,
 }
@@ -127,11 +129,11 @@ impl Access {
         if let Some(mut device) = stored(self)? {
             let mut ahead = self.ahead();
             match &ahead.kept {
-                Some(kept) if kept.stored == device.numbers => {
+                Some(kept) if kept.id == device.id && kept.stored == device.numbers => {
                     device.numbers = kept.given.clone();
                 }
-                // Another handle gave numbers above those: the rest of
-                // them are a gap.
+                // Another handle gave numbers above those, or made the
+                // record anew: the rest of them are a gap.
                 _ => ahead.kept = None,
             }
             drop(ahead);
@@ -160,6 +162,7 @@ impl Access {
         };
         if kept != device.numbers {
             ahead.kept = Some(Kept {
+                id: device.id.clone(),
                 given: device.numbers.clone(),
                 stored: kept,
             });
@@ -204,17 +207,22 @@ impl Access {
 
     /// The device a write through this handle counts for, under `.lock`.
     /// While its record cannot be read or made, an id of this handle's
-    /// alone, so no save fails for it.
+    /// alone, so no save fails for it; the next write reads it again.
     pub(crate) fn device_id(&self) -> Result<String, VaultError> {
-        if let Some(id) = self.shown_device().get() {
-            return Ok(id.clone());
+        if let Some(id) = self.shown_device().clone() {
+            return Ok(id);
         }
-        let id = match self.device() {
-            Ok(device) => device.id,
-            Err(VaultError::Crashed) => return Err(VaultError::Crashed),
-            Err(_) => new_id()?,
-        };
-        Ok(self.shown_device().get_or_init(|| id).clone())
+        match self.device() {
+            Ok(device) => Ok(device.id),
+            Err(VaultError::Crashed) => Err(VaultError::Crashed),
+            Err(_) => match self.own_id().get() {
+                Some(id) => Ok(id.clone()),
+                None => {
+                    let id = new_id()?;
+                    Ok(self.own_id().get_or_init(|| id).clone())
+                }
+            },
+        }
     }
 
     /// `rule` over the numbers given so far, those it gives stored before
@@ -248,7 +256,7 @@ impl Access {
     }
 
     fn show(&self, device: &Device) {
-        let _ = self.shown_device().set(device.id.clone());
+        *self.shown_device() = Some(device.id.clone());
         self.show_numbers(&device.numbers);
     }
 

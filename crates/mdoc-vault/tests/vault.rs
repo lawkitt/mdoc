@@ -767,6 +767,39 @@ fn a_lost_device_record_gives_no_name_another_s_alias() {
     assert_eq!(named(&folder.open(), "Carl Dunn"), "PERSON_3");
 }
 
+/// Reader X on #2027: `device.enc` stops opening while a scan of one handle
+/// has numbers kept ahead, and another handle makes it anew and counts up
+/// to the same. Its numbers are another device's, so the scan goes on above
+/// them and gives none again.
+#[test]
+fn a_scan_gives_no_number_a_device_made_since_gave() {
+    let folder = Folder::new();
+    let (one, two) = (folder.open(), folder.open());
+    let named = |vault: &Vault, words: &str, scan: &[(Category, u64)]| {
+        let letter = (vault.create_document(new_document(None, words, ""))).unwrap();
+        let door = vault.names(&Owner::Document(letter.id)).unwrap();
+        if !scan.is_empty() {
+            door.expect(scan);
+        }
+        let made = door.new_name(Category::Person, &[words], None).unwrap();
+        door.name(&made[0].name).unwrap().alias
+    };
+    let mut given = vec![named(&one, "Ann Lee", &[(Category::Person, 5)])];
+    std::fs::write(folder.root.join("device.enc"), b"not sealed").unwrap();
+    for words in [
+        "Bob Hart",
+        "Carl Dunn",
+        "Dora Vane",
+        "Eli Marsh",
+        "Fay Quill",
+    ] {
+        given.push(named(&two, words, &[]));
+    }
+    given.push(named(&one, "Gus Orr", &[]));
+    let once: std::collections::HashSet<&String> = given.iter().collect();
+    assert_eq!(once.len(), given.len(), "{given:?}");
+}
+
 #[test]
 fn a_change_shows_in_the_version_of_what_it_changed_alone() {
     let folder = Folder::new();

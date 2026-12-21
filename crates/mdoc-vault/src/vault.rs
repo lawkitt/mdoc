@@ -178,7 +178,9 @@ struct Shared {
     /// The numbers given, as this handle last read them.
     numbers: Mutex<Option<Numbers>>,
     ahead: Mutex<Ahead>,
-    device: OnceLock<String>,
+    device: Mutex<Option<String>>,
+    /// The id its writes count for while the device's cannot be read.
+    own_id: OnceLock<String>,
     /// The names each document's reviews bound to its mentions through
     /// this handle, saved or not, for as long as it is open: an Undo of a
     /// hand mark hands none of them back (reader P on #2014).
@@ -1272,9 +1274,15 @@ impl Access {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The device this handle's writes count for, once it is known.
-    pub(crate) fn shown_device(&self) -> &OnceLock<String> {
-        &self.shared.device
+    /// The device `device.enc` last showed this handle.
+    pub(crate) fn shown_device(&self) -> MutexGuard<'_, Option<String>> {
+        (self.shared.device)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn own_id(&self) -> &OnceLock<String> {
+        &self.shared.own_id
     }
 
     pub(crate) fn ahead(&self) -> MutexGuard<'_, Ahead> {
