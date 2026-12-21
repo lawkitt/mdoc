@@ -1,6 +1,7 @@
 //! The Reply page's view: its title bar, the reply restored with its place
 //! and where it came from, and its controls. It calls the owner's methods,
 //! never the Vault.
+use crate::i18n::t;
 use crate::workspace::Workspace;
 use crate::workspace::replies::text;
 use crate::{ui, ui::style};
@@ -33,7 +34,7 @@ impl Workspace {
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
-        .child(text::AI_REPLY)
+        .child(t(text::AI_REPLY))
         .child(div().flex_1())
         .children(
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
@@ -93,7 +94,7 @@ impl Workspace {
                     &titles,
                 );
                 // The place already names the Project.
-                (detail.strip_prefix(text::FROM_THE_PROJECT))
+                (detail.strip_prefix(t(text::FROM_THE_PROJECT)))
                     .and_then(|rest| rest.strip_prefix(text::SEPARATOR))
                     .map_or(detail.clone(), str::to_string)
             }),
@@ -105,6 +106,7 @@ impl Workspace {
         let control = |id: &'static str, label: SharedString, focus: &FocusHandle| {
             ui::reveal_focus(
                 ui::primary_button(id, label, theme, true)
+                    .whitespace_nowrap()
                     .track_focus(focus)
                     .when(cfg!(test), move |v| v.debug_selector(move || id.into())),
                 focus.clone(),
@@ -120,8 +122,8 @@ impl Workspace {
         let guide = sample.then(|| {
             let (strip, next) = ui::guide_strip(
                 "sample-reply-guide",
-                crate::workspace::sample::RESTORED,
-                crate::workspace::sample::ADD_DOCUMENT,
+                t(crate::workspace::sample::RESTORED),
+                t(crate::workspace::sample::ADD_DOCUMENT),
                 theme,
             );
             strip.mb_2().child(next.on_click(|_, window, cx| {
@@ -170,7 +172,7 @@ impl Workspace {
                     .child(
                         control(
                             "reply-page-copy",
-                            ui::copy_label(page.copied.is_some(), text::COPY_REPLY).into(),
+                            t(ui::copy_label(page.copied.is_some(), text::COPY_REPLY)).into(),
                             &page.copy_focus,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.copy_saved_reply(cx))),
@@ -179,7 +181,7 @@ impl Workspace {
                         v.child(
                             control(
                                 "reply-page-next",
-                                text::NEXT_UNRECOGNIZED.into(),
+                                t(text::NEXT_UNRECOGNIZED).into(),
                                 &page.next_focus,
                             )
                             .on_click(
@@ -190,7 +192,7 @@ impl Workspace {
                     .child(
                         control(
                             "reply-page-promote",
-                            text::PROMOTE_TO_DOCUMENT.into(),
+                            t(text::PROMOTE_TO_DOCUMENT).into(),
                             &page.promote_focus,
                         )
                         .on_click(
@@ -200,7 +202,7 @@ impl Workspace {
                     .child(
                         control(
                             "reply-page-delete",
-                            text::DELETE_REPLY.into(),
+                            t(text::DELETE_REPLY).into(),
                             &page.delete_focus,
                         )
                         .text_color(style::markdown_style(theme).popover_danger)
@@ -237,8 +239,8 @@ pub(in crate::workspace) fn reply_detail(
     let from = match owner {
         ReplyOwner::Document(document) => titles
             .get(document)
-            .map_or_else(|| text::FROM_A_DOCUMENT.to_string(), text::from_document),
-        ReplyOwner::Project(_) => text::FROM_THE_PROJECT.to_string(),
+            .map_or_else(|| t(text::FROM_A_DOCUMENT).to_string(), text::from_document),
+        ReplyOwner::Project(_) => t(text::FROM_THE_PROJECT).to_string(),
     };
     [
         Some(from),

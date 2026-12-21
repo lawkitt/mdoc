@@ -13,11 +13,11 @@ use std::fmt::Display;
 
 /// What `with`'s menu row and the button's main part read.
 pub(crate) fn label(with: AskWith) -> &'static str {
-    match with {
+    crate::i18n::t(match with {
         AskWith::Claude => "Ask Claude",
         AskWith::ChatGpt => "Ask in a ChatGPT thread",
         AskWith::CopyForAi => "Copy for AI",
-    }
+    })
 }
 
 /// The prompt for a document the connector labels `label`, id `doc_id`.
@@ -45,10 +45,8 @@ pub(crate) fn opened(with: AskWith, project: &str) -> String {
 
 /// The Unfiled card's title, for `with`'s app.
 pub(crate) fn unfiled_title(with: AskWith) -> String {
-    format!(
-        "Ask {} about an Unfiled document?",
-        app(with).unwrap_or("an AI app")
-    )
+    let app = app(with).unwrap_or("an AI app");
+    crate::i18n::phrase("Ask {app} about an Unfiled document?", &[("app", &app)])
 }
 
 pub(crate) const UNFILED_TEXT: &str = "AI apps read only the Project you share, never Unfiled. Move it to a new Project and share \
@@ -58,15 +56,15 @@ pub(crate) const MOVE_AND_SHARE: &str = "Move to a new Project and share";
 
 /// The Unfiled card's text when Project `shared` is shared (#1312).
 pub(crate) fn unfiled_shared_text(shared: &str) -> String {
-    format!(
-        "AI apps read only the Project you share, never Unfiled. Move it to \u{201c}{shared}\u{201d}, \
-         the Project you share, or to a new Project?"
+    crate::i18n::phrase(
+        "AI apps read only the Project you share, never Unfiled. Move it to “{shared}”, the Project you share, or to a new Project?",
+        &[("shared", &shared)],
     )
 }
 
 /// The Unfiled card's first choice when Project `shared` is shared.
 pub(crate) fn move_into_and_ask(shared: &str) -> String {
-    format!("Move to \u{201c}{shared}\u{201d} and ask")
+    crate::i18n::phrase("Move to “{shared}” and ask", &[("shared", &shared)])
 }
 
 /// Why Ask did nothing for a document excluded from AI.
@@ -75,7 +73,9 @@ pub(crate) const EXCLUDED: &str = "This document is excluded from AI apps.";
 // ---- The companion ---------------------------------------------------------
 
 /// The companion's heading.
-pub(crate) const SHARED_WITH_AI_APPS_HEADING: &str = "SHARED WITH AI APPS";
+pub(crate) fn shared_heading() -> String {
+    crate::i18n::t(SHARED_WITH_AI_APPS).to_uppercase()
+}
 pub(crate) const SHARED_WITH_AI_APPS: &str = "Shared with AI apps";
 pub(crate) const HIDE: &str = "Hide";
 pub(crate) const STOP_SHARING: &str = "Stop sharing";
@@ -155,7 +155,10 @@ pub(crate) const DOCUMENTS: &str = "Documents";
 /// The documents' name for a screen reader.
 pub(crate) const DOCUMENTS_AI_APPS_CAN_ASK_FOR: &str = "Documents AI apps can ask for";
 pub(crate) fn documents_not_listed(error: impl Display) -> String {
-    format!("The documents can't be listed. {error}")
+    crate::i18n::phrase(
+        "The documents can't be listed. {error}",
+        &[("error", &error)],
+    )
 }
 pub(crate) const NO_DOCUMENTS: &str = "No documents in this Project yet.";
 /// The reply's name for a screen reader, while it shows.
@@ -172,11 +175,14 @@ pub(crate) const NOT_SAVED: &str = "Not saved. Try again";
 pub(crate) const SAVE_AS_DOCUMENT: &str = "Save as document";
 /// The reply's heading.
 pub(crate) fn latest_reply(from: impl Display) -> String {
-    format!("Latest reply · from {}", from)
+    crate::i18n::phrase("Latest reply · from {from}", &[("from", &from)])
 }
 /// The drop target while a Project is shared.
 pub(crate) fn drop_to_add(project: impl Display) -> String {
-    format!("Drop files here to add them to {}", project)
+    crate::i18n::phrase(
+        "Drop files here to add them to {project}",
+        &[("project", &project)],
+    )
 }
 /// The drop target while nothing is shared.
 pub(crate) const DROP_TO_OPEN: &str = "Drop files here to open them in mdoc";

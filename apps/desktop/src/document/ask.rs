@@ -156,8 +156,13 @@ impl DocumentView {
                 }
             }));
         let open = self.ask.open || self.ask.unfiled.is_some();
-        let (frame, more) =
-            ui::split_button(main, "header-ask-more", text::MORE_WAYS_TO_ASK, open, theme);
+        let (frame, more) = ui::split_button(
+            main,
+            "header-ask-more",
+            crate::i18n::t(text::MORE_WAYS_TO_ASK),
+            open,
+            theme,
+        );
         let bounds = self.ask.bounds.clone();
         let popup = if self.ask.unfiled.is_some() {
             Some(self.ask_unfiled_card(cx))
@@ -294,7 +299,7 @@ impl DocumentView {
         let shared = self.ask.shared.clone();
         let text = match &shared {
             Some((_, name)) => crate::ai::ask::unfiled_shared_text(name),
-            None => crate::ai::ask::UNFILED_TEXT.to_string(),
+            None => crate::i18n::t(crate::ai::ask::UNFILED_TEXT).to_string(),
         };
         let card = self
             .ask_panel("ask-unfiled", cx)
@@ -318,7 +323,7 @@ impl DocumentView {
                     .child(
                         ui::action_control(
                             "ask-unfiled-cancel",
-                            crate::ui::text::CANCEL,
+                            crate::i18n::t(crate::ui::text::CANCEL),
                             theme,
                             true,
                         )
@@ -332,14 +337,14 @@ impl DocumentView {
                             // The shared Project first; a new one second.
                             Some(_) => ui::action_control(
                                 "ask-move-and-share",
-                                crate::ai::ask::MOVE_AND_SHARE,
+                                crate::i18n::t(crate::ai::ask::MOVE_AND_SHARE),
                                 theme,
                                 true,
                             )
                             .rounded(px(crate::ui::tokens::RADIUS_CONTROL)),
                             None => ui::primary_button(
                                 "ask-move-and-share",
-                                crate::ai::ask::MOVE_AND_SHARE,
+                                crate::i18n::t(crate::ai::ask::MOVE_AND_SHARE),
                                 theme,
                                 true,
                             ),

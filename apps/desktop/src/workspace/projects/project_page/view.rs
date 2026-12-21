@@ -2,6 +2,7 @@
 //! segments, with the ⋯ menu. It reads the owner's methods, never the Vault.
 
 use super::state::{Place, Segment, project_counts};
+use crate::i18n::t;
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -72,14 +73,14 @@ impl Workspace {
             MenuItem::new(
                 "project-action-rename",
                 Icon::Pencil,
-                text::RENAME,
+                t(text::RENAME),
                 0,
                 act(|this, id, window, cx| this.show_project_page(&id, Place::Rename, window, cx)),
             ),
             MenuItem::new(
                 "project-action-categories",
                 Icon::Tags,
-                text::CATEGORIES_TO_DETECT,
+                t(text::CATEGORIES_TO_DETECT),
                 0,
                 act(|this, id, window, cx| {
                     this.show_project_page(&id, Place::Categories, window, cx)
@@ -89,7 +90,7 @@ impl Workspace {
             MenuItem::new(
                 "project-action-export",
                 Icon::Share,
-                text::EXPORT_PROJECT,
+                t(text::EXPORT_PROJECT),
                 1,
                 act(Self::export_project),
             ),
@@ -98,7 +99,7 @@ impl Workspace {
                 MenuItem::new(
                     "project-action-remove-sample",
                     Icon::Trash,
-                    crate::workspace::sample::REMOVE,
+                    t(crate::workspace::sample::REMOVE),
                     9,
                     act(Self::remove_sample),
                 )
@@ -106,7 +107,7 @@ impl Workspace {
                 MenuItem::new(
                     "project-action-delete",
                     Icon::Trash,
-                    text::DELETE_PROJECT,
+                    t(text::DELETE_PROJECT),
                     9,
                     act(Self::delete_project),
                 )
@@ -147,7 +148,7 @@ impl Workspace {
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY)),
             self.window.title.armed.clone(),
         )
-        .child(text::PROJECT)
+        .child(t(text::PROJECT))
         .child(div().flex_1())
         .children(
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
@@ -282,7 +283,7 @@ impl Workspace {
         let segments = div()
             .id("project-segments")
             .role(gpui::Role::TabList)
-            .aria_label(text::PROJECT_VIEW)
+            .aria_label(t(text::PROJECT_VIEW))
             .flex()
             .items_center()
             .gap_1()
@@ -296,7 +297,7 @@ impl Workspace {
                     .map(|segment| {
                         let p = self.window.theme.get().pdf_style();
                         let selected = page.segment == segment;
-                        self.page_control(segment.control(), segment.label(), cx)
+                        self.page_control(segment.control(), t(segment.label()), cx)
                             .role(gpui::Role::Tab)
                             .aria_selected(selected)
                             .px_3()
@@ -404,7 +405,7 @@ impl Workspace {
                     .when(!renaming, |v| v.child(div().flex_1()))
                     .children(self.project_ask_button(&project.id, cx))
                     .child(
-                        self.page_control("project-page-add-document", text::ADD_DOCUMENT, cx)
+                        self.page_control("project-page-add-document", t(text::ADD_DOCUMENT), cx)
                             .flex_shrink_0()
                             .border_1()
                             .border_color(p.border)
@@ -467,7 +468,7 @@ impl Workspace {
         div()
             .id("project-layout")
             .role(gpui::Role::TabList)
-            .aria_label(text::DOCUMENTS_VIEW)
+            .aria_label(t(text::DOCUMENTS_VIEW))
             .flex()
             .items_center()
             .gap_1()
@@ -477,13 +478,13 @@ impl Workspace {
             .border_color(p.border)
             .child(button(
                 "project-layout-grid",
-                text::GRID_VIEW,
+                t(text::GRID_VIEW),
                 ui::Icon::LayoutGrid,
                 false,
             ))
             .child(button(
                 "project-layout-list",
-                text::LIST_VIEW,
+                t(text::LIST_VIEW),
                 ui::Icon::List,
                 true,
             ))
@@ -505,7 +506,7 @@ impl Workspace {
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "project-documents".into())
                 })
-                .child(empty_line(text::NO_DOCUMENTS, p))
+                .child(empty_line(t(text::NO_DOCUMENTS), p))
                 .into_any_element();
         }
         let now = crate::workspace::home::now();
@@ -739,7 +740,7 @@ impl Workspace {
             .flex_col()
             .gap_1();
         if replies.is_empty() {
-            list = list.child(empty_line(text::NO_REPLIES, p));
+            list = list.child(empty_line(t(text::NO_REPLIES), p));
         }
         for (index, reply) in replies.iter().enumerate() {
             let detail = crate::workspace::replies::reply_detail(
@@ -870,7 +871,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_2()
-            .child(section(text::CATEGORIES_TO_DETECT))
+            .child(section(t(text::CATEGORIES_TO_DETECT)))
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
@@ -999,7 +1000,7 @@ impl Workspace {
                                 .child(label)
                         }))
                         .child(
-                            self.page_control(SharedString::from(control), text::REMOVE, cx)
+                            self.page_control(SharedString::from(control), t(text::REMOVE), cx)
                                 .aria_label(text::remove_named(&wording))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.remove_project_list_entry(&id, always, &remove, cx)

@@ -74,8 +74,8 @@ impl DocumentView {
         let card = ui::state_card("pii-setup-card", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "pii-setup-card".into()))
             .max_w_full()
-            .child(ui::card_title(copy.title))
-            .child(ui::card_text(copy.text, theme));
+            .child(ui::card_title(t(copy.title)))
+            .child(ui::card_text(t(copy.text), theme));
         let card = if let Some(state) = progress {
             card.child(ui::setup_progress(
                 "pii-setup-progress",
@@ -143,7 +143,7 @@ impl DocumentView {
                         .child(
                             ui::link_button(
                                 "choose-pii-model",
-                                ui::text::CHOOSE_MODEL,
+                                t(ui::text::CHOOSE_MODEL),
                                 theme,
                                 true,
                             )
@@ -158,7 +158,35 @@ impl DocumentView {
                         ),
                 )
         };
-        let note = copy.note;
+        let note = match model {
+            Some(m) if pending.total() > 0 => {
+                let mb = mdoc_import::model_download::megabytes(pending.total());
+                let key = if pending.resumed() {
+                    "{model} · {size} MB left to download"
+                } else {
+                    "{model} · {size}, once"
+                };
+                let size = if pending.resumed() {
+                    mb.to_string()
+                } else {
+                    phrase("{mb} MB", &[("mb", &mb)])
+                };
+                localized(
+                    key,
+                    &[
+                        ("model", &crate::app::models::short_name(m)),
+                        ("size", &size),
+                    ],
+                    || copy.note,
+                )
+            }
+            Some(m) => localized(
+                "{model} · runs on this computer",
+                &[("model", &crate::app::models::short_name(m))],
+                || copy.note,
+            ),
+            None => copy.note,
+        };
         ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
             .overflow_hidden()
@@ -399,18 +427,36 @@ impl DocumentView {
             .then(|| {
                 if let Some((added, _)) = mapping.added_at(history) {
                     Some((
-                        text::added(&added.original),
+                        localized(
+                            "Added “{original}”",
+                            &[("original", &added.original)],
+                            || text::added(&added.original),
+                        ),
                         t(crate::ui::text::CANCEL),
                         true,
                     ))
                 } else if let Some(kept) = mapping.kept_at(history) {
-                    Some((text::kept(kept), t(text::UNDO), false))
+                    Some((
+                        crate::review::view::counted("Kept {n}", kept, text::kept),
+                        t(text::UNDO),
+                        false,
+                    ))
                 } else if let Some(wording) = mapping.merged_at(history) {
-                    Some((text::merged_into(wording), t(text::UNDO), false))
+                    Some((
+                        localized("Merged into {wording}", &[("wording", &wording)], || {
+                            text::merged_into(wording)
+                        }),
+                        t(text::UNDO),
+                        false,
+                    ))
                 } else {
-                    mapping
-                        .applied_at(history)
-                        .map(|n| (text::applied(n), t(text::UNDO), false))
+                    mapping.applied_at(history).map(|n| {
+                        (
+                            crate::review::view::counted("Replaced {n}", n, text::applied),
+                            t(text::UNDO),
+                            false,
+                        )
+                    })
                 }
             })
             .flatten();

@@ -2,6 +2,7 @@
 //! lands, and the words its rows are built from (kinds, counts,
 //! dates). No GPUI.
 
+use crate::i18n::{Language, phrase};
 use crate::workspace::projects::text;
 use mdoc_vault::SourceKind;
 
@@ -83,11 +84,29 @@ pub(super) fn project_counts(
     names: usize,
     created: u64,
 ) -> String {
-    text::project_counts(documents, replies, names, &created_date(created))
+    let day = created_date(created);
+    if Language::active() == Language::default() {
+        return text::project_counts(documents, replies, names, &day);
+    }
+    [
+        phrase("{n} documents", &[("n", &documents)]),
+        phrase("{n} replies", &[("n", &replies)]),
+        phrase("{n} names", &[("n", &names)]),
+        phrase("Created {day}", &[("day", &day)]),
+    ]
+    .join(" · ")
 }
 
 /// Gregorian civil date from Unix days; independent of locale and OS access.
 pub(in crate::workspace) fn created_date(seconds: u64) -> String {
+    // Match Home’s translated day/month order. Use UTC as for the
+    // original civil date, including around midnight.
+    if let Some(pattern) = crate::i18n::translation(crate::workspace::home::text::DATE_THIS_YEAR)
+        && let Ok(timestamp) = i64::try_from(seconds)
+        && let Some(date) = chrono::DateTime::from_timestamp(timestamp, 0)
+    {
+        return date.format(pattern).to_string();
+    }
     let days = (seconds / 86400).min(i32::MAX as u64) as i64 + 719468;
     let era = days / 146097;
     let doe = days - era * 146097;

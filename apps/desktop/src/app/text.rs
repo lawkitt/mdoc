@@ -193,13 +193,18 @@ pub fn setup_label(model: Model, remove: bool) -> &'static str {
 pub fn short_name(model: Model) -> String {
     match model {
         Model::Ocr(m) => format!("{} OCR", ocr::title(m)),
-        Model::Pii(m) => format!("{} model", m.title()),
+        Model::Pii(m) => {
+            crate::i18n::phrase("{name} model", &[("name", &crate::i18n::t(m.title()))])
+        }
     }
 }
 
 /// A model's attribution line.
 pub(crate) fn attribution(source: impl Display, license: impl Display) -> String {
-    format!("From {source}\nLicense: {license}")
+    crate::i18n::phrase(
+        "From {source}\nLicense: {license}",
+        &[("source", &source), ("license", &license)],
+    )
 }
 
 // ---- The packaged self-test ------------------------------------------------

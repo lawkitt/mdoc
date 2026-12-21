@@ -1,5 +1,6 @@
 //! How Compare draws: its columns, each under a fixed heading.
 use super::{CompareMode, HEADING_HEIGHT, text};
+use crate::i18n::t;
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, Entity, Focusable, Pixels, Window, div, prelude::*, px};
 
@@ -136,8 +137,8 @@ impl DocumentView {
                 .border_b_1()
                 .border_color(palette.border)
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                .child(name)
-                .children(note.map(|note| div().text_color(palette.header_muted).child(note)))
+                .child(t(name))
+                .children(note.map(|note| div().text_color(palette.header_muted).child(t(note))))
         };
         let column = |id: &'static str,
                       scroll: &gpui::ScrollHandle,
@@ -230,7 +231,7 @@ impl DocumentView {
                                     .child(
                                         ui::header_icon(
                                             "close-compare",
-                                            text::CLOSE_REPLY,
+                                            t(text::CLOSE_REPLY),
                                             ui::Icon::Close,
                                             theme,
                                             false,

@@ -2,9 +2,9 @@
 //! pseudonymized document out, and an AI reply box that restores in place
 //! with Copy reply and Open as tab.
 use super::Selection;
-use crate::i18n::t;
+use crate::i18n::{Language, phrase, t};
 use crate::review::text::{self, review_tab_label, share_status};
-use crate::review::view::counted;
+use crate::review::view::{counted, localized};
 use crate::{
     document::{DocumentView, Inspector},
     review::refusal::Step,
@@ -114,7 +114,7 @@ impl DocumentView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(section(text::SEND_TO_AN_AI))
+                    .child(section(t(text::SEND_TO_AN_AI)))
                     .child(
                         div()
                             .when(cfg!(test), |v| v.debug_selector(|| "share-status".into()))
@@ -132,7 +132,7 @@ impl DocumentView {
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "share-copy-for-ai".into())
                         })
-                        .h(px(32.))
+                        .min_h(px(32.))
                         .justify_center()
                         // A short window scrolls the tab; it never squeezes
                         // the button.
@@ -143,7 +143,7 @@ impl DocumentView {
                             },
                         )),
                     )
-                    .child(note(text::ADDS_A_SHORT_NOTE.into()))
+                    .child(note(t(text::ADDS_A_SHORT_NOTE).into()))
                     // Only checked exits: Copy Markdown and Export Markdown
                     // hand the text out as it is, so they stay in the
                     // header's ⋯ menu, the File menu, their shortcuts and
@@ -157,7 +157,11 @@ impl DocumentView {
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "share-project-page".into())
                             })
-                            .aria_label(text::open_project(&link.name))
+                            .aria_label(localized(
+                                "Open Project {name}",
+                                &[("name", &link.name)],
+                                || text::open_project(&link.name),
+                            ))
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(crate::workspace::TabEvent::Project(
                                     crate::workspace::ProjectEvent::OpenPage,
@@ -170,9 +174,9 @@ impl DocumentView {
                             .child(div().flex_1().truncate().child(link.name.clone()))
                             .into_any_element(),
                         None if !movable => {
-                            note(text::KEPT_WITH_THE_DOCUMENT.into()).into_any_element()
+                            note(t(text::KEPT_WITH_THE_DOCUMENT).into()).into_any_element()
                         }
-                        None => note(text::UNFILED_NAMES_KEPT.into()).into_any_element(),
+                        None => note(t(text::UNFILED_NAMES_KEPT).into()).into_any_element(),
                     })
                     // A row, so the buttons keep their label width like Copy
                     // Markdown instead of stretching into a field. Move to
@@ -267,11 +271,18 @@ impl DocumentView {
         cx: &App,
     ) -> String {
         match step {
-            Some(Step::ReplaceAndCopy(_)) => {
-                text::replace_names_and_copy(self.pending_name_count(cx))
-            }
-            Some(step) => step.label(),
-            None => ui::copy_label(copied && self.copied_for_ai, t(text::COPY_FOR_AI)).into(),
+            Some(Step::ReplaceAndCopy(_)) => counted(
+                "Replace {n} names and copy",
+                self.pending_name_count(cx),
+                text::replace_names_and_copy,
+            ),
+            Some(Step::FindNames) => t("Find names").into(),
+            Some(Step::Review) => t("Review").into(),
+            None => t(ui::copy_label(
+                copied && self.copied_for_ai,
+                text::COPY_FOR_AI,
+            ))
+            .into(),
         }
     }
 
@@ -282,7 +293,11 @@ impl DocumentView {
         // Only possible matches left: a question to answer, not a
         // replacement to apply.
         if self.only_uncertain_left() {
-            return text::decide_first(self.pending_decision_count(cx));
+            return counted(
+                "{n} names still need a decision. Review them first.",
+                self.pending_decision_count(cx),
+                text::decide_first,
+            );
         }
         let pending = self.pii.review.remaining();
         let applied = self.pii.review.applied().len();
@@ -297,7 +312,39 @@ impl DocumentView {
             self.applied_name_count(cx)
         };
         let kept = self.kept_mention_count(cx);
-        share_status(names, pending, applied, kept, left, self.names_searched())
+        let scanned = self.names_searched();
+        if Language::active() == Language::default() {
+            return share_status(names, pending, applied, kept, left, scanned);
+        }
+        if pending > 0 {
+            let key = if names == pending {
+                "{n} names still to replace. Replace them first."
+            } else {
+                "{n} names in {places} places still to replace. Replace them first."
+            };
+            return phrase(key, &[("n", &names), ("places", &pending)]);
+        }
+        if applied == 0 {
+            return t("Nothing is replaced yet.").into();
+        }
+        // A scan and no names left written out are both needed before
+        // describing the copy as using aliases. Keep both warnings otherwise.
+        let mut parts = vec![phrase("{n} names replaced", &[("n", &names)])];
+        if kept > 0 {
+            parts.push(phrase("{n} kept", &[("n", &kept)]));
+        }
+        if left > 0 {
+            parts.push(phrase("{n} names not replaced.", &[("n", &left)]));
+        }
+        if !scanned {
+            parts.push(t("This document hasn't been checked for other names.").into());
+        } else if left == 0 {
+            parts.push(
+                t("Copy for AI uses the aliases. Text shows the real names so you can read.")
+                    .into(),
+            );
+        }
+        parts.join(" · ")
     }
 
     /// The "AI reply" box under Copy for AI: pasting restores at
@@ -329,13 +376,13 @@ impl DocumentView {
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(p.header_muted)
-                        .child(text::AI_REPLY_HEADING),
+                        .child(t(text::AI_REPLY_HEADING)),
                 )
                 .child(
                     // The editor tracks its own handle; the box only rings it.
                     ui::focus_ring("share-reply-box", theme)
                         .ring_for(&focus)
-                        .aria_label(text::AI_REPLY)
+                        .aria_label(t(text::AI_REPLY))
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "share-reply-box".into())
                         })
@@ -366,27 +413,35 @@ impl DocumentView {
                         // An alias left unrecognized needs the user: the
                         // count reads as a caution, not a footnote.
                         .child(
-                            muted(self.reply.summary())
-                                .when(unresolved > 0, |v| {
-                                    v.text_color(
-                                        crate::ui::style::markdown_style(self.theme.get())
-                                            .alert_caution,
-                                    )
-                                })
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "share-reply-summary".into())
-                                }),
+                            muted(localized(
+                                "{restored} values restored · {unrecognized} unrecognized",
+                                &[
+                                    ("restored", &self.reply.restored().values),
+                                    ("unrecognized", &self.reply.unrecognised()),
+                                ],
+                                || self.reply.summary(),
+                            ))
+                            .when(unresolved > 0, |v| {
+                                v.text_color(
+                                    crate::ui::style::markdown_style(self.theme.get())
+                                        .alert_caution,
+                                )
+                            })
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "share-reply-summary".into())
+                            }),
                         )
                         .when(!restorable, |v| {
                             v.child(
-                                muted(text::NOTHING_CAN_BE_RESTORED.into()).when(cfg!(test), |v| {
-                                    v.debug_selector(|| "share-reply-nothing".into())
-                                }),
+                                muted(t(text::NOTHING_CAN_BE_RESTORED).into())
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "share-reply-nothing".into())
+                                    }),
                             )
                         })
                         .into_any_element()
                 } else {
-                    muted(text::PASTE_THE_AIS_ANSWER.into()).into_any_element()
+                    muted(t(text::PASTE_THE_AIS_ANSWER).into()).into_any_element()
                 })
                 .child(
                     div()
@@ -396,10 +451,11 @@ impl DocumentView {
                         .child(
                             ui::primary_button(
                                 "share-copy-reply",
-                                ui::copy_label(copied, text::COPY_REPLY),
+                                t(ui::copy_label(copied, text::COPY_REPLY)),
                                 theme,
                                 restorable,
                             )
+                            .whitespace_nowrap()
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "share-copy-reply".into())
                             })
@@ -414,10 +470,11 @@ impl DocumentView {
                         .child(
                             ui::primary_button(
                                 "share-open-reply",
-                                text::OPEN_REPLY,
+                                t(text::OPEN_REPLY),
                                 theme,
                                 restorable,
                             )
+                            .whitespace_nowrap()
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "share-open-reply".into())
                             })
@@ -435,7 +492,7 @@ impl DocumentView {
                             v.child(
                                 ui::primary_button(
                                     "share-next-unrecognised",
-                                    text::NEXT_UNRECOGNIZED,
+                                    t(text::NEXT_UNRECOGNIZED),
                                     theme,
                                     true,
                                 )
@@ -458,7 +515,7 @@ impl DocumentView {
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(p.header_muted)
-                            .child(text::SAVED_REPLIES_HEADING),
+                            .child(t(text::SAVED_REPLIES_HEADING)),
                     )
                     .children(self.saved_replies.iter().enumerate().map(|(index, row)| {
                         let id = row.id.clone();
@@ -585,7 +642,9 @@ impl DocumentView {
                             .child(if kept {
                                 t(text::KEPT_AS_WRITTEN).to_string()
                             } else if applied {
-                                text::replaced_with(&alias)
+                                localized("Replaced with {alias}", &[("alias", &alias)], || {
+                                    text::replaced_with(&alias)
+                                })
                             } else {
                                 t(text::NEEDS_REVIEW).to_string()
                             }),

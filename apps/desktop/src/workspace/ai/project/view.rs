@@ -24,7 +24,7 @@ impl Workspace {
             .id("ai-project")
             .when(cfg!(test), |v| v.debug_selector(|| "ai-project".into()))
             .role(gpui::Role::Group)
-            .aria_label(text::SHARED_WITH_AI_APPS)
+            .aria_label(crate::i18n::t(text::SHARED_WITH_AI_APPS))
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -45,7 +45,7 @@ impl Workspace {
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(p.header_muted)
-                            .child(text::SHARED_WITH_AI_APPS_HEADING),
+                            .child(text::shared_heading()),
                     )
                     .children(self.ai_badge(cx)),
             );
@@ -75,15 +75,18 @@ impl Workspace {
                                 })),
                         )
                         .child(
-                            ui::link_button("ai-stop-sharing", text::STOP_SHARING, theme, true)
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "ai-stop-sharing".into())
-                                })
-                                .flex_shrink_0()
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.stop_sharing_with_ai(cx)),
-                                ),
+                            ui::link_button(
+                                "ai-stop-sharing",
+                                crate::i18n::t(text::STOP_SHARING),
+                                theme,
+                                true,
+                            )
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "ai-stop-sharing".into())
+                            })
+                            .flex_shrink_0()
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                            .on_click(cx.listener(|this, _, _, cx| this.stop_sharing_with_ai(cx))),
                         ),
                 )
             }
@@ -93,7 +96,7 @@ impl Workspace {
                     .pb_1()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::NO_PROJECT_SHARED),
+                    .child(crate::i18n::t(text::NO_PROJECT_SHARED)),
             ),
         };
         Some(card.into_any_element())
@@ -174,12 +177,12 @@ impl Workspace {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .child(ui::card_text(text::SHARE_A_PROJECT, theme))
+            .child(ui::card_text(crate::i18n::t(text::SHARE_A_PROJECT), theme))
             .child(
                 div()
                     .id("ai-share-choices")
                     .role(gpui::Role::RadioGroup)
-                    .aria_label(text::PROJECT_TO_SHARE)
+                    .aria_label(crate::i18n::t(text::PROJECT_TO_SHARE))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -191,7 +194,7 @@ impl Workspace {
                     .child(
                         ui::action_control(
                             "ai-share-not-now",
-                            crate::ui::text::NOT_NOW,
+                            crate::i18n::t(crate::ui::text::NOT_NOW),
                             theme,
                             true,
                         )
@@ -201,7 +204,7 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.ai_share_not_now(cx))),
                     )
                     .child(
-                        ui::primary_button("ai-share", text::SHARE, theme, true)
+                        ui::primary_button("ai-share", crate::i18n::t(text::SHARE), theme, true)
                             .when(cfg!(test), |v| v.debug_selector(|| "ai-share".into()))
                             .on_click(cx.listener(|this, _, _, cx| this.share_ai_choice(cx))),
                     ),
@@ -242,12 +245,16 @@ impl Workspace {
                         .border_1()
                         .border_color(accent)
                         .text_color(accent)
-                        .child(text::SHARED_WITH_AI_APPS),
+                        .child(crate::i18n::t(text::SHARED_WITH_AI_APPS)),
                 )
                 .child(
-                    self.page_control("project-page-stop-sharing", text::STOP_SHARING, cx)
-                        .text_color(accent)
-                        .on_click(cx.listener(|this, _, _, cx| this.stop_sharing_with_ai(cx))),
+                    self.page_control(
+                        "project-page-stop-sharing",
+                        crate::i18n::t(text::STOP_SHARING),
+                        cx,
+                    )
+                    .text_color(accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_sharing_with_ai(cx))),
                 )
                 .into_any_element(),
         )
@@ -288,7 +295,7 @@ impl Workspace {
                         .py_2()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
-                        .child(text::NO_ACTIVITY),
+                        .child(crate::i18n::t(text::NO_ACTIVITY)),
                 )
                 .into_any_element();
         }
@@ -379,7 +386,7 @@ pub(in crate::workspace) fn activity_line(
                     &app,
                     title
                         .clone()
-                        .unwrap_or_else(|| text::A_DELETED_DOCUMENT.into()),
+                        .unwrap_or_else(|| crate::i18n::t(text::A_DELETED_DOCUMENT).into()),
                     part,
                 ),
                 detail: age,
@@ -410,7 +417,8 @@ pub(in crate::workspace) fn activity_line(
             let from = match read.as_slice() {
                 [] => None,
                 [first, rest @ ..] => {
-                    let first = document(first).unwrap_or_else(|| text::A_DELETED_DOCUMENT.into());
+                    let first = document(first)
+                        .unwrap_or_else(|| crate::i18n::t(text::A_DELETED_DOCUMENT).into());
                     Some(text::from_documents(first, rest.len()))
                 }
             };

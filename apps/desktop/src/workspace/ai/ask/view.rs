@@ -25,7 +25,7 @@ impl Workspace {
         let (frame, more) = ui::split_button(
             main,
             "project-page-ask-more",
-            text::MORE_WAYS_TO_ASK,
+            crate::i18n::t(text::MORE_WAYS_TO_ASK),
             open,
             theme,
         );

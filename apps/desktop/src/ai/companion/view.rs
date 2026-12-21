@@ -85,13 +85,19 @@ impl CompanionView {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
-                    .child(text::SHARED_WITH_AI_APPS_HEADING),
+                    .child(text::shared_heading()),
             )
             .child(
-                ui::header_icon("companion-hide", text::HIDE, ui::Icon::Close, theme, false)
-                    .track_focus(&self.hide_focus)
-                    .size(px(crate::ui::tokens::ROW_BUTTON))
-                    .on_click(cx.listener(|this, _, window, cx| this.hide(window, cx))),
+                ui::header_icon(
+                    "companion-hide",
+                    crate::i18n::t(text::HIDE),
+                    ui::Icon::Close,
+                    theme,
+                    false,
+                )
+                .track_focus(&self.hide_focus)
+                .size(px(crate::ui::tokens::ROW_BUTTON))
+                .on_click(cx.listener(|this, _, window, cx| this.hide(window, cx))),
             );
         let line = div()
             .id("companion-project")
@@ -99,7 +105,7 @@ impl CompanionView {
                 v.debug_selector(|| "companion-project".into())
             })
             .role(gpui::Role::Group)
-            .aria_label(text::SHARED_WITH_AI_APPS)
+            .aria_label(crate::i18n::t(text::SHARED_WITH_AI_APPS))
             .h(px(PROJECT_LINE))
             .px(px(4.))
             .flex()
@@ -117,18 +123,23 @@ impl CompanionView {
                         .child(project.name.clone()),
                 )
                 .child(
-                    ui::link_button("companion-stop-sharing", text::STOP_SHARING, theme, true)
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "companion-stop-sharing".into())
-                        })
-                        .flex_shrink_0()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                        .on_click(cx.listener(|this, _, _, cx| this.stop_sharing(cx))),
+                    ui::link_button(
+                        "companion-stop-sharing",
+                        crate::i18n::t(text::STOP_SHARING),
+                        theme,
+                        true,
+                    )
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "companion-stop-sharing".into())
+                    })
+                    .flex_shrink_0()
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_sharing(cx))),
                 ),
             None => line.child(div().text_color(p.header_muted).child(
                 match self.content.running {
-                    true => text::NO_PROJECT_SHARED,
-                    false => text::NO_PROJECT_SHARED_LOCKED,
+                    true => crate::i18n::t(text::NO_PROJECT_SHARED),
+                    false => crate::i18n::t(text::NO_PROJECT_SHARED_LOCKED),
                 },
             )),
         };
@@ -356,12 +367,14 @@ impl CompanionView {
                 v.debug_selector(|| "companion-documents".into())
             })
             .role(gpui::Role::List)
-            .aria_label(text::DOCUMENTS_AI_APPS_CAN_ASK_FOR)
+            .aria_label(crate::i18n::t(text::DOCUMENTS_AI_APPS_CAN_ASK_FOR))
             .flex()
             .flex_col();
         let list = match &self.content.documents {
             Err(error) => list.child(line(text::documents_not_listed(error))),
-            Ok(documents) if documents.is_empty() => list.child(line(text::NO_DOCUMENTS.into())),
+            Ok(documents) if documents.is_empty() => {
+                list.child(line(crate::i18n::t(text::NO_DOCUMENTS).into()))
+            }
             Ok(documents) => list.children(documents.iter().enumerate().map(|(i, document)| {
                 // The review card above holds this document's count.
                 let state = match &self.content.review {
@@ -403,7 +416,7 @@ impl CompanionView {
             div()
                 .flex()
                 .flex_col()
-                .child(self.heading(text::DOCUMENTS))
+                .child(self.heading(crate::i18n::t(text::DOCUMENTS)))
                 .child(list)
                 .into_any_element(),
         )
@@ -423,8 +436,8 @@ impl CompanionView {
             })
             .role(gpui::Role::Group)
             .aria_label(match shown {
-                true => text::REPLY_RESTORED,
-                false => text::REPLY_HIDDEN,
+                true => crate::i18n::t(text::REPLY_RESTORED),
+                false => crate::i18n::t(text::REPLY_HIDDEN),
             })
             .h(px(REPLY_TEXT))
             .p_2()
@@ -446,7 +459,7 @@ impl CompanionView {
                     .justify_center()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::POINT_TO_READ)
+                    .child(crate::i18n::t(text::POINT_TO_READ))
                     .into_any_element(),
             });
         #[cfg(all(
@@ -474,7 +487,7 @@ impl CompanionView {
             .child(
                 ui::action_control(
                     "companion-reply-copy",
-                    ui::copy_label(copied, text::COPY),
+                    crate::i18n::t(ui::copy_label(copied, text::COPY)),
                     theme,
                     true,
                 )
@@ -484,10 +497,10 @@ impl CompanionView {
                 ui::action_control(
                     "companion-reply-save",
                     match (reply.saved, reply.saving, reply.failed) {
-                        (true, _, _) => text::SAVED_AS_DOCUMENT,
-                        (false, true, _) => text::SAVING,
-                        (false, false, true) => text::NOT_SAVED,
-                        (false, false, false) => text::SAVE_AS_DOCUMENT,
+                        (true, _, _) => crate::i18n::t(text::SAVED_AS_DOCUMENT),
+                        (false, true, _) => crate::i18n::t(text::SAVING),
+                        (false, false, true) => crate::i18n::t(text::NOT_SAVED),
+                        (false, false, false) => crate::i18n::t(text::SAVE_AS_DOCUMENT),
                     },
                     theme,
                     !reply.saved && !reply.saving,
@@ -512,7 +525,7 @@ impl CompanionView {
         let p = theme.pdf_style();
         let label = match &self.content.shared {
             Some(project) => text::drop_to_add(&project.name),
-            None => text::DROP_TO_OPEN.into(),
+            None => crate::i18n::t(text::DROP_TO_OPEN).into(),
         };
         div()
             .id("companion-drop")
@@ -551,14 +564,14 @@ impl CompanionView {
             .flex_row()
             .items_center()
             .child(
-                row("companion-open-mdoc", text::OPEN_MDOC)
+                row("companion-open-mdoc", crate::i18n::t(text::OPEN_MDOC))
                     .on_click(cx.listener(|this, _, _, cx| this.open_mdoc(cx))),
             )
             .child(div().flex_1())
             .child(
                 ui::header_icon(
                     "companion-settings",
-                    text::SETTINGS,
+                    crate::i18n::t(text::SETTINGS),
                     ui::Icon::Settings,
                     theme,
                     false,
@@ -566,7 +579,7 @@ impl CompanionView {
                 .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
             )
             .child(
-                row("companion-quit", text::QUIT)
+                row("companion-quit", crate::i18n::t(text::QUIT))
                     .on_click(cx.listener(|this, _, window, cx| this.quit(window, cx))),
             )
             .into_any_element()

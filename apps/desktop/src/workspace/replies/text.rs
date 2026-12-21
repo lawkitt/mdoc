@@ -1,6 +1,7 @@
 //! Saved replies' words: each string a user reads of saving an AI reply
 //! and of the Reply page is a constant or a function here, with its counts
 //! worded only here.
+use crate::i18n::{phrase, translation};
 use std::fmt::Display;
 
 // Saving.
@@ -70,16 +71,23 @@ pub(crate) fn could_not_delete(error: impl Display) -> String {
 pub(crate) const AI_REPLY: &str = "AI reply";
 /// The page when its reply can't be read, with `error`.
 pub(crate) fn cant_be_opened(error: impl Display) -> String {
-    format!("This reply can't be opened: {error}")
+    phrase("This reply can't be opened: {error}", &[("error", &error)])
 }
 /// The place of a reply whose document is Unfiled.
 pub(crate) const UNFILED: &str = "Unfiled";
 /// The place of a reply in Project `place`.
 pub(crate) fn in_project(place: impl Display) -> String {
-    format!("Project “{place}”")
+    phrase("Project “{name}”", &[("name", &place)])
 }
 /// The summary: `values` restored, `unrecognized` not.
 pub(crate) fn restored(values: usize, unrecognized: usize) -> String {
+    let key = "{restored} values restored · {unrecognized} unrecognized";
+    if translation(key).is_some() {
+        return phrase(
+            key,
+            &[("restored", &values), ("unrecognized", &unrecognized)],
+        );
+    }
     format!(
         "{values} {} restored · {} unrecognized",
         if values == 1 { "value" } else { "values" },
@@ -101,7 +109,7 @@ pub(crate) const DELETE_REPLY: &str = "Delete Reply…";
 pub(crate) const FROM_A_DOCUMENT: &str = "From a document";
 /// Where a reply came from: document `title`.
 pub(crate) fn from_document(title: impl Display) -> String {
-    format!("From “{title}”")
+    phrase("From “{title}”", &[("title", &title)])
 }
 /// Where a reply came from: its Project.
 pub(crate) const FROM_THE_PROJECT: &str = "From the Project";

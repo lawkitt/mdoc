@@ -2,7 +2,9 @@
 //! shorter (or later) identity's header, "Looks like … · Merge ×". Nothing
 //! links without the click; Merge is one undo step.
 use super::{MappingAction, PanelCursor, panel_rows::MENTION_INSET};
+use crate::i18n::t;
 use crate::review::text;
+use crate::review::view::localized;
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::{merge_hints::MergeHint, names::NameId};
@@ -122,18 +124,16 @@ impl DocumentView {
             .gap_1()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_shrink(1.)
-                    .truncate()
-                    .child(text::looks_like(&wording)),
-            )
+            .child(div().min_w_0().flex_shrink(1.).truncate().child(localized(
+                "Looks like {wording}",
+                &[("wording", &wording)],
+                || text::looks_like(&wording),
+            )))
             .child(div().flex_shrink_0().child("·"))
             .child(
                 ui::link_button(
                     SharedString::from(format!("merge-hint-merge-{from}-{into}")),
-                    text::MERGE,
+                    t(text::MERGE),
                     theme,
                     true,
                 )
@@ -141,7 +141,11 @@ impl DocumentView {
                 .when(cfg!(test), |v| {
                     v.debug_selector(move || format!("merge-hint-merge-{from}"))
                 })
-                .aria_label(text::merge_with(&wording))
+                .aria_label(localized(
+                    "Merge with {wording}",
+                    &[("wording", &wording)],
+                    || text::merge_with(&wording),
+                ))
                 .px_1()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -160,7 +164,7 @@ impl DocumentView {
                 .when(cfg!(test), |v| {
                     v.debug_selector(move || format!("merge-hint-dismiss-{from}"))
                 })
-                .aria_label(crate::ui::text::DISMISS)
+                .aria_label(t(crate::ui::text::DISMISS))
                 .px_1()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(palette.header_muted)

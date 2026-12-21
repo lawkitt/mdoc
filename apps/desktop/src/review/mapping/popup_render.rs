@@ -943,7 +943,7 @@ impl DocumentView {
                                             .px(px(7.))
                                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                             .text_color(palette.header_muted)
-                                            .child(text::same_as_name(&name)),
+                                            .child(localized("Same as {name}", &[("name",&name)], ||text::same_as_name(&name))),
                                     )
                                 }),
                         ),
@@ -1240,7 +1240,7 @@ impl DocumentView {
                         .flex_shrink_0()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(palette.header_muted)
-                        .child(text::HIDDEN_SOURCE_VALUE),
+                        .child(t(text::HIDDEN_SOURCE_VALUE)),
                 )
             })
             .when_some(mapping.field_error.clone(), |v, error| {
@@ -1581,13 +1581,13 @@ impl DocumentView {
             v.child(div().h(px(1.)).my_1().bg(palette.border)).child(
                 self.menu_row(
                     "direct-owner",
-                    text::BELONGS_TO_MENU,
-                    owner.unwrap_or_else(|| text::NOBODY_OWNER.into()),
+                    t(text::BELONGS_TO_MENU),
+                    owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into()),
                     None,
                     enabled,
                     cx,
                 )
-                .aria_label(text::BELONGS_TO)
+                .aria_label(t(text::BELONGS_TO))
                 // The owner menu opens with focus in its search.
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.pii.mapping.toggle_owner_picker();
@@ -1737,8 +1737,10 @@ impl DocumentView {
             v.child(
                 self.menu_action_row(
                     "direct-use-alias",
-                    text::rename_to(draft),
-                    text::mentions(selected_count),
+                    localized(r#"Rename to "{draft}""#, &[("draft", &draft)], || {
+                        text::rename_to(draft)
+                    }),
+                    counted("{n} mentions", selected_count, text::mentions),
                     enabled,
                     cx,
                 )
@@ -1760,7 +1762,7 @@ impl DocumentView {
         )
         // The name it stands for now, ticked, before the others.
         .child(crate::ui::menu_divider(self.theme.get()))
-        .child(self.menu_heading(text::SAME_AS))
+        .child(self.menu_heading(t(text::SAME_AS)))
         .children(self.selected_entity().map(|current| {
             self.menu_row(
                 "direct-current-alias",
@@ -1850,7 +1852,7 @@ impl DocumentView {
             v.child(
                 self.menu_action_row(
                     "direct-other-categories",
-                    text::OTHER_CATEGORIES,
+                    t(text::OTHER_CATEGORIES),
                     "›",
                     enabled,
                     cx,
@@ -1891,12 +1893,12 @@ impl DocumentView {
             Self::close_picker,
             cx,
         )
-        .child(self.menu_heading(text::BELONGS_TO))
+        .child(self.menu_heading(t(text::BELONGS_TO)))
         .child(div().px_1().pb_1().child(mapping.target.clone()))
         .child(
             self.menu_row(
                 "direct-owner-none",
-                text::NOBODY,
+                t(text::NOBODY),
                 "",
                 Some(identity.owner.is_none()),
                 enabled,
