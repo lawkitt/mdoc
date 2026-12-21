@@ -443,3 +443,104 @@ fn an_alias_copied_before_a_move_restores_its_person_after_it() {
         "Bob Hart will pay."
     );
 }
+
+/// Lease, where letter A's Ann Lee is merged into letter B's Bob Hart:
+/// the letters, B saved, and its id. `copied`: B copied for AI first, so
+/// its record's alias was one with Ann (reader T on #2014).
+fn ann_merged_into_bob(copied: bool) -> (super::play::Letters, String) {
+    let mut letters = super::play::Letters::new();
+    letters.write("A", "Ann Lee called.");
+    letters.play("A", "scan Ann Lee").unwrap();
+    letters.play("A", "all").unwrap();
+    letters.write("B", "Bob Hart paid.");
+    letters.play("B", "scan Bob Hart").unwrap();
+    letters.play("B", "all").unwrap();
+    letters.play("B", "list-merge Ann Lee|Bob Hart").unwrap();
+    let b = letters.open["B"].clone();
+    let id = b.save_into_vault(letters.vault.clone()).unwrap().id;
+    if copied {
+        letters.vault.text_for_ai(id.clone()).unwrap();
+    }
+    (letters, id)
+}
+
+/// Each alias `id` sends now, in order.
+fn sends(vault: &Vault, id: &str) -> Vec<String> {
+    let sent = vault.text_for_ai(id.into()).unwrap();
+    let body = sent.rsplit("\n\n---\n\n").next().unwrap().to_string();
+    (body.split(|c: char| !(c.is_alphanumeric() || c == '_')))
+        .filter(|w| w.contains('_'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A move brings no name its letter does not use (#1781): Ann, whom B's
+/// copied alias was only one with, stays behind, copied or not, and the
+/// Sale table holds Bob alone.
+#[test]
+fn a_move_brings_no_name_its_letter_does_not_use() {
+    for copied in [false, true] {
+        let (mut letters, b) = ann_merged_into_bob(copied);
+        letters.play("B", "move").unwrap();
+        let sale = names(&letters.vault, &letters.projects[1]);
+        let wordings: Vec<&str> = (sale.iter())
+            .flat_map(|n| n.wordings.iter().map(String::as_str))
+            .collect();
+        assert_eq!(wordings, ["Bob Hart"], "copied {copied}");
+        let read = reply_reads(&letters.vault, &b, "PERSON_1 will pay.");
+        assert_ne!(read, "Ann Lee will pay.", "copied {copied}");
+    }
+}
+
+/// Sale's own Ann Lee, in letter Q, never joins Bob when B arrives after
+/// a copy (reader T, t7): no reply of B's reads Ann Lee, Q's reads Ann
+/// Lee, and B's text after the move reads Bob Hart or no one, the Lease
+/// copy's alias having stood for both.
+#[test]
+fn a_copy_never_joins_the_destinations_own_name_to_the_one_it_moves() {
+    for copied in [false, true] {
+        let (mut letters, b) = ann_merged_into_bob(copied);
+        letters.write("Q", "Ann Lee signed.");
+        letters.play("Q", "scan Ann Lee").unwrap();
+        letters.play("Q", "all").unwrap();
+        let q = letters.open["Q"].clone();
+        let q = q.save_into_vault(letters.vault.clone()).unwrap().id;
+        let q_answer = format!("{} will sign.", sends(&letters.vault, &q)[0]);
+        letters.play("B", "move").unwrap();
+        let vault = &letters.vault;
+        let new = format!("{} will pay.", sends(vault, &b)[0]);
+        for answer in ["PERSON_2 will pay.", new.as_str()] {
+            let read = reply_reads(vault, &b, answer);
+            assert!(
+                !read.contains("Ann Lee"),
+                "copied {copied}: {answer} reads {read}"
+            );
+        }
+        if !copied {
+            assert_eq!(reply_reads(vault, &b, &new), "Bob Hart will pay.");
+        }
+        assert_eq!(
+            reply_reads(vault, &q, &q_answer),
+            "Ann Lee will sign.",
+            "{copied}"
+        );
+    }
+}
+
+/// A new Sale letter's own Ann Lee is Ann, never Bob, after B arrived
+/// copied (reader T, t4).
+#[test]
+fn a_new_letter_there_names_its_own_person_after_a_copied_letter_arrived() {
+    for copied in [false, true] {
+        let (mut letters, _) = ann_merged_into_bob(copied);
+        letters.play("B", "move").unwrap();
+        letters.write("Q", "Ann Lee signed.");
+        letters.play("Q", "scan Ann Lee").unwrap();
+        letters.play("Q", "all").unwrap();
+        let q = letters.open["Q"].clone();
+        let q = q.save_into_vault(letters.vault.clone()).unwrap().id;
+        let answer = format!("{} signed.", sends(&letters.vault, &q)[0]);
+        let read = reply_reads(&letters.vault, &q, &answer);
+        assert_eq!(read, "Ann Lee signed.", "copied {copied}");
+    }
+}

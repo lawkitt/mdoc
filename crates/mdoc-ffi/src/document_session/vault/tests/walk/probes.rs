@@ -192,3 +192,15 @@ fn an_alias_copied_while_merged_restores_no_one_once_apart() {
     assert_eq!(read_as(&walk, "B", alias, "Bob Hart"), Err(DISAGREE));
     assert_eq!(read_as(&walk, "B", alias, alias), Ok(()));
 }
+
+/// Reader T, P1 (#1781): B, copied while Ann was merged into its Bob,
+/// moves to Sale. The move brings Bob alone, never Ann, whom the copy's
+/// alias was only one with.
+#[test]
+fn a_move_brings_no_name_its_copy_was_only_one_with() {
+    let mut walk = walked(
+        "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
+         / B: scan Bob Hart / B: all / B: list-merge Ann Lee|Bob Hart / B: copy",
+    );
+    assert_eq!(walk.play("B: move").map_err(|(rule, _)| rule), Ok(true));
+}

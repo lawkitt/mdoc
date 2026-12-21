@@ -762,10 +762,11 @@ impl RestoreMap {
     /// ADDRESS_1" for "12 Harbour Street, Leeds" where "Leeds" alone was
     /// replaced. A title, a short or a lowercase word left is no name ("Mr
     /// PERSON_1"). Each with its identity's index, the wording, and the
-    /// replaced occurrence's range. Read as written and as the AI reads it
-    /// (references decoded, emphasis and line breaks read through), as the
-    /// whole-wording check reads it: "**12 Harbour Street**, ADDRESS_1"
-    /// (reader S on #2014).
+    /// replaced occurrence's range. Read as written and with character
+    /// references decoded, as the whole-wording check reads it:
+    /// "12&#32;Harbour Street, ADDRESS_1" (reader S on #2014). Neither
+    /// reads through emphasis, a line break or a no-break space inside the
+    /// part left written out (#2024).
     fn partly_covered<'a>(
         &'a self,
         text: &str,

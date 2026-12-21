@@ -62,8 +62,8 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   replies' tokens name, and each name on the merge links of one the
   destination does not hold.
 - The names its exit records carried come as reply tokens' do, unless
-  forgotten (#1776), and so do those each carried alias was one with
-  (`with`), so a reply there still reads them apart.
+  forgotten (#1776); never a name a carried alias was only one with
+  (`with`), which a reply there reads as apart (#1781).
 - A wording with no mention, pending or replaced, nor mark is no use: it
   stays behind unless its name comes anyway.
 - So do all the wordings, forms too, of someone only the table it leaves

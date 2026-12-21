@@ -623,6 +623,18 @@ impl Walk {
             return self.exit(step, letter, verb, rest);
         }
         let before = self.views()?;
+        // Where a move lands, as its table stood, and what the letter uses.
+        let landing = match verb {
+            "move" => Some("1".to_string()),
+            "back" => Some("0".to_string()),
+            "unfile" => Some(letter.to_string()),
+            _ => None,
+        };
+        let landing = landing.map(|to| {
+            let held: BTreeSet<String> =
+                (self.table(&to).iter()).map(|n| n.id.to_string()).collect();
+            (to, held, self.used_by(letter, &before))
+        });
         self.corrected |= verb == "fix";
         let marks_before = self.not_names.get(letter).cloned().unwrap_or_default();
         // The name a Forget acts on, and its group, as the step picks it.
@@ -646,6 +658,9 @@ impl Walk {
             }
         }
         let after = self.views()?;
+        if let Some((to, held, used)) = landing {
+            self.a_move_brings_only_what_its_letter_uses(letter, &to, &held, &used)?;
+        }
         self.forgot.extend(forgets);
         if DECIDES.contains(&verb) {
             self.decide(rest, &before);
@@ -1304,6 +1319,80 @@ impl Walk {
             false => {
                 let now = self.not_names.get(letter).cloned().unwrap_or_default();
                 self.steps.push((letter.into(), shows, marks, now));
+            }
+        }
+    }
+
+    /// The names `letter` uses where it is now, by the walk's own account:
+    /// those its mentions hold or show, or a wording of which its text
+    /// holds (the move matches it there), those its copies carried (never a
+    /// name their alias was only one with) and its replies were bound to,
+    /// and each name one of them is merged into.
+    fn used_by(&self, letter: &str, views: &Views) -> BTreeSet<String> {
+        let table = self.table(&self.place_of(letter));
+        let text = (self.letters.open.get(letter))
+            .and_then(|session| session.snapshot().ok())
+            .map(|snapshot| snapshot.text)
+            .unwrap_or_default();
+        let mut used: BTreeSet<String> = (table.iter())
+            .filter(|n| n.wordings.iter().any(|(_, w)| text.contains(&**w)))
+            .map(|n| n.id.to_string())
+            .collect();
+        for place in &views[letter] {
+            let holds = |n: &&NameView| {
+                n.alias == place.alias || n.wordings.iter().any(|(_, w)| **w == place.words)
+            };
+            used.extend(table.iter().filter(holds).map(|n| n.id.to_string()));
+        }
+        let copies = self.copies.iter().filter(|c| c.letter == letter);
+        used.extend(copies.flat_map(|c| c.aliases.iter().map(|(_, _, id)| id.clone())));
+        let replies = self
+            .replies
+            .iter()
+            .filter(|r| r.by.as_deref() == Some(letter));
+        used.extend(replies.flat_map(|r| r.bound.iter().flatten().cloned()));
+        for _ in 0..table.len() {
+            let into: Vec<String> = (table.iter())
+                .filter(|n| used.contains(&*n.id))
+                .filter_map(|n| n.merged_into.as_ref().map(|m| m.to_string()))
+                .collect();
+            let before = used.len();
+            used.extend(into);
+            if used.len() == before {
+                break;
+            }
+        }
+        used
+    }
+
+    /// #1781: a move makes the table it lands in hold no name its letter
+    /// does not use, unless that table held it already (reader T on
+    /// #2014: a copy's `with` name came along and joined Sale's own Ann).
+    fn a_move_brings_only_what_its_letter_uses(
+        &self,
+        letter: &str,
+        to: &str,
+        held: &BTreeSet<String>,
+        used: &BTreeSet<String>,
+    ) -> Result<(), Broken> {
+        let table = self.table(to);
+        // A name made there for a wording of its text has an id of its own
+        // (#2006); one that arrives forgotten names no one.
+        let text = (self.letters.open.get(letter))
+            .and_then(|session| session.snapshot().ok())
+            .map(|snapshot| snapshot.text)
+            .unwrap_or_default();
+        let written = |n: &&NameView| n.wordings.iter().any(|(_, w)| text.contains(&**w));
+        let brought: Vec<String> = (table.iter())
+            .filter(|n| !held.contains(&*n.id) && !used.contains(&*n.id))
+            .filter(|n| !n.forgotten && !written(n))
+            .map(|n| format!("{} {:?}", n.alias, n.wordings))
+            .collect();
+        match brought.is_empty() {
+            true => Ok(()),
+            false => {
+                let what = format!("{letter} brought {brought:?} to {to}");
+                Err(("a move brings no name its letter does not use", what))
             }
         }
     }
