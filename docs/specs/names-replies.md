@@ -92,9 +92,9 @@ pub struct HandedAlias {
   document not saved yet keeps its records for its first save.
 - A record holds each alias the document's review shows in the text, with
   its name's id. Any other alias there, in any spelling, is the document's
-  own word: held as no one's, so a reply reads it as no one, unless that
-  document's records name someone by it. It holds no text, wording, title
-  or time; one already kept is not added. One
+  own word: held as no one's, so a reply reads it as no one; not held where
+  an earlier exit of that document named the person who has it now. It
+  holds no text, wording, title or time; one already kept is not added. One
   commit writes it to its owner's file (the document's own while
   Unfiled) and its document's.
 - Only a delete removes one: a document's delete its file, a Project's

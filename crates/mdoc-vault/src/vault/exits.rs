@@ -434,15 +434,30 @@ impl Vault {
 
     /// Records the aliases an exit from `document` carried under `owner`,
     /// in its document's file and, in a Project, the Project's, as one
-    /// commit. A record equal to one a file keeps is not added there.
+    /// commit. A record equal to one a file keeps is not added there. An
+    /// alias of no one's that an exit of the document before this one named
+    /// the person holding it by still means them, as after a cut and a
+    /// paste of it: left out. Told here, as only the document's own file has
+    /// all its exits in order.
     fn record_exit(
         &self,
         lock: &WriteLock<'_>,
         owner: &Owner,
         document: &str,
-        aliases: Vec<HandedAlias>,
+        mut aliases: Vec<HandedAlias>,
         request: Option<String>,
     ) -> Result<(), VaultError> {
+        if aliases.iter().any(|alias| alias.name.is_none()) {
+            let table = names::read_table(&self.access, owner)?;
+            let before = self.access.records_file(ObjectKind::Records, document)?;
+            let named = |alias: &str| {
+                (before.records.iter().flat_map(|record| &record.aliases))
+                    .filter(|handed| handed.alias == alias)
+                    .filter_map(|handed| table.name(handed.name.as_deref()?))
+                    .any(|name| name.alias == alias && !name.forgotten)
+            };
+            aliases.retain(|handed| handed.name.is_some() || !named(&handed.alias));
+        }
         if aliases.is_empty() {
             return Ok(());
         }

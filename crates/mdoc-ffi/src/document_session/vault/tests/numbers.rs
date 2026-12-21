@@ -237,3 +237,114 @@ fn a_refused_rename_to_a_forgotten_names_own_alias_changes_no_name() {
     letter.review(rename).unwrap_err();
     assert_eq!(names().table(), before);
 }
+
+/// A letter of Lease with `text` typed at its end, as one undo step.
+fn typed(session: &DocumentSession, text: &str) {
+    let end = session.snapshot().unwrap().text.len() as u64;
+    (session.type_text(TextRange { start: end, end }, text.into())).unwrap();
+    session.end_typing();
+}
+
+/// Reader Y on #2027: a letter copied while it only said `PERSON_1` names
+/// Bob, who has that alias, and is copied again. A reply to the first copy
+/// still reads him nowhere, a move between the two copies or none.
+#[test]
+fn an_alias_a_letter_only_said_is_no_one_whom_it_names_later() {
+    for moved in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        let (_, paid) = saved(
+            &vault,
+            Some(&lease),
+            "Bob Hart paid.",
+            &["Bob Hart"],
+            "Paid",
+        );
+        let home = (!moved).then_some(lease.as_str());
+        let says = "PERSON_1 called. Ann Lee signed.";
+        let (session, letter) = saved(&vault, home, says, &["Ann Lee"], "Letter");
+        vault.text_for_ai(letter.id.clone()).unwrap();
+        let session = if moved {
+            drop(session);
+            (vault.move_document(letter.id.clone(), Some(lease.clone()), vec![])).unwrap();
+            reopened(&vault, &letter.id).0
+        } else {
+            session
+        };
+        typed(&session, " Bob Hart paid.");
+        propose(&session, &["Bob Hart"]);
+        session.replace_all().unwrap();
+        assert!((session.snapshot().unwrap().text).ends_with("PERSON_1 paid."));
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        for copied in [&letter.id, &paid.id] {
+            vault.text_for_ai(copied.clone()).unwrap();
+        }
+        let from = SharedFrom::Document {
+            id: letter.id.clone(),
+        };
+        let read = vault.restore_text(from, "PERSON_1 called.".into()).unwrap();
+        assert_eq!(read.text, "PERSON_1 called.", "moved {moved}");
+    }
+}
+
+/// Bob's alias, cut from the letter that carried it and pasted back, still
+/// means him there: a reply to a copy made since reads him.
+#[test]
+fn an_alias_cut_and_pasted_in_its_letter_still_names_its_person() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Bob Hart paid. Ann Lee signed.";
+    let names = ["Bob Hart", "Ann Lee"];
+    let (session, letter) = saved(&vault, Some(&lease), text, &names, "Letter");
+    let copy = |session: &DocumentSession| {
+        let text = session.snapshot().unwrap().text;
+        session.record_copy(vault.clone(), text).unwrap();
+    };
+    copy(&session);
+    let shown = session.snapshot().unwrap().text;
+    let bob = shown.split(' ').next().unwrap().to_owned();
+    let cut = format!("{bob} paid. ");
+    (session.type_text(at(&shown, &cut, 0), String::new())).unwrap();
+    typed(&session, &format!(" {bob} paid."));
+    let mentions = session.snapshot().unwrap().mentions;
+    assert!(mentions.iter().all(|m| m.original != "Bob Hart"));
+    copy(&session);
+    let from = SharedFrom::Document { id: letter.id };
+    let read = vault.restore_text(from, format!("{bob} agreed.")).unwrap();
+    assert_eq!(read.text, "Bob Hart agreed.");
+}
+
+/// #2005: a surname filed as a form of a name another letter holds, which
+/// is forgotten there. The letter shows the form's own alias for it, and
+/// none of the forgotten name's words.
+#[test]
+fn a_form_whose_name_is_forgotten_shows_its_own_alias() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Mr Ann Lee met Bob. Lee paid.";
+    let other = session(text, "Other");
+    other.join_project(vault.clone(), lease.clone()).unwrap();
+    propose(&other, &["Ann Lee"]);
+    other.save_into_vault(vault.clone()).unwrap();
+    let draft = DocumentSession::in_vault(vault.clone());
+    draft.import_text(text.into(), "Letter".into()).unwrap();
+    propose(&draft, &["Ann Lee"]);
+    draft.replace_all().unwrap();
+    let id = draft.save_into_vault(vault.clone()).unwrap().id;
+    drop(draft);
+    (vault.move_document(id.clone(), Some(lease.clone()), vec![])).unwrap();
+    let (letter, open) = reopened(&vault, &id);
+    let names = vault.project_names(lease.clone()).unwrap();
+    assert!(open.mentions.iter().any(|m| m.original == "Lee"));
+    let lee = (names.iter()).find(|n| n.wordings.iter().any(|w| w == "Lee"));
+    forget_group(&vault, &lease, &lee.unwrap().id).unwrap();
+    letter.follow_names().unwrap();
+    for view in [letter.snapshot().unwrap(), reopened(&vault, &id).1] {
+        for mention in &view.mentions {
+            assert_eq!(Some(&mention.original), mention.alias.as_ref());
+        }
+    }
+}

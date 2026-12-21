@@ -325,8 +325,9 @@ impl Letters {
             "type" => {
                 let end = session.snapshot().unwrap().text.len() as u64;
                 let range = TextRange { start: end, end };
-                (session.type_text(range, format!(" {rest}")))
-                    .map_or_else(|why| Err(refused(why)), |_| Ok(()))
+                let typed = session.type_text(range, format!(" {rest}"));
+                session.end_typing();
+                typed.map_or_else(|why| Err(refused(why)), |_| Ok(()))
             }
             "new" => act(ReviewAction::NewAlias {
                 mention: mention(name)?.id,

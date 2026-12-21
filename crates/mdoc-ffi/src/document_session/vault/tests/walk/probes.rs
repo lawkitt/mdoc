@@ -299,3 +299,22 @@ fn a_forget_in_one_project_excuses_no_word_in_another() {
     super::super::forget_group(&walk.letters.vault, &sale, &ann).unwrap();
     assert_eq!(sends(&walk, "A", "Ann Lee called."), Err(MARK));
 }
+
+/// Reader Y on #2027: an alias a letter only said, in any spelling, votes
+/// for no one, whoever else's copy names someone by it, and still does once
+/// the letter names them.
+#[test]
+fn an_alias_a_letter_only_says_names_no_one() {
+    let bob = "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / A: scan Bob / A: all / A: copy";
+    let said = "B: doc Dee met Bob. / B: type person 1 / B: hand";
+    let walk = walked(&format!("{bob} / {said}"));
+    for written in ["PERSON_1", "person 1"] {
+        assert_eq!(read_as(&walk, "B", written, "Bob"), Err(DISAGREE));
+        assert_eq!(read_as(&walk, "B", written, written), Ok(()));
+    }
+    let walk = walked(&format!("{bob} / {said} / B: scan Bob / B: all / B: hand"));
+    assert_eq!(read_as(&walk, "B", "PERSON_1", "Bob"), Err(DISAGREE));
+    // Where it is typed again after its own copy named him, it means him.
+    let walk = walked(&format!("{bob} / A: type PERSON_1 / A: hand"));
+    assert_eq!(read_as(&walk, "A", "PERSON_1", "PERSON_1"), Err(EVERY));
+}

@@ -97,7 +97,13 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 13] = [
+const KNOWN: [(&str, &str, u32); 14] = [
+    (
+        "A: doc Анна Петрова и Пётр. Петрова тут. / A: scan Анна Петрова|Петрова \
+         / A: keep-one Петрова / A: all / A: not Петрова / A: undo",
+        PANICS,
+        2030,
+    ),
     // A name filed beside someone who holds one of its case forms leaves
     // that form with them, unlinked (`keep_forms_apart`); the walk counts
     // the form's exits for them, and the reply reads the right person.
@@ -197,7 +203,20 @@ const KNOWN: [(&str, &str, u32); 13] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 25] = [
+const FIXED: [(&str, u32); 27] = [
+    // An alias a letter only said was read as whoever had it in another
+    // letter, or in its own once it named them.
+    (
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / A: scan Bob / A: all / A: copy \
+         / B: doc Lee Kim ran. Lee sat. / B: type person 1 / B: hand / B: reply 0",
+        1962,
+    ),
+    (
+        "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Alex / A: all \
+         / B: doc Alex met Bob. Alex Lee left. Alex sat. / B: type PERSON_1 / B: hand \
+         / B: scan Alex / B: all / B: hand / B: reply 2",
+        1962,
+    ),
     // A forgotten name's wording replaced in part blocks (#2001).
     (
         "A: doc Dee paid 12 Harbour Street, Leeds today. / B: doc Dee met 12 Harbour Street, Leeds. \
@@ -367,6 +386,24 @@ const RESERVED: [&str; 8] = [
     "ACME_ID_P1",
 ];
 
+/// Aliases a letter's own words may spell: those the first names of a run
+/// get, as a reply may write them.
+const TYPED: [&str; 6] = [
+    "PERSON_1", "PERSON_2", "PERSON_3", "person 1", "Person-2", "ORG_1",
+];
+
+/// The generated alias `written` spells (`PERSON_2` for `person 2`), read
+/// here by its parts; else as written.
+fn spelled(written: &str) -> String {
+    let parts: Vec<&str> = written.split([' ', '_', '-']).collect();
+    match parts[..] {
+        [word, number] if ["PERSON", "ORG"].contains(&word.to_uppercase().as_str()) => {
+            format!("{}_{number}", word.to_uppercase())
+        }
+        _ => written.into(),
+    }
+}
+
 /// Whether `alias` is, or holds, a word and a number (`PERSON_7`) of a
 /// category, or any word and a `P` number (`ID_P2`): read here by its
 /// parts, not by the app's matcher.
@@ -396,6 +433,8 @@ fn sequence(seed: u64) -> Vec<String> {
     let mut more = Random(seed.wrapping_mul(0x0DE1_E7ED).wrapping_add(2));
     // And which drafts were begun before the Vault was open.
     let mut early = Random(seed.wrapping_mul(0x0EA1_1E57).wrapping_add(3));
+    // And what a letter types itself.
+    let mut typing = Random(seed.wrapping_mul(0x0717_ED01).wrapping_add(4));
     let mut near = [&[0, 1, 2][..], &[0, 4, 5], &[3, 4], &[6, 7]][random.below(4)];
     match exits.below(5) {
         0 => near = &[8, 9, 10],
@@ -487,6 +526,15 @@ fn sequence(seed: u64) -> Vec<String> {
                 _ => ["move", "back", "unfile"][exits.below(3)].to_owned(),
             };
             steps.push(format!("{who}: {exit}"));
+        }
+        if typing.below(12) == 0 {
+            let who = names[typing.below(names.len())];
+            let alias = TYPED[typing.below(TYPED.len())];
+            steps.push(format!("{who}: type {alias}"));
+            if typing.below(3) > 0 {
+                steps.push(format!("{who}: {}", ["hand", "copy"][typing.below(2)]));
+                steps.push(format!("{who}: reply 0"));
+            }
         }
         let (name, _, words, _) = letters[more.below(letters.len())];
         let word = words[more.below(words.len())];
@@ -607,6 +655,10 @@ struct Landing {
 struct Walk {
     letters: Letters,
     texts: BTreeMap<String, String>,
+    /// What each letter typed at its end (`type`), and what an Undo took
+    /// back of it.
+    typed: BTreeMap<String, Vec<String>>,
+    untyped: BTreeMap<String, Vec<String>>,
     /// Whether Fix the words was used in any letter.
     corrected: bool,
     /// Words the user decided whose they are, in any letter.
@@ -643,12 +695,14 @@ struct Walk {
 /// What an exit carried by the walk's own account: the letter, the place
 /// whose table it was made under, and each alias it showed with its
 /// words and the id of the name that held it there, and in `with` the
-/// other names of that one's group then (Decision 107).
+/// other names of that one's group then (Decision 107). `typed`: the
+/// aliases the letter only says, as it wrote them, which name no one.
 struct Carried {
     letter: String,
     place: String,
     aliases: Vec<(String, String, String)>,
     with: Vec<Vec<String>>,
+    typed: Vec<String>,
 }
 
 /// A reply as saved: where it was saved from, the letter whose box it was
@@ -709,6 +763,8 @@ impl Walk {
             forgot: BTreeSet::new(),
             came_dead: BTreeSet::new(),
             early: BTreeMap::new(),
+            typed: BTreeMap::new(),
+            untyped: BTreeMap::new(),
             own: BTreeMap::new(),
             replies: Vec::new(),
             log: String::new(),
@@ -806,6 +862,7 @@ impl Walk {
         if verb == "erase" {
             return Ok(true);
         }
+        self.follow_typing(letter, verb, rest);
         self.take_in_the_forgotten(&landings);
         self.a_letter_keeps_its_own_table(&landings)?;
         let after = self.views()?;
@@ -915,10 +972,66 @@ impl Walk {
             place,
             with: vec![Vec::new(); aliases.len()],
             aliases,
+            typed: Vec::new(),
         });
         self.read_now(letter, "all", &after, &after, Marks::new());
         self.undone = None;
         Ok(())
+    }
+
+    /// The letter's text as written holds what it typed, but what an Undo
+    /// took back, until a Redo.
+    fn follow_typing(&mut self, letter: &str, verb: &str, rest: &str) {
+        let typed = self.typed.entry(letter.into()).or_default();
+        let untyped = self.untyped.entry(letter.into()).or_default();
+        let text = self.texts.get_mut(letter).unwrap();
+        let shown = || self.letters.open[letter].snapshot().unwrap().text;
+        // At its end, the words before them only ever change.
+        let tail = |typed: &[String]| typed.iter().map(|t| format!(" {t}")).collect::<String>();
+        match verb {
+            "type" => {
+                text.push_str(&format!(" {rest}"));
+                typed.push(rest.into());
+                untyped.clear();
+            }
+            "undo" if !typed.is_empty() && !shown().ends_with(&tail(typed)) => {
+                let last = typed.pop().unwrap();
+                text.truncate(text.len() - last.len() - 1);
+                untyped.push(last);
+            }
+            "redo" if !untyped.is_empty() => {
+                let mut again = typed.clone();
+                again.push(untyped.last().unwrap().clone());
+                if shown().ends_with(&tail(&again)) {
+                    text.push_str(&format!(" {}", untyped.pop().unwrap()));
+                    *typed = again;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The aliases `letter` only says, as its next exit carries them: not
+    /// one it shows for a name too, nor one that named, at an exit of its
+    /// own before, the name that has it now.
+    fn says(&self, letter: &str, shows: &[(String, String, String)]) -> Vec<String> {
+        let table = self.table(&self.place_of(letter));
+        let named = |alias: &String| {
+            (self.copies.iter().filter(|c| c.letter == letter))
+                .flat_map(|c| &c.aliases)
+                .filter(|(was, ..)| was == alias)
+                .filter_map(|(.., id)| table.iter().find(|n| *n.id == **id))
+                .any(|n| n.alias == *alias && !n.forgotten)
+        };
+        let mut says: Vec<String> = Vec::new();
+        for typed in self.typed.get(letter).into_iter().flatten() {
+            let alias = spelled(typed);
+            let shown = shows.iter().any(|(shown, ..)| *shown == alias);
+            if !shown && !named(&alias) && !says.contains(typed) {
+                says.push(typed.clone());
+            }
+        }
+        says
     }
 
     /// The letters `verb` moves, played in `letter`, and where each goes.
@@ -1184,7 +1297,9 @@ impl Walk {
                 Some((p.alias.clone(), p.words.clone(), name))
             })
             .collect();
+        let says = self.says(letter, &shows);
         let carried = |aliases: Vec<(String, String, String)>| Carried {
+            typed: says.clone(),
             letter: letter.into(),
             place: place.clone(),
             with: (aliases.iter())
@@ -1350,6 +1465,7 @@ impl Walk {
                         aliases.push(alias.clone());
                     }
                 }
+                aliases.extend(copy.typed.iter().cloned());
                 let never = (shows.iter()).find(|(alias, ..)| !aliases.contains(alias));
                 if let (1, Some((alias, ..))) = (k % 2, never) {
                     aliases.push(alias.clone());
@@ -1568,7 +1684,8 @@ impl Walk {
     /// made elsewhere by another letter votes for no one where `place`'s
     /// table gives the alias to another group. A vote whose name was one
     /// with others at the exit and is not one with each of them there now
-    /// (apart, forgotten, or never held) is for no one (Decision 107). No
+    /// (apart, forgotten, or never held) is for no one (Decision 107), as is
+    /// one for an alias its letter only said. No
     /// vote, or votes for names apart there now, or a forgotten name: no
     /// one. Votes for one group live there: one of its wordings. Answers
     /// the name each alias is bound to, if any.
@@ -1584,10 +1701,14 @@ impl Walk {
         let speaks = |c: &&Carried| c.place == place || here(&c.letter) || by == Some(&c.letter);
         let mut bound = Vec::new();
         for (alias, read) in aliases.iter().zip(read) {
-            let held = holder(&table, alias).and_then(|id| root(&table, &id));
+            let key = &spelled(alias);
+            let held = holder(&table, key).and_then(|id| root(&table, &id));
+            let said = (self.copies.iter().filter(speaks))
+                .flat_map(|c| &c.typed)
+                .filter(|typed| spelled(typed) == *key);
             let votes: Vec<Option<String>> = (self.copies.iter().filter(speaks))
                 .flat_map(|c| (c.aliases.iter().zip(&c.with)).map(move |a| (c, a)))
-                .filter(|(_, ((a, ..), _))| a == alias)
+                .filter(|(_, ((a, ..), _))| a == key)
                 .map(|(c, ((_, _, id), with))| {
                     let own = c.place == place || by == Some(&c.letter);
                     let other = held
@@ -1599,6 +1720,7 @@ impl Walk {
                     });
                     ((own || !other) && !apart).then(|| id.clone())
                 })
+                .chain(said.map(|_| None))
                 .collect();
             let roots: BTreeSet<Option<String>> = (votes.iter())
                 .map(|vote| vote.as_ref().and_then(|id| root(&table, id)))
@@ -2155,6 +2277,17 @@ fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
+const PANICS: &str = "no step panics";
+
+/// [`walk`], a panic in it a find as any other.
+fn tried(steps: &[String]) -> (Option<Broken>, String) {
+    std::panic::catch_unwind(|| walk(steps)).unwrap_or_else(|panic| {
+        let what = (panic.downcast_ref::<String>().cloned())
+            .or_else(|| panic.downcast_ref::<&str>().map(|what| what.to_string()));
+        (Some((PANICS, what.unwrap_or_default())), String::new())
+    })
+}
+
 /// Plays `steps`: what broke, if anything, and how each step left it.
 fn walk(steps: &[String]) -> (Option<Broken>, String) {
     let mut walk = Walk::new();
@@ -2184,7 +2317,7 @@ fn shortened(mut steps: Vec<String>, rule: &str) -> Vec<String> {
             if begins && fewer.iter().any(is_of) {
                 continue;
             }
-            if walk(&fewer).0.is_some_and(|(broke, _)| broke == rule) {
+            if tried(&fewer).0.is_some_and(|(broke, _)| broke == rule) {
                 steps = fewer;
             }
         }
@@ -2252,7 +2385,7 @@ fn part(part: u64, parts: u64) {
     if let Ok(script) = std::env::var("MDOC_WALK_SCRIPT") {
         if part == 0 {
             let steps: Vec<String> = script.split(" / ").map(str::to_owned).collect();
-            let (broken, log) = walk(&steps);
+            let (broken, log) = tried(&steps);
             println!("{log}{broken:?}");
         }
         return;
@@ -2260,7 +2393,7 @@ fn part(part: u64, parts: u64) {
     if long && part > 0 {
         return;
     }
-    let play = |script: &str| walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
+    let play = |script: &str| tried(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
     let (skip, step) = match long {
         true => (0, 1),
         false => (part as usize, parts as usize),
@@ -2296,13 +2429,13 @@ fn part(part: u64, parts: u64) {
                         break;
                     }
                     let steps = sequence(seed);
-                    if let Some((rule, _)) = walk(&steps).0 {
+                    if let Some((rule, _)) = tried(&steps).0 {
                         let steps = shortened(steps, rule);
                         let script = steps.join(" / ");
                         if KNOWN.iter().any(|(known, ..)| *known == script) {
                             continue;
                         }
-                        let (broken, log) = walk(&steps);
+                        let (broken, log) = tried(&steps);
                         let what = broken.map(|(_, what)| what).unwrap_or_default();
                         println!("### {seed} {rule}\n{script}\n{log}  => {what}\n");
                         found.lock().unwrap().push((seed, rule));
