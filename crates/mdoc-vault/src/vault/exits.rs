@@ -362,8 +362,10 @@ impl Vault {
     /// by the owner each record was made under, a deleted Project's too.
     /// The Projects and Unfiled documents that count the most, at least
     /// one: more than one is a tie nobody may guess through, and so is a
-    /// deleted Project counting as many, which then leaves none. None: a
-    /// reply to text no recorded exit carried.
+    /// deleted Project counting as many, which then leaves none. So does a
+    /// document filed since, by its records made before, but for the Project
+    /// it is in, whose replies those records speak for too (reader AB on
+    /// #2027). None: a reply to text no recorded exit carried.
     pub fn reply_places(&self, markdown: &str) -> Result<Vec<SharedFrom>, VaultError> {
         let _lock = self.access.lock_unless_held()?;
         self.rescan()?;
@@ -394,7 +396,9 @@ impl Vault {
                 None => by_owner.push((record.made_under, aliases.collect())),
             }
         }
-        let mut best: (usize, Vec<SharedFrom>, bool) = (0, Vec::new(), false);
+        // With the best places, what no place stands for: where it may be
+        // read all the same, if anywhere.
+        let mut best: (usize, Vec<SharedFrom>, Vec<Option<SharedFrom>>) = Default::default();
         for (owner, handed) in by_owner {
             // The aliases it shows, as the reply is read with that owner's
             // names, when it has a table still (`alias_key`): a loose
@@ -432,16 +436,27 @@ impl Vault {
                 continue;
             }
             if count > best.0 {
-                best = (count, Vec::new(), false);
+                best = (count, Vec::new(), Vec::new());
             }
             match place {
                 Some(place) => best.1.push(place),
-                // A deleted Project, or an Unfiled document's records made
-                // before it joined a Project: no place to read it in.
-                None => best.2 |= matches!(owner, Owner::Project(_)),
+                // A deleted Project, or a document's records made before it
+                // was filed.
+                None => best.2.push(match &owner {
+                    Owner::Project(_) => None,
+                    Owner::Document(id) => (documents.iter())
+                        .find(|d| d.id == *id)
+                        .and_then(|d| d.project.clone())
+                        .map(SharedFrom::Project),
+                }),
             }
         }
-        Ok(if best.2 { Vec::new() } else { best.1 })
+        let (_, places, placeless) = best;
+        let spoken_for = |place| (placeless.iter()).all(|read_in| read_in.as_ref() == Some(place));
+        Ok(match places.iter().all(spoken_for) {
+            true => places,
+            false => Vec::new(),
+        })
     }
 
     /// The aliases `document`'s recorded exits handed out, in its own file:

@@ -289,7 +289,7 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
     let vault = Vault::open(scratch.0.join("vault").display().to_string(), KEY.to_vec()).unwrap();
     let saved = session.save_into_vault(vault.clone()).unwrap();
     let copy = session.read_copy(vault.clone(), copied.clone()).unwrap();
-    copy.unwrap().record().unwrap();
+    session.write_copy(vault.clone(), copy.unwrap()).unwrap();
     let from = SharedFrom::Document { id: saved.id };
     let restored = vault.restore_text(from, reply).unwrap();
     assert_eq!(restored.text, desktop.text);

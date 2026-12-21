@@ -238,9 +238,9 @@ protocol DocumentSession: AnyObject, Sendable {
     func checkSelection(_ range: SourceRange) throws -> SelectionCheck
     /// A hand copy of `text`, just taken from the document: reads the aliases
     /// it carries now, so a reply restores them (#1955 decision 7). Call what
-    /// it returns once the copy is made, off the main thread: it records them
-    /// in the Vault. Nil when nothing is left to record: before the first
-    /// save, that save does. Never refuses.
+    /// it returns once the copy is made, off the main thread: it records them,
+    /// in the Vault or, before the first save, with that save. A copy never
+    /// made is no exit: call nothing. Never refuses.
     func readCopy(_ text: String) -> (@Sendable () -> Void)?
     /// Replace N and copy: the proposals in `range` or across its edges
     /// replaced as the review's Replace does, one "Replace in selection"

@@ -282,30 +282,31 @@ impl ReviewText {
         matches!(self.door, ReviewDoor::StandIn(_))
     }
 
-    /// `text` left before the first save: the aliases it carried over the
-    /// stand-in, kept for that save. False once it has a table: the Vault
-    /// records it then.
-    pub(crate) fn keep_exit(&mut self, text: &str) -> bool {
-        let ReviewDoor::StandIn(local) = &self.door else {
-            return false;
-        };
-        let table = local.table();
-        self.keep_exit_over(None, &table, text);
-        true
+    /// `text`, taken before the first save: the aliases it carries over the
+    /// stand-in. `None` once it has a table: the Vault reads it then.
+    pub(crate) fn read_unsaved(&self, text: &str) -> Option<mdoc_vault::exits::Unsaved> {
+        match &self.door {
+            ReviewDoor::StandIn(local) => Some(self.read_unsaved_over(None, &local.table(), text)),
+            _ => None,
+        }
     }
 
-    /// [`Self::keep_exit`] over `table`: that of `project`, which it joined
-    /// and is not saved in yet, or its stand-in.
-    pub(crate) fn keep_exit_over(
-        &mut self,
+    /// [`Self::read_unsaved`] over `table`: that of `project`, which it
+    /// joined and is not saved in yet, or its stand-in.
+    pub(crate) fn read_unsaved_over(
+        &self,
         project: Option<String>,
         table: &mdoc_vault::names::NamesTable,
         text: &str,
-    ) {
+    ) -> mdoc_vault::exits::Unsaved {
         let placed = self.review.placed_aliases();
         let before = self.unsaved_exits.iter().flat_map(|exit| &exit.aliases);
         let aliases = mdoc_vault::exits::carried(table, text, &[], &placed, before);
-        let exit = mdoc_vault::exits::Unsaved { project, aliases };
+        mdoc_vault::exits::Unsaved { project, aliases }
+    }
+
+    /// `exit` left: kept for the first save.
+    pub(crate) fn keep_exit(&mut self, exit: mdoc_vault::exits::Unsaved) {
         if !exit.aliases.is_empty() && !self.unsaved_exits.contains(&exit) {
             self.unsaved_exits.push(exit);
         }

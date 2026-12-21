@@ -914,6 +914,9 @@ impl Walk {
                 .retain(|r| !matches!(&r.from, SharedFrom::Project { id } if gone.contains(id)));
         }
         self.forgot.extend(forgets);
+        if !landings.is_empty() {
+            self.a_place_picked_reads_no_one_else()?;
+        }
         if DECIDES.contains(&verb) {
             self.decide(rest, &before);
         }
@@ -1788,6 +1791,46 @@ impl Walk {
             bound.push(Some(root));
         }
         Ok(bound)
+    }
+
+    /// The one place mdoc picks for a reply with an alias (`reply_places`)
+    /// restores it only to a person every copy that carried it carried: a
+    /// copy that place does not speak for leaves none to pick (reader AB on
+    /// #2027). It reads no copy of a letter erased since.
+    fn a_place_picked_reads_no_one_else(&self) -> Result<(), Broken> {
+        let store = self.letters.vault.store();
+        let copies = || (self.copies.iter()).filter(|c| self.letters.open.contains_key(&c.letter));
+        let aliases: BTreeSet<&String> =
+            (copies().flat_map(|c| c.aliases.iter().map(|(alias, ..)| alias))).collect();
+        for alias in aliases {
+            let reply = format!("{alias} called.");
+            let places = store.reply_places(&reply).unwrap();
+            let [place] = places.as_slice() else {
+                continue;
+            };
+            let (read, _) = store.restore_text(place, &reply).unwrap();
+            if read.text == reply {
+                continue;
+            }
+            let owner = match place {
+                mdoc_vault::SharedFrom::Project(id) => mdoc_vault::Owner::Project(id.clone()),
+                mdoc_vault::SharedFrom::Document(id) => mdoc_vault::Owner::Document(id.clone()),
+            };
+            let table = Names::names(store.names(&owner).unwrap().as_ref());
+            let carried = copies()
+                .flat_map(|c| &c.aliases)
+                .filter(|(a, ..)| a == alias);
+            let said = (copies().flat_map(|c| &c.typed)).filter(|typed| spelled(typed) == *alias);
+            let people: BTreeSet<Option<String>> = carried
+                .map(|(.., id)| root(&table, id))
+                .chain(said.map(|_| None))
+                .collect();
+            if people.len() != 1 || people.contains(&None) {
+                let what = format!("{alias} reads {:?} in {place:?}, of {people:?}", read.text);
+                return Err(("a place picked reads no one else", what));
+            }
+        }
+        Ok(())
     }
 
     /// The user forgot a name of `root`'s group in `place`'s table.

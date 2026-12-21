@@ -318,3 +318,14 @@ fn an_alias_a_letter_only_says_names_no_one() {
     let walk = walked(&format!("{bob} / A: type PERSON_1 / A: hand"));
     assert_eq!(read_as(&walk, "A", "PERSON_1", "PERSON_1"), Err(EVERY));
 }
+
+/// Reader AB on #2027: Bob is `CLIENT` in a letter copied in no Project, and
+/// Lee Kim is in the first one, copied there too. Once the letter is in the
+/// second, the first is not picked for `CLIENT`.
+#[test]
+fn a_place_picked_speaks_for_every_copy() {
+    let script = "A: early Bob = Bob met Alex. / B: doc Lee Kim ran. Lee sat. / B: scan Lee Kim \
+                  / B: all / B: rename Lee Kim|CLIENT / B: copy / A: rename Bob|CLIENT \
+                  / A: copy / A: move";
+    assert_eq!(breaks(script), None);
+}

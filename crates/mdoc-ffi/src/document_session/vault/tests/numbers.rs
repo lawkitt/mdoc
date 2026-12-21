@@ -312,7 +312,7 @@ fn a_hand_copy_written_late_carries_what_it_read() {
         session.replace_all().unwrap();
         session.save_pending_into_vault(vault.clone()).unwrap();
         if then == "hand copy" {
-            read().record().unwrap();
+            session.write_copy(vault.clone(), read()).unwrap();
         } else {
             vault.text_for_ai(letter.id.clone()).unwrap();
         }
@@ -321,7 +321,7 @@ fn a_hand_copy_written_late_carries_what_it_read() {
             (session.type_text(at(&shown, " PERSON_1 paid.", 0), String::new())).unwrap();
             session.save_pending_into_vault(vault.clone()).unwrap();
         }
-        first.record().unwrap();
+        session.write_copy(vault.clone(), first).unwrap();
         vault.text_for_ai(paid.id).unwrap();
         let from = SharedFrom::Document { id: letter.id };
         let read = vault.restore_text(from, "PERSON_1 called.".into()).unwrap();
@@ -446,9 +446,10 @@ fn an_alias_cut_and_pasted_before_the_first_save_still_names_its_person() {
     }
 }
 
-/// Reader AA on #2027: a first save that can't record the copies made before
-/// it keeps them, and the next save records them, so a reply to one still
-/// reads its person.
+/// Readers AA and AB on #2027: a first save that can't record the copies
+/// made before it is made all the same, text and names, and keeps them for
+/// the next save, though nothing else changed. A reply to one then reads its
+/// person.
 #[test]
 fn copies_a_first_save_could_not_record_are_recorded_by_the_next() {
     let scratch = Scratch::new();
@@ -462,14 +463,89 @@ fn copies_a_first_save_could_not_record_are_recorded_by_the_next() {
     let records = scratch.path().join("vault/records");
     // A file where the folder of Projects' records goes refuses the write.
     std::fs::write(&records, "").unwrap();
-    let refused = letter.save_into_vault(vault.clone());
-    std::fs::remove_file(&records).unwrap();
-    assert!(refused.is_err());
     let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    assert_eq!(vault.store().document(&id).unwrap().markdown, text);
+    std::fs::remove_file(&records).unwrap();
+    letter.save_pending_into_vault(vault.clone()).unwrap();
     let read = vault
         .restore_text(SharedFrom::Document { id }, text)
         .unwrap();
     assert_eq!(read.text, "Bob Hart paid.");
+}
+
+/// Reader AB on #2027, AB5: a copy of a letter not saved yet that is read
+/// but never made, as a newer one took its place, is no exit. Bob's alias,
+/// cut and typed again, then means no one, as if it had not been asked for.
+#[test]
+fn a_copy_never_made_is_no_exit_of_the_letter() {
+    for made in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let letter = session("Bob Hart called. We agreed.", "Letter");
+        propose(&letter, &["Bob Hart"]);
+        let shown = letter.replace_all().unwrap().text;
+        let copy = letter.read_copy(vault.clone(), shown.clone()).unwrap();
+        if made {
+            (letter.write_copy(vault.clone(), copy.unwrap())).unwrap();
+        }
+        (letter.type_text(at(&shown, "PERSON_1 called. ", 0), String::new())).unwrap();
+        typed(&letter, " PERSON_1 came.");
+        let text = letter.snapshot().unwrap().text;
+        letter.record_copy(vault.clone(), text).unwrap();
+        let id = letter.save_into_vault(vault.clone()).unwrap().id;
+        let from = SharedFrom::Document { id };
+        let read = vault.restore_text(from, "PERSON_1 came.".into()).unwrap();
+        let person = if made { "Bob Hart" } else { "PERSON_1" };
+        assert_eq!(read.text, format!("{person} came."), "made {made}");
+    }
+}
+
+/// Reader AB on #2027, AB1: a letter copied while it named Bob `PERSON_1` in
+/// no Project is filed in Other, by way of Lease or not. In Lease `PERSON_1`
+/// is Carl, whose letter was copied too. A reply with that alias may be to
+/// either copy, so no place is picked for it, and none reads Carl unasked.
+/// Filed in Lease itself, whose replies the copy speaks for, Lease is picked
+/// and names no one.
+#[test]
+fn a_filed_letters_earlier_copy_leaves_no_other_place_to_guess() {
+    for way in ["joined", "moved in", "unfiled"] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        let other = vault.create_project("Other".into()).unwrap().id;
+        let carl = ["Carl Dunn"];
+        let (_, memo) = saved(&vault, Some(&lease), "Carl Dunn paid.", &carl, "Carl");
+        let sent = vault.text_for_ai(memo.id).unwrap();
+        assert!(sent.ends_with("PERSON_1 paid."), "{sent}");
+        let letter = session("Bob Hart called.", "Letter");
+        propose(&letter, &["Bob Hart"]);
+        let text = letter.replace_all().unwrap().text;
+        assert_eq!(text, "PERSON_1 called.");
+        let id = if way == "joined" {
+            letter.record_copy(vault.clone(), text.clone()).unwrap();
+            letter.join_project(vault.clone(), lease.clone()).unwrap();
+            letter.save_into_vault(vault.clone()).unwrap().id
+        } else {
+            let id = letter.save_into_vault(vault.clone()).unwrap().id;
+            letter.record_copy(vault.clone(), text.clone()).unwrap();
+            id
+        };
+        drop(letter);
+        let file = |home: &str| vault.move_document(id.clone(), Some(home.into()), vec![]);
+        if way == "moved in" {
+            file(&lease).unwrap();
+        }
+        if way != "unfiled" {
+            let places = vault.store().reply_places(&text).unwrap();
+            assert_eq!(places, [mdoc_vault::SharedFrom::Project(lease.clone())]);
+            let from = SharedFrom::Project { id: lease.clone() };
+            let read = vault.restore_text(from, text.clone()).unwrap();
+            assert_eq!(read.text, text, "{way}, in Lease");
+        }
+        file(&other).unwrap();
+        let places = vault.store().reply_places(&text).unwrap();
+        assert_eq!(places, [], "{way}, in Other");
+    }
 }
 
 /// #2005: a surname filed as a form of a name another letter holds, which

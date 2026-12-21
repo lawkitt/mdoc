@@ -1531,8 +1531,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     func readCopy(_ text: String) -> (@Sendable () -> Void)? {
         // The text leaves all the same: a record that can't be read or
         // written leaves its aliases restoring no one.
-        guard let copy = try? core({ try ffi.readCopy(vault: library.vault, text: text) }) else { return nil }
-        return { try? copy.record() }
+        let (ffi, vault) = (ffi, library.vault)
+        guard let copy = try? core({ try ffi.readCopy(vault: vault, text: text) }) else { return nil }
+        return { try? ffi.writeCopy(vault: vault, copy: copy) }
     }
 
     func replaceSelection(_ range: SourceRange) throws -> SelectionReplacement {

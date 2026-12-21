@@ -105,8 +105,8 @@ pub struct HandedAlias {
   ([names-saved.md](names-saved.md)).
 - A move writes no record: its document's records go with it.
 - `Vault::reply_places` names the places whose records carried most of a
-  reply's aliases, each counted under the owner it was made under; a tie,
-  or a deleted Project among the best, names none. The Restore extension
+  reply's aliases, each counted under the owner it was made under; a deleted
+  Project, or a document filed elsewhere, among the best leaves none. The Restore extension
   and its shortcut use a place only when there is one, else ask (#1781).
 
 ## Restoring

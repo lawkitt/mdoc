@@ -40,9 +40,10 @@ enum ShortcutActions {
         } else {
             // Where it came from could not be read, or not to one place: no
             // place is guessed.
-            let sent = (try? store.sentFrom(reply).filter(places.contains)) ?? []
-            guard sent.count == 1 else { throw ShortcutFailure.chooseProject }
-            place = sent[0]
+            guard let only = (try? store.sentFrom(reply)).flatMap(places.only) else {
+                throw ShortcutFailure.chooseProject
+            }
+            place = only
         }
         return try store.restore(reply, with: place).text
     }

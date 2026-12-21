@@ -51,10 +51,9 @@ final class RestoreViewModel {
         self.places = places
         // Picked only when one place sent its aliases: with none or
         // several, or where they went could not be read, the user picks.
-        let sent = Result { try store.sentFrom(reply).filter(places.contains) }
-        unread = (try? sent.get()) == nil
-        let only = (try? sent.get()).flatMap { $0.count == 1 ? $0.first : nil }
-        selected = only
+        let sent = try? store.sentFrom(reply)
+        unread = sent == nil
+        selected = sent.flatMap(places.only)
         restore()
     }
 

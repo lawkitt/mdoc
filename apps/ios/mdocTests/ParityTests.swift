@@ -103,7 +103,7 @@ final class ParityTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let vault = try Vault.open(root: root.path, key: Data(repeating: 42, count: 32))
         let saved = try session.saveIntoVault(vault: vault)
-        try session.readCopy(vault: vault, text: copied)?.record()
+        try session.writeCopy(vault: vault, copy: XCTUnwrap(session.readCopy(vault: vault, text: copied)))
         let body = try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound
         let reply = "Summary of the agreement:\n\n" + copied[body...]
         let restored = try vault.restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
@@ -129,7 +129,7 @@ final class ParityTests: XCTestCase {
         let saved = try session.saveIntoVault(vault: vault)
         let copied = try session.copyForAi()
         // Copied by hand, so a reply restores what it carried (#1955 decision 9).
-        try session.readCopy(vault: vault, text: copied)?.record()
+        try session.writeCopy(vault: vault, copy: XCTUnwrap(session.readCopy(vault: vault, text: copied)))
         let reply = "Summary:\n\n" + copied[try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound...]
         let inSession = try vault.restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
         let inExtension = try ReplyVault.open(root: root.path, key: key)

@@ -37,6 +37,12 @@ struct RestorePlaces: Equatable, Sendable {
 
     func contains(_ place: RestorePlace) -> Bool { all.contains(place) }
 
+    /// The one place a reply was sent from, if it is here. Several stay
+    /// several though only one of them is here.
+    func only(_ sent: [RestorePlace]) -> RestorePlace? {
+        sent.count == 1 ? sent.first.flatMap { contains($0) ? $0 : nil } : nil
+    }
+
     func name(of place: RestorePlace) -> String? {
         switch place {
         case .project(let id): projects.first { $0.id == id }?.name
