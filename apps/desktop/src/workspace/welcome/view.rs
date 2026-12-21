@@ -96,7 +96,8 @@ impl Workspace {
                                                     v.debug_selector(|| "welcome-back".into())
                                                 })
                                                 .ml(px(-8.))
-                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    window.focus(&this.window.focus, cx);
                                                     this.welcome_back(cx)
                                                 })),
                                             )

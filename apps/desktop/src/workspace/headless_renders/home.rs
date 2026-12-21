@@ -205,9 +205,10 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
 
     // The first run (#1437): the welcome over a locked Vault, its declined
     // dialog, then its second page and Home with only the sample.
-    d.change(|w, _, cx| {
+    d.change(|w, window, cx| {
         w.vault.opened(crate::workspace::vault::Opening::MayAsk);
         w.start_welcome(cx);
+        window.focus(&w.window.focus, cx);
         // The model not downloaded yet, whatever this machine has.
         if let Some(welcome) = w.welcome.as_mut() {
             welcome.model = 816_000_000;
@@ -224,7 +225,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture("welcome-language")?;
     languages::select(d, "en")?;
-    d.change(|w, _, cx| {
+    d.change(|w, window, cx| {
+        window.focus(&w.window.focus, cx);
         // As a declined dialog leaves it: the Vault denied too.
         w.vault.opened(crate::workspace::vault::Opening::Key(
             mdoc_store::os_key::KeyError::KeyDenied,
@@ -238,8 +240,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.capture("welcome-denied")?;
     let sample = Vault::open(dir.path().join("sample"), &[8; 32]).map_err(|e| e.to_string())?;
     crate::workspace::sample::seed(&sample)?;
-    d.change(move |w, _, cx| {
+    d.change(move |w, window, cx| {
         w.restore_vault_for_render(Arc::new(sample));
+        window.focus(&w.window.focus, cx);
         w.projects.clear();
         w.load_projects(cx);
         if let Some(welcome) = w.welcome.as_mut() {
@@ -249,9 +252,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         cx.notify();
     })?;
     d.capture("welcome-model")?;
-    d.change(|w, _, cx| {
+    d.change(|w, window, cx| {
+        // Leave the welcome just as finish_welcome does. Its controls
+        // are no longer in the focus tree on Home.
         w.welcome = None;
-        cx.notify();
+        w.show_home(window, cx);
     })?;
     d.capture("home-sample")?;
 
