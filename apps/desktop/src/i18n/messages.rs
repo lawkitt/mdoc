@@ -9101,6 +9101,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "कोई छद्मनाम लागू नहीं हुआ, इसलिए कुछ भी बहाल नहीं किया जा सकता।",
             "적용된 별칭이 없어 복원할 내용이 없습니다.",
         ],
+        "Paste the AI's reply here" => &[
+            "Вставьте сюда ответ ИИ",
+            "Pega aquí la respuesta de la IA",
+            "Cole aqui a resposta da IA",
+            "Collez ici la réponse de l’IA",
+            "KI-Antwort hier einfügen",
+            "在此粘贴 AI 的回复",
+            "ここに AI の回答を貼り付けます",
+            "AI का जवाब यहाँ पेस्ट करें",
+            "여기에 AI 답변 붙여넣기",
+        ],
         "Paste the AI's answer: the real names come back here at once." => &[
             "Вставьте ответ ИИ. Настоящие имена сразу восстановятся здесь.",
             "Pega la respuesta de la IA. Los nombres reales se restaurarán aquí al instante.",
