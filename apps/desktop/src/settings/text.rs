@@ -75,10 +75,10 @@ pub(super) const KEYBOARD_SHORTCUTS_DESCRIPTION: &str =
 
 // General › updates.
 
-pub(super) const AUTOMATIC_UPDATES: &str = "Automatic updates";
+pub(super) const AUTOMATIC_UPDATES: &str = "Automatic update checks";
 pub(super) const AUTOMATIC_UPDATES_DESCRIPTION: &str = "Check when mdoc starts.";
 /// The automatic updates switch, as a screen reader names it.
-pub(super) const CHECK_WHEN_MDOC_STARTS: &str = "Check when mdoc starts";
+pub(super) const CHECK_WHEN_MDOC_STARTS: &str = "Check for updates when mdoc starts";
 pub(super) const INCLUDE_PRERELEASES: &str = "Include pre-releases";
 pub(super) const PRERELEASE_BUILD: &str = "This build always includes pre-releases.";
 pub(super) const PRERELEASES_DESCRIPTION: &str = "Also offer versions published for testing.";

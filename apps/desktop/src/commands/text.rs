@@ -77,8 +77,8 @@ pub(crate) const FIND_PREVIOUS_MENU: &str = "Find Previous";
 pub(crate) const PSEUDONYMIZE: &str = "Find names";
 pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str = "Replace known names in clipboard";
 pub(crate) const PSEUDONYMIZE_CLIPBOARD_MENU: &str = "Replace Known Names in Clipboard";
-pub(crate) const RESTORE_CLIPBOARD: &str = "Restore clipboard";
-pub(crate) const RESTORE_CLIPBOARD_MENU: &str = "Restore Clipboard";
+pub(crate) const RESTORE_CLIPBOARD: &str = "Restore names in clipboard";
+pub(crate) const RESTORE_CLIPBOARD_MENU: &str = "Restore Names in Clipboard";
 
 pub(crate) const HOME: &str = "Home";
 pub(crate) const COMMAND_PALETTE: &str = "Command palette";

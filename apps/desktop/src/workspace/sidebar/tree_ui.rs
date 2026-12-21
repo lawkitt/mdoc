@@ -46,7 +46,7 @@ pub(in crate::workspace) fn kind_label(document: &DocumentSummary) -> &'static s
 /// another document has the same title: "Word", "Markdown", "Scan".
 pub(in crate::workspace) fn kind_word(document: &DocumentSummary) -> &'static str {
     match kind_label(document) {
-        crate::workspace::projects::project_page::SCAN_LABEL => "Scan",
+        crate::workspace::projects::project_page::SCAN_LABEL => crate::i18n::t("Scan"),
         name => name.strip_suffix(" document").unwrap_or(name),
     }
 }

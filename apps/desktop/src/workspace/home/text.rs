@@ -69,6 +69,12 @@ pub(crate) fn project_counts(documents: usize, replies: usize) -> String {
 pub(crate) const ALL_REVIEWED: &str = "All reviewed";
 /// A Project card as a screen reader reads it.
 pub(crate) fn project_card_label(name: &str, counts: &str, status: &str, day: &str) -> String {
+    if day.is_empty() {
+        return phrase(
+            "{name}, Project, {counts}",
+            &[("name", &name), ("counts", &counts)],
+        );
+    }
     phrase(
         "{name}, Project, {counts}, {status}, changed {day}",
         &[
@@ -137,8 +143,7 @@ pub(crate) const THIS_COMPUTER: &str = "this computer";
 /// The local note's tooltip, on `machine`.
 pub(crate) fn local_detail(machine: &str) -> String {
     phrase(
-        "Detection, conversion and Projects run on {machine}. mdoc goes online only \
-         to check for updates and to download models you choose.",
+        "Detection, conversion and Projects run on {machine}.",
         &[("machine", &machine)],
     )
 }
