@@ -356,7 +356,7 @@ impl NamesTable {
 
     /// Refuses an alias `name` (or a new name, for `None`) may not take:
     /// one that a reply reads as a generated alias other than itself
-    /// (`PERSON-2`, `person_2`, `PERSON_2x`, `ACME-PERSON_2`), as it could
+    /// (`PERSON-2`, `person_2`, `ACME-PERSON_2`), as it could
     /// not tell the two apart (#1955, correction 8).
     fn check_new_alias(&self, alias: &str, name: Option<&str>) -> Result<(), NameError> {
         if !valid_alias(alias) {

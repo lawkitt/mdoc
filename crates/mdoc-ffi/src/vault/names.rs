@@ -26,14 +26,17 @@ pub struct TableName {
 
 impl From<NameView> for TableName {
     fn from(name: NameView) -> Self {
+        // One an Undo handed back is nobody's (Q5 on #1961).
+        let wordings = (name.wordings.iter())
+            .filter(|(id, _)| name.held(id) != Some(mdoc_pii::names::Held::TakenBack))
+            .map(|(_, wording)| wording.to_string())
+            .collect();
         Self {
             id: name.id,
             alias: name.alias,
             category: name.category.into(),
             custom: name.custom,
-            wordings: (name.wordings.into_iter())
-                .map(|(_, wording)| wording.to_string())
-                .collect(),
+            wordings,
             merged_into: name.merged_into,
             forgotten: name.forgotten,
         }

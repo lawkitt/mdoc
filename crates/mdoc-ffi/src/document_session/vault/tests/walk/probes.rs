@@ -164,3 +164,15 @@ fn an_alias_that_spells_a_known_word_is_no_leak() {
             .any(|step| step.ends_with("|Ann") && step.contains("rename"))
     );
 }
+
+/// Reader O, item 1: a copy made while Bob was merged into Ann Lee
+/// carried each mention as its own name; unmerged, the two are apart, so
+/// a reply's PERSON_2 reads as no one, never as Bob.
+#[test]
+fn an_exit_votes_for_each_mentions_own_name() {
+    let walk = walked(
+        "A: doc Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all \
+         / A: merge Ann Lee|Bob / A: copy / A: unmerge Ann Lee",
+    );
+    assert_eq!(read_as(&walk, "A", "PERSON_2", "Bob"), Err(DISAGREE));
+}

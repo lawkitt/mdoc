@@ -359,6 +359,10 @@ pub trait Door: Send + Sync {
     fn reload_stored(&self) -> Result<bool, NameError> {
         Ok(false)
     }
+    /// [`Names::used_besides`].
+    fn used_besides(&self, _name: &str) -> bool {
+        false
+    }
     /// Applies `rule` to the table as stored; writes it, one revision
     /// later, only when it changed. Answers with the revision after.
     fn act<T>(
@@ -418,6 +422,9 @@ impl<D: Door> Names for D {
     }
     fn reload(&self) -> Result<bool, NameError> {
         self.reload_stored()
+    }
+    fn used_besides(&self, name: &str) -> bool {
+        Door::used_besides(self, name)
     }
     fn name(&self, id: &str) -> Option<NameView> {
         self.current().view_of(id)

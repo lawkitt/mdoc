@@ -94,8 +94,6 @@ impl DocumentView {
         let refs: Vec<NameRef> = (saved.wordings.iter())
             .filter_map(|wording| wording.name.as_ref())
             .chain(saved.applied.iter().map(|applied| &applied.name))
-            // A mark Undo took back still names its wording (Decision 55).
-            .chain(&saved.left_off)
             .cloned()
             .chain(pins)
             .collect();
@@ -930,8 +928,9 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         let path = self.editor.read(cx).history_path();
-        // An Undo travels to a state its Redo reaches back from: the marks
-        // it took back leave their wordings off (#1527 Decision 55).
+        // An Undo travels to a state its Redo reaches back from: a known
+        // wording whose mark it took back is a proposal again (#1955,
+        // decision 11).
         let undone = (transaction.changes.iter()).any(|change| {
             change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
         });
@@ -958,7 +957,8 @@ impl DocumentView {
             self.sync_identity_selection_after_history(cx);
         }
         if let Some(marks) = marks {
-            self.pii.review.took_back(marks);
+            let text = self.editor.read(cx).text().to_owned();
+            self.pii.review.propose_taken_back(&text, marks);
         }
         self.sync_annotations(cx);
         // The text a travel brings back shows its names as the table does

@@ -38,8 +38,6 @@ pub struct SavedReview {
     pub assignments: Vec<SavedAssignment>,
     /// Keep and Not a name, in source order.
     pub exclusions: Vec<SavedExclusion>,
-    /// A mark here that Undo took back.
-    pub left_off: Vec<NameRef>,
     /// A name, the name it belongs to.
     pub owners: Vec<(NameId, NameId)>,
     pub annotation_counters: Vec<(u64, u64)>,
@@ -59,7 +57,6 @@ impl Default for SavedReview {
             applied: Vec::new(),
             assignments: Vec::new(),
             exclusions: Vec::new(),
-            left_off: Vec::new(),
             owners: Vec::new(),
             annotation_counters: Vec::new(),
             provenance_id: 0,
@@ -373,7 +370,6 @@ fn by_name(
                 silent: exclusion.silent,
             })
             .collect(),
-        left_off: Vec::new(),
         owners,
         annotation_counters,
         provenance_id: review.tracking.last_id(),
@@ -406,21 +402,14 @@ impl Review {
     /// ids are names of its door, which it reads and never writes.
     /// `text` is the text it is saved with, as `restore_names` takes it.
     pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
-        let mut saved = by_name(self, text, self.names.names.as_ref(), &self.taken())?;
-        let marks = self.marks();
-        let held = self.marks_hold(&marks);
-        saved.left_off = (self.left_off.iter())
-            .filter(|name| !held(name))
-            .cloned()
-            .collect();
-        Ok(saved)
+        by_name(self, text, self.names.names.as_ref(), &self.taken())
     }
 
     /// The wordings it marks now: those of its replaced occurrences, and
     /// each wording marked by hand and still proposed, not kept, that the
     /// table holds (#1451, marked by mistake). A proposal a scan or the
     /// table seeded is no mark. A host reads them before an Undo and gives
-    /// them to [`Self::took_back`] after it.
+    /// them to [`Self::propose_taken_back`] after it.
     pub fn marks(&self) -> Vec<NameRef> {
         let door = self.names.names.as_ref();
         let applied =
@@ -443,38 +432,12 @@ impl Review {
         marks
     }
 
-    /// The wordings an Undo took the mark of here (Decision 55), until a
-    /// mark of one again: what a host leaves out of the names it checks
-    /// the open document against.
-    pub fn left_off(&self) -> &[NameRef] {
-        &self.left_off
-    }
-
-    /// After an Undo, with `before`, its [`Self::marks`] read before it:
-    /// each wording whose every mark the Undo took back is left off
-    /// (#1527 Decision 55) until a mark of it again. Called after Undo
-    /// only, never after Redo or an edit: a Redo that marks it again, or a
-    /// new mark, ends it with no call.
-    pub fn took_back(&mut self, before: Vec<NameRef>) {
-        let marks = self.marks();
-        let taken: Vec<NameRef> = {
-            let held = self.marks_hold(&marks);
-            before.into_iter().filter(|name| !held(name)).collect()
-        };
-        for name in taken {
-            if !self.left_off.contains(&name) {
-                self.left_off.push(name);
-            }
-        }
-    }
-
     /// Whether `marks`, as [`Self::marks`] reads them, mark a reference's
     /// wording: the same spelling in the same group under any reference,
-    /// as readiness excuses one. A left-off wording marked again this way
-    /// is left off no more: an Apply names the group's holder of a wording
-    /// that a hand mark of another name in that group marked, and an Undo
-    /// of the Apply leaves that hand mark in place. The marks are read
-    /// once, for every reference asked.
+    /// as readiness counts one: an Apply names the group's holder of a
+    /// wording that a hand mark of another name in that group marked, and
+    /// an Undo of the Apply leaves that hand mark in place. The marks are
+    /// read once, for every reference asked.
     pub fn marks_hold<'a>(&'a self, marks: &'a [NameRef]) -> impl Fn(&NameRef) -> bool + 'a {
         let door = self.names.names.as_ref();
         let key = move |name: &NameRef| {
@@ -595,9 +558,7 @@ impl Review {
         let taken: HashMap<u64, NameRef> = (saved.applied.iter())
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
-        let left_off = saved.left_off.clone();
         let mut review = saved.open(text, names, history)?;
-        review.left_off = left_off;
         // Each step is its occurrence's own.
         for applied in &mut review.tracking.applied {
             let mut step = applied.step.as_ref().clone();
@@ -833,8 +794,7 @@ impl SavedReview {
             .chain(self.applied.iter().map(|a| &a.name.name))
             .chain(self.assignments.iter().map(|a| &a.name))
             .chain(self.exclusions.iter().filter_map(|e| e.name.as_ref()))
-            .chain(self.owners.iter().flat_map(|(a, b)| [a, b]))
-            .chain(self.left_off.iter().map(|r| &r.name));
+            .chain(self.owners.iter().flat_map(|(a, b)| [a, b]));
         for id in referred {
             if !views.contains_key(id) {
                 let view = names
@@ -1089,7 +1049,6 @@ impl SavedReview {
             awaiting_discovery,
             scanned: Default::default(),
             roots: Default::default(),
-            left_off: Vec::new(),
         };
         review.set_names(door);
         review.sync_identity_variants();

@@ -207,6 +207,14 @@ impl Door for DocumentNames {
     ) -> Result<(T, u64), NameError> {
         self.names.act_for(Some(&self.document), rule)
     }
+    fn used_besides(&self, name: &str) -> bool {
+        // Unread counts as used: an Undo then hands nothing back.
+        (self
+            .names
+            .access
+            .names_used_besides(&self.names.owner, &self.document))
+        .map_or(true, |used| used.contains(name))
+    }
 }
 
 /// Under `.lock`: `owner` still stands, and `document`, when given, is

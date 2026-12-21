@@ -1061,14 +1061,18 @@ fn below_the_floor_keep_on_a_later_proposed_name_keeps_its_mentions() {
 /// Whether Unfiled document `id` counts `wording` as a name it knows.
 fn knows(vault: &Arc<Vault>, id: &str, wording: &str) -> bool {
     let names = vault.store().known_identities(id).unwrap();
-    names
-        .iter()
-        .any(|n| n.wordings.iter().any(|(_, o)| &**o == wording))
+    // One an Undo handed back is nobody's (Q5 on #1961).
+    let own = |n: &mdoc_pii::names::NameView, id: &str| {
+        n.held(id) != Some(mdoc_pii::names::Held::TakenBack)
+    };
+    (names.iter()).any(|n| (n.wordings.iter()).any(|(id, o)| &**o == wording && own(n, id)))
 }
 
 /// Codex on #1465: a reply bound to a name whose mark and replacement were
-/// undone keeps restoring through a move, its undo, a reopen and a save.
-/// Bound before that save, the name still blocks, as it did.
+/// undone keeps restoring through a move, its undo, a reopen and a save:
+/// bound before the Undo, the name keeps its wording and still blocks.
+/// Bound after it, the wording was handed back and the reply's alias
+/// restores no one (Q5 on #1961).
 #[test]
 fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
     for late in [false, true] {
@@ -1096,14 +1100,16 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
         session.undo().unwrap();
         session.undo().unwrap();
         session.save_pending_into_vault(vault.clone()).unwrap();
-        // Bound before the save, the name still blocks; bound after, its
-        // wording is left off (#1527 Decision 55).
         assert_eq!(knows(&vault, &saved.id, "signed"), !late);
         let reply = early.unwrap_or_else(save_reply);
         let restores = |when: &str| {
             assert_eq!(
                 vault.store().restore_reply(&reply.id).unwrap().text,
-                "So signed it was.",
+                if late {
+                    "So ORG_1 it was."
+                } else {
+                    "So signed it was."
+                },
                 "late: {late}, {when}"
             );
         };
@@ -1557,10 +1563,12 @@ fn a_kept_project_name_replaced_after_a_reopen_saves() {
     );
 }
 
-/// #1527 Decision 55 (#1694): a saved mark Undo takes back is left off:
-/// saved again, the document reads Ready, its name still in the table.
+/// Q5 on #1961 (decision 11 of #1955): Undo of a hand mark hands back the
+/// name it made, when nothing else uses it. The word is as it was:
+/// nobody's, not proposed, and it leaves written out. Redo brings the name
+/// back under its own id, and a reply then restores it.
 #[test]
-fn an_undone_saved_mark_leaves_the_document_ready() {
+fn an_undone_mark_hands_its_name_back() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let text = "Ann Lee met Bob Hart.";
@@ -1569,27 +1577,129 @@ fn an_undone_saved_mark_leaves_the_document_ready() {
     (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
     session.replace_all().unwrap();
     session.save_pending_into_vault(vault.clone()).unwrap();
+    let owner = mdoc_vault::Owner::Document(saved.id.clone());
+    let bob = || {
+        let names = vault.store().names(&owner).unwrap();
+        names.reload().unwrap();
+        let all = mdoc_pii::names::Names::names(names.as_ref());
+        (all.into_iter())
+            .find(|n| n.alias == "PERSON_2")
+            .map(|n| n.id)
+    };
+    let made = bob().expect("the mark made Bob Hart's name");
     session.undo().unwrap();
     session.undo().unwrap();
-    assert_eq!(session.snapshot().unwrap().text, "PERSON_1 met Bob Hart.");
+    let view = session.snapshot().unwrap();
+    assert_eq!(view.text, "PERSON_1 met Bob Hart.");
+    assert!(
+        view.mentions.iter().all(|m| m.original != "Bob Hart"),
+        "{view:?}"
+    );
     session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(!knows(&vault, &saved.id, "Bob Hart"));
     assert_eq!(
         vault.readiness(saved.id.clone()).unwrap(),
         crate::vault::Readiness::Ready
     );
-    let names = table(&vault, mdoc_vault::Owner::Document(saved.id.clone()));
     assert!(
-        (names.iter()).any(|(_, wordings)| wordings == "Bob Hart"),
-        "{names:?}"
+        vault
+            .text_for_ai(saved.id.clone())
+            .unwrap()
+            .contains("Bob Hart")
     );
-    // Redo marks it again: it counts.
     session.redo().unwrap();
     session.redo().unwrap();
     session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(bob(), Some(made));
+    assert!(knows(&vault, &saved.id, "Bob Hart"));
+    let reply = (vault.store())
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Document(saved.id.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_2 left.".into(),
+        })
+        .unwrap();
+    let restored = vault.store().restore_reply(&reply.id).unwrap().text;
+    assert_eq!(restored, "Bob Hart left.");
+}
+
+/// Q5 on #1961: a name the mark made that another letter of its Project
+/// uses by the Undo keeps its wording: the occurrence is a proposal again,
+/// and the letter is not Ready, so nothing sends it.
+#[test]
+fn an_undone_mark_keeps_a_name_another_letter_uses() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Ann Lee met Bob Hart.";
+    let (session, saved) = saved(&vault, Some(&project), text, &["Ann Lee"], "Letter");
+    let now = session.snapshot().unwrap().text;
+    (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
+    session.replace_all().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let memo = self::session("Bob Hart signed.", "Memo");
+    (memo.join_project(vault.clone(), project.clone())).unwrap();
+    memo.replace_all().unwrap();
+    assert_eq!(memo.snapshot().unwrap().text, "PERSON_2 signed.");
+    memo.save_into_vault(vault.clone()).unwrap();
+    session.undo().unwrap();
+    session.undo().unwrap();
+    let view = session.snapshot().unwrap();
+    assert_eq!(view.text, "PERSON_1 met Bob Hart.");
+    let bob = (view.mentions.iter()).find(|m| m.original == "Bob Hart");
     assert_eq!(
-        vault.readiness(saved.id).unwrap(),
+        bob.map(|m| m.state),
+        Some(MentionState::Proposed),
+        "{view:?}"
+    );
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_ne!(
+        vault.readiness(saved.id.clone()).unwrap(),
         crate::vault::Readiness::Ready
     );
+    assert!(vault.text_for_ai(saved.id).is_err());
+}
+
+/// Reader O on #2014, item 3: what an exit's check counts as a known name
+/// the user did not mark, the review proposes, so a refusal always has a
+/// mention to act on. A known name in capitals is proposed as that name,
+/// and a bare category token ("BANK"), a lone word of a known name, is
+/// neither proposed nor counted; then the letter leaves.
+#[test]
+fn a_known_name_in_capitals_is_proposed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let text = "Ann Lee met Kim Bank.";
+    saved(
+        &vault,
+        Some(&project),
+        text,
+        &["Ann Lee", "Kim Bank"],
+        "Letter",
+    );
+    let memo = self::session("ANN LEE signed. See BANK DETAILS.", "Memo");
+    (memo.join_project(vault.clone(), project.clone())).unwrap();
+    propose(&memo, &[]);
+    let proposed = |word: &str| {
+        let view = memo.snapshot().unwrap();
+        (view.mentions.into_iter())
+            .find(|m| m.original == word && m.state == MentionState::Proposed)
+            .map(|m| (m.id, m.alias))
+    };
+    let (_, alias) = proposed("ANN LEE").expect("ANN LEE is proposed");
+    assert_eq!(alias.as_deref(), Some("PERSON_1"));
+    assert_eq!(proposed("BANK"), None);
+    memo.replace_all().unwrap();
+    let saved = memo.save_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(saved.id.clone()).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+    let sent = vault.text_for_ai(saved.id).unwrap();
+    let sent_as = "PERSON_1 signed. See BANK DETAILS.";
+    assert!(sent.ends_with(sent_as), "{sent:?}");
 }
 
 /// #1717: a narrowing erases the wider wording from the Project's name, so

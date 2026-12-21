@@ -55,7 +55,9 @@ same setting.
   N", never its title), with their size and whether each is Ready; a Ready
   document's text, with aliases in place of the names you replaced; and,
   for a document that isn't Ready, only that it needs review. Each read
-  checks the document against its Project's names again.
+  checks the document against its Project's names again: a name it knows,
+  in capitals or replaced only in part too, leaves written out only where
+  you marked it Not a name, as with every other exit.
 - **What it never gets:** original files, the replacement mapping, restored
   replies, notes, documents excluded from AI, other Projects or Unfiled
   documents. A name that detection and your review both missed stays in

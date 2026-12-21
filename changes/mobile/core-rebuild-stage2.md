@@ -1,0 +1,10 @@
+- **What leaves written out is your choice.** A name a document or its
+  Project knows now stops Copy for AI, Share, the clipboard and a connected
+  AI app wherever it stays in the text: also in capitals (`ANNA PETROVA`),
+  as a lone part of the name, or with only part of it replaced
+  (`12 Harbour Street, ADDRESS_1`). Mark it Not a name, or keep it while
+  the document is Unfiled, to let it leave. A known name in capitals is
+  now proposed, so the review shows what stops the copy. Undo of a name
+  you marked hands that name back, unless another document or a reply
+  already uses it; then it is proposed again. A custom alias can no longer
+  look like one mdoc gives, such as `PERSON_7` (#1961).

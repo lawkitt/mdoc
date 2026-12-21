@@ -7,10 +7,7 @@ mod view;
 use super::text;
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Focusable, Window};
-use mdoc_pii::{
-    names::NameRef,
-    render::{Forgotten, Rendering},
-};
+use mdoc_pii::render::{Forgotten, Rendering};
 
 impl DocumentView {
     /// Forget here the names its table forgot (one and those merged into
@@ -51,17 +48,16 @@ impl DocumentView {
         let id = crate::names::called(review, alias).expect("an identity has the alias");
         review.identity(id).unwrap().key.clone()
     }
-    /// Follow the table after an action on it: render the text, and
-    /// propose the names it holds that this tab lacks where the text has
-    /// their wordings, a left-off one too (names-saved.md, `left_off`).
+    /// Follow the table after an action on it, and at a reopen: render
+    /// the text, and propose the names it holds that this tab lacks where
+    /// the text has their wordings (#1955, decision 11).
     pub(crate) fn follow_names(&mut self, cx: &mut Context<Self>) {
-        self.follow_names_but(&[], cx);
-    }
-    /// [`Self::follow_names`] at a reopen: the wordings its review left
-    /// off are not proposed again (#1527 Decision 55).
-    pub(crate) fn follow_names_at_open(&mut self, cx: &mut Context<Self>) {
-        let off = self.pii.review.left_off().to_vec();
-        self.follow_names_but(&off, cx);
+        self.render_names(cx);
+        let text = self.editor.read(cx).text().to_owned();
+        if self.pii.review.propose_known(&text) > 0 {
+            self.review_changed(cx);
+        }
+        cx.notify();
     }
     /// Read its table as stored, before an action: whether another handle
     /// changed it since. None, the error told, when it can't be read.
@@ -102,14 +98,6 @@ impl DocumentView {
             cx.notify();
         }
         same
-    }
-    fn follow_names_but(&mut self, left_off: &[NameRef], cx: &mut Context<Self>) {
-        self.render_names(cx);
-        let text = self.editor.read(cx).text().to_owned();
-        if self.pii.review.propose_known_but(&text, left_off) > 0 {
-            self.review_changed(cx);
-        }
-        cx.notify();
     }
     /// Render the text as the table shows its names now. Whether it changed.
     pub(crate) fn render_names(&mut self, cx: &mut Context<Self>) -> bool {

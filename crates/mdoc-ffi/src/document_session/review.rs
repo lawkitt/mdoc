@@ -272,7 +272,7 @@ impl ReviewText {
     /// Its door's table as it is now, followed (#1696): a rename, merge,
     /// unmerge or Forget made elsewhere shows in its text, as replaced
     /// occurrences show their names' aliases now (Decision 54). No step:
-    /// its edits, Undo and `left_off` stay, and a state Undo or Redo
+    /// its edits and Undo stay, and a state Undo or Redo
     /// reaches later is brought in line too. False when its door has not
     /// changed since it last followed.
     pub(crate) fn follow(&mut self) -> Result<bool, CoreError> {
@@ -317,17 +317,11 @@ impl ReviewText {
     }
 
     /// The names its door holds that it lacks, proposed: another
-    /// document's, or those a review begun elsewhere joins. No step.
+    /// document's, those a review begun elsewhere joins, or a wording
+    /// whose mark here Undo took back (#1955, decision 11). No step.
     pub(crate) fn propose_door_names(&mut self) {
-        self.propose_door_names_but(&[]);
-    }
-
-    /// Its door's names it lacks proposed, but for the wordings
-    /// `left_off` names: a mark here Undo took back stays off until
-    /// another document names it (#1527 Decision 55).
-    pub(crate) fn propose_door_names_but(&mut self, left_off: &[mdoc_pii::names::NameRef]) {
         let text = self.text.clone();
-        if self.review.propose_known_but(&text, left_off) > 0 {
+        if self.review.propose_known(&text) > 0 {
             self.sync_ids();
         }
     }
@@ -998,7 +992,6 @@ fn referred(saved: &SavedReview) -> HashSet<String> {
                 .iter()
                 .flat_map(|(a, b)| [a.clone(), b.clone()]),
         )
-        .chain(saved.left_off.iter().map(|r| r.name.clone()))
         .collect()
 }
 

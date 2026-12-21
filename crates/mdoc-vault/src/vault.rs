@@ -1284,6 +1284,38 @@ impl Access {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The names `owner`'s documents other than `besides` refer to, as
+    /// the folder has them now ([`Vault::names_in_use`]).
+    pub(crate) fn names_used_besides(
+        &self,
+        owner: &Owner,
+        besides: &str,
+    ) -> Result<HashSet<NameId>, VaultError> {
+        let _lock = self.held_lock()?;
+        let mut state = self.state();
+        state.manifest.check(&self.sealer, &self.root)?;
+        let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
+        let members: Vec<&DocumentSummary> = (documents)
+            .filter(|summary| match owner {
+                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
+                Owner::Document(id) => summary.id == *id && summary.project.is_none(),
+            })
+            .collect();
+        // Its replies, the acting document's own among them, read what
+        // their tokens bound.
+        let replies = (state.manifest.replies.ok.values())
+            .map(|entry| &entry.summary)
+            .filter(|reply| match &reply.owner {
+                ReplyOwner::Project(id) => *owner == Owner::Project(id.clone()),
+                ReplyOwner::Document(id) => members.iter().any(|member| member.id == *id),
+            });
+        Ok((members.iter())
+            .filter(|summary| summary.id != besides)
+            .flat_map(|summary| summary.names.iter().cloned())
+            .chain(replies.flat_map(|reply| reply.names.iter().cloned()))
+            .collect())
+    }
+
     fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
         (self.shared.names)
             .lock()

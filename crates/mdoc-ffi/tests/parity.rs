@@ -86,7 +86,7 @@ fn propose_names(review: &mut Review, names: &[Captured], source: &str) {
         door.new_name(name.category, &wordings, Some(&name.alias))
             .unwrap();
     }
-    review.propose_known_but(source, &[]);
+    review.propose_known(source);
 }
 
 // ---- The desktop's GUI-free path ------------------------------------------

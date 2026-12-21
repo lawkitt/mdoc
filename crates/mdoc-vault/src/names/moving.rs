@@ -387,7 +387,6 @@ pub fn carry(
         wording: (from.name(&r.name).and_then(|name| name.now(&r.wording)))
             .map_or_else(|| r.wording.clone(), |(now, _)| now.clone()),
     };
-    review.left_off.clear();
     let (review, text) = review.rendered(carried.text, &now, &alias);
     let mut moved = carried.handoffs.to_vec();
     if !collided.is_empty() {

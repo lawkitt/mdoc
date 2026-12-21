@@ -173,7 +173,7 @@ clipboard actions. Avoid "tray" for it.
 
 **Ready document**: its text matches the fingerprint saved with no proposals
 left after a scan (below the phones' floor, every name decided and checked by
-hand) and holds no known name, Unfiled Keeps aside.
+hand) and holds no known name, Not a name and Unfiled Keeps aside.
 
 **Comparison**: Text beside Original, or read-only beside For AI, opened with
 Compare. Avoid "diff", "side by side".

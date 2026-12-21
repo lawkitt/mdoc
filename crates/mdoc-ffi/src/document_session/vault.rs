@@ -195,7 +195,7 @@ impl DocumentSession {
     /// during the save is not recorded as saved: save before replacing it.
     /// Its names as its owner's table holds them now (#1696): a rename,
     /// merge or Forget made through another handle, window or document
-    /// shows in its text, its edits, Undo and `left_off` kept; a Forget
+    /// shows in its text, its edits and Undo kept; a Forget
     /// writes no wording back. The host calls it when the document comes to
     /// the front and after a names-list action, and shows the snapshot.
     /// It reads the table through the door the session acts through,
@@ -669,10 +669,9 @@ fn open_review(
         // does not open is refused, never rebuilt from its aliases: a save
         // would overwrite what it holds (Codex on #1693, finding 2).
         Some(saved) => {
-            let left_off = saved.left_off.clone();
             review.reopen_now(saved)?;
             review.propose_set_aside();
-            review.propose_door_names_but(&left_off);
+            review.propose_door_names();
         }
         // No review saved (a record whose first write is still to come):
         // its text holds no alias, and its owner's names are proposed.

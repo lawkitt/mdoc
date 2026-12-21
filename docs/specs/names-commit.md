@@ -113,9 +113,14 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   name the reply's owner forgot.
 - So what is put together is read under one `.lock`, after any
   `commit.enc` is finished: a reply, its owner and that owner's table
-  (`reply_names`; `names_table` for a reply not saved yet); a Document,
-  its table and the summaries its `left_off` is read against
-  (`text_for_ai`, `text_for_ai_in`, `known_identities`, `readiness`).
+  (`reply_names`; `names_table` for a reply not saved yet); a Document
+  and its table (`text_for_ai`, `text_for_ai_in`, `known_identities`,
+  `readiness`).
+- An Undo of a hand mark asks the door whether another document of its
+  owner or a reply of the owner uses the name (`Names::used_besides`):
+  the Vault's door reads the manifest rescanned under the lock,
+  `DocumentSummary.names` and `ReplySummary.names`, and a manifest it
+  cannot read counts as a use ([names-saved.md](names-saved.md)).
 - A reply's save, and its edit, read the table and write the reply under
   one lock.
 - Outside an open document a reply is restored from `reply_names`, read
@@ -127,11 +132,6 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   `record_ai_read` answers `Ok(None)` when it moved, as for the Document's
   and the Project's. A name made in the Project between the check and the
   release bumps neither of those two.
-- Nor does another document's save that starts using a name this text
-  sends as a `left_off` wording ([names-saved.md](names-saved.md)). So
-  `record_ai_read` reads again, under its lock and from the manifest
-  rescanned then (Decision 77), whether each such wording is still excused, and answers
-  `Ok(None)` when one is not.
 
 ## The owner check
 

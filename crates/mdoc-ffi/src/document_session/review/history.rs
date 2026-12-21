@@ -228,9 +228,12 @@ impl ReviewText {
         self.reconcile(true);
         self.render_followed();
         self.keep_forgotten(&forgotten, from);
-        // A wording whose every mark it took back is left off until marked
-        // again (#1527 Decision 55). Redo needs no call: its mark ends it.
-        self.review.took_back(marked);
+        // A known wording whose mark it took back is a proposal again
+        // (#1955, decision 11).
+        let text = self.text.clone();
+        if self.review.propose_taken_back(&text, marked) > 0 {
+            self.sync_ids();
+        }
         true
     }
 

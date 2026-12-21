@@ -62,7 +62,7 @@ impl DocumentView {
     }
     pub(crate) fn known_identities(&self) -> Restorable {
         let review = &self.pii.review;
-        let off = self.left_off();
+        let off = self.not_names();
         let mut names = review.names().names();
         for name in &mut names {
             let id = name.id.clone();
@@ -81,11 +81,11 @@ impl DocumentView {
             .collect();
         Restorable { names, pending }
     }
-    /// Pending mentions as readiness counts them: a wording an Undo left
-    /// off here is proposed but excused (#1527 Decision 55).
+    /// Pending mentions as readiness counts them: a wording marked Not a
+    /// name here is excused.
     pub(crate) fn pending(&self) -> usize {
         let review = &self.pii.review;
-        let off = self.left_off();
+        let off = self.not_names();
         (review.variants().iter())
             .filter(|variant| {
                 let key = review.identity(variant.identity).map(|i| i.key.as_str());
@@ -94,27 +94,16 @@ impl DocumentView {
             .map(|variant| variant.mentions.len())
             .sum()
     }
-    /// Whether a name's wording is one an Undo left off here (#1527
-    /// Decision 55) or one this document took off as Not a name, by the
-    /// name's group and the wording.
-    fn left_off(&self) -> impl Fn(&str, &str) -> bool {
+    /// Whether a name's wording is one this document took off as Not a
+    /// name, by the name's group and the wording.
+    fn not_names(&self) -> impl Fn(&str, &str) -> bool {
         let review = &self.pii.review;
         let door = review.names();
         let group = {
             let door = door.clone();
             move |key: &str| door.shown(key).map(|root| root.id)
         };
-        // A Redo, or a new mark, of a wording marks it again: it is left
-        // off no more.
-        let marks = review.marks();
-        let held = review.marks_hold(&marks);
-        let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
-            .filter(|left| !held(left))
-            .filter_map(|left| {
-                let wording = door.name(&left.name)?.text(&left.wording)?.clone();
-                Some((group(&left.name)?, wording))
-            })
-            .collect();
+        let mut left_off: Vec<(String, Arc<str>)> = Vec::new();
         // Not a name is the document's own mark: its wording is not
         // counted, whatever other documents do (names-saved.md).
         left_off.extend(
@@ -139,15 +128,16 @@ impl DocumentView {
             excused.extend(review.kept_mentions().into_iter().map(|(range, ..)| range));
         }
         // Its replaced occurrences hold aliases: a lone word is never read
-        // in one, nor anywhere else by an alias's spelling (#1958).
-        let replaced: Vec<_> = (review.applied().iter())
-            .map(|applied| applied.range.clone())
-            .collect();
-        RestoreMap::from_restorable(self.known_identities()).known_names_except(
-            self.editor.read(cx).text(),
-            &excused,
-            &replaced,
-        )
+        // in one, nor anywhere else by an alias's spelling (#1958); a
+        // wording one covers in part counts (#1955, decision 11).
+        let marks = mdoc_pii::restore::Marks {
+            replaced: (review.applied().iter())
+                .map(|applied| (applied.range.clone(), applied.step.original()))
+                .collect(),
+            excused,
+        };
+        let names = RestoreMap::from_restorable(self.known_identities());
+        mdoc_pii::restore::unmarked(self.editor.read(cx).text(), &names, &marks)
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.

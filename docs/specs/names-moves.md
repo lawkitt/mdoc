@@ -68,7 +68,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   matched, whom the destination does not hold and the user decided nothing
   about: their pending mentions come as finds of no name (#1781, #1820).
   Of anyone else, all come.
-- An exclusion, a `left_off` reference and an `owners` pair bring no
+- An exclusion and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
   never used.
 - A name comes with the wordings the review's references stand for now, and
@@ -87,7 +87,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   ([2026-12-20](https://github.com/lawkitt/mdoc/issues/1960#issuecomment-7890284889)).
   A find of one forgotten where it goes comes as a find of no name.
 - The saved review's text takes the alias each name shows where it goes, a
-  forgotten name's own included; `left_off` is cleared.
+  forgotten name's own included.
 
 ## Admitting
 

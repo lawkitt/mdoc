@@ -92,7 +92,7 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 21] = [
+const KNOWN: [(&str, &str, u32); 17] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
@@ -173,30 +173,10 @@ const KNOWN: [(&str, &str, u32); 21] = [
         2007,
     ),
     (
-        "A: doc Mr Ann Lee met Bob. Lee paid. \
-         / B: doc Mr Ann Lee came. Mr Ann Lee ran. Alex sat. \
-         / B: scan Ann Lee|Ann Lee|Ann Lee / A: scan Lee|Bob|Ann Lee / B: mark Mr Ann Lee \
-         / A: forget Ann Lee / A: all / B: undo",
-        "an alias restores its own words",
-        2007,
-    ),
-    (
         "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Lee / A: mark Mr Ann Lee \
          / A: scan Ann Lee / A: undo",
         "a lone surname is its own letter's",
         2007,
-    ),
-    (
-        "A: doc Dee met 12 Harbour Street, Leeds. / B: doc Dee paid 12 Harbour Street, Leeds today. \
-         / A: scan Leeds / B: scan 12 Harbour Street, Leeds / A: all / B: all / A: copy",
-        "an exit sends no word the user did not mark",
-        2001,
-    ),
-    (
-        "A: doc Elm Row LLP paid Dee. Elm sat. / B: doc Elm Row LLP paid Dee. Elm sat. \
-         / A: scan Elm|Dee / A: all / B: scan Elm|Elm Row LLP / B: all / A: copy",
-        "an exit sends no word the user did not mark",
-        2001,
     ),
     (
         "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
@@ -218,14 +198,6 @@ const KNOWN: [(&str, &str, u32); 21] = [
         "a reply restores only what an exit carried",
         1961,
     ),
-    // #1990's class: an Undo of a mark leaves the Project's wording in the
-    // text, and Decision 55 lets it leave (decision 11 removes it).
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Bob / A: all / A: mark Lee \
-         / A: undo / A: copy",
-        "an exit sends no word the user did not mark",
-        1990,
-    ),
     // A custom alias that spells another name's wording in the text is
     // proposed as that name.
     (
@@ -233,6 +205,33 @@ const KNOWN: [(&str, &str, u32); 21] = [
          / A: rename Bob|Alex",
         "the text stays",
         2016,
+    ),
+];
+
+/// Sequences that broke a rule once, each with the issue that fixed it:
+/// each part plays its share, and each must break none now.
+const FIXED: [(&str, u32); 4] = [
+    (
+        "A: doc Dee met 12 Harbour Street, Leeds. / B: doc Dee paid 12 Harbour Street, Leeds today. \
+         / A: scan Leeds / B: scan 12 Harbour Street, Leeds / A: all / B: all / A: copy",
+        2001,
+    ),
+    (
+        "A: doc Elm Row LLP paid Dee. Elm sat. / B: doc Elm Row LLP paid Dee. Elm sat. \
+         / A: scan Elm|Dee / A: all / B: scan Elm|Elm Row LLP / B: all / A: copy",
+        2001,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Bob / A: all / A: mark Lee \
+         / A: undo / A: copy",
+        1990,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. \
+         / B: doc Mr Ann Lee came. Mr Ann Lee ran. Alex sat. \
+         / B: scan Ann Lee|Ann Lee|Ann Lee / A: scan Lee|Bob|Ann Lee / B: mark Mr Ann Lee \
+         / A: forget Ann Lee / A: all / B: undo",
+        2007,
     ),
 ];
 
@@ -525,7 +524,19 @@ impl Walk {
         (self.letters.open.iter())
             .map(|(name, letter)| {
                 let places = places(letter, &self.texts[name], self.corrected);
-                let places = places.map_err(|why| ("the text stays", format!("{name}: {why}")))?;
+                let mut places =
+                    places.map_err(|why| ("the text stays", format!("{name}: {why}")))?;
+                // Forgotten by the walk's own record of its Forgets (reader
+                // O, item 2), not by the words the text shows.
+                let place = self.place_of(name);
+                let table = self.table(&place);
+                for p in places
+                    .iter_mut()
+                    .filter(|p| p.state == MentionState::Replaced)
+                {
+                    let held = holder(&table, &p.alias).and_then(|id| root(&table, &id));
+                    p.forgotten = held.is_some_and(|root| self.forgot_in(&place, &table, &root));
+                }
                 Ok((name.clone(), places))
             })
             .collect()
@@ -681,7 +692,7 @@ impl Walk {
         let shows: Vec<(String, String, String)> = (views[letter].iter())
             .filter(|p| p.state == MentionState::Replaced && !p.forgotten)
             .filter_map(|p| {
-                let name = holder(&table, &p.alias)?;
+                let name = own_name(&table, &p.words, &p.alias)?;
                 Some((p.alias.clone(), p.words.clone(), name))
             })
             .collect();
@@ -953,9 +964,15 @@ impl Walk {
         let snapshot = self.letters.open[letter].snapshot().unwrap();
         let mut rest = body.to_owned();
         if snapshot.text == body {
+            // Only where the text holds the mention's alias (reader O,
+            // item 2): a Replaced range showing words is no alias.
             for m in mentions(&self.letters.open[letter]).iter().rev() {
-                if m.state == MentionState::Replaced {
-                    let at = m.range.start as usize..m.range.end as usize;
+                let at = m.range.start as usize..m.range.end as usize;
+                let alias = m
+                    .alias
+                    .as_deref()
+                    .filter(|a| rest.get(at.clone()) == Some(*a));
+                if m.state == MentionState::Replaced && alias.is_some() {
                     rest.replace_range(at.clone(), &" ".repeat(at.len()));
                 }
             }
@@ -1339,6 +1356,24 @@ fn holder(table: &[NameView], alias: &str) -> Option<String> {
     (table.iter().find(|n| n.alias == alias)).map(|n| n.id.to_string())
 }
 
+/// The name a replaced mention of `words` stood for, read apart from its
+/// group (reader O, item 1): the one name holding the words, else the one
+/// of them in the group of the alias's holder, else that holder. Groups are
+/// compared when a reply is read.
+fn own_name(table: &[NameView], words: &str, alias: &str) -> Option<String> {
+    let held = holder(table, alias)?;
+    let group = root(table, &held);
+    let holding: Vec<&NameView> = (table.iter())
+        .filter(|n| !n.forgotten && n.wordings.iter().any(|(_, w)| &**w == words))
+        .collect();
+    match holding.as_slice() {
+        [one] => Some(one.id.to_string()),
+        many => (many.iter())
+            .find(|n| root(table, &n.id) == group)
+            .map_or(Some(held), |n| Some(n.id.to_string())),
+    }
+}
+
 /// The name `id`'s group shows as in `table`: the end of its links.
 fn root(table: &[NameView], id: &str) -> Option<String> {
     let mut at = table.iter().find(|n| *n.id == *id)?;
@@ -1521,6 +1556,10 @@ fn part(part: u64, parts: u64) {
     for (script, rule, issue) in known.filter(|_| !one_rule) {
         let broken = play(script).0.map(|(rule, _)| rule);
         assert_eq!(broken, Some(*rule), "#{issue}, fixed? {script}");
+    }
+    for (script, issue) in FIXED.iter().skip(part as usize).step_by(parts as usize) {
+        let broken = play(script).0;
+        assert_eq!(broken, None, "#{issue} again: {script}");
     }
     // The short run's seeds break no rule now: one that breaks a known one
     // is shortened before it is matched, a cost each run, and its steps play

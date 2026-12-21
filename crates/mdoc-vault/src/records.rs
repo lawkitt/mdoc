@@ -346,12 +346,6 @@ pub struct DocumentSummary {
     /// here, a Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
-    /// The names it hides: its replaced occurrences' and its assignments',
-    /// each once, sorted. Another document of its owner may send a wording
-    /// of a group none of them hides written out, if it kept or left it
-    /// off (#1527 Decision 55).
-    #[serde(default)]
-    pub hidden: Vec<NameId>,
 }
 
 impl DocumentSummary {
@@ -369,7 +363,6 @@ impl DocumentSummary {
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
             names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
-            hidden: (document.review.as_ref()).map_or_else(Vec::new, names_hidden),
         }
     }
 }
@@ -392,16 +385,6 @@ fn names_used(review: &SavedReview) -> Vec<NameId> {
                 .chain(&wording.own)
         })
         .chain(review.applied.iter().map(|applied| &applied.name.name))
-        .chain(review.assignments.iter().map(|assignment| &assignment.name))
-        .collect();
-    names.into_iter().cloned().collect()
-}
-
-/// The names `review` hides: its replaced occurrences' and its
-/// assignments', each once, sorted.
-fn names_hidden(review: &SavedReview) -> Vec<NameId> {
-    let names: std::collections::BTreeSet<&NameId> = (review.applied.iter())
-        .map(|applied| &applied.name.name)
         .chain(review.assignments.iter().map(|assignment| &assignment.name))
         .collect();
     names.into_iter().cloned().collect()
@@ -499,8 +482,8 @@ pub struct ReplySummary {
     pub title: String,
     pub source_app: Option<String>,
     pub created: u64,
-    /// The names its tokens read, each once, sorted: what a `left_off`
-    /// wording of its document is read against (Decision 55).
+    /// The names its tokens read, each once, sorted: an Undo of a mark
+    /// hands back no wording of theirs (Q5 on #1961).
     #[serde(default)]
     pub names: Vec<NameId>,
 }
