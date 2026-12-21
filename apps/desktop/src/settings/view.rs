@@ -331,7 +331,7 @@ impl Panel {
     }
 
     fn appearance_section(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        self.setting_row(
+        Self::setting_line(
             t(text::APPEARANCE),
             t(text::APPEARANCE_DESCRIPTION),
             div()
@@ -392,6 +392,7 @@ impl Panel {
                 ),
             theme,
         )
+        .flex_wrap()
     }
 
     /// Whether rows continue above and below the page's viewport, from its
@@ -463,6 +464,17 @@ impl Panel {
         control: impl IntoElement,
         theme: Theme,
     ) -> AnyElement {
+        Self::setting_line(title, description, control, theme).into_any_element()
+    }
+
+    // The two segmented choices can wrap onto their own line. Give the
+    // explanation enough space to read before trying to fit both across.
+    fn setting_line(
+        title: &'static str,
+        description: impl Into<gpui::SharedString>,
+        control: impl IntoElement,
+        theme: Theme,
+    ) -> gpui::Div {
         div()
             .flex()
             .items_center()
@@ -473,6 +485,7 @@ impl Panel {
             .child(
                 div()
                     .flex_1()
+                    .flex_basis(px(200.))
                     .min_w_0()
                     .flex()
                     .flex_col()
@@ -490,7 +503,6 @@ impl Panel {
                     ),
             )
             .child(div().flex_shrink_0().child(control))
-            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -674,7 +686,7 @@ impl Panel {
     fn interface_size_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         use mdoc_store::settings::InterfaceSize;
         let current = self.draft.general.interface_size;
-        self.setting_row(
+        Self::setting_line(
             t(text::INTERFACE_SIZE),
             t(text::INTERFACE_SIZE_DESCRIPTION),
             div()
@@ -704,6 +716,8 @@ impl Panel {
                 ),
             theme,
         )
+        .flex_wrap()
+        .into_any_element()
     }
 
     /// Detection's threshold as three steps (#1430): fewer matches is a
