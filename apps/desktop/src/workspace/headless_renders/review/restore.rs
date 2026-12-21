@@ -161,13 +161,19 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
                 pinned: false,
             })
             .map_err(|e| e.to_string())?;
-        let table = (vault.names(&mdoc_vault::Owner::Project(project.id.clone())))
-            .map_err(|e| e.to_string())?;
-        for (category, alias, originals) in &names {
-            let originals: Vec<&str> = originals.iter().map(String::as_str).collect();
-            mdoc_pii::names::Names::new_name(&*table, *category, &originals, Some(alias))
-                .map_err(|e| format!("{e:?}"))?;
-        }
+        // Come as a new document's names do, with the aliases a scan gave
+        // them there: the user gives no one a generated one.
+        let incoming = mdoc_vault::names::Incoming {
+            names: (names.iter())
+                .map(|(category, alias, originals)| {
+                    let words: Vec<&str> = originals.iter().map(String::as_str).collect();
+                    mdoc_vault::names::IncomingName::new(alias, *category, &words)
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let owner = mdoc_vault::Owner::Project(project.id.clone());
+        (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
         // The text sent, copied by hand: its aliases are the ones a reply
         // restores (#1955 decision 9).
         let sent = include_str!("../../../../../../tests/fixtures/restore/claude-en/sent.md");
