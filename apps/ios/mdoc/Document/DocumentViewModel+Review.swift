@@ -123,7 +123,8 @@ extension DocumentViewModel {
     /// Replace or Keep in the bar's scope, then on to the next undecided
     /// candidate; the last decision ends review with All reviewed.
     func decideCurrent(_ decision: Decision) {
-        guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        guard let candidate = reviewedCandidate, !reviewWaitsForJob(), decision != .keep || offersKeep
+        else { return }
         // A decided name changes in place, as the card's Keep instead and
         // Replace instead do (ADR 0101), from the long press, K and Return
         // too (#678); deciding it as it is changes nothing.

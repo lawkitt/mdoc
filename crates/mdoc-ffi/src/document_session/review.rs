@@ -235,8 +235,13 @@ impl ReviewText {
         let (saved, text) = saved.rendered(&self.text, &NameRef::clone, &alias);
         if text != self.text {
             let dismissed = std::mem::take(&mut self.dismissed);
+            // Exits before the first save stay for it, each alias as it
+            // left and the name id it stood for, whatever alias that name
+            // shows as now (reader R on #2014, R1).
+            let exits = std::mem::take(&mut self.unsaved_exits);
             *self = Self::new(text);
             self.dismissed = dismissed;
+            self.unsaved_exits = exits;
             self.set_door(door);
         }
         self.reopen(saved)

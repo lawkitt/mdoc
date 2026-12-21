@@ -264,17 +264,14 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
     let (_, body) = copied.split_once("\n\n---\n\n").unwrap();
     let reply = format!("Summary of the agreement:\n\n{body}");
     let desktop = RestoreMap::from_names(review.names().names()).restore_in_place(&reply);
-    let restored = session.restore_reply(reply).unwrap();
-    assert_eq!(restored.text, desktop.text);
-    assert_eq!(restored.values, desktop.values as u64);
     assert_eq!(
-        restored.text,
+        desktop.text,
         format!(
             "Summary of the agreement:\n\n{}",
             markdown.replacen("Maya brought", "Maya Bennett brought", 1)
         )
     );
-    golden("settlement-docx/restored.md", &restored.text);
+    golden("settlement-docx/restored.md", &desktop.text);
 }
 
 // ---- Through the Vault ----------------------------------------------------
@@ -362,7 +359,11 @@ fn the_captured_claude_round_trip_matches_desktop_through_the_vault() {
     let expected = read(&capture.join("expected.md"));
     let desktop = RestoreMap::from_names(review.names().names()).restore_in_place(&reply);
     assert_eq!(desktop.text, expected);
-    let restored = reopened.restore_reply(reply.clone()).unwrap();
+    // The copy for AI above was recorded: the reply reads by it.
+    let from = SharedFrom::Document {
+        id: saved.id.clone(),
+    };
+    let restored = vault.restore_text(from, reply.clone()).unwrap();
     assert_eq!(restored.text, expected);
     assert_eq!(restored.values, desktop.values as u64);
     assert_eq!(restored.unrecognised, 0);

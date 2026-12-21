@@ -1,9 +1,13 @@
 //! Shared records: a byte range in a document's text, and a reply restored
 //! in place, which the session and the Vault's replies both give.
+#[cfg(test)]
 use std::collections::HashMap;
 
+#[cfg(test)]
 use mdoc_pii::names::NameView;
-use mdoc_pii::restore::{RestoreMap, RestoredText};
+#[cfg(test)]
+use mdoc_pii::restore::RestoreMap;
+use mdoc_pii::restore::RestoredText;
 
 /// A byte range in UTF-8 text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
@@ -44,6 +48,7 @@ impl RestoredReply {
     /// generated alias (`PERSON-2` custom for one, `PERSON_2` for another),
     /// and stays as written when that name is forgotten; any other token
     /// reads as the map reads it.
+    #[cfg(test)]
     pub(crate) fn of_names(names: Vec<NameView>, reply: &str) -> Self {
         let mut spelled: HashMap<String, String> = HashMap::new();
         for name in &names {

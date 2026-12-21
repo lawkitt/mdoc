@@ -1409,7 +1409,6 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// document: its Project's, or its own while Unfiled (#1091 Decision
     /// 4), and the Reply pane shows it.
     func restoreReply(_ reply: String) throws -> DocumentSnapshot {
-        _ = try core { try ffi.restoreReply(reply: reply) }
         // What the reply restores with is saved first, a first save the
         // locked phone held back too, which makes its Vault id (review 4).
         try saveChanges()

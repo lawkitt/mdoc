@@ -408,6 +408,7 @@ private struct ReviewButtons: View {
             case .replace: Text(all ? "Replace all \(count)" : "Replace")
             case .keepInstead: Text("Keep instead")
             case .replaceInstead: Text("Replace instead")
+            case .notAName: Text("Not a name")
             case .next:
                 HStack(spacing: Space.xxs) {
                     Text(model.documentIsDone ? "Done" : "Next")
@@ -416,7 +417,7 @@ private struct ReviewButtons: View {
                             .accessibilityHidden(true)
                     }
                 }
-            case .replaceThisOne, .sameAs, .changeCategory, .fixWords, .notAName:
+            case .replaceThisOne, .sameAs, .changeCategory, .fixWords:
                 EmptyView()
             }
         }

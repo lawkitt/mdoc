@@ -393,7 +393,17 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let restored = crate::shelf::restore_clipboard(&text, names);
+        // The window reads it as a reply to this document (correction 6).
+        cx.emit(crate::workspace::TabEvent::RestoreClipboard(text));
+    }
+    /// What came of Restore Clipboard over the clipboard's `text`.
+    pub(crate) fn clipboard_restored(
+        &mut self,
+        text: &str,
+        restored: mdoc_pii::restore::RestoredText,
+        cx: &mut Context<Self>,
+    ) {
+        let restored = crate::shelf::ClipboardRestore::of(restored);
         if restored.text != text {
             crate::app::clipboard::write(
                 cx,

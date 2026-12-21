@@ -1089,3 +1089,22 @@ fn review_of(vault: &Vault, owner: &Owner, applied: &[(Range<usize>, &str)]) -> 
         ..Default::default()
     }
 }
+
+/// Review of #2014, finding 6: a deleted Project's records count a loose
+/// spelling of a generated alias (`person-1` for `PERSON_1`) as they count
+/// it written exactly: tied with a live Project that handed it out, the
+/// reply's place is not picked.
+#[test]
+fn a_deleted_projects_records_read_a_loose_spelling_too() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (first, gone, _) = letter(&vault);
+    let (second, _, _) = letter(&vault);
+    vault.hand_out(&first).unwrap();
+    vault.hand_out(&second).unwrap();
+    (vault.delete_project(&gone, mdoc_vault::ProjectDocuments::MoveToUnfiled)).unwrap();
+    for reply in ["PERSON_1 agreed.", "person-1 agreed."] {
+        let places = vault.reply_places(reply).unwrap();
+        assert_eq!(places, [], "{reply}");
+    }
+}

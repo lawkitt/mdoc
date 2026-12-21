@@ -1282,3 +1282,50 @@ fn a_pasted_alias_no_exit_carried_restores_no_one_until_who_is(cx: &mut TestAppC
 fn id_again(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     cx.update(|_, cx| tabs.read(cx).reply_page.as_ref().unwrap().id().to_string())
 }
+
+/// Review of #2014, finding 7: a hand copy's record reads its aliases as
+/// the tab showed them when it was copied. A move that lands before the
+/// record is written, into a Project where its alias is another person's,
+/// never makes the record name that one.
+#[gpui::test]
+fn a_hand_copy_records_its_aliases_as_they_were_copied(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    let receipt = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Boris Ivanov paid.",
+        &[("Boris Ivanov", Person)],
+    );
+    let project = new_project(&tabs, cx, receipt);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &[("Anna Petrova", Person)],
+    );
+    settle(cx);
+    let view = active(&tabs, cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(lease, cx).unwrap());
+    let vault = vault(&tabs, cx);
+    let own = mdoc_vault::Owner::Document(document.as_str().to_string());
+    let anna = vault.names(&own).unwrap().table().views()[0].id.clone();
+    // Copied; the move into the Brief, where PERSON_1 is Boris, is asked
+    // before its record is written.
+    view.update_in(cx, |view, window, cx| {
+        view.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+    });
+    move_tab(&tabs, cx, lease, Some(&project));
+    settle(cx);
+    let records = vault.records(document.as_str()).unwrap();
+    let person_1: Vec<_> = (records.iter().flat_map(|r| &r.aliases))
+        .filter(|handed| handed.alias == "PERSON_1")
+        .map(|handed| handed.name.clone())
+        .collect();
+    assert_eq!(person_1, [Some(anna)]);
+}

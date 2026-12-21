@@ -94,6 +94,84 @@ fn a_wording_replaced_in_part_is_not_marked() {
     assert!(vault.text_for_ai(&letter).is_err());
 }
 
+/// A wording hidden in part blocks in capitals, across two of its
+/// document's aliases, and beside a character reference; two aliases put
+/// back side by side never spell a third name that blocks (review of
+/// #2014, findings 2 and 3).
+#[test]
+fn a_wording_hidden_in_part_blocks_however_it_is_written() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    // The second Project knows "12" alone too, so "12" written out would
+    // block by itself in the first.
+    let projects = ["Matter", "Lease"].map(|p| common::new_project(&vault, p, &[]).id);
+    let doors = projects
+        .each_ref()
+        .map(|p| vault.names(&Owner::Project(p.clone())).unwrap());
+    let new = |at: usize, category, wording| {
+        doors[at].new_name(category, &[wording], None).unwrap()[0].clone()
+    };
+    let leeds = new(0, Category::Address, "Leeds");
+    new(0, Category::Address, "12 Harbour Street, Leeds");
+    let ann = new(0, Category::Person, "Ann");
+    let lee = new(0, Category::Person, "Lee");
+    new(0, Category::Person, "Ann Lee");
+    let leeds_too = new(1, Category::Address, "Leeds");
+    let number = new(1, Category::Address, "12");
+    new(1, Category::Address, "12 Harbour Street, Leeds");
+    let alias = |at: usize, name: &NameRef| doors[at].name(&name.name).unwrap().alias;
+    let marked = |at: usize, text: &str, marks: &[&NameRef]| {
+        let letter = document(&vault, &projects[at], "");
+        let mut from = 0;
+        let mut applied = Vec::new();
+        for (id, name) in marks.iter().enumerate() {
+            let alias = alias(at, name);
+            let start = from + text[from..].find(&alias).unwrap();
+            from = start + alias.len();
+            applied.push(SavedApplied {
+                form_of: None,
+                id: id as u64 + 1,
+                range: start..from,
+                name: (*name).clone(),
+            });
+        }
+        let review = SavedReview {
+            applied,
+            next_id: 100,
+            ..Default::default()
+        };
+        (vault.update_document(&letter, |d| {
+            d.markdown = text.into();
+            d.review = Some(review);
+            d.scanned = true;
+            d.set_ready(true);
+        }))
+        .unwrap();
+        vault.readiness(&letter).unwrap()
+    };
+    let (l, n, l1) = (alias(0, &leeds), alias(1, &number), alias(1, &leeds_too));
+    for (at, text, marks) in [
+        (0, format!("Dee met 12 HARBOUR STREET, {l}."), vec![&leeds]),
+        (
+            1,
+            format!("Dee met {n} Harbour Street, {l1}."),
+            vec![&number, &leeds_too],
+        ),
+        (
+            0,
+            format!("Dee met 12 Harbour Street, {l} &amp; Co."),
+            vec![&leeds],
+        ),
+    ] {
+        assert!(!marked(at, &text, &marks).is_ready(), "{text}");
+    }
+    let text = format!("{} {} wrote.", alias(0, &ann), alias(0, &lee));
+    assert_eq!(marked(0, &text, &[&ann, &lee]), Readiness::Ready, "{text}");
+    // #2001's own case still blocks.
+    let text = format!("Dee met 12 Harbour Street, {l}.");
+    assert!(!marked(0, &text, &[&leeds]).is_ready(), "{text}");
+}
+
 /// Saved Ready as the review saves it: `text`, each occurrence of a
 /// wording of `marks` kept (Not a name when silent), and each "PERSON_1"
 /// replaced as `ann`.

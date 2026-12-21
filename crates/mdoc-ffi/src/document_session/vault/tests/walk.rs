@@ -181,7 +181,7 @@ const KNOWN: [(&str, &str, u32); 14] = [
         "A: doc Mr Ann Lee met Bob. Lee paid. / B: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
          / A: scan Ann|Mr Ann Lee|Mr Ann Lee / B: scan Lee|Lee / B: all / B: copy",
         "a refusal names its remedy",
-        2018,
+        2017,
     ),
     // A Not a name inside a known wording excuses only itself; no review
     // proposes the wording over it.
@@ -189,7 +189,7 @@ const KNOWN: [(&str, &str, u32); 14] = [
         "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Penrow|Bob Penrow \
          / A: fix Bob Penrow|Penrow / A: scan Bob Penrow|Bob / A: not Bob / A: copy",
         "a refusal names its remedy",
-        2018,
+        2017,
     ),
 ];
 
@@ -1387,7 +1387,7 @@ impl Walk {
         for (letter, places) in views {
             let replaced = |p: &&Place| p.state == MentionState::Replaced && !p.forgotten;
             for alias in places.iter().filter(replaced).map(|p| &p.alias) {
-                let read = self.letters.open[letter].restore_reply(alias.clone());
+                let read = self.letters.open[letter].table_reads(alias.clone());
                 let read = read.unwrap().text;
                 let word = (self.place_of(letter), alias.clone(), read);
                 if word.2 != *alias && !self.read.contains(&word) {

@@ -304,10 +304,7 @@ fn a_mention_moved_takes_its_own_name_s_words_in_every_order() {
             let moved = (held.iter()).find(|(a, _)| *a == alias).expect(&case);
             assert!(moved.1.split('|').any(|w| w == "Ann"), "{case}: {held:?}");
             assert!(!moved.1.contains("Lee"), "{case}: {held:?}");
-            let reply = claim
-                .restore_reply(format!("{alias} agreed."))
-                .unwrap()
-                .text;
+            let reply = claim.table_reads(format!("{alias} agreed.")).unwrap().text;
             assert!(!reply.contains("Lee"), "{case}: {reply}");
         }
     }

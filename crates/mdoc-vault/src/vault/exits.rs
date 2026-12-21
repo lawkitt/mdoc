@@ -190,6 +190,39 @@ impl Vault {
         }))
     }
 
+    /// What a hand copy of `text` from Document `document` carries, read
+    /// now: the owner it leaves under and each alias with the name it
+    /// reads there. A copy that records later, off the thread that made
+    /// it, records this ([`Self::record_read`]): a move or a rename landing
+    /// before its write never changes whom its aliases name (review of
+    /// #2014, finding 7).
+    pub fn read_exit(
+        &self,
+        document: &str,
+        text: &str,
+    ) -> Result<(Owner, Vec<HandedAlias>), VaultError> {
+        let _lock = self.access.lock_unless_held()?;
+        let owner = owner_of(&self.document(document)?);
+        let table = names::read_table(&self.access, &owner)?;
+        let aliases = exits::carried(&table, text, &[]);
+        Ok((owner, aliases))
+    }
+
+    /// Records the aliases [`Self::read_exit`] read, under the owner it
+    /// read them under.
+    pub fn record_read(
+        &self,
+        document: &str,
+        owner: &Owner,
+        aliases: Vec<HandedAlias>,
+    ) -> Result<(), VaultError> {
+        if !is_id(document) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        self.record_exit(&lock, owner, document, aliases, None)
+    }
+
     /// The exits Document `document` made before its first save, each the
     /// aliases [`exits::carried`] read then over its own table, whose ids
     /// its first save kept: recorded now, under the table it joined.
@@ -343,7 +376,13 @@ impl Vault {
                         .map(|written| alias_key(&views, written))
                         .collect()
                 }
-                None => HashSet::new(),
+                // No table to read it with: a loose spelling of a generated
+                // alias still reads as that alias; a custom one must be
+                // written as handed (review of #2014, finding 6).
+                None => (markdown.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')))
+                    .filter(|word| !word.is_empty())
+                    .map(|word| alias_key(&[], word))
+                    .collect(),
             };
             let count = (handed.iter())
                 .filter(|alias| shown.contains(*alias) || shows(markdown, alias))

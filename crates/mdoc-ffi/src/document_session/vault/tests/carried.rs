@@ -3,7 +3,7 @@
 //! and the names list: a forgotten name never comes back, and a move
 //! changes no name its destination held.
 use super::*;
-use crate::vault::{MoveAnswer, TableName};
+use crate::vault::{MoveAnswer, SharedFrom, TableName};
 
 fn names(vault: &Vault, project: &str) -> Vec<TableName> {
     vault.project_names(project.into()).unwrap()
@@ -240,4 +240,100 @@ fn a_new_alias_on_a_proposal_saves_after_a_move() {
         assert_eq!(in_order(&letter)[3].alias, Some(own), "{case}");
         assert_eq!(reopened(&vault, &id).1.text, view.text, "{case}");
     }
+}
+
+/// Reader R on #2014, R4: a copy for AI while Ann is merged into Bob gives
+/// one alias for both. After the Unmerge a reply's alias names no one, and
+/// still no one once Ann is forgotten, never Bob for words about the
+/// merged person.
+#[test]
+fn an_alias_copied_while_merged_names_no_one_after_the_unmerge_and_a_forget() {
+    use super::play::Letters;
+    for forget in [false, true] {
+        let mut letters = Letters::new();
+        letters.write("A", "Ann Lee met Bob Hart.");
+        letters.play("A", "scan Ann Lee|Bob Hart").unwrap();
+        letters.play("A", "all").unwrap();
+        letters.play("A", "list-merge Ann Lee|Bob Hart").unwrap();
+        let a = letters.open["A"].clone();
+        let id = a.save_into_vault(letters.vault.clone()).unwrap().id;
+        let sent = letters.vault.text_for_ai(id.clone()).unwrap();
+        let body = sent.rsplit("\n\n---\n\n").next().unwrap().to_string();
+        let alias = body.split(' ').next().unwrap().to_string();
+        letters.play("A", "unmerge Ann Lee").unwrap();
+        if forget {
+            letters.play("A", "forget Ann Lee").unwrap();
+        }
+        let answer = format!("{alias} will pay.");
+        let from = SharedFrom::Document { id: id.clone() };
+        let saved = letters
+            .vault
+            .save_reply(from, "Reply".into(), None, answer.clone());
+        let restored = letters.vault.restore_reply(saved.unwrap().id).unwrap().text;
+        assert_eq!(restored, answer, "forget: {forget}");
+    }
+}
+
+/// Reader R on #2014, R1: a letter not yet in a Project is copied by hand
+/// with Ann as PERSON_1, then joins a Project where Bob is PERSON_1, so Ann
+/// shows as PERSON_2 there. The copy's record still says PERSON_1 was Ann:
+/// a reply to it names Ann, never Bob.
+#[test]
+fn a_copy_before_a_join_is_recorded_for_the_name_it_carried() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let (_memo, memo) = saved(
+        &vault,
+        Some(&project),
+        "Bob Hart paid.",
+        &["Bob Hart"],
+        "Memo",
+    );
+    let letter = session("Ann Lee signed.", "Letter");
+    propose(&letter, &["Ann Lee"]);
+    let text = letter.replace_all().unwrap().text;
+    assert_eq!(text, "PERSON_1 signed.");
+    letter.record_copy(vault.clone(), text).unwrap();
+    letter.join_project(vault.clone(), project.clone()).unwrap();
+    assert_eq!(letter.snapshot().unwrap().text, "PERSON_2 signed.");
+    let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    let sent = vault.text_for_ai(memo.id.clone()).unwrap();
+    assert!(sent.ends_with("PERSON_1 paid."), "{sent}");
+    let from = SharedFrom::Document { id };
+    let info = vault.save_reply(from, "Reply".into(), None, "PERSON_1 signed twice.".into());
+    let restored = vault.restore_reply(info.unwrap().id).unwrap().text;
+    // Ann's record and Bob's disagree on PERSON_1 in the Project: no one.
+    assert_eq!(restored, "PERSON_1 signed twice.");
+}
+
+/// Reader R on #2014, R6, as the maintainer decided: a reply saved while
+/// Ann was merged into Bob keeps the name it showed after the Unmerge
+/// (decision 9.5); the same text pasted after it names no one.
+#[test]
+fn a_reply_saved_while_merged_keeps_its_name_after_the_unmerge() {
+    use super::play::Letters;
+    let mut letters = Letters::new();
+    letters.write("A", "Ann Lee met Bob Hart.");
+    letters.play("A", "scan Ann Lee|Bob Hart").unwrap();
+    letters.play("A", "all").unwrap();
+    letters.play("A", "list-merge Ann Lee|Bob Hart").unwrap();
+    let a = letters.open["A"].clone();
+    let id = a.save_into_vault(letters.vault.clone()).unwrap().id;
+    let sent = letters.vault.text_for_ai(id.clone()).unwrap();
+    let body = sent.rsplit("\n\n---\n\n").next().unwrap();
+    let answer = format!("{} will pay.", body.split(' ').next().unwrap());
+    let from = SharedFrom::Document { id };
+    let vault = letters.vault.clone();
+    let save = |text: &str| {
+        let info = vault.save_reply(from.clone(), "Reply".into(), None, text.into());
+        info.unwrap().id
+    };
+    let saved = save(&answer);
+    let merged = vault.restore_reply(saved.clone()).unwrap().text;
+    assert_eq!(merged, "Bob Hart will pay.");
+    letters.play("A", "unmerge Ann Lee").unwrap();
+    assert_eq!(vault.restore_reply(saved).unwrap().text, merged);
+    let pasted = save(&answer);
+    assert_eq!(vault.restore_reply(pasted).unwrap().text, answer);
 }

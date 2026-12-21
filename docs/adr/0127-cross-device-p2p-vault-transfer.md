@@ -1,18 +1,18 @@
 # Cross-device Vault transfer by sealed bundle
 
-Status: Accepted, 2026-11-23.
+Status: Accepted, 2026-11-23; amended 2026-12-21 ([#1961](https://github.com/lawkitt/mdoc/issues/1961)).
 
 ## Why
 
-People scan on a phone and continue on a desktop, and transfer is the only way to a new phone, since mobile files never reach a backup. With no accounts, servers or sync, a transfer is explicit: a Document, a Project or everything.
+People scan on a phone and continue on a desktop; transfer is also the only way to a new phone. With no accounts, servers or sync, a transfer is explicit: a Document, a Project or everything.
 
-The sender builds one bundle sealed under a one-time pairing key. Either device shows the key as a QR, since a desktop cannot scan a phone; between desktops it is pasted. The bundle travels over a direct local-network connection, or as a file the user moves. Sealing makes the carrier irrelevant, and neither route adds a dependency or contacts a third party.
+The sender builds one bundle sealed under a one-time pairing key. Either device shows the key as a QR, since a desktop cannot scan a phone; between desktops it is pasted. The bundle travels over a direct local-network connection, or as a file the user moves. Sealing makes the carrier irrelevant; neither route adds a dependency or a third party.
 
-Projects merge by identity id, each copy numbering in its own range ([ADR 0133](0133-an-identity-carries-one-id-everywhere.md)). An alias still pointing at two identities makes a separate copy: rewriting cannot reach text sent to an AI, and a late reply would restore as the wrong person. Each document records the hash of its last transfer, to tell one-sided edits from two-sided.
+Projects merge by identity id, each copy numbering in its own range ([ADR 0133](0133-an-identity-carries-one-id-everywhere.md)). An alias still pointing at two identities makes a separate copy: rewriting cannot reach text sent to an AI, and a late reply would restore as the wrong person. The bundle carries the exit records too: replies restore by them ([ADR 0134](0134-names-belong-to-the-project.md)). Each document records the hash of its last transfer, to tell one-sided edits from two-sided.
 
 ## Rejected
 
-- **`iroh` now:** its public relays are for hobby use only; its default build publishes the endpoint id and uses private Apple APIs; it adds 5 MB, `tokio` and 85 crates for what a local connection does alone.
+- **`iroh` now:** its public relays are for hobby use only; its default build publishes the endpoint id and uses private Apple APIs; it adds 5 MB, `tokio` and 85 crates.
 - **Go `tailcat`:** a Go toolchain on four platforms.
 - **Background sync:** accounts or daemons.
 

@@ -4,6 +4,13 @@ import SwiftUI
 /// Identities' rows (docs/specs/mobile.md, Identities): the line a name shows,
 /// what a tap, a swipe and a long press do, and in Select the ≡ handle.
 extension IdentitiesView {
+    /// VoiceOver's action that flips a name: Keep all for a replaced one,
+    /// or Not a name where no Keep is offered (#1914), else Replace all.
+    static func flip(_ identity: Identity, keeps: Bool) -> LocalizedStringKey {
+        guard identity.state == .replaced else { return "Replace all" }
+        return keeps ? "Keep all" : "Not a name"
+    }
+
     func row(_ identity: Identity) -> some View {
         let selected = selection.contains(identity.id)
         let line = rowLine(identity, selected: selected)
@@ -21,8 +28,12 @@ extension IdentitiesView {
             .accessibilityLabel(Text(Self.spoken(identity)))
             .accessibilityAddTraits(selecting ? (selected ? [.isSelected, .isButton] : .isButton) : .isButton)
             .accessibilityHint(Text(selecting ? "Selects it." : "Opens it in the review bar."))
-            .accessibilityAction(named: Text(identity.state == .replaced ? "Keep all" : "Replace all")) {
-                deciding([identity.id]) { model.toggle(identity) }
+            .accessibilityAction(named: Text(Self.flip(identity, keeps: model.offersKeep))) {
+                if identity.state == .replaced && !model.offersKeep {
+                    model.notAName(identities: [identity.id])
+                } else {
+                    deciding([identity.id]) { model.toggle(identity) }
+                }
             }
             .accessibilityAction(named: Text("Review this identity")) { onFocus(.identity(identity.id)) }
             .accessibilityAction(named: Text("Same as…")) { onPickSameAs(identity.id) }
@@ -55,8 +66,10 @@ extension IdentitiesView {
                     .tint(Palette.swipeAccent)
                 Button("Same as…") { onPickSameAs(identity.id) }
                     .tint(.indigo)
-                Button("Keep") { decide(identity, .keep) }
-                    .tint(.gray)
+                if model.offersKeep {
+                    Button("Keep") { decide(identity, .keep) }
+                        .tint(.gray)
+                }
             }
         }
         .contextMenu {
@@ -71,10 +84,12 @@ extension IdentitiesView {
                 } label: {
                     Label("Replace all", systemImage: "eye.slash")
                 }
-                Button {
-                    decide(identity, .keep)
-                } label: {
-                    Label("Keep all", systemImage: "eye")
+                if model.offersKeep {
+                    Button {
+                        decide(identity, .keep)
+                    } label: {
+                        Label("Keep all", systemImage: "eye")
+                    }
                 }
                 Button {
                     onPickSameAs(identity.id)

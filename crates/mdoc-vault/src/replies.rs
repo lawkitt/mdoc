@@ -68,16 +68,17 @@ pub fn read(names: &[NameView], votes: &Votes, text: &str, kept: &[Read]) -> Vec
                 let name = agreed(names, votes, written, &key)?;
                 // Correction 4: one alias another plus a hyphenated
                 // ending, both carried for different people, reads as no
-                // one where it stands.
-                let shorter = (recorded.iter()).find(|alias| {
+                // one where it stands: any such shorter alias, any of its
+                // votes.
+                let shorter = (recorded.iter()).filter(|alias| {
                     alias.len() < written.len()
                         && written.starts_with(**alias)
                         && written[alias.len()..].starts_with('-')
                 });
-                let apart = shorter.is_some_and(|alias| {
+                let apart = shorter.into_iter().any(|alias| {
                     let key = alias_key(names, alias);
-                    (carried_for(names, votes, alias, &key))
-                        .is_some_and(|other| group(names, &other) != group(names, &name))
+                    (cast(names, votes, alias, &key).into_iter().flatten())
+                        .any(|other| group(names, &other) != group(names, &name))
                 });
                 (!apart).then_some(name)
             });
@@ -186,8 +187,11 @@ fn agreed(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Option
     let first = cast.first()?.clone()?;
     let shown = group(names, &first);
     let live = |id: &str| (names.iter()).any(|name| name.id == id && !name.forgotten);
-    // A name a record's alias was one with then, live in T apart now.
-    let apart = (with.iter()).any(|id| live(id) && group(names, id) != shown);
+    // A name a record's alias was one with then, apart in T now: in
+    // another group, or forgotten there (reader R on #2014, R4). One T
+    // never held is no evidence either way.
+    let held = |id: &str| names.iter().any(|name| name.id == id);
+    let apart = (with.iter()).any(|id| held(id) && (!live(id) || group(names, id) != shown));
     if apart
         || cast
             .iter()
@@ -202,15 +206,6 @@ fn agreed(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Option
         .unwrap_or(&first)
         .clone();
     live(&chosen).then_some(chosen)
-}
-
-/// The name a record carried `written` for, the first such vote's, when
-/// any record did: what a shorter alias stood for (correction 4).
-fn carried_for(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Option<NameId> {
-    cast(names, votes, written, key)
-        .into_iter()
-        .flatten()
-        .next()
 }
 
 /// Each vote for `written`: one for each record's alias that is it, as

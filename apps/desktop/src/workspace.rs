@@ -125,6 +125,9 @@ pub(super) enum TabEvent {
     /// Replace Known Names in Clipboard over this clipboard text: the
     /// window runs the exit and tells the tab what came of it.
     ReplaceClipboard(String),
+    /// Restore Clipboard over this clipboard text: the window reads it as
+    /// a reply to the tab's document and tells the tab what came of it.
+    RestoreClipboard(String),
     /// The header's ⋯, its bottom right corner here: the window opens the
     /// document's menu, or closes it (#1431).
     Menu(gpui::Point<gpui::Pixels>),

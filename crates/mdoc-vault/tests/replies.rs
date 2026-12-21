@@ -612,6 +612,40 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     assert_eq!(restored(&vault, &reply.id), again);
 }
 
+/// #1957 G P1-4 (review of #2014, finding 5): a reply bound PERSON_1 to
+/// Bob in the Memo; its document moves to the Brief, where a copy carried
+/// PERSON_1 for Carl. An edit that leaves that token alone keeps Bob
+/// (correction 3): the new reply never names Carl there.
+#[test]
+fn an_edit_after_a_move_keeps_the_names_of_the_tokens_it_left_alone() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    handed(&vault, &memo.id, "PERSON_1 wrote.");
+    let note = new_document(&vault, Some(&memo.id), "Notes.");
+    let from = SharedFrom::Document(note.clone());
+    let reply =
+        (vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agreed.".into())).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Bob Hart agreed.");
+    let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
+    handed(&vault, &brief.id, "PERSON_1 met.");
+    (vault.move_document(&note, Some(&brief.id), &[]))
+        .unwrap()
+        .done()
+        .unwrap();
+    let edited = (vault.update_shared_reply(
+        &reply.id,
+        &from,
+        "Reply".into(),
+        "PERSON_1 agreed. Confirmed.".into(),
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
+    assert_eq!(edited.owner, ReplyOwner::Project(brief.id.clone()));
+    // Bob, whom the Brief's table lacks, restores as no one there.
+    assert_eq!(restored(&vault, &edited.id), "PERSON_1 agreed. Confirmed.");
+}
+
 /// A reply a Project owns stays there: once its document has left that
 /// Project, the box's next edit saves a new reply, owned as a save from
 /// the document is now, and the old one stays as it was.
@@ -1050,4 +1084,30 @@ fn an_alias_copied_for_a_merge_undone_since_restores_no_one() {
 
     door.unmerge(&anna).unwrap();
     assert_eq!(preview(&vault), "PERSON_2 agreed.");
+}
+
+/// Correction 4: `CLIENT` carried for Anna, `CLIENT-led` for Boris, then
+/// `CLIENT-led-team` for Anna. `CLIENT-led-team` in a reply reads as no
+/// one, whichever of its shorter aliases is looked at first: one of them
+/// was carried for someone else (review of #2014, finding 9).
+#[test]
+fn an_alias_one_of_whose_shorter_aliases_was_carried_for_another_restores_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let people = [
+        person("CLIENT", &["Anna Petrova"]),
+        person("CLIENT-led", &["Boris Ivanov"]),
+    ];
+    let project = new_project(&vault, "Lease", &people);
+    let owner = Owner::Project(project.id.clone());
+    let door = vault.names(&owner).unwrap();
+    let anna = id_of(&vault, &owner, "CLIENT");
+    let letter = handed(&vault, &project.id, "CLIENT signed. CLIENT-led paid.");
+    door.rename(&anna, "CLIENT-led-team").unwrap();
+    common::copied(&vault, &letter, "CLIENT-led-team met.");
+    let from = SharedFrom::Document(letter);
+    let preview = vault
+        .restore_text(&from, "CLIENT-led-team agreed.")
+        .unwrap();
+    assert_eq!(preview.0.text, "CLIENT-led-team agreed.");
 }

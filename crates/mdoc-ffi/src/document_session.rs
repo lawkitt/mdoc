@@ -21,7 +21,7 @@ mod vault;
 use crate::{
     CoreError,
     setup::{DetectorPaths, OcrPaths},
-    text::{RestoredReply, TextRange},
+    text::TextRange,
 };
 pub use actions::{HandOff, ProposedName, ReviewAction, SessionInfo, occurrences};
 pub use editing::Typed;
@@ -588,13 +588,20 @@ impl DocumentSession {
     pub fn share_text(&self) -> Result<String, CoreError> {
         self.copy_for_ai()
     }
+}
 
-    /// Restore an AI reply with the names its door holds, as desktop's
-    /// reply box does.
-    pub fn restore_reply(&self, reply: String) -> Result<RestoredReply, CoreError> {
+#[cfg(test)]
+impl DocumentSession {
+    /// `reply` read by the table its review names in, not by the exits'
+    /// records: what each alias stands for here, for tests to compare. A
+    /// reply restores through the Vault (#1955 decision 9).
+    pub(crate) fn table_reads(
+        &self,
+        reply: String,
+    ) -> Result<crate::text::RestoredReply, CoreError> {
         self.read_document(|document| {
             let names = document.review.review.names().names();
-            RestoredReply::of_names(names, &reply)
+            crate::text::RestoredReply::of_names(names, &reply)
         })
     }
 }
@@ -1078,7 +1085,7 @@ mod tests {
         assert_eq!(reopened.copy_for_ai().unwrap(), copied);
         assert_eq!(
             reopened
-                .restore_reply("PERSON_1 replied.".into())
+                .table_reads("PERSON_1 replied.".into())
                 .unwrap()
                 .text,
             "Ann Lee replied."
@@ -1538,7 +1545,7 @@ mod tests {
         assert_eq!(saved.review.identities.len(), 2);
         assert_eq!(
             session
-                .restore_reply("PERSON_1 and PERSON_2.".into())
+                .table_reads("PERSON_1 and PERSON_2.".into())
                 .unwrap()
                 .text,
             "Ann Lee and Mia Fox."

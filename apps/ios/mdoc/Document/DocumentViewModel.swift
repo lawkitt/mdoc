@@ -502,7 +502,7 @@ final class DocumentViewModel {
     /// when the core refused it (its message shows).
     @discardableResult
     func decide(_ candidate: CandidateID, _ decision: Decision, scope: Scope) -> Bool {
-        guard !reviewWaitsForJob() else { return false }
+        guard !reviewWaitsForJob(), decision != .keep || offersKeep else { return false }
         return perform { try session.decide(candidate, decision, scope: scope) }
     }
 

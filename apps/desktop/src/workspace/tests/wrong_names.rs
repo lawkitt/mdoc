@@ -734,8 +734,9 @@ impl Run<'_> {
 
     /// Each question open: a move's is answered as its step says, any
     /// other cancelled. A move asks about names its document shows, or one
-    /// merged with them, each live where it is and itself forgotten in the
-    /// Project the question names.
+    /// merged with them, or one a copy of it carried (its replies restore
+    /// by those, #1955 decision 9), each live where it is and itself
+    /// forgotten in the Project the question names.
     fn answer(&mut self) {
         while let Some((asks, more)) = self.cx.pending_prompt() {
             if asks.starts_with("You forgot ") {
@@ -757,9 +758,14 @@ impl Run<'_> {
                     let same = self.same(document);
                     let from = self.world.place_seen(document);
                     let written = &self.world.documents[document];
+                    let carried = |person: usize| {
+                        (written.handed.values().flatten().flatten())
+                            .any(|held| same[*held] == same[person])
+                    };
                     let shows = |person: usize| {
                         (written.names.iter().zip(&written.shown))
                             .any(|(name, shown)| same[*name] == same[person] && shown.named())
+                            || carried(person)
                     };
                     let to = (projects.iter()).filter(|to| {
                         (asked.iter()).all(|person| {

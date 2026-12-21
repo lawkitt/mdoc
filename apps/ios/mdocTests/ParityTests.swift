@@ -97,16 +97,10 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(copied, try read(goldens + "copy-for-ai.md"))
         XCTAssertEqual(try session.shareText(), copied)
 
-        // An AI that answers with the document itself gets every original back.
-        let body = try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound
-        let reply = "Summary of the agreement:\n\n" + copied[body...]
-        let restored = try session.restoreReply(reply: reply)
-        XCTAssertEqual(restored.text, try read(goldens + "restored.md"))
-        XCTAssertEqual(restored.unrecognised, 0)
     }
 
     /// The Restore extension's path: its handle on the Vault restores a
-    /// reply to a saved document exactly as the document's session does.
+    /// reply to a saved document exactly as the app's Vault does.
     func testReplyVaultRestoreMatchesTheSession() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("mdoc-parity-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -125,7 +119,7 @@ final class ParityTests: XCTestCase {
         // Copied by hand, so a reply restores what it carried (#1955 decision 9).
         try session.recordCopy(vault: vault, text: copied)
         let reply = "Summary:\n\n" + copied[try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound...]
-        let inSession = try session.restoreReply(reply: reply)
+        let inSession = try vault.restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
         let inExtension = try ReplyVault.open(root: root.path, key: key)
             .restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
         XCTAssertEqual(inExtension.text, inSession.text)

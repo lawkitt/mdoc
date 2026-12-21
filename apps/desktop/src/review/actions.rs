@@ -70,6 +70,28 @@ impl DocumentView {
         id: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if self.pii.memory_names().is_none() {
+            return Ok(());
+        }
+        // The exits before this save stay kept until they are recorded: a
+        // join that fails keeps them for the next (reader R on #2014, R1).
+        let exits = self.pii.take_unsaved_exits();
+        let joined = self.join_names(vault, id, &exits, cx);
+        if joined.is_err() {
+            for aliases in exits {
+                self.pii.keep_exit(aliases);
+            }
+        }
+        joined
+    }
+
+    fn join_names(
+        &mut self,
+        vault: &mdoc_vault::Vault,
+        id: &str,
+        exits: &[Vec<mdoc_vault::HandedAlias>],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         use mdoc_pii::names::{NameId, NameRef};
         use mdoc_vault::names::{Incoming, Uses};
         let Some(memory) = self.pii.memory_names() else {
@@ -77,8 +99,8 @@ impl DocumentView {
         };
         let owner = mdoc_vault::Owner::Document(id.to_string());
         let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
-        let exits = self.pii.take_unsaved_exits();
         if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
+            (vault.record_unsaved(id, exits.to_vec())).map_err(|e| e.to_string())?;
             self.pii
                 .set_door(crate::review::ReviewDoor::Vault(names, None));
             return Ok(());
@@ -119,7 +141,7 @@ impl DocumentView {
         let incoming = Incoming::of(&memory.table(), &uses, &table);
         (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
         // The exits before this save, under the ids it kept.
-        (vault.record_unsaved(id, exits)).map_err(|e| e.to_string())?;
+        (vault.record_unsaved(id, exits.to_vec())).map_err(|e| e.to_string())?;
         let shown = |id: &str| names.shown(id).map(|name| name.alias);
         let (saved, moved) = saved.rendered(&text, &NameRef::clone, &shown);
         // A new document's table held nothing an alias could clash with.

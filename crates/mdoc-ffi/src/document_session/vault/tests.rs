@@ -1852,7 +1852,7 @@ fn a_narrowing_is_not_proposed_again_in_another_document() {
     assert_eq!(rows, [("PERSON_1", vec!["Ann Lee".to_owned()])]);
     let replaced = claim.replace_all().unwrap();
     assert_eq!(replaced.text, "Mr PERSON_1 paid.");
-    let restored = claim.restore_reply("PERSON_1 paid.".into()).unwrap().text;
+    let restored = claim.table_reads("PERSON_1 paid.".into()).unwrap().text;
     assert_eq!(restored, "Ann Lee paid.");
 }
 

@@ -197,10 +197,19 @@ impl ReplyBox {
 
     /// Whether its text is as reply `id` saved it, and was read by a table
     /// that is not its document's: `id` gone, nothing here reads it right.
+    /// A Project's reply is read elsewhere once its document is no longer
+    /// there, a move undone since its save included (#2014, the search's
+    /// 3305000064).
     pub(crate) fn read_elsewhere(&self, id: &str) -> bool {
+        let left = |stored: &Stored| match &stored.reply.owner {
+            mdoc_vault::ReplyOwner::Project(project) => {
+                self.votes.owner != Some(mdoc_vault::Owner::Project(project.clone()))
+            }
+            mdoc_vault::ReplyOwner::Document(_) => false,
+        };
         self.saved_id().as_deref() == Some(id)
             && self.unsaved().is_none()
-            && self.stored.as_ref().is_none_or(|stored| !stored.kept)
+            && (self.stored.as_ref()).is_none_or(|stored| !stored.kept || left(stored))
     }
 
     /// Whether it holds the text of a reply deleted since.
@@ -260,12 +269,18 @@ impl ReplyBox {
             let names = own.as_deref().unwrap_or(names);
             return RestoreMap::restore_tokens(names, &self.text, &read);
         }
-        if !kept || self.replaced {
+        if self.replaced {
             return self.read_new(names, &[]);
         }
+        // An edit keeps the names of the tokens it left alone, under
+        // another owner too (correction 3).
         let bound = replies::kept(&reply.markdown, &reply.tokens, &self.text);
-        // As its save reads it: from the owner's table as reread.
-        self.read_new(own.as_deref().unwrap_or(names), &bound)
+        // As its save reads it: from the owner's table as reread, or where
+        // the document is now once the edit is a new reply's.
+        match kept {
+            true => self.read_new(own.as_deref().unwrap_or(names), &bound),
+            false => self.read_new(names, &bound),
+        }
     }
 
     /// The box's text restored as its save reads it: `kept` binds the

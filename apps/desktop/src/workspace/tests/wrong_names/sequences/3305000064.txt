@@ -1,0 +1,7 @@
+# Found by the PC search on e8a4957e (#2014): a draft saved in a new
+# Project, then the move undone, which deletes that Project and the reply:
+# the box kept the text as a new draft, and a clipboard replace after it
+# gave its alias to another person there. Fixed in the review fixes of
+# #2014: a Project's reply whose document left it reads elsewhere, so its
+# box empties (#1892).
+(3305000064, &[op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(MoveNew, 1, 0, true), op(Apply, 1, 0, true), op(FillBox, 1, 0, true), op(UndoMove, 1, 0, true), op(ReplaceClipboard, 1, 0, true), ])

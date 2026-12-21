@@ -203,7 +203,8 @@ impl Vault {
     /// the Document is in a Project still follows the Document. A reply a
     /// Project owns stays there: once the document has left that Project,
     /// the edit saves a new reply, owned as a save from `from` is now, with
-    /// its app, and the old one stays (names-replies.md). Refused as
+    /// its app, and the old one stays (names-replies.md); the tokens it left
+    /// alone keep their names there too (correction 3). Refused as
     /// a save is once what `from` names is gone; `NotFound` once the reply
     /// is deleted: save a new one instead.
     pub fn update_shared_reply(
@@ -221,12 +222,18 @@ impl Vault {
         let stored: Reply = self.load_record(id)?;
         let owner = self.shared_owner(from)?;
         let votes = self.votes_locked(from)?;
+        let kept = match change {
+            ReplyChange::Edit => replies::kept(&stored.markdown, &stored.tokens, &markdown),
+            ReplyChange::Replaced => Vec::new(),
+        };
         // A reply a Project owns stays there: once its document has left
-        // that Project, the edit is a new reply's.
+        // that Project, the edit is a new reply's. A token the edit left
+        // alone keeps its name there too (correction 3): the same person,
+        // or no one where that table lacks the name.
         if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
             let tokens = self
                 .owner_table(&owner)?
-                .name_tokens(&markdown, &votes, &[]);
+                .name_tokens(&markdown, &votes, &kept);
             let new = NewReply {
                 owner,
                 title,
@@ -235,10 +242,6 @@ impl Vault {
             };
             return self.save_bound_locked(&lock, new, tokens);
         }
-        let kept = match change {
-            ReplyChange::Edit => replies::kept(&stored.markdown, &stored.tokens, &markdown),
-            ReplyChange::Replaced => Vec::new(),
-        };
         let tokens = (self.owner_table(&stored.owner)?).name_tokens(&markdown, &votes, &kept);
         let reply = Reply {
             id: stored.id,

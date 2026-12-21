@@ -167,6 +167,15 @@ pub(crate) fn names_from(source: impl Display) -> String {
 /// A clipboard action with no text to act on.
 pub(crate) const NO_TEXT: &str = "The clipboard has no text";
 /// What Replace names did: how many names it replaced.
+/// Pseudonymize refused: a known word would stay written out (#1955 Q3).
+pub(crate) fn names_left(left: usize) -> String {
+    match left {
+        1 => "1 name would stay written out · clipboard unchanged".to_string(),
+        n => format!("{n} names would stay written out · clipboard unchanged"),
+    }
+}
+/// Pseudonymize could not record what it would send.
+pub(crate) const NOT_RECORDED: &str = "Couldn't record the names · clipboard unchanged";
 pub(crate) fn names_replaced(count: usize) -> String {
     match count {
         0 => "No known names found".to_string(),

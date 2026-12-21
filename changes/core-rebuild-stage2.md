@@ -16,9 +16,10 @@
   hand, Copy text, Export and the clipboard replace now each keep a record
   in the Vault of the aliases they carried and whom each stood for, never
   the text. A record goes only when you delete its document or Project.
-  Replace Known Names in Clipboard no longer writes a partial result: while
-  a known name would stay written out, it changes nothing and says how
-  many (#1961).
+  Replace Known Names in Clipboard, and the shelf's Pseudonymize, no longer
+  write a partial result: while a known name would stay written out, they
+  change nothing and say how many. Restore Clipboard, in Edit and on the
+  shelf, restores an alias as a reply does (#1961).
 - **A refusal says what to do when the review shows nothing.** A copy
   stopped by a known name that the review shows nothing of now says so.
   For a name hidden only in part, it names the name and says to choose
@@ -28,5 +29,7 @@
 - **A reply restores only what a copy carried.** An alias in an AI reply
   restores the person the copies that left gave it to, and no one when no
   copy carried it, the copies gave it to different people, or it was sent
-  for two names merged then and apart now: name it with Who is. Editing a reply keeps the names of the parts you left alone; a
-  paste over the whole reply reads it afresh (#1968, #1979, #1894, #2010).
+  for two names merged then and apart now: name it with Who is. A reply
+  saved while they were merged keeps the name it showed. Editing a reply
+  keeps the names of the parts you left alone, after a move too; a paste
+  over the whole reply reads it afresh (#1968, #1979, #1894, #2010).

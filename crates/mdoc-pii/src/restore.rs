@@ -768,23 +768,54 @@ impl RestoreMap {
         text: &str,
         marks: &Marks<'_>,
     ) -> Vec<(usize, &'a str, Range<usize>)> {
-        let covered = |at: usize| {
-            (marks.replaced.iter()).any(|(range, _)| range.contains(&at))
-                || (marks.excused.iter()).any(|range| range.contains(&at))
-        };
+        let excused = |at: usize| (marks.excused.iter()).any(|range| range.contains(&at));
         let name_like = |word: &str| {
             word.chars().filter(|c| c.is_alphabetic()).count() >= 3
                 && !word.starts_with(char::is_lowercase)
                 && !super::identities::TITLES.contains(&word.to_lowercase().as_str())
         };
+        let named = |rest: &str| {
+            (rest.split(|c: char| !c.is_alphanumeric())).any(|w| !w.is_empty() && name_like(w))
+        };
         let mut found = Vec::new();
+        // The text with each replaced occurrence whose wording is known put
+        // back, so a wording two of them hide in part reads whole
+        // ("ADDRESS_1 Harbour Street, ADDRESS_2"). Only what is left
+        // written out between them can name anyone: two occurrences put
+        // back side by side never count alone.
+        let rebuilt = Rebuilt::of(text, marks);
         for (index, identity) in self.identities.iter().enumerate() {
             if matches!(identity.category, Category::Url | Category::Email) {
                 continue;
             }
             for wording in &identity.originals {
+                for piece in rebuilt.pieces.iter().filter(|p| p.replaced) {
+                    let original = &rebuilt.text[piece.at.clone()];
+                    for offset in offsets(wording, original) {
+                        let Some(start) = piece.at.start.checked_sub(offset) else {
+                            continue;
+                        };
+                        let Some(span) = rebuilt.matches(start, wording) else {
+                            continue;
+                        };
+                        if !super::exact_boundary(&rebuilt.text, &span, wording) {
+                            continue;
+                        }
+                        let rest: String = (rebuilt.text[span.clone()].char_indices())
+                            .map(|(i, c)| match rebuilt.in_text(span.start + i) {
+                                Some(at) if !excused(at) => c,
+                                _ => ' ',
+                            })
+                            .collect();
+                        if named(&rest) {
+                            found.push((index, wording.as_ref(), piece.from.clone()));
+                        }
+                    }
+                }
+                // A forgotten name's occurrence stands for a wording no
+                // longer known: any part of a known wording around it.
                 for (range, original) in &marks.replaced {
-                    if wording.as_ref() == *original {
+                    if !original.is_empty() || text.get(range.clone()).is_none() {
                         continue;
                     }
                     for (prefix, suffix) in around(wording, original) {
@@ -797,12 +828,13 @@ impl RestoreMap {
                         if !super::exact_boundary(text, &span, &text[span.clone()]) {
                             continue;
                         }
+                        let covered = |at: usize| {
+                            (marks.replaced.iter()).any(|(r, _)| r.contains(&at)) || excused(at)
+                        };
                         let rest: String = (text[span.clone()].char_indices())
                             .map(|(i, c)| if covered(span.start + i) { ' ' } else { c })
                             .collect();
-                        let named = (rest.split(|c: char| !c.is_alphanumeric()))
-                            .any(|word| !word.is_empty() && name_like(word));
-                        if named {
+                        if named(&rest) {
                             found.push((index, wording.as_ref(), range.clone()));
                         }
                     }
@@ -1085,6 +1117,104 @@ impl Restoration {
     }
 }
 
+/// A text with each replaced occurrence whose wording is known put back
+/// (#1961), in pieces that say where each came from.
+struct Rebuilt {
+    text: String,
+    pieces: Vec<Piece>,
+}
+
+/// A piece of a [`Rebuilt`] text: `at` there, `from` in the text as it
+/// leaves; `replaced`: an occurrence put back, else text as written.
+struct Piece {
+    at: Range<usize>,
+    from: Range<usize>,
+    replaced: bool,
+}
+
+impl Rebuilt {
+    fn of(text: &str, marks: &Marks<'_>) -> Self {
+        let mut known: Vec<&(Range<usize>, &str)> = (marks.replaced.iter())
+            .filter(|(range, original)| !original.is_empty() && text.get(range.clone()).is_some())
+            .collect();
+        known.sort_by_key(|(range, _)| range.start);
+        let mut rebuilt = Self {
+            text: String::new(),
+            pieces: Vec::new(),
+        };
+        let mut last = 0;
+        for (range, original) in known {
+            if range.start < last {
+                continue;
+            }
+            rebuilt.push(&text[last..range.start], last..range.start, false);
+            rebuilt.push(original, range.clone(), true);
+            last = range.end;
+        }
+        rebuilt.push(&text[last..], last..text.len(), false);
+        rebuilt
+    }
+
+    fn push(&mut self, piece: &str, from: Range<usize>, replaced: bool) {
+        if piece.is_empty() {
+            return;
+        }
+        let at = self.text.len()..self.text.len() + piece.len();
+        self.text.push_str(piece);
+        self.pieces.push(Piece { at, from, replaced });
+    }
+
+    fn piece(&self, at: usize) -> Option<&Piece> {
+        self.pieces.iter().find(|piece| piece.at.contains(&at))
+    }
+
+    /// Where `at` stands in the text as it leaves, when written there.
+    fn in_text(&self, at: usize) -> Option<usize> {
+        let piece = self.piece(at).filter(|piece| !piece.replaced)?;
+        Some(piece.from.start + at - piece.at.start)
+    }
+
+    /// The span `wording` takes from `start`, as written or in capitals
+    /// where the text is written, in any case where a wording was put back
+    /// (its case is the table's).
+    fn matches(&self, start: usize, wording: &str) -> Option<Range<usize>> {
+        let rest = self.text.get(start..)?;
+        let mut written = rest.char_indices();
+        for want in wording.chars() {
+            let (i, got) = written.next()?;
+            let put_back = self.piece(start + i)?.replaced;
+            let same = got == want
+                || (!put_back && single_upper(want) == Some(got))
+                || (put_back && got.to_lowercase().eq(want.to_lowercase()));
+            if !same {
+                return None;
+            }
+        }
+        let end = written.next().map_or(self.text.len(), |(i, _)| start + i);
+        Some(start..end)
+    }
+}
+
+/// `c` in capitals, where that is one character.
+fn single_upper(c: char) -> Option<char> {
+    let mut upper = c.to_uppercase();
+    let first = upper.next()?;
+    upper.next().is_none().then_some(first)
+}
+
+/// Where `original` stands inside `wording`, in any case.
+fn offsets(wording: &str, original: &str) -> Vec<usize> {
+    let mut at: Vec<usize> = wording.match_indices(original).map(|(i, _)| i).collect();
+    let (low, low_original) = (wording.to_lowercase(), original.to_lowercase());
+    if low.len() == wording.len() && low_original.len() == original.len() {
+        at.extend(low.match_indices(&low_original).map(|(i, _)| i));
+    }
+    at.sort_unstable();
+    at.dedup();
+    at.retain(|i| wording.is_char_boundary(*i));
+    at
+}
+
 fn word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -1152,9 +1282,10 @@ pub fn unmarked(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> usize {
         .iter()
         .map(|(range, _)| range.clone())
         .collect();
-    // A text that reads otherwise than written excuses nothing.
+    // A text that reads otherwise than written excuses nothing; a wording
+    // replaced in part still counts, as written around its occurrences.
     if matches!(super::view::decoded(text), Cow::Owned(_)) {
-        return names.known_names(text);
+        return names.known_names(text) + names.partly_replaced(text, marks).len();
     }
     let mut aliases = names.leftover_aliases(text, &marks.excused, &replaced);
     aliases.extend(names.partly_replaced(text, marks));
@@ -1182,17 +1313,17 @@ pub enum WrittenOut {
 /// What [`unmarked`] counts in `text`, as the step that clears it would
 /// read it: a known wording hidden in part first, then a whole one clear
 /// of the marks that excuse, then one around such a mark, then a lone
-/// word. `None` where it counts nothing, or reads the text
-/// otherwise than written.
+/// word. `None` where it counts nothing, and past a wording hidden in
+/// part where it reads the text otherwise than written.
 pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<WrittenOut> {
-    if matches!(super::view::decoded(text), Cow::Owned(_)) {
-        return None;
-    }
     let mut partly = names.partly_covered(text, marks);
     partly.sort_by_key(|(_, _, range)| range.start);
     if let Some((_, wording, at)) = partly.into_iter().next() {
         let wording = wording.to_string();
         return Some(WrittenOut::PartlyHidden { wording, at });
+    }
+    if matches!(super::view::decoded(text), Cow::Owned(_)) {
+        return None;
     }
     let replaced: Vec<Range<usize>> = (marks.replaced.iter()).map(|(r, _)| r.clone()).collect();
     let mut places = names.leftover_places(text, &marks.excused, &replaced);

@@ -43,7 +43,8 @@ pub struct NameToken {
   document's record made under another owner votes no one where T gives
   the alias to another group (#1818).
 - The token names the votes' name when all are one group in T, and no
-  live name a vote's alias was one with stands apart: the group's shown
+  name a vote's alias was one with stands apart, in another group or
+  forgotten: the group's shown
   name if it is among them and live, else the oldest vote's, live in T.
   No record, a vote for no one, or votes apart: no one (decision 10),
   and the user may name it (below). A hyphen join (`CLIENT` and
@@ -55,7 +56,10 @@ pub struct NameToken {
   followed when it restores. A record keeps the other live names its
   alias's name was one with (`with`): text sent while X was merged into Y
   reads as no one once X or Y stands apart again, and Who is decides.
-  This reverses Decision 56 of #1527 (the maintainer, on #1961).
+  This reverses Decision 56 of #1527 (the maintainer, on #1961). It
+  applies to a reply read after the split, a paste or an edit's new
+  tokens; a reply saved while they were merged keeps the name it showed
+  (decision 9.5; the maintainer, on #2014).
 - A connected app's delivery reads only the connector records (`request`
   set) of the documents it names.
 - A draft in the reply box when its document moves is saved first, where

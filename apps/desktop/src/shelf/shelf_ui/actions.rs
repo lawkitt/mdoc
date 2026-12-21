@@ -2,12 +2,12 @@
 //! Copy for AI and drags, ↑↓ and the source picker, Pseudonymize and
 //! Restore on the clipboard, and closing.
 use super::{COPIED_FOR, ClipboardRow, PickedSource, RESULT_FOR, ShelfView, project_source};
+use crate::review::restore::ClipboardRefused;
 use crate::{
     shelf::{self, ShelfKey, menu_bar, text},
     workspace::{ClipboardNames, ClipboardSource, Quit, Workspace},
 };
 use gpui::{App, ClipboardItem, Context, Window};
-use mdoc_pii::restore::RestoreMap;
 
 impl ShelfView {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -166,7 +166,7 @@ impl ShelfView {
     }
 
     /// A picker entry: use its names, and close the picker.
-    pub(super) fn choose(
+    pub(crate) fn choose(
         &mut self,
         source: ClipboardSource,
         window: &mut Window,
@@ -190,9 +190,10 @@ impl ShelfView {
         let names = self
             .workspace
             .read(cx)
-            .map(|workspace| workspace.clipboard_names(&source, cx));
-        let names = match names {
-            Ok(ClipboardNames::Names(names)) => names,
+            .map(|workspace| workspace.clipboard_names(&source));
+        // The source's names are there to read, or it asks for the key.
+        match names {
+            Ok(ClipboardNames::Names) => {}
             Ok(ClipboardNames::Locked) => {
                 self.in_mdoc(window, cx, |workspace, window, cx| {
                     workspace.unlock_from_shelf(window, cx)
@@ -201,11 +202,21 @@ impl ShelfView {
             }
             _ => return,
         };
+        // Read as a reply to the source is, or through the exit that
+        // checks and records it, as Edit's commands do (correction 6;
+        // review of #2014, finding 1).
+        let workspace = self.workspace;
         let summary = match cx.read_from_clipboard().and_then(|item| item.text()) {
             None => text::NO_TEXT.to_string(),
             Some(text) => match row {
                 ClipboardRow::Restore => {
-                    let restored = shelf::restore_clipboard(&text, names);
+                    let restored = workspace.update(cx, |workspace, _, cx| {
+                        workspace.shelf_restore(&source, &text, cx)
+                    });
+                    let Ok(Some(restored)) = restored else {
+                        return;
+                    };
+                    let restored = shelf::ClipboardRestore::of(restored);
                     if restored.text != text {
                         crate::app::clipboard::write(
                             cx,
@@ -215,11 +226,23 @@ impl ShelfView {
                     restored.summary()
                 }
                 ClipboardRow::Pseudonymize => {
-                    let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
-                    if count > 0 {
-                        crate::app::clipboard::write(cx, ClipboardItem::new_string(replaced));
+                    let replaced = workspace.update(cx, |workspace, _, cx| {
+                        workspace.shelf_pseudonymize(&source, &text, cx)
+                    });
+                    match replaced {
+                        Ok(Some(Ok((replaced, count)))) => {
+                            if count > 0 {
+                                crate::app::clipboard::write(
+                                    cx,
+                                    ClipboardItem::new_string(replaced),
+                                );
+                            }
+                            text::names_replaced(count)
+                        }
+                        Ok(Some(Err(ClipboardRefused::Left(left)))) => text::names_left(left),
+                        Ok(Some(Err(ClipboardRefused::Unrecorded))) => text::NOT_RECORDED.into(),
+                        Ok(None) | Err(_) => return,
                     }
-                    text::names_replaced(count)
                 }
             },
         };
@@ -239,10 +262,7 @@ impl ShelfView {
             return false;
         };
         self.workspace.read(cx).is_ok_and(|workspace| {
-            matches!(
-                workspace.clipboard_names(source, cx),
-                ClipboardNames::Locked
-            )
+            matches!(workspace.clipboard_names(source), ClipboardNames::Locked)
         })
     }
 

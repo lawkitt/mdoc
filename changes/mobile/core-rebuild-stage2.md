@@ -3,7 +3,9 @@
   AI app wherever it stays in the text: also in capitals (`ANNA PETROVA`),
   as a lone part of the name, or with only part of it replaced
   (`12 Harbour Street, ADDRESS_1`). Mark it Not a name, or keep it while
-  the document is Unfiled, to let it leave. A known name in capitals is
+  the document is Unfiled, to let it leave. In a Project the iPhone no
+  longer offers Keep, by the card, its menu, K or Select: Not a name
+  takes its place (#1914). A known name in capitals is
   now proposed, so the review shows what stops the copy. Undo of a name
   you marked hands that name back, unless another document or a reply
   already uses it; then it is proposed again. A custom alias can no longer
@@ -22,5 +24,8 @@
 - **A reply restores only what a copy carried.** An alias in an AI reply
   restores the person the copies that left gave it to, and no one when no
   copy carried it, the copies gave it to different people, or it was sent
-  for two names merged then and apart now: name it with Who is. Editing a reply keeps the names of the parts you left alone; a
-  paste over the whole reply reads it afresh (#1968, #1979, #1894, #2010).
+  for two names merged then and apart now: name it with Who is. A reply
+  saved while they were merged keeps the name it showed. Editing a reply
+  keeps the names of the parts you left alone; a paste over the whole
+  reply reads it afresh. A copy by hand before a document's first save in
+  a Project is now recorded (#1968, #1979, #1894, #2010).

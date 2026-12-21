@@ -163,7 +163,7 @@ fn a_surname_from_the_project_is_its_own_letter_s_and_the_project_keeps_it() {
         let copied = c.copy_for_ai().unwrap();
         assert!(copied.ends_with(sent), "{script}: {copied}");
         assert!(
-            c.restore_reply(copied).unwrap().text.ends_with(back),
+            c.table_reads(copied).unwrap().text.ends_with(back),
             "{script}"
         );
         let owner = mdoc_vault::Owner::Project(letters.projects[0].clone());

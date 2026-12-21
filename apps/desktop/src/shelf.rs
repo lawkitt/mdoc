@@ -16,7 +16,7 @@ pub(crate) use exports::ShelfExports;
 pub(crate) use preview::Preview;
 pub(crate) use state::{
     ClipboardRestore, MAX_DOCUMENTS, OpenTab, Outbound, Readiness, ShelfDocument, ShelfKey,
-    StoredDocument, Withheld, list, restore_clipboard,
+    StoredDocument, Withheld, list,
 };
 #[cfg(test)]
 use {
