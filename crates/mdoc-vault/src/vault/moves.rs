@@ -288,6 +288,7 @@ impl Vault {
                 }
             }
         }
+        entries.extend(self.hand_on_records(id)?);
         entries.extend(super::reply_removals(
             &ReplyOwner::Project(id.to_string()),
             &replies,

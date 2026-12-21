@@ -1805,15 +1805,14 @@ impl Walk {
         let aliases: BTreeSet<&String> =
             (copies().flat_map(|c| c.aliases.iter().map(|(alias, ..)| alias))).collect();
         // Each alias as written, a numbered one spelled loosely too, and
-        // beside each other alias (reader AC on #2027).
+        // beside each other alias (readers AC and AD on #2027).
         let mut replies: Vec<(&String, String, String)> = Vec::new();
         for alias in &aliases {
             replies.push((alias, alias.to_string(), format!("{alias} called.")));
-            if mdoc_pii::restore::parse_alias(alias).is_none() {
-                continue;
+            if mdoc_pii::restore::parse_alias(alias).is_some() {
+                let loose = alias.replace('_', " ");
+                replies.push((alias, loose.clone(), format!("{loose} called.")));
             }
-            let loose = alias.replace('_', " ");
-            replies.push((alias, loose.clone(), format!("{loose} called.")));
             for beside in aliases.iter().filter(|beside| *beside != alias) {
                 let reply = format!("{alias} met {beside}.");
                 replies.push((alias, alias.to_string(), reply));

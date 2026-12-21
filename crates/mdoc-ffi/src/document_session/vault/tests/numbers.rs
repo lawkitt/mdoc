@@ -651,3 +651,124 @@ fn a_form_whose_name_is_forgotten_shows_its_own_alias() {
         }
     }
 }
+
+/// `wording`'s name in `session`, given `alias` everywhere.
+fn call(session: &DocumentSession, wording: &str, alias: &str) {
+    let snapshot = session.snapshot().unwrap();
+    let mention = (snapshot.mentions.iter())
+        .find(|mention| mention.original == wording)
+        .unwrap()
+        .id;
+    let rename = ReviewAction::Rename {
+        mention,
+        scope: Scope::All,
+        alias: alias.into(),
+    };
+    session.review(rename).unwrap();
+}
+
+/// Reader AD on #2027, AD1: Lease's memo, copied, names Carl `Client`, Frank
+/// `Landlord` and Dana by a number. An Unfiled letter calls Bob `Client` and
+/// says "the Landlord" as a plain word, and is copied too. A reply with
+/// `Client` may be to either copy, however many of Lease's aliases are beside
+/// it, so no place is picked and none reads Carl. One with `Landlord` alone
+/// is to Lease's.
+#[test]
+fn a_role_word_another_place_gave_out_picks_no_place() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let people = ["Carl Dunn", "Frank Lowe", "Dana Wu"];
+    let text = "Carl Dunn paid Frank Lowe and Dana Wu.";
+    let (memo, saved_memo) = saved(&vault, Some(&lease), text, &people, "Memo");
+    call(&memo, "Carl Dunn", "Client");
+    call(&memo, "Frank Lowe", "Landlord");
+    memo.save_pending_into_vault(vault.clone()).unwrap();
+    let sent = vault.text_for_ai(saved_memo.id).unwrap();
+    let dana = sent.trim_end_matches('.').rsplit(' ').next().unwrap();
+    assert!(
+        sent.ends_with(&format!("Client paid Landlord and {dana}.")),
+        "{sent}"
+    );
+    let bob = ["Bob Hart"];
+    let (letter, saved_letter) = saved(&vault, None, "Bob Hart called the Landlord.", &bob, "X");
+    call(&letter, "Bob Hart", "Client");
+    letter.save_pending_into_vault(vault.clone()).unwrap();
+    let copy = vault.text_for_ai(saved_letter.id).unwrap();
+    assert!(copy.ends_with("\n\nClient called the Landlord."), "{copy}");
+    let places = |reply: &str| vault.store().reply_places(reply).unwrap();
+    for reply in [
+        "Client called the Landlord.",
+        "The Client should write to the Landlord.",
+        &format!("The Client called {dana}."),
+    ] {
+        assert_eq!(places(reply), [], "{reply}");
+    }
+    let lease = mdoc_vault::SharedFrom::Project(lease);
+    assert_eq!(places("The Landlord agreed."), [lease]);
+}
+
+/// Reader AD on #2027, AD2: a letter begun before the Vault was open calls
+/// Bob `PERSON_1` and Eve `Contact-Person`, and its copy carried Bob's alias.
+/// Lease's Carl is `PERSON_1` too, copied. A reply spelled
+/// `Contact-Person 1` reads as Eve's alias in the letter's table and as
+/// `PERSON_1` in Lease's. Read as Lease reads it, it may be to the letter's
+/// copy, so Lease is not picked alone.
+#[test]
+fn a_place_is_judged_by_how_it_reads_the_reply() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let (_, carl) = saved(
+        &vault,
+        Some(&lease),
+        "Carl Dunn paid.",
+        &["Carl Dunn"],
+        "Carl",
+    );
+    let sent = vault.text_for_ai(carl.id).unwrap();
+    assert!(sent.ends_with("PERSON_1 paid."), "{sent}");
+    let letter = session("Bob Hart called Eve Moss.", "X");
+    propose(&letter, &["Bob Hart", "Eve Moss"]);
+    letter.replace_all().unwrap();
+    call(&letter, "Eve Moss", "Contact-Person");
+    letter.save_into_vault(vault.clone()).unwrap();
+    let text = letter.snapshot().unwrap().text;
+    assert!(text.starts_with("PERSON_1 called"), "{text}");
+    letter
+        .record_copy(vault.clone(), "PERSON_1 called.".into())
+        .unwrap();
+    for reply in ["Contact-Person 1 called.", "Contact-Person_1 called."] {
+        let places = vault.store().reply_places(reply).unwrap();
+        assert_ne!(places.len(), 1, "{reply}: {places:?}");
+    }
+}
+
+/// Reader AD on #2027, AD3: a letter copied while it named Bob `PERSON_1`
+/// in no Project joins Lease and moves on to B, where `PERSON_1` is Carl,
+/// copied. Lease is deleted, then the letter. B keeps what the letter's
+/// first copy carried, so a reply with the alias names no one there.
+#[test]
+fn a_projects_delete_hands_its_records_to_where_its_letters_went() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let b = vault.create_project("B".into()).unwrap().id;
+    let (_, memo) = saved(&vault, Some(&b), "Carl Dunn paid.", &["Carl Dunn"], "Carl");
+    let sent = vault.text_for_ai(memo.id).unwrap();
+    assert!(sent.ends_with("PERSON_1 paid."), "{sent}");
+    let letter = session("Bob Hart called.", "X");
+    propose(&letter, &["Bob Hart"]);
+    let text = letter.replace_all().unwrap().text;
+    letter.record_copy(vault.clone(), text.clone()).unwrap();
+    letter.join_project(vault.clone(), lease.clone()).unwrap();
+    let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    drop(letter);
+    vault
+        .move_document(id.clone(), Some(b.clone()), vec![])
+        .unwrap();
+    (vault.delete_project(lease, ProjectDocuments::MoveToUnfiled)).unwrap();
+    vault.delete_document(id).unwrap();
+    let read = vault.restore_text(SharedFrom::Project { id: b }, text.clone());
+    assert_eq!(read.unwrap().text, text);
+}
