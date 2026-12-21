@@ -1,6 +1,7 @@
 //! Settings › AI connector as drawn: the switch, the companion's shortcut,
 //! each AI app's row and the consent card.
 use crate::ai::connector::setup::{self, Change, Host, Kind, Status};
+use crate::i18n::t;
 use crate::settings::{CloseSettings, Panel, text};
 use crate::ui;
 use crate::ui::style::{self, Theme};
@@ -22,11 +23,11 @@ impl Panel {
     ) -> AnyElement {
         let on = self.draft.ai_connector.preview;
         let switch = self.setting_row(
-            text::AI_CONNECTOR_PREVIEW,
-            text::AI_CONNECTOR_DESCRIPTION,
+            t(text::AI_CONNECTOR_PREVIEW),
+            t(text::AI_CONNECTOR_DESCRIPTION),
             self.switch(
                 "ai-connector-preview",
-                text::AI_CONNECTOR_PREVIEW,
+                t(text::AI_CONNECTOR_PREVIEW),
                 on,
                 true,
                 |p| p.ai_connector.preview = !p.ai_connector.preview,
@@ -60,15 +61,15 @@ impl Panel {
                         .pb_3()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(theme.palette().destructive)
-                        .child(why),
+                        .child(crate::settings::view::display_label(why)),
                 )
             })
             .child(self.setting_row(
-                text::OPEN_DELIVERIES,
-                text::OPEN_DELIVERIES_DESCRIPTION,
+                t(text::OPEN_DELIVERIES),
+                t(text::OPEN_DELIVERIES_DESCRIPTION),
                 self.switch(
                     "ai-open-deliveries",
-                    text::OPEN_DELIVERIES,
+                    t(text::OPEN_DELIVERIES),
                     self.draft.ai_connector.open_deliveries,
                     true,
                     |p| p.ai_connector.open_deliveries = !p.ai_connector.open_deliveries,
@@ -100,7 +101,7 @@ impl Panel {
                             .min_w_0()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                             .text_color(muted)
-                            .child(text::CONNECTOR_PROGRAM)
+                            .child(t(text::CONNECTOR_PROGRAM))
                             .child(div().font_family(mono).child(
                                 shim.unwrap_or_else(|| {
                                     setup::Refusal::NoShim.message(Host::Claude)
@@ -131,12 +132,12 @@ impl Panel {
         let on = !setting.hotkey_off;
         let recording = self.ai.recording.is_some();
         let label = match recording {
-            true => text::TYPE_A_SHORTCUT.to_string(),
+            true => t(text::TYPE_A_SHORTCUT).to_string(),
             false => setting.hotkey.label(),
         };
-        let mut description = text::HOTKEY_DESCRIPTION.to_string();
+        let mut description = t(text::HOTKEY_DESCRIPTION).to_string();
         if !self.draft.general.menu_bar {
-            description.push_str(text::HOTKEY_NEEDS_MENU_BAR);
+            description.push_str(t(text::HOTKEY_NEEDS_MENU_BAR));
         }
         let caution = theme.palette().destructive;
         let line = |id: &'static str, text: String, color| {
@@ -162,7 +163,7 @@ impl Panel {
             }));
         let switch = self.switch(
             "ai-hotkey",
-            text::COMPANION_SHORTCUT,
+            t(text::COMPANION_SHORTCUT),
             on,
             true,
             |p| p.ai_connector.hotkey_off = !p.ai_connector.hotkey_off,
@@ -170,9 +171,12 @@ impl Panel {
             cx,
         );
         let hint = match (&self.ai.hotkey_hint, recording) {
-            (Some(why), _) => Some((why.clone(), caution)),
+            (Some(why), _) => Some((
+                crate::i18n::translation(why).unwrap_or(why).to_owned(),
+                caution,
+            )),
             (None, true) => Some((
-                text::PRESS_NEW_SHORTCUT.to_string(),
+                t(text::PRESS_NEW_SHORTCUT).to_string(),
                 theme.pdf_style().header_muted,
             )),
             (None, false) => None,
@@ -182,7 +186,7 @@ impl Panel {
             .flex_col()
             .child(
                 self.setting_row(
-                    text::COMPANION_SHORTCUT,
+                    t(text::COMPANION_SHORTCUT),
                     description,
                     div()
                         .flex()
@@ -221,12 +225,12 @@ impl Panel {
         let app = host.name();
         let described = match &status {
             Status::NotInstalled => setup::Refusal::NotInstalled.message(host),
-            Status::NotAdded => text::NOT_ADDED.into(),
+            Status::NotAdded => t(text::NOT_ADDED).into(),
             Status::Added => match host {
-                Host::Claude => text::ADDED_CLAUDE.into(),
+                Host::Claude => t(text::ADDED_CLAUDE).into(),
                 Host::ChatGpt => text::added_chatgpt(setup::FIRST_PROMPT),
             },
-            Status::Other => text::ADDED_OTHER.into(),
+            Status::Other => t(text::ADDED_OTHER).into(),
             Status::Unreadable(refusal) => {
                 let path = (self.ai.places.as_ref())
                     .and_then(|places| places.config(host))
@@ -239,7 +243,7 @@ impl Panel {
         let offer_add = matches!(status, Status::NotAdded | Status::Other);
         let can_add = has_shim && offer_add;
         let added = matches!(status, Status::Added | Status::Other);
-        let mut buttons = div().flex().gap_2().items_center();
+        let mut buttons = div().flex().flex_wrap().gap_2().items_center();
         if offer_add {
             let label = if status == Status::Other {
                 text::UPDATE_ELLIPSIS
@@ -249,7 +253,11 @@ impl Panel {
             buttons = buttons.child(
                 self.scrolled_control(add_id, label, theme, can_add, cx)
                     .when(cfg!(test), |v| v.debug_selector(move || add_id.into()))
-                    .aria_label(text::add_to(app))
+                    .aria_label(if status == Status::Other {
+                        text::update_app(app)
+                    } else {
+                        text::add_to(app)
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if can_add {
                             this.ask_ai_change(host, false, window, cx)
@@ -333,7 +341,7 @@ impl Panel {
             Kind::Remove => (
                 text::remove_title(app),
                 text::remove_says(servers),
-                text::REMOVE.to_owned(),
+                t(text::REMOVE).to_owned(),
             ),
         };
         let code = |id: &'static str, text: String| {
@@ -361,7 +369,7 @@ impl Panel {
             String::new()
         };
         let shared = if change.host == Host::ChatGpt {
-            text::CODEX_READS_TOO
+            t(text::CODEX_READS_TOO)
         } else {
             ""
         };
@@ -390,7 +398,7 @@ impl Panel {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .child(div().child(text::CHANGES_ONE_FILE))
+            .child(div().child(t(text::CHANGES_ONE_FILE)))
             .child(
                 div()
                     .id("ai-consent-path")
@@ -402,7 +410,7 @@ impl Panel {
                     .child(change.path.display().to_string()),
             )
             .when_some(change.replaced(), |v, old| {
-                v.child(div().child(text::TAKES_OUT_ENTRY))
+                v.child(div().child(t(text::TAKES_OUT_ENTRY)))
                     .child(code("ai-consent-old", old))
             })
             .child(div().child(says))

@@ -374,75 +374,90 @@ pub(super) const CODEX_READS_TOO: &str = " Codex reads this file too.";
 
 /// The companion's recorder, as a screen reader names it.
 pub(super) fn record_hotkey(shortcut: impl Display) -> String {
-    format!("Companion shortcut, {}. Click to record another", shortcut)
+    phrase(
+        "Companion shortcut, {shortcut}. Click to record another",
+        &[("shortcut", &shortcut)],
+    )
 }
 
 pub(super) fn added_chatgpt(prompt: impl Display) -> String {
-    format!(
-        "Added. Quit and reopen ChatGPT, then in a Work thread ask: “{}” ChatGPT \
-                     asks before it uses each mdoc tool. Codex reads this setting too.",
-        prompt
+    phrase(
+        "Added. Quit and reopen ChatGPT, then in a Work thread ask: “{prompt}” ChatGPT asks before it uses each mdoc tool. Codex reads this setting too.",
+        &[("prompt", &prompt)],
     )
 }
 
 /// What the last Add or Remove did.
 pub(super) fn changed(removed: bool, app: impl Display) -> String {
-    format!(
-        "{}. Quit and reopen {} to {} mdoc.",
-        if removed { "Removed" } else { "Added" },
-        app,
-        if removed { "unload" } else { "load" },
+    phrase(
+        if removed {
+            "Removed. Quit and reopen {app} to unload mdoc."
+        } else {
+            "Added. Quit and reopen {app} to load mdoc."
+        },
+        &[("app", &app)],
     )
 }
 
 pub(super) fn add_to(app: impl Display) -> String {
-    format!("Add to {app}")
+    phrase("Add to {app}", &[("app", &app)])
 }
 
 pub(super) fn remove_from(app: impl Display) -> String {
-    format!("Remove from {app}")
+    phrase("Remove from {app}", &[("app", &app)])
 }
 
 /// What Claude's Test connection opened.
 pub(super) fn test_opened(prompt: impl Display) -> String {
-    format!(
-        "A new chat opened with “{}” filled in. Send it; Claude asks before it uses \
-                     each mdoc tool.",
-        prompt
+    phrase(
+        "A new chat opened with “{prompt}” filled in. Send it; Claude asks before it uses each mdoc tool.",
+        &[("prompt", &prompt)],
     )
 }
 
 pub(super) fn add_title(app: impl Display) -> String {
-    format!("Add mdoc to {app}?")
+    phrase("Add mdoc to {app}?", &[("app", &app)])
 }
 
 pub(super) fn add_says(servers: impl Display) -> String {
-    format!("It adds this entry under {servers}:")
+    phrase(
+        "It adds this entry under {servers}:",
+        &[("servers", &servers)],
+    )
 }
 
 pub(super) fn update_title(app: impl Display) -> String {
-    format!("Update mdoc in {app}?")
+    phrase("Update mdoc in {app}?", &[("app", &app)])
 }
 
 pub(super) fn update_says(servers: impl Display) -> String {
-    format!("It replaces mdoc's entry under {servers} with this one:")
+    phrase(
+        "It replaces mdoc's entry under {servers} with this one:",
+        &[("servers", &servers)],
+    )
 }
 
 pub(super) fn update_app(app: impl Display) -> String {
-    format!("Update {app}")
+    phrase("Update {app}", &[("app", &app)])
 }
 
 pub(super) fn remove_title(app: impl Display) -> String {
-    format!("Remove mdoc from {app}?")
+    phrase("Remove mdoc from {app}?", &[("app", &app)])
 }
 
 pub(super) fn remove_says(servers: impl Display) -> String {
-    format!("It removes this entry under {servers}:")
+    phrase(
+        "It removes this entry under {servers}:",
+        &[("servers", &servers)],
+    )
 }
 
 /// Added to the consent card's closing line when the file is kept as it was.
 pub(super) fn keeps_backup(name: impl Display) -> String {
-    format!(" mdoc keeps the file as it was beside it, as {}.", name)
+    phrase(
+        " mdoc keeps the file as it was beside it, as {name}.",
+        &[("name", &name)],
+    )
 }
 
 /// The consent card's closing line.
@@ -452,10 +467,13 @@ pub(super) fn everything_else(
     app: impl Display,
     remove: bool,
 ) -> String {
-    let reopen = if remove { "unload" } else { "load" };
-    format!(
-        "Everything else in the file stays as it is.{backup}{shared} Quit and reopen \
-                 {app} to {reopen} mdoc."
+    phrase(
+        if remove {
+            "Everything else in the file stays as it is.{backup}{shared} Quit and reopen {app} to unload mdoc."
+        } else {
+            "Everything else in the file stays as it is.{backup}{shared} Quit and reopen {app} to load mdoc."
+        },
+        &[("backup", &backup), ("shared", &shared), ("app", &app)],
     )
 }
 

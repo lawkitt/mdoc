@@ -192,13 +192,14 @@ impl Refused {
     pub(crate) fn message(&self, hotkey: Hotkey) -> String {
         let label = hotkey.label();
         match self {
-            Refused::Taken => format!(
-                "{label} is in use by another app or by macOS. Record another shortcut; the \
-                 menu bar icon still opens the companion."
+            Refused::Taken => crate::i18n::phrase(
+                "{label} is in use by another app or by macOS. Record another shortcut; the menu bar icon still opens the companion.",
+                &[("label", &label)],
             ),
-            Refused::Failed(why) => {
-                format!("Couldn't set {label}: {why}. The menu bar icon still opens the companion.")
-            }
+            Refused::Failed(why) => crate::i18n::phrase(
+                "Couldn't set {label}: {why}. The menu bar icon still opens the companion.",
+                &[("label", &label), ("why", &why)],
+            ),
         }
     }
 }
@@ -244,21 +245,19 @@ pub(crate) fn cant_listen_log(endpoint: impl Display, error: impl Display) -> St
 /// A failed start in Settings' words (#1220, decided by default on #1091).
 pub(crate) fn failed_start(error: &std::io::Error) -> String {
     if error.kind() == std::io::ErrorKind::AddrInUse {
-        return "Couldn't start the connector: another copy of mdoc is using it. Quit the other \
-                copy, then turn AI connector (preview) off and on."
+        return "Couldn't start the connector: another copy of mdoc is using it. Quit the other copy, then turn AI connector (preview) off and on."
             .into();
     }
     // A socket's path the system can't take (#1311): no retry helps.
     if error.kind() == std::io::ErrorKind::InvalidFilename {
-        return "Couldn't start the connector: the path to its folder is too long for this \
-                computer."
+        return "Couldn't start the connector: the path to its folder is too long for this computer."
             .into();
     }
     let why = error.to_string();
     let why = why.trim_end().trim_end_matches('.');
-    format!(
-        "Couldn't start the connector: {why}. Turn AI connector (preview) off and on to try \
-         again."
+    crate::i18n::phrase(
+        "Couldn't start the connector: {why}. Turn AI connector (preview) off and on to try again.",
+        &[("why", &why)],
     )
 }
 
@@ -270,43 +269,53 @@ impl Refusal {
     pub(crate) fn message(&self, host: Host) -> String {
         let app = host.name();
         match self {
-            Self::NotInstalled => {
-                format!("{app} isn't installed on this computer, or hasn't been opened yet.")
-            }
+            Self::NotInstalled => crate::i18n::phrase(
+                "{app} isn't installed on this computer, or hasn't been opened yet.",
+                &[("app", &app)],
+            ),
             Self::NoShim => {
-                "mdoc-mcp isn't installed beside mdoc. Reinstall mdoc to add it.".into()
+                crate::i18n::t("mdoc-mcp isn't installed beside mdoc. Reinstall mdoc to add it.")
+                    .into()
             }
-            Self::NotInPlace => format!(
-                "Move mdoc to your Applications folder first: {app} can't start it from where it \
-                 runs now."
+            Self::NotInPlace => crate::i18n::phrase(
+                "Move mdoc to your Applications folder first: {app} can't start it from where it runs now.",
+                &[("app", &app)],
             ),
-            Self::Unparsable => format!(
-                "{app}'s settings file can't be read, so mdoc won't change it. Fix or remove it, \
-                 then try again."
+            Self::Unparsable => crate::i18n::phrase(
+                "{app}'s settings file can't be read, so mdoc won't change it. Fix or remove it, then try again.",
+                &[("app", &app)],
             ),
-            Self::Unexpected => format!(
-                "{app}'s settings file isn't in the form mdoc expects, so mdoc won't change it."
+            Self::Unexpected => crate::i18n::phrase(
+                "{app}'s settings file isn't in the form mdoc expects, so mdoc won't change it.",
+                &[("app", &app)],
             ),
-            Self::AlreadyAdded => format!("mdoc is already in {app}'s settings."),
-            Self::NotAdded => format!("mdoc isn't in {app}'s settings."),
-            Self::Linked => format!(
-                "{app}'s settings file is a link to another file, so mdoc won't replace it. \
-                 Add the entry where the link points, by hand."
+            Self::AlreadyAdded => {
+                crate::i18n::phrase("mdoc is already in {app}'s settings.", &[("app", &app)])
+            }
+            Self::NotAdded => {
+                crate::i18n::phrase("mdoc isn't in {app}'s settings.", &[("app", &app)])
+            }
+            Self::Linked => crate::i18n::phrase(
+                "{app}'s settings file is a link to another file, so mdoc won't replace it. Add the entry where the link points, by hand.",
+                &[("app", &app)],
             ),
-            Self::Changed => format!(
-                "{app}'s settings file changed since mdoc showed it. Nothing was written; look \
-                 at the change again."
+            Self::Changed => crate::i18n::phrase(
+                "{app}'s settings file changed since mdoc showed it. Nothing was written; look at the change again.",
+                &[("app", &app)],
             ),
             Self::Io {
                 writing: false,
                 error,
-            } => format!("mdoc couldn't read {app}'s settings file: {error}."),
+            } => crate::i18n::phrase(
+                "mdoc couldn't read {app}'s settings file: {error}.",
+                &[("app", &app), ("error", &error)],
+            ),
             Self::Io {
                 writing: true,
                 error,
-            } => format!(
-                "mdoc couldn't write {app}'s settings file: {error}. If {app} is open, quit it \
-                 and try again."
+            } => crate::i18n::phrase(
+                "mdoc couldn't write {app}'s settings file: {error}. If {app} is open, quit it and try again.",
+                &[("app", &app), ("error", &error)],
             ),
         }
     }
