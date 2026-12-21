@@ -32,7 +32,7 @@ impl Workspace {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_key_context(PALETTE)
-                .with_placeholder(crate::i18n::t(text::SEARCH_OR_RUN))
+                .with_placeholder(text::SEARCH_OR_RUN)
         });
         let changes = cx.subscribe(&input, |this, _, _: &SearchInputEvent, cx| {
             if let Some(palette) = &mut this.palette.palette {

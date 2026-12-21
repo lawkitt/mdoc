@@ -9,6 +9,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     // Tab may leave a popover's key context. Reset state explicitly between
     // scenes rather than assuming Escape still reaches the previous overlay.
     d.change(|w, window, cx| w.close_palette(window, cx))?;
+    super::languages::document(d)?;
     // Search on the visible German label in a document, with its shortcut.
     super::languages::select(d, "de")?;
     d.change(|w, window, cx| {

@@ -41,9 +41,8 @@ impl Language {
         ACTIVE.get()
     }
 
-    /// First run has no document UI open yet. Apply a saved choice before
-    /// the user proceeds to the rest of setup.
-    pub fn activate_for_welcome(self) {
+    /// Change only interface copy on the UI thread.
+    pub fn activate(self) {
         ACTIVE.set(self);
     }
 
@@ -59,18 +58,20 @@ impl Language {
     }
 
     pub fn load(settings: Option<&Path>) {
+        Self::saved(settings).activate();
+    }
+
+    pub fn saved(settings: Option<&Path>) -> Self {
         let tag = settings.and_then(|path| {
             std::fs::read_to_string(path.with_file_name("interface-language")).ok()
         });
-        ACTIVE.set(
-            Self::all()
-                .find(|language| Some(language.tag()) == tag.as_deref().map(str::trim))
-                .unwrap_or_default(),
-        );
+        Self::all()
+            .find(|language| Some(language.tag()) == tag.as_deref().map(str::trim))
+            .unwrap_or_default()
     }
 
     // Desktop-only preference beside shared settings. Commit the short tag
-    // atomically before the user can quit to change language.
+    // atomically before changing the visible language.
     pub fn save(self, settings: &Path) -> io::Result<()> {
         let dir = settings.parent().ok_or(io::ErrorKind::InvalidInput)?;
         std::fs::create_dir_all(dir)?;

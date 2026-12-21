@@ -772,11 +772,11 @@ impl Panel {
                     theme,
                 ),
             )
-            .children(self.number_error.clone().map(|error| {
+            .children(self.number_error.map(|error| {
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(theme.palette().review)
-                    .child(error)
+                    .child(t(error))
             }))
             .into_any_element()
     }

@@ -22,7 +22,7 @@ impl Workspace {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_key_context(FILTER)
-                .with_placeholder(crate::i18n::t(super::super::text::FILTER_SHORTCUTS))
+                .with_placeholder(super::super::text::FILTER_SHORTCUTS)
         });
         let changes = cx.subscribe(&filter, |this, _, _: &SearchInputEvent, cx| {
             if let Some(sheet) = &this.palette.shortcuts {

@@ -25,6 +25,7 @@ pub(in crate::workspace) struct WindowState {
     pub(in crate::workspace) notices_focus: gpui::FocusHandle,
     pub(in crate::workspace) preferences: settings::Shared,
     pub(in crate::workspace) ready: bool,
+    pub(in crate::workspace) menu_language: crate::i18n::Language,
     /// The live views the Window menu lists, as last handed to it (#1160).
     pub(in crate::workspace) live_view_menu: Vec<crate::commands::menus::LiveViewItem>,
 }

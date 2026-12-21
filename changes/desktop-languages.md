@@ -1,3 +1,3 @@
-- **Choose the desktop interface language** in Settings → General. Quit and
-  reopen mdoc to use it. Document and spellcheck languages stay the same
-  (fixes #2022).
+- **Switch interface languages instantly** on the welcome screen or in
+  Settings → General. Open documents, selections and spellcheck languages
+  stay as they are (fixes #2022).

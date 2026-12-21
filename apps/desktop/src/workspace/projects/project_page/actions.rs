@@ -4,7 +4,7 @@
 
 use super::state::{Place, Segment};
 use super::{ProjectPage, header_control};
-use crate::i18n::{localized, t};
+use crate::i18n::localized;
 use crate::names::{NameError, NameId, Names};
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::ProjectLink;
@@ -263,8 +263,8 @@ impl Workspace {
                 .with_placeholder(placeholder)
                 .with_key_context(context)
         };
-        let filter = cx.new(|cx| input(cx, t(text::SEARCH_NAMES), "ProjectPageFilter"));
-        let add = cx.new(|cx| input(cx, t(text::ADD_A_NAME), "ProjectTerm"));
+        let filter = cx.new(|cx| input(cx, text::SEARCH_NAMES, "ProjectPageFilter"));
+        let add = cx.new(|cx| input(cx, text::ADD_A_NAME, "ProjectTerm"));
         let changes = cx.subscribe(&filter, |_, _, _: &SearchInputEvent, cx| cx.notify());
         let segment = match place {
             Place::Categories => Segment::Names,

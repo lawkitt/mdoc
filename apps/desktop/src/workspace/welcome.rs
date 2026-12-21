@@ -55,7 +55,6 @@ pub(in crate::workspace) fn guard<E: InteractiveElement>(
 /// Where the welcome stands.
 pub(in crate::workspace) struct Welcome {
     pub(in crate::workspace) languages_open: bool,
-    menu_language: crate::i18n::Language,
     language_button: gpui::FocusHandle,
     continue_button: gpui::FocusHandle,
     scroll: gpui::ScrollHandle,
@@ -81,7 +80,6 @@ impl Workspace {
             denied: false,
             model: model_bytes(),
             languages_open: false,
-            menu_language: crate::i18n::Language::active(),
             scroll: gpui::ScrollHandle::new(),
             language_button: cx.focus_handle().tab_stop(true),
             continue_button: cx.focus_handle().tab_stop(true),
@@ -96,16 +94,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Commit the welcome's language to the native menus once on
-        // Continue, rather than rebuilding them for each arrow key.
         if let Some(welcome) = self.welcome.as_mut() {
             welcome.languages_open = false;
-            let language = crate::i18n::Language::active();
-            if welcome.menu_language != language {
-                welcome.menu_language = language;
-                let views = self.live_view_items(cx);
-                cx.defer(move |cx| crate::commands::menus::set_live_views(&views, cx));
-            }
         }
         if self.vault.needs_key() && self.unlock_vault(window, cx).is_err() {
             if let Some(welcome) = self.welcome.as_mut() {

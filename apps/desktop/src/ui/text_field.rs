@@ -65,6 +65,8 @@ pub enum SearchInputEvent {
 /// A small single-line GPUI input used by the Markdown find bar.
 pub struct SearchInput {
     focus_accent: std::rc::Rc<dyn Fn() -> Hsla>,
+    /// Keep both catalog keys so a redraw translates the hint and its
+    /// accessible name even when the field survives a language change.
     placeholder: &'static str,
     /// The accessible name; the placeholder when unset.
     label: Option<&'static str>,

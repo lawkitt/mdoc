@@ -538,6 +538,7 @@ impl Workspace {
                 notices_focus: cx.focus_handle(),
                 preferences,
                 ready: false,
+                menu_language: crate::i18n::Language::active(),
                 live_view_menu: Vec::new(),
             },
             intake: saving::intake::Intake {

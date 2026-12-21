@@ -340,7 +340,8 @@ impl DocumentView {
         let scroll = ScrollHandle::new();
         let editor = cx.new(|cx| {
             // Ghost text at the caret; the empty page centers the rest.
-            let mut editor = EditorState::new(window, cx).with_placeholder(text::TYPE_HERE);
+            let mut editor = EditorState::new(window, cx)
+                .with_placeholder_fn(|| crate::i18n::t(text::TYPE_HERE));
             editor.set_markdown_style(style::markdown_style(dependencies.theme.get()), cx);
             editor.set_block_chip_provider(|src| {
                 gpui_pdf::is_pdf(src).then(|| src.to_owned().into())

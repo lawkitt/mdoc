@@ -41,8 +41,9 @@ enum Access {
     /// Sealed with another key: the recovery key for the Vault in this
     /// folder opens it.
     WrongKey(PathBuf),
-    /// Why documents can't be kept, in the user's words.
-    Unavailable(String),
+    /// Keep the cause so Home and the bell can explain it in the current language.
+    KeyUnavailable(KeyError),
+    VaultUnavailable(VaultError),
 }
 
 pub(in crate::workspace) struct VaultState {
@@ -68,10 +69,11 @@ impl VaultState {
         }
     }
 
-    /// Why documents can't be kept, when the Vault is Unavailable.
-    pub(in crate::workspace) fn unavailable(&self) -> Option<&str> {
+    /// Why documents can't be kept, when the Vault is unavailable.
+    pub(in crate::workspace) fn unavailable(&self) -> Option<String> {
         match &self.access {
-            Access::Unavailable(why) => Some(why),
+            Access::KeyUnavailable(error) => Some(key_unavailable(error)),
+            Access::VaultUnavailable(error) => Some(vault_unavailable(error)),
             _ => None,
         }
     }
@@ -103,16 +105,16 @@ impl VaultState {
             Opening::Opened(vault) => Access::Open(Arc::from(vault)),
             Opening::MayAsk => Access::Locked,
             Opening::Key(KeyError::KeyDenied) => Access::Denied,
-            Opening::Key(error) => Access::Unavailable(key_unavailable(&error)),
+            Opening::Key(error) => Access::KeyUnavailable(error),
             Opening::WrongKey(root) => Access::WrongKey(root),
-            Opening::Vault(error) => Access::Unavailable(vault_unavailable(&error)),
+            Opening::Vault(error) => Access::VaultUnavailable(error),
         };
-        match &self.access {
-            Access::Open(_) => VaultEffect::Load(std::mem::take(&mut self.waiting)),
-            Access::Unavailable(why) => {
-                VaultEffect::Fail(std::mem::take(&mut self.waiting), why.clone())
-            }
-            _ => VaultEffect::None,
+        if self.vault().is_some() {
+            VaultEffect::Load(std::mem::take(&mut self.waiting))
+        } else if let Some(why) = self.unavailable() {
+            VaultEffect::Fail(std::mem::take(&mut self.waiting), why)
+        } else {
+            VaultEffect::None
         }
     }
 

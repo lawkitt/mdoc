@@ -606,6 +606,20 @@ struct TypingFormats {
     formats: Vec<(String, String, bool)>,
 }
 
+enum Placeholder {
+    Fixed(SharedString),
+    Dynamic(fn() -> &'static str),
+}
+
+impl Placeholder {
+    fn resolve(&self) -> SharedString {
+        match self {
+            Self::Fixed(text) => text.clone(),
+            Self::Dynamic(text) => text().into(),
+        }
+    }
+}
+
 pub struct EditorState {
     /// Shown for reading only: no user edit changes the text. The host can
     /// still replace it (`set_text`, `replace_ranges`).
@@ -627,7 +641,7 @@ pub struct EditorState {
     focus_handle: FocusHandle,
     /// The whole document, newline-separated. Byte offsets index into this.
     content: String,
-    placeholder: SharedString,
+    placeholder: Placeholder,
     /// Selection as a byte range; the caret is one end (see [`Self::cursor_offset`]).
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -911,7 +925,7 @@ impl EditorState {
             plain: false,
             focus_handle: cx.focus_handle(),
             content: String::new(),
-            placeholder: SharedString::default(),
+            placeholder: Placeholder::Fixed(SharedString::default()),
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -1084,7 +1098,14 @@ impl EditorState {
 
     /// Builder: placeholder shown when empty.
     pub fn with_placeholder(mut self, text: impl Into<SharedString>) -> Self {
-        self.placeholder = text.into();
+        self.placeholder = Placeholder::Fixed(text.into());
+        self
+    }
+
+    /// Resolve the host's hint during layout and paint, so a language
+    /// change needs only a redraw and leaves the editor intact.
+    pub fn with_placeholder_fn(mut self, text: fn() -> &'static str) -> Self {
+        self.placeholder = Placeholder::Dynamic(text);
         self
     }
 

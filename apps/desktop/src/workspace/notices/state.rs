@@ -36,7 +36,8 @@ impl Notices {
             .map(|(report, open)| (report.as_str(), *open))
     }
 
-    /// Show `message`, replacing any earlier one.
+    /// Show `message`, replacing any earlier one. Pass static messages as
+    /// their catalog keys so an open notice follows the interface language.
     pub(in crate::workspace) fn post(&mut self, message: impl Into<String>) {
         self.message = Some(message.into());
     }

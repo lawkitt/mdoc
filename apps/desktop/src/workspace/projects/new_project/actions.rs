@@ -3,7 +3,7 @@
 
 use super::state::unused_name;
 use super::{NewProjectJob, NewProjectSheet};
-use crate::i18n::{localized, t};
+use crate::i18n::localized;
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -47,8 +47,8 @@ impl Workspace {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_key_context("ProjectName")
-                .with_placeholder(t(text::PROJECT_NAME))
-                .with_label(t(text::NAME))
+                .with_placeholder(text::PROJECT_NAME)
+                .with_label(text::NAME)
         });
         let changes = cx.subscribe(&input, |_, _, _: &SearchInputEvent, cx| cx.notify());
         let focus = input.read(cx).focus_handle(cx);

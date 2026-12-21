@@ -181,7 +181,7 @@ impl Workspace {
             .and_then(|item| item.text())
             .filter(|text| !has_files && !text.trim().is_empty())
         else {
-            self.notices.post(crate::i18n::t(text::NO_TEXT_TO_PASTE));
+            self.notices.post(text::NO_TEXT_TO_PASTE);
             cx.notify();
             return;
         };
@@ -232,7 +232,7 @@ impl Workspace {
     }
 
     /// Why nothing can be added this run, while the Vault is unavailable.
-    pub(super) fn home_unavailable(&self) -> Option<&str> {
+    pub(super) fn home_unavailable(&self) -> Option<String> {
         self.vault.unavailable()
     }
 

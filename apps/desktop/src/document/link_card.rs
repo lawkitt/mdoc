@@ -55,7 +55,7 @@ impl DocumentView {
             let mut field = SearchInput::new(cx)
                 .with_theme(self.theme.clone())
                 .with_key_context("LinkAddress")
-                .with_placeholder(t(text::LINK_ADDRESS));
+                .with_placeholder(text::LINK_ADDRESS);
             field.set_value(address, cx);
             field
         });

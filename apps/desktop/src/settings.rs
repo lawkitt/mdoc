@@ -89,13 +89,13 @@ pub struct Panel {
     pub applying: bool,
     pub working: Option<Model>,
     progress: Option<Progress>,
-    language: crate::i18n::Language,
+    language_change: Option<gpui::Task<()>>,
     language_error: bool,
     category: Category,
     category_focus: FocusHandle,
     /// The sidebar is collapsed, so the page lists the categories itself.
     pub inline_list: bool,
-    number_error: Option<String>,
+    number_error: Option<&'static str>,
     number_subscriptions: Vec<gpui::Subscription>,
     save_pending: bool,
     /// "AI connector (preview)" as the save in flight writes it (#1273).
@@ -186,7 +186,7 @@ impl Panel {
             ocr_installations: Vec::new(),
             pending: Model::ALL.map(models::pending).to_vec(),
             confidence: field(
-                crate::i18n::t(text::OCR_MINIMUM_CONFIDENCE),
+                text::OCR_MINIMUM_CONFIDENCE,
                 &text::confidence_value(draft.ocr.minimum_confidence),
                 theme.clone(),
                 cx,
@@ -197,7 +197,7 @@ impl Panel {
             applying: false,
             working: None,
             progress: None,
-            language: crate::i18n::Language::active(),
+            language_change: None,
             language_error: false,
             category: Category::General,
             category_focus: cx.focus_handle().tab_stop(true),
@@ -322,11 +322,8 @@ impl Panel {
         feature = "headless-renders",
         any(target_os = "macos", target_os = "windows")
     ))]
-    pub(crate) fn control_focus(&self, id: &'static str) -> Option<FocusHandle> {
-        self.controls
-            .borrow()
-            .get(&gpui::ElementId::from(id))
-            .cloned()
+    pub(crate) fn control_focus(&self, id: impl Into<gpui::ElementId>) -> Option<FocusHandle> {
+        self.controls.borrow().get(&id.into()).cloned()
     }
     /// Geometry from the three actual segments, cleared before each render:
     /// an omitted section or a choice below the fold cannot pass the contract.

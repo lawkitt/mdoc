@@ -5,38 +5,47 @@ use crate::{
     i18n::{Language, t},
     ui::{style::Theme, tokens},
 };
-use gpui::{AnyElement, Context, div, prelude::*};
+use gpui::{Animation, AnimationExt, AnyElement, Context, div, prelude::*, px};
 
 impl Panel {
     pub(crate) fn choose_language(&mut self, language: Language, cx: &mut Context<Self>) {
-        self.language_error = language != self.language
+        let changed = language != Language::active();
+        self.language_error = changed
             && self
                 .shared
                 .borrow()
                 .path
                 .as_deref()
                 .is_none_or(|path| language.save(path).is_err());
-        if !self.language_error {
-            self.language = language;
+        if changed && !self.language_error {
+            language.activate();
+            cx.refresh_windows();
+            // Replacing the task cancels the previous deadline. GPUI keeps
+            // actions from each native menu rebuild, so coalesce arrow repeats.
+            self.language_change = Some(cx.spawn(async move |panel, cx| {
+                cx.background_executor().timer(tokens::FADE).await;
+                let _ = panel.update(cx, |panel, cx| {
+                    panel.language_change = None;
+                    cx.notify();
+                });
+            }));
         }
         cx.notify();
+    }
+
+    pub(crate) fn changing_language(&self) -> bool {
+        self.language_change.is_some()
     }
 
     fn select_language(
         &mut self,
         language: Language,
-        first_run: bool,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
         self.choose_language(language, cx);
-        if first_run && !self.language_error {
-            self.language.activate_for_welcome();
-            // The welcome owns the visible view, not the Settings panel.
-            window.refresh();
-        }
         // Keep focus on the checked radio even if saving failed.
-        if let Some(index) = Language::all().position(|l| l == self.language)
+        if let Some(index) = Language::all().position(|l| l == Language::active())
             && let Some(focus) = self
                 .controls
                 .borrow()
@@ -57,12 +66,19 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let title = t("Interface language");
-        let first_run = welcome_scroll.is_some();
-        let hint = if self.language_error {
-            t("Could not save the language.")
+        let active = Language::active();
+        let animate = self.changing_language() && !cx.reduce_motion();
+        let heading = div()
+            .text_size(tokens::text(tokens::TEXT_BODY))
+            .child(title);
+        let heading = if animate {
+            heading
+                .with_animation(active.tag(), transition(), |v, phase| {
+                    v.opacity(0.65 + 0.35 * phase)
+                })
+                .into_any_element()
         } else {
-            self.language
-                .translate("Quit and reopen mdoc to change the interface language.")
+            heading.into_any_element()
         };
         div()
             .flex()
@@ -71,11 +87,7 @@ impl Panel {
             .gap_2()
             .border_b_1()
             .border_color(theme.pdf_style().border)
-            .child(
-                div()
-                    .text_size(tokens::text(tokens::TEXT_BODY))
-                    .child(title),
-            )
+            .child(heading)
             .child(
                 div()
                     .id("interface-language")
@@ -85,10 +97,26 @@ impl Panel {
                     .flex_wrap()
                     .gap_1()
                     .children(Language::all().enumerate().map(|(i, language)| {
-                        let selected = self.language == language;
+                        let selected = active == language;
                         let id = gpui::ElementId::from(("interface-language", i));
                         let radio = Self::radio(id.clone(), language.name(), selected, theme)
                             .tab_stop(selected)
+                            // Fade the highlight behind the text. Keep the radio,
+                            // its focus ring and its hit area completely still.
+                            .when(animate && selected, |v| {
+                                let ink = theme.palette().text;
+                                v.child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .rounded(px(tokens::RADIUS_CONTROL - 2.))
+                                        .with_animation(
+                                            "language-highlight",
+                                            transition(),
+                                            move |v, phase| v.bg(ink.opacity(0.14 * (1. - phase))),
+                                        ),
+                                )
+                            })
                             .child(language.name());
                         let control = if let Some(scroll) = &welcome_scroll {
                             let focus = self
@@ -108,7 +136,7 @@ impl Panel {
                         };
                         control
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_language(language, first_run, window, cx);
+                                this.select_language(language, window, cx);
                             }))
                             .on_key_down(cx.listener(
                                 move |this, event: &gpui::KeyDownEvent, window, cx| {
@@ -125,25 +153,28 @@ impl Panel {
                                         _ => return,
                                     };
                                     if let Some(choice) = Language::all().nth(next) {
-                                        this.select_language(choice, first_run, window, cx);
+                                        this.select_language(choice, window, cx);
                                     }
                                     cx.stop_propagation();
                                 },
                             ))
                     })),
             )
-            .when(!first_run || self.language_error, |v| {
+            .when(self.language_error, |v| {
+                let hint = t("Could not save the language.");
                 v.child(
                     crate::ui::live_text("interface-language-hint", hint)
                         .text_size(tokens::text(tokens::TEXT_SMALL))
-                        .text_color(if self.language_error {
-                            theme.palette().review
-                        } else {
-                            theme.pdf_style().header_muted
-                        })
+                        .text_color(theme.palette().review)
                         .child(hint),
                 )
             })
             .into_any_element()
     }
+}
+
+fn transition() -> Animation {
+    Animation::new(tokens::FADE)
+        .with_max_fps(tokens::MOTION_FPS)
+        .with_easing(|t| 1. - (1. - t) * (1. - t))
 }

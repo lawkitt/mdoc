@@ -179,7 +179,7 @@ impl Panel {
     pub(super) fn commit_number(&mut self, cx: &mut Context<Self>) {
         let value = text::parse_confidence(self.confidence.read(cx).value());
         let Some(value) = value else {
-            self.number_error = Some(crate::i18n::t(text::NUMBER_OUT_OF_RANGE).into());
+            self.number_error = Some(text::NUMBER_OUT_OF_RANGE);
             cx.notify();
             return;
         };

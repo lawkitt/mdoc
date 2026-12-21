@@ -162,7 +162,7 @@ impl Element for EditorElement {
                 // Placeholder rows at the base size.
                 let rows = shape_all(
                     window,
-                    &editor.placeholder,
+                    &editor.placeholder.resolve(),
                     font_size,
                     text_style.font(),
                     text_style.color,
@@ -313,7 +313,7 @@ impl Element for EditorElement {
         } else if editor.content.is_empty() {
             let w = shape_all(
                 window,
-                &editor.placeholder,
+                &editor.placeholder.resolve(),
                 font_size,
                 font.clone(),
                 hsla(0., 0., 0.5, 0.5),

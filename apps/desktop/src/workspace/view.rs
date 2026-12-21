@@ -79,10 +79,15 @@ impl Render for Workspace {
             window.set_window_title(&title);
             self.window.window_title = title;
         }
-        // Window lists the live views: the menu bar is set again only when
-        // they change, and not while this window is borrowed.
+        // Keep the Window list current. A language change alone waits
+        // for the picker to settle, including during first-run setup.
         let views = self.live_view_items(cx);
-        if views != self.window.live_view_menu {
+        let language = crate::i18n::Language::active();
+        if views != self.window.live_view_menu
+            || (self.window.menu_language != language
+                && !self.settings.read(cx).changing_language())
+        {
+            self.window.menu_language = language;
             self.window.live_view_menu = views.clone();
             cx.defer(move |cx| crate::commands::menus::set_live_views(&views, cx));
         }

@@ -31,8 +31,8 @@ impl UserListsUi {
         };
         Self {
             lists: None,
-            always: input(t(text::ADD_ALWAYS_WORDING), cx),
-            never: input(t(text::ADD_NEVER_WORDING), cx),
+            always: input(text::ADD_ALWAYS_WORDING, cx),
+            never: input(text::ADD_NEVER_WORDING, cx),
         }
     }
 }
