@@ -44,7 +44,7 @@ impl Panel {
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(theme.palette().review)
-                    .child(e.to_string())
+                    .child(text::dictionary_error(&e))
             }))
             .into_any_element()
     }

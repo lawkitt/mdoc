@@ -78,10 +78,13 @@ impl Panel {
         self.ai.forget(cx);
         self.number_error = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
-        self.error = self
-            .save_error
-            .clone()
-            .or_else(|| self.shared.borrow().error.as_ref().map(ToString::to_string));
+        self.error = self.save_error.clone().or_else(|| {
+            self.shared
+                .borrow()
+                .error
+                .as_ref()
+                .map(text::settings_error)
+        });
         self.update_fields(cx);
         self.previous = window.focused(cx);
         self.open = true;
@@ -333,7 +336,7 @@ impl Panel {
                         if this.ai_connector_saved_on() {
                             cx.emit(Event::AiConnectorShown(true));
                         }
-                        this.error = Some(text::not_saved(e));
+                        this.error = Some(text::not_saved(text::settings_error(&e)));
                         this.save_error = this.error.clone();
                     }
                 }

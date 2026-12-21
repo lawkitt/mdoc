@@ -269,6 +269,9 @@ impl Workspace {
             ),
             BannerKind::Updated => unreachable!(),
         };
+        let title = crate::i18n::translation(&title)
+            .map(str::to_owned)
+            .unwrap_or(title);
         let ready = banner.kind == BannerKind::Ready;
         Some(
             crate::ui::focus_ring("update-banner", theme)
@@ -334,7 +337,7 @@ impl Workspace {
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "dismiss-update-banner".into())
                         })
-                        .aria_label(crate::ui::text::DISMISS)
+                        .aria_label(crate::i18n::t(crate::ui::text::DISMISS))
                         .px_1()
                         .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .text_color(p.header_muted)

@@ -29,11 +29,11 @@ pub(crate) fn downloading_detail(version: impl std::fmt::Display, percent: u8) -
 }
 pub(crate) const INSTALLED_NEXT_LAUNCH: &str = "Installed, next launch";
 pub(crate) fn ready_detail(version: impl std::fmt::Display) -> String {
-    format!("v{version} · relaunch")
+    crate::i18n::phrase("v{version} · relaunch", &[("version", &version)])
 }
 pub(crate) const UPDATE_FAILED: &str = "Update failed";
 pub(crate) fn failed_detail(version: impl std::fmt::Display) -> String {
-    format!("v{version} · details")
+    crate::i18n::phrase("v{version} · details", &[("version", &version)])
 }
 /// The update card, as a screen reader reads it.
 pub(crate) fn card_label(title: &str, detail: &str) -> String {

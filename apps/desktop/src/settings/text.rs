@@ -31,6 +31,42 @@ pub(super) const SETTINGS_CATEGORIES: &str = "Settings categories";
 pub(super) const RESET: &str = "Reset";
 pub(super) const RESET_DESCRIPTION: &str = "Restore this category's defaults.";
 
+pub(super) fn dictionary_error(error: &mdoc_store::settings::DictionaryError) -> String {
+    use mdoc_store::settings::{DictionaryError as Error, MAX_WORDS};
+    match error {
+        Error::Full => phrase(
+            "Your dictionary is full ({limit} words).",
+            &[("limit", &MAX_WORDS)],
+        ),
+        Error::Read(e) | Error::Open(e) => phrase(
+            "Could not read your spelling dictionary: {error}",
+            &[("error", e)],
+        ),
+        Error::Save(e) => phrase(
+            "Could not save your spelling dictionary: {error}",
+            &[("error", &dictionary_error(e))],
+        ),
+        Error::NoParent => t("Dictionary path has no parent.").into(),
+        _ => error.to_string(),
+    }
+}
+
+pub(super) fn settings_error(error: &mdoc_store::settings::SettingsError) -> String {
+    use mdoc_store::settings::SettingsError;
+    match error {
+        SettingsError::Parse(e) => phrase(
+            "Could not read settings: {error}. Reset explicitly in Settings.",
+            &[("error", e)],
+        ),
+        _ => {
+            let message = error.to_string();
+            crate::i18n::translation(&message)
+                .map(str::to_owned)
+                .unwrap_or(message)
+        }
+    }
+}
+
 /// What a failed save of the choices says.
 pub(super) fn not_saved(e: impl Display) -> String {
     phrase(
@@ -93,15 +129,25 @@ pub(super) const VIEW_RELEASE: &str = "View release ↗";
 pub(super) const CHECKING_FOR_UPDATES: &str = "Checking for updates…";
 
 pub(super) fn downloading_update(version: impl Display, percent: impl Display) -> String {
-    format!("Downloading mdoc {version}… {}%", percent)
+    phrase(
+        "Downloading mdoc {version}… {percent}%",
+        &[("version", &version), ("percent", &percent)],
+    )
 }
 
 pub(super) fn update_ready(version: impl Display) -> String {
-    format!("mdoc {version} is ready. It replaces this version when mdoc restarts or quits.")
+    phrase(
+        "mdoc {version} is ready. It replaces this version when mdoc restarts or quits.",
+        &[("version", &version)],
+    )
 }
 
-pub(super) fn update_failed(version: impl Display, message: impl Display) -> String {
-    format!("Couldn't update to mdoc {version}. {message}")
+pub(super) fn update_failed(version: impl Display, message: &str) -> String {
+    let message = crate::i18n::translation(message).unwrap_or(message);
+    phrase(
+        "Couldn't update to mdoc {version}. {message}",
+        &[("version", &version), ("message", &message)],
+    )
 }
 
 pub(super) fn update_available(available: impl Display, current: impl Display) -> String {

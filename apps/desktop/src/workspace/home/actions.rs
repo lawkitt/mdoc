@@ -211,7 +211,9 @@ impl Workspace {
             .is_some_and(|tab| !self.is_placeholder(tab, cx));
         if !real {
             // The notice opens even over an earlier one.
-            let effect = self.notices.post_now(text::needs_a_document(action));
+            let effect = self
+                .notices
+                .post_now(text::needs_a_document(crate::i18n::t(action)));
             self.carry_out_notices(effect);
             cx.notify();
             return None;

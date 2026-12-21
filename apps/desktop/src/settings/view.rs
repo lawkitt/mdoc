@@ -140,7 +140,7 @@ impl Panel {
             }
             updater::Install::Ready { version, .. } => text::update_ready(version),
             updater::Install::Failed { version, message } => text::update_failed(version, message),
-            updater::Install::Idle if state.checking => text::CHECKING_FOR_UPDATES.to_string(),
+            updater::Install::Idle if state.checking => t(text::CHECKING_FOR_UPDATES).to_string(),
             updater::Install::Idle => match &state.available {
                 Some(update) => text::update_available(&update.version, env!("CARGO_PKG_VERSION")),
                 None if state.checked => text::latest_version(env!("CARGO_PKG_VERSION")),
@@ -297,7 +297,7 @@ impl Panel {
                     div()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
-                        .child(why),
+                        .child(t(why)),
                 )
             })
             .when_some(notes.filter(|n| !n.is_empty()), |v, notes| {

@@ -211,7 +211,10 @@ pub(crate) const DATE_OTHER_YEAR: &str = "%-d %b %Y";
 pub(crate) const NO_TEXT_TO_PASTE: &str = "The clipboard has no text to paste.";
 /// The notice when a clipboard action needs a document and none is open.
 pub(crate) fn needs_a_document(action: &str) -> String {
-    format!("{action} works from a pseudonymized document. Open one, or open a Project, first.")
+    phrase(
+        "{action} works from a pseudonymized document. Open one, or open a Project, first.",
+        &[("action", &action)],
+    )
 }
 /// Home's heading while the Vault is sealed with another key.
 pub(crate) const VAULT_NEEDS_A_RECOVERY_KEY: &str = "Your Vault needs a recovery key";
