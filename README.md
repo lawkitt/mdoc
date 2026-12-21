@@ -5,8 +5,8 @@
 </h1>
 
 <p align="center">
-  <strong>Replace client names before you ask AI. Restore them in the reply.</strong><br>
-  Free and open source · Mac and Windows
+  <strong>Prepare sensitive documents for AI.</strong><br>
+  Replace names and contact details with aliases on your device. Restore them in the reply.
 </p>
 
 <p align="center">
@@ -25,9 +25,13 @@
   <sub>mdoc 0.5.0 preview · <a href="https://github.com/lawkitt/mdoc/releases/tag/v0.4.0">Stable release 0.4.0</a></sub>
 </p>
 
-mdoc turns Word files, PDFs and scans into editable Markdown on your computer.
-You choose which names, addresses, phone numbers and bank details to replace.
-Documents in the same Project share a set of aliases.
+mdoc is a free, open-source app for Mac and Windows. It turns PDFs, scans and
+Word files into editable Markdown on your computer.
+
+You choose what to replace, from participant names in interview transcripts
+to phone numbers in support tickets and bank details on invoices. Documents
+in the same Project share aliases, so you can follow the same person across
+multiple files.
 
 ## Try it without an AI account
 
