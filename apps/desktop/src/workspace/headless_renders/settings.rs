@@ -79,6 +79,20 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         .change(|w, _, cx| w.settings.read(cx).control_focus("settings-theme-system"))?
         .ok_or("System segment has no focus handle")?;
     d.focus_pair("settings-appearance", system)?;
+    // The menu command has to reveal its result even on the short page.
+    // The headless profile refuses the network request.
+    d.resize(720., 480.)?;
+    let original = d.change(|_, window, cx| {
+        let previous = crate::app::updater::state(cx);
+        window.dispatch_action(Box::new(crate::workspace::CheckForUpdates), cx);
+        previous
+    })?;
+    let mut expected = open_at("General");
+    expected["viewport"] = json!([720., 480.]);
+    expected["settings_scroll_cues"] = json!([true, false]);
+    d.capture_with("settings-updates", expected)?;
+    d.change(|_, _, cx| cx.set_global(original))?;
+    d.resize(super::WIDTH, super::HEIGHT)?;
     // Installed models: the active and an inactive model each offer a
     // bordered Remove….
     let before = d.change(|w, window, cx| {

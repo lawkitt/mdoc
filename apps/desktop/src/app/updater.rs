@@ -4,8 +4,8 @@
 //! Checks compare the newest release with `CARGO_PKG_VERSION` and publish
 //! [`UpdateState`] for the toolbar dot, the update banner and Settings →
 //! Updates. A check is one unauthenticated GET that carries only the app
-//! version (User-Agent); failures are silent and offline behaves like "no
-//! update". Nothing is downloaded until the user clicks **Download and
+//! version (User-Agent). Check failures appear only in Settings.
+//! Nothing is downloaded until the user clicks **Download and
 //! install**; the downloaded app is verified, staged, and swapped in only
 //! while mdoc quits ([`apply_at_quit`]).
 
@@ -31,9 +31,7 @@ const REPOSITORY: &str = "lawkitt/mdoc";
 /// by render code.
 #[derive(Clone, Debug, Default)]
 pub struct UpdateState {
-    pub checking: bool,
-    /// A check has succeeded at least once this session.
-    pub checked: bool,
+    pub check: Check,
     /// `Some` when a newer release exists.
     pub available: Option<UpdateAvailable>,
     /// `available` came from an automatic check; only those raise the banner.
@@ -51,6 +49,16 @@ pub struct UpdateState {
     pub restart_requested: bool,
 }
 impl gpui::Global for UpdateState {}
+
+/// A failed check must neither claim the app is current nor discard a staged update.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Check {
+    #[default]
+    Idle,
+    Checking,
+    Succeeded,
+    Failed,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UpdateAvailable {
@@ -158,7 +166,9 @@ impl UpdateState {
         match &self.install {
             Install::Downloading {
                 received, total, ..
-            } if *total > 0 => Some((received * 100 / total).min(100) as u8),
+            } if *total > 0 => {
+                Some((u128::from(*received) * 100 / u128::from(*total)).min(100) as u8)
+            }
             _ => None,
         }
     }
@@ -279,10 +289,17 @@ pub fn init(cx: &mut gpui::App) {
 /// didn't start by hand; only those raise the *available* banner.
 pub fn spawn_check(opted_in: bool, automatic: bool, cx: &mut gpui::App) {
     let mut state = state(cx);
-    if state.checking {
+    if state.check == Check::Checking || matches!(state.install, Install::Downloading { .. }) {
         return;
     }
-    state.checking = true;
+    // Withdraw the old offer everywhere while checking. Only reinstate its
+    // automatic banner if the same release is still available.
+    let prior_banner = state
+        .available
+        .take()
+        .filter(|_| state.automatic)
+        .map(|u| u.version);
+    state.check = Check::Checking;
     publish(state, cx);
     let include = includes_prereleases(opted_in);
     cx.spawn(async move |cx| {
@@ -292,16 +309,19 @@ pub fn spawn_check(opted_in: bool, automatic: bool, cx: &mut gpui::App) {
             .await;
         cx.update(|cx| {
             let mut state = self::state(cx);
-            state.checking = false;
             if let (Ok(releases), Some(current)) = (result, current()) {
-                state.checked = true;
+                state.check = Check::Succeeded;
                 let found = newest(releases, &current, include);
-                if found.as_ref().map(|f| &f.version)
-                    != state.available.as_ref().map(|a| &a.version)
+                state.automatic = found
+                    .as_ref()
+                    .is_some_and(|u| automatic || prior_banner.as_ref() == Some(&u.version));
+                // A retry must never download a different version than the
+                // failure names. Leave a quit-time failure visible at launch.
+                if let Install::Failed { version, .. } = &state.install
+                    && (!automatic || found.as_ref().is_some_and(|u| u.version != *version))
                 {
-                    state.automatic = false;
+                    state.install = Install::Idle;
                 }
-                state.automatic |= automatic && found.is_some();
                 state.available = found;
                 // A newer release than the staged one replaces it.
                 if let (Install::Ready { version, staged }, Some(available)) =
@@ -311,6 +331,8 @@ pub fn spawn_check(opted_in: bool, automatic: bool, cx: &mut gpui::App) {
                     discard(staged.clone(), cx);
                     state.install = Install::Idle;
                 }
+            } else {
+                state.check = Check::Failed;
             }
             publish(state, cx);
         });

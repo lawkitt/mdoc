@@ -139,12 +139,15 @@ impl Panel {
         );
     }
 
-    /// The update card opens General, which owns Automatic updates.
+    /// The app menu and update card both reveal the Updates group, even
+    /// when the rest of General fills the window.
     pub fn show_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_category(Category::General, window, cx);
+        self.updates_anchor = Some(gpui::ScrollAnchor::for_handle(self.scroll.clone()));
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.updates_anchor = None;
         self.refresh_watch = None;
         self.open = false;
         self.dictionary = None;
@@ -363,6 +366,7 @@ impl Panel {
             self.commit_visible_number(cx);
         }
         self.category = category;
+        self.updates_anchor = None;
         self.dictionary = None;
         self.recovery.forget();
         self.ai.forget(cx);

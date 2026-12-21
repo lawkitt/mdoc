@@ -87,13 +87,18 @@ pub(super) const DOWNLOAD_AND_INSTALL: &str = "Download and install";
 pub(super) const RESTART_NOW: &str = "Restart now";
 pub(super) const VIEW_RELEASE: &str = "View release ↗";
 pub(super) const CHECKING_FOR_UPDATES: &str = "Checking for updates…";
+pub(super) const CHECK_FAILED: &str = "Couldn't check for updates. Try again later.";
 
-pub(super) fn downloading_update(version: impl Display, percent: impl Display) -> String {
-    format!("Downloading mdoc {version}… {}%", percent)
+pub(super) fn downloading_update(version: impl Display, percent: Option<u8>) -> String {
+    match percent {
+        Some(100) => format!("Preparing mdoc {version}…"),
+        Some(n) => format!("Downloading mdoc {version}… {n}%"),
+        None => format!("Downloading mdoc {version}…"),
+    }
 }
 
 pub(super) fn update_ready(version: impl Display) -> String {
-    format!("mdoc {version} is ready. It replaces this version when mdoc restarts or quits.")
+    format!("mdoc {version} is ready. It will install when you quit mdoc.")
 }
 
 pub(super) fn update_failed(version: impl Display, message: impl Display) -> String {

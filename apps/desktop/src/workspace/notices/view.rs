@@ -255,14 +255,21 @@ impl Workspace {
                 text::UPDATE_AVAILABLE.to_string(),
                 text::available_detail(&version),
             ),
-            BannerKind::Downloading => (
-                text::DOWNLOADING_UPDATE.to_string(),
-                text::downloading_detail(&version, state.percent().unwrap_or(0)),
-            ),
-            BannerKind::Ready => (
-                text::INSTALLED_NEXT_LAUNCH.to_string(),
-                text::ready_detail(&version),
-            ),
+            BannerKind::Downloading => match state.percent() {
+                Some(100) => (
+                    text::PREPARING_UPDATE.to_string(),
+                    text::available_detail(&version),
+                ),
+                Some(percent) => (
+                    text::DOWNLOADING_UPDATE.to_string(),
+                    text::downloading_detail(&version, percent),
+                ),
+                None => (
+                    text::DOWNLOADING_UPDATE.to_string(),
+                    text::available_detail(&version),
+                ),
+            },
+            BannerKind::Ready => (text::UPDATE_READY.to_string(), text::ready_detail(&version)),
             BannerKind::Failed => (
                 text::UPDATE_FAILED.to_string(),
                 text::failed_detail(&version),
@@ -270,6 +277,13 @@ impl Workspace {
             BannerKind::Updated => unreachable!(),
         };
         let ready = banner.kind == BannerKind::Ready;
+        // Give the action the full line when the sidebar is pulled in.
+        let compact = self.sidebar.width() < 220.;
+        let icon = match banner.kind {
+            BannerKind::Ready => ui::Icon::Check,
+            BannerKind::Failed => ui::Icon::Refresh,
+            _ => ui::Icon::Download,
+        };
         Some(
             crate::ui::focus_ring("update-banner", theme)
                 .when(cfg!(test), |v| v.debug_selector(|| "update-banner".into()))
@@ -289,13 +303,15 @@ impl Workspace {
                 .bg(p.bg)
                 .cursor_pointer()
                 .hover(move |s| s.border_color(p.header_muted))
-                .child(
-                    gpui::svg()
-                        .data(ui::Icon::Download.data())
-                        .size(px(14.))
-                        .flex_shrink_0()
-                        .text_color(p.header_fg),
-                )
+                .when(!compact, |v| {
+                    v.child(
+                        gpui::svg()
+                            .data(icon.data())
+                            .size(px(14.))
+                            .flex_shrink_0()
+                            .text_color(p.header_fg),
+                    )
+                })
                 .child(
                     div()
                         .flex_1()
@@ -304,30 +320,33 @@ impl Workspace {
                         .flex_col()
                         .child(
                             div()
-                                .truncate()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(title),
                         )
                         .child(
                             div()
-                                .truncate()
+                                // This click restarts the app. Keep the action
+                                // visible even at the narrowest sidebar width.
+                                .when(!ready, |v| v.truncate())
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
                                 .child(detail),
                         ),
                 )
-                .child(
-                    div()
-                        .size(px(8.))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(if ready {
-                            accent
-                        } else {
-                            style::markdown_style(theme).alert_warning
-                        }),
-                )
+                .when(!compact, |v| {
+                    v.child(
+                        div()
+                            .size(px(8.))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(if ready {
+                                accent
+                            } else {
+                                style::markdown_style(theme).alert_warning
+                            }),
+                    )
+                })
                 .child(
                     div()
                         .id("dismiss-update-banner")

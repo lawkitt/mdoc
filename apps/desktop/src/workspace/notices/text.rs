@@ -24,12 +24,13 @@ pub(crate) fn available_detail(version: impl std::fmt::Display) -> String {
     format!("v{version}")
 }
 pub(crate) const DOWNLOADING_UPDATE: &str = "Downloading update";
+pub(crate) const PREPARING_UPDATE: &str = "Preparing update";
 pub(crate) fn downloading_detail(version: impl std::fmt::Display, percent: u8) -> String {
     format!("v{version} · {percent}%")
 }
-pub(crate) const INSTALLED_NEXT_LAUNCH: &str = "Installed, next launch";
+pub(crate) const UPDATE_READY: &str = "Update ready";
 pub(crate) fn ready_detail(version: impl std::fmt::Display) -> String {
-    format!("v{version} · relaunch")
+    format!("v{version} · Restart now")
 }
 pub(crate) const UPDATE_FAILED: &str = "Update failed";
 pub(crate) fn failed_detail(version: impl std::fmt::Display) -> String {

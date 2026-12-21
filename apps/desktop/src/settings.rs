@@ -122,6 +122,7 @@ pub struct Panel {
     check_pending: bool,
     checking: bool,
     scroll: gpui::ScrollHandle,
+    updates_anchor: Option<gpui::ScrollAnchor>,
     controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// The user dictionary view, replacing the Settings body while open.
     pub dictionary: Option<dictionary::DictionaryView>,
@@ -222,6 +223,7 @@ impl Panel {
             check_pending: false,
             checking: false,
             scroll: gpui::ScrollHandle::new(),
+            updates_anchor: None,
             controls: Default::default(),
             dictionary: None,
             user_lists,
