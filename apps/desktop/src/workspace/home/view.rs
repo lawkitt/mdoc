@@ -256,6 +256,9 @@ impl Workspace {
             .child(illustration)
             .child(
                 div()
+                    .w_full()
+                    .px_4()
+                    .text_center()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(p.header_fg)
