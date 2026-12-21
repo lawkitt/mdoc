@@ -37,6 +37,7 @@ pub(super) fn quiet_control(
     enabled: bool,
 ) -> ui::Control {
     ui::control(id, label, theme, enabled)
+        .whitespace_nowrap()
         .tab_index(0)
         .tab_stop(enabled)
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
