@@ -383,64 +383,6 @@ fn a_table_goes_with_its_owner() {
     assert!(matches!(gone, Err(VaultError::NotFound { .. })));
 }
 
-/// A delete stopped after its owner's record and before its table: the
-/// table is no live owner's, and the next open removes it.
-#[test]
-fn a_delete_stopped_before_its_table_leaves_no_owner() {
-    use crate::Fault;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    for project_owned in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        let armed = Arc::new(AtomicBool::new(false));
-        let stop = armed.clone();
-        let hook = Arc::new(move |step: &crate::WriteStep<'_>| {
-            let names = step.kind == crate::ObjectKind::Names;
-            if names && stop.load(Ordering::SeqCst) {
-                Fault::Crash
-            } else {
-                Fault::Continue
-            }
-        });
-        let vault = Vault::open_with_hook(&root, &KEY, hook).unwrap();
-        let owner = if project_owned {
-            Owner::Project((vault.create_project(NewProject::default()).unwrap()).id)
-        } else {
-            Owner::Document(document(&vault, None))
-        };
-        named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
-        // A door another handle kept from before the delete.
-        let kept = Vault::open_inner(root.clone(), &KEY, None, false).unwrap();
-        let kept_door = kept.names(&owner).unwrap();
-        armed.store(true, Ordering::SeqCst);
-        let deleted = match &owner {
-            Owner::Project(id) => vault.delete_project(id, ProjectDocuments::Delete).map(drop),
-            Owner::Document(id) => vault.delete_document(id),
-        };
-        assert!(matches!(deleted, Err(VaultError::Crashed)), "{deleted:?}");
-        drop(vault);
-        let table = names_path(&root, owner.id());
-        assert!(table.exists(), "the stop kept the table");
-        // Its reload shows no orphan.
-        let reloaded = kept_door.reload();
-        assert!(matches!(reloaded, Err(VaultError::NotFound { .. })));
-        drop((kept_door, kept));
-        // Another handle on the folder reads no owner, never an empty table.
-        let reader = Vault::open_inner(root.clone(), &KEY, None, false).unwrap();
-        assert!(matches!(
-            reader.names(&owner),
-            Err(VaultError::NotFound { .. })
-        ));
-        drop(reader);
-        let vault = Vault::open(&root, &KEY).unwrap();
-        assert!(!table.exists(), "open swept the orphan");
-        assert!(matches!(
-            vault.names(&owner),
-            Err(VaultError::NotFound { .. })
-        ));
-    }
-}
-
 /// Rollup #1617 review: a Project sealed under another key is `Damaged`
 /// to the door, which neither opens nor writes its table, though the
 /// Project's file is there.

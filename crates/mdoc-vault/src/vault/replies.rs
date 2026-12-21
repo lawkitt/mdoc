@@ -487,25 +487,6 @@ impl Vault {
         self.forget_deleted::<Reply>(id)
     }
 
-    /// Delete the replies `owner` has: a Project's with it, a Document's
-    /// with the Document. Replies another
-    /// handle saved are found first. A reply that cannot be read for now
-    /// refuses the delete, as it may be `owner`'s; one that never will
-    /// (another key, damaged) is passed over.
-    pub(super) fn delete_replies_of(
-        &self,
-        _lock: &WriteLock<'_>,
-        owner: &ReplyOwner,
-    ) -> Result<(), VaultError> {
-        let (replies, _) = self.current_replies()?;
-        for reply in replies.into_iter().filter(|r| r.owner == *owner) {
-            self.check_alive()?;
-            super::remove_sealed(&reply_path(&self.root, &reply.id))?;
-            self.forget_deleted::<Reply>(&reply.id)?;
-        }
-        Ok(())
-    }
-
     /// Every reply as the folder holds it now, other handles' included,
     /// and whether any does not open. An I/O error reading one is passed
     /// on: it may open later.

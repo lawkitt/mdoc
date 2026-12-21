@@ -6,10 +6,17 @@ mod common;
 use common::{Folder, KEY};
 use mdoc_pii::Category;
 use mdoc_vault::{
-    Fault, FaultHook, NewProject, NewReply, ObjectKind, Project, ProjectDocuments, ReplyOwner,
-    Saved, Stage, UserLists, Vault, VaultError,
+    Fault, FaultHook, NewDelivery, NewProject, NewReply, ObjectKind, Project, ProjectDocuments,
+    ReplyOwner, Saved, UserLists, Vault, VaultError,
 };
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+};
 
 fn new_project(vault: &Vault, name: &str) -> Project {
     common::new_project(vault, name, &[])
@@ -243,44 +250,99 @@ fn an_unfiled_delete_stops_when_a_document_moved_into_a_project() {
     assert_eq!(text(&vault, &second), "Ben wrote.");
 }
 
+/// The files of a Vault by path, but for the manifest, a cache, the
+/// device's numbers, of which a crash may spend some, and a temp file one
+/// left, which a later open sweeps.
+fn records(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut files = common::files(root);
+    files.retain(|path, _| {
+        !["manifest.enc", "device.enc", ".lock"].contains(&path.as_str()) && !path.contains(".tmp-")
+    });
+    files
+}
+
+/// A crash at any write of a Project's delete, or of a Document's, leaves it
+/// done whole or not at all: never a Project without its exit records, by
+/// which replies to its text read, or half its Documents (#1962).
 #[test]
-fn a_crash_deleting_a_project_is_finished_by_deleting_again() {
+fn a_crash_in_a_delete_leaves_all_of_it_done_or_none() {
     let folder = Folder::new();
-    let (project, documents) = {
+    let (project, letter) = {
         let vault = folder.open();
-        let (project, first) = saved(&vault, "PERSON_1 wrote.", "Lease");
-        let second = new_document(&vault, Some(&project), "Second", "PERSON_1 called.");
-        let mut documents = vec![first, second];
-        documents.sort();
-        (project, documents)
+        let ann = common::person("PERSON_1", &["Ann Lee"]);
+        let project = common::new_project(&vault, "Lease", &[ann]).id;
+        let letter = common::handed(&vault, &project, "PERSON_1 wrote.");
+        common::handed(&vault, &project, "PERSON_1 called.");
+        for owner in [
+            ReplyOwner::Project(project.clone()),
+            ReplyOwner::Document(letter.clone()),
+        ] {
+            let reply = NewReply {
+                owner,
+                title: "Reply".into(),
+                source_app: None,
+                markdown: "PERSON_1 agreed.".into(),
+            };
+            vault.save_reply(reply).unwrap();
+        }
+        let delivery = NewDelivery {
+            app: "Claude".into(),
+            title: None,
+            markdown: "PERSON_1 paid.".into(),
+            read: vec![letter.clone()],
+            as_document: false,
+        };
+        vault.deliver_in(&project, delivery).unwrap();
+        (project, letter)
     };
-    let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let hook: FaultHook = {
-        let writes = writes.clone();
-        Arc::new(move |step| {
-            // Before the second move's commit lands.
-            let commit = step.kind == ObjectKind::Commit && step.stage == Stage::BeforeRename;
-            if commit && writes.fetch_add(1, Ordering::SeqCst) == 1 {
-                return Fault::Crash;
+    let before = records(&folder.root);
+    assert!(before.contains_key(&format!("records/{project}.enc")));
+    assert!(before.contains_key(&format!("activity/{project}.enc")));
+    type Delete<'a> = &'a dyn Fn(&Vault) -> Result<(), VaultError>;
+    let deletes: [Delete<'_>; 3] = [
+        &|vault| vault.delete_project(&project, ProjectDocuments::MoveToUnfiled),
+        &|vault| vault.delete_project(&project, ProjectDocuments::Delete),
+        &|vault| vault.delete_document(&letter),
+    ];
+    for (which, delete) in deletes.iter().enumerate() {
+        // The files a delete with no crash leaves, the last run's.
+        let mut left: Vec<Vec<String>> = Vec::new();
+        for at in 0.. {
+            let copy = Folder::new();
+            for (path, bytes) in common::files(&folder.root) {
+                let path = copy.root.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, bytes).unwrap();
             }
-            Fault::Continue
-        })
-    };
-    let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
-    assert!(matches!(
-        vault.delete_project(&project, ProjectDocuments::MoveToUnfiled),
-        Err(VaultError::Crashed)
-    ));
-    drop(vault);
-    let vault = folder.open();
-    assert!(vault.project(&project).is_ok());
-    assert_eq!(ids_in(&vault, Some(&project)).len(), 1);
-    assert_eq!(ids_in(&vault, None).len(), 1);
-    vault
-        .delete_project(&project, ProjectDocuments::MoveToUnfiled)
-        .unwrap();
-    assert!(vault.projects().is_empty());
-    assert_eq!(ids_in(&vault, None), documents);
+            let armed = Arc::new(AtomicBool::new(false));
+            let steps = Arc::new(AtomicUsize::new(0));
+            let hook: FaultHook = {
+                let (armed, steps) = (armed.clone(), steps.clone());
+                Arc::new(move |_| {
+                    let crash =
+                        armed.load(Ordering::SeqCst) && steps.fetch_add(1, Ordering::SeqCst) == at;
+                    if crash { Fault::Crash } else { Fault::Continue }
+                })
+            };
+            let vault = Vault::open_with_hook(&copy.root, &KEY, hook).unwrap();
+            armed.store(true, Ordering::SeqCst);
+            let deleted = delete(&vault);
+            let crashed = matches!(deleted, Err(VaultError::Crashed));
+            assert!(crashed || deleted.is_ok(), "{deleted:?}");
+            drop((vault, copy.open()));
+            let after = records(&copy.root);
+            if after != before {
+                left.push(after.into_keys().collect());
+            }
+            if !crashed {
+                break;
+            }
+        }
+        let done = left.last().unwrap();
+        assert!(left.iter().all(|files| files == done), "{which}: {left:#?}");
+        let gone = if which == 2 { &letter } else { &project };
+        assert!(!done.iter().any(|path| path.contains(gone.as_str())));
+    }
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! joins (docs/specs/names-moves.md).
 use super::{Vault, WriteLock};
 use crate::{
-    VaultError,
+    ObjectKind, VaultError,
     clock::now,
     is_id,
     names::{self, AskedName, Incoming, Owner, admit},
@@ -15,6 +15,7 @@ use mdoc_pii::saved::SavedReview;
 use std::collections::BTreeSet;
 
 mod carried;
+use carried::Landed;
 
 /// What a move answers.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,7 +114,7 @@ impl Vault {
     ) -> Result<Move, VaultError> {
         let lock = self.write_lock()?;
         let target = to.map_or(Target::Unfiled, Target::Project);
-        self.move_locked(&lock, document, target, Some(agreed))
+        self.move_locked(&lock, document, target, agreed)
     }
 
     /// [`Self::move_document`] into a new Project, whose first write is in
@@ -138,7 +139,9 @@ impl Vault {
     ) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
         let target = Target::New(new, Box::new(setup));
-        self.move_unasked(&lock, document, target)
+        let (landed, moved) = self.plan_unasked(document, target)?;
+        self.commit_moves(&lock, landed.entries, &[landed.to])?;
+        Ok(moved)
     }
 
     /// Undo a move: the Document moves back as [`Self::move_document`]
@@ -172,7 +175,7 @@ impl Vault {
             .project
             .as_deref()
             .map_or(Target::Unfiled, Target::Project);
-        self.move_locked(&lock, &undo.document, target, Some(agreed))
+        self.move_locked(&lock, &undo.document, target, agreed)
     }
 
     /// A review begun before the Vault (on a `MemoryNames`, or a phone's
@@ -211,13 +214,14 @@ impl Vault {
         Ok(())
     }
 
-    /// Delete a Project, first moving its Documents to Unfiled or deleting
-    /// them, then its own AI Replies; a Document's replies follow it. Later
-    /// saves of it by this handle are skipped. A crash part way leaves the
-    /// Project with the Documents and replies not yet done; deleting again
-    /// finishes. A Document that cannot be read for now refuses the delete,
-    /// as it may be in the Project; one that never will (another key,
-    /// damaged) is passed over.
+    /// Delete a Project with its own AI Replies, its AI activity and the exit
+    /// records made under it, and move its Documents to Unfiled or delete
+    /// them; a Document's replies follow it, and its own exit records, which
+    /// still name the Project (#1955 correction 5). One commit: a refusal or a
+    /// crash leaves all of it done or none. Later saves of it by this handle
+    /// are skipped. A Document or reply that cannot be read for now refuses
+    /// the delete, as it may be the Project's; one that never will (another
+    /// key, damaged) is passed over.
     pub fn delete_project(&self, id: &str, documents: ProjectDocuments) -> Result<(), VaultError> {
         self.delete_project_of(id, documents, None).map(|_| ())
     }
@@ -257,25 +261,8 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
-        if let Err(error) = self.load_record::<Project>(id) {
-            // A delete whose record's or table's removal failed after its
-            // record went: deleting again forgets the Project and its door
-            // and removes the table (rollup #1617 review, #1625 review).
-            if matches!(error, VaultError::NotFound { .. }) {
-                let listed = {
-                    let state = self.state();
-                    let projects = &state.manifest.projects;
-                    projects.ok.contains_key(id) || projects.damaged.contains_key(id)
-                };
-                if listed {
-                    self.forget_deleted::<Project>(id)?;
-                }
-                self.name_doors().remove(&Owner::Project(id.to_string()));
-                self.delete_orphan_names(&lock, id)?;
-            }
-            return Err(error);
-        }
-        self.rescan()?;
+        self.load_record::<Project>(id)?;
+        let (replies, _) = self.current_replies()?;
         let unopened: Vec<String> =
             (self.state().manifest.documents.damaged.keys().cloned()).collect();
         for document in unopened {
@@ -295,53 +282,71 @@ impl Vault {
                 return Ok(false);
             }
         }
-        // Its AI activity and the exit records made under it first: a
-        // failure there leaves the Project whole. Its documents keep their
-        // own copies, which still name it (#1955 correction 5).
-        self.delete_activity_locked(&lock, id)?;
-        self.check_alive()?;
-        super::remove_sealed(&crate::manifest::project_records_path(&self.root, id))?;
+        let (mut entries, mut to) = (Vec::new(), Vec::new());
         for document in self.documents_in(Some(id)) {
             match documents {
                 ProjectDocuments::MoveToUnfiled => {
-                    self.move_unasked(&lock, &document.id, Target::Unfiled)?;
+                    let (landed, _) = self.plan_unasked(&document.id, Target::Unfiled)?;
+                    entries.extend(landed.entries);
+                    to.push(landed.to);
                 }
-                ProjectDocuments::Delete => self.delete_document_locked(&lock, &document.id)?,
+                ProjectDocuments::Delete => {
+                    entries.extend(super::document_removals(&document.id, &replies));
+                }
             }
         }
-        // Its own replies go with it; its Documents' follow them.
-        // Its table of names after its record, as a Document's.
-        self.delete_replies_of(&lock, &ReplyOwner::Project(id.to_string()))?;
-        super::remove_sealed(&crate::manifest::project_path(&self.root, id))?;
-        // The delete has committed: the Project leaves memory before its
-        // table goes, so a failed removal there holds nothing up.
-        self.forget_deleted::<Project>(id)?;
-        self.delete_names_locked(&lock, &Owner::Project(id.to_string()))?;
+        entries.extend(super::reply_removals(
+            &ReplyOwner::Project(id.to_string()),
+            &replies,
+        ));
+        entries.extend(
+            [
+                ObjectKind::Activity,
+                ObjectKind::ProjectRecords,
+                ObjectKind::Project,
+                ObjectKind::Names,
+            ]
+            .map(|kind| super::removal(kind, id)),
+        );
+        self.commit_moves(&lock, entries, &to)?;
         Ok(true)
     }
 
     /// A move to a table no list shows, so none forgot a name in it: a new
     /// Project's, or an Unfiled document's own.
-    fn move_unasked(
+    fn plan_unasked(
         &self,
-        lock: &WriteLock<'_>,
         document: &str,
         target: Target<'_>,
-    ) -> Result<Moved, VaultError> {
-        match self.move_locked(lock, document, target, None)? {
-            Move::Done(moved) => Ok(*moved),
-            Move::Asks(_) => unreachable!("it was not to ask"),
-        }
+    ) -> Result<(Landed, Moved), VaultError> {
+        self.plan_move(document, target, None)?
+            .map_err(|_| unreachable!("it was not to ask"))
     }
 
-    /// `agreed`: `None` asks nothing.
     fn move_locked(
         &self,
         lock: &WriteLock<'_>,
         document: &str,
         target: Target<'_>,
-        agreed: Option<&[NameId]>,
+        agreed: &[NameId],
     ) -> Result<Move, VaultError> {
+        let (landed, moved) = match self.plan_move(document, target, Some(agreed))? {
+            Ok(planned) => planned,
+            Err(asks) => return Ok(Move::Asks(asks)),
+        };
+        self.commit_moves(lock, landed.entries, &[landed.to])?;
+        Ok(Move::Done(Box::new(moved)))
+    }
+
+    /// What a move of `document` writes and answers, worked out and not
+    /// written, or the names it asks about first. `agreed`: `None` asks
+    /// nothing.
+    fn plan_move(
+        &self,
+        document: &str,
+        target: Target<'_>,
+        agreed: Option<&[NameId]>,
+    ) -> Result<Result<(Landed, Moved), Vec<AskedName>>, VaultError> {
         if !is_id(document) {
             return Err(VaultError::InvalidId);
         }
@@ -373,7 +378,7 @@ impl Vault {
         let review = stored.review.clone().unwrap_or_default();
         let carried = match self.carry_names(&stored, &review, &to_owner, agreed)? {
             Ok(carried) => carried,
-            Err(asks) => return Ok(Move::Asks(asks)),
+            Err(asks) => return Ok(Err(asks)),
         };
         // A new Project keeps the dismissed hints between the names its
         // document marks, one merged away where it was too; its old
@@ -410,18 +415,19 @@ impl Vault {
             Landing::New(project) => (Some(project.clone()), Some(project)),
             Landing::Unfiled => (None, None),
         };
-        let moved = self.commit_carried(lock, moved, made.as_ref(), &to_owner, &carried)?;
-        Ok(Move::Done(Box::new(Moved {
+        let landed = self.landed(moved, made.as_ref(), &to_owner, &carried)?;
+        let moved = Moved {
             undo: MoveUndo {
                 document: stored.id.clone(),
                 project: stored.project.clone(),
             },
-            document: moved,
+            document: landed.document.clone(),
             project: joined,
             left,
             renumbered: carried.renumbered,
             apart: carried.apart,
-        })))
+        };
+        Ok(Ok((landed, moved)))
     }
 
     /// `document` as the next revision over its stored one, keeping the

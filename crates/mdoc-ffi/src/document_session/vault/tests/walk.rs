@@ -478,7 +478,7 @@ fn sequence(seed: u64) -> Vec<String> {
         let word = words[more.below(words.len())];
         let step = match more.below(20) {
             0 => "delete".to_owned(),
-            1 => format!("delete {}", 1 + more.below(12)),
+            1 => format!("delete {}", 1 + more.below(24)),
             2 => format!("rename {word}|{}", RESERVED[more.below(RESERVED.len())]),
             3 => format!(
                 "list-rename {word}|{}",
@@ -574,9 +574,6 @@ type Marks = BTreeMap<String, Option<usize>>;
 /// letter's Not a name marks before and after it.
 type Step = (String, Vec<Word>, Marks, Marks);
 
-/// Rules `main` breaks until the commit that builds them, each with its
-/// probe: a run passes over them, a probe does not (#1962).
-const WAITS: [&str; 1] = [WHOLE];
 const RENUMBERS: &str = "a move renumbers no alias mdoc gave";
 const REFUSED: &str = "a reserved alias is refused";
 const WHOLE: &str = "a Project's delete is done whole or not at all";
@@ -594,8 +591,6 @@ struct Landing {
 
 struct Walk {
     letters: Letters,
-    /// Whether the rules of [`WAITS`] count too.
-    strict: bool,
     texts: BTreeMap<String, String>,
     /// Whether Fix the words was used in any letter.
     corrected: bool,
@@ -684,7 +679,6 @@ impl Walk {
     fn new() -> Self {
         Self {
             letters: Letters::new(),
-            strict: false,
             texts: BTreeMap::new(),
             corrected: false,
             decided: BTreeSet::new(),
@@ -930,14 +924,6 @@ impl Walk {
             .collect()
     }
 
-    /// `broken`, unless the rule still waits for the commit that builds it.
-    fn waited(&self, broken: Broken) -> Result<(), Broken> {
-        match !self.strict && WAITS.contains(&broken.0) {
-            true => Ok(()),
-            false => Err(broken),
-        }
-    }
-
     /// #1955 decision 6: numbers are the Vault's, so a name that arrives
     /// where its id was not known keeps the alias mdoc gave it.
     fn a_move_renumbers_no_alias(&self, landing: &Landing) -> Result<(), Broken> {
@@ -951,7 +937,7 @@ impl Walk {
             {
                 let (letter, to) = (&landing.letter, &landing.to);
                 let what = format!("{letter} to {to}: {} is now {}", name.alias, new.alias);
-                self.waited((RENUMBERS, what))?;
+                return Err((RENUMBERS, what));
             }
         }
         Ok(())
@@ -972,7 +958,7 @@ impl Walk {
                     .any(|n| is(&n.alias) || n.earlier.iter().any(|e| is(e)));
                 if !held {
                     let what = format!("{alias} was given in {place}");
-                    self.waited((REFUSED, what))?;
+                    return Err((REFUSED, what));
                 }
             }
         }
@@ -990,7 +976,7 @@ impl Walk {
             let now = self.table(place);
             if let Some(name) = was.iter().find(|name| !now.contains(name)) {
                 let what = format!("{alias} was refused, and {} changed in {place}", name.alias);
-                self.waited((REFUSED, what))?;
+                return Err((REFUSED, what));
             }
         }
         Ok(())
@@ -1018,7 +1004,7 @@ impl Walk {
             false => {
                 let of = cut.letters;
                 let what = format!("left {of_it:?}, {inside:?} in it, {letters} of {of} letters");
-                self.waited((WHOLE, what))
+                Err((WHOLE, what))
             }
         }
     }

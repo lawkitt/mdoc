@@ -160,16 +160,6 @@ impl Vault {
         Ok(())
     }
 
-    /// Delete Project `project`'s activity with it.
-    pub(super) fn delete_activity_locked(
-        &self,
-        _lock: &WriteLock<'_>,
-        project: &str,
-    ) -> Result<(), VaultError> {
-        self.check_alive()?;
-        Ok(super::remove_sealed(&activity_path(&self.root, project))?)
-    }
-
     /// The activity file of `project` as stored; an empty one when there
     /// is none.
     fn activity_file(&self, project: &str) -> Result<ActivityFile, VaultError> {

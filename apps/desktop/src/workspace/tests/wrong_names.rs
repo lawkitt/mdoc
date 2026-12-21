@@ -221,10 +221,6 @@ const WEIGHTS: [(Kind, u64); 23] = [
     (Forget, 6),
 ];
 
-/// Whether a sequence draws [`CutDelete`]: once a Project's delete is one
-/// commit (#1962). A pinned sequence plays it meanwhile.
-const DRAWS_CUTS: bool = false;
-
 /// One step: `a` and `b` pick among what there is when it runs (a document,
 /// a name, a Project), so a sequence with steps left out still runs. Without
 /// `park`, the next step comes before this one's work is done.
@@ -342,8 +338,10 @@ fn sequence(seed: u64) -> Vec<Op> {
             ops.push(op(Move, document, 0, true));
         }
         let (b, park) = (rng.below(12) as u8, rng.below(4) > 0);
-        if DRAWS_CUTS && kind == DeleteProject && b % 4 == 3 {
-            ops.push(op(CutDelete, document + b / 4 * 3, b, park));
+        if kind == DeleteProject && b % 4 == 3 {
+            // The commit has some thirty writes: stop at any of them.
+            let stop = (document + b / 4 * 3) * 3 + b / 4;
+            ops.push(op(CutDelete, stop, b, park));
             continue;
         }
         ops.push(op(kind, document, b, park));
@@ -3441,11 +3439,8 @@ mod every_sequence_found_stays_fixed {
 }
 
 /// An open issue's sequence that passes is fixed: take its `open` away.
-/// The search draws a [`CutDelete`] once none that plays one is open.
 #[test]
 fn every_open_sequence_still_fails() {
-    let cuts = |r: &Recorded| r.open.is_some() && r.ops.iter().any(|op| op.kind == CutDelete);
-    assert_eq!(DRAWS_CUTS, !recorded().iter().any(cuts));
     for r in recorded() {
         let Some(reason) = r.open else {
             continue;

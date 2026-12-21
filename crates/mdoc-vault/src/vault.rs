@@ -28,21 +28,21 @@ use crate::{
     is_id,
     manifest::{
         Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
-        names_path, original_path, project_path, write_dirs,
+        original_path, write_dirs,
     },
     names::{self, DocumentNames, Owner, VaultNames},
     new_id,
     original::{self, IMPORT_PREFIX, OriginalReader},
     records::{
         Document, DocumentSummary, NewDocument, NewProject, Original, OriginalInfo, Project,
-        ProjectSummary, ReplyOwner, UserLists,
+        ProjectSummary, ReplyOwner, ReplySummary, UserLists,
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
 };
 use mdoc_pii::names::{NameId, Numbers};
 use mdoc_store::lists::Lists;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs::File,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
@@ -274,7 +274,6 @@ impl Vault {
             };
             if writes_manifest && !unopened {
                 sweep_orphans(&vault.root);
-                sweep_orphan_names(&vault.root);
                 staging::sweep_staging(&vault.root);
                 commit::sweep_unlisted(&vault.root);
             }
@@ -696,7 +695,7 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
-        self.delete_document_locked(&lock, id)
+        self.delete_documents_locked(&lock, &[id])
     }
 
     /// [`Self::delete_document`] for a writer that read revision
@@ -714,7 +713,7 @@ impl Vault {
             Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
             _ => {}
         }
-        self.delete_document_locked(&lock, id)?;
+        self.delete_documents_locked(&lock, &[id])?;
         Ok(true)
     }
 
@@ -737,25 +736,23 @@ impl Vault {
                 _ => {}
             }
         }
-        for id in ids {
-            self.delete_document_locked(&lock, id)?;
-        }
+        let ids: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+        self.delete_documents_locked(&lock, &ids.into_iter().collect::<Vec<_>>())?;
         Ok(true)
     }
 
-    fn delete_document_locked(&self, lock: &WriteLock<'_>, id: &str) -> Result<(), VaultError> {
-        self.check_alive()?;
-        // Replies first: a delete stopped part way is finished by deleting
-        // again. Its table of names after its record, so no live Document
-        // is left without one; open sweeps a table a stop left.
-        self.delete_replies_of(lock, &ReplyOwner::Document(id.to_string()))?;
-        remove_sealed(&document_path(&self.root, id))?;
-        self.delete_names_locked(lock, &Owner::Document(id.to_string()))?;
-        match std::fs::remove_dir_all(document_dir(&self.root, id)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-        self.forget_deleted::<Document>(id)
+    /// Delete each of `documents`, everything in its folder and the replies
+    /// saved for it, in one commit: all or none.
+    fn delete_documents_locked(
+        &self,
+        lock: &WriteLock<'_>,
+        documents: &[&str],
+    ) -> Result<(), VaultError> {
+        let (replies, _) = self.current_replies()?;
+        let entries = (documents.iter())
+            .flat_map(|id| document_removals(id, &replies))
+            .collect();
+        self.commit(lock, entries)
     }
 
     /// Note `id` deleted: later saves of it by this handle are skipped,
@@ -838,38 +835,6 @@ impl Vault {
         let names = Arc::new(VaultNames::new(self.access.clone(), owner.clone(), table));
         doors.insert(owner.clone(), Arc::clone(&names));
         Ok(names)
-    }
-
-    /// Remove `owner`'s table, after its Project or Document record: a
-    /// delete stopped between them leaves a table with no owner, which
-    /// nothing reads and the next open removes ([`sweep_orphan_names`]).
-    fn delete_names_locked(&self, _lock: &WriteLock<'_>, owner: &Owner) -> Result<(), VaultError> {
-        self.check_alive()?;
-        // Its door goes with its record, whether or not the table follows.
-        self.name_doors().remove(owner);
-        // A test stops a delete here, its record gone and its table kept.
-        if self
-            .access
-            .fault(ObjectKind::Names, owner.id(), Stage::BeforeRename)
-        {
-            return Err(VaultError::Crashed);
-        }
-        remove_sealed(&names_path(&self.root, owner.id()))?;
-        Ok(())
-    }
-
-    /// Remove `id`'s table when neither a Project nor a Document record
-    /// owns it: what a delete whose table's removal failed left, as open
-    /// sweeps ([`sweep_orphan_names`]).
-    fn delete_orphan_names(&self, _lock: &WriteLock<'_>, id: &str) -> Result<(), VaultError> {
-        self.check_alive()?;
-        if project_path(&self.root, id).try_exists()?
-            || document_path(&self.root, id).try_exists()?
-        {
-            return Ok(());
-        }
-        remove_sealed(&names_path(&self.root, id))?;
-        Ok(())
     }
 
     fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
@@ -1414,6 +1379,36 @@ impl Drop for Vault {
     }
 }
 
+/// What a commit removes of Document `id`: the replies saved for it, of all
+/// `replies`, its original, its exit records, its record and its table.
+fn document_removals(id: &str, replies: &[ReplySummary]) -> Vec<commit::Entry> {
+    let mut gone = reply_removals(&ReplyOwner::Document(id.to_string()), replies);
+    gone.extend(
+        [
+            ObjectKind::Original,
+            ObjectKind::Records,
+            ObjectKind::Document,
+            ObjectKind::Names,
+        ]
+        .map(|kind| removal(kind, id)),
+    );
+    gone
+}
+
+fn reply_removals(owner: &ReplyOwner, replies: &[ReplySummary]) -> Vec<commit::Entry> {
+    (replies.iter())
+        .filter(|reply| reply.owner == *owner)
+        .map(|reply| removal(ObjectKind::Reply, &reply.id))
+        .collect()
+}
+
+fn removal(kind: ObjectKind, id: &str) -> commit::Entry {
+    commit::Entry::Remove {
+        kind,
+        id: id.to_string(),
+    }
+}
+
 fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Document {
     let now = now();
     let unconverted = original.is_some() && new.markdown.is_empty();
@@ -1500,29 +1495,6 @@ fn sweep_orphans(root: &Path) {
             last_change(&dir).is_some_and(|at| at.elapsed().is_ok_and(|age| age > ORPHAN_AGE));
         if old && !in_use(&dir) {
             let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-}
-
-/// Remove the tables of names whose owner has neither a Project nor a
-/// Document record: what a delete stopped after its owner's record left.
-/// A table is written only under the lock, after its owner's check, so
-/// none is ever written ahead of its record.
-fn sweep_orphan_names(root: &Path) {
-    let Ok(entries) = std::fs::read_dir(root.join("names")) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(id) = (name.to_str())
-            .and_then(|name| name.strip_suffix(".enc"))
-            .filter(|id| is_id(id))
-        else {
-            continue;
-        };
-        let gone = |path: PathBuf| matches!(path.try_exists(), Ok(false));
-        if gone(project_path(root, id)) && gone(document_path(root, id)) {
-            let _ = remove_sealed(&names_path(root, id));
         }
     }
 }

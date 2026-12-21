@@ -34,8 +34,9 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   Project's later Forget does not reach the wordings left there.
 - `move_document_to_new_project_with` sets the new Project's skipped
   categories and the hints its document dismissed, whose ids hold there.
-- Deleting a Project with Move to Unfiled moves each document so,
-  then removes the Project and its table.
+- Deleting a Project with Move to Unfiled moves each document so and
+  removes the Project and its table, in one commit
+  ([names-commit.md](names-commit.md)).
 - Filed into a Project, its Keeps are proposals again (#1429); its
   replacements and Not a name stay. Only the move asks a Keep again: an
   open leaves every Keep as it was (#1983).

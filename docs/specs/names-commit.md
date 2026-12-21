@@ -31,9 +31,7 @@ staged, then published by one small record. In order:
    is `VaultError::TooLarge` with that kind and id, as for any write,
    and nothing is written.
 2. Each entry's folder takes a new file, a `Put`'s made if missing: one
-   that does not is an error, and nothing is published, so a Project
-   delete that cannot write one of its Documents leaves it in the
-   Project. Each sealed `Put` is then written and synced to
+   that does not is an error, and nothing is published. Each sealed `Put` is then written and synced to
    `commit/<kind>-<id>.enc`, in a folder at the Vault's root that no scan
    lists.
 3. `commit.enc` at the root, sealed under a new `ObjectKind::Commit`,
@@ -78,9 +76,12 @@ staged, then published by one small record. In order:
 - A move's entries: the Document, the destination's table and a new
   Project's record; its exit records stay where they are. The source's table,
   which a move does not change, is not written (Decision 69).
+- A Project's delete is one commit too: each Document's move, or the removal
+  of it with its replies, original, exit records and table; then its own
+  replies, AI activity, exit records, record and table. So is a Document's.
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
   rename and removal: a crash at any of them leaves, after reopening, the
-  whole move or none of it.
+  whole move or delete, or none of it.
 
 ## The handle after a commit
 

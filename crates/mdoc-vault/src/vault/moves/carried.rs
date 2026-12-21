@@ -15,6 +15,15 @@ use mdoc_pii::{
 };
 use std::io;
 
+/// A move worked out and not written.
+pub(super) struct Landed {
+    /// As the commit writes it.
+    pub(super) document: Document,
+    pub(super) entries: Vec<Entry>,
+    /// Whose table it joins.
+    pub(super) to: Owner,
+}
+
 impl Vault {
     /// `document`'s names carried from the table it is in now into `to`'s,
     /// as stored, `review` being its saved review: nothing is written but the
@@ -79,18 +88,16 @@ impl Vault {
             .collect()
     }
 
-    /// Write the moved `document`, as settled over its stored revision,
-    /// `made`, the new Project it joins and `to`'s table as `carried` left
-    /// it, in one commit; the table only when it changed. The handle's door of `to` then shows the table,
-    /// before the lock is released. The document as written.
-    pub(super) fn commit_carried(
+    /// What a commit writes of the moved `document`, settled over its stored
+    /// revision: it, `made`, the new Project it joins, and `to`'s table as
+    /// `carried` left it, that only when it changed.
+    pub(super) fn landed(
         &self,
-        lock: &WriteLock<'_>,
         document: Document,
         made: Option<&Project>,
         to: &Owner,
         carried: &Carry,
-    ) -> Result<Document, VaultError> {
+    ) -> Result<Landed, VaultError> {
         let mut document = self.settled(document)?;
         let stored = names::read_table(&self.access, to)?;
         let mut table = (carried.table != stored).then(|| NamesTable {
@@ -112,21 +119,31 @@ impl Vault {
             let plain = names::table_over(&self.access, &stored, table)?;
             entries.push(put(ObjectKind::Names, to.id(), plain));
         }
+        Ok(Landed {
+            document,
+            entries,
+            to: to.clone(),
+        })
+    }
+
+    /// Commit `entries`, the moves `to` landed in among them. The handle's
+    /// door of each then shows its table as stored, before the lock is
+    /// released, whether or not the commit landed before it failed.
+    pub(super) fn commit_moves(
+        &self,
+        lock: &WriteLock<'_>,
+        entries: Vec<Entry>,
+        to: &[Owner],
+    ) -> Result<(), VaultError> {
         let committed = self.commit(lock, entries);
-        // The door shows what is stored, whether or not the commit landed
-        // before it failed.
-        if let Some(door) = self.name_doors().get(to) {
-            match (&committed, table) {
-                (Ok(()), Some(table)) => door.publish(table),
-                (Ok(()), None) => door.publish(stored),
-                (Err(_), _) => {
-                    if let Ok(now) = names::read_table(&self.access, to) {
-                        door.publish(now);
-                    }
-                }
+        for owner in to {
+            if let Some(door) = self.name_doors().get(owner)
+                && let Ok(now) = names::read_table(&self.access, owner)
+            {
+                door.publish(now);
             }
         }
-        committed.map(|()| document)
+        committed
     }
 }
 

@@ -8,8 +8,8 @@ use super::{Access, Last, Stage, State, Vault, WriteLock, remove_sealed};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::{
-        Entry as Summarized, Record, document_path, load, names_path, project_path,
-        project_records_path, records_path, reply_path,
+        Entry as Summarized, Record, activity_path, document_dir, document_path, load, names_path,
+        original_path, project_path, project_records_path, records_path, reply_path,
     },
     names::{Owner, read_table},
     records::{Document, Project, Reply},
@@ -36,8 +36,10 @@ pub(crate) enum Entry {
         id: String,
         plain: Vec<u8>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
-    Remove { kind: ObjectKind, id: String },
+    Remove {
+        kind: ObjectKind,
+        id: String,
+    },
 }
 
 /// `commit.enc`: what the commit publishes, and no record.
@@ -217,6 +219,12 @@ fn finish(
     for dir in &dirs {
         sync_dir(dir)?;
     }
+    // What a removed Document's folder still holds belongs to no record.
+    for item in listed {
+        if !item.put && item.kind == ObjectKind::Document {
+            let _ = std::fs::remove_dir_all(document_dir(&access.root, &item.id));
+        }
+    }
     // Noted before `commit.enc` goes: a failed removal finishes it again.
     note(access, listed, found);
     // Durable before `commit/` is used again.
@@ -239,6 +247,9 @@ fn writable_beside(file: &Path, put: bool) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
     } else if !dir.try_exists()? {
         return Ok(());
+    }
+    if file.is_dir() {
+        return Err(io::Error::other("A folder lies where a Vault file goes"));
     }
     tempfile::Builder::new()
         .prefix(crate::seal::TEMP_PREFIX)
@@ -408,6 +419,8 @@ fn destination(root: &Path, kind: ObjectKind, id: &str) -> Option<PathBuf> {
         ObjectKind::Names => Some(names_path(root, id)),
         ObjectKind::Records => Some(records_path(root, id)),
         ObjectKind::ProjectRecords => Some(project_records_path(root, id)),
+        ObjectKind::Activity => Some(activity_path(root, id)),
+        ObjectKind::Original => Some(original_path(root, id)),
         _ => None,
     }
 }
@@ -425,6 +438,8 @@ mod kind {
             ObjectKind::Names => Some("names"),
             ObjectKind::Records => Some("records"),
             ObjectKind::ProjectRecords => Some("project-records"),
+            ObjectKind::Activity => Some("activity"),
+            ObjectKind::Original => Some("original"),
             _ => None,
         }
     }
@@ -437,6 +452,8 @@ mod kind {
             ObjectKind::Names,
             ObjectKind::Records,
             ObjectKind::ProjectRecords,
+            ObjectKind::Activity,
+            ObjectKind::Original,
         ]
         .into_iter()
         .find(|kind| slug(*kind) == Some(name))

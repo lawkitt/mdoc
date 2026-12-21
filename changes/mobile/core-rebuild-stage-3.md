@@ -7,3 +7,5 @@
   one name in your whole Vault, so filing documents into a Project no longer
   turns `PERSON_1` into `PERSON_2`. A new Project may start at a higher number
   (#1962).
+- Deleting a Project is all or nothing: if the app stops midway, the Project is
+  whole or gone when you open it again, never half deleted.

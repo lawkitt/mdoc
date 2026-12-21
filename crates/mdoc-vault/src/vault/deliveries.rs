@@ -10,7 +10,6 @@ use crate::names::{Owner, TableReplies};
 use crate::{
     ObjectKind, VaultError,
     clock::now,
-    manifest::reply_path,
     new_id,
     records::{Document, Reply, ReplyOwner},
 };
@@ -146,14 +145,11 @@ impl Vault {
             Err(error) => {
                 // Take back what was written, so a retry saves no second
                 // copy; a handle stopped by a fault takes nothing back.
+                let mut written = vec![super::removal(ObjectKind::Reply, &reply.id)];
                 if let Some(id) = &document {
-                    let _ = self.delete_document_locked(&lock, id);
+                    written.extend(super::document_removals(id, &[]));
                 }
-                if self.check_alive().is_ok()
-                    && super::remove_sealed(&reply_path(&self.root, &reply.id)).is_ok()
-                {
-                    let _ = self.forget_deleted::<Reply>(&reply.id);
-                }
+                let _ = self.commit(&lock, written);
                 return Err(error);
             }
         };
