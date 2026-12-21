@@ -191,6 +191,7 @@ impl Panel {
         let defaults = Preferences::default();
         match self.category {
             Category::General => {
+                self.choose_language(Default::default(), cx);
                 self.draft.updates = defaults.updates;
                 // Notes already seen stay seen.
                 self.draft.general.menu_bar = defaults.general.menu_bar;

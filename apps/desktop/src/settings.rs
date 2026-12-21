@@ -22,6 +22,7 @@ use std::{cell::Cell, rc::Rc};
 mod actions;
 mod ai_connector;
 pub(crate) mod dictionary;
+mod language;
 pub(crate) mod lists;
 mod model_setup;
 mod state;
@@ -88,6 +89,8 @@ pub struct Panel {
     pub applying: bool,
     pub working: Option<Model>,
     progress: Option<Progress>,
+    language: crate::i18n::Language,
+    language_error: bool,
     category: Category,
     category_focus: FocusHandle,
     /// The sidebar is collapsed, so the page lists the categories itself.
@@ -194,6 +197,8 @@ impl Panel {
             applying: false,
             working: None,
             progress: None,
+            language: crate::i18n::Language::active(),
+            language_error: false,
             category: Category::General,
             category_focus: cx.focus_handle().tab_stop(true),
             inline_list: false,

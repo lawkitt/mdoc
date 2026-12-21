@@ -10,6 +10,7 @@ mod commands;
 mod document;
 #[cfg(test)]
 mod exits;
+mod i18n;
 mod names;
 #[cfg(test)]
 mod perf_tests;
@@ -212,6 +213,7 @@ fn main() {
         .detach();
         #[cfg(target_os = "macos")]
         cx.set_global(quit_gate.clone());
+        i18n::Language::load(mdoc_store::settings::Store::default_path().as_deref());
         app::updater::init(cx);
         bind_all_keys(cx);
         workspace::bind_app_actions(cx);

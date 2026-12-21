@@ -5,6 +5,7 @@ use super::{
     Category, CloseSettings, CommitNumber, Event, NextCategory, NextSettingsField, Panel,
     PreviousCategory, PreviousSettingsField, text,
 };
+use crate::i18n::t;
 use crate::{
     app::updater,
     document::{ExportMarkdown, Save},
@@ -322,8 +323,8 @@ impl Panel {
 
     fn appearance_section(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         self.setting_row(
-            text::APPEARANCE,
-            text::APPEARANCE_DESCRIPTION,
+            t(text::APPEARANCE),
+            t(text::APPEARANCE_DESCRIPTION),
             div()
                 .map(|v| {
                     #[cfg(all(
@@ -348,13 +349,17 @@ impl Panel {
                 })
                 .id("settings-theme")
                 .role(gpui::Role::RadioGroup)
-                .aria_label(text::THEME)
+                .aria_label(t(text::THEME))
                 .map(|v| ui::segmented_track(v, theme))
                 .children(
                     [
-                        (ThemeChoice::System, text::SYSTEM, "settings-theme-system"),
-                        (ThemeChoice::Light, text::LIGHT, "settings-theme-light"),
-                        (ThemeChoice::Dark, text::DARK, "settings-theme-dark"),
+                        (
+                            ThemeChoice::System,
+                            t(text::SYSTEM),
+                            "settings-theme-system",
+                        ),
+                        (ThemeChoice::Light, t(text::LIGHT), "settings-theme-light"),
+                        (ThemeChoice::Dark, t(text::DARK), "settings-theme-dark"),
                     ]
                     .into_iter()
                     .map(|(choice, label, id)| {
@@ -651,18 +656,18 @@ impl Panel {
         use mdoc_store::settings::InterfaceSize;
         let current = self.draft.general.interface_size;
         self.setting_row(
-            text::INTERFACE_SIZE,
-            text::INTERFACE_SIZE_DESCRIPTION,
+            t(text::INTERFACE_SIZE),
+            t(text::INTERFACE_SIZE_DESCRIPTION),
             div()
                 .id("settings-interface-size")
                 .role(gpui::Role::RadioGroup)
-                .aria_label(text::INTERFACE_SIZE)
+                .aria_label(t(text::INTERFACE_SIZE))
                 .map(|v| ui::segmented_track(v, theme))
                 .children(
                     [
-                        (InterfaceSize::Small, text::SIZE_SMALL),
-                        (InterfaceSize::Default, text::SIZE_DEFAULT),
-                        (InterfaceSize::Large, text::SIZE_LARGE),
+                        (InterfaceSize::Small, t(text::SIZE_SMALL)),
+                        (InterfaceSize::Default, t(text::SIZE_DEFAULT)),
+                        (InterfaceSize::Large, t(text::SIZE_LARGE)),
                     ]
                     .into_iter()
                     .enumerate()
@@ -843,13 +848,14 @@ impl Panel {
             Category::General => {
                 let mut look = vec![
                     self.appearance_section(theme, cx).into_any_element(),
+                    self.language_row(theme, cx),
                     self.interface_size_row(theme, cx),
                     self.setting_row(
-                        text::SERIF_TEXT,
-                        text::SERIF_TEXT_DETAIL,
+                        t(text::SERIF_TEXT),
+                        t(text::SERIF_TEXT_DETAIL),
                         self.switch(
                             "general-serif-text",
-                            text::SERIF_TEXT,
+                            t(text::SERIF_TEXT),
                             self.draft.general.serif_text,
                             true,
                             |p| p.general.serif_text = !p.general.serif_text,
@@ -861,11 +867,11 @@ impl Panel {
                 ];
                 if cfg!(target_os = "macos") {
                     look.push(self.setting_row(
-                        text::OPAQUE_WINDOW,
-                        text::OPAQUE_WINDOW_DETAIL,
+                        t(text::OPAQUE_WINDOW),
+                        t(text::OPAQUE_WINDOW_DETAIL),
                         self.switch(
                             "general-opaque-window",
-                            text::OPAQUE_WINDOW,
+                            t(text::OPAQUE_WINDOW),
                             self.draft.general.opaque_window,
                             true,
                             |p| p.general.opaque_window = !p.general.opaque_window,
@@ -908,7 +914,7 @@ impl Panel {
                 );
                 div()
                     .child(self.group(None, look, theme))
-                    .child(self.group(Some(text::GROUP_APP), app, theme))
+                    .child(self.group(Some(t(text::GROUP_APP)), app, theme))
                     .child(self.group(
                         Some(text::GROUP_UPDATES),
                         [self.updates_section(theme, cx)],
@@ -1056,7 +1062,7 @@ impl Panel {
         div()
             .id("settings-categories")
             .role(gpui::Role::TabList)
-            .aria_label(text::SETTINGS_CATEGORIES)
+            .aria_label(t(text::SETTINGS_CATEGORIES))
             .aria_orientation(gpui::accesskit::Orientation::Vertical)
             .flex()
             .flex_col()
@@ -1065,7 +1071,7 @@ impl Panel {
                 let selected = category == self.category;
                 ui::focus_ring(("settings-category", category as usize), theme)
                     .role(gpui::Role::Tab)
-                    .aria_label(category.label())
+                    .aria_label(t(category.label()))
                     .aria_selected(selected)
                     .key_context("SettingsCategories UiControl")
                     .tab_stop(selected)
@@ -1074,7 +1080,7 @@ impl Panel {
                         v.debug_selector(move || format!("settings-category-{}", category.label()))
                     })
                     .map(|v| ui::list_row(v, selected, theme))
-                    .child(category.label())
+                    .child(t(category.label()))
                     .on_action(cx.listener(|this, _: &NextCategory, window, cx| {
                         this.step_category(false, window, cx);
                         cx.stop_propagation();
@@ -1094,14 +1100,14 @@ impl Panel {
         ui::focus_ring("settings-back", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "settings-back".into()))
             .role(gpui::Role::Button)
-            .aria_label(text::BACK)
+            .aria_label(t(text::BACK))
             .key_context("UiControl")
             .tab_index(0)
             .map(|v| ui::list_row(v, false, theme))
             .gap_2()
             .text_color(theme.sidebar_palette().header_muted)
             .child(div().w(px(crate::ui::tokens::ICON)).child("‹"))
-            .child(text::BACK)
+            .child(t(text::BACK))
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
     }
 
@@ -1129,7 +1135,7 @@ impl Panel {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_fg)
-                    .child(text::SETTINGS),
+                    .child(t(text::SETTINGS)),
             )
             .child(self.category_list(theme, cx))
             .into_any_element()
@@ -1211,7 +1217,7 @@ impl Panel {
                     .child(if self.dictionary.is_some() {
                         text::YOUR_DICTIONARY
                     } else {
-                        self.category.label()
+                        t(self.category.label())
                     }),
             );
         let column = div()
@@ -1278,7 +1284,7 @@ impl Panel {
         let content = div()
             .id("settings-content")
             .role(gpui::Role::TabPanel)
-            .aria_label(self.category.label())
+            .aria_label(t(self.category.label()))
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -1305,7 +1311,7 @@ impl Panel {
             .id("settings-page")
             .when(cfg!(test), |v| v.debug_selector(|| "settings-page".into()))
             .role(gpui::Role::Group)
-            .aria_label(text::SETTINGS)
+            .aria_label(t(text::SETTINGS))
             .key_context("ModelSettings UiPanel")
             .track_focus(&self.focus)
             .tab_group()

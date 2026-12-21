@@ -442,7 +442,9 @@ impl Workspace {
             self.window.title.armed.clone(),
         )
         // The sidebar's heading names the page; without it, the bar does.
-        .when(inline, |v| v.child(crate::settings::SETTINGS_TITLE))
+        .when(inline, |v| {
+            v.child(crate::i18n::t(crate::settings::SETTINGS_TITLE))
+        })
         .child(div().flex_1())
         .children(
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
