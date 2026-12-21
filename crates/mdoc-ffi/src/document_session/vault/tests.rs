@@ -1087,7 +1087,10 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
             .unwrap();
         session.replace_all().unwrap();
         session.save_pending_into_vault(vault.clone()).unwrap();
+        // A reply to a hand copy of the letter as it is then.
         let save_reply = || {
+            let text = session.snapshot().unwrap().text;
+            session.record_copy(vault.clone(), text).unwrap();
             vault
                 .store()
                 .save_reply(mdoc_vault::NewReply {
@@ -1168,6 +1171,9 @@ fn a_save_follows_its_mapping_before_it_is_written() {
         renamed.is_ok()
     };
     assert!(rename("PERSON_1", "CLIENT"));
+    // Copied by hand while Ann showed as CLIENT.
+    let text = session.snapshot().unwrap().text;
+    session.record_copy(vault.clone(), text).unwrap();
     assert!(rename("CLIENT", "WITNESS"));
     // CLIENT is Ann's earlier alias: Bob never takes it in the record.
     if rename("PERSON_2", "CLIENT") {
@@ -1615,6 +1621,9 @@ fn an_undone_mark_hands_its_name_back() {
     session.save_pending_into_vault(vault.clone()).unwrap();
     assert_eq!(bob(), Some(made));
     assert!(knows(&vault, &saved.id, "Bob Hart"));
+    // A reply to a hand copy of it now.
+    let text = session.snapshot().unwrap().text;
+    session.record_copy(vault.clone(), text).unwrap();
     let reply = (vault.store())
         .save_reply(mdoc_vault::NewReply {
             owner: mdoc_vault::ReplyOwner::Document(saved.id.clone()),
@@ -1680,6 +1689,9 @@ fn an_undone_mark_keeps_a_name_another_letter_uses() {
         let memo_id = memo.save_into_vault(vault.clone()).unwrap().id;
         let third = early.unwrap_or_else(third);
         assert_eq!(third.snapshot().unwrap().text, "PERSON_2 paid.", "{case}");
+        // A reply to a hand copy of the memo.
+        let text = memo.snapshot().unwrap().text;
+        memo.record_copy(vault.clone(), text).unwrap();
         let reply = (vault.store())
             .save_reply(mdoc_vault::NewReply {
                 owner: mdoc_vault::ReplyOwner::Document(memo_id),
@@ -2474,4 +2486,70 @@ fn in_order(session: &DocumentSession) -> Vec<crate::document_session::Mention> 
     let mut mentions = session.snapshot().unwrap().mentions;
     mentions.sort_by_key(|m| m.range.start);
     mentions
+}
+
+/// #1955 decision 10, as the iPhone pastes a reply: an alias no exit
+/// carried restores no one, in the preview and saved, though another
+/// letter of the Project gives it to Bob; Who is names it there alone.
+#[test]
+fn a_pasted_alias_no_exit_carried_restores_no_one_until_it_is_named() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lee".into()).unwrap().id;
+    let (letter, saved) = saved(
+        &vault,
+        Some(&project),
+        "Ann Lee signed.",
+        &["Ann Lee"],
+        "Letter",
+    );
+    saved_in(&vault, &project, "Bob Hart paid.", "Bob Hart");
+    let text = letter.snapshot().unwrap().text;
+    letter.record_copy(vault.clone(), text).unwrap();
+    let from = crate::vault::SharedFrom::Document {
+        id: saved.id.clone(),
+    };
+    let reply = "PERSON_1 met PERSON_2.";
+    let preview = vault.restore_text(from.clone(), reply.into()).unwrap();
+    assert_eq!(preview.text, "Ann Lee met PERSON_2.");
+    let info = (vault.save_reply(from, "Reply".into(), None, reply.into())).unwrap();
+    assert_eq!(
+        vault.restore_reply(info.id.clone()).unwrap().text,
+        preview.text
+    );
+
+    let choices = vault
+        .reply_choices(info.id.clone(), "PERSON_2".into())
+        .unwrap();
+    let bob = (choices.into_iter())
+        .find(|c| c.wording == "Bob Hart")
+        .unwrap();
+    let named = vault.assign_reply_alias(info.id, "PERSON_2".into(), bob.name);
+    assert_eq!(named.unwrap().text, "Ann Lee met Bob Hart.");
+}
+
+/// A Project's letter saved with `name` replaced in `text`, never copied.
+fn saved_in(vault: &Arc<Vault>, project: &str, text: &str, name: &str) {
+    drop(saved(vault, Some(project), text, &[name], "Memo"));
+}
+
+/// A copy made before a letter's first save is recorded by that save: a
+/// reply to it restores what it carried.
+#[test]
+fn a_copy_before_the_first_save_restores_its_reply() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lee".into()).unwrap().id;
+    let letter = session("Ann Lee signed.", "Letter");
+    letter.join_project(vault.clone(), project).unwrap();
+    propose(&letter, &["Ann Lee"]);
+    let text = letter.replace_all().unwrap().text;
+    letter.record_copy(vault.clone(), text).unwrap();
+    let saved = letter.save_into_vault(vault.clone()).unwrap();
+    let from = crate::vault::SharedFrom::Document { id: saved.id };
+    let info = (vault.save_reply(from, "Reply".into(), None, "PERSON_1 agreed.".into())).unwrap();
+    assert_eq!(
+        vault.restore_reply(info.id).unwrap().text,
+        "Ann Lee agreed."
+    );
 }

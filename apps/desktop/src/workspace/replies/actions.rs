@@ -9,7 +9,7 @@ use crate::workspace::{
 };
 use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
-use mdoc_pii::restore::{Origin, RestoredText};
+use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, TableReplies, Vault, VaultError};
 
@@ -36,7 +36,7 @@ impl Workspace {
         }
         // What it shows until then reads by the document's latest handoffs.
         if let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) {
-            self.read_box_origin(&view, &vault, cx);
+            self.read_box_votes(&view, &vault, cx);
         }
         // Only the box's latest save waits; it reads the box when it runs.
         let save = ReplySave::Box { tab, open };
@@ -226,10 +226,11 @@ impl Workspace {
                 // One fill of the box makes one reply, its id kept
                 // across edits: a document promoted from it still
                 // finds it. Deleted meanwhile, it is saved anew.
+                let change = view.read_with(cx, |view, _| view.reply.change());
                 let updated = match &saved {
                     Some(old) => {
-                        match vault.update_shared_reply(old, &from, title.clone(), markdown.clone())
-                        {
+                        let (title, markdown) = (title.clone(), markdown.clone());
+                        match vault.update_shared_reply(old, &from, title, markdown, change) {
                             Err(VaultError::NotFound { .. }) => None,
                             result => Some(result),
                         }
@@ -261,28 +262,26 @@ impl Workspace {
         }
     }
 
-    /// Where `view`'s document handed out its aliases, as the Vault holds
-    /// it now: its box reads an alias new to its reply by it (#1781).
-    /// One that can't be read restores no alias new to its reply.
-    fn read_box_origin(&self, view: &Entity<DocumentView>, vault: &Vault, cx: &mut Context<Self>) {
+    /// The exit records `view`'s document's place reads a reply by, as
+    /// the Vault holds them now: its box reads a new token by them (#1955
+    /// decision 9). Ones that can't be read restore no new token.
+    fn read_box_votes(&self, view: &Entity<DocumentView>, vault: &Vault, cx: &mut Context<Self>) {
         let document = view.read_with(cx, |view, _| view.session.document.vault.clone());
         if let Some(document) = document {
             let from = SharedFrom::Document(document.as_str().to_string());
-            let origin = vault
-                .reply_origin(&from)
-                .unwrap_or_else(|_| Origin::unread());
+            let votes = vault.reply_votes(&from).unwrap_or_default();
             view.update(cx, |view, cx| {
-                view.reply.set_origin(origin);
+                view.reply.set_votes(votes);
                 cx.notify();
             });
         }
     }
 
-    /// Every open box reads its document's origin again: a copy for AI or
+    /// Every open box reads its document's votes again: a copy for AI or
     /// a move changed what a Project's documents handed out (#1781). An
-    /// empty box too: a reply pasted into it reads by that origin until
+    /// empty box too: a reply pasted into it reads by those votes until
     /// its save settles.
-    pub(crate) fn refresh_box_origins(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_box_votes(&mut self, cx: &mut Context<Self>) {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
@@ -290,7 +289,7 @@ impl Workspace {
             .filter_map(|tab| tab.view().cloned())
             .collect();
         for view in views {
-            self.read_box_origin(&view, &vault, cx);
+            self.read_box_votes(&view, &vault, cx);
         }
     }
 
@@ -306,7 +305,7 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        self.read_box_origin(view, &vault, cx);
+        self.read_box_votes(view, &vault, cx);
         let Some(saved) = view.read_with(cx, |view, _| view.reply.saved_id()) else {
             return;
         };

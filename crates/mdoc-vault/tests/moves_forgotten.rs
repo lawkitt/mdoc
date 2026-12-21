@@ -3,7 +3,7 @@
 //! there, and everything restores again after a move back.
 mod common;
 
-use common::{Folder, new_document, new_project, person};
+use common::{Folder, copied, copied_now, new_document, new_project, person};
 use mdoc_pii::names::{NameRef, Names};
 use mdoc_pii::saved::{SavedApplied, SavedReview, SavedWording};
 use mdoc_vault::{Move, NewReply, Owner, ReplyOwner, Vault};
@@ -28,7 +28,9 @@ fn letter(vault: &Vault, project: &str, anna: &NameRef) -> String {
     id
 }
 
+/// A reply to a hand copy of `document`.
 fn reply(vault: &Vault, document: &str) -> String {
+    copied_now(vault, document);
     let new = NewReply {
         owner: ReplyOwner::Document(document.into()),
         title: "Reply".into(),
@@ -185,11 +187,14 @@ fn a_name_of_a_reply_alone_or_forgotten_since_is_asked_about() {
     let bring = |text: &str| {
         let new = new_document(Some(&of.home), "Second", text);
         let id = of.vault.create_document(new).unwrap().id;
+        // Copied when its text still named both.
+        let markdown = format!("{alias} and PERSON_1.");
+        copied(&of.vault, &id, &markdown);
         let new = NewReply {
             owner: ReplyOwner::Document(id.clone()),
             title: "Reply".into(),
             source_app: None,
-            markdown: format!("{alias} and PERSON_1."),
+            markdown,
         };
         (id, of.vault.save_reply(new).unwrap().id)
     };
@@ -288,6 +293,8 @@ fn merged_reply(there: &str) -> (Folder, Vault, String, String, String) {
         _ => drop(names.merge(&clara.name, &anna.name).unwrap()),
     }
     let letter = applied("PERSON_3 signed.", &[&clara]);
+    // Copied when its text still named Boris.
+    copied(&vault, &letter, "PERSON_2 and PERSON_3.");
     let new = NewReply {
         owner: ReplyOwner::Document(letter.clone()),
         title: "Reply".into(),

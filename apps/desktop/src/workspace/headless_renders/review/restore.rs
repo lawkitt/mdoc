@@ -160,6 +160,23 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
             mdoc_pii::names::Names::new_name(&*table, *category, &originals, Some(alias))
                 .map_err(|e| format!("{e:?}"))?;
         }
+        // The text sent, copied by hand: its aliases are the ones a reply
+        // restores (#1955 decision 9).
+        let sent = include_str!("../../../../../../tests/fixtures/restore/claude-en/sent.md");
+        let document = vault
+            .create_document(mdoc_vault::NewDocument {
+                project: Some(project.id.clone()),
+                title: "Settlement agreement".into(),
+                source_kind: mdoc_vault::SourceKind::Markdown,
+                origin: mdoc_vault::DocumentOrigin::Ordinary,
+                markdown: sent.into(),
+            })
+            .map_err(|e| e.to_string())?;
+        let copy = mdoc_vault::Exit::AsIs {
+            document: &document.id,
+            text: sent,
+        };
+        vault.exit(copy).map_err(|e| e.to_string())?;
         let reply = vault
             .save_reply(mdoc_vault::NewReply {
                 owner: mdoc_vault::ReplyOwner::Project(project.id),

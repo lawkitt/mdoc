@@ -30,7 +30,7 @@ impl Workspace {
                 });
                 cx.spawn(async move |this, cx| {
                     write.await;
-                    let _ = this.update(cx, |this, cx| this.refresh_box_origins(cx));
+                    let _ = this.update(cx, |this, cx| this.refresh_box_votes(cx));
                 })
                 .detach();
             }
@@ -59,7 +59,7 @@ impl Workspace {
                     }
                     Ok(None) | Err(_) => Err(ClipboardRefused::Unrecorded),
                 };
-                self.refresh_box_origins(cx);
+                self.refresh_box_votes(cx);
                 replaced
             }
             _ => match view.update(cx, |view, _| view.replace_clipboard_unsaved(&text)) {

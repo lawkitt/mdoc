@@ -339,7 +339,7 @@ impl Workspace {
             Err(why) => view.copy_for_ai_refused(why, cx),
         });
         if copied {
-            self.refresh_box_origins(cx);
+            self.refresh_box_votes(cx);
         }
     }
 

@@ -527,16 +527,11 @@ pub struct ExitRecord {
     pub document: Option<String>,
     /// Each alias it carried once, in the order the text gives them.
     pub aliases: Vec<HandedAlias>,
-    /// A connected AI app's request, when it names one (milestone 13).
+    /// A connected AI app's read: its request's id, empty until
+    /// milestone 13 gives a delivery one to return. `None` for every other
+    /// exit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
-    /// Not text handed out but a move's entry (#1781): each alias the
-    /// document showed in `project` for a name the table it joined gives
-    /// another name, with that name's id there, none for a forgotten
-    /// one. Text nobody recorded
-    /// reads such an alias as no one while another name holds it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub moved: bool,
 }
 
 impl ExitRecord {

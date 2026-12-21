@@ -10,6 +10,7 @@ use mdoc_vault::ReplyOwner;
 fn paste_reply(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, reply: &str) -> String {
     let view = active(tabs, cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.paste_ai_response(&PasteAiResponse, window, cx)
     });
@@ -356,7 +357,13 @@ fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
     };
     let markdown = "Later that day, PERSON_1 wrote back.".to_string();
     vault
-        .update_shared_reply(&id, &from, reply.title, markdown)
+        .update_shared_reply(
+            &id,
+            &from,
+            reply.title,
+            markdown,
+            mdoc_vault::ReplyChange::Edit,
+        )
         .unwrap();
     tabs.update(cx, |tabs, cx| tabs.refresh_reply_page(cx));
     let stored = vault.restore_reply(&id).unwrap();

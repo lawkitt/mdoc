@@ -75,8 +75,8 @@ staged, then published by one small record. In order:
   nothing is written. Under the Vault's own key it is
   `VaultError::Damaged` for `ObjectKind::Commit`, which every read and
   write above answers while it lies there.
-- A move's entries: the Document, its exit records when the move adds its
-  own entry, the destination's table and a new Project's record. The source's table,
+- A move's entries: the Document, the destination's table and a new
+  Project's record; its exit records stay where they are. The source's table,
   which a move does not change, is not written (Decision 69).
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
   rename and removal: a crash at any of them leaves, after reopening, the

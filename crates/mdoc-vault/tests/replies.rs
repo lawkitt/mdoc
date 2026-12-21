@@ -4,11 +4,11 @@
 //! table now (docs/specs/names-replies.md).
 mod common;
 
-use common::{Folder, KEY, Person, new_project, person, seed};
+use common::{Folder, KEY, Person, copied, copied_now, handed, new_project, person, seed};
 use mdoc_pii::names::Names;
 use mdoc_vault::{
     Fault, FaultHook, ManifestCheck, NewReply, ObjectKind, Owner, ProjectDocuments, Reply,
-    ReplyHandle, ReplyOwner, SharedFrom, Stage, TableReplies, Vault, VaultError,
+    ReplyHandle, ReplyOwner, SharedFrom, Stage, Vault, VaultError,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -74,6 +74,7 @@ fn a_reply_keeps_its_text_and_the_identity_each_alias_meant() {
         id_of(&vault, &owner, "PERSON_1"),
         id_of(&vault, &owner, "PERSON_2"),
     );
+    handed(&vault, &project.id, "PERSON_1 wrote to PERSON_2.");
     let text = "Person 1 wrote to PERSON_2; PERSON_9 and PERSON_2 agree.";
     let reply = save(&vault, ReplyOwner::Project(project.id.clone()), text);
     assert_eq!(reply.markdown, text, "as received");
@@ -126,6 +127,7 @@ fn a_reply_restores_the_same_people_after_a_merge() {
             person("PERSON_2", &["Ms Bennett"]),
         ],
     );
+    handed(&vault, &project.id, "PERSON_2 and PERSON_1.");
     let reply = save(
         &vault,
         ReplyOwner::Project(project.id.clone()),
@@ -158,6 +160,7 @@ fn a_forgotten_identity_stops_restoring() {
             person("PERSON_2", &["Boris Petrov"]),
         ],
     );
+    handed(&vault, &project.id, "PERSON_1 and PERSON_2.");
     let reply = save(
         &vault,
         ReplyOwner::Project(project.id.clone()),
@@ -187,6 +190,8 @@ fn the_extensions_handle_writes_only_replies() {
         "PERSON_1 wrote.",
         &[person("PERSON_1", &["Carl Fox"])],
     );
+    handed(&app, &ivanov.id, "PERSON_1 wrote.");
+    copied_now(&app, &memo);
     let manifest = folder.root.join("manifest.enc");
     drop(app);
     let stale = std::fs::read(&manifest).unwrap();
@@ -207,6 +212,7 @@ fn the_extensions_handle_writes_only_replies() {
     names.sort();
     assert_eq!(names, ["Ivanov", "Petrov"], "read as the files hold them");
     assert_eq!(extension.documents_in(None).len(), 1);
+    assert_eq!(extension.documents_in(Some(&ivanov.id)).len(), 1);
     assert_eq!(extension.project(&petrov.id).unwrap(), petrov);
     assert_eq!(extension.document(&memo).unwrap().id, memo);
 
@@ -216,10 +222,11 @@ fn the_extensions_handle_writes_only_replies() {
         source_app: Some("Claude".into()),
         markdown: "PERSON_1 agrees.".into(),
     };
-    let owner = ReplyOwner::Project(ivanov.id.clone());
-    let preview = (extension.names_table(&owner).unwrap())
-        .restore_preview("PERSON_1 agrees.", &Default::default())
-        .text;
+    let preview = (extension
+        .restore_text(&SharedFrom::Project(ivanov.id.clone()), "PERSON_1 agrees."))
+    .unwrap()
+    .0
+    .text;
     assert_eq!(preview, "Anna Ivanova agrees.");
     let for_project = extension
         .save_reply(new(ReplyOwner::Project(ivanov.id.clone())))
@@ -366,6 +373,7 @@ fn a_crash_saving_a_reply_leaves_it_whole_or_absent() {
         let project = {
             let vault = folder.open();
             let project = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+            handed(&vault, &project.id, "PERSON_1.");
             vault.flush().unwrap();
             project
         };
@@ -412,6 +420,7 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
         person("PERSON_2", &["Bo Li"]),
     ];
     let document = unfiled(&vault, "PERSON_1 met PERSON_2.", &names);
+    copied_now(&vault, &document);
     let from = SharedFrom::Document(document.clone());
     let first = vault
         .save_shared_reply(
@@ -422,7 +431,13 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
         )
         .unwrap();
     let updated = vault
-        .update_shared_reply(&first.id, &from, "Reply".into(), "PERSON_2 wrote.".into())
+        .update_shared_reply(
+            &first.id,
+            &from,
+            "Reply".into(),
+            "PERSON_2 wrote.".into(),
+            mdoc_vault::ReplyChange::Edit,
+        )
         .unwrap();
     assert_eq!(updated.id, first.id);
     assert_eq!(updated.created, first.created);
@@ -435,7 +450,13 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
     assert_eq!(vault.restore_reply(&first.id).unwrap().text, "Bo Li wrote.");
     vault.delete_reply(&first.id).unwrap();
     assert!(matches!(
-        vault.update_shared_reply(&first.id, &from, "Reply".into(), "Again.".into()),
+        vault.update_shared_reply(
+            &first.id,
+            &from,
+            "Reply".into(),
+            "Again.".into(),
+            mdoc_vault::ReplyChange::Edit
+        ),
         Err(VaultError::NotFound { .. })
     ));
     assert!(vault.replies().is_empty());
@@ -457,6 +478,7 @@ fn a_reply_restores_the_same_people_after_its_document_moves() {
             person("PERSON_2", &["Bob Hart"]),
         ],
     );
+    copied_now(&vault, &note);
     let reply = save(
         &vault,
         ReplyOwner::Document(note.clone()),
@@ -551,6 +573,7 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
             &from,
             "Reply".into(),
             "PERSON_1 wrote again.".into(),
+            mdoc_vault::ReplyChange::Edit,
         )
         .unwrap();
     assert_eq!(edited.owner, ReplyOwner::Document(note.clone()));
@@ -558,8 +581,14 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     // An edit that adds a second PERSON_1, then one that deletes the
     // first: each names no one, never Bob.
     let edit = |markdown: &str| {
-        let edited =
-            (vault.update_shared_reply(&reply.id, &from, "Reply".into(), markdown.into())).unwrap();
+        let edited = (vault.update_shared_reply(
+            &reply.id,
+            &from,
+            "Reply".into(),
+            markdown.into(),
+            mdoc_vault::ReplyChange::Edit,
+        ))
+        .unwrap();
         assert_eq!(edited.id, reply.id);
         restored(&vault, &reply.id)
     };
@@ -592,6 +621,7 @@ fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
     let vault = folder.open();
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
     let letter = new_document(&vault, Some(&memo.id), "PERSON_1 wrote.");
+    copied_now(&vault, &letter);
     let from = SharedFrom::Document(letter.clone());
     let reply = (vault.save_shared_reply(
         &from,
@@ -613,11 +643,14 @@ fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
         &from,
         "Reply".into(),
         "PERSON_1 wrote again.".into(),
+        mdoc_vault::ReplyChange::Edit,
     ))
     .unwrap();
     assert_ne!(edited.id, reply.id);
     assert_eq!(edited.owner, ReplyOwner::Project(brief.id.clone()));
-    assert_eq!(restored(&vault, &edited.id), "Carl Diaz wrote again.");
+    // The letter's copy carried PERSON_1 for Bob, who came with it; no
+    // exit carried Carl (#1955 decision 9).
+    assert_eq!(restored(&vault, &edited.id), "Bob Hart wrote again.");
     assert_eq!(vault.reply(&reply.id).unwrap(), reply);
     assert_eq!(restored(&vault, &reply.id), "Bob Hart wrote.");
     assert_eq!(
@@ -630,21 +663,33 @@ fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
     );
     // Edits after that keep the new reply; out to Unfiled, the next is
     // the document's own.
-    let again =
-        (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1.".into())).unwrap();
+    let again = (vault.update_shared_reply(
+        &edited.id,
+        &from,
+        "Reply".into(),
+        "PERSON_1.".into(),
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
     assert_eq!(again.id, edited.id);
     vault
         .move_document(&letter, None, &[])
         .unwrap()
         .done()
         .unwrap();
-    let own =
-        (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1!".into())).unwrap();
+    let own = (vault.update_shared_reply(
+        &edited.id,
+        &from,
+        "Reply".into(),
+        "PERSON_1!".into(),
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
     assert_ne!(own.id, edited.id);
     assert_eq!(own.owner, ReplyOwner::Document(letter.clone()));
-    // Its text named no one, so its own table holds no PERSON_1.
-    assert_eq!(restored(&vault, &own.id), "PERSON_1!");
-    assert_eq!(restored(&vault, &edited.id), "Carl Diaz.");
+    // Bob came out with it, and its own copy carried PERSON_1 for him.
+    assert_eq!(restored(&vault, &own.id), "Bob Hart!");
+    assert_eq!(restored(&vault, &edited.id), "Bob Hart.");
     assert_eq!(vault.replies().len(), 3);
 }
 
@@ -663,6 +708,7 @@ fn a_reply_saved_in_a_project_restores_after_its_document_leaves() {
         ],
     );
     let letter = new_document(&vault, Some(&memo.id), "PERSON_1 met PERSON_2.");
+    copied_now(&vault, &letter);
     let followed = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
     let stays = save(&vault, ReplyOwner::Project(memo.id.clone()), "PERSON_2.");
     let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
@@ -699,6 +745,7 @@ fn a_moved_document_brings_the_names_its_replies_need() {
             person("PERSON_2", &["Bob Hart"]),
         ],
     );
+    copied_now(&vault, &note);
     let reply = save(
         &vault,
         ReplyOwner::Document(note.clone()),
@@ -740,6 +787,7 @@ fn a_moved_document_brings_the_names_its_replies_need() {
         ],
     );
     let letter = new_document(&vault, Some(&brief.id), "PERSON_1 and PERSON_2.");
+    copied_now(&vault, &letter);
     let letter_reply = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
     vault
         .update_document(&letter, |d| d.markdown = "PERSON_1.".into())
@@ -762,6 +810,7 @@ fn undoing_a_move_keeps_names_a_project_reply_is_bound_to() {
         "PERSON_1 wrote.",
         &[person("PERSON_1", &["Ann Lee"])],
     );
+    copied_now(&vault, &note);
     save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
     let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
     let moved = vault
@@ -769,6 +818,8 @@ fn undoing_a_move_keeps_names_a_project_reply_is_bound_to() {
         .unwrap()
         .done()
         .unwrap();
+    // Copied in the Memo, where Ann came as PERSON_2.
+    copied(&vault, &note, "PERSON_2 wrote.");
     let reply = save(
         &vault,
         ReplyOwner::Project(memo.id.clone()),
@@ -792,6 +843,8 @@ fn reply_only_homonyms_stay_apart_through_a_move() {
             person("PERSON_2", &["M. K. Penrow", "Penrow"]),
         ],
     );
+    // Copied when it still named both.
+    copied(&vault, &note, "PERSON_1, PERSON_2.");
     let reply = save(
         &vault,
         ReplyOwner::Document(note.clone()),
@@ -855,6 +908,7 @@ fn a_move_keeps_the_name_a_merged_group_restores_as() {
         id_of(&vault, &own, "PERSON_2"),
     );
     vault.names(&own).unwrap().merge(&petrova, &anna).unwrap();
+    copied_now(&vault, &note);
     let reply = save(
         &vault,
         ReplyOwner::Document(note.clone()),
@@ -935,4 +989,30 @@ fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
             .unwrap()
             .apart
     );
+}
+
+/// #1955 decision 10: an alias no exit carried restores no one, though the
+/// Project's table gives it to Bob, never read by its holder; Who is names
+/// it in that reply alone.
+#[test]
+fn an_alias_no_exit_carried_restores_no_one_until_it_is_named() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let people = [
+        person("PERSON_1", &["Ann Lee"]),
+        person("PERSON_2", &["Bob Hart"]),
+    ];
+    let project = new_project(&vault, "Lee", &people);
+    let letter = handed(&vault, &project.id, "PERSON_1 signed.");
+    let from = SharedFrom::Document(letter);
+    let reply =
+        (vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 met PERSON_2.".into()))
+            .unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee met PERSON_2.");
+
+    let bob = id_of(&vault, &Owner::Project(project.id.clone()), "PERSON_2");
+    vault
+        .assign_reply_alias(&reply.id, "PERSON_2", &bob)
+        .unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee met Bob Hart.");
 }

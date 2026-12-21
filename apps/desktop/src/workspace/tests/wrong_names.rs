@@ -2589,6 +2589,14 @@ impl Run<'_> {
             .map(|person| now[*person])
             .collect::<BTreeSet<_>>();
             let name = name_in(end)?;
+            // An alias no exit ever carried restores no one (#1955
+            // decision 10): every copy of every document is in `handed`.
+            let carried = (self.world.documents.iter()).any(|w| w.handed.contains_key(slot));
+            if !carried && name.is_some() && name_in(slot)?.is_none() {
+                return Err(format!(
+                    "{what} names {end} though no exit carried {slot}: {text:?} restored to {restored:?}"
+                ));
+            }
             if by_now.is_empty() {
                 if name.is_some() {
                     return Err(format!(

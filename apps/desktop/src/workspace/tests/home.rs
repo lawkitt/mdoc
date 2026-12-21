@@ -139,6 +139,7 @@ fn home_clipboard_actions_use_the_active_documents_mapping(cx: &mut TestAppConte
         );
         assert!(source.read(cx).clipboard_notice.text().is_some());
     });
+    copy_text(&source, cx);
     click_toolbar(cx, "sidebar-home");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 owes ORG_1.".into(),

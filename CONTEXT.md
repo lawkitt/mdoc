@@ -27,8 +27,8 @@ from native text, OCR or both.
 asking the AI to keep aliases exactly. UI text calls what leaves **the AI
 copy**.
 
-**Restore**: replacing aliases in a pasted AI reply with the primary
-wordings of its mapping. UI label: **Paste AI Reply** (Title Case in menus).
+**Restore**: replacing aliases in a pasted AI reply with the names copies
+carried them for. UI label: **Paste AI Reply** (Title Case in menus).
 
 **Reply box**: the Share panel's "AI reply" field: a paste restores at once
 and is saved as an **AI reply** once it settles.
@@ -41,8 +41,8 @@ shows.
 
 **Notes**: a Document's private text, never handed off with it.
 
-**Unresolved token**: an alias-shaped token in AI output that matches no
-identity of the mapping, such as an invented `PERSON_9`.
+**Unresolved token**: a reply's alias naming no one: invented
+(`PERSON_9`), carried by no copy, or by copies for different people.
 
 **Home**: the library page: **Continue**, Projects and Unfiled documents.
 

@@ -122,6 +122,8 @@ final class ParityTests: XCTestCase {
         _ = try session.replaceAll()
         let saved = try session.saveIntoVault(vault: vault)
         let copied = try session.copyForAi()
+        // Copied by hand, so a reply restores what it carried (#1955 decision 9).
+        try session.recordCopy(vault: vault, text: copied)
         let reply = "Summary:\n\n" + copied[try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound...]
         let inSession = try session.restoreReply(reply: reply)
         let inExtension = try ReplyVault.open(root: root.path, key: key)

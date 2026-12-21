@@ -255,6 +255,7 @@ fn a_replace_after_a_forget_elsewhere_restores(cx: &mut TestAppContext) {
     let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
     let saved = (vault.document(&document_of(&tabs, tab, cx))).unwrap();
     assert_eq!(saved.markdown, replaced);
+    copy_text(&view, cx);
     let restored = view.update_in(cx, |view, window, cx| {
         view.fill_reply(&replaced, window, cx);
         view.refresh_reply();

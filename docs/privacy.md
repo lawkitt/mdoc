@@ -26,7 +26,8 @@ Text reaches an AI tool only when you paste it there yourself, or when an AI
 app reads it through the [AI connector](#ai-connector-preview), and that tool's
 own data terms then apply. Each time text leaves, mdoc keeps a record in the
 Vault of the aliases it carried and whom each stood for, so a reply restores
-those names; it never keeps the text, a title or a time. A record goes only
+those names and no others: an alias no record carried names no one. It
+never keeps the text, a title or a time. A record goes only
 when you delete its document or Project.
 
 When mdoc stops on an error it can record (a panic in its own code), it offers

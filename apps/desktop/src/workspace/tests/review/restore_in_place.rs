@@ -18,6 +18,7 @@ fn open_share(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
 }
 
 fn fill(view: &Entity<DocumentView>, text: &str, cx: &mut VisualTestContext) {
+    copy_text(view, cx);
     view.update_in(cx, |view, window, cx| view.fill_reply(text, window, cx));
     cx.run_until_parked();
     draw(cx);
@@ -285,6 +286,7 @@ fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppCon
         assert_eq!(view.editor.read(cx).text(), "PERSON_1 met ORG_1.");
     });
     cx.run_until_parked();
+    copy_text(&first, cx);
 
     let reply = "**PERSON_1** owes ORG_1; person 1 and PERSON_7 disagree.";
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));

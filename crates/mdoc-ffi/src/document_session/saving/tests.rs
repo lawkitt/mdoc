@@ -97,8 +97,16 @@ fn save(vault: &Arc<Vault>, session: &DocumentSession) -> SavedVaultChange {
         .unwrap()
 }
 
+/// `reply` restored as one to a hand copy of Vault document `id` as
+/// stored now: only an alias an exit carried restores (#1955 decision 9).
 #[cfg(unix)]
 fn restored(vault: &Vault, id: &str, reply: &str) -> String {
+    let text = vault.store().document(id).unwrap().markdown;
+    let copy = mdoc_vault::Exit::AsIs {
+        document: id,
+        text: &text,
+    };
+    vault.store().exit(copy).unwrap();
     let from = crate::vault::SharedFrom::Document { id: id.into() };
     vault.restore_text(from, reply.into()).unwrap().text
 }

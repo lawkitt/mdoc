@@ -36,6 +36,7 @@ pub mod names;
 mod original;
 mod records;
 pub mod recovery;
+pub mod replies;
 mod seal;
 mod vault;
 
@@ -50,6 +51,7 @@ pub use records::{
     NewDocument, NewProject, NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply,
     ReplyOwner, ReplySummary, ReviewCounts, SharedFrom, SourceKind, UserLists,
 };
+pub use replies::{ReplyChange, Votes};
 pub use vault::{
     ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exit, Exited, Exported, Fault,
     FaultHook, ManifestCheck, Move, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments,

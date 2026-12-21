@@ -74,6 +74,16 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         let alias = (w.project_exported(&id).first())
             .map(|i| i.alias.clone())
             .ok_or("a fixture name")?;
+        // A member copied by hand with that alias, so the reply restores it
+        // (#1955 decision 9).
+        let member = (vault.documents().into_iter())
+            .find(|d| d.project.as_deref() == Some(id.as_str()))
+            .ok_or("a fixture member")?;
+        let copy = mdoc_vault::Exit::AsIs {
+            document: &member.id,
+            text: &alias,
+        };
+        vault.exit(copy).map_err(|e| e.to_string())?;
         vault
             .save_reply(mdoc_vault::NewReply {
                 owner: mdoc_vault::ReplyOwner::Project(id.clone()),

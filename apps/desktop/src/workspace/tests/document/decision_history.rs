@@ -30,6 +30,7 @@ fn decision_history_restore_from_home_and_session_snapshot_stays_private(cx: &mu
         view.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
     });
     cx.run_until_parked();
+    copy_text(&source, cx);
     click_toolbar(cx, "sidebar-home");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 owes ORG_1.".into(),

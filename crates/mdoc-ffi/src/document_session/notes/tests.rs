@@ -38,6 +38,9 @@ fn reviewed(vault: &Arc<Vault>, project: Option<&str>) -> (Arc<DocumentSession>,
     session.replace_all().unwrap();
     session.set_no_name_finder(true);
     let id = session.save_into_vault(vault.clone()).unwrap().id;
+    // Copied by hand, so a reply to it restores (#1955 decision 9).
+    let text = session.snapshot().unwrap().text;
+    session.record_copy(vault.clone(), text).unwrap();
     (session, id)
 }
 

@@ -1,6 +1,6 @@
 //! A move's names as a pure function of the records it reads
 //! (docs/specs/names-moves.md, The move): the document's text and
-//! saved review, its own replies and its handoffs, the table it leaves and
+//! saved review, its own replies and its exit records, the table it leaves and
 //! the table it joins. [`carry`] admits what they use into the table it joins and
 //! gives everything as it reads there; it reads and writes no file, and
 //! the Vault's move writes its answer as one commit.
@@ -8,11 +8,10 @@ use super::{
     MemoryNames, Name, NamesTable,
     admit::{Incoming, IncomingName, Uses, admit},
 };
-use crate::names::Owner;
-use crate::records::{ExitRecord, HandedAlias, Reply};
+use crate::records::{ExitRecord, Reply};
 use mdoc_pii::{
     Recognizer, Review,
-    names::{NameError, NameId, NameRef, NewId, Standing, WordingId},
+    names::{NameError, NameId, NameRef, Standing, WordingId},
     saved::{RestoreError, SavedAssignment, SavedReview, SavedWording},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -34,12 +33,8 @@ pub struct Carried<'a> {
     pub review: &'a SavedReview,
     /// Its own replies.
     pub replies: &'a [Reply],
-    /// Its exit records, oldest first.
-    pub handoffs: &'a [ExitRecord],
-    /// The table it leaves.
-    pub made_under: &'a Owner,
-    /// Its id.
-    pub document: &'a str,
+    /// Its exit records: the names they carried come (#1776).
+    pub records: &'a [ExitRecord],
 }
 
 /// [`Carried`] as it reads in the table it joins.
@@ -47,8 +42,6 @@ pub struct Carried<'a> {
 pub struct Carry {
     pub text: String,
     pub review: SavedReview,
-    /// Its exit records with this move's own entry, when it has one.
-    pub handoffs: Option<Vec<ExitRecord>>,
     /// The table it joins, with what it brought.
     pub table: NamesTable,
     /// The names applied in its text whose alias changed.
@@ -75,8 +68,8 @@ pub enum Refused {
 fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
     let mut named: Vec<NameId> = Vec::new();
     let tokens = (carried.replies.iter()).flat_map(|reply| &reply.tokens);
-    let handed = (carried.handoffs.iter().filter(|handoff| !handoff.moved))
-        .flat_map(|handoff| &handoff.aliases)
+    let handed = (carried.records.iter())
+        .flat_map(|record| &record.aliases)
         .filter_map(|alias| alias.name.as_ref())
         .filter(|name| from.standing(name) == Standing::Live);
     for name in (tokens.filter_map(|token| token.name.as_ref())).chain(handed) {
@@ -140,12 +133,7 @@ fn lost(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<NameId
 
 /// `carried`, from `from`, joining `joins`: an empty table for a new Project
 /// and for an Unfiled document's first entry.
-pub fn carry(
-    carried: Carried<'_>,
-    from: &NamesTable,
-    joins: NamesTable,
-    new_id: NewId<'_>,
-) -> Result<Carry, Refused> {
+pub fn carry(carried: Carried<'_>, from: &NamesTable, joins: NamesTable) -> Result<Carry, Refused> {
     let named = answered(&carried, from);
     let lost = lost(&carried, from, &joins);
     let review = carried.review;
@@ -286,7 +274,6 @@ pub fn carry(
     }
     let mut to = joins.clone();
     admit(&incoming, &mut to).map_err(Refused::Names)?;
-    let came = |id: &str| to.name(id).is_some();
     let mut landed: HashMap<&str, &str> = HashMap::new();
     // One forgotten there is in no group.
     let live = |name: &&IncomingName| to.standing(&name.id) == Standing::Live;
@@ -304,77 +291,13 @@ pub fn carry(
         to.name(shown).map(|name| name.alias.clone())
     };
     let mut renumbered: BTreeSet<NameId> = BTreeSet::new();
-    // Each alias the text showed for a name that another name holds
-    // where it goes: text nobody recorded may not restore that other one
-    // (#1781). Only this move's collisions, each once; below, the earlier
-    // aliases it drops.
-    let mut collided: Vec<HandedAlias> = Vec::new();
-    let lives = |id: &str| (from.standing(id) == Standing::Live).then(|| id.to_string());
     for applied in &review.applied {
         let id = (applied.form_of.clone()).unwrap_or_else(|| applied.name.name.clone());
         let shown = carried.text.get(applied.range.clone());
         if let Some(alias) = alias(&id)
             && shown != Some(alias.as_str())
         {
-            // A forgotten name's occurrence collides too, recorded as no
-            // one.
-            if let Some(shown) = shown
-                && let Some(holder) = to.alias_holder(shown)
-                && to.shown_id(holder) != to.shown_id(&id)
-                && !collided.iter().any(|entry| entry.alias == shown)
-            {
-                collided.push(HandedAlias {
-                    alias: shown.to_string(),
-                    name: lives(&id),
-                });
-            }
             renumbered.insert(id);
-        }
-    }
-    // Each alias, current or earlier, a name had or showed (its groups')
-    // at the source that it shows no more there (Decision 64; an Undo's
-    // own alias back): older text with it may not restore whoever takes
-    // it later (#1824). It showed each group on its links in turn, as
-    // they were merged, and a forgotten name showed them until the Forget,
-    // which keeps its links (#1870).
-    for name in &incoming.names {
-        let is = &name.id;
-        let had = (linked(from, &name.id).into_iter())
-            .flat_map(|was| std::iter::once(&was.alias).chain(&was.earlier));
-        for had in had {
-            let kept = (to.alias_holder(had)).is_some_and(|at| to.shown_id(at) == to.shown_id(is));
-            if kept || collided.iter().any(|entry| entry.alias == *had) {
-                continue;
-            }
-            collided.push(HandedAlias {
-                alias: had.clone(),
-                name: lives(is),
-            });
-        }
-    }
-    // Each alias a carried reply's token names someone by (a Who is
-    // included) that the destination holds for another name (#1826).
-    let views = to.views();
-    for reply in carried.replies {
-        for token in &reply.tokens {
-            let (Some(name), Some(written)) = (
-                token.name.as_ref(),
-                reply.markdown.get(token.start..token.end),
-            ) else {
-                continue;
-            };
-            if !came(name) {
-                continue;
-            }
-            let alias = mdoc_pii::restore::alias_key(&views, written);
-            let other =
-                (to.alias_holder(&alias)).is_some_and(|at| to.shown_id(at) != to.shown_id(name));
-            if other && !collided.iter().any(|entry| entry.alias == alias) {
-                collided.push(HandedAlias {
-                    alias,
-                    name: lives(name),
-                });
-            }
         }
     }
     let mut review = review.clone();
@@ -394,22 +317,9 @@ pub fn carry(
             .map_or_else(|| r.wording.clone(), |(now, _)| now.clone()),
     };
     let (review, text) = review.rendered(carried.text, &now, &alias);
-    let mut moved = carried.handoffs.to_vec();
-    if !collided.is_empty() {
-        moved.push(ExitRecord {
-            id: new_id().map_err(Refused::Names)?,
-            made_under: carried.made_under.clone(),
-            document: Some(carried.document.to_string()),
-            aliases: collided,
-            request: None,
-            moved: true,
-        });
-    }
-    let handoffs = (moved != carried.handoffs).then_some(moved);
     Ok(Carry {
         text,
         review,
-        handoffs,
         table: to,
         renumbered: renumbered.len(),
         apart,
@@ -467,20 +377,6 @@ fn keep_forms_apart(review: &mut SavedReview, from: &NamesTable, joins: &NamesTa
             applied.form_of = Some(std::mem::replace(&mut applied.name, held).name);
         }
     }
-}
-
-/// `id`'s name in `table` and each name on its links, forgotten or not.
-fn linked<'a>(table: &'a NamesTable, id: &str) -> Vec<&'a Name> {
-    let mut on = Vec::from_iter(table.name(id));
-    // Bounded, as `shown_id` is: a damaged table must not hang a move.
-    while on.len() <= table.names.len()
-        && let Some(next) = (on.last())
-            .and_then(|at| at.merged_into.as_deref())
-            .and_then(|into| table.name(into))
-    {
-        on.push(next);
-    }
-    on
 }
 
 /// Whether `table` holds the wording `r` refers to, live.

@@ -398,9 +398,21 @@ impl DocumentSession {
             if document.review.keep_exit(&text) {
                 return Ok(());
             }
-            match document.vault.as_ref().and_then(|place| place.id.clone()) {
-                Some(id) => id,
-                None => return Ok(()),
+            let Some(place) = document.vault.as_ref() else {
+                return Ok(());
+            };
+            match (&place.id, &place.project) {
+                (Some(id), _) => id.clone(),
+                // In a Project, not saved yet: read over its table, whose
+                // ids the first save keeps.
+                (None, Some(project)) => {
+                    let owner = mdoc_vault::Owner::Project(project.clone());
+                    let table = vault.store().names(&owner)?.table();
+                    let aliases = mdoc_vault::exits::carried(&table, &text, &[]);
+                    document.review.keep_aliases(aliases);
+                    return Ok(());
+                }
+                (None, None) => return Ok(()),
             }
         };
         let exit = mdoc_vault::Exit::AsIs {

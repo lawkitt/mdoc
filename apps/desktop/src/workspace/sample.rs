@@ -240,6 +240,13 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
             stored.set_ready(true);
         })
         .map_err(|e| error(&e))?;
+    // Copied for AI once, so its reply restores the names that copy
+    // carried (#1955 decision 9).
+    vault
+        .exit(mdoc_vault::Exit::Copy {
+            document: &document.id,
+        })
+        .map_err(|e| error(&e))?;
     let mut reply = REPLY.to_string();
     for (n, (_, alias)) in made.iter().enumerate() {
         reply = reply.replace(&format!("{{{n}}}"), alias);

@@ -15,3 +15,8 @@
   each keep a record in the Vault of the aliases they carried and whom
   each stood for, never the text. A record goes only when you delete its
   document or Project (#1961).
+- **A reply restores only what a copy carried.** An alias in an AI reply
+  restores the person the copies that left gave it to, and no one when no
+  copy carried it or the copies gave it to different people: name it with
+  Who is. Editing a reply keeps the names of the parts you left alone; a
+  paste over the whole reply reads it afresh (#1968, #1979, #1894, #2010).

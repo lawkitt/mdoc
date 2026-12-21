@@ -275,10 +275,16 @@ impl ReviewText {
             return false;
         };
         let aliases = mdoc_vault::exits::carried(&local.table(), text, &[]);
+        self.keep_aliases(aliases);
+        true
+    }
+
+    /// `aliases` left before the first save, read over its table: kept
+    /// for that save.
+    pub(crate) fn keep_aliases(&mut self, aliases: Vec<mdoc_vault::HandedAlias>) {
         if !aliases.is_empty() && !self.unsaved_exits.contains(&aliases) {
             self.unsaved_exits.push(aliases);
         }
-        true
     }
 
     /// The exits kept for the first save, taken to be recorded.

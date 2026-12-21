@@ -93,7 +93,7 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
+const KNOWN: [(&str, &str, u32); 9] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
@@ -146,38 +146,6 @@ const KNOWN: [(&str, &str, u32); 14] = [
         "an alias restores its own words",
         2007,
     ),
-    (
-        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
-         / B: move / B: scan Ann Lee|Bob / B: all / A: scan Ann Lee|Bob / A: all / A: copy \
-         / A: move / A: copy / A: reply 2",
-        "a reply restores the name every exit carried",
-        1961,
-    ),
-    (
-        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
-         / A: unfile / A: scan Ann Lee|Bob / A: all / A: copy / B: scan Ann Lee|Bob / B: all \
-         / B: copy / A: back / B: reply 2",
-        "a reply restores the name every exit carried",
-        1961,
-    ),
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Ann / A: hand \
-         / A: replace-one Mr Ann Lee / A: reply 1",
-        "a reply restores only what an exit carried",
-        1961,
-    ),
-    (
-        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Lee|Alex|Lee / A: hand \
-         / A: replace Lee / A: reply-project 1",
-        "a reply restores only what an exit carried",
-        1961,
-    ),
-    (
-        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Bob / A: hand / A: all \
-         / A: reply 1",
-        "a reply restores only what an exit carried",
-        1961,
-    ),
     // A custom alias that spells another name's wording in the text is
     // proposed as that name.
     (
@@ -190,7 +158,34 @@ const KNOWN: [(&str, &str, u32); 14] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 12] = [
+const FIXED: [(&str, u32); 17] = [
+    (
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
+         / B: move / B: scan Ann Lee|Bob / B: all / A: scan Ann Lee|Bob / A: all / A: copy \
+         / A: move / A: copy / A: reply 2",
+        1961,
+    ),
+    (
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
+         / A: unfile / A: scan Ann Lee|Bob / A: all / A: copy / B: scan Ann Lee|Bob / B: all \
+         / B: copy / A: back / B: reply 2",
+        1961,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Ann / A: hand \
+         / A: replace-one Mr Ann Lee / A: reply 1",
+        1961,
+    ),
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Lee|Alex|Lee / A: hand \
+         / A: replace Lee / A: reply-project 1",
+        1961,
+    ),
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Bob / A: hand / A: all \
+         / A: reply 1",
+        1961,
+    ),
     (
         "A: doc Dee met 12 Harbour Street, Leeds. / B: doc Dee paid 12 Harbour Street, Leeds today. \
          / A: scan Leeds / B: scan 12 Harbour Street, Leeds / A: all / B: all / A: copy",
@@ -748,12 +743,28 @@ impl Walk {
                 };
                 let project = &self.letters.projects[home];
                 let read = vault.store().text_for_ai_in(project, &id);
-                let Ok(Ok(read)) = read.map(|read| read.checked) else {
+                let Ok((Ok(text), at)) = read.map(|read| (read.checked, read.at)) else {
                     return Ok(false);
                 };
-                let body = (read.markdown.split_once("\n\n---\n\n"))
-                    .map_or(read.markdown.as_str(), |(_, b)| b);
+                let body = (text.markdown.split_once("\n\n---\n\n"))
+                    .map_or(text.markdown.as_str(), |(_, b)| b);
                 self.sends_no_word_the_user_did_not_mark(letter, body, &views)?;
+                // Recorded as the connector records it, its read noted.
+                let exit = mdoc_vault::Exit::Connector {
+                    project,
+                    app: "walk",
+                    document: &id,
+                    part: None,
+                    at,
+                    text: &text.markdown,
+                    request: None,
+                };
+                if (vault.store().exit(exit))
+                    .map_err(|e| ("a connector read is recorded", e.to_string()))?
+                    .is_none()
+                {
+                    return Ok(false);
+                }
                 self.copies.push(carried(shows));
             }
             "hand" => {
@@ -762,8 +773,9 @@ impl Walk {
                     start: 0,
                     end: text.len() as u64,
                 };
-                // Never refused: the user's own copy.
+                // Never refused: the user's own copy, recorded once made.
                 drop(session.check_selection(vault.clone(), all));
+                session.record_copy(vault.clone(), text).unwrap();
                 self.copies.push(carried(shows));
             }
             "edit" => {
@@ -797,6 +809,7 @@ impl Walk {
                     &from,
                     "Reply".into(),
                     markdown.clone(),
+                    mdoc_vault::ReplyChange::Edit,
                 );
                 let Ok(edited) = edited else {
                     return Ok(false);
@@ -877,6 +890,7 @@ impl Walk {
                             &from,
                             "Reply".into(),
                             markdown.clone(),
+                            mdoc_vault::ReplyChange::Replaced,
                         );
                         let Ok(pasted) = pasted else {
                             return Ok(false);

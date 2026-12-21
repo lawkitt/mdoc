@@ -114,3 +114,24 @@ pub fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
     seed(vault, &Owner::Project(project.id.clone()), names);
     project
 }
+
+/// A hand copy of `text` from Document `document`, recorded as an exit: a
+/// reply restores only an alias an exit carried (#1955 decision 9).
+pub fn copied(vault: &Vault, document: &str, text: &str) {
+    let exit = mdoc_vault::Exit::AsIs { document, text };
+    vault.exit(exit).unwrap();
+}
+
+/// A Document of Project `project` that was copied by hand as `text`.
+pub fn handed(vault: &Vault, project: &str, text: &str) -> String {
+    let new = new_document(Some(project), "Copied", text);
+    let document = vault.create_document(new).unwrap().id;
+    copied(vault, &document, text);
+    document
+}
+
+/// A hand copy of Document `document` as it is stored now.
+pub fn copied_now(vault: &Vault, document: &str) {
+    let text = vault.document(document).unwrap().markdown;
+    copied(vault, document, &text);
+}

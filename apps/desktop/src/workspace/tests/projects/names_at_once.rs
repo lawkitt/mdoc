@@ -109,6 +109,7 @@ impl Members<'_> {
     fn paste(&mut self, view: &Entity<DocumentView>, reply: &str) -> String {
         self.cx
             .write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+        copy_text(view, self.cx);
         view.update_in(self.cx, |view, window, cx| {
             view.paste_ai_response(&PasteAiResponse, window, cx)
         });
@@ -155,7 +156,9 @@ fn two_proposals_and_their_replies_keep_their_people(cx: &mut TestAppContext) {
     let mut folded = m.names();
     folded.sort();
     assert_eq!(folded, names);
-    assert_eq!(m.restored(&reply), "Boris Ivanov agrees.");
+    // A proposal leaves its words in the text: no exit carried PERSON_2
+    // (#1955 decision 10).
+    assert_eq!(m.restored(&reply), "PERSON_2 agrees.");
     assert_eq!(m.text(&first), "Anna Petrova signed.", "nothing replaced");
 }
 
@@ -192,7 +195,9 @@ fn a_merge_before_the_fold_takes_nothing_of_another_member(cx: &mut TestAppConte
     );
     let boris = (names.iter()).find(|(_, o)| o.contains(&"Boris Ivanov".to_string()));
     assert_ne!(boris.unwrap().0, "PERSON_1");
-    assert_eq!(m.restored(&reply), "Alice Ray agrees.");
+    // A proposal leaves its words in the text: no exit carried PERSON_1
+    // (#1955 decision 10).
+    assert_eq!(m.restored(&reply), "PERSON_1 agrees.");
 }
 
 /// A surname two people share joins neither to the other.
@@ -524,6 +529,8 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
     );
     let (first, second) = (m.first.clone(), m.second.clone());
     assert_eq!(m.text(&first), "PERSON_1 met PERSON_2.");
+    // Copied while Anna was `PERSON_1`.
+    copy_text(&first, m.cx);
     first.update(m.cx, |view, cx| {
         let anna = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
         view.rename_identity(anna, "WITNESS", cx).unwrap();
@@ -875,6 +882,7 @@ fn a_box_reply_is_saved_with_the_ids_it_was_read_with(cx: &mut TestAppContext) {
     let alias = m.text(&second).split(' ').next().unwrap().to_string();
     let key = second.read_with(m.cx, |view, _| view.key_of(&alias));
     let reply = format!("{alias} agrees.");
+    copy_text(&second, m.cx);
     second.update_in(m.cx, |view, window, cx| view.fill_reply(&reply, window, cx));
     m.settle();
     let vault = vault(&m.tabs, m.cx);

@@ -469,7 +469,7 @@ impl Workspace {
                 }
                 // A move it landed from changes what its Project's
                 // documents handed out (#1781).
-                this.refresh_box_origins(cx);
+                this.refresh_box_votes(cx);
                 // Move to New Project's reload: its name is ready to edit.
                 if moved {
                     this.name_moved_project(Some(id), &loading, window, cx);

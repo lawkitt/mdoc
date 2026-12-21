@@ -5,18 +5,19 @@
 //! live, and Forget undoes it at once.
 mod common;
 
-use common::{Folder, new_document, new_project, person, seed};
+use common::{Folder, handed, new_document, new_project, person, seed};
 use mdoc_pii::names::Names;
 use mdoc_vault::{Owner, SharedFrom, Vault};
 
-/// A Project where Anna Petrova is `PERSON_1` and Bob Hart `PERSON_2`;
-/// its id and the two names' ids.
+/// A Project where Anna Petrova is `PERSON_1` and Bob Hart `PERSON_2`,
+/// copied by hand once; its id and the two names' ids.
 fn petrova(vault: &Vault) -> (String, String, String) {
     let people = [
         person("PERSON_1", &["Anna Petrova"]),
         person("PERSON_2", &["Bob Hart"]),
     ];
     let project = new_project(vault, "Petrova", &people).id;
+    handed(vault, &project, "PERSON_1 met PERSON_2.");
     let door = vault.names(&Owner::Project(project.clone())).unwrap();
     let anna = door.alias_holder("PERSON_1").unwrap();
     let bob = door.alias_holder("PERSON_2").unwrap();
@@ -141,11 +142,18 @@ fn an_assignment_stands_across_an_edit_and_a_move() {
     vault.assign_reply_alias(&id, "PERSON_9", &anna).unwrap();
 
     let edited = "PERSON_9 agreed. Ask PERSON_9.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
-    assert_eq!(
-        restored(&vault, &id),
-        "Anna Petrova agreed. Ask Anna Petrova."
-    );
+    (vault.update_shared_reply(
+        &id,
+        &from,
+        "Reply".into(),
+        edited,
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
+    // The new token votes afresh, and no exit carried it (#1955
+    // correction 3): only the assigned one stands.
+    let assigned = "Anna Petrova agreed. Ask PERSON_9.";
+    assert_eq!(restored(&vault, &id), assigned);
 
     let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
     vault
@@ -153,15 +161,13 @@ fn an_assignment_stands_across_an_edit_and_a_move() {
         .unwrap()
         .done()
         .unwrap();
-    assert_eq!(
-        restored(&vault, &id),
-        "Anna Petrova agreed. Ask Anna Petrova."
-    );
+    assert_eq!(restored(&vault, &id), assigned);
 }
 
 /// Review of #1804, P1 2: once `PERSON_9` is Anna in a reply, another
-/// spelling of it added by an edit is Anna too, never the name the
-/// Project gives `PERSON_9` since: one alias names one name in a reply.
+/// spelling of it added by an edit is never the name the Project gives
+/// `PERSON_9` since: a new token votes afresh, and no exit carried it
+/// (#1955 correction 3).
 #[test]
 fn an_edit_spelling_a_named_alias_otherwise_names_the_same_person() {
     let folder = Folder::new();
@@ -177,12 +183,16 @@ fn an_edit_spelling_a_named_alias_otherwise_names_the_same_person() {
 
     let from = SharedFrom::Project(project.clone());
     let edited = "PERSON_9 agreed. Ask PERSON-9.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
+    (vault.update_shared_reply(
+        &id,
+        &from,
+        "Reply".into(),
+        edited,
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
 
-    assert_eq!(
-        restored(&vault, &id),
-        "Anna Petrova agreed. Ask Anna Petrova."
-    );
+    assert_eq!(restored(&vault, &id), "Anna Petrova agreed. Ask PERSON-9.");
 }
 
 /// Correction 8 of #1955: no custom alias reads as another generated one,

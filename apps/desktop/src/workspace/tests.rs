@@ -105,6 +105,20 @@ fn active(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<Docume
     cx.update(|_, cx| tabs.read(cx).active_view().unwrap())
 }
 
+/// Copy text of `view`'s letter, as a user copies it before asking an AI:
+/// the aliases it carries are recorded as an exit, so a reply restores
+/// them (#1955 decision 9). The clipboard is put back.
+fn copy_text(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
+    let before = cx.update(|_, cx| cx.read_from_clipboard());
+    view.update_in(cx, |view, window, cx| {
+        view.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+    });
+    cx.run_until_parked();
+    if let Some(item) = before {
+        cx.write_to_clipboard(item);
+    }
+}
+
 fn click_toolbar(cx: &mut VisualTestContext, label: &'static str) {
     cx.update(|window, cx| {
         window.refresh();

@@ -296,7 +296,6 @@ fn two_handoffs_of_one_alias_keep_their_own_names_and_projects() {
     let vault = folder.open();
     let there = Owner::Project(to.clone());
     let handoffs = vault.handoffs(&letter).unwrap();
-    let handoffs: Vec<_> = handoffs.into_iter().filter(|h| !h.moved).collect();
     assert_eq!(handoffs.len(), 2);
     assert_eq!(handoffs[0].project(), Some(from.as_str()));
     assert_eq!(handoffs[1].project(), Some(to.as_str()));
@@ -349,24 +348,6 @@ fn an_unrecorded_alias_a_move_gave_another_name_restores_no_one() {
     let restored = reply_restores(&vault, &letter);
     assert!(!restored.contains("Bob Hart"), "{restored}");
     assert!(restored.contains("PERSON_1"), "{restored}");
-}
-
-/// The move's Undo gives Anna `PERSON_1` again: a reply to that text
-/// restores her.
-#[test]
-fn an_unrecorded_alias_restores_again_once_its_move_is_undone() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (letter, _, _) = letter(&vault);
-    let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
-    let moved = vault
-        .move_document(&letter, Some(&to), &[])
-        .unwrap()
-        .done()
-        .unwrap();
-    vault.undo_move(&moved.undo, &[]).unwrap().done().unwrap();
-
-    assert_eq!(reply_restores(&vault, &letter), "Anna Petrova agreed.");
 }
 
 /// Codex on #1799, P2 7: a recorded Copy for AI says `PERSON_1` was Anna,
@@ -601,13 +582,15 @@ fn undone_pending_find(
 }
 
 /// Independent read of d30f68f0, P1: another member's recorded copy of
-/// Bob's `PERSON_1` does not silence the letter's own move entry: they
-/// disagree, so a reply from the letter restores no one, never Bob.
+/// Bob's `PERSON_1` does not silence the letter's own copy from before its
+/// move, which carried it for Anna: they disagree, so a reply from the
+/// letter restores no one, never Bob.
 #[test]
-fn another_members_copy_does_not_silence_a_move_entry() {
+fn another_members_copy_does_not_silence_the_letters_own() {
     let folder = Folder::new();
     let vault = folder.open();
     let (letter, _, _) = letter(&vault);
+    vault.hand_out(&letter).unwrap();
     let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
     let bob = holder(&vault, &Owner::Project(to.clone()), "PERSON_1");
     let memo = ready(&vault, &to, "PERSON_1 wrote.", &[(0..8, &bob)]);
@@ -622,11 +605,13 @@ fn another_members_copy_does_not_silence_a_move_entry() {
     assert!(!restored.contains("Bob Hart"), "{restored}");
 }
 
-/// The letter moved into Bob Hart's `PERSON_1` Project, then copied for
-/// AI with a line where Bob is `PERSON_1`: a copy made after the move
-/// gives the collided alias to Bob. The letter's id and Bob's.
+/// The letter copied for AI, moved into Bob Hart's `PERSON_1` Project,
+/// then copied again with a line where Bob is `PERSON_1`: the copy made
+/// after the move gives the collided alias to Bob. The letter's id and
+/// Bob's.
 fn recopied_after_a_colliding_move(vault: &Vault) -> (String, String) {
     let (letter, _, _) = letter(vault);
+    vault.hand_out(&letter).unwrap();
     let to = new_project(vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
     vault
         .move_document(&letter, Some(&to), &[])
@@ -659,7 +644,7 @@ fn recopied_after_a_colliding_move(vault: &Vault) -> (String, String) {
 
 /// #1809: text from before a copy made after a colliding move, saying
 /// `PERSON_1` for Anna, never restores the Bob that copy gave the alias:
-/// the move's entry and the later copy disagree, so it names no one.
+/// the two copies disagree, so it names no one.
 #[test]
 fn a_copy_after_a_colliding_move_does_not_name_older_text() {
     let folder = Folder::new();
@@ -877,6 +862,8 @@ fn an_alias_a_name_still_shows_through_its_group_reads_as_its_holder() {
         .unwrap()
         .done()
         .unwrap();
+    // Copied by hand there.
+    common::copied_now(&vault, &note);
     let from = mdoc_vault::SharedFrom::Document(note);
     let reply = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 replied.".into());
     let reply = reply.unwrap().id;
@@ -891,41 +878,11 @@ fn an_alias_a_name_still_shows_through_its_group_reads_as_its_holder() {
     assert_eq!(restored, "Nina Bell replied.");
 }
 
-/// #1826: the note's reply bound `PERSON_1` to Nina while Unfiled; in the
-/// letter's Project `PERSON_1` is Anna's, and Nina took another alias.
-/// An edit of that reply, a fresh paste over it, reads `PERSON_1` as no
-/// one, never Nina for text that may mean Anna.
+/// #1955 correction 3: in the note's reply `PERSON_9`, which no one held,
+/// was named Nina by Who is; the note moved where Carl is `PERSON_9`. An
+/// edit that leaves that token alone keeps its binding: Nina, never Carl.
 #[test]
-fn an_edit_reads_a_kept_alias_another_now_holds_as_no_one() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (_, project, _) = letter(&vault);
-    let note = (vault.create_document(new_document(None, "Note", "PERSON_1 wrote.")))
-        .unwrap()
-        .id;
-    let own = Owner::Document(note.clone());
-    common::seed(&vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
-    let from = mdoc_vault::SharedFrom::Document(note.clone());
-    let saved = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1 wrote back.".into());
-    let saved = saved.unwrap().id;
-    vault
-        .move_document(&note, Some(&project), &[])
-        .unwrap()
-        .done()
-        .unwrap();
-
-    let edit = "PERSON_1 says hi.";
-    let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
-    let edited = edited.unwrap().id;
-    assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
-}
-
-/// #1826, a Who is carried: in the note's reply `PERSON_9`, which no one
-/// held, was named Nina; the note moved where Carl is `PERSON_9`. An edit
-/// of that reply reads `PERSON_9` as no one, never Nina for text that may
-/// mean Carl.
-#[test]
-fn an_edit_reads_an_alias_who_is_named_that_a_move_found_held_as_no_one() {
+fn an_edit_keeps_a_who_is_on_a_token_it_leaves_alone_through_a_move() {
     let folder = Folder::new();
     let vault = folder.open();
     let carl = person("PERSON_9", &["Carl Dunn"]);
@@ -947,64 +904,23 @@ fn an_edit_reads_an_alias_who_is_named_that_a_move_found_held_as_no_one() {
         .unwrap();
 
     let edit = "PERSON_9 says hi.";
-    let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
+    let edited = vault.update_shared_reply(
+        &saved,
+        &from,
+        "Reply".into(),
+        edit.into(),
+        mdoc_vault::ReplyChange::Edit,
+    );
     let edited = edited.unwrap().id;
-    assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+    let restored = vault.restore_reply(&edited).unwrap().text;
+    assert_eq!(restored, "Nina Bell says hi.");
 }
 
-/// Codex on #1826, P1 3: Who is named the note's `PERSON_9` Nina while no
-/// one held it; Carl took it since, and a copy carried it for him. The
-/// first edit reads it as no one, and so does the next, never Carl for
-/// text that may mean Nina.
+/// After a colliding move and a copy giving Bob `PERSON_1`, Who is names
+/// it Anna in a reply; that reply restores her, and so does its next edit,
+/// which leaves the token alone (#1955 correction 3).
 #[test]
-fn a_token_an_edit_read_as_no_one_stays_so_in_the_next() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let text = "PERSON_1 wrote to PERSON_9.";
-    let note = (vault.create_document(new_document(None, "Note", text)))
-        .unwrap()
-        .id;
-    let own = Owner::Document(note.clone());
-    common::seed(&vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
-    let nina = holder(&vault, &own, "PERSON_1");
-    let applied = |id: u64, range: std::ops::Range<usize>, name: &str| SavedApplied {
-        form_of: None,
-        id,
-        range,
-        name: first(&vault, &own, name),
-    };
-    let review = SavedReview {
-        next_id: 2,
-        applied: vec![applied(1, 0..8, &nina)],
-        ..Default::default()
-    };
-    set_ready(&vault, &note, Some(review));
-    let from = mdoc_vault::SharedFrom::Document(note.clone());
-    let saved = vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_9 agreed.".into());
-    let saved = saved.unwrap().id;
-    vault.assign_reply_alias(&saved, "PERSON_9", &nina).unwrap();
-    common::seed(&vault, &own, &[person("PERSON_9", &["Carl Dunn"])]);
-    let carl = holder(&vault, &own, "PERSON_9");
-    let review = SavedReview {
-        next_id: 3,
-        applied: vec![applied(1, 0..8, &nina), applied(2, 18..26, &carl)],
-        ..Default::default()
-    };
-    set_ready(&vault, &note, Some(review));
-    vault.hand_out(&note).unwrap();
-
-    for edit in ["PERSON_9 agreed. Fine.", "PERSON_9 agreed. Fine!"] {
-        let edited = vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into());
-        let edited = edited.unwrap().id;
-        assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
-    }
-}
-
-/// #1826's cost: after a colliding move and a copy giving Bob `PERSON_1`,
-/// Who is names it Anna in a reply; that reply restores her, but its next
-/// edit reads `PERSON_1` as no one again, until Who is.
-#[test]
-fn a_who_is_for_an_alias_a_move_gave_away_lasts_until_the_next_edit() {
+fn a_who_is_for_an_alias_a_move_gave_away_lasts_through_an_edit() {
     let folder = Folder::new();
     let vault = folder.open();
     let (letter, bob) = recopied_after_a_colliding_move(&vault);
@@ -1024,8 +940,16 @@ fn a_who_is_for_an_alias_a_move_gave_away_lasts_until_the_next_edit() {
     );
 
     let edit = "PERSON_1 agreed!";
-    (vault.update_shared_reply(&saved, &from, "Reply".into(), edit.into())).unwrap();
-    assert_eq!(vault.restore_reply(&saved).unwrap().text, edit);
+    (vault.update_shared_reply(
+        &saved,
+        &from,
+        "Reply".into(),
+        edit.into(),
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
+    let restored = vault.restore_reply(&saved).unwrap().text;
+    assert_eq!(restored, "Anna Petrova agreed!");
 }
 
 /// #1870: Bob Hart is `PERSON_1` in a letter's own table, Anna Petrova in
