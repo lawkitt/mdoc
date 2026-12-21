@@ -3923,7 +3923,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
                 "允许 Claude Desktop 或 ChatGPT 读取您共享项目中已就绪的文档，并将回复发回 mdoc。仅发送假名化后的文本。mdoc 会还原敏感信息。",
                 "Claude Desktop または ChatGPT が共有プロジェクトの準備済み文書を読み、回答を mdoc に送れます。外部に出るのは仮名化されたテキストだけです。mdoc が名前を復元します。",
                 "Claude Desktop या ChatGPT आपके साझा प्रोजेक्ट के तैयार दस्तावेज़ पढ़कर उत्तर mdoc को भेज सकता है। सिर्फ़ छद्मनाम वाला टेक्स्ट बाहर जाता है। mdoc नाम बहाल करता है।",
-                "Claude Desktop 또는 ChatGPT가 공유한 프로젝트의 준비된 문서를 읽고 답변을 mdoc으로 보낼 수 있습니다. 가명 처리된 텍스트만 나가며 mdoc이 이름을 복원합니다.",
+                "사용자가 공유한 프로젝트에서 Claude Desktop 또는 ChatGPT가 준비된 문서를 읽고 답변을 mdoc으로 보낼 수 있습니다. 가명 처리된 텍스트만 외부로 전송되며 mdoc이 이름을 복원합니다.",
             ]
         }
         "Open deliveries when they arrive" => &[
@@ -4009,7 +4009,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             " Ative a exibição do mdoc na barra de menus em Geral.",
             " Activez l’affichage de mdoc dans la barre des menus dans Général.",
             " Erfordert in Allgemein die Anzeige von mdoc in der Menüleiste.",
-            "需要在“通用”中开启在菜单栏显示 mdoc。",
+            "仅在「常规」中开启「在菜单栏中显示 mdoc」时可用。",
             "一般でメニューバーへの mdoc の表示をオンにしてください。",
             " सामान्य सेटिंग में मेनू बार में mdoc दिखाना चालू होना चाहिए।",
             " 일반에서 메뉴 막대에 mdoc 표시를 켜야 합니다.",
@@ -4137,11 +4137,11 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
         ],
         "Added. Quit and reopen ChatGPT, then in a Work thread ask: “{prompt}” ChatGPT asks before it uses each mdoc tool. Codex reads this setting too." => {
             &[
-                "Добавлено. Выйдите из ChatGPT, откройте его снова и в чате Work спросите: «{prompt}» ChatGPT запрашивает разрешение перед каждым вызовом инструмента mdoc. Эту настройку читает и Codex.",
+                "Добавлено. Выйдите из ChatGPT, откройте его снова и в чате Work спросите: «{prompt}» ChatGPT запрашивает разрешение перед использованием каждого инструмента mdoc. Эту настройку читает и Codex.",
                 "Añadido. Sal de ChatGPT, vuelve a abrirlo y pregunta en un hilo de Work: «{prompt}» ChatGPT pide permiso antes de usar cada herramienta de mdoc. Codex también lee este ajuste.",
                 "Adicionado. Saia do ChatGPT, abra novamente e pergunte em uma conversa do Work: “{prompt}” O ChatGPT pede permissão antes de usar cada ferramenta do mdoc. O Codex também lê essa configuração.",
                 "Ajouté. Quittez puis relancez ChatGPT et demandez dans un fil Work : « {prompt} » ChatGPT demande votre accord avant d’utiliser chaque outil mdoc. Codex lit aussi ce réglage.",
-                "Hinzugefügt. ChatGPT beenden und wieder öffnen. In einem Work-Chat fragen: „{prompt}“ ChatGPT fragt vor jeder Nutzung eines mdoc-Tools. Codex liest diese Einstellung ebenfalls.",
+                "Hinzugefügt. ChatGPT beenden und wieder öffnen. In einem Work-Chat fragen: „{prompt}“ ChatGPT fragt vor der Verwendung jedes mdoc-Tools um Erlaubnis. Codex liest diese Einstellung ebenfalls.",
                 "已添加。请退出并重新打开 ChatGPT，在 Work 会话中提问：“{prompt}”ChatGPT 会在使用每个 mdoc 工具前询问您。Codex 也会读取此设置。",
                 "追加しました。ChatGPT を終了して開き直し、Work スレッドで「{prompt}」と尋ねてください。ChatGPT は各 mdoc ツールの使用前に確認します。Codex もこの設定を読みます。",
                 "जोड़ा गया। ChatGPT से बाहर निकलकर फिर खोलें और Work थ्रेड में पूछें: “{prompt}” ChatGPT हर mdoc टूल के इस्तेमाल से पहले पूछता है। Codex भी यह सेटिंग पढ़ता है।",
@@ -4194,11 +4194,11 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
         ],
         "A new chat opened with “{prompt}” filled in. Send it; Claude asks before it uses each mdoc tool." => {
             &[
-                "Открыт новый чат с текстом «{prompt}». Отправьте его. Claude запросит разрешение перед каждым вызовом инструмента mdoc.",
+                "Открыт новый чат с текстом «{prompt}». Отправьте его. Claude запросит разрешение перед использованием каждого инструмента mdoc.",
                 "Se abrió un chat con «{prompt}». Envíalo. Claude pide permiso antes de usar cada herramienta de mdoc.",
                 "Um novo chat abriu com “{prompt}”. Envie a mensagem. O Claude pede permissão antes de usar cada ferramenta do mdoc.",
                 "Un nouveau chat contient « {prompt} ». Envoyez le message. Claude demande votre accord avant d’utiliser chaque outil mdoc.",
-                "Ein neuer Chat mit „{prompt}“ wurde geöffnet. Senden Sie die Nachricht. Claude fragt vor jeder Nutzung eines mdoc-Tools.",
+                "Ein neuer Chat mit „{prompt}“ wurde geöffnet. Senden Sie die Nachricht. Claude fragt vor der Verwendung jedes mdoc-Tools um Erlaubnis.",
                 "已打开新对话并填入“{prompt}”。请发送此消息。Claude 会在使用每个 mdoc 工具前询问您。",
                 "「{prompt}」を入力した新しいチャットを開きました。送信してください。Claude は各 mdoc ツールの使用前に確認します。",
                 "“{prompt}” भरी हुई नई चैट खुली। इसे भेजें। Claude हर mdoc टूल के इस्तेमाल से पहले पूछता है।",
@@ -4249,16 +4249,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "{servers} में mdoc की प्रविष्टि की जगह यह आएगी:",
             "{servers} 아래의 mdoc 항목을 다음으로 바꿉니다.",
         ],
-        "Update {app}" => &[
-            "Обновить {app}",
-            "Actualizar {app}",
-            "Atualizar {app}",
-            "Mettre à jour {app}",
-            "{app} aktualisieren",
-            "更新 {app}",
-            "{app} を更新",
-            "{app} अपडेट करें",
-            "{app} 업데이트",
+        "Update mdoc in {app}" => &[
+            "Обновить mdoc в {app}",
+            "Actualizar mdoc en {app}",
+            "Atualizar mdoc em {app}",
+            "Mettre à jour mdoc dans {app}",
+            "mdoc in {app} aktualisieren",
+            "更新 {app} 中的 mdoc",
+            "{app} の mdoc 設定を更新",
+            "{app} में mdoc अपडेट करें",
+            "{app}의 mdoc 설정 업데이트",
         ],
         "Remove mdoc from {app}?" => &[
             "Удалить mdoc из {app}?",
@@ -4545,7 +4545,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             ]
         }
         "Checking for updates…" => &[
-            "Проверка обновлений…",
+            "Проверяем обновления…",
             "Buscando actualizaciones…",
             "Verificando atualizações…",
             "Recherche de mises à jour…",
@@ -4556,7 +4556,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "업데이트 확인 중…",
         ],
         "Downloading mdoc {version}… {percent}%" => &[
-            "Загрузка mdoc {version}… {percent}%",
+            "Скачиваем mdoc {version}… {percent} %",
             "Descargando mdoc {version}… {percent} %",
             "Baixando mdoc {version}… {percent}%",
             "Téléchargement de mdoc {version}… {percent} %",
@@ -4567,10 +4567,10 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "mdoc {version} 다운로드 중… {percent}%",
         ],
         "mdoc {version} is ready. It replaces this version when mdoc restarts or quits." => &[
-            "mdoc {version} готово к установке. Версия сменится при перезапуске mdoc или выходе.",
+            "Обновление готово. Версия mdoc {version} установится при перезапуске mdoc или выходе из приложения.",
             "mdoc {version} está listo. Sustituirá esta versión al reiniciar mdoc o salir.",
             "O mdoc {version} está pronto. Substituirá esta versão ao reiniciar ou sair do mdoc.",
-            "mdoc {version} est prêt. Cette version sera remplacée lorsque vous relancerez ou quitterez mdoc.",
+            "mdoc {version} est prêt. La mise à jour remplacera la version actuelle lorsque vous redémarrerez ou quitterez mdoc.",
             "mdoc {version} ist bereit und ersetzt diese Version beim Neustart oder Beenden von mdoc.",
             "mdoc {version} 已就绪。重新启动或退出 mdoc 时将替换当前版本。",
             "mdoc {version} の準備ができました。mdoc の再起動または終了時に現行版が置き換わります。",
@@ -4589,7 +4589,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "mdoc {version} 업데이트 실패. {message}",
         ],
         "Checking whether mdoc can update itself…" => &[
-            "Проверяем, может ли mdoc обновиться…",
+            "Проверяем, можно ли установить обновление прямо в mdoc…",
             "Comprobando si mdoc puede actualizarse…",
             "Verificando se o mdoc pode se atualizar…",
             "Vérification de la possibilité de mettre à jour mdoc…",
@@ -4600,7 +4600,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "mdoc 자체 업데이트 가능 여부 확인 중…",
         ],
         "This release can't be installed from inside mdoc." => &[
-            "Эту версию нельзя установить из mdoc.",
+            "Эту версию нельзя установить прямо в mdoc.",
             "Esta versión no se puede instalar desde mdoc.",
             "Não é possível instalar esta versão pelo mdoc.",
             "Impossible d’installer cette version depuis mdoc.",
@@ -4611,7 +4611,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "이 버전은 mdoc 안에서 설치할 수 없습니다.",
         ],
         "On this system, install updates from the release page." => &[
-            "В этой системе устанавливайте обновления со страницы выпуска.",
+            "В этой системе обновления нужно скачивать со страницы версии и устанавливать вручную.",
             "En este sistema, instala las actualizaciones desde la página de la versión.",
             "Neste sistema, instale atualizações pela página da versão.",
             "Sur ce système, installez les mises à jour depuis la page de la version.",
@@ -4622,7 +4622,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "이 시스템에서는 릴리스 페이지에서 업데이트를 설치하세요.",
         ],
         "This development build can't update itself." => &[
-            "Эта сборка для разработки не может обновиться сама.",
+            "Эта сборка для разработчиков не поддерживает обновление из приложения.",
             "Esta compilación de desarrollo no puede actualizarse sola.",
             "Esta compilação de desenvolvimento não pode se atualizar.",
             "Cette version de développement ne peut pas se mettre à jour seule.",
@@ -4633,7 +4633,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "이 개발 빌드는 자체 업데이트할 수 없습니다.",
         ],
         "Move mdoc to the Applications folder and reopen it to install updates here." => &[
-            "Переместите mdoc в «Программы» и откройте снова для установки обновлений.",
+            "Чтобы устанавливать обновления из приложения, переместите mdoc в папку «Программы» и откройте его снова.",
             "Mueve mdoc a Aplicaciones y vuelve a abrirlo para instalar actualizaciones aquí.",
             "Mova o mdoc para Aplicativos e abra-o novamente para instalar atualizações aqui.",
             "Déplacez mdoc dans Applications puis relancez-le pour installer les mises à jour ici.",
@@ -4645,7 +4645,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
         ],
         "mdoc is running from its disk image. Drag it to Applications and reopen it to install updates here." => {
             &[
-                "mdoc запущено с образа диска. Перетащите его в «Программы» и откройте снова для установки обновлений.",
+                "mdoc запущен с образа диска. Перетащите mdoc в папку «Программы» и откройте его снова, чтобы устанавливать обновления из приложения.",
                 "mdoc se ejecuta desde la imagen de disco. Arrástralo a Aplicaciones y vuelve a abrirlo para actualizar aquí.",
                 "O mdoc está na imagem de disco. Arraste-o para Aplicativos e abra novamente para atualizar aqui.",
                 "mdoc s’exécute depuis l’image disque. Glissez-le dans Applications puis relancez-le pour le mettre à jour ici.",
@@ -4658,7 +4658,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
         }
         "mdoc can't replace itself in its current folder. Install the update from the release page." => {
             &[
-                "В этой папке mdoc не может заменить себя. Установите обновление со страницы выпуска.",
+                "В этой папке mdoc не может заменить текущую версию. Скачайте обновление со страницы версии и установите его вручную.",
                 "mdoc no puede sustituirse en esta carpeta. Instala la actualización desde la página de la versión.",
                 "O mdoc não pode se substituir nesta pasta. Instale pela página da versão.",
                 "mdoc ne peut pas se remplacer dans ce dossier. Installez la mise à jour depuis la page de la version.",
@@ -4670,7 +4670,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             ]
         }
         "This build isn't signed by the mdoc developer, so it can't update itself." => &[
-            "Сборка не подписана разработчиком mdoc и не может обновиться сама.",
+            "У этой сборки нет подписи разработчика mdoc. Установка обновлений из приложения недоступна.",
             "Esta versión no está firmada por el desarrollador de mdoc y no puede actualizarse sola.",
             "Esta versão não tem a assinatura do desenvolvedor do mdoc e não pode se atualizar.",
             "Cette version n’est pas signée par le développeur de mdoc et ne peut pas se mettre à jour seule.",
@@ -4681,7 +4681,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "mdoc 개발자의 서명이 없어 자체 업데이트할 수 없습니다.",
         ],
         "Update available" => &[
-            "Есть обновление",
+            "Доступно обновление",
             "Actualización disponible",
             "Atualização disponível",
             "Mise à jour disponible",
@@ -4692,7 +4692,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "업데이트 가능",
         ],
         "Downloading update" => &[
-            "Загрузка обновления",
+            "Скачиваем обновление",
             "Descargando actualización",
             "Baixando atualização",
             "Téléchargement en cours",
@@ -4703,14 +4703,14 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "업데이트 다운로드 중",
         ],
         "Installed, next launch" => &[
-            "Обновлено к запуску",
-            "Instalado para el próximo inicio",
-            "Instalado para o próximo início",
-            "Installé au prochain lancement",
-            "Beim nächsten Start",
+            "Обновление готово",
+            "Actualización lista",
+            "Atualização pronta",
+            "Mise à jour prête",
+            "Update bereit",
             "下次启动时生效",
             "次回起動時に適用",
-            "अगली बार लागू होगा",
+            "अगली बार ऐप खोलने पर लागू होगा",
             "다음 실행 시 적용",
         ],
         "Update failed" => &[
@@ -4736,7 +4736,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "v{version} · 다시 시작",
         ],
         "v{version} · details" => &[
-            "v{version} · подробнее",
+            "v{version} · Подробнее",
             "v{version} · detalles",
             "v{version} · detalhes",
             "v{version} · détails",
@@ -4780,7 +4780,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "업데이트가 명시된 크기보다 큽니다.",
         ],
         "The downloaded update doesn't match its published checksum." => &[
-            "Контрольная сумма обновления не совпадает с опубликованной.",
+            "Контрольная сумма скачанного обновления не совпадает с опубликованной.",
             "La suma de verificación no coincide con la publicada.",
             "A soma de verificação da atualização difere da publicada.",
             "La somme de contrôle diffère de celle publiée.",
@@ -4813,7 +4813,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "다운로드 리디렉션이 너무 많습니다.",
         ],
         "The downloaded disk image does not contain mdoc.app." => &[
-            "В образе диска нет mdoc.app.",
+            "В образе диска нет приложения mdoc.app.",
             "La imagen no contiene mdoc.app.",
             "A imagem não contém mdoc.app.",
             "L’image disque ne contient pas mdoc.app.",
@@ -4980,7 +4980,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "OCR로 인식됨",
         ],
         "Pseudonymized" => &[
-            "Имена заменены",
+            "Псевдонимизация",
             "Seudonimizado",
             "Pseudonimizado",
             "Pseudonymisé",
@@ -5005,10 +5005,10 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "Требует внимания",
             "Requiere atención",
             "Requer atenção",
-            "À vérifier",
-            "Prüfung erforderlich",
+            "Intervention requise",
+            "Handlungsbedarf",
             "需要注意",
-            "要確認",
+            "要対応",
             "ध्यान दें",
             "확인 필요",
         ],

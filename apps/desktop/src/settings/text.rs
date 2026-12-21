@@ -514,7 +514,7 @@ pub(super) fn update_says(servers: impl Display) -> String {
 }
 
 pub(super) fn update_app(app: impl Display) -> String {
-    phrase("Update {app}", &[("app", &app)])
+    phrase("Update mdoc in {app}", &[("app", &app)])
 }
 
 pub(super) fn remove_title(app: impl Display) -> String {

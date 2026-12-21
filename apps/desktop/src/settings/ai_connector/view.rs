@@ -428,6 +428,7 @@ impl Panel {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         self.reveal(
