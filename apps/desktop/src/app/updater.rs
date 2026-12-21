@@ -299,7 +299,7 @@ pub fn preferences_changed(updates: mdoc_store::settings::UpdatesConfig, cx: &mu
     let mut state = state(cx);
     // A manual check may already be using the draft channel as it saves.
     // An opt-out always cancels deferred work, but keeps a matching result.
-    if !updates.check_automatically
+    if (state.check == Check::Checking || !updates.check_automatically)
         && state.includes_prereleases == includes_prereleases(updates.include_prereleases)
     {
         state.pending = None;
@@ -321,13 +321,12 @@ pub fn preferences_changed(updates: mdoc_store::settings::UpdatesConfig, cx: &mu
     }
 }
 
-/// Recheck only the latest saved channel after cancellation or failure.
-/// A successful download keeps its explicit approval.
+/// A recheck can finish while a previous download is already staged.
+/// Honor the latest preference even in that case.
 fn finish(mut state: UpdateState, cx: &mut gpui::App) {
     let pending = state.pending.take();
-    let staged = matches!(state.install, Install::Ready { .. });
     publish(state, cx);
-    if !staged && let Some(updates) = pending {
+    if let Some(updates) = pending {
         preferences_changed(updates, cx);
     }
 }
@@ -454,7 +453,12 @@ pub fn start_install(cx: &mut gpui::App) {
                 return;
             }
             state.install = match result {
-                Ok(staged) => Install::Ready { version, staged },
+                Ok(staged) => {
+                    // The newly completed download was explicitly approved.
+                    // A deferred check must not displace it.
+                    state.pending = None;
+                    Install::Ready { version, staged }
+                }
                 Err(download::Stop::Cancelled) => Install::Idle,
                 Err(download::Stop::Failed(message)) => {
                     eprintln!("{}", text::update_failed_log(&version, &message));
