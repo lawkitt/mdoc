@@ -480,7 +480,8 @@ impl Workspace {
                 for document in &documents {
                     self.projects.moving.remove(document);
                 }
-                self.notices.post(super::text::MOVED_BEFORE_DELETED);
+                self.notices
+                    .post(crate::i18n::t(super::text::MOVED_BEFORE_DELETED));
                 self.delete_documents(ids, window, cx);
                 cx.notify();
                 return;

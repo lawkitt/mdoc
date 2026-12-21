@@ -6,6 +6,7 @@
 use super::ask::app;
 use super::companion::hotkey::Refused;
 use super::connector::setup::{Host, Refusal};
+use crate::i18n::{localized, phrase, t};
 use mdoc_store::settings::{AskWith, Hotkey};
 use std::fmt::Display;
 
@@ -72,10 +73,6 @@ pub(crate) const EXCLUDED: &str = "This document is excluded from AI apps.";
 
 // ---- The companion ---------------------------------------------------------
 
-/// The companion's heading.
-pub(crate) fn shared_heading() -> String {
-    crate::i18n::t(SHARED_WITH_AI_APPS).to_uppercase()
-}
 pub(crate) const SHARED_WITH_AI_APPS: &str = "Shared with AI apps";
 pub(crate) const HIDE: &str = "Hide";
 pub(crate) const STOP_SHARING: &str = "Stop sharing";
@@ -86,15 +83,18 @@ pub(crate) const NO_PROJECT_SHARED_LOCKED: &str = "No Project shared. Unlock mdo
 
 /// The review card's title once the document is Ready.
 pub(crate) fn review_ready(label: impl Display) -> String {
-    format!("\u{201c}{}\u{201d} is Ready", label)
+    phrase("“{label}” is Ready", &[("label", &label)])
 }
 /// The review card's line once the document is Ready.
 pub(crate) fn can_read_it_now(from: impl Display) -> String {
-    format!("{} can read it now.", from)
+    phrase("{from} can read it now.", &[("from", &from)])
 }
 /// The review card's title while it asks for a review.
 pub(crate) fn asked_for(from: impl Display, label: impl Display) -> String {
-    format!("{} asked for \u{201c}{}\u{201d}", from, label)
+    phrase(
+        "{from} asked for “{label}”",
+        &[("from", &from), ("label", &label)],
+    )
 }
 /// How a document's state starts while it needs review, as the window's
 /// companion source words it.
@@ -103,22 +103,28 @@ pub(crate) const NEEDS_REVIEW: &str = "Needs review · ";
 /// says.
 pub(crate) fn finish_in_mdoc(why: Option<&str>) -> String {
     match why {
-        Some(why) => format!("Finish its review in mdoc · {why}"),
-        None => "Finish its review in mdoc.".to_string(),
+        Some(why) => phrase("Finish its review in mdoc · {why}", &[("why", &why)]),
+        None => t("Finish its review in mdoc.").to_string(),
     }
 }
 /// The review card's line while it lists proposals: what replacing does
 /// for the app that asked, as far as these names are all that is left.
 pub(crate) fn replacing_lets(from: impl Display, opens: bool, count: usize) -> String {
     match opens {
-        true => format!("Replace all {count} and {from} can read it straight away."),
-        false => format!("{from} can read it once you finish its review in mdoc."),
+        true => phrase(
+            "Replace all {count} and {from} can read it straight away.",
+            &[("count", &count), ("from", &from)],
+        ),
+        false => phrase(
+            "{from} can read it once you finish its review in mdoc.",
+            &[("from", &from)],
+        ),
     }
 }
 pub(crate) const REVIEW_IN_MDOC: &str = "Review in mdoc";
 /// The review card's second button: every name it lists.
 pub(crate) fn replace_all(count: usize) -> String {
-    format!("Replace all {count}")
+    phrase("Replace all {count}", &[("count", &count)])
 }
 /// A row's state while the review card above covers its document: the
 /// card holds the count.
@@ -126,29 +132,42 @@ pub(crate) const NEEDS_REVIEW_ONLY: &str = "Needs review";
 pub(crate) const REPLACING: &str = "Replacing…";
 /// How many names a review's proposals replace.
 pub(crate) fn names_to_replace(count: usize) -> String {
-    match count {
+    localized("{n} names to replace", &[("n", &count)], || match count {
         1 => "1 name to replace".to_string(),
         n => format!("{n} names to replace"),
-    }
+    })
 }
 /// The proposals' name for a screen reader, while they show.
 pub(crate) const PROPOSALS: &str = "Proposals";
 /// The proposals' name for a screen reader, while hidden.
 pub(crate) fn proposals_hidden(names: impl Display) -> String {
-    format!("{names}, hidden. Point at them to see them.")
+    phrase(
+        "{names}, hidden. Point at them to see them.",
+        &[("names", &names)],
+    )
 }
 /// The proposals' place while hidden.
 pub(crate) fn point_to_see(names: impl Display) -> String {
-    format!("{names}. Point here to see them.")
+    phrase("{names}. Point here to see them.", &[("names", &names)])
 }
 /// One proposal for a screen reader: the wording, its alias, its mentions.
 pub(crate) fn proposal(original: impl Display, alias: impl Display, mentions: usize) -> String {
-    format!(
-        "{} becomes {}, {} {}",
-        original,
-        alias,
-        mentions,
-        if mentions == 1 { "mention" } else { "mentions" }
+    localized(
+        "{original} becomes {alias}, {mentions} mentions",
+        &[
+            ("original", &original),
+            ("alias", &alias),
+            ("mentions", &mentions),
+        ],
+        || {
+            format!(
+                "{} becomes {}, {} {}",
+                original,
+                alias,
+                mentions,
+                if mentions == 1 { "mention" } else { "mentions" }
+            )
+        },
     )
 }
 pub(crate) const DOCUMENTS: &str = "Documents";

@@ -3,6 +3,7 @@
 //! and the name the window title shows.
 use super::{DocumentView, LastFolder, Next, document_lifecycle::LifecycleEffect};
 use crate::document::text::{self, chooser_unavailable};
+use crate::i18n::t;
 use crate::workspace::{self, Open};
 use gpui::{App, Context, Focusable, PathPromptOptions, Window, px};
 use mdoc_store::document::{self, Document};
@@ -18,6 +19,21 @@ impl DocumentView {
                 .unwrap_or_else(|| text::SOURCE.into())
         } else {
             self.session.display_name()
+        }
+    }
+
+    /// Localize only the missing source label, never an actual name.
+    pub(super) fn display_title(&self) -> String {
+        if self.lifecycle.source_only()
+            && self
+                .preview
+                .source()
+                .and_then(|path| path.file_name())
+                .is_none()
+        {
+            t(text::SOURCE).into()
+        } else {
+            self.display_name()
         }
     }
 
@@ -186,7 +202,7 @@ impl DocumentView {
             .detach();
             cx.notify();
         } else {
-            self.error = Some(text::CHOOSE_A_SOURCE.into());
+            self.error = Some(t(text::CHOOSE_A_SOURCE).into());
             cx.notify();
         }
     }
@@ -201,7 +217,7 @@ impl DocumentView {
                 files: true,
                 directories: false,
                 multiple: true,
-                prompt: Some(text::OPEN_ONE_OR_MORE.into()),
+                prompt: Some(t(text::OPEN_ONE_OR_MORE).into()),
             },
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -252,14 +268,14 @@ impl DocumentView {
                             .flatten()
                             .and_then(std::path::Path::parent);
                         if !document::is_markdown(&path) {
-                            this.error = Some(text::EXPORT_EXTENSION.into());
+                            this.error = Some(t(text::EXPORT_EXTENSION).into());
                         } else if viewing.is_some_and(|dir| path.starts_with(dir)) {
-                            this.error = Some(text::CHOOSE_YOUR_OWN_FOLDER.into());
+                            this.error = Some(t(text::CHOOSE_YOUR_OWN_FOLDER).into());
                         } else if source.is_some_and(|source| {
                             mdoc_store::session_store::identity(source)
                                 == mdoc_store::session_store::identity(&path)
                         }) {
-                            this.error = Some(text::PRESERVE_THE_SOURCE.into());
+                            this.error = Some(t(text::PRESERVE_THE_SOURCE).into());
                         } else if let Err(error) =
                             document::export(&path, this.editor.read(cx).text())
                         {

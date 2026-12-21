@@ -1,5 +1,6 @@
 //! A locked document's password cards: on the conversion card, and in the
 //! Original pane when the tab holds no unlock for it.
+use crate::i18n::t;
 use crate::ui;
 use crate::{
     document::{DocumentView, import_flow, text},
@@ -25,7 +26,7 @@ impl DocumentView {
         }
         self.password_form(
             card,
-            text::PASSWORD_TO_CONVERT,
+            t(text::PASSWORD_TO_CONVERT),
             prompt == import_flow::PasswordPrompt::Wrong,
             self.password_field.clone(),
             ("document-password", "unlock-document"),
@@ -53,7 +54,7 @@ impl DocumentView {
                 .px_6()
                 .text_center()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
-                .child(text::PASSWORD_PENDING)
+                .child(t(text::PASSWORD_PENDING))
                 .into_any_element();
         }
         let field_focus = self.original_password_field.read(cx).focus_handle(cx);
@@ -84,7 +85,7 @@ impl DocumentView {
             .justify_center()
             .child(self.password_form(
                 card,
-                text::PASSWORD_TO_SHOW,
+                t(text::PASSWORD_TO_SHOW),
                 password == crate::document::preview::OriginalPassword::Wrong,
                 self.original_password_field.clone(),
                 ("original-password", "unlock-original"),
@@ -111,11 +112,11 @@ impl DocumentView {
     ) -> gpui::AnyElement {
         let theme = self.theme.get();
         let (field_id, button_id) = ids;
-        card.child(ui::card_title(text::PASSWORD_PROTECTED))
+        card.child(ui::card_title(t(text::PASSWORD_PROTECTED)))
             .child(ui::card_text(body, theme))
             .when(wrong, |v| {
                 v.child(ui::card_error(
-                    mdoc_import::import::ImportError::WrongPassword.to_string(),
+                    t("The password is incorrect. Check it and try again."),
                     theme,
                 ))
             })
@@ -147,7 +148,8 @@ impl DocumentView {
                             .child(field),
                     )
                     .child(
-                        ui::primary_button(button_id, text::UNLOCK, theme, enabled)
+                        ui::primary_button(button_id, t(text::UNLOCK), theme, enabled)
+                            .whitespace_nowrap()
                             .when(cfg!(test), |v| v.debug_selector(move || button_id.into()))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 unlock(this, window, cx);

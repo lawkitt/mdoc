@@ -22,6 +22,7 @@ mod actions;
 mod view;
 
 use super::text;
+use crate::i18n::t;
 use crate::workspace::ai::project::Arrived;
 use gpui::App;
 use std::rc::Rc;
@@ -47,10 +48,13 @@ impl Note {
     /// request's AI label.
     pub(in crate::workspace) fn of(item: &Arrived, app: &str, label: &str) -> Self {
         // A product's name, never the client's own free text.
-        let app = crate::ai::connector::product_name(app).unwrap_or(text::AN_AI_APP);
+        let app = crate::ai::connector::product_name(app).unwrap_or(t(text::AN_AI_APP));
         let (title, body) = match item {
-            Arrived::Reply(_) => (text::sent_a_reply(app), text::OPEN_TO_READ.to_string()),
-            Arrived::Document(_) => (text::sent_a_document(app), text::OPEN_TO_REVIEW.to_string()),
+            Arrived::Reply(_) => (text::sent_a_reply(app), t(text::OPEN_TO_READ).to_string()),
+            Arrived::Document(_) => (
+                text::sent_a_document(app),
+                t(text::OPEN_TO_REVIEW).to_string(),
+            ),
             Arrived::Review(_) => {
                 let label: String = (label.chars())
                     .map(|c| if c.is_control() { ' ' } else { c })
@@ -58,7 +62,7 @@ impl Note {
                     .collect();
                 (
                     text::asked_for(app, label.trim()),
-                    text::NEEDS_REVIEW_FIRST.to_string(),
+                    t(text::NEEDS_REVIEW_FIRST).to_string(),
                 )
             }
         };

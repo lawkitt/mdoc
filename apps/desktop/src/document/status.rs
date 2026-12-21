@@ -46,7 +46,7 @@ impl DocumentView {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .text_ellipsis()
-                    .child(self.display_name()),
+                    .child(self.display_title()),
             );
         if let Some(prompt) = self
             .import
@@ -70,14 +70,14 @@ impl DocumentView {
                     true,
                 )
             } else if self.import.auto_pending() {
-                (text::WAITING_TO_CONVERT, true)
+                (t(text::WAITING_TO_CONVERT), true)
             } else if cancelled {
                 // "Try again" in the toolbar converts it afresh.
-                (text::CONVERSION_CANCELLED, false)
+                (t(text::CONVERSION_CANCELLED), false)
             } else if self.error.is_some() {
-                (text::CONVERSION_NOT_COMPLETED, false)
+                (t(text::CONVERSION_NOT_COMPLETED), false)
             } else {
-                (text::CONVERT_TO_BEGIN, false)
+                (t(text::CONVERT_TO_BEGIN), false)
             };
             return card
                 .child(if busy {
@@ -89,7 +89,7 @@ impl DocumentView {
                 })
                 .when_some(
                     self.error.clone().filter(|_| !busy && !cancelled),
-                    |v, error| v.child(ui::card_text(error, theme)),
+                    |v, error| v.child(ui::card_text(text::display_message(error), theme)),
                 )
                 // A running conversion can be stopped without closing the
                 // tab (#950); the supervised worker ends at once.
@@ -117,7 +117,7 @@ impl DocumentView {
         let count = pages.len();
         let card = card
             .child(ui::card_title(if count == 0 {
-                text::RECOGNITION_NEEDS_ATTENTION
+                t(text::RECOGNITION_NEEDS_ATTENTION)
             } else {
                 self.ocr_pages_title()
             }))
@@ -133,12 +133,12 @@ impl DocumentView {
             });
         if !ocr::SUPPORTED {
             return card
-                .child(ui::card_text(text::LOCAL_OCR_UNAVAILABLE, theme))
+                .child(ui::card_text(t(text::LOCAL_OCR_UNAVAILABLE), theme))
                 .child(
                     ui::card_actions().child(
                         ui::primary_button(
                             "extract-native",
-                            text::USE_NATIVE_TEXT_ONLY,
+                            t(text::USE_NATIVE_TEXT_ONLY),
                             theme,
                             true,
                         )
@@ -249,21 +249,22 @@ impl DocumentView {
         let name = model
             .map(crate::app::models::short_name)
             .unwrap_or_else(|| text::OCR.into());
+        let name = crate::i18n::translation(&name).unwrap_or(&name);
         // The engine says what it cannot read.
-        let hint = if unreadable.is_empty() {
-            choice.reason.clone()
-        } else {
-            text::cannot_read(
-                &choice.reason,
+        let mut hint = text::recognition_hint(&choice.reason);
+        if !unreadable.is_empty() {
+            let label = recognition::label(&unreadable);
+            hint = text::cannot_read(
+                &hint,
                 mdoc_import::ocr::title(ocr_model),
-                recognition::label(&unreadable),
-            )
-        };
+                crate::i18n::translation(&label).unwrap_or(&label),
+            );
+        }
         let accent = theme.accent();
         let picker = div()
             .id("recognition-languages")
             .role(gpui::Role::RadioGroup)
-            .aria_label(text::RECOGNITION_LANGUAGES)
+            .aria_label(t(text::RECOGNITION_LANGUAGES))
             .flex()
             .flex_wrap()
             .items_center()
@@ -273,13 +274,16 @@ impl DocumentView {
                     .mr_1()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
-                    .child(text::RECOGNIZE),
+                    .child(t(text::RECOGNIZE)),
             )
             .children(mdoc_import::ocr::offered().into_iter().enumerate().map(
                 |(index, languages)| {
                     let selected = choice.languages == languages;
                     let label = recognition::label(languages);
                     let selector = text::recognize_selector(&label);
+                    let label = crate::i18n::translation(&label)
+                        .map(str::to_owned)
+                        .unwrap_or(label);
                     crate::ui::focus_ring(("recognition-language", index), theme)
                         .role(gpui::Role::RadioButton)
                         .aria_label(label.clone())
@@ -297,6 +301,7 @@ impl DocumentView {
                         .text_color(palette.header_fg)
                         .when(!disabled, |v| v.cursor_pointer())
                         .when(disabled, |v| v.opacity(0.45))
+                        .whitespace_nowrap()
                         .child(label)
                         .when(cfg!(test), move |v| v.debug_selector(move || selector))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -311,18 +316,21 @@ impl DocumentView {
                 v.debug_selector(|| "ocr-language-hint".into())
             }))
             .child(
-                ui::card_hint(text::FOR_THIS_DOCUMENT_ONLY, theme).when(cfg!(test), |v| {
+                ui::card_hint(t(text::FOR_THIS_DOCUMENT_ONLY), theme).when(cfg!(test), |v| {
                     v.debug_selector(|| "ocr-document-only".into())
                 }),
             )
-            .when_some(failed, |v, error| v.child(ui::card_error(error, theme)))
+            .when_some(failed, |v, error| {
+                v.child(ui::card_error(text::display_message(error), theme))
+            })
             .when(self.conversion_cancelled(), |v| {
-                v.child(ui::card_text(text::RECOGNITION_CANCELLED, theme))
+                v.child(ui::card_text(t(text::RECOGNITION_CANCELLED), theme))
             })
             .child(
                 ui::card_actions()
                     .child(
-                        ui::primary_button("run-ocr", primary, theme, !disabled)
+                        ui::primary_button("run-ocr", t(primary), theme, !disabled)
+                            .whitespace_nowrap()
                             .track_focus(&self.card_focus.clone().tab_stop(!disabled))
                             .when(cfg!(test), move |v| {
                                 v.debug_selector(move || primary.into())
@@ -336,7 +344,7 @@ impl DocumentView {
                     .child(
                         crate::ui::action_control(
                             "extract-native",
-                            text::USE_NATIVE_TEXT_ONLY,
+                            t(text::USE_NATIVE_TEXT_ONLY),
                             theme,
                             !disabled,
                         )
@@ -350,7 +358,7 @@ impl DocumentView {
                         }),
                     )
                     .child(
-                        ui::link_button("choose-ocr-model", ui::text::CHOOSE_MODEL, theme, true)
+                        ui::link_button("choose-ocr-model", t(ui::text::CHOOSE_MODEL), theme, true)
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "choose-ocr-model".into())
                             })
@@ -365,9 +373,9 @@ impl DocumentView {
             )
             .child(ui::card_note(
                 if ready || pending.total() == 0 {
-                    text::runs_here(&name)
+                    text::runs_here(name)
                 } else {
-                    text::downloads_once(&name, pending.download_label())
+                    text::downloads_once(name, pending)
                 },
                 theme,
             ))
@@ -383,9 +391,9 @@ impl DocumentView {
             self.import.ocr_all_pages(),
             self.import.ocr_required().map(<[u32]>::len),
         ) {
-            (true, Some(1)) => text::THIS_PAGE_NEEDS_RECOGNITION,
-            (true, _) => text::ALL_PAGES_NEED_RECOGNITION,
-            (false, _) => text::SOME_PAGES_NEED_RECOGNITION,
+            (true, Some(1)) => t(text::THIS_PAGE_NEEDS_RECOGNITION),
+            (true, _) => t(text::ALL_PAGES_NEED_RECOGNITION),
+            (false, _) => t(text::SOME_PAGES_NEED_RECOGNITION),
         }
     }
 
@@ -393,16 +401,16 @@ impl DocumentView {
     /// Retry only when another attempt can succeed.
     pub(super) fn preview_status(&self, theme: Theme) -> gpui::AnyElement {
         if self.preview.loading() {
-            return ui::activity("preview-activity", text::PREPARING_PREVIEW, theme)
+            return ui::activity("preview-activity", t(text::PREPARING_PREVIEW), theme)
                 .into_any_element();
         }
         let message = if self.preview.queued() {
-            text::WAITING_TO_PREPARE_PREVIEW.to_string()
+            t(text::WAITING_TO_PREPARE_PREVIEW).to_string()
         } else {
             self.preview
                 .message()
                 .cloned()
-                .unwrap_or_else(|| text::NO_PREVIEW_TITLE.into())
+                .unwrap_or_else(|| t(text::NO_PREVIEW_TITLE).into())
         };
         div()
             .id("preview-status")
@@ -415,7 +423,7 @@ impl DocumentView {
             .gap_3()
             .text_center()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
-            .child(message)
+            .child(text::display_message(message))
             .when(!self.preview.queued() && self.preview.retryable(), |v| {
                 v.child(button(text::RETRY, RetryPreview, theme))
             })

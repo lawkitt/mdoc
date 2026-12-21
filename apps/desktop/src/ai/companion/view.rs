@@ -7,6 +7,7 @@ use super::{
     PADDING, PROJECT_LINE, PROPOSAL_ROW, PROPOSALS_PADDING, REPLY_TEXT, SECTION_GAP,
     proposals_height, review_height,
 };
+use crate::i18n::t;
 use crate::{
     ai::text,
     ui,
@@ -74,6 +75,11 @@ impl CompanionView {
     fn shared(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
         let p = theme.pdf_style();
+        let heading = if self.content.shared.is_some() {
+            t(text::SHARED_WITH_AI_APPS)
+        } else {
+            t("Sharing with AI apps")
+        };
         let header = div()
             .h(px(HEADER))
             .flex()
@@ -85,7 +91,7 @@ impl CompanionView {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BADGE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
-                    .child(text::shared_heading()),
+                    .child(heading.to_uppercase()),
             )
             .child(
                 ui::header_icon(
@@ -105,7 +111,7 @@ impl CompanionView {
                 v.debug_selector(|| "companion-project".into())
             })
             .role(gpui::Role::Group)
-            .aria_label(crate::i18n::t(text::SHARED_WITH_AI_APPS))
+            .aria_label(heading)
             .h(px(PROJECT_LINE))
             .px(px(4.))
             .flex()
@@ -133,6 +139,7 @@ impl CompanionView {
                         v.debug_selector(|| "companion-stop-sharing".into())
                     })
                     .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .on_click(cx.listener(|this, _, _, cx| this.stop_sharing(cx))),
                 ),
@@ -174,13 +181,24 @@ impl CompanionView {
         };
         // Review in mdoc leads; Replace all is the shortcut beside it.
         let open = |cx: &mut Context<Self>| {
-            ui::filled_button("companion-review-open", text::REVIEW_IN_MDOC, theme, true)
-                .when(cfg!(test), |v| {
-                    v.debug_selector(|| "companion-review-open".into())
-                })
-                .on_click(cx.listener(|this, _, _, cx| this.open_in_mdoc(cx)))
+            ui::filled_button(
+                "companion-review-open",
+                t(text::REVIEW_IN_MDOC),
+                theme,
+                true,
+            )
+            .whitespace_nowrap()
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "companion-review-open".into())
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.open_in_mdoc(cx)))
         };
-        let buttons = div().flex().justify_end().items_center().gap_2();
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap_2();
         let (proposals, buttons) = match &review.step {
             ReviewStep::Proposals(proposals) => (
                 Some(self.proposals(proposals, cx)),
@@ -193,6 +211,7 @@ impl CompanionView {
                                 theme,
                                 true,
                             )
+                            .whitespace_nowrap()
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "companion-replace-all".into())
                             })
@@ -207,7 +226,7 @@ impl CompanionView {
                     buttons
                         .child(ui::primary_button(
                             "companion-replace-all",
-                            text::REPLACING,
+                            t(text::REPLACING),
                             theme,
                             false,
                         ))
@@ -225,7 +244,7 @@ impl CompanionView {
                 })
                 .role(gpui::Role::Group)
                 .aria_label(title.clone())
-                .h(px(review_height(&review.step)))
+                .min_h(px(review_height(&review.step)))
                 .p_2()
                 .flex()
                 .flex_col()
@@ -235,13 +254,13 @@ impl CompanionView {
                 .bg(theme.palette().page)
                 .child(
                     div()
-                        .truncate()
+                        .line_clamp(2)
+                        .text_ellipsis()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(title),
                 )
                 .child(
                     div()
-                        .truncate()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(line),
@@ -267,7 +286,7 @@ impl CompanionView {
             })
             .role(gpui::Role::List)
             .aria_label(match shown {
-                true => text::PROPOSALS.to_string(),
+                true => t(text::PROPOSALS).to_string(),
                 false => text::proposals_hidden(&names),
             })
             .h(px(proposals_height(proposals)))
@@ -326,7 +345,12 @@ impl CompanionView {
                     .items_center()
                     .justify_center()
                     .text_color(p.header_muted)
-                    .child(text::point_to_see(&names)),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_center()
+                            .child(text::point_to_see(&names)),
+                    ),
             ),
         };
         #[cfg(all(
@@ -379,13 +403,16 @@ impl CompanionView {
                 // The review card above holds this document's count.
                 let state = match &self.content.review {
                     Some(review) if review.document == document.id && !document.ready => {
-                        text::NEEDS_REVIEW_ONLY.to_string()
+                        t(text::NEEDS_REVIEW_ONLY).to_string()
                     }
-                    _ => document.state.clone(),
+                    _ => match document.state.strip_prefix(text::NEEDS_REVIEW) {
+                        Some(why) => format!("{} · {why}", t(text::NEEDS_REVIEW_ONLY)),
+                        None => document.state.clone(),
+                    },
                 };
                 div()
                     .id(("companion-document", i))
-                    .h(px(DOCUMENT_ROW))
+                    .min_h(px(DOCUMENT_ROW))
                     .px(px(4.))
                     .flex()
                     .items_center()
@@ -396,13 +423,14 @@ impl CompanionView {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(100.))
                             .truncate()
                             .child(document.label.clone()),
                     )
                     .child(
                         div()
-                            .flex_shrink_0()
+                            .min_w_0()
+                            .text_right()
                             .text_color(if document.ready {
                                 p.header_fg
                             } else {
@@ -459,7 +487,7 @@ impl CompanionView {
                     .justify_center()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(crate::i18n::t(text::POINT_TO_READ))
+                    .child(div().min_w_0().text_center().child(t(text::POINT_TO_READ)))
                     .into_any_element(),
             });
         #[cfg(all(
@@ -479,7 +507,8 @@ impl CompanionView {
         };
         let copied = self.copied.is_some();
         let buttons = div()
-            .h(px(BUTTONS))
+            .min_h(px(BUTTONS))
+            .flex_wrap()
             .flex()
             .items_center()
             .justify_end()
@@ -491,6 +520,7 @@ impl CompanionView {
                     theme,
                     true,
                 )
+                .whitespace_nowrap()
                 .on_click(cx.listener(|this, _, window, cx| this.copy_reply(window, cx))),
             )
             .child(
@@ -505,6 +535,7 @@ impl CompanionView {
                     theme,
                     !reply.saved && !reply.saving,
                 )
+                .whitespace_nowrap()
                 .on_click(cx.listener(|this, _, _, cx| this.save_reply(cx))),
             );
         Some(
@@ -530,7 +561,7 @@ impl CompanionView {
         div()
             .id("companion-drop")
             .when(cfg!(test), |v| v.debug_selector(|| "companion-drop".into()))
-            .h(px(DROP))
+            .min_h(px(DROP))
             .px_2()
             .flex()
             .items_center()
@@ -545,7 +576,14 @@ impl CompanionView {
                 cx.stop_propagation();
                 this.dropped(paths, cx);
             }))
-            .child(div().truncate().child(label))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_center()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(label),
+            )
             .into_any_element()
     }
 
@@ -554,6 +592,7 @@ impl CompanionView {
         let theme = self.theme.get();
         let row = |id: &'static str, label: &'static str| {
             ui::control(id, label, theme, true)
+                .whitespace_nowrap()
                 .h(px(FOOTER))
                 .flex()
                 .items_center()

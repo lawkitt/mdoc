@@ -193,6 +193,14 @@ pub(crate) fn stay_on(machine: impl Display) -> String {
 
 // ---- The conversion card -----------------------------------------------------
 
+/// Only static messages from import and preview have catalog entries.
+/// Keep technical details and the original errors used by retry logic.
+pub(crate) fn display_message(message: String) -> String {
+    crate::i18n::translation(&message)
+        .map(str::to_owned)
+        .unwrap_or(message)
+}
+
 pub(crate) const WAITING_TO_CONVERT: &str = "Waiting to convert…";
 pub(crate) const CONVERSION_CANCELLED: &str = "Conversion cancelled";
 pub(crate) const CONVERSION_NOT_COMPLETED: &str = "Conversion could not be completed";
@@ -201,24 +209,36 @@ pub(crate) const RECOGNITION_NEEDS_ATTENTION: &str = "Text recognition needs you
 
 /// Why a PDF whose pages all lack text needs recognition, for `count` pages.
 pub(crate) fn no_usable_text_all(count: usize) -> String {
-    format!(
-        "{} usable text. Recognition reads {} on this computer; the original stays in the preview.",
-        if count == 1 {
-            "The page has no"
-        } else {
-            "No page has"
+    crate::i18n::localized(
+        "No page has usable text. Recognition reads them on this computer; the original stays in the preview.",
+        &[],
+        || {
+            format!(
+                "{} usable text. Recognition reads {} on this computer; the original stays in the preview.",
+                if count == 1 {
+                    "The page has no"
+                } else {
+                    "No page has"
+                },
+                if count == 1 { "it" } else { "them" },
+            )
         },
-        if count == 1 { "it" } else { "them" },
     )
 }
 
 /// Why some pages need recognition: `count` of them, at `pages`.
 pub(crate) fn no_usable_text(count: usize, pages: impl Display) -> String {
-    format!(
-        "{count} {} no usable text ({}). Recognition reads {} on this computer; the original stays in the preview.",
-        if count == 1 { "page has" } else { "pages have" },
-        pages,
-        if count == 1 { "it" } else { "them" },
+    crate::i18n::localized(
+        "{count} pages have no usable text ({pages}). Recognition reads them on this computer; the original stays in the preview.",
+        &[("count", &count), ("pages", &pages)],
+        || {
+            format!(
+                "{count} {} no usable text ({}). Recognition reads {} on this computer; the original stays in the preview.",
+                if count == 1 { "page has" } else { "pages have" },
+                pages,
+                if count == 1 { "it" } else { "them" },
+            )
+        },
     )
 }
 
@@ -235,11 +255,59 @@ pub(crate) fn cannot_read(
     engine: impl Display,
     languages: impl Display,
 ) -> String {
-    format!("{}. {} OCR cannot read {}.", reason, engine, languages)
+    phrase(
+        "{reason}. {engine} OCR cannot read {languages}.",
+        &[
+            ("reason", &reason),
+            ("engine", &engine),
+            ("languages", &languages),
+        ],
+    )
 }
 
 pub(crate) const RECOGNITION_LANGUAGES: &str = "Recognition languages";
 pub(crate) const RECOGNIZE: &str = "Recognize";
+
+/// The recognizer supplies an English explanation. Translate only the
+/// known hints, leaving a new engine's explanation intact.
+pub(crate) fn recognition_hint(hint: &str) -> String {
+    let Some((languages, reason)) = hint.split_once(": ") else {
+        return hint.to_owned();
+    };
+    let Some(languages) = crate::i18n::translation(languages) else {
+        return hint.to_owned();
+    };
+    let key = match reason {
+        "picked for this document" => "{languages}: picked for this document",
+        "your default in Settings" => "{languages}: your default in Settings",
+        _ => {
+            for template in [
+                "the text layer has no {languages} text",
+                "the text layer has {languages} text",
+                "the text layer is in {languages}",
+                "the file name is in {languages}",
+                "the file name mentions {languages}",
+                "this computer has a {languages} keyboard",
+                "no sign of {languages} in the text, file name or keyboard",
+            ] {
+                let (start, end) = template.split_once("{languages}").unwrap();
+                if let Some(label) = reason
+                    .strip_prefix(start)
+                    .and_then(|s| s.strip_suffix(end))
+                    .and_then(crate::i18n::translation)
+                {
+                    let detail = phrase(template, &[("languages", &label)]);
+                    return phrase(
+                        "{languages}: {reason}",
+                        &[("languages", &languages), ("reason", &detail)],
+                    );
+                }
+            }
+            return hint.to_owned();
+        }
+    };
+    phrase(key, &[("languages", &languages)])
+}
 
 /// A language choice on the card, as the tests find it.
 pub(crate) fn recognize_selector(label: impl Display) -> String {
@@ -252,12 +320,34 @@ pub(crate) const RECOGNITION_CANCELLED: &str = "Recognition cancelled.";
 
 /// The card's note on a model that is installed.
 pub(crate) fn runs_here(name: impl Display) -> String {
-    format!("{name} · runs on this computer")
+    phrase("{name} · runs on this computer", &[("name", &name)])
 }
 
-/// The card's note on a model still to download, `size` once.
-pub(crate) fn downloads_once(name: impl Display, size: impl Display) -> String {
-    format!("{name} · {}, once · then runs on this computer", size)
+/// The card's note distinguishes a full download from the remaining bytes.
+pub(crate) fn downloads_once(name: &str, pending: mdoc_import::model_download::Pending) -> String {
+    let mb = mdoc_import::model_download::megabytes(pending.total());
+    let english = || {
+        format!(
+            "{name} · {}, once · then runs on this computer",
+            pending.download_label()
+        )
+    };
+    if pending.resumed() {
+        crate::i18n::localized(
+            "{model} · {size} MB left to download",
+            &[("model", &name), ("size", &mb)],
+            english,
+        )
+    } else {
+        crate::i18n::localized(
+            "{name} · {size}, once · then runs on this computer",
+            &[
+                ("name", &name),
+                ("size", &phrase("{mb} MB", &[("mb", &mb)])),
+            ],
+            english,
+        )
+    }
 }
 
 /// The card's title by how many pages need recognition.
@@ -308,7 +398,7 @@ pub(crate) const PRESERVE_THE_SOURCE: &str =
     "Choose a different path to preserve the imported source.";
 
 pub(crate) fn could_not_export(error: impl Display) -> String {
-    format!("Could not export: {error}")
+    phrase("Could not export: {error}", &[("error", &error)])
 }
 
 /// The system file dialog could not open. On Linux GPUI uses the

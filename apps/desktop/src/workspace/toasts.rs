@@ -154,18 +154,23 @@ impl Workspace {
                 .child(div().flex_1().min_w_0().child(toast.text.clone()))
                 .when(toast.undo.is_some(), |v| {
                     v.child(
-                        ui::control(("toast-undo", id), crate::ui::text::UNDO, theme, true)
-                            .when(cfg!(test) && newest, |v| {
-                                v.debug_selector(|| "move-toast-undo".into())
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.undo_toast(id, window, cx)
-                            })),
+                        ui::control(
+                            ("toast-undo", id),
+                            crate::i18n::t(crate::ui::text::UNDO),
+                            theme,
+                            true,
+                        )
+                        .when(cfg!(test) && newest, |v| {
+                            v.debug_selector(|| "move-toast-undo".into())
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.undo_toast(id, window, cx)),
+                        ),
                     )
                 })
                 .child(
                     ui::control(("toast-close", id), "×", theme, true)
-                        .aria_label(crate::ui::text::DISMISS)
+                        .aria_label(crate::i18n::t(crate::ui::text::DISMISS))
                         .text_color(muted)
                         .on_click(cx.listener(move |this, _, _, cx| this.close_toast(id, cx))),
                 );

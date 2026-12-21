@@ -332,15 +332,19 @@ impl Render for DocumentView {
             self.notice(
                 "preview-notice",
                 t(text::PREVIEW),
-                detail,
+                text::display_message(detail),
                 self.preview.failed(),
                 cx,
             )
         });
         let setup_notice = match &self.ocr_state {
-            OcrState::Failed(error) if !self.import.setup_error_dismissed() => {
-                Some(self.notice("setup-notice", t(text::OCR_SETUP), error.clone(), true, cx))
-            }
+            OcrState::Failed(error) if !self.import.setup_error_dismissed() => Some(self.notice(
+                "setup-notice",
+                t(text::OCR_SETUP),
+                text::display_message(error.clone()),
+                true,
+                cx,
+            )),
             _ => None,
         };
         let clipboard_notice = self
@@ -506,13 +510,13 @@ impl Render for DocumentView {
                     ))
                 // Replacements sit beside the text they describe, before Original.
                 .children(self.replacements_panel(window, cx))
-                .when(self.lifecycle.source_only() && show_markdown, |row| row.child(div().id("conversion-pane").flex_1().min_w_0().p_6().flex().items_center().justify_center().overflow_y_scroll()
-                    .child(self.conversion_card(window, cx))))
+                .when(self.lifecycle.source_only() && show_markdown, |row| row.child(div().id("conversion-pane").flex_1().min_w_0().overflow_y_scroll()
+                    .child(div().min_h(gpui::relative(1.)).p_6().flex().items_center().justify_center().child(self.conversion_card(window, cx)))))
                 .when(self.preview.visible() && !narrow_preview, |row| row.child(div().id("preview-divider").when(cfg!(test), |v| v.debug_selector(|| "preview-divider".into())).w(px(6.)).h_full().flex_shrink_0().cursor(gpui::CursorStyle::ResizeLeftRight).hover(|v| v.bg(palette.border))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| { this.split_dragging = true; cx.notify(); }))))
                 .when(show_original && self.preview.pdf().is_none(), |row| row.child(div().track_focus(&self.preview_region).when(!narrow_preview, |v| v.w(px(content_width * (1. - split)))).when(narrow_preview, |v| v.flex_1()).h_full().border_l_1().border_color(palette.border)
                     .flex().flex_col().items_center().justify_center().text_color(palette.header_muted)
-                    .child(match self.preview.password() { Some(password) => self.original_password_card(password, window, cx), None => self.preview_status(theme) })))
+                    .id("original-card-scroll").overflow_y_scroll().child(div().min_h(gpui::relative(1.)).w_full().flex().items_center().justify_center().child(match self.preview.password() { Some(password) => self.original_password_card(password, window, cx), None => self.preview_status(theme) }))))
                 .when_some(self.preview.pdf().cloned().filter(|_| show_original), |row, pdf| row.child(div().track_focus(&self.preview_region).on_action(cx.listener(Self::next_comment)).on_action(cx.listener(Self::previous_comment)).when(!narrow_preview, |v| v.w(px(content_width * (1. - split)))).when(narrow_preview, |v| v.flex_1()).flex_shrink_0().min_w_0().h_full().flex().flex_col().border_l_1().border_color(palette.border)
                     .child(div().flex_1().min_h_0().child(if pdf.read(cx).is_locked() { div().p_6().child(t(text::PDF_PASSWORD_PROTECTED)).into_any_element() } else { pdf.into_any_element() }))
                     .children(preview_notice)))

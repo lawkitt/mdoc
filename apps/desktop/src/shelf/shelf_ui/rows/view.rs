@@ -14,7 +14,7 @@ impl ShelfRows {
             .justify_center()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
-            .child(text::DRAG_HINT)
+            .child(crate::i18n::t(text::DRAG_HINT))
             .into_any_element()
     }
 }
@@ -29,7 +29,7 @@ impl Render for ShelfRows {
                 .items_center()
                 .justify_center()
                 .text_color(p.header_muted)
-                .child(text::NO_DOCUMENTS);
+                .child(crate::i18n::t(text::NO_DOCUMENTS));
         }
         div()
             .flex()

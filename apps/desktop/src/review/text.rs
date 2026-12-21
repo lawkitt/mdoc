@@ -559,9 +559,13 @@ impl Step {
     /// The button's label, the count shown before the click.
     pub(crate) fn label(self) -> String {
         match self {
-            Self::ReplaceAndCopy(n) => format!("Replace {n} and copy"),
-            Self::Review => "Review".into(),
-            Self::FindNames => "Find names".into(),
+            Self::ReplaceAndCopy(n) => {
+                crate::i18n::localized("Replace {n} names and copy", &[("n", &n)], || {
+                    format!("Replace {n} and copy")
+                })
+            }
+            Self::Review => crate::i18n::t("Review").into(),
+            Self::FindNames => crate::i18n::t("Find names").into(),
         }
     }
 }

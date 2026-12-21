@@ -190,7 +190,7 @@ fn state(state: mdoc_connector::State) -> (bool, String) {
     use crate::shelf::Readiness as Row;
     use mdoc_connector::Readiness;
     match state {
-        mdoc_connector::State::Ready => (true, text::READY.into()),
+        mdoc_connector::State::Ready => (true, crate::i18n::t(text::READY).into()),
         mdoc_connector::State::NeedsReview(readiness) => {
             let row = match readiness {
                 Readiness::NamesNotReplaced(n) => Row::NamesNotReplaced(n),

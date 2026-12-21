@@ -2,6 +2,7 @@
 //! prompt and activity, deliveries' notifications and badge, Ask and the
 //! companion's states is a constant or a function here, with its counts
 //! worded only here.
+use crate::i18n::phrase;
 use std::fmt::Display;
 
 // The AI project.
@@ -122,19 +123,22 @@ pub(crate) fn from_documents(first: impl Display, more: usize) -> String {
 pub(crate) const AN_AI_APP: &str = "An AI app";
 /// A delivered reply's notification title.
 pub(crate) fn sent_a_reply(app: impl Display) -> String {
-    format!("{app} sent a reply")
+    phrase("{app} sent a reply", &[("app", &app)])
 }
 /// A delivered reply's notification text.
 pub(crate) const OPEN_TO_READ: &str = "Open it in mdoc to read it with the names restored.";
 /// A delivered document's notification title.
 pub(crate) fn sent_a_document(app: impl Display) -> String {
-    format!("{app} sent a document")
+    phrase("{app} sent a document", &[("app", &app)])
 }
 /// A delivered document's notification text.
 pub(crate) const OPEN_TO_REVIEW: &str = "Open it in mdoc to review it.";
 /// A review request's notification title, for the document `label`.
 pub(crate) fn asked_for(app: impl Display, label: impl Display) -> String {
-    format!("{app} asked for \u{201c}{label}\u{201d}")
+    phrase(
+        "{from} asked for “{label}”",
+        &[("from", &app), ("label", &label)],
+    )
 }
 /// A review request's notification text.
 pub(crate) const NEEDS_REVIEW_FIRST: &str =
@@ -145,11 +149,14 @@ pub(crate) const REPLY_DELETED: &str = "That AI reply was deleted.";
 pub(crate) const DOCUMENT_DELETED: &str = "That document was deleted.";
 /// The badge's label: `count` arrivals not opened yet.
 pub(crate) fn new_from_ai_apps(count: usize) -> String {
-    format!("{count} new from AI apps, open the newest")
+    phrase(
+        "{count} new from AI apps, open the newest",
+        &[("count", &count)],
+    )
 }
 /// The badge's text.
 pub(crate) fn new_count(count: usize) -> String {
-    format!("{count} new")
+    phrase("{count} new", &[("count", &count)])
 }
 
 // Ask.
@@ -160,7 +167,10 @@ pub(crate) fn ask_choice_not_saved(error: impl Display) -> String {
 }
 /// The notice when Ask failed with `error`.
 pub(crate) fn could_not_ask(error: impl Display) -> String {
-    format!("Could not ask about the document. {error}")
+    phrase(
+        "Could not ask about the document. {error}",
+        &[("error", &error)],
+    )
 }
 /// The Project page's control beside Ask.
 pub(crate) const MORE_WAYS_TO_ASK: &str = "More ways to ask";

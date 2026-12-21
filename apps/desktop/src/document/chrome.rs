@@ -287,7 +287,7 @@ impl DocumentView {
         } else {
             t(text::SHOW_REPLACEMENTS)
         };
-        let name = self.display_name();
+        let name = self.display_title();
         // Right after Move to New Project the Project's name is ready to
         // edit here (#1313): Enter, Tab or a click away saves, Esc keeps it.
         let project =

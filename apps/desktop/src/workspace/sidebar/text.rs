@@ -94,7 +94,10 @@ pub(crate) fn delete_detail(count: usize) -> &'static str {
 }
 
 pub(crate) fn could_not_delete(error: impl Display) -> String {
-    format!("Could not delete every document: {error}")
+    crate::i18n::phrase(
+        "Could not delete every document: {error}",
+        &[("error", &error)],
+    )
 }
 
 /// A Project row, as a screen reader names it.

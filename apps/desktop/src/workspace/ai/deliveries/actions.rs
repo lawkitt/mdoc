@@ -1,5 +1,6 @@
 //! Deliveries' actions: hearing from the OS's notifications, raising one for
 //! a delivery or a review request, opening what a click or the badge names.
+use crate::i18n::t;
 use crate::workspace::ai::deliveries::{APP_ID, Note};
 use crate::workspace::ai::text;
 use crate::workspace::{Workspace, ai::project::Arrived};
@@ -139,7 +140,7 @@ impl Workspace {
             Arrived::Reply(id) => {
                 self.ai.project.seen(Some(id), None);
                 if vault.reply(id).is_err() {
-                    self.notices.post(text::REPLY_DELETED.to_string());
+                    self.notices.post(t(text::REPLY_DELETED).to_string());
                 } else {
                     self.open_reply(id, window, cx);
                 }
@@ -155,7 +156,7 @@ impl Workspace {
                         let tab = self.tabs.active();
                         self.review_if_asked(tab, window, cx);
                     }
-                    None => self.notices.post(text::DOCUMENT_DELETED.to_string()),
+                    None => self.notices.post(t(text::DOCUMENT_DELETED).to_string()),
                 }
             }
         }
