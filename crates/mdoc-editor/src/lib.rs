@@ -746,7 +746,7 @@ pub struct EditorState {
     word_drag: Option<Range<usize>>,
     /// Host action for the current selection; see [`SelectionAction`].
     selection_action: Option<SelectionAction>,
-    selection_label: fn(SharedString) -> SharedString,
+    ui_label: fn(SharedString) -> SharedString,
     /// Escape hid the pill for this exact selection.
     selection_action_dismissed: Option<Range<usize>>,
     /// Window-space selection quads from the last paint (pill anchor).
@@ -973,7 +973,7 @@ impl EditorState {
             is_selecting: false,
             word_drag: None,
             selection_action: None,
-            selection_label: std::convert::identity,
+            ui_label: std::convert::identity,
             selection_action_dismissed: None,
             selection_bounds: Vec::new(),
             selection_choice_bounds: Default::default(),
@@ -1132,11 +1132,15 @@ impl EditorState {
         self.is_selecting
     }
 
-    /// Translate the host's display labels when drawn. A live language
-    /// change must not re-evaluate the selection or edit its range.
-    pub fn with_selection_labels(mut self, label: fn(SharedString) -> SharedString) -> Self {
-        self.selection_label = label;
+    /// Resolve menu and pill labels when drawn, including those installed
+    /// before a language change. Document text and suggestions are never keys.
+    pub fn with_ui_labels(mut self, label: fn(SharedString) -> SharedString) -> Self {
+        self.ui_label = label;
         self
+    }
+
+    fn ui_label(&self, key: impl Into<SharedString>) -> SharedString {
+        (self.ui_label)(key.into())
     }
 
     /// Offer (or withdraw) a host action for the current selection.
@@ -2985,7 +2989,7 @@ impl EditorState {
             .flex()
             .items_center()
             .font_weight(FontWeight::SEMIBOLD)
-            .child((self.selection_label)(action.label))
+            .child(self.ui_label(action.label))
             // Keep the editor from moving the caret under the pill.
             .on_mouse_down(
                 MouseButton::Left,
@@ -3013,7 +3017,7 @@ impl EditorState {
                 .when(choice.open, |v| v.bg(tint))
                 .hover(move |s| s.bg(tint))
                 .child(div().size(px(7.)).rounded_full().bg(choice.accent))
-                .child(format!("{} ▾", (self.selection_label)(choice.label)))
+                .child(format!("{} ▾", self.ui_label(choice.label)))
                 .child(
                     gpui::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
                         .absolute()

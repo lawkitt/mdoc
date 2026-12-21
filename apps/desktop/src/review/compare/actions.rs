@@ -35,7 +35,7 @@ impl DocumentView {
                     cx: &mut Context<Self>| {
             let view = cx.weak_entity();
             let editor = cx.new(|cx| {
-                let mut editor = mdoc_editor::EditorState::new(window, cx);
+                let mut editor = crate::document::new_editor(window, cx);
                 editor.set_markdown_style(crate::ui::style::markdown_style(theme), cx);
                 editor.set_read_only(true, cx);
                 editor.set_autoscroll(scroll.clone());
@@ -78,7 +78,7 @@ impl DocumentView {
         let (current, right) = pane(&right_scroll, CopyFrom::Pseudonymized, window, cx);
         let reply_scroll = gpui::ScrollHandle::new();
         let reply = cx.new(|cx| {
-            let mut editor = mdoc_editor::EditorState::new(window, cx);
+            let mut editor = crate::document::new_editor(window, cx);
             editor.set_markdown_style(crate::ui::style::markdown_style(theme), cx);
             editor.set_read_only(true, cx);
             editor.set_autoscroll(reply_scroll.clone());

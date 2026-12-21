@@ -137,7 +137,7 @@ impl DocumentView {
         let scroll = self.notes.scroll.clone();
         let editor = cx.new(|cx| {
             let mut editor =
-                EditorState::new(window, cx).with_placeholder_fn(|| t(text::EMPTY_HINT));
+                super::new_editor(window, cx).with_placeholder_fn(|| t(text::EMPTY_HINT));
             editor.set_plain_text(true);
             editor.set_autoscroll(scroll);
             editor.set_text(text, cx);

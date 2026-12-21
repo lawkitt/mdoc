@@ -395,7 +395,7 @@ impl Workspace {
         let theme = self.window.theme.get();
         let scroll = gpui::ScrollHandle::new();
         let editor = cx.new(|cx| {
-            let mut editor = mdoc_editor::EditorState::new(window, cx);
+            let mut editor = crate::document::new_editor(window, cx);
             editor.set_markdown_style(style::markdown_style(theme), cx);
             editor.set_read_only(true, cx);
             editor.set_autoscroll(scroll.clone());

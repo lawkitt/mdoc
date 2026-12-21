@@ -7,7 +7,7 @@ use crate::tables::{TABLE_GUTTER, col_offset};
 use crate::{CellAlign, EDGE, EditKind, EditorState, TableRow, markdown_syntax};
 use gpui::{
     Anchor, AnyElement, Bounds, Context, CursorStyle, Hitbox, HitboxBehavior, Hsla, IntoElement,
-    Pixels, Point, SharedString, Window, div, fill, point, prelude::*, px, rgb, rgba, size,
+    Pixels, Point, Window, div, fill, point, prelude::*, px, rgb, rgba, size,
 };
 use mdoc_editor_core::tables as table_rules;
 
@@ -517,10 +517,11 @@ impl EditorState {
         } else {
             look.fg
         };
+        let label = self.ui_label(action.label());
         let row = if allowed {
             self.menu_row(
                 ("table-action", action as usize),
-                action.label(),
+                label.clone(),
                 cx,
                 move |editor, _, cx| editor.edit_table(action, cx),
             )
@@ -537,7 +538,7 @@ impl EditorState {
             .justify_between()
             .gap(px(16.))
             .text_color(if allowed { fg } else { look.fg.opacity(0.4) })
-            .child(SharedString::new_static(action.label()))
+            .child(label)
             .children(checked.then(|| div().text_size(px(11.)).child("\u{2713}")))
             .into_any_element()
     }

@@ -309,6 +309,16 @@ pub(crate) struct DocumentViewDependencies {
     pub(crate) projects: Rc<Cell<usize>>,
 }
 
+/// All desktop editors share the same live menu language, including the
+/// read-only comparison panes and editors opened before a language change.
+pub(crate) fn new_editor(window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
+    EditorState::new(window, cx).with_ui_labels(|key| {
+        crate::i18n::translation(&key)
+            .map(Into::into)
+            .unwrap_or(key)
+    })
+}
+
 impl DocumentView {
     pub(crate) fn new(
         dependencies: DocumentViewDependencies,
@@ -340,13 +350,8 @@ impl DocumentView {
         let scroll = ScrollHandle::new();
         let editor = cx.new(|cx| {
             // Ghost text at the caret; the empty page centers the rest.
-            let mut editor = EditorState::new(window, cx)
-                .with_placeholder_fn(|| crate::i18n::t(text::TYPE_HERE))
-                .with_selection_labels(|key| {
-                    crate::i18n::translation(&key)
-                        .map(Into::into)
-                        .unwrap_or(key)
-                });
+            let mut editor =
+                new_editor(window, cx).with_placeholder_fn(|| crate::i18n::t(text::TYPE_HERE));
             editor.set_markdown_style(style::markdown_style(dependencies.theme.get()), cx);
             editor.set_block_chip_provider(|src| {
                 gpui_pdf::is_pdf(src).then(|| src.to_owned().into())
