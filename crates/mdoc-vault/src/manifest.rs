@@ -8,6 +8,7 @@ use crate::{
     records::{Document, DocumentSummary, Project, ProjectSummary, Reply, ReplySummary},
     seal::{Sealer, Unseal, read_limited},
 };
+use mdoc_pii::names::Version;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeMap,
@@ -155,6 +156,10 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// Before a write over `stored`: keep the fields only the Vault
     /// changes, and stamp `revision` and `now`.
     fn settle(&mut self, stored: &Self, revision: u64, now: u64);
+    /// How often each device wrote it; `None` for one that keeps no count.
+    fn version(&mut self) -> Option<&mut Version> {
+        None
+    }
     /// As read from its file, before anyone sees it: fill in what an older
     /// build left out.
     fn loaded(&mut self) {}
@@ -230,6 +235,10 @@ impl Record for Document {
             stored.content_revision
         };
         self.updated = now;
+        self.version.clone_from(&stored.version);
+    }
+    fn version(&mut self) -> Option<&mut Version> {
+        Some(&mut self.version)
     }
     fn loaded(&mut self) {
         self.unconverted = self.pending_conversion();
@@ -259,6 +268,10 @@ impl Record for Reply {
     fn settle(&mut self, stored: &Self, _revision: u64, _now: u64) {
         self.id.clone_from(&stored.id);
         self.created = stored.created;
+        self.version.clone_from(&stored.version);
+    }
+    fn version(&mut self) -> Option<&mut Version> {
+        Some(&mut self.version)
     }
 }
 

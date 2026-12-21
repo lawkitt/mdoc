@@ -80,6 +80,7 @@ fn a_root_with_no_wording_stays_and_restores_its_members_fullest() {
             decided: Default::default(),
             renamed: Default::default(),
             changed: 0,
+            version: Default::default(),
         };
     let table = mdoc_vault::NamesTable {
         names: vec![

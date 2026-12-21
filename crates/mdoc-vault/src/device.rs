@@ -107,7 +107,7 @@ impl Access {
     /// when none opens.
     pub(crate) fn device(&self) -> Result<Device, VaultError> {
         if let Some(device) = stored(self)? {
-            self.show_numbers(&device.numbers);
+            self.show(&device);
             return Ok(device);
         }
         let device = made(self)?;
@@ -124,8 +124,23 @@ impl Access {
             &device_path(&self.root),
             &plain,
         )?;
-        self.show_numbers(&device.numbers);
+        self.show(device);
         Ok(())
+    }
+
+    /// The device a write through this handle counts for, under `.lock`.
+    /// While its record cannot be read or made, an id of this handle's
+    /// alone, so no save fails for it.
+    pub(crate) fn device_id(&self) -> Result<String, VaultError> {
+        if let Some(id) = self.shown_device().get() {
+            return Ok(id.clone());
+        }
+        let id = match self.device() {
+            Ok(device) => device.id,
+            Err(VaultError::Crashed) => return Err(VaultError::Crashed),
+            Err(_) => new_id()?,
+        };
+        Ok(self.shown_device().get_or_init(|| id).clone())
     }
 
     /// `rule` over the numbers given so far, those it gives stored before
@@ -156,6 +171,11 @@ impl Access {
         let numbers = device.map(|device| device.numbers).unwrap_or_default();
         self.show_numbers(&numbers);
         numbers
+    }
+
+    fn show(&self, device: &Device) {
+        let _ = self.shown_device().set(device.id.clone());
+        self.show_numbers(&device.numbers);
     }
 
     fn show_numbers(&self, numbers: &Numbers) {

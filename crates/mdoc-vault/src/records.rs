@@ -2,7 +2,11 @@
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
 use crate::names::Owner;
-use mdoc_pii::{Category, names::NameId, saved::SavedReview};
+use mdoc_pii::{
+    Category,
+    names::{NameId, Version},
+    saved::SavedReview,
+};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
@@ -149,6 +153,9 @@ pub struct Document {
     /// may have been deleted since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_reply: Option<String>,
+    /// Raised by each write of it, never by a caller.
+    #[serde(default, skip_serializing_if = "Version::is_empty")]
+    pub version: Version,
 }
 
 impl Document {
@@ -436,6 +443,9 @@ pub struct Reply {
     pub created: u64,
     /// Each alias token in order, with what it reads.
     pub tokens: Vec<NameToken>,
+    /// Raised by each write of it, never by a caller.
+    #[serde(default, skip_serializing_if = "Version::is_empty")]
+    pub version: Version,
 }
 
 /// One alias token of a saved reply (docs/specs/names-replies.md): its

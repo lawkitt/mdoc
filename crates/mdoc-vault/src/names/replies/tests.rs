@@ -30,6 +30,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
         decided: Default::default(),
         renamed: Default::default(),
         changed: 1,
+        version: Default::default(),
     }
 }
 
@@ -70,6 +71,7 @@ fn reply(markdown: &str, tokens: Vec<NameToken>) -> Reply {
         title: "Answer".into(),
         source_app: None,
         markdown: markdown.into(),
+        version: Default::default(),
         created: 5,
         tokens,
     }

@@ -3,11 +3,14 @@
 //! tables and for one in memory ([`crate::local_names`]).
 use super::{
     Giver, Held, How, NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView,
-    Named, Names, Numbers, WordingId,
+    Named, Names, Numbers, Version, WordingId,
 };
 use crate::Category;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// One owner's names. A missing record is an empty table.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +45,9 @@ pub struct Name {
     pub renamed: Decision,
     /// The revision of its last alias, category or link change.
     pub changed: u64,
+    /// Raised by the Vault's write of it, never by a rule or a caller.
+    #[serde(default, skip_serializing_if = "Version::is_empty")]
+    pub version: Version,
 }
 
 /// One wording of a name: its id is its own in every table the name goes
@@ -197,6 +203,7 @@ impl Name {
             decided: Decision::default(),
             renamed: Decision::default(),
             changed: 0,
+            version: Version::default(),
         }
     }
 
@@ -232,6 +239,20 @@ impl Name {
 }
 
 impl NamesTable {
+    /// Raises the version of each name that is not as `stored` has it:
+    /// `device` writes this table over that one.
+    pub fn raise_versions(&mut self, stored: &Self, device: &str) {
+        let stored: HashMap<&str, &Name> =
+            (stored.names.iter().map(|name| (name.id.as_str(), name))).collect();
+        for name in &mut self.names {
+            let was = stored.get(name.id.as_str());
+            name.version = was.map(|was| was.version.clone()).unwrap_or_default();
+            if was != Some(&&*name) {
+                name.version.raise(device);
+            }
+        }
+    }
+
     pub fn name(&self, id: &str) -> Option<&Name> {
         self.names.iter().find(|name| name.id == id)
     }

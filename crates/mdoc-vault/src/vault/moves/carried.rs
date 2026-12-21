@@ -91,33 +91,26 @@ impl Vault {
         to: &Owner,
         carried: &Carry,
     ) -> Result<Document, VaultError> {
-        let document = self.settled(document)?;
+        let mut document = self.settled(document)?;
         let stored = names::read_table(&self.access, to)?;
-        let table = (carried.table != stored).then(|| NamesTable {
+        let mut table = (carried.table != stored).then(|| NamesTable {
             revision: stored.revision + 1,
             ..carried.table.clone()
         });
-        let put = |kind, id: &str, plain: Result<Vec<u8>, serde_json::Error>| {
-            Ok::<_, VaultError>(Entry::Put {
-                kind,
-                id: id.to_string(),
-                plain: plain.map_err(io::Error::from)?,
-            })
+        let put = |kind, id: &str, plain: Vec<u8>| Entry::Put {
+            kind,
+            id: id.to_string(),
+            plain,
         };
-        let mut entries = vec![put(
-            ObjectKind::Document,
-            &document.id,
-            serde_json::to_vec(&document),
-        )?];
+        let plain = self.record_plain(&mut document)?;
+        let mut entries = vec![put(ObjectKind::Document, &document.id, plain)];
         if let Some(project) = made {
-            entries.push(put(
-                ObjectKind::Project,
-                &project.id,
-                serde_json::to_vec(project),
-            )?);
+            let plain = serde_json::to_vec(project).map_err(io::Error::from)?;
+            entries.push(put(ObjectKind::Project, &project.id, plain));
         }
-        if let Some(table) = &table {
-            entries.push(put(ObjectKind::Names, to.id(), serde_json::to_vec(table))?);
+        if let Some(table) = &mut table {
+            let plain = names::table_over(&self.access, &stored, table)?;
+            entries.push(put(ObjectKind::Names, to.id(), plain));
         }
         let committed = self.commit(lock, entries);
         // The door shows what is stored, whether or not the commit landed

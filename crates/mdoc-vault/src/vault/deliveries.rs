@@ -105,7 +105,7 @@ impl Vault {
             None => reply_to(&titles),
         };
         let app = app_name(&delivery.app);
-        let reply = Reply {
+        let mut reply = Reply {
             id: new_id()?,
             owner: ReplyOwner::Project(project.to_string()),
             title: title.chars().take(TITLE_CHARS).collect(),
@@ -113,6 +113,7 @@ impl Vault {
             tokens: table.name_tokens(&delivery.markdown, &votes, &[]),
             markdown: delivery.markdown,
             created: now(),
+            version: Default::default(),
         };
         let restored = table.restore_reply(&reply);
         let mut unresolved: Vec<String> = Vec::new();
@@ -122,7 +123,7 @@ impl Vault {
                 unresolved.push(token.to_string());
             }
         }
-        self.write_reply(&lock, &reply)?;
+        self.write_reply(&lock, &mut reply)?;
         let mut document = None;
         let rest = || -> Result<AiActivity, VaultError> {
             if delivery.as_document {

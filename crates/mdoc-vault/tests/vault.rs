@@ -766,3 +766,43 @@ fn a_lost_device_record_gives_no_name_another_s_alias() {
     std::fs::remove_file(folder.root.join("device.enc")).unwrap();
     assert_eq!(named(&folder.open(), "Carl Dunn"), "PERSON_3");
 }
+
+#[test]
+fn a_change_shows_in_the_version_of_what_it_changed_alone() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let first = document(&vault, None, "Letter", "Ann Lee met Bob Hart.");
+    let owner = Owner::Document(first.id.clone());
+    let door = vault.names(&owner).unwrap();
+    let ann = (door.new_name(Category::Person, &["Ann Lee"], None).unwrap())[0]
+        .name
+        .clone();
+    let bob = (door
+        .new_name(Category::Person, &["Bob Hart"], None)
+        .unwrap())[0]
+        .name
+        .clone();
+    let versions = |vault: &Vault| {
+        let table = vault.names(&owner).unwrap().table();
+        [&ann, &bob].map(|id| table.name(id).unwrap().version.clone())
+    };
+    let before = versions(&vault);
+    door.rename(&ann, "CLIENT").unwrap();
+    let after = versions(&vault);
+    assert_ne!(after[0], before[0]);
+    assert_eq!(after[1], before[1]);
+
+    // A copy read before another change is saved over it: the stored
+    // version goes on from what is stored, whatever the copy holds.
+    let changed = (vault.update_document(&first.id, |document| document.notes = "Seen.".into()))
+        .unwrap()
+        .version;
+    let mut copy = vault.document(&first.id).unwrap();
+    copy.version = first.version.clone();
+    assert_eq!(vault.save_document(&copy).unwrap(), Saved::Written);
+    drop((door, vault));
+    let vault = folder.open();
+    let saved = vault.document(&first.id).unwrap().version;
+    assert!(saved != first.version && saved != changed);
+    assert_eq!(versions(&vault), after);
+}

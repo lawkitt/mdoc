@@ -175,8 +175,8 @@ impl VaultNames {
             self.access.keep_device(device).map_err(store_error)?;
         }
         let table = match changed {
-            Some(table) => {
-                if let Err(error) = write_table(&self.access, &self.owner, &table) {
+            Some(mut table) => {
+                if let Err(error) = write_table(&self.access, &self.owner, &stored, &mut table) {
                     // The memory shows what is stored, whether or not the
                     // write landed before it failed.
                     if let Ok(now) = read_table(&self.access, &self.owner) {
@@ -391,18 +391,30 @@ pub(crate) fn stored_table(access: &Access, id: &str) -> Result<NamesTable, Vaul
     serde_json::from_slice(&plain).map_err(|_| damaged())
 }
 
-/// Writes `owner`'s table; `.lock` is held.
+/// `table` as it is written over `stored`, the version of each name that
+/// differs raised.
+pub(crate) fn table_over(
+    access: &Access,
+    stored: &NamesTable,
+    table: &mut NamesTable,
+) -> Result<Vec<u8>, VaultError> {
+    table.raise_versions(stored, &access.device_id()?);
+    Ok(serde_json::to_vec(table).map_err(io::Error::other)?)
+}
+
+/// Writes `owner`'s table over `stored`; `.lock` is held.
 pub(crate) fn write_table(
     access: &Access,
     owner: &Owner,
-    table: &NamesTable,
+    stored: &NamesTable,
+    table: &mut NamesTable,
 ) -> Result<(), VaultError> {
     let id = owner.id();
     let path = names_path(&access.root, id);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let plain = serde_json::to_vec(table).map_err(io::Error::other)?;
+    let plain = table_over(access, stored, table)?;
     access.write_object(ObjectKind::Names, id, &path, &plain)?;
     Ok(())
 }

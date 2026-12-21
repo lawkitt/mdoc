@@ -7,6 +7,7 @@
 mod numbers;
 mod rules;
 mod table;
+mod version;
 
 use super::Category;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ use std::{collections::HashSet, sync::Arc};
 
 pub use numbers::{BLOCK, Counter, Drawn, Giver, Numbers};
 pub use table::{By, Decision, Door, Holds, Name, NamesTable, Standing, Wording, apply};
+pub use version::Version;
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
 /// changes, and a name is never removed.

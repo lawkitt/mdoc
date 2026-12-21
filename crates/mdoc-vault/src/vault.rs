@@ -46,7 +46,7 @@ use std::{
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread::ThreadId,
@@ -176,6 +176,7 @@ struct Shared {
     names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
     /// The numbers given, as this handle last read them.
     numbers: Mutex<Option<Numbers>>,
+    device: OnceLock<String>,
     /// The names each document's reviews bound to its mentions through
     /// this handle, saved or not, for as long as it is open: an Undo of a
     /// hand mark hands none of them back (reader P on #2014).
@@ -448,8 +449,8 @@ impl Vault {
         new: NewProject,
         setup: impl FnOnce(&mut Project),
     ) -> Result<Project, VaultError> {
-        let project = Self::new_project(new, setup)?;
-        self.write_record(lock, &project)?;
+        let mut project = Self::new_project(new, setup)?;
+        self.write_record(lock, &mut project)?;
         Ok(project)
     }
 
@@ -502,8 +503,8 @@ impl Vault {
         if let Some(project) = &new.project {
             self.load_record::<Project>(project)?;
         }
-        let document = new_document(new_id()?, new, None);
-        self.write_record(&lock, &document)?;
+        let mut document = new_document(new_id()?, new, None);
+        self.write_record(&lock, &mut document)?;
         Ok(document)
     }
 
@@ -570,8 +571,8 @@ impl Vault {
             len: sealed.len,
             info,
         };
-        let document = new_document(id.to_string(), new, Some(original));
-        self.write_record(&lock, &document)?;
+        let mut document = new_document(id.to_string(), new, Some(original));
+        self.write_record(&lock, &mut document)?;
         Ok(document)
     }
 
@@ -966,8 +967,8 @@ impl Vault {
         id: &str,
         change: impl FnOnce(&mut R),
     ) -> Result<R, VaultError> {
-        let record = self.updated(id, change)?;
-        self.write_record(lock, &record)?;
+        let mut record = self.updated(id, change)?;
+        self.write_record(lock, &mut record)?;
         Ok(record)
     }
 
@@ -1013,7 +1014,7 @@ impl Vault {
         }
         let mut record = record.clone();
         record.settle(&stored, record.revision(), now());
-        self.write_record(&lock, &record)?;
+        self.write_record(&lock, &mut record)?;
         Ok(Saved::Written)
     }
 
@@ -1036,9 +1037,21 @@ impl Vault {
         }
     }
 
+    /// `record` as it is written, its version raised.
+    fn record_plain<R: Record>(&self, record: &mut R) -> Result<Vec<u8>, VaultError> {
+        if let Some(version) = record.version() {
+            version.raise(&self.access.device_id()?);
+        }
+        Ok(serde_json::to_vec(record).map_err(io::Error::from)?)
+    }
+
     /// Seal `record` over its file, then note it in the cached summaries.
-    fn write_record<R: Record>(&self, _lock: &WriteLock<'_>, record: &R) -> Result<(), VaultError> {
-        let json = serde_json::to_vec(record).map_err(io::Error::from)?;
+    fn write_record<R: Record>(
+        &self,
+        _lock: &WriteLock<'_>,
+        record: &mut R,
+    ) -> Result<(), VaultError> {
+        let json = self.record_plain(record)?;
         let id = record.id();
         let stamp = self.write_object(R::KIND, id, &R::path(&self.root, id), &json)?;
         let mut state = self.state();
@@ -1292,6 +1305,11 @@ impl Access {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The device this handle's writes count for, once it is known.
+    pub(crate) fn shown_device(&self) -> &OnceLock<String> {
+        &self.shared.device
+    }
+
     pub(crate) fn shown_numbers(&self) -> MutexGuard<'_, Option<Numbers>> {
         (self.shared.numbers)
             .lock()
@@ -1414,6 +1432,7 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         counts: None,
         notes: String::new(),
         from_reply: None,
+        version: Default::default(),
     }
 }
 

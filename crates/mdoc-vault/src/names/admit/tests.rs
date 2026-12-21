@@ -26,6 +26,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
         decided: Default::default(),
         renamed: Default::default(),
         changed: 1,
+        version: Default::default(),
     }
 }
 

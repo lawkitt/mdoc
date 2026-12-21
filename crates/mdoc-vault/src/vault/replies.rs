@@ -20,7 +20,7 @@ use mdoc_pii::{
     names::NameId,
     restore::{RestoredText, alias_key, parse_alias},
 };
-use std::{io, path::PathBuf};
+use std::path::PathBuf;
 
 /// The Restore extension's handle (#1091 Decision 20): it reads the
 /// manifest, Projects and Documents, and writes nothing but new AI Reply
@@ -243,7 +243,7 @@ impl Vault {
             return self.save_bound_locked(&lock, new, tokens);
         }
         let tokens = (self.owner_table(&stored.owner)?).name_tokens(&markdown, &votes, &kept);
-        let reply = Reply {
+        let mut reply = Reply {
             id: stored.id,
             tokens,
             owner: stored.owner,
@@ -251,8 +251,9 @@ impl Vault {
             source_app: stored.source_app,
             markdown,
             created: stored.created,
+            version: stored.version,
         };
-        self.write_reply(&lock, &reply)?;
+        self.write_reply(&lock, &mut reply)?;
         Ok(reply)
     }
 
@@ -262,7 +263,7 @@ impl Vault {
         new: NewReply,
         tokens: Vec<NameToken>,
     ) -> Result<Reply, VaultError> {
-        let reply = Reply {
+        let mut reply = Reply {
             id: new_id()?,
             tokens,
             owner: new.owner,
@@ -270,8 +271,9 @@ impl Vault {
             source_app: new.source_app,
             markdown: new.markdown,
             created: now(),
+            version: Default::default(),
         };
-        self.write_reply(lock, &reply)?;
+        self.write_reply(lock, &mut reply)?;
         Ok(reply)
     }
 
@@ -329,7 +331,7 @@ impl Vault {
         if !assigned {
             return Err(VaultError::NotAChoice);
         }
-        self.write_reply(&lock, &reply)?;
+        self.write_reply(&lock, &mut reply)?;
         Ok(reply)
     }
 
@@ -401,7 +403,7 @@ impl Vault {
         let mut document = super::new_document(new_id()?, new, None);
         document.from_reply = Some(reply.id.clone());
         if document.project.is_some() {
-            self.write_record(lock, &document)?;
+            self.write_record(lock, &mut document)?;
             return Ok(document);
         }
         let named: Vec<_> = (reply.tokens.iter())
@@ -421,20 +423,16 @@ impl Vault {
                 .map_err(|error| VaultError::Names(error.to_string()))
         })?;
         own.revision = 1;
+        let own = names::table_over(&self.access, &NamesTable::default(), &mut own)?;
+        let plain = self.record_plain(&mut document)?;
         let put = |kind, plain: Vec<u8>| CommitEntry::Put {
             kind,
             id: document.id.clone(),
             plain,
         };
         let entries = vec![
-            put(
-                ObjectKind::Document,
-                serde_json::to_vec(&document).map_err(io::Error::from)?,
-            ),
-            put(
-                ObjectKind::Names,
-                serde_json::to_vec(&own).map_err(io::Error::from)?,
-            ),
+            put(ObjectKind::Document, plain),
+            put(ObjectKind::Names, own),
         ];
         self.commit(lock, entries)?;
         Ok(document)
@@ -591,9 +589,9 @@ impl Vault {
     pub(super) fn write_reply(
         &self,
         _lock: &WriteLock<'_>,
-        reply: &Reply,
+        reply: &mut Reply,
     ) -> Result<(), VaultError> {
-        let json = serde_json::to_vec(reply).map_err(io::Error::from)?;
+        let json = self.record_plain(reply)?;
         let path = reply_path(&self.root, &reply.id);
         let stamp = self.write_object(ObjectKind::Reply, &reply.id, &path, &json)?;
         let mut state = self.state();

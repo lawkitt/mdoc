@@ -1,6 +1,6 @@
 # Cross-device Vault transfer by sealed bundle
 
-Status: Accepted, 2026-11-23; amended 2026-12-21 ([#1961](https://github.com/lawkitt/mdoc/issues/1961)).
+Status: Accepted, 2026-11-23; amended 2026-12-21 ([#1961](https://github.com/lawkitt/mdoc/issues/1961), [#1962](https://github.com/lawkitt/mdoc/issues/1962)).
 
 ## Why
 
@@ -8,7 +8,7 @@ People scan on a phone and continue on a desktop; transfer is also the only way 
 
 The sender builds one bundle sealed under a one-time pairing key. Either device shows the key as a QR, since a desktop cannot scan a phone; between desktops it is pasted. The bundle travels over a direct local-network connection, or as a file the user moves. Sealing makes the carrier irrelevant; neither route adds a dependency or a third party.
 
-Projects merge by identity id, each copy numbering in its own range ([ADR 0133](0133-an-identity-carries-one-id-everywhere.md)). An alias still pointing at two identities makes a separate copy: rewriting cannot reach text sent to an AI, and a late reply would restore as the wrong person. The bundle carries the exit records too: replies restore by them ([ADR 0134](0134-names-belong-to-the-project.md)). Each document records the hash of its last transfer, to tell one-sided edits from two-sided.
+Projects merge by identity id, each copy numbering in its own range ([ADR 0133](0133-an-identity-carries-one-id-everywhere.md)). An alias still pointing at two identities makes a separate copy: rewriting cannot reach text sent to an AI, and a late reply would restore as the wrong person. The bundle carries the exit records too: replies restore by them ([ADR 0134](0134-names-belong-to-the-project.md)). Each name, document and reply counts its changes per device, to tell one-sided edits from two-sided ([names-commit.md](../specs/names-commit.md), Versions).
 
 ## Rejected
 

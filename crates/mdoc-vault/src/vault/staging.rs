@@ -118,8 +118,8 @@ impl Vault {
             {
                 return Err(VaultError::Crashed);
             }
-            let document = new_document(id.clone(), new, Some(Original { sha256, len, info }));
-            self.write_record(&lock, &document)?;
+            let mut document = new_document(id.clone(), new, Some(Original { sha256, len, info }));
+            self.write_record(&lock, &mut document)?;
             Ok(document)
         })();
         if !matches!(published, Ok(_) | Err(VaultError::Crashed)) {

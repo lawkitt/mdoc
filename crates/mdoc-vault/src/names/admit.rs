@@ -6,7 +6,7 @@
 use super::{Holds, Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
-    names::{By, Decision, NameError, NameId, NameRef, Numbers, Wording, WordingId},
+    names::{By, Decision, NameError, NameId, NameRef, Numbers, Version, Wording, WordingId},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -281,6 +281,7 @@ fn admit_into(
                 decided: Decision::default(),
                 renamed: Decision::default(),
                 changed,
+                version: Version::default(),
             });
         }
         let held = (to.names.iter_mut().find(|held| held.id == name.id)).expect("a held name");

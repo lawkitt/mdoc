@@ -195,7 +195,7 @@ impl Vault {
         })?;
         if table != stored {
             table.revision = stored.revision + 1;
-            if let Err(error) = names::write_table(&self.access, owner, &table) {
+            if let Err(error) = names::write_table(&self.access, owner, &stored, &mut table) {
                 if let (Some(door), Ok(now)) = (
                     self.name_doors().get(owner),
                     names::read_table(&self.access, owner),

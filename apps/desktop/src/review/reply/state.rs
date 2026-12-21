@@ -372,6 +372,7 @@ mod tests {
             source_app: None,
             markdown: "PERSON_1 wrote.".into(),
             created: 0,
+            version: Default::default(),
             tokens: vec![mdoc_vault::NameToken {
                 start: 0,
                 end: 8,

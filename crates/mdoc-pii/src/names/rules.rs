@@ -3,7 +3,8 @@
 //! under `.lock`; a refused action returns before it changes anything, and
 //! the door writes the table only when it changed.
 use super::{
-    Giver, Held, HeldAs, How, NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
+    Giver, Held, HeldAs, How, NameError, NameId, NameRef, NameStep, NameStepKind, Named, Version,
+    WordingId,
     table::{By, Decision, Holds, Name, NamesTable, Wording},
     valid_alias,
 };
@@ -87,6 +88,7 @@ impl NamesTable {
             decided: Decision::default(),
             renamed: Decision::default(),
             changed,
+            version: Version::default(),
         });
         Ok(self.names.len() - 1)
     }

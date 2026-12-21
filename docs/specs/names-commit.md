@@ -152,6 +152,18 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   the review of a document not stored yet, which nothing can have moved.
 - Both read from the owner's one `VaultNames`.
 
+## Versions
+
+- Each name of a table, each document and each AI Reply keeps a version: one
+  count per device that changed it, under the id in `device.enc`. A transfer
+  tells by it an edit on one device from edits on both
+  ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)).
+- The write raises it, over the stored version: no caller does, and a stale
+  copy lowers none. A document or reply is raised by each write of it, a name
+  only by a write that changes it.
+- A version compares copies of one record of one owner: a name's in a table
+  it joins starts there.
+
 ## Before the Vault
 
 - A phone's `DocumentSession` names what it finds before
