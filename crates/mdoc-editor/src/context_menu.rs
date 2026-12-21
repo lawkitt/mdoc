@@ -310,10 +310,11 @@ impl EditorState {
     /// The host's selection action as the first right-click item.
     fn selection_action_item(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let action = self.live_selection_action()?.clone();
+        let label = (self.selection_label)(action.menu_label);
         let muted = self.menu_look().fg.opacity(0.55);
         let id = "menu-selection-action";
         let row = match action.disabled {
-            None => self.menu_row(id, action.menu_label.clone(), cx, |_, _, cx| {
+            None => self.menu_row(id, label.clone(), cx, |_, _, cx| {
                 cx.emit(EditorEvent::SelectionAction);
             }),
             Some(_) => (div().id(id).flex_shrink_0())
@@ -331,7 +332,7 @@ impl EditorState {
                         .items_center()
                         .justify_between()
                         .gap(px(16.))
-                        .child(action.menu_label)
+                        .child(label)
                         .child(
                             div()
                                 .text_size(px(11.))
@@ -339,7 +340,11 @@ impl EditorState {
                                 .child(action.shortcut),
                         ),
                 )
-                .children((action.disabled).map(|reason| div().text_size(px(11.)).child(reason))),
+                .children(action.disabled.map(|reason| {
+                    div()
+                        .text_size(px(11.))
+                        .child((self.selection_label)(reason))
+                })),
         )
     }
 

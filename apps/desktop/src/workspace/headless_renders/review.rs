@@ -161,6 +161,8 @@ fn selection_pill(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         })
     };
     let before = select(d)?;
+    // Switch after selecting: the editor keeps the existing action.
+    super::languages::select(d, "ru")?;
     d.capture("selection-pill")?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
@@ -177,6 +179,7 @@ fn selection_pill(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     d.change(|_, window, cx| view.update(cx, |v, cx| v.toggle_selection_menu(window, cx)))?;
     d.capture("selection-category-menu")?;
     d.key("escape")?;
+    super::languages::select(d, "en")?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             let editor = v.editor.read(cx).focus_handle(cx);

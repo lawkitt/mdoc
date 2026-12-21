@@ -106,7 +106,7 @@ impl DocumentView {
         }
         let (view, text) = (view.downgrade(), text.to_owned());
         vec![gpui_pdf::SelectionItem {
-            label: text::REPLACE_WITH_ALIAS.into(),
+            label: crate::i18n::t(text::REPLACE_WITH_ALIAS).into(),
             run: Rc::new(move |window, cx| {
                 view.update(cx, |this, cx| this.replace_from_source(&text, window, cx))
                     .ok();

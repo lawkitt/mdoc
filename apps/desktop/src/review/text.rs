@@ -613,7 +613,7 @@ pub(super) const NO_NAMES_REPLACED: &str = "No names in this document are replac
 
 /// A selection's copy that replaces its proposals first.
 pub(super) fn replace_and_copy_selection(proposals: usize) -> String {
-    format!("Replace {} and Copy", proposals)
+    crate::i18n::phrase("Replace {n} and Copy", &[("n", &proposals)])
 }
 
 // ---- The clipboard ------------------------------------------------------------------------------
