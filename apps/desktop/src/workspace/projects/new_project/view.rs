@@ -1,5 +1,6 @@
 //! New Project's view: the sheet that asks for the name.
 
+use crate::i18n::t;
 use crate::ui;
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -46,7 +47,7 @@ impl Workspace {
                             "new-project-sheet",
                             theme,
                             gpui::Role::Dialog,
-                            text::NEW_PROJECT,
+                            t(text::NEW_PROJECT),
                             &self.project_ui.new_project_group,
                             None,
                         )
@@ -91,8 +92,8 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .child(ui::card_title(text::NEW_PROJECT))
-                        .child(ui::card_text(text::NEW_PROJECT_NOTE, theme))
+                        .child(ui::card_title(t(text::NEW_PROJECT)))
+                        .child(ui::card_text(t(text::NEW_PROJECT_NOTE), theme))
                         .child(
                             div()
                                 .border_1()
@@ -104,16 +105,18 @@ impl Workspace {
                         .child(
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .justify_end()
                                 .gap_2()
                                 .pt_1()
                                 .child(
                                     ui::action_control(
                                         "new-project-cancel",
-                                        crate::ui::text::CANCEL,
+                                        t(crate::ui::text::CANCEL),
                                         theme,
                                         true,
                                     )
+                                    .whitespace_nowrap()
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "new-project-cancel".into())
                                     })
@@ -124,10 +127,11 @@ impl Workspace {
                                 .child(
                                     ui::primary_button(
                                         "new-project-create",
-                                        text::CREATE,
+                                        t(text::CREATE),
                                         theme,
                                         named,
                                     )
+                                    .whitespace_nowrap()
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "new-project-create".into())
                                     })

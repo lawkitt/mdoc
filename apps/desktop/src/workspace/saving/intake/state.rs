@@ -2,6 +2,7 @@
 //! needs conversion, the import's staged files and steps, and what an
 //! import error says. No GPUI.
 
+use crate::i18n::t;
 use crate::workspace::saving::text;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::SourceKind;
@@ -87,7 +88,7 @@ pub(super) fn import_error(error: &mdoc_vault::VaultError) -> String {
         mdoc_vault::VaultError::NotFound {
             kind: mdoc_vault::ObjectKind::Project,
             ..
-        } => text::PROJECT_GONE.into(),
+        } => t(text::PROJECT_GONE).into(),
         error => error.to_string(),
     }
 }

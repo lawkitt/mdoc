@@ -3,6 +3,7 @@
 //! Project; open Unfiled ones move into it.
 
 use super::{FolderProject, SheetFocus};
+use crate::i18n::localized;
 use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
@@ -361,8 +362,11 @@ impl Workspace {
                 self.fill_folder_project(sheet, id, window, cx);
             }
             Err(error) => {
-                self.notices
-                    .post(text::could_not_become_project(sheet.name(), &error));
+                self.notices.post(localized(
+                    "“{folder}” could not become a Project: {error}",
+                    &[("folder", &sheet.name()), ("error", &error)],
+                    || text::could_not_become_project(sheet.name(), &error),
+                ));
                 self.open_ticked(&sheet, None, window, cx);
                 self.show_next_folder(window, cx);
             }

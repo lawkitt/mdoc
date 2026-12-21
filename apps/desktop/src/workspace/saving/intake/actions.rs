@@ -6,6 +6,7 @@ use super::state::{
     Admitted, Repeats, Staged, Step, file_name, import_error, needs_conversion, source_kind,
 };
 use crate::document::OcrState;
+use crate::i18n::t;
 use crate::workspace::projects;
 use crate::workspace::saving::text;
 use crate::workspace::{TabRecord, Workspace};
@@ -139,9 +140,9 @@ impl Workspace {
             &question,
             Some(&detail),
             &[
-                gpui::PromptButton::new(text::OPEN_EXISTING),
-                gpui::PromptButton::new(text::IMPORT_AGAIN),
-                gpui::PromptButton::cancel(crate::ui::text::CANCEL),
+                gpui::PromptButton::new(t(text::OPEN_EXISTING)),
+                gpui::PromptButton::new(t(text::IMPORT_AGAIN)),
+                gpui::PromptButton::cancel(t(crate::ui::text::CANCEL)),
             ],
             window,
             cx,

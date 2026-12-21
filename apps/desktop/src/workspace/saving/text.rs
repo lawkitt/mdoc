@@ -39,19 +39,21 @@ pub(crate) fn closed_not_saved(error: impl std::fmt::Display) -> String {
 
 /// Files imported before: the question and its detail.
 pub(crate) fn repeats_question(repeats: &[String]) -> (String, String) {
+    use crate::i18n::{phrase, t};
     match repeats {
         [one] => (
-            format!("“{one}” is already in mdoc"),
-            "Open the document you imported before, or import the file again as a new \
-                 document."
-                .to_string(),
+            phrase("“{one}” is already in mdoc", &[("one", one)]),
+            t("Open the document you imported before, or import the file again as a new document.")
+                .into(),
         ),
         many => (
-            format!("{} files are already in mdoc", many.len()),
+            phrase("{n} files are already in mdoc", &[("n", &many.len())]),
             format!(
-                "{}\n\nOpen the documents you imported before, or import the files again \
-                     as new documents. Other files open either way.",
-                many.join("\n")
+                "{}\n\n{}",
+                many.join("\n"),
+                t(
+                    "Open the documents you imported before, or import the files again as new documents. Other files open either way."
+                )
             ),
         ),
     }
@@ -65,13 +67,16 @@ pub(crate) fn could_not_import(failed: &[(String, String)]) -> String {
         .iter()
         .map(|(name, error)| format!("{name} ({error})"))
         .collect();
-    format!("Could not import: {}", names.join(", "))
+    crate::i18n::phrase("Could not import: {items}", &[("items", &names.join(", "))])
 }
 /// An import into a Project deleted meanwhile.
 pub(crate) const PROJECT_GONE: &str = "Its Project no longer exists.";
 /// Files of no supported kind.
 pub(crate) fn unsupported_skipped(names: &[String]) -> String {
-    format!("Unsupported files skipped: {}", names.join(", "))
+    crate::i18n::phrase(
+        "Unsupported files skipped: {items}",
+        &[("items", &names.join(", "))],
+    )
 }
 
 // ---- The live views ---------------------------------------------------------

@@ -2,6 +2,7 @@
 //! crash report's bar and the update card.
 
 use super::text;
+use crate::i18n::t;
 use crate::ui::{self, style};
 use crate::workspace::Workspace;
 use gpui::prelude::*;
@@ -44,25 +45,25 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .text_color(palette.header_fg)
-                                .child(text::HAD_A_PROBLEM),
+                                .child(t(text::HAD_A_PROBLEM)),
                         )
                         .when(!open, |v| {
                             v.child(
-                                action("crash-preview", text::SEE_WHAT_WOULD_BE_SENT).on_click(
+                                action("crash-preview", t(text::SEE_WHAT_WOULD_BE_SENT)).on_click(
                                     cx.listener(|this, _, _, cx| this.preview_crash_report(cx)),
                                 ),
                             )
                         })
                         .when(open, |v| {
                             v.child(
-                                action("crash-send", text::SEND)
-                                    .tooltip(style::tooltip(text::SEND_TIP.into(), theme))
+                                action("crash-send", t(text::SEND))
+                                    .tooltip(style::tooltip(t(text::SEND_TIP).into(), theme))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.send_crash_report(&send_report, cx)
                                     })),
                             )
                             .child(
-                                action("crash-copy", text::COPY).on_click(cx.listener(
+                                action("crash-copy", t(text::COPY)).on_click(cx.listener(
                                     move |this, _, _, cx| {
                                         this.copy_crash_report(copy_report.clone(), cx)
                                     },
@@ -70,7 +71,7 @@ impl Workspace {
                             )
                         })
                         .child(
-                            action("crash-dismiss", crate::ui::text::DISMISS).on_click(
+                            action("crash-dismiss", t(crate::ui::text::DISMISS)).on_click(
                                 cx.listener(|this, _, _, cx| this.finish_crash_report(cx)),
                             ),
                         ),
@@ -114,7 +115,7 @@ impl Workspace {
                             v.debug_selector(|| "dismiss-session-notice".into())
                         })
                         .flex_shrink_0()
-                        .aria_label(text::DISMISS_NOTICE)
+                        .aria_label(t(text::DISMISS_NOTICE))
                         .text_color(theme.palette().secondary)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.notices.dismiss();
@@ -216,14 +217,14 @@ impl Workspace {
                                             ))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(p.text)
-                                            .child(text::NOTICES),
+                                            .child(t(text::NOTICES)),
                                     )
                                     .child(
                                         ui::control("close-notices", "×", theme, true)
                                             .when(cfg!(test), |v| {
                                                 v.debug_selector(|| "close-notices".into())
                                             })
-                                            .aria_label(text::CLOSE_NOTICES)
+                                            .aria_label(t(text::CLOSE_NOTICES))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.close_notices(window, cx);
                                             })),

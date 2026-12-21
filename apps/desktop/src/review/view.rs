@@ -3,23 +3,10 @@
 //! parent controller.
 use super::text;
 use super::{Popup, ReviewUi};
-use crate::i18n::{phrase, t};
+pub(super) use crate::i18n::localized;
+use crate::i18n::t;
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, App, Context, Window, div, prelude::*, px};
-
-/// Keep the original English formatter, including its singular and plural
-/// forms, whenever the current language has no template for a review label.
-pub(super) fn localized(
-    key: &'static str,
-    values: &[(&str, &dyn std::fmt::Display)],
-    english: impl FnOnce() -> String,
-) -> String {
-    if crate::i18n::translation(key).is_some() {
-        phrase(key, values)
-    } else {
-        english()
-    }
-}
 
 pub(super) fn counted(
     key: &'static str,

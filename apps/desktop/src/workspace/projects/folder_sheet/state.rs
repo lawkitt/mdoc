@@ -2,6 +2,7 @@
 //! opens. Plain state, with no GPUI and no file reads: the files with their
 //! ticks and the 20-file cap, the keyboard cursor, and the folders waiting
 //! for their turn.
+use crate::i18n::{Language, localized, phrase, t};
 use crate::workspace::projects::text;
 use std::{collections::VecDeque, path::PathBuf};
 
@@ -24,16 +25,39 @@ impl DroppedFolder {
     pub fn skipped(&self) -> Option<String> {
         let mut parts = Vec::new();
         if self.skipped_folders > 0 {
-            parts.push(text::subfolders(self.skipped_folders));
+            parts.push(localized(
+                "{n} subfolders",
+                &[("n", &self.skipped_folders)],
+                || text::subfolders(self.skipped_folders),
+            ));
         }
         if self.skipped_hidden > 0 {
-            parts.push(text::hidden_files(self.skipped_hidden));
+            parts.push(localized(
+                "{n} hidden files",
+                &[("n", &self.skipped_hidden)],
+                || text::hidden_files(self.skipped_hidden),
+            ));
         }
-        (!parts.is_empty()).then(|| text::skipped(&parts))
+        (!parts.is_empty()).then(|| {
+            localized("Skipped: {items}", &[("items", &parts.join(", "))], || {
+                text::skipped(&parts)
+            })
+        })
     }
 
     /// The notice for a folder with nothing to open: no sheet shows.
     pub fn empty_notice(&self) -> String {
+        if Language::active() != Language::default() {
+            let mut message = phrase(
+                "“{folder}” has no supported files",
+                &[("folder", &self.name)],
+            );
+            if let Some(skipped) = self.skipped() {
+                message.push_str(" · ");
+                message.push_str(&skipped);
+            }
+            return message;
+        }
         let mut notes = vec![text::no_supported_files(&self.name)];
         if self.skipped_folders > 0 {
             notes.push(text::subfolders_inside_skipped(
@@ -61,8 +85,10 @@ impl Status {
     pub fn label(&self) -> Option<String> {
         match self {
             Self::New => None,
-            Self::Open => Some(text::ALREADY_OPEN.into()),
-            Self::InProject(name) => Some(text::in_project(name)),
+            Self::Open => Some(t(text::ALREADY_OPEN).into()),
+            Self::InProject(name) => Some(localized("In “{name}”", &[("name", name)], || {
+                text::in_project(name)
+            })),
         }
     }
 }
@@ -159,8 +185,10 @@ impl Sheet {
     }
     pub fn primary_label(&self) -> String {
         match &self.target {
-            Some(target) => text::add_to(&target.name),
-            None => text::OPEN_AS_NEW_PROJECT.into(),
+            Some(target) => localized("Add to “{name}”", &[("name", &target.name)], || {
+                text::add_to(&target.name)
+            }),
+            None => t(text::OPEN_AS_NEW_PROJECT).into(),
         }
     }
     pub fn ticked(&self) -> Vec<PathBuf> {

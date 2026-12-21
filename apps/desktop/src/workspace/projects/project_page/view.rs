@@ -2,7 +2,7 @@
 //! segments, with the ⋯ menu. It reads the owner's methods, never the Vault.
 
 use super::state::{Place, Segment, project_counts};
-use crate::i18n::t;
+use crate::i18n::{localized, t};
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -376,7 +376,11 @@ impl Workspace {
                 .into_any_element(),
             None => self
                 .page_control("project-page-rename", project.name.clone(), cx)
-                .aria_label(text::rename(&project.name))
+                .aria_label(localized(
+                    "Rename {name}",
+                    &[("name", &project.name)],
+                    || text::rename(&project.name),
+                ))
                 // Its width is its name's: focus rings the name, not the row.
                 .flex_shrink(1.)
                 .min_w_0()
@@ -416,7 +420,11 @@ impl Workspace {
                     .child(
                         self.page_more(
                             "project-page-menu",
-                            text::actions_for(&project.name),
+                            localized(
+                                "Actions for Project {name}",
+                                &[("name", &project.name)],
+                                || text::actions_for(&project.name),
+                            ),
                             MenuOf::Project(menu),
                             None,
                             cx,
@@ -651,7 +659,9 @@ impl Workspace {
         let more = self
             .page_more(
                 format!("project-document-menu-{index}"),
-                text::actions_for_document(&title),
+                localized("Actions for “{title}”", &[("title", &title)], || {
+                    text::actions_for_document(&title)
+                }),
                 of.clone(),
                 Some(row.clone()),
                 cx,
@@ -784,7 +794,11 @@ impl Workspace {
                     .child(
                         self.page_more(
                             format!("project-reply-menu-{index}"),
-                            text::actions_for_reply(&reply.title),
+                            localized(
+                                "Actions for the reply “{title}”",
+                                &[("title", &reply.title)],
+                                || text::actions_for_reply(&reply.title),
+                            ),
                             MenuOf::Reply(reply.id.clone()),
                             Some(row),
                             cx,
@@ -862,7 +876,7 @@ impl Workspace {
                     page.scroll.clone(),
                 ))
                 .child(
-                    self.page_control("project-page-add", text::ADD_A_NAME, cx)
+                    self.page_control("project-page-add", t(text::ADD_A_NAME), cx)
                         .on_click(cx.listener(|this, _, _, cx| this.add_page_name(cx))),
                 ),
         );
@@ -876,7 +890,7 @@ impl Workspace {
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::CATEGORIES_NOTE),
+                    .child(t(text::CATEGORIES_NOTE)),
             )
             .child(
                 div().flex().flex_wrap().gap_2().children(
@@ -896,7 +910,7 @@ impl Workspace {
                                     "",
                                     cx,
                                 ),
-                                category.detection_label(),
+                                t(category.detection_label()),
                                 theme.category(category),
                                 on,
                                 theme,
@@ -929,12 +943,12 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_2()
-            .child(section(text::ALWAYS_AND_NEVER))
+            .child(section(t(text::ALWAYS_AND_NEVER)))
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::LISTS_NOTE),
+                    .child(t(text::LISTS_NOTE)),
             );
         // Each list's wordings, with the category of an Always one.
         type Entries = Vec<(String, Option<&'static str>)>;
@@ -945,7 +959,7 @@ impl Workspace {
                     .lists
                     .always
                     .iter()
-                    .map(|e| (e.wording.clone(), Some(e.category().label())))
+                    .map(|e| (e.wording.clone(), Some(t(e.category().label()))))
                     .collect(),
             ),
             (
@@ -966,9 +980,9 @@ impl Workspace {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
                     .child(if always {
-                        text::ALWAYS_REPLACE
+                        t(text::ALWAYS_REPLACE)
                     } else {
-                        text::NEVER_REPLACE
+                        t(text::NEVER_REPLACE)
                     }),
             );
             if entries.is_empty() {
@@ -977,9 +991,9 @@ impl Workspace {
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(if always {
-                            text::NO_ALWAYS
+                            t(text::NO_ALWAYS)
                         } else {
-                            text::NO_NEVER
+                            t(text::NO_NEVER)
                         }),
                 );
             }
@@ -1001,7 +1015,11 @@ impl Workspace {
                         }))
                         .child(
                             self.page_control(SharedString::from(control), t(text::REMOVE), cx)
-                                .aria_label(text::remove_named(&wording))
+                                .aria_label(localized(
+                                    "Remove “{wording}”",
+                                    &[("wording", &wording)],
+                                    || text::remove_named(&wording),
+                                ))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.remove_project_list_entry(&id, always, &remove, cx)
                                 })),

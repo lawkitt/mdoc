@@ -3,6 +3,7 @@
 
 use super::state::unused_name;
 use super::{NewProjectJob, NewProjectSheet};
+use crate::i18n::{localized, t};
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -46,8 +47,8 @@ impl Workspace {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_key_context("ProjectName")
-                .with_placeholder(text::PROJECT_NAME)
-                .with_label(text::NAME)
+                .with_placeholder(t(text::PROJECT_NAME))
+                .with_label(t(text::NAME))
         });
         let changes = cx.subscribe(&input, |_, _, _: &SearchInputEvent, cx| cx.notify());
         let focus = input.read(cx).focus_handle(cx);
@@ -138,7 +139,11 @@ impl Workspace {
             // The sheet has gone: the bell opens with the reason, even if
             // it was closed over an earlier notice.
             Err(error) => {
-                let effect = self.notices.post_now(text::could_not_create(&name, &error));
+                let effect = self.notices.post_now(localized(
+                    "Could not create “{name}”: {error}",
+                    &[("name", &name), ("error", &error)],
+                    || text::could_not_create(&name, &error),
+                ));
                 self.carry_out_notices(effect);
             }
         }

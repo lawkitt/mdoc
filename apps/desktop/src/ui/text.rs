@@ -57,6 +57,9 @@ pub(crate) fn megabytes_of(
 
 /// The header bell's label: how many notices wait.
 pub(crate) fn notices(count: usize) -> String {
+    if crate::i18n::translation("{n} notices").is_some() {
+        return crate::i18n::phrase("{n} notices", &[("n", &count)]);
+    }
     if count == 1 {
         "1 notice".to_string()
     } else {

@@ -196,6 +196,7 @@ impl ConfirmDialog {
         };
         control
             .paint_in_place()
+            .whitespace_nowrap()
             .when(cfg!(test), |v| {
                 let label = button.label().to_string();
                 v.debug_selector(move || format!("confirm-{label}"))
@@ -252,6 +253,7 @@ impl Render for ConfirmDialog {
                 // Quiet.md's dialog: 24 in, its parts 8 apart and the
                 // buttons 16 below them.
                 .w(px(super::tokens::DIALOG_WIDTH))
+                .max_w_full()
                 .p_6()
                 .flex()
                 .flex_col()
@@ -295,6 +297,7 @@ impl Render for ConfirmDialog {
                         .items_center()
                         .gap_2()
                         .pt_2()
+                        .flex_wrap()
                         .children(leading)
                         .when(cfg!(target_os = "macos"), |v| v.child(div().flex_1()))
                         .children(trailing)

@@ -340,13 +340,13 @@ impl Workspace {
                         div()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_DISPLAY))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(text::VAULT_NEEDS_A_RECOVERY_KEY),
+                            .child(crate::i18n::t(text::VAULT_NEEDS_A_RECOVERY_KEY)),
                     )
                     .child(
                         div()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
                             .text_color(p.header_muted)
-                            .child(text::RECOVERY_WHY),
+                            .child(crate::i18n::t(text::RECOVERY_WHY)),
                     ),
             )
             .child(self.drop_zone(cx))

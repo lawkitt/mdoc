@@ -2,6 +2,7 @@
 //! files as checkboxes, with Open as New Project (or Add to “X”), Open
 //! files and Cancel.
 
+use crate::i18n::{localized, t};
 use crate::ui;
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -85,13 +86,16 @@ impl Workspace {
         });
         let ticked = sheet.ticked_count();
         let total = sheet.rows().len();
-        let count = text::selected(ticked, total);
-        let (note, refused) = if sheet.refused() {
-            (text::with_cap_note(&count, CAP_NOTE), true)
-        } else if sheet.over_cap() {
-            (text::with_cap_note(&count, CAP_NOTE), false)
+        let count = localized(
+            "{ticked} of {total} selected",
+            &[("ticked", &ticked), ("total", &total)],
+            || text::selected(ticked, total),
+        );
+        let refused = sheet.refused();
+        let note = if refused || sheet.over_cap() {
+            text::with_cap_note(&count, t(CAP_NOTE))
         } else {
-            (count, false)
+            count
         };
         let enabled = ticked > 0;
         let primary = sheet.primary_label();
@@ -109,7 +113,11 @@ impl Workspace {
                             "folder-sheet",
                             theme,
                             gpui::Role::Dialog,
-                            text::open_folder(sheet.name()),
+                            localized(
+                                "Open folder “{folder}”",
+                                &[("folder", &sheet.name())],
+                                || text::open_folder(sheet.name()),
+                            ),
                             &focus.group,
                             Some("FolderSheet"),
                         )
@@ -148,7 +156,7 @@ impl Workspace {
                             div()
                                 .id("folder-sheet-list")
                                 .role(gpui::Role::List)
-                                .aria_label(text::FILES)
+                                .aria_label(t(text::FILES))
                                 .track_scroll(&focus.scroll)
                                 .overflow_y_scroll()
                                 .max_h(list_height)
@@ -175,16 +183,18 @@ impl Workspace {
                         .child(
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .justify_end()
                                 .gap_2()
                                 .pt_1()
                                 .child(
                                     ui::action_control(
                                         "folder-cancel",
-                                        crate::ui::text::CANCEL,
+                                        t(crate::ui::text::CANCEL),
                                         theme,
                                         true,
                                     )
+                                    .whitespace_nowrap()
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "folder-cancel".into())
                                     })
@@ -195,10 +205,11 @@ impl Workspace {
                                 .child(
                                     ui::action_control(
                                         "folder-open-files",
-                                        text::OPEN_FILES,
+                                        t(text::OPEN_FILES),
                                         theme,
                                         enabled,
                                     )
+                                    .whitespace_nowrap()
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "folder-open-files".into())
                                     })

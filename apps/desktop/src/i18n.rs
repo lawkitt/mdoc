@@ -90,6 +90,20 @@ pub(crate) fn translation(english: &str) -> Option<&'static str> {
     Language::active().translation(english)
 }
 
+/// Keep the original English formatter, including its singular and plural
+/// forms, whenever the current language has no template for a review label.
+pub(crate) fn localized(
+    key: &'static str,
+    values: &[(&str, &dyn std::fmt::Display)],
+    english: impl FnOnce() -> String,
+) -> String {
+    if translation(key).is_some() {
+        phrase(key, values)
+    } else {
+        english()
+    }
+}
+
 /// Substitute named values in translation order. Never interpret braces in
 /// a title, project name or any other inserted value as another placeholder.
 pub(crate) fn phrase(english: &'static str, values: &[(&str, &dyn std::fmt::Display)]) -> String {

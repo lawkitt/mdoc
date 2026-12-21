@@ -1,10 +1,25 @@
 //! Projects' view: the Open Project list.
 
 use super::text;
+use crate::i18n::{Language, localized, phrase, t};
 use crate::workspace::Workspace;
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, div, prelude::*, px};
 use std::collections::HashSet;
+
+fn list_row_detail(names: usize, documents: usize, open: bool) -> String {
+    if Language::active() == Language::default() {
+        return text::list_row_detail(names, documents, open);
+    }
+    let mut parts = vec![
+        phrase("{n} names", &[("n", &names)]),
+        phrase("{n} documents", &[("n", &documents)]),
+    ];
+    if open {
+        parts.push(t("open").into());
+    }
+    parts.join(" · ")
+}
 
 impl Workspace {
     /// File → Open Project…: every Project, pinned then most recent.
@@ -54,7 +69,9 @@ impl Workspace {
                         .tab_index(0)
                         .tab_stop(true)
                         .role(gpui::Role::Button)
-                        .aria_label(text::open_named(&summary.name))
+                        .aria_label(localized("Open {name}", &[("name", &summary.name)], || {
+                            text::open_named(&summary.name)
+                        }))
                         .rounded(px(crate::ui::tokens::RADIUS_SMALL))
                         .flex_1()
                         .min_w_0()
@@ -66,7 +83,7 @@ impl Workspace {
                             div()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(palette.header_muted)
-                                .child(text::list_row_detail(
+                                .child(list_row_detail(
                                     names,
                                     documents,
                                     open.contains(&summary.id),
@@ -80,7 +97,7 @@ impl Workspace {
                         ui::destructive(
                             ui::control(
                                 gpui::SharedString::from(format!("delete-project-{}", summary.id)),
-                                text::DELETE,
+                                t(text::DELETE),
                                 theme,
                                 true,
                             ),
@@ -128,10 +145,10 @@ impl Workspace {
                     .items_center()
                     .px_2()
                     .pb_1()
-                    .child(div().flex_1().child(text::OPEN_PROJECT))
+                    .child(div().flex_1().child(t(text::OPEN_PROJECT)))
                     .child(
                         ui::control("close-project-list", "×", theme, true)
-                            .aria_label(text::CLOSE_PROJECT_LIST)
+                            .aria_label(t(text::CLOSE_PROJECT_LIST))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_project_list(window, cx);
                             })),
@@ -147,7 +164,7 @@ impl Workspace {
                         .py_2()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(palette.header_muted)
-                        .child(text::NO_PROJECTS),
+                        .child(t(text::NO_PROJECTS)),
                 )
             })
             .children(rows)
@@ -161,10 +178,10 @@ impl Workspace {
                         .py_2()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(palette.header_muted)
-                        .child(text::LOCKED),
+                        .child(t(text::LOCKED)),
                 )
                 .child(
-                    ui::control("project-list-unlock", text::UNLOCK, theme, true)
+                    ui::control("project-list-unlock", t(text::UNLOCK), theme, true)
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "project-list-unlock".into())
                         })
