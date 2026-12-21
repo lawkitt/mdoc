@@ -115,7 +115,7 @@ impl Workspace {
                     .px_2()
                     .py_1()
                     .text_color(palette.header_muted)
-                    .child(super::text::DOCUMENTS_ONCE_VAULT_OPENS)
+                    .child(crate::i18n::t(super::text::DOCUMENTS_ONCE_VAULT_OPENS))
                     .into_any_element(),
             ];
         }

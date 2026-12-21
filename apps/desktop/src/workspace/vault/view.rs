@@ -5,6 +5,7 @@
 use super::keychain_preview::preview;
 use super::text;
 use super::{OpenWithRecoveryKey, RECOVERY_FIELD};
+use crate::i18n::t;
 use crate::workspace::Workspace;
 use crate::{
     ui,
@@ -224,17 +225,17 @@ impl Workspace {
                         .text_color(p.secondary),
                 )
                 .child(if denied {
-                    text::NEEDS_KEYCHAIN
+                    t(text::NEEDS_KEYCHAIN)
                 } else {
-                    text::LOCKED
+                    t(text::LOCKED)
                 })
                 .child(
                     ui::primary_button(
                         "unlock-vault",
                         if denied {
-                            text::TRY_AGAIN
+                            t(text::TRY_AGAIN)
                         } else {
-                            text::UNLOCK
+                            t(text::UNLOCK)
                         },
                         theme,
                         true,

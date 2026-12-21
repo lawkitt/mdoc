@@ -98,7 +98,7 @@ impl Workspace {
                         .py_1()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .text_color(p.header_muted)
-                        .child(text::NO_HEADINGS),
+                        .child(crate::i18n::t(text::NO_HEADINGS)),
                 )
                 .into_any_element();
         }

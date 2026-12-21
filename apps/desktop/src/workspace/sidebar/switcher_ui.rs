@@ -81,7 +81,7 @@ impl Workspace {
                             .key_context(SWITCHER_CONTEXT)
                             .track_focus(&self.sidebar_controls.switcher_focus)
                             .role(gpui::Role::ListBox)
-                            .aria_label(super::text::RECENT_DOCUMENTS)
+                            .aria_label(crate::i18n::t(super::text::RECENT_DOCUMENTS))
                             .w(px(360.))
                             .p_1()
                             .flex()
@@ -95,7 +95,7 @@ impl Workspace {
                                         crate::ui::tokens::TEXT_CAPTION,
                                     ))
                                     .text_color(palette.header_muted)
-                                    .child(super::text::RECENT_DOCUMENTS),
+                                    .child(crate::i18n::t(super::text::RECENT_DOCUMENTS)),
                             )
                             .children(rows)
                             .on_modifiers_changed(cx.listener(

@@ -631,33 +631,13 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .pt(px(2.))
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_size(crate::ui::tokens::text(
-                                            crate::ui::tokens::TEXT_LEAD,
-                                        ))
-                                        .line_height(px(CARD_TITLE_LINE))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(p.header_fg)
-                                        .line_clamp(2)
-                                        .text_ellipsis()
-                                        .child(name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .text_size(crate::ui::tokens::text(
-                                            crate::ui::tokens::TEXT_SMALL,
-                                        ))
-                                        .text_color(p.header_muted)
-                                        .child(div().min_w_0().truncate().child(counts))
-                                        .when(sample, |v| v.child(sample_tag(theme))),
-                                ),
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_LEAD))
+                                .line_height(px(CARD_TITLE_LINE))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(p.header_fg)
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .child(name.clone()),
                         )
                         .child(
                             self.object_more(
@@ -674,20 +654,37 @@ impl Workspace {
                             .flex_shrink_0(),
                         ),
                 )
+                // Let translated counts use the card's full width, including
+                // the space below the folder and menu buttons.
+                .child(
+                    div()
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(p.header_muted)
+                        .child(counts)
+                        .when(sample && try_sample.is_none(), |v| {
+                            v.child(sample_tag(theme))
+                        }),
+                )
                 .child(match try_sample {
                     // The sample's way in, where a status would be: the
                     // card's own words, the whole card its button.
-                    Some(_) => self.card_foot(
-                        div()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(p.header_fg)
-                            .child(format!(
-                                "{} →",
-                                crate::i18n::t(crate::workspace::sample::TRY)
-                            )),
-                        String::new(),
-                    ),
+                    Some(_) => div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(p.header_fg)
+                                .child(format!(
+                                    "{} →",
+                                    crate::i18n::t(crate::workspace::sample::TRY)
+                                )),
+                        )
+                        .child(sample_tag(theme)),
                     None => self.card_foot(self.status_line(alert.as_deref(), calm, false), day),
                 }),
             focus,
