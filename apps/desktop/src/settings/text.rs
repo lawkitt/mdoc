@@ -195,6 +195,34 @@ pub(super) const SENSITIVITY_DESCRIPTION: &str =
 pub(super) const FEWER_MATCHES: &str = "Fewer matches";
 pub(super) const DEFAULT_MATCHES: &str = "Default";
 pub(super) const MORE_MATCHES: &str = "More matches";
+fn decimal_comma() -> bool {
+    matches!(
+        crate::i18n::Language::active().tag(),
+        "de" | "es" | "fr" | "pt-BR" | "ru"
+    )
+}
+
+pub(super) fn confidence_value(value: f32) -> String {
+    let number = value.to_string();
+    if decimal_comma() {
+        number.replace('.', ",")
+    } else {
+        number
+    }
+}
+
+pub(super) fn parse_confidence(input: &str) -> Option<f32> {
+    let input = input.trim();
+    let value = if decimal_comma() {
+        input.replace(',', ".").parse::<f32>()
+    } else {
+        input.parse::<f32>()
+    };
+    value
+        .ok()
+        .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+}
+
 /// The confidence field, as a screen reader names it.
 pub(super) const OCR_MINIMUM_CONFIDENCE: &str = "OCR minimum confidence";
 pub(super) const MINIMUM_CONFIDENCE: &str = "Minimum confidence";

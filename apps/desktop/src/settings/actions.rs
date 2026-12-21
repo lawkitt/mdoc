@@ -162,7 +162,10 @@ impl Panel {
 
     fn update_fields(&mut self, cx: &mut Context<Self>) {
         self.confidence.update(cx, |i, cx| {
-            i.set_value(self.draft.ocr.minimum_confidence.to_string(), cx)
+            i.set_value(
+                text::confidence_value(self.draft.ocr.minimum_confidence),
+                cx,
+            )
         });
     }
 
@@ -174,8 +177,7 @@ impl Panel {
     }
 
     pub(super) fn commit_number(&mut self, cx: &mut Context<Self>) {
-        let value = (self.confidence.read(cx).value().trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite() && (0.0..=1.0).contains(v));
+        let value = text::parse_confidence(self.confidence.read(cx).value());
         let Some(value) = value else {
             self.number_error = Some(crate::i18n::t(text::NUMBER_OUT_OF_RANGE).into());
             cx.notify();
@@ -208,9 +210,7 @@ impl Panel {
             }
             Category::Recognition => {
                 self.draft.ocr = defaults.ocr;
-                self.confidence.update(cx, |i, cx| {
-                    i.set_value(self.draft.ocr.minimum_confidence.to_string(), cx)
-                });
+                self.update_fields(cx);
                 self.number_error = None;
             }
             Category::Spelling => self.draft.spelling = defaults.spelling,

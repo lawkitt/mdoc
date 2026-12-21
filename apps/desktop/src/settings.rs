@@ -187,7 +187,7 @@ impl Panel {
             pending: Model::ALL.map(models::pending).to_vec(),
             confidence: field(
                 crate::i18n::t(text::OCR_MINIMUM_CONFIDENCE),
-                &draft.ocr.minimum_confidence.to_string(),
+                &text::confidence_value(draft.ocr.minimum_confidence),
                 theme.clone(),
                 cx,
             ),
