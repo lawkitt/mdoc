@@ -124,6 +124,11 @@ impl Door for LocalNames {
             Source::Vault(counter) => counter.numbers(),
         }
     }
+    fn expect_names(&self, names: &[(Category, u64)]) {
+        if let Source::Vault(counter) = &*self.source() {
+            counter.expect(names);
+        }
+    }
     fn act<T>(
         &self,
         rule: impl FnOnce(&mut NamesTable, &mut Giver<'_>) -> Result<T, NameError>,

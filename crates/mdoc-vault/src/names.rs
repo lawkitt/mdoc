@@ -22,7 +22,10 @@ use crate::{
     vault::Access,
 };
 pub use admit::{Incoming, IncomingName, Uses, admit};
-use mdoc_pii::names::{Door, Giver, NameError, NameId, Numbers, apply};
+use mdoc_pii::{
+    Category,
+    names::{Door, Giver, NameError, NameId, Numbers, apply},
+};
 pub use mdoc_pii::{
     local_names::LocalNames as MemoryNames,
     names::{Decision, Holds, Name, NamesTable, Standing, Wording},
@@ -195,6 +198,9 @@ impl VaultNames {
 }
 
 impl Door for VaultNames {
+    fn expect_names(&self, names: &[(Category, u64)]) {
+        self.access.expect_names(names);
+    }
     fn reload_stored(&self) -> Result<bool, NameError> {
         self.reload().map_err(reload_error)
     }
@@ -259,6 +265,9 @@ pub(crate) struct DocumentNames {
 }
 
 impl Door for DocumentNames {
+    fn expect_names(&self, names: &[(Category, u64)]) {
+        self.names.access.expect_names(names);
+    }
     fn current(&self) -> Arc<NamesTable> {
         self.names.table()
     }

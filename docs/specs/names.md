@@ -68,13 +68,13 @@ The types are `NamesTable`, `Name` and `Wording` in
   whole Vault, so no two names of a Vault get one alias, and a move, a filing
   or a Project's delete renumbers none. A new Project's first person may be
   `PERSON_47`.
-- `n` is the first number above the last one given whose alias no name of the
+- `n` is the first number above the last given whose alias no name of the
   table holds or held and the text does not hold. No number is given twice.
 - A device gives numbers of its own block of `BLOCK`, a million of each
   category. A Vault has one device today, whose block is the first.
 - `device.enc` holds the device's id and its counters. It is read and written
-  under `.lock`, before the record that uses a number: a crash between the two
-  leaves a gap.
+  under `.lock`, before what uses a number. A scan keeps the numbers
+  it may need in one write and hands back the rest; a crash leaves a gap.
 - A `device.enc` that is missing or does not open is made again with the
   next number, under a new device id, its counters above every alias a table
   or an exit record holds.

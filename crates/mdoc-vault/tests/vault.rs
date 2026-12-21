@@ -806,3 +806,48 @@ fn a_change_shows_in_the_version_of_what_it_changed_alone() {
     assert!(saved != first.version && saved != changed);
     assert_eq!(versions(&vault), after);
 }
+
+#[test]
+fn a_scan_cut_short_or_beside_another_window_gives_no_number_twice() {
+    let folder = Folder::new();
+    let named = |vault: &Vault, letter: &Document, words: &str| {
+        let door = vault.names(&Owner::Document(letter.id.clone())).unwrap();
+        let made = door.new_name(Category::Person, &[words], None).unwrap();
+        door.name(&made[0].name).unwrap().alias
+    };
+    let scans = |vault: &Vault, letter: &Document, names: &[(Category, u64)]| {
+        let door = vault.names(&Owner::Document(letter.id.clone())).unwrap();
+        door.expect(names);
+    };
+    let (one, two) = (folder.open(), folder.open());
+    let first = document(&one, None, "First", "");
+    let second = document(&two, None, "Second", "");
+    // A scan that makes fewer names than it found leaves no gap.
+    scans(&one, &first, &[(Category::Person, 5)]);
+    let mut given = vec![
+        named(&one, &first, "Ann Lee"),
+        named(&one, &first, "Bob Hart"),
+    ];
+    scans(&one, &first, &[]);
+    given.push(named(&two, &second, "Carl Dunn"));
+    assert_eq!(given, ["PERSON_1", "PERSON_2", "PERSON_3"]);
+
+    // Another window names someone in the middle of one.
+    scans(&one, &first, &[(Category::Person, 5)]);
+    given.push(named(&one, &first, "Dora Vane"));
+    given.push(named(&two, &second, "Eli Marsh"));
+    given.push(named(&one, &first, "Fay Quill"));
+    scans(&one, &first, &[]);
+    for words in ["Gus Orr", "Kim Sato", "Lev Brandt", "Mia Stone", "Ned Fox"] {
+        given.push(named(&two, &first, words));
+    }
+
+    // And one never ends.
+    scans(&one, &first, &[(Category::Person, 5)]);
+    given.push(named(&one, &first, "Hal Penn"));
+    given.push(named(&one, &first, "Ida Rook"));
+    drop((one, two));
+    given.push(named(&folder.open(), &second, "Jon Tull"));
+    let once: std::collections::HashSet<&String> = given.iter().collect();
+    assert_eq!(once.len(), given.len(), "{given:?}");
+}

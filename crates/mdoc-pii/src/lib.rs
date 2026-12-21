@@ -1345,6 +1345,28 @@ impl Review {
     pub(crate) fn ingest_found(
         &mut self,
         source: &str,
+        detections: Vec<Detection>,
+        scan: bool,
+    ) -> Result<(), String> {
+        let mut expected: Vec<(Category, u64)> = Vec::new();
+        for detection in &detections {
+            match expected
+                .iter_mut()
+                .find(|(of, _)| *of == detection.category)
+            {
+                Some((_, count)) => *count += 1,
+                None => expected.push((detection.category, 1)),
+            }
+        }
+        let door = self.names.names.clone();
+        door.expect(&expected);
+        let taken = self.take_found(source, detections, scan);
+        door.expect(&[]);
+        taken
+    }
+    fn take_found(
+        &mut self,
+        source: &str,
         mut detections: Vec<Detection>,
         scan: bool,
     ) -> Result<(), String> {

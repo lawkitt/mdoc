@@ -24,6 +24,7 @@ pub use staging::StagedImport;
 use crate::{
     ObjectKind, VaultError,
     clock::now,
+    device::Ahead,
     is_id,
     manifest::{
         Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
@@ -176,6 +177,7 @@ struct Shared {
     names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
     /// The numbers given, as this handle last read them.
     numbers: Mutex<Option<Numbers>>,
+    ahead: Mutex<Ahead>,
     device: OnceLock<String>,
     /// The names each document's reviews bound to its mentions through
     /// this handle, saved or not, for as long as it is open: an Undo of a
@@ -1308,6 +1310,10 @@ impl Access {
     /// The device this handle's writes count for, once it is known.
     pub(crate) fn shown_device(&self) -> &OnceLock<String> {
         &self.shared.device
+    }
+
+    pub(crate) fn ahead(&self) -> MutexGuard<'_, Ahead> {
+        self.shared.ahead.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn shown_numbers(&self) -> MutexGuard<'_, Option<Numbers>> {

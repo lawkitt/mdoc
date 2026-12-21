@@ -40,6 +40,26 @@ impl Numbers {
         Ok(alias)
     }
 
+    /// These with `expected` more of each category given, to its block's end.
+    pub fn ahead(&self, expected: &[(Category, u64)]) -> Self {
+        let (mut ahead, end) = (self.clone(), (self.block + 1) * BLOCK);
+        for (category, more) in expected {
+            match ahead.given.iter_mut().find(|(of, _)| of == category) {
+                Some((_, given)) => *given = (*given + more).min(end),
+                None => ahead.given.push((*category, (end - BLOCK + more).min(end))),
+            }
+        }
+        ahead
+    }
+
+    /// Whether every number `other` gave is given here too.
+    pub fn covers(&self, other: &Self) -> bool {
+        self.block == other.block
+            && (other.given.iter()).all(|(category, number)| {
+                (self.given.iter()).any(|(of, given)| of == category && given >= number)
+            })
+    }
+
     /// `alias`, a name's, is given: one of its block raises the highest.
     pub fn note(&mut self, alias: &str) {
         let first = self.block * BLOCK;
@@ -60,6 +80,8 @@ impl Numbers {
 pub trait Counter: Send + Sync {
     /// As last read: what a preview shows.
     fn numbers(&self) -> Numbers;
+    /// [`super::Names::expect`].
+    fn expect(&self, names: &[(Category, u64)]);
     /// The numbers to give from, no one else's until they are kept.
     fn draw(&self) -> Result<Box<dyn Drawn + '_>, NameError>;
 }

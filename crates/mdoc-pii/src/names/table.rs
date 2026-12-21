@@ -369,6 +369,8 @@ pub trait Door: Send + Sync {
     }
     /// The numbers it draws from, as last read.
     fn numbers(&self) -> Numbers;
+    /// [`Names::expect`], for a door whose numbers are stored.
+    fn expect_names(&self, _names: &[(Category, u64)]) {}
     /// [`Door::act`], the rule also told, under the same lock, whether
     /// something besides this door's document uses a name. None does, for
     /// a door that holds one document's names alone.
@@ -495,6 +497,9 @@ impl<D: Door> Names for D {
     }
     fn avoid(&self, aliases: HashSet<String>) {
         self.set_avoided(aliases);
+    }
+    fn expect(&self, names: &[(Category, u64)]) {
+        self.expect_names(names);
     }
     fn next_alias(&self, category: Category) -> Option<String> {
         let (table, avoid) = (self.current(), self.avoided());

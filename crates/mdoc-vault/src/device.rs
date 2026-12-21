@@ -9,7 +9,10 @@ use crate::{
     seal::{Unseal, read_limited},
     vault::{Access, Vault, WriteLock},
 };
-use mdoc_pii::names::{Counter, Drawn, NameError, Numbers};
+use mdoc_pii::{
+    Category,
+    names::{Counter, Drawn, NameError, Numbers},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
@@ -25,6 +28,21 @@ const DEVICE_ID: &str = "device";
 pub(crate) struct Device {
     pub(crate) id: String,
     pub(crate) numbers: Numbers,
+}
+
+/// The numbers a scan of this handle's kept ahead (`Names::expect`), so
+/// each name it makes needs no write of its own.
+#[derive(Default)]
+pub(crate) struct Ahead {
+    /// To keep with the first number drawn.
+    expected: Vec<(Category, u64)>,
+    kept: Option<Kept>,
+}
+
+/// `device.enc` holds `stored`; of those, `given` are given.
+struct Kept {
+    given: Numbers,
+    stored: Numbers,
 }
 
 fn device_path(root: &Path) -> PathBuf {
@@ -106,26 +124,82 @@ impl Access {
     /// This device's record, under `.lock`; one is made, a new device's,
     /// when none opens.
     pub(crate) fn device(&self) -> Result<Device, VaultError> {
-        if let Some(device) = stored(self)? {
+        if let Some(mut device) = stored(self)? {
+            let mut ahead = self.ahead();
+            match &ahead.kept {
+                Some(kept) if kept.stored == device.numbers => {
+                    device.numbers = kept.given.clone();
+                }
+                // Another handle gave numbers above those: the rest of
+                // them are a gap.
+                _ => ahead.kept = None,
+            }
+            drop(ahead);
             self.show(&device);
             return Ok(device);
         }
+        self.ahead().kept = None;
         let device = made(self)?;
         self.keep_device(&device)?;
         Ok(device)
     }
 
-    /// `device`, changed, stored under `.lock`: before what uses it.
+    /// `device`, as [`Self::device`] answered it and changed, stored under
+    /// `.lock`: before what uses it.
     pub(crate) fn keep_device(&self, device: &Device) -> Result<(), VaultError> {
-        let plain = serde_json::to_vec(device).map_err(io::Error::from)?;
-        self.write_object(
-            ObjectKind::Device,
-            DEVICE_ID,
-            &device_path(&self.root),
-            &plain,
-        )?;
+        let mut ahead = self.ahead();
+        let kept = match ahead.kept.take() {
+            Some(kept) if kept.stored.covers(&device.numbers) => kept.stored,
+            _ => {
+                let stored = device
+                    .numbers
+                    .ahead(&std::mem::take::<Vec<_>>(&mut ahead.expected));
+                self.write_device(device, &stored)?;
+                stored
+            }
+        };
+        if kept != device.numbers {
+            ahead.kept = Some(Kept {
+                given: device.numbers.clone(),
+                stored: kept,
+            });
+        }
+        drop(ahead);
         self.show(device);
         Ok(())
+    }
+
+    fn write_device(&self, device: &Device, numbers: &Numbers) -> Result<(), VaultError> {
+        let device = Device {
+            id: device.id.clone(),
+            numbers: numbers.clone(),
+        };
+        let plain = serde_json::to_vec(&device).map_err(io::Error::from)?;
+        let path = device_path(&self.root);
+        self.write_object(ObjectKind::Device, DEVICE_ID, &path, &plain)?;
+        Ok(())
+    }
+
+    /// `Names::expect`: a scan's numbers are kept with its first, and those
+    /// it did not give are handed back when it is over. One that cannot be
+    /// is a gap.
+    pub(crate) fn expect_names(&self, names: &[(Category, u64)]) {
+        let mut ahead = self.ahead();
+        ahead.expected = names.to_vec();
+        if !names.is_empty() || ahead.kept.is_none() {
+            return;
+        }
+        drop(ahead);
+        let Ok(_lock) = self.write_lock() else {
+            return;
+        };
+        // Answers what was given, while no other handle gave any since.
+        let device = self.device();
+        if self.ahead().kept.take().is_some()
+            && let Ok(device) = device
+        {
+            let _ = self.write_device(&device, &device.numbers);
+        }
     }
 
     /// The device a write through this handle counts for, under `.lock`.
@@ -189,6 +263,9 @@ struct VaultCounter(Access);
 impl Counter for VaultCounter {
     fn numbers(&self) -> Numbers {
         self.0.numbers()
+    }
+    fn expect(&self, names: &[(Category, u64)]) {
+        self.0.expect_names(names);
     }
     fn draw(&self) -> Result<Box<dyn Drawn + '_>, NameError> {
         let lock = self.0.write_lock().map_err(store_error)?;
