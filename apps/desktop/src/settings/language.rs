@@ -22,6 +22,24 @@ impl Panel {
         cx.notify();
     }
 
+    fn select_language(
+        &mut self,
+        language: Language,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choose_language(language, cx);
+        // Keep focus on the checked radio even if saving failed.
+        if let Some(index) = Language::all().position(|l| l == self.language)
+            && let Some(focus) = self
+                .controls
+                .borrow()
+                .get(&("interface-language", index).into())
+        {
+            window.focus(focus, cx);
+        }
+    }
+
     pub(super) fn language_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let title = t("Interface language");
         div()
@@ -45,17 +63,35 @@ impl Panel {
                     .flex_wrap()
                     .gap_1()
                     .children(Language::all().enumerate().map(|(i, language)| {
-                        self.segment(
-                            ("interface-language", i),
-                            language.name(),
-                            self.language == language,
-                            theme,
-                            cx,
-                        )
-                        .child(language.name())
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.choose_language(language, cx)),
-                        )
+                        let selected = self.language == language;
+                        let id = gpui::ElementId::from(("interface-language", i));
+                        let radio = Self::radio(id.clone(), language.name(), selected, theme)
+                            .tab_stop(selected)
+                            .child(language.name());
+                        self.reveal(id, radio, selected, cx)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.select_language(language, window, cx);
+                            }))
+                            .on_key_down(cx.listener(
+                                move |this, event: &gpui::KeyDownEvent, window, cx| {
+                                    let key = &event.keystroke;
+                                    if key.modifiers.modified() {
+                                        return;
+                                    }
+                                    let count = Language::all().count();
+                                    let next = match key.key.as_str() {
+                                        "left" | "up" => (i + count - 1) % count,
+                                        "right" | "down" => (i + 1) % count,
+                                        "home" => 0,
+                                        "end" => count - 1,
+                                        _ => return,
+                                    };
+                                    if let Some(choice) = Language::all().nth(next) {
+                                        this.select_language(choice, window, cx);
+                                    }
+                                    cx.stop_propagation();
+                                },
+                            ))
                     })),
             )
             .child(
