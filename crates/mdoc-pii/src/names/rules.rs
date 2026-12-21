@@ -374,9 +374,23 @@ impl NamesTable {
         }
     }
 
-    /// `rename`. An alias `name` held before is taken back. Answers the
+    /// `rename`. An alias `name` held before is taken back; a generated
+    /// one it never held is refused (decision 6 of #1955). Answers the
     /// alias it had.
     pub fn rename(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
+        let at = self.live(name)?;
+        self.check_new_alias(alias, Some(name))?;
+        let held = &self.names[at];
+        let its_own = held.alias == alias || held.earlier.iter().any(|a| a == alias);
+        if is_generated_alias(alias) && !its_own {
+            return Err(NameError::GeneratedAlias);
+        }
+        self.put_alias(name, alias)
+    }
+
+    /// [`Self::rename`] to an alias the table held, as Undo and Redo put
+    /// it back.
+    fn put_alias(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
         let at = self.live(name)?;
         self.check_new_alias(alias, Some(name))?;
         if self.names[at].alias == alias {
@@ -720,7 +734,7 @@ impl NamesTable {
                 ..
             } => {
                 self.alias_is(name, to)?;
-                self.rename(name, from)?;
+                self.put_alias(name, from)?;
                 let at = self.live(name)?;
                 self.put_by(at, chosen, By::Chosen, By::Attached);
                 self.names[at].renamed.clone_from(from_renamed);
@@ -779,7 +793,7 @@ impl NamesTable {
                 ..
             } => {
                 self.alias_is(name, from)?;
-                self.rename(name, to)?;
+                self.put_alias(name, to)?;
                 let at = self.live(name)?;
                 self.put_by(at, chosen, By::Attached, By::Chosen);
                 self.names[at].renamed.clone_from(to_renamed);

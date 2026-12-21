@@ -232,7 +232,7 @@ const KNOWN: [(&str, &str, u32); 21] = [
         "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex Lee|Lee|Bob / A: all \
          / A: rename Bob|Alex",
         "the text stays",
-        1961,
+        2016,
     ),
 ];
 

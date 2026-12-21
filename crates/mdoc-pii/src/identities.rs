@@ -1606,6 +1606,10 @@ impl Review {
             false => (door.new_name(category, &[wording], alias)).map(|made| made[0].name.clone()),
         };
         if let (Some(alias), Some(wording)) = (custom, wording) {
+            // A custom alias takes no generated shape (decision 6 of #1955).
+            if super::restore::is_generated_alias(alias) {
+                return Err(NameError::GeneratedAlias);
+            }
             return Ok((make(wording, Some(alias))?, alias.to_string()));
         }
         // A word of the text is no alias its door gives: it skips them,

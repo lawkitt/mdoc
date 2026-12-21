@@ -203,6 +203,12 @@ fn no_custom_alias_reads_as_a_generated_one() {
     }
     let made = door.new_name(mdoc_pii::Category::Person, &["Carl Berg"], Some("PERSON-3"));
     assert_eq!(made.err(), Some(mdoc_pii::names::NameError::GeneratedAlias));
+    // Decision 6: a generated shape is refused but for an alias the name
+    // held.
+    assert_eq!(
+        door.rename(&anna, "PERSON_7").err(),
+        Some(mdoc_pii::names::NameError::GeneratedAlias)
+    );
     door.rename(&anna, "WITNESS").unwrap();
     door.rename(&anna, "PERSON_1").unwrap();
 
