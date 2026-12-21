@@ -62,8 +62,8 @@ const ADD_TO_DICTIONARY: usize = 1;
 /// the background, then Ignore and Add to dictionary.
 pub(crate) fn install_editor_hooks(editor: &mut EditorState, preferences: settings::Shared) {
     editor.set_diagnostic_actions(vec![
-        text::IGNORE_IN_THIS_DOCUMENT.into(),
-        text::ADD_TO_DICTIONARY.into(),
+        crate::i18n::t(text::IGNORE_IN_THIS_DOCUMENT).into(),
+        crate::i18n::t(text::ADD_TO_DICTIONARY).into(),
     ]);
     editor.on_suggest(move |word, cx| {
         let options = configured_options(&preferences);

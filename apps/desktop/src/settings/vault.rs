@@ -73,6 +73,7 @@ impl Panel {
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "recovery-key-hide".into())
                 })
+                .aria_label(t(text::HIDE_RECOVERY_LABEL))
                 .on_click(cx.listener(|this, _, _, cx| this.hide_recovery_key(cx)))
         } else {
             self.scrolled_control(
@@ -85,6 +86,7 @@ impl Panel {
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "recovery-key-show".into())
             })
+            .aria_label(t(text::SHOW_RECOVERY_LABEL))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::ShowRecoveryKey)))
         };
         let mut section = div().flex().flex_col().child(self.setting_row(

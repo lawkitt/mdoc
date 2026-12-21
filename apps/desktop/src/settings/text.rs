@@ -404,6 +404,8 @@ pub(super) fn removed_word(word: &str) -> String {
 
 pub(super) const RECOVERY_KEY: &str = "Recovery key";
 pub(super) use crate::ui::text::SHOW_RECOVERY_KEY;
+pub(super) const SHOW_RECOVERY_LABEL: &str = "Show recovery key";
+pub(super) const HIDE_RECOVERY_LABEL: &str = "Hide recovery key";
 pub(super) const RECOVERY_KEY_DESCRIPTION: &str = "Opens your documents if this computer's key is lost, for example after \
              reinstalling the system or on a new computer. Write it down or scan the QR code, \
              and keep it somewhere safe: anyone with it and a copy of your documents can read \
