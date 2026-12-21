@@ -1099,7 +1099,7 @@ impl Panel {
                         v.debug_selector(move || format!("settings-category-{}", category.label()))
                     })
                     .map(|v| ui::list_row(v, selected, theme))
-                    .child(t(category.label()))
+                    .child(div().min_w_0().child(t(category.label())))
                     .on_action(cx.listener(|this, _: &NextCategory, window, cx| {
                         this.step_category(false, window, cx);
                         cx.stop_propagation();
