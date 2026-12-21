@@ -50,6 +50,7 @@ fn carried(table: &NamesTable) -> Votes {
             (std::iter::once(&name.alias).chain(&name.earlier)).map(|alias| HandedAlias {
                 alias: alias.clone(),
                 name: Some(name.id.clone()),
+                with: Vec::new(),
             })
         })
         .collect();

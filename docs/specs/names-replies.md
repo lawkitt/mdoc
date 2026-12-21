@@ -42,17 +42,20 @@ pub struct NameToken {
   made under T's owner or by the document the reply is from; another
   document's record made under another owner votes no one where T gives
   the alias to another group (#1818).
-- The token names the votes' name when all are one group in T: the
-  group's shown name if it is among them, else the oldest vote's, live in
-  T. No record, a vote for no one, or votes apart: no one (decision 10),
+- The token names the votes' name when all are one group in T, and no
+  live name a vote's alias was one with stands apart: the group's shown
+  name if it is among them and live, else the oldest vote's, live in T.
+  No record, a vote for no one, or votes apart: no one (decision 10),
   and the user may name it (below). A hyphen join (`CLIENT` and
   `CLIENT-led` carried for two people) is no one too.
 - One key groups spellings (`restore::alias_key`): a looser spelling of a
   generated alias (`date-1` for `DATE_1`) is that alias. No custom alias
   reads as a generated one (`rename` refuses it, [names.md](names.md)).
 - A token names its own name, never the name it shows as: links are
-  followed when it restores. Text sent while X was merged into Y carries
-  Y's alias, so after an Unmerge its reply restores Y (Decision 56).
+  followed when it restores. A record keeps the other live names its
+  alias's name was one with (`with`): text sent while X was merged into Y
+  reads as no one once X or Y stands apart again, and Who is decides.
+  This reverses Decision 56 of #1527 (the maintainer, on #1961).
 - A connected app's delivery reads only the connector records (`request`
   set) of the documents it names.
 - A draft in the reply box when its document moves is saved first, where
@@ -69,7 +72,11 @@ pub struct ExitRecord {
     pub aliases: Vec<HandedAlias>, // each once, in order
     pub request: Option<String>,   // a connected app's read: Some
 }
-pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
+pub struct HandedAlias {
+    pub alias: String,
+    pub name: Option<NameId>, // None: no one
+    pub with: Vec<NameId>,    // the live names `name` was one with then
+}
 ```
 
 - `Vault::exit(Exit)` is every exit (#1955 decision 7): under `.lock` it

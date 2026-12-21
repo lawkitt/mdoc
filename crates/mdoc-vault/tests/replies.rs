@@ -1016,3 +1016,38 @@ fn an_alias_no_exit_carried_restores_no_one_until_it_is_named() {
         .unwrap();
     assert_eq!(restored(&vault, &reply.id), "Ann Lee met Bob Hart.");
 }
+
+/// The hub's Q1 on #1961, from the desktop search (seed 5200000111): Anna
+/// merged into Boris, a letter shows her as his `PERSON_2` and is copied;
+/// then the merge is undone. The copy's alias stood for both, so a reply
+/// names no one until Who is says which, never Boris for Anna's words.
+#[test]
+fn an_alias_copied_for_a_merge_undone_since_restores_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let people = [
+        person("PERSON_1", &["Anna Petrova"]),
+        person("PERSON_2", &["Boris Ivanov"]),
+    ];
+    let project = new_project(&vault, "Lease", &people);
+    let owner = Owner::Project(project.id.clone());
+    let door = vault.names(&owner).unwrap();
+    let (anna, boris) = (
+        id_of(&vault, &owner, "PERSON_1"),
+        id_of(&vault, &owner, "PERSON_2"),
+    );
+    door.merge(&anna, &boris).unwrap();
+    let letter = handed(&vault, &project.id, "PERSON_2 signed.");
+    let from = SharedFrom::Document(letter);
+    let preview = |vault: &Vault| {
+        vault
+            .restore_text(&from, "PERSON_2 agreed.")
+            .unwrap()
+            .0
+            .text
+    };
+    assert_eq!(preview(&vault), "Boris Ivanov agreed.", "one person then");
+
+    door.unmerge(&anna).unwrap();
+    assert_eq!(preview(&vault), "PERSON_2 agreed.");
+}

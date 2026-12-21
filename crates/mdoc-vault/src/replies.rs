@@ -182,25 +182,26 @@ fn tokens(names: &[NameView], recorded: &[&str], text: &str) -> Vec<Range<usize>
 /// Whom the votes for `written` (its alias `key`) agree on and T holds
 /// live: decision 9.2–9.4 with the hub's Q1.
 fn agreed(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Option<NameId> {
-    let cast = cast(names, votes, written, key);
+    let (cast, with) = cast_with(names, votes, written, key);
     let first = cast.first()?.clone()?;
     let shown = group(names, &first);
-    if cast
-        .iter()
-        .any(|vote| vote.as_deref().is_none_or(|id| group(names, id) != shown))
+    let live = |id: &str| (names.iter()).any(|name| name.id == id && !name.forgotten);
+    // A name a record's alias was one with then, live in T apart now.
+    let apart = (with.iter()).any(|id| live(id) && group(names, id) != shown);
+    if apart
+        || cast
+            .iter()
+            .any(|vote| vote.as_deref().is_none_or(|id| group(names, id) != shown))
     {
         return None;
     }
-    // The group's shown name when it is among the votes, else the first
-    // vote's.
+    // The group's shown name when it is among the votes and live, else the
+    // first vote's.
     let chosen = (cast.iter().flatten())
-        .find(|id| **id == shown)
+        .find(|id| **id == shown && live(id))
         .unwrap_or(&first)
         .clone();
-    let live = names
-        .iter()
-        .any(|name| name.id == chosen && !name.forgotten);
-    live.then_some(chosen)
+    live(&chosen).then_some(chosen)
 }
 
 /// The name a record carried `written` for, the first such vote's, when
@@ -215,12 +216,22 @@ fn carried_for(names: &[NameView], votes: &Votes, written: &str, key: &str) -> O
 /// Each vote for `written`: one for each record's alias that is it, as
 /// written or as the alias it spells.
 fn cast(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Vec<Option<NameId>> {
+    cast_with(names, votes, written, key).0
+}
+
+/// [`cast`], with the names each vote's alias was one with then.
+fn cast_with(
+    names: &[NameView],
+    votes: &Votes,
+    written: &str,
+    key: &str,
+) -> (Vec<Option<NameId>>, Vec<NameId>) {
     let holder = |alias: &str| {
         (names.iter())
             .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
             .map(|name| name.id.clone())
     };
-    let mut cast = Vec::new();
+    let (mut cast, mut with) = (Vec::new(), Vec::new());
     for record in &votes.records {
         let ours = votes.owner.as_ref() == Some(&record.made_under)
             || (votes.document.is_some() && record.document == votes.document);
@@ -234,15 +245,18 @@ fn cast(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Vec<Opti
                 ours || (holder(&alias.alias).or_else(|| holder(key)))
                     .is_none_or(|at| group(names, &at) == group(names, id))
             });
+            if name.is_some() {
+                with.extend(alias.with.iter().cloned());
+            }
             cast.push(name);
         }
     }
-    cast
+    (cast, with)
 }
 
 /// The id `id` shows as in T: the end of its links, a forgotten name
 /// itself; `id` for one T lacks.
-fn group(names: &[NameView], id: &str) -> NameId {
+pub(crate) fn group(names: &[NameView], id: &str) -> NameId {
     let mut at = id.to_string();
     for _ in 0..names.len() {
         let Some(name) = names.iter().find(|name| name.id == at) else {

@@ -13,7 +13,7 @@ use std::ops::Range;
 /// What a table reads of a reply and of a text for AI.
 pub trait TableReplies {
     /// The aliases a text for AI carries, each once, with the name holding
-    /// each: first its replaced occurrences, `shown`, each a range of
+    /// each and the other live names of its group: first its replaced occurrences, `shown`, each a range of
     /// `markdown` and the name whose alias it shows there, which decide
     /// whatever surrounds them; then, outside them, a token written exactly
     /// as its name's alias, current or earlier. A looser spelling or an
@@ -42,6 +42,7 @@ impl TableReplies for NamesTable {
                 handed.push(HandedAlias {
                     alias: alias.to_string(),
                     name: Some(id.to_string()),
+                    with: Vec::new(),
                 });
             }
         };
@@ -60,6 +61,19 @@ impl TableReplies for NamesTable {
             if !inside {
                 add(&markdown[range], &id);
             }
+        }
+        // An alias stood for its whole group: the other live members, so
+        // a reply reads no one once the group comes apart (the hub's Q1 on
+        // #1961).
+        let views = self.views();
+        for handed in &mut handed {
+            let Some(id) = &handed.name else { continue };
+            let shown = replies::group(&views, id);
+            handed.with = (views.iter())
+                .filter(|name| &name.id != id && !name.forgotten)
+                .filter(|name| replies::group(&views, &name.id) == shown)
+                .map(|name| name.id.clone())
+                .collect();
         }
         handed
     }
