@@ -14,6 +14,7 @@ fn letter(vault: &Vault, project: &str, anna: &NameRef) -> String {
     let new = new_document(Some(project), "Letter", "PERSON_1 signed.");
     let id = vault.create_document(new).unwrap().id;
     let applied = vec![SavedApplied {
+        form_of: None,
         id: 1,
         range: 0..8,
         name: anna.clone(),
@@ -261,6 +262,7 @@ fn merged_reply(there: &str) -> (Folder, Vault, String, String, String) {
             .id;
         let applied = (text.match_indices("PERSON_").zip(names).zip(1..))
             .map(|(((start, _), name), id)| SavedApplied {
+                form_of: None,
                 id,
                 range: start..start + 8,
                 name: (*name).clone(),
@@ -348,6 +350,7 @@ fn two_names_that_are_one_are_asked_about_once_and_stay_one() {
     };
     let applied = || {
         let at = |(id, range, name): (u64, _, &NameRef)| SavedApplied {
+            form_of: None,
             id,
             range,
             name: name.clone(),
@@ -360,6 +363,7 @@ fn two_names_that_are_one_are_asked_about_once_and_stay_one() {
         document("PERSON_1 met PERSON_2.", review)
     };
     let found = |(id, range, name): (u64, _, &NameRef)| SavedWording {
+        form_of: None,
         id,
         name: Some(name.clone()),
         category: None,

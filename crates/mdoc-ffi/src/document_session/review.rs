@@ -983,7 +983,9 @@ impl ReviewText {
 fn referred(saved: &SavedReview) -> HashSet<String> {
     (saved.wordings.iter())
         .flat_map(|w| (w.name.iter()).map(|r| r.name.clone()).chain(w.own.clone()))
+        .chain(saved.wordings.iter().filter_map(|w| w.form_of.clone()))
         .chain(saved.applied.iter().map(|a| a.name.name.clone()))
+        .chain(saved.applied.iter().filter_map(|a| a.form_of.clone()))
         .chain(saved.assignments.iter().map(|a| a.name.clone()))
         .chain(saved.exclusions.iter().filter_map(|e| e.name.clone()))
         .chain(

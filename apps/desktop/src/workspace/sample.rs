@@ -208,6 +208,7 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
         text.push_str(&AGREEMENT[from..start]);
         let alias = &made[name].1;
         applied.push(SavedApplied {
+            form_of: None,
             id: next as u64 + 1,
             range: text.len()..text.len() + alias.len(),
             name: made[name].0[wording].clone(),

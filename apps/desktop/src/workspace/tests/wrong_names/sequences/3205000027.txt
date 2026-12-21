@@ -1,0 +1,4 @@
+# #2013: a move after a Merge forgets a name its question never named
+# (the `lost` step, decision 14 on #1960); main ca776d94 fails the same
+# way. Open until #2013 is fixed.
+open and nothing asked: (3205000027, &[op(Mark, 1, 0, true), op(Mark, 2, 2, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(DeleteProject, 2, 0, true), op(Mark, 2, 5, true), op(MoveNew, 2, 0, true), op(Save, 2, 0, true), op(Forget, 2, 7, true), op(Forget, 2, 6, true), op(MoveNew, 0, 0, true), op(MoveNew, 2, 0, true), op(Move, 2, 0, true), op(Merge, 2, 8, true), op(Move, 2, 2, true), ])

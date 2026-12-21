@@ -237,7 +237,9 @@ pub(super) fn shown_occurrences(
     };
     (review.applied.iter())
         .filter_map(|applied| {
-            let shown = table.shown_id(&applied.name.name)?;
+            // A form held apart is shown as its own name (#2006).
+            let whose = applied.form_of.as_ref().unwrap_or(&applied.name.name);
+            let shown = table.shown_id(whose)?;
             Some((rendered_range(render, &applied.range), shown.to_string()))
         })
         .collect()

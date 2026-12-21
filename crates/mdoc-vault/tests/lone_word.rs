@@ -42,6 +42,7 @@ fn ready(vault: &Vault, owner: &Owner, text: &str, applied: &[(Range<usize>, &st
             let name = door.alias_holder(alias).unwrap();
             let wording = table.name(&name).unwrap().wordings[0].id.clone();
             SavedApplied {
+                form_of: None,
                 id: at as u64 + 1,
                 range: range.clone(),
                 name: NameRef { name, wording },
@@ -138,6 +139,7 @@ fn a_custom_alias_a_move_brings_does_not_let_a_lone_word_leave() {
     let boris = door.alias_holder("Anna").unwrap();
     let wording = door.table().name(&boris).unwrap().wordings[0].id.clone();
     let applied = SavedApplied {
+        form_of: None,
         id: 1,
         range: 0..4,
         name: NameRef {

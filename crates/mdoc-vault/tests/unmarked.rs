@@ -52,6 +52,7 @@ fn a_wording_replaced_in_part_is_not_marked() {
         let letter = document(&vault, &project, "");
         let start = text.find(alias).unwrap();
         let applied = SavedApplied {
+            form_of: None,
             id: 1,
             range: start..start + alias.len(),
             name: name.clone(),
@@ -100,6 +101,7 @@ fn decided(vault: &Vault, id: &str, text: &str, ann: &NameRef, marks: &[(&str, b
     exclusions.sort_by_key(|exclusion| exclusion.range.start);
     let applied = (text.match_indices("PERSON_1").enumerate())
         .map(|(at, (start, alias))| SavedApplied {
+            form_of: None,
             id: at as u64 + 50,
             range: start..start + alias.len(),
             name: ann.clone(),

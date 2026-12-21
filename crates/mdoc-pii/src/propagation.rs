@@ -2292,16 +2292,28 @@ impl Review {
     }
     /// Link forms again as names come and go: a form joins its one
     /// candidate full name, and with none (another person shares it, or the
-    /// name is gone) returns to an identity of its own. A scan's lone
-    /// proposal that is a form joins too. One the user gave its name, or a
+    /// name is gone) returns to an identity of its own. A lone proposal
+    /// that is a form joins too, a scan's or one the Project's names gave. One the user gave its name, or a
     /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
     pub(super) fn relink_forms(&mut self, people: &People, marked: bool) {
+        self.relink(people, marked, true, &[]);
+    }
+    /// Joins each form still waiting to the one full name it fits, and
+    /// nothing else: no form leaves its name. How many moved.
+    /// `except`: wordings no form joins with, as those whose own mark an
+    /// Undo just took back: a Redo makes it again over the table as is.
+    pub(super) fn join_forms(&mut self, except: &[Arc<str>]) -> usize {
+        let people = self.people();
+        self.relink(&people, false, false, except)
+    }
+    fn relink(&mut self, people: &People, marked: bool, leave: bool, except: &[Arc<str>]) -> usize {
         let moves: Vec<(u64, Option<u64>)> = self
             .variants()
             .iter()
             .filter(|v| {
                 v.category == Category::Person
                     && !v.kept
+                    && !except.contains(&v.original)
                     && self.movable(v)
                     && (v.managed || self.loose(v))
                     && !self
@@ -2314,7 +2326,10 @@ impl Review {
                 // when it was seeded, or another wording of itself ("J. L.
                 // Penrow" of "Penrow, J. L."): "Penrow, J." is no "Penrow,
                 // J. L.".
-                let target = people.target_of(&v.original, v.surname).filter(|&target| {
+                // One the Project's names gave, after a title wherever it
+                // stands, is a surname there too.
+                let surname = v.surname || (!v.detected && self.after_titles(v));
+                let target = people.target_of(&v.original, surname).filter(|&target| {
                     v.managed
                         || people.is_full(target)
                         || match parse_form(&v.original) {
@@ -2335,12 +2350,18 @@ impl Review {
                 let desired = match target {
                     Some(target) => Some(target),
                     // A managed form leaves a name it no longer fits.
-                    None if v.managed && people.is_target_besides(current, &v.original) => None,
+                    None if leave
+                        && v.managed
+                        && people.is_target_besides(current, &v.original) =>
+                    {
+                        None
+                    }
                     None => Some(current),
                 };
                 (desired != Some(current)).then_some((v.id, desired))
             })
             .collect();
+        let moved = moves.len();
         for (id, desired) in moves {
             let Some(variant) = self.variant(id) else {
                 continue;
@@ -2378,20 +2399,122 @@ impl Review {
             let (seed, original) = (variant.identity, variant.original.clone());
             let step = marked || self.identities.linked(id);
             let from = (self.own_identity(id)).and_then(|from| self.identity(from));
-            if let Some(from) = from.map(|from| from.key.clone()) {
-                self.leave_wording(&from, &original, step);
+            let from = from.map(|from| from.key.clone());
+            // Words another name holds stay theirs in the table: this letter
+            // alone reads them as the form of its own full name, and a move
+            // admits nothing through that (#2006).
+            let apart = (from.as_deref())
+                .is_some_and(|from| self.words_held_apart(from, desired, &original));
+            if let Some(from) = from.as_deref().filter(|_| !apart) {
+                self.leave_wording(from, &original, step);
             }
             if step {
                 self.identities
                     .relink(id, (desired != seed).then_some(desired));
                 // The step's Undo takes the words back from who gets them too.
-                let _ = self.give_wording(desired, &original, super::names::How::Found);
+                if !apart {
+                    let _ = self.give_wording(desired, &original, super::names::How::Found);
+                }
             } else if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.identity = desired;
             }
-            self.remember_normalized(&original, Category::Person, desired);
+            match apart {
+                true => {
+                    (self.identities).index_wording(&original, Category::Person, desired, false)
+                }
+                false => self.remember_normalized(&original, Category::Person, desired),
+            }
         }
         self.sync_identity_variants();
+        moved
+    }
+    /// Whether each mention of `v` follows a courtesy title.
+    fn after_titles(&self, v: &super::Variant) -> bool {
+        !v.mentions.is_empty()
+            && v.mentions.iter().all(|at| {
+                let before = self.source[..at.start].trim_end();
+                let before = before.strip_suffix('.').unwrap_or(before);
+                is_title(
+                    before
+                        .rsplit(|c: char| !c.is_alphabetic())
+                        .next()
+                        .unwrap_or_default(),
+                )
+            })
+    }
+    /// Whether name `from` holds `wording` as its own and another wording
+    /// too, another person's, and the name of identity `to` neither holds
+    /// it nor is shown as one with `from`: a form joining `to` here leaves
+    /// the table as it is (#2006). A name of that wording alone gives it.
+    fn words_held_apart(&self, from: &str, to: u64, wording: &str) -> bool {
+        let door = self.names.names.as_ref();
+        let Some(to) = self.identity(to).map(|i| i.key.clone()) else {
+            return false;
+        };
+        let own = |name: &str| {
+            (door.name(name)).is_some_and(|view| {
+                !view.forgotten
+                    && (view.holding(wording))
+                        .is_some_and(|id| super::names::Held::own(view.held(id)))
+            })
+        };
+        let person = door.name(from).is_some_and(|view| {
+            (view.wordings.iter())
+                .any(|(id, held)| **held != *wording && super::names::Held::own(view.held(id)))
+        });
+        !to.is_empty() && person && own(from) && !own(&to) && !self.same_name(from, &to)
+    }
+    /// Whether the name of identity `to` lacks `wording`, which a live name
+    /// not shown as one with it holds: a form joining `to` leaves the table
+    /// as it is (#2006).
+    pub(super) fn held_by_another(&self, to: u64, wording: &str) -> bool {
+        let Some(key) = self.key_of(to) else {
+            return false;
+        };
+        let door = self.names.names.as_ref();
+        let lacks = door
+            .name(&key)
+            .is_some_and(|name| name.holding(wording).is_none());
+        // Another person's: a name with a wording of its own besides it.
+        let other = |id: &str| {
+            !self.same_name(id, &key)
+                && door.name(id).is_some_and(|view| {
+                    (view.wordings.iter()).any(|(at, held)| {
+                        **held != *wording && super::names::Held::own(view.held(at))
+                    })
+                })
+        };
+        lacks
+            && match door.held(Category::Person, wording) {
+                Some(super::names::Named::One(name)) => other(&name.name),
+                Some(super::names::Named::Several(ids)) => ids.iter().all(|id| other(id)),
+                None => false,
+            }
+    }
+    /// Whether `v` is a form its letter joined to its one full name there,
+    /// whose words another name holds in the table (#2006): its name lacks
+    /// them, and is still the one it fits.
+    pub(super) fn joined_apart(&self, v: &super::Variant) -> bool {
+        if v.category != Category::Person || !v.managed {
+            return false;
+        }
+        let Some(own) = self.own_identity(v.id) else {
+            return false;
+        };
+        let Some(key) = self.key_of(own) else {
+            return false;
+        };
+        let door = self.names.names.as_ref();
+        let held = door.held(Category::Person, &v.original).is_some();
+        let lacks = door
+            .name(&key)
+            .is_some_and(|name| name.holding(&v.original).is_none());
+        held && lacks && {
+            let people = self.people();
+            let surname = v.surname || (!v.detected && self.after_titles(v));
+            (people.target_of(&v.original, surname))
+                .is_some_and(|to| self.shown_as(to) == self.shown_as(own))
+        }
     }
     /// Whether propagation may move `v` to another name: the user did not
     /// mark it here, mdoc attached its wording to its own, and no merge that
@@ -2403,17 +2526,19 @@ impl Review {
         let own = (self.own_identity(v.id)).and_then(|id| self.identity(id));
         own.is_none_or(|own| self.names.names.movable(&own.key, &v.original))
     }
-    /// A scan's person proposal with an identity of its own and nothing
-    /// else in it: no other wording, no applied mention.
+    /// A person proposal in the text, a scan's or one the Project's names
+    /// gave, that nobody decided, with nothing else of its name in the text:
+    /// no other wording, no applied mention.
     fn loose(&self, v: &super::Variant) -> bool {
-        v.detected
-            && !v.managed
+        !v.managed
+            && !v.mentions.is_empty()
             && self.mark_priority(v) == 0
             && !self.tracking.uses_identity(v.identity)
-            && self
-                .variants()
-                .iter()
-                .all(|other| other.id == v.id || self.own_identity(other.id) != Some(v.identity))
+            && (self.variants().iter()).all(|other| {
+                other.id == v.id
+                    || other.mentions.is_empty()
+                    || self.own_identity(other.id) != Some(v.identity)
+            })
     }
 }
 

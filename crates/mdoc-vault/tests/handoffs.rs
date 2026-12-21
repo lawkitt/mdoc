@@ -22,6 +22,7 @@ fn ready(vault: &Vault, project: &str, text: &str, applied: &[(Range<usize>, &st
         .table();
     let applied = (applied.iter().enumerate())
         .map(|(at, (range, name))| SavedApplied {
+            form_of: None,
             id: at as u64 + 1,
             range: range.clone(),
             name: NameRef {
@@ -453,6 +454,7 @@ fn an_undone_move_leaves_a_review_that_opens() {
         .unwrap();
     // The Project's names propose Bob, undetected, still pending.
     let proposed = SavedWording {
+        form_of: None,
         id: 1,
         name: Some(first(&vault, &Owner::Project(to.clone()), &bob)),
         category: Some(mdoc_pii::Category::Person),
@@ -541,6 +543,7 @@ fn undone_pending_find(
         .done()
         .unwrap();
     let proposed = SavedWording {
+        form_of: None,
         id: 1,
         name: Some(first(vault, &Owner::Project(to.clone()), &bob)),
         category: Some(mdoc_pii::Category::Person),
@@ -623,6 +626,7 @@ fn recopied_after_a_colliding_move(vault: &Vault) -> (String, String) {
             d.markdown = witnessed.clone();
             let review = d.review.as_mut().unwrap();
             review.applied.push(SavedApplied {
+                form_of: None,
                 id: review.next_id,
                 range: at..at + 8,
                 name: named.clone(),
@@ -716,6 +720,7 @@ fn unfiled_copied(vault: &Vault) -> String {
     let own = Owner::Document(id.clone());
     common::seed(vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
     let applied = SavedApplied {
+        form_of: None,
         id: 1,
         range: 0..8,
         name: first(vault, &own, &holder(vault, &own, "PERSON_1")),
@@ -838,6 +843,7 @@ fn an_alias_a_name_still_shows_through_its_group_reads_as_its_holder() {
     let own = Owner::Document(note.clone());
     common::seed(&vault, &own, &[person("PERSON_1", &["Nina"])]);
     let applied = SavedApplied {
+        form_of: None,
         id: 1,
         range: 0..8,
         name: first(&vault, &own, &holder(&vault, &own, "PERSON_1")),
@@ -944,6 +950,7 @@ fn a_token_an_edit_read_as_no_one_stays_so_in_the_next() {
     common::seed(&vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
     let nina = holder(&vault, &own, "PERSON_1");
     let applied = |id: u64, range: std::ops::Range<usize>, name: &str| SavedApplied {
+        form_of: None,
         id,
         range,
         name: first(&vault, &own, name),
@@ -1122,6 +1129,7 @@ fn review_of(vault: &Vault, owner: &Owner, applied: &[(Range<usize>, &str)]) -> 
     let table = vault.names(owner).unwrap().table();
     let applied = (applied.iter().enumerate())
         .map(|(at, (range, name))| SavedApplied {
+            form_of: None,
             id: at as u64 + 1,
             range: range.clone(),
             name: NameRef {

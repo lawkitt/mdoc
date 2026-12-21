@@ -439,6 +439,7 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
         start..start + 3
     };
     let wording = SavedWording {
+        form_of: None,
         id: 1,
         name: Some(ann[0].clone()),
         category: None,
@@ -472,6 +473,7 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
             },
         ],
         applied: vec![SavedApplied {
+            form_of: None,
             id: 4,
             range: 0..alias.len(),
             name: alice[0].clone(),
@@ -1365,6 +1367,7 @@ fn a_moved_cue_never_reads_a_new_alias() {
     const ANN: std::ops::Range<usize> = 9..12;
     let saved = SavedReview {
         applied: vec![SavedApplied {
+            form_of: None,
             id: 1,
             range: 0..8,
             name: NameRef {
@@ -1373,6 +1376,7 @@ fn a_moved_cue_never_reads_a_new_alias() {
             },
         }],
         wordings: vec![SavedWording {
+            form_of: None,
             id: 2,
             name: None,
             category: Some(Category::Person),

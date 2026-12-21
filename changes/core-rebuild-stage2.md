@@ -8,3 +8,7 @@
   you marked hands that name back, unless another document or a reply
   already uses it; then it is proposed again. A custom alias can no longer
   look like one mdoc gives, such as `PERSON_7` (#1961).
+- **A surname stays its own document's.** "Lee" in a letter about Lee Kim
+  is Lee Kim's there, even when the Project already knows "Lee" as Ann
+  Lee's, and Ann Lee keeps it everywhere else: in other letters, after a
+  move out and back, and after an Undo (#2006, #2009).

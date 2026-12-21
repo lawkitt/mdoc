@@ -896,6 +896,7 @@ fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
     );
     door.merge(&petrova, &anna).unwrap();
     let applied = |id: u64, at: usize, name: &str| SavedApplied {
+        form_of: None,
         id,
         range: at..at + "PERSON_1".len(),
         name: NameRef {

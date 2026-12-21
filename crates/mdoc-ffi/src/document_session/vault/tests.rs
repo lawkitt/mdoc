@@ -1448,6 +1448,7 @@ fn a_review_that_does_not_open_is_refused_and_kept() {
             review.applied[0].name.name = "0123456789abcdef0123456789abcdef".into();
             // A range past the text, too.
             review.applied.push(mdoc_pii::saved::SavedApplied {
+                form_of: None,
                 id: 9,
                 range: 100..108,
                 name: review.applied[0].name.clone(),

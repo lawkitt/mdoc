@@ -92,6 +92,12 @@ pub struct SavedWording {
     pub own: Option<NameId>,
     pub every_mention: bool,
     pub surname: bool,
+    /// The name it stands for here, when `name`, whose words it reads,
+    /// is another's: a form this document joined to its one full name
+    /// there, the table left as it was (#2006). A move admits no wording
+    /// through it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_of: Option<NameId>,
 }
 
 /// Where a date of birth's label is read (Decision 97): before the text
@@ -159,6 +165,10 @@ pub struct SavedApplied {
     pub id: u64,
     pub range: Range<usize>,
     pub name: NameRef,
+    /// As [`SavedWording::form_of`]: whose it was replaced as, when `name`
+    /// only holds its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_of: Option<NameId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -233,6 +243,11 @@ fn by_name(
         keys.iter().find_map(|key| number(names, key, text))
     };
     let gone = |key: &&str| names.name(key).is_some_and(|view| view.forgotten);
+    // The live name that holds `text` as another's form here reads it by.
+    let held_by = |category: Category, text: &str| match names.held(category, text)? {
+        crate::names::Named::One(name) => Some(name),
+        crate::names::Named::Several(ids) => ids.iter().find_map(|id| number(names, id, text)),
+    };
     // A cue is read at one of the review's own ranges.
     let ranges: Vec<Range<usize>> = (review.variants().iter())
         .flat_map(|v| v.mentions.iter())
@@ -249,6 +264,16 @@ fn by_name(
             let own = review.own_identity(variant.id).unwrap_or(variant.identity);
             let keys = keys_of(own);
             let name = refer(&keys, &variant.original);
+            // A form joined here to a name that lacks its words reads them
+            // by the name that holds them (#2006).
+            let (name, form_of) = match name {
+                None if review.joined_apart(variant) => (
+                    held_by(variant.category, &variant.original),
+                    key(own).map(str::to_owned),
+                ),
+                name => (name, None),
+            };
+            let form_of = form_of.filter(|_| name.is_some());
             // A forgotten name's wording goes with it, unless the text shows
             // it and the user kept none of it: written as no name, it comes
             // back a proposal, marked by hand or not (#1996).
@@ -284,6 +309,7 @@ fn by_name(
                 own,
                 every_mention: store.every_mention(variant.id),
                 surname: variant.surname,
+                form_of,
             })
         })
         .collect();
@@ -312,13 +338,24 @@ fn by_name(
         // Its own name, whatever that holds now, else one of its group's
         // that holds the original.
         let own = (taken.as_ref()).and_then(|name| Some(current(&names.name(&name.name)?, name)));
-        let name = own
-            .or_else(|| refer(&keys, &first.before))
-            .ok_or_else(unrecorded)?;
+        // A form joined here to a name that lacks its words reads them by
+        // the name that holds them (#2006).
+        let (name, form_of) = match own.or_else(|| refer(&keys, &first.before)) {
+            Some(name) => (name, None),
+            None => {
+                let person = (review.identity(identity)).filter(|i| i.category == Category::Person);
+                let holder = person.and_then(|_| held_by(Category::Person, &first.before));
+                (
+                    holder.ok_or_else(unrecorded)?,
+                    key(identity).map(str::to_owned),
+                )
+            }
+        };
         applied.push(SavedApplied {
             id: occurrence.id,
             range: occurrence.range.clone(),
             name,
+            form_of,
         });
     }
     let mut annotation_counters: Vec<(u64, u64)> = (review.candidates.counters().iter())
@@ -586,7 +623,14 @@ impl Review {
         names: Arc<dyn Names>,
         history: u64,
     ) -> Result<Self, RestoreError> {
+        // A form held apart is its own name's, which holds none of its
+        // words: its step names none, so it follows that name (#2006).
+        let apart = |applied: &&SavedApplied| {
+            (applied.form_of.as_ref())
+                .is_some_and(|form| names.name(form).is_some_and(|v| !v.forgotten))
+        };
         let taken: HashMap<u64, NameRef> = (saved.applied.iter())
+            .filter(|applied| !apart(applied))
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
         let mut review = saved.open(text, names, history)?;
@@ -834,6 +878,15 @@ impl SavedReview {
                 views.insert(id.clone(), view);
             }
         }
+        // A form's name, when the table still has it: else the form is its
+        // words' holder's, as before it joined (#2006).
+        let forms = (self.wordings.iter().filter_map(|w| w.form_of.as_ref()))
+            .chain(self.applied.iter().filter_map(|a| a.form_of.as_ref()));
+        for id in forms.cloned().collect::<Vec<_>>() {
+            if let Some(view) = names.name(&id).filter(|_| !views.contains_key(&id)) {
+                views.insert(id, view);
+            }
+        }
         let live = |id: &NameId| views.get(id).is_some_and(|v| !v.forgotten);
         // A find of a name forgotten since stays to decide, a mark by hand
         // too (#1996); what the user kept goes with the name.
@@ -912,8 +965,11 @@ impl SavedReview {
         for (wording, original) in &kept {
             let (own, category, replacement) = match &wording.name {
                 Some(name) => {
-                    let own = store.identity(&name.name);
-                    let root = store.root(&name.name);
+                    let name = (wording.form_of.as_ref())
+                        .filter(|form| live(form))
+                        .map_or(&name.name, |form| form);
+                    let own = store.identity(name);
+                    let root = store.root(name);
                     let shown = store.view(&root);
                     (own, shown.category, shown.alias)
                 }
@@ -960,15 +1016,19 @@ impl SavedReview {
             let view = &views[&occurrence.name.name];
             let before = (view.own(&occurrence.name.wording))
                 .map_or_else(|| view.alias.clone(), |(_, text)| text.to_string());
-            let identity = store.identity(&occurrence.name.name);
-            let category = views[&occurrence.name.name].category;
+            // Whose it was replaced as: a form's own name, else the one
+            // that holds its words (#2006).
+            let whose = (occurrence.form_of.as_ref())
+                .filter(|form| live(form))
+                .unwrap_or(&occurrence.name.name);
+            let identity = store.identity(whose);
+            let category = views[whose].category;
             // Text that is the alias of the group a merged name shows as
             // was replaced as the group: a step on it, so the name claims
             // no alias of its group's.
-            let root = store.root(&occurrence.name.name);
-            let merged = root != occurrence.name.name
-                && alias == store.view(&root).alias
-                && alias != views[&occurrence.name.name].alias;
+            let root = store.root(whose);
+            let merged =
+                root != *whose && alias == store.view(&root).alias && alias != views[whose].alias;
             let step = Arc::new(tracking::Step {
                 identity: match merged {
                     true => store.identity(&root),
@@ -1119,7 +1179,9 @@ impl SavedReview {
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         for applied in &mut self.applied {
             applied.name = now(&applied.name);
-            if let Some(alias) = alias(&applied.name.name)
+            // A form held apart shows as whose it is here (#2006).
+            let whose = applied.form_of.as_ref().unwrap_or(&applied.name.name);
+            if let Some(alias) = alias(whose)
                 && text.get(applied.range.clone()) != Some(alias.as_str())
             {
                 edits.push((applied.range.clone(), alias));

@@ -145,7 +145,17 @@ impl Review {
         if taken.is_empty() {
             return 0;
         }
-        self.propose_known_of(text, Some(&taken))
+        // A form the mark held joins the letter's one full name again, as
+        // the scan before it had it (#2009); not the mark's own words.
+        let door = self.names.names.clone();
+        let own: Vec<Arc<str>> = (taken.iter())
+            .filter_map(|at| {
+                let view = door.name(&at.name)?;
+                let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
+                Some(wording.clone())
+            })
+            .collect();
+        self.propose_known_of(text, Some(&taken)) + self.join_forms(&own)
     }
 
     fn propose_known_of(&mut self, text: &str, only: Option<&[NameRef]>) -> usize {
@@ -238,6 +248,9 @@ impl Review {
         self.refresh(text);
         if only.is_none() {
             proposed += self.propose_unmarked(text);
+            // A form still waiting joins the one full name here it fits
+            // (#2006); with none proposed, nothing joins.
+            proposed += self.join_forms(&[]);
         }
         proposed
     }

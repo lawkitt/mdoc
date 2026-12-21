@@ -93,31 +93,12 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 19] = [
+const KNOWN: [(&str, &str, u32); 14] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
         "a save is never refused",
         2005,
-    ),
-    (
-        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. \
-         / C: doc Bob Penrow met Alex. Penrow left. Bob sat. / C: scan Penrow|Alex|Penrow \
-         / B: reopen / B: mark Bob Penrow",
-        "a lone surname is its own letter's",
-        2006,
-    ),
-    (
-        "A: doc Lee Kim ran. Lee sat. / B: doc Lee Kim ran. Lee sat. / A: scan Lee \
-         / B: scan Lee Kim / A: reopen",
-        "a lone surname is its own letter's",
-        2006,
-    ),
-    (
-        "A: doc Lee Kim ran. Lee sat. / C: doc Mr Ann Lee met Bob. Lee paid. \
-         / C: scan Mr Ann Lee / A: reopen / A: scan Lee Kim",
-        "a lone surname is no other letter's",
-        2006,
     ),
     (
         "A: doc Lee Kim ran. Lee sat. / A: scan Lee Kim / A: all / A: keep-one Lee Kim \
@@ -135,14 +116,6 @@ const KNOWN: [(&str, &str, u32); 19] = [
         "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
          / C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Ann / A: scan Lee|Ann Lee|Lee \
          / A: all / A: fix Ann Lee|Ann",
-        "an alias restores its own words",
-        2007,
-    ),
-    (
-        "A: doc Анна Петрова писала. Анны Петровой нет. \
-         / B: doc Анна Петрова писала. Анны Петровой нет. / B: scan Петровой \
-         / A: scan Анны Петровой|Анна Петрова|Анна / B: mark Анны Петровой \
-         / A: keep Анны Петровой / A: scan Анна Петрова / B: all",
         "an alias restores its own words",
         2007,
     ),
@@ -171,12 +144,6 @@ const KNOWN: [(&str, &str, u32); 19] = [
         "B: doc Анна Петрова писала. Анны Петровой нет. / B: mark Анна Петрова \
          / B: forget Анна Петрова / B: scan Анна Петрова|Анна Петрова|Анна Петрова / B: all",
         "an alias restores its own words",
-        2007,
-    ),
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Lee / A: mark Mr Ann Lee \
-         / A: scan Ann Lee / A: undo",
-        "a lone surname is its own letter's",
         2007,
     ),
     (
@@ -223,7 +190,7 @@ const KNOWN: [(&str, &str, u32); 19] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 4] = [
+const FIXED: [(&str, u32); 12] = [
     (
         "A: doc Dee met 12 Harbour Street, Leeds. / B: doc Dee paid 12 Harbour Street, Leeds today. \
          / A: scan Leeds / B: scan 12 Harbour Street, Leeds / A: all / B: all / A: copy",
@@ -245,6 +212,51 @@ const FIXED: [(&str, u32); 4] = [
          / B: scan Ann Lee|Ann Lee|Ann Lee / A: scan Lee|Bob|Ann Lee / B: mark Mr Ann Lee \
          / A: forget Ann Lee / A: all / B: undo",
         2007,
+    ),
+    (
+        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. \
+         / C: doc Bob Penrow met Alex. Penrow left. Bob sat. / C: scan Penrow|Alex|Penrow \
+         / B: reopen / B: mark Bob Penrow",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / B: doc Lee Kim ran. Lee sat. / A: scan Lee \
+         / B: scan Lee Kim / A: reopen",
+        2006,
+    ),
+    (
+        "A: doc Lee Kim ran. Lee sat. / C: doc Mr Ann Lee met Bob. Lee paid. \
+         / C: scan Mr Ann Lee / A: reopen / A: scan Lee Kim",
+        2006,
+    ),
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. \
+         / B: doc Анна Петрова писала. Анны Петровой нет. / B: scan Петровой \
+         / A: scan Анны Петровой|Анна Петрова|Анна / B: mark Анны Петровой \
+         / A: keep Анны Петровой / A: scan Анна Петрова / B: all",
+        2006,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann|Lee / A: mark Mr Ann Lee \
+         / A: scan Ann Lee / A: undo",
+        2009,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee / C: doc Lee Kim ran. Lee sat. \
+         / C: move / C: scan Lee Kim / C: back / C: all / C: copy",
+        2006,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee / C: doc Lee Kim ran. Lee sat. \
+         / C: scan Lee Kim / C: all / C: reopen / C: copy / C: reply 1 / C: move / C: back \
+         / C: reopen",
+        2006,
+    ),
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee / C: doc Lee Kim ran. Lee sat. \
+         / C: scan Lee Kim / C: replace-one Lee / C: reopen / C: undo / C: reopen / C: all \
+         / C: copy",
+        2006,
     ),
 ];
 
@@ -1379,7 +1391,18 @@ fn own_name(table: &[NameView], words: &str, alias: &str) -> Option<String> {
     let holding: Vec<&NameView> = (table.iter())
         .filter(|n| !n.forgotten && n.wordings.iter().any(|(_, w)| &**w == words))
         .collect();
+    // A form its letter joined to its full name, whose words another
+    // person holds, is that full name's there (#2006).
+    let form = |n: &NameView| {
+        let full = |id: &str| table.iter().find(|m| *m.id == *id);
+        root(table, &n.id) != group
+            && (table.iter())
+                .filter(|m| !m.forgotten && root(table, &m.id) == group)
+                .chain(full(&held))
+                .any(|m| (m.wordings.iter()).any(|(_, w)| w.split(' ').any(|word| word == words)))
+    };
     match holding.as_slice() {
+        [one] if form(one) => Some(held),
         [one] => Some(one.id.to_string()),
         many => (many.iter())
             .find(|n| root(table, &n.id) == group)
@@ -1578,9 +1601,8 @@ fn part(part: u64, parts: u64) {
         let broken = play(script).0;
         assert_eq!(broken, None, "#{issue} again: {script}");
     }
-    // The short run's 64 seeds break no rule but seed 28, which finds
-    // #2006's first known case: shortened before it is matched, as any
-    // seed's find.
+    // The short run's 64 seeds break no rule. A find is shortened before
+    // it is matched against [`KNOWN`].
     let (first, count, jobs) = match long {
         true => (
             number("MDOC_WALK_SEED", 0),

@@ -239,6 +239,7 @@ pub fn carry(
         wording.category = wording.category.or(category);
         wording.name = None;
     }
+    keep_forms_apart(&mut unnamed, from, &joins);
     let review = &unnamed;
     let pinned = |pin: &SavedAssignment| {
         Some(NameRef {
@@ -258,6 +259,8 @@ pub fn carry(
     let assigned: Vec<NameId> = (review.assignments.iter())
         .map(|assignment| assignment.name.clone())
         .chain((review.wordings.iter()).filter_map(|wording| wording.own.clone()))
+        .chain((review.wordings.iter()).filter_map(|wording| wording.form_of.clone()))
+        .chain((review.applied.iter()).filter_map(|applied| applied.form_of.clone()))
         .collect();
     let uses = Uses {
         refs: &refs,
@@ -305,7 +308,7 @@ pub fn carry(
     let mut collided: Vec<HandedAlias> = Vec::new();
     let lives = |id: &str| (from.standing(id) == Standing::Live).then(|| id.to_string());
     for applied in &review.applied {
-        let id = applied.name.name.clone();
+        let id = (applied.form_of.clone()).unwrap_or_else(|| applied.name.name.clone());
         let shown = carried.text.get(applied.range.clone());
         if let Some(alias) = alias(&id)
             && shown != Some(alias.as_str())
@@ -406,6 +409,59 @@ pub fn carry(
         renumbered: renumbered.len(),
         apart,
     })
+}
+
+/// #2006 at a move: a form mdoc joined in this letter to its full name,
+/// whose words a live name not one with it holds as theirs where it goes,
+/// stays the full name's in this letter alone (`form_of`), and that
+/// table keeps the words theirs: no move gives them away.
+fn keep_forms_apart(review: &mut SavedReview, from: &NamesTable, joins: &NamesTable) {
+    let apart = |r: &NameRef| -> Option<NameRef> {
+        let name = from.name(&r.name).filter(|name| !name.forgotten)?;
+        let text = name.text(&r.wording)?;
+        let fuller = (name.wordings.iter())
+            .filter(|held| held.id != r.wording && !name.lent(&held.id))
+            .any(|held| held.text().is_some_and(|other| other != text));
+        let there = joins.name(&r.name);
+        if !fuller
+            || !from.movable(&r.name, text)
+            || joins.forgot(&r.name)
+            || there.is_some_and(|there| there.holding(text).is_some())
+        {
+            return None;
+        }
+        let group = joins.shown_id(&r.name);
+        // Another person's: a name with words of its own besides these.
+        let person = |held: &Name| {
+            (held.wordings.iter())
+                .filter(|wording| !held.lent(&wording.id))
+                .any(|wording| wording.text().is_some_and(|other| other != text))
+        };
+        let holder = (joins.names.iter()).find(|held| {
+            !held.forgotten
+                && held.category == name.category
+                && held.holding(text).is_some_and(|id| !held.lent(id))
+                && person(held)
+                && (group.is_none() || joins.shown_id(&held.id) != group)
+        })?;
+        Some(NameRef {
+            name: holder.id.clone(),
+            wording: holder.holding(text)?.clone(),
+        })
+    };
+    for wording in review.wordings.iter_mut().filter(|w| w.form_of.is_none()) {
+        if let Some((name, held)) =
+            (wording.name.as_ref()).and_then(|r| Some((r.name.clone(), apart(r)?)))
+        {
+            wording.name = Some(held);
+            wording.form_of = Some(name);
+        }
+    }
+    for applied in review.applied.iter_mut().filter(|a| a.form_of.is_none()) {
+        if let Some(held) = apart(&applied.name) {
+            applied.form_of = Some(std::mem::replace(&mut applied.name, held).name);
+        }
+    }
 }
 
 /// `id`'s name in `table` and each name on its links, forgotten or not.

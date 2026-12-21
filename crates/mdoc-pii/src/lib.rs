@@ -2051,15 +2051,25 @@ impl Review {
         self.refresh(&source);
     }
     /// Not a name for these pending mentions and these kept
-    /// ranges, as one metadata change, refreshing once.
+    /// ranges, as one metadata change, refreshing once. A form joined here
+    /// to a name whose words another holds (#2006) is left out when its
+    /// name's own words are in: it is that other name's word, and goes back
+    /// to it (reader M's F3 on #2012).
     pub fn not_a_name_mentions(
         &mut self,
         mentions: impl IntoIterator<Item = (u64, Range<usize>)>,
         kept: &HashSet<(usize, usize)>,
     ) {
         self.revision.advance();
-        let mentions: Vec<_> = mentions
-            .into_iter()
+        let mentions: Vec<(u64, Range<usize>)> = mentions.into_iter().collect();
+        let joined = |id: &u64| self.variant(*id).is_some_and(|v| self.joined_apart(v));
+        let own = mentions.iter().any(|(id, _)| !joined(id));
+        let joined: HashSet<u64> = (mentions.iter())
+            .map(|(id, _)| *id)
+            .filter(|id| own && joined(id))
+            .collect();
+        let mentions: Vec<_> = (mentions.into_iter())
+            .filter(|(id, _)| !joined.contains(id))
             .filter_map(|(id, range)| {
                 let group = self.variant(id)?;
                 group.mentions.contains(&range).then(|| {
@@ -2072,6 +2082,11 @@ impl Review {
         self.tracking.exclude_many(mentions, true);
         let source = self.source.clone();
         self.refresh(&source);
+        if !joined.is_empty() {
+            let people = self.people();
+            self.relink_forms(&people, false);
+            self.refresh(&source);
+        }
     }
     pub fn keep(&mut self, id: u64, single: Option<Range<usize>>) {
         self.revision.advance();

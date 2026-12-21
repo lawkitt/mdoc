@@ -229,7 +229,7 @@ impl IdentityStore {
     }
     /// `value` is a wording of identity `id`; with `keep`, unless the
     /// index has another for it.
-    fn index_wording(&mut self, value: &str, category: Category, id: u64, keep: bool) {
+    pub(super) fn index_wording(&mut self, value: &str, category: Category, id: u64, keep: bool) {
         let entry = self
             .index
             .entry((category, normalization_key(value, category)));

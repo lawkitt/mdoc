@@ -917,6 +917,7 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
             .unwrap();
         let saved = mdoc_pii::saved::SavedReview {
             applied: vec![mdoc_pii::saved::SavedApplied {
+                form_of: None,
                 id: 1,
                 range: 0..8,
                 name,

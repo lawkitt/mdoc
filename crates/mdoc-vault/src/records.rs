@@ -382,9 +382,16 @@ fn names_used(review: &SavedReview) -> Vec<NameId> {
             (wording.name.iter())
                 .filter(move |_| mentioned)
                 .map(|r| &r.name)
+                .chain(wording.form_of.iter().filter(move |_| mentioned))
                 .chain(&wording.own)
         })
         .chain(review.applied.iter().map(|applied| &applied.name.name))
+        .chain(
+            review
+                .applied
+                .iter()
+                .filter_map(|applied| applied.form_of.as_ref()),
+        )
         .chain(review.assignments.iter().map(|assignment| &assignment.name))
         .collect();
     names.into_iter().cloned().collect()

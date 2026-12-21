@@ -79,7 +79,14 @@ agree.
   user chose is someone of its own, apart from the finds and the same for
   every place of that name.
 - A lone surname still waiting and not decided by the user joins the full
-  name marked in its document, whether or not the document was opened again.
+  name marked in its document, whether or not the document was opened again,
+  and after an Undo that took back the mark holding it. When another person
+  in the table holds that surname as theirs, the join is the document's
+  own: the table keeps the words with that person, and the document stores
+  the surname as a form of its full name (`form_of`), which a reopen, a
+  move, Not a name on the full name and an exit record all read. A move
+  into a table where another person holds the surname makes the same
+  per-document fact, so no move gives the words away (#2006, #2009).
 - Before Fix the words, one whose live name was corrected elsewhere stays
   with it, so the same correction is the same person's in both documents.
 - It stays proposed in every state Undo and Redo reach, of the name it had
