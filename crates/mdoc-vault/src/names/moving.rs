@@ -11,7 +11,7 @@ use super::{
 use crate::records::{ExitRecord, Reply};
 use mdoc_pii::{
     Recognizer, Review,
-    names::{NameError, NameId, NameRef, Numbers, Standing, WordingId},
+    names::{NameError, NameId, NameRef, Numbers, Standing},
     saved::{RestoreError, SavedAssignment, SavedReview, SavedWording},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -86,21 +86,17 @@ fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
 /// The names `carried` restores in `from`, in its text, its replies or a
 /// late reply, that `to` forgot: what a move there asks about, each once.
 /// One merged into a name `to` forgot restores that name's words no more,
-/// so that name is asked about; else the one forgotten there itself.
+/// so that name is asked about, and the one itself too when `to` forgot it
+/// and the other's words do not name it.
 pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<AskedName> {
     let answered = answered(carried, from);
     let applied = carried.review.applied.iter().map(|at| &at.name.name);
     let lost: HashSet<&str> = (applied.chain(&answered))
         .filter(|id| from.standing(id) == Standing::Live)
-        .filter_map(|id| {
-            let shown = from.shown_id(id).unwrap_or(id);
-            match to.forgot(shown) {
-                true => Some(shown),
-                false => to.forgot(id).then_some(id.as_str()),
-            }
-        })
+        .flat_map(|id| [from.shown_id(id).unwrap_or(id), id.as_str()])
+        .filter(|id| to.forgot(id))
         .collect();
-    (from.names.iter())
+    let asked: Vec<AskedName> = (from.names.iter())
         .filter(|name| lost.contains(name.id.as_str()))
         .map(|name| {
             let words = match from.shown_id(&name.id) == Some(name.id.as_str()) {
@@ -115,21 +111,31 @@ pub fn asked(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<A
                 text: words.unwrap_or_else(|| name.alias.clone()),
             }
         })
-        .collect()
+        .collect();
+    let told = |name: &AskedName| {
+        let shown = from.shown_id(&name.id);
+        let other = |by: &&AskedName| by.id != name.id && shown == Some(by.id.as_str());
+        (asked.iter().find(other)).is_some_and(|by| named_by(from, &name.id, by))
+    };
+    (asked.iter().filter(|name| !told(name))).cloned().collect()
+}
+
+/// Whether `asked` names `id` too: one with it, holding the words it shows.
+fn named_by(from: &NamesTable, id: &str, asked: &AskedName) -> bool {
+    from.shown_id(id) == from.shown_id(&asked.id)
+        && from.name(id).is_some_and(|name| {
+            let held = name.holding(&asked.text);
+            held.is_some_and(|held| !name.lent(held))
+        })
 }
 
 /// The names [`asked`] is about and each that is one with them and has the
 /// words the question shows: once told, the document restores none there.
 fn lost(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<NameId> {
     let asked = asked(carried, from, to);
-    let same = |name: &Name, asked: &AskedName| {
-        let own = |id: &WordingId| !name.lent(id);
-        from.shown_id(&name.id) == from.shown_id(&asked.id)
-            && name.holding(&asked.text).is_some_and(own)
-    };
     (from.names.iter())
         .filter(|name| to.standing(&name.id) != Standing::Live)
-        .filter(|name| asked.iter().any(|asked| same(name, asked)))
+        .filter(|name| asked.iter().any(|asked| named_by(from, &name.id, asked)))
         .map(|name| name.id.clone())
         .collect()
 }

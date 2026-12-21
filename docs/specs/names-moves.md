@@ -47,10 +47,10 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   document restores where it is, in its text, its replies or a late
   reply, is forgotten where it goes: `Move::Asks`. Until it moves back,
   the document restores that name no more.
-- It asks once per person, as the name they show as, with the words the
-  document restores for them now, else their alias. A name merged into a
-  forgotten one is asked about as that one; one forgotten itself, merged
-  into a live one, as itself.
+- It asks once per name, with the words the document restores for it now,
+  else its alias. A name merged into a forgotten one is asked about as
+  that one, and as itself too when it is forgotten there and has other
+  words (#2013); one merged into a live one, as itself.
 - `agreed` holds the ids the user was told of, read under the same lock as
   the move: a name forgotten since asks again.
 - A name forgotten where the document is restores nothing there, so it is

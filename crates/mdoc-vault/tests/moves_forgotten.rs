@@ -329,11 +329,11 @@ fn a_reply_s_merged_name_restores_after_a_move_or_is_asked_about() {
 }
 
 /// Two names that are one: the question names the one forgotten where a
-/// letter goes; both forgotten there, they are asked about once, as the one
-/// the letter shows, and not called apart there; only proposed in a letter,
-/// they are one where it goes, too.
+/// letter goes; both forgotten there, it names both, since each has words of
+/// its own (#2013), and calls neither apart there; only proposed in a
+/// letter, they are one where it goes, too.
 #[test]
-fn two_names_that_are_one_are_asked_about_once_and_stay_one() {
+fn two_names_that_are_one_are_each_asked_about_and_stay_one() {
     const TEXT: &str = "Anna Petrova met Boris Ivanov.";
     let folder = Folder::new();
     let vault = folder.open();
@@ -400,14 +400,15 @@ fn two_names_that_are_one_are_asked_about_once_and_stay_one() {
     let table = vault.names(&Owner::Project(there.clone())).unwrap();
     names.merge(&boris.name, &anna.name).unwrap();
     let mut agreed = Vec::new();
-    for (forgotten, text) in [(&boris, "Boris Ivanov"), (&anna, "Anna Petrova")] {
+    let both = ["Anna Petrova", "Boris Ivanov"];
+    for (forgotten, named) in [(&boris, &both[1..]), (&anna, &both[..])] {
         table.forget(&forgotten.name).unwrap();
         let Move::Asks(asked) = vault.move_document(&letter, Some(&there), &[]).unwrap() else {
             panic!("it moved without asking");
         };
         let texts: Vec<_> = asked.iter().map(|name| name.text.as_str()).collect();
-        assert_eq!(texts, [text]);
-        agreed = vec![asked[0].id.clone()];
+        assert_eq!(texts, named);
+        agreed = asked.iter().map(|name| name.id.clone()).collect();
     }
     let moved = done((vault.move_document(&letter, Some(&there), &agreed)).unwrap());
     assert!(!moved.apart);

@@ -10,3 +10,5 @@
   (#1962).
 - Deleting a Project is all or nothing: if the app stops midway, the Project is
   whole or gone when you open it again, never half deleted.
+- A move to a Project where you forgot two merged names now asks about both,
+  not only the one they show as (#2013).

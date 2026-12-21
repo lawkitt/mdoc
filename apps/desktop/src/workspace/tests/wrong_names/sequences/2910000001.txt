@@ -1,3 +1,2 @@
-# #2013: the move forgets a merged name its question never named (the
-# `lost` step, decision 14 on #1960). Open until #2013 is fixed.
-open document 2 moved to where Boris Ivanov was forgotten, and nothing asked: (2910000001, &[op(Mark, 2, 3, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Move, 2, 0, true), op(UndoMove, 2, 0, true), op(Forget, 2, 0, true), op(Forget, 2, 0, true), op(Move, 2, 0, true), op(Merge, 2, 0, true), op(UndoMove, 2, 0, true), ])
+# #2013: the move forgot a merged name its question never named.
+(2910000001, &[op(Mark, 2, 3, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Move, 2, 0, true), op(UndoMove, 2, 0, true), op(Forget, 2, 0, true), op(Forget, 2, 0, true), op(Move, 2, 0, true), op(Merge, 2, 0, true), op(UndoMove, 2, 0, true), ])
