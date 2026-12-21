@@ -174,7 +174,7 @@ impl Panel {
         let value = (self.confidence.read(cx).value().trim().parse::<f32>().ok())
             .filter(|v| v.is_finite() && (0.0..=1.0).contains(v));
         let Some(value) = value else {
-            self.number_error = Some(text::NUMBER_OUT_OF_RANGE.into());
+            self.number_error = Some(crate::i18n::t(text::NUMBER_OUT_OF_RANGE).into());
             cx.notify();
             return;
         };

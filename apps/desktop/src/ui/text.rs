@@ -44,7 +44,7 @@ pub(crate) const SHOW_RECOVERY_KEY: &str = "Show Recovery Key";
 
 /// A download card's progress.
 pub(crate) fn downloading(percent: impl std::fmt::Display) -> String {
-    format!("Downloading {percent}%")
+    crate::i18n::phrase("Downloading {percent}%", &[("percent", &percent)])
 }
 
 /// A download card's size: what has arrived of the whole, in megabytes.

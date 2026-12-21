@@ -63,8 +63,8 @@ const SENSITIVITY: [(&str, f32); 3] = [
 /// A group card's corners.
 const GROUP_RADIUS: f32 = 10.;
 
-// Settings buttons may also carry a computed label, such as a hotkey.
-fn button_label(label: impl Into<gpui::SharedString>) -> gpui::SharedString {
+// Some built-in labels, such as model titles, are assembled at runtime.
+pub(super) fn display_label(label: impl Into<gpui::SharedString>) -> gpui::SharedString {
     let label = label.into();
     crate::i18n::translation(&label)
         .map(Into::into)
@@ -100,7 +100,7 @@ impl Panel {
         let id = id.into();
         self.reveal(
             id.clone(),
-            ui::action_control(id, button_label(label), theme, enabled),
+            ui::action_control(id, display_label(label), theme, enabled),
             enabled,
             cx,
         )
@@ -117,7 +117,7 @@ impl Panel {
         let id = id.into();
         self.reveal(
             id.clone(),
-            quiet_control(id, button_label(label), theme, enabled),
+            quiet_control(id, display_label(label), theme, enabled),
             enabled,
             cx,
         )
@@ -628,19 +628,19 @@ impl Panel {
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                    .child(text::CATEGORIES_TO_DETECT),
+                    .child(t(text::CATEGORIES_TO_DETECT)),
             )
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
-                    .child(text::CATEGORIES_TO_DETECT_DESCRIPTION),
+                    .child(t(text::CATEGORIES_TO_DETECT_DESCRIPTION)),
             )
             .child(
                 div()
                     .id("settings-detect-chips")
                     .role(gpui::Role::Group)
-                    .aria_label(text::CATEGORIES_TO_DETECT)
+                    .aria_label(t(text::CATEGORIES_TO_DETECT))
                     .flex()
                     .flex_wrap()
                     .gap_2()
@@ -655,7 +655,7 @@ impl Panel {
                                 true,
                                 cx,
                             ),
-                            category.detection_label(),
+                            t(category.detection_label()),
                             theme.category(category),
                             on,
                             theme,
@@ -710,18 +710,19 @@ impl Panel {
     fn sensitivity_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let current = self.draft.pseudonymization.threshold;
         self.setting_row(
-            text::DETECTION_SENSITIVITY,
-            text::SENSITIVITY_DESCRIPTION,
+            t(text::DETECTION_SENSITIVITY),
+            t(text::SENSITIVITY_DESCRIPTION),
             div()
                 .id("settings-sensitivity")
                 .role(gpui::Role::RadioGroup)
-                .aria_label(text::DETECTION_SENSITIVITY)
+                .aria_label(t(text::DETECTION_SENSITIVITY))
                 .map(|v| ui::segmented_track(v, theme))
                 .children(
                     SENSITIVITY
                         .into_iter()
                         .enumerate()
                         .map(|(i, (label, value))| {
+                            let label = t(label);
                             self.segment(
                                 ("sensitivity", i),
                                 label,
@@ -745,8 +746,8 @@ impl Panel {
     fn confidence_row(&self, theme: Theme, cx: &App) -> AnyElement {
         let (id, title, description, input) = (
             "settings-confidence-field",
-            text::MINIMUM_CONFIDENCE,
-            text::CONFIDENCE_DESCRIPTION,
+            t(text::MINIMUM_CONFIDENCE),
+            t(text::CONFIDENCE_DESCRIPTION),
             &self.confidence,
         );
         div()
@@ -941,14 +942,14 @@ impl Panel {
                     .child(self.group(None, [self.reset_row(theme, cx)], theme))
             }
             Category::Detection => div()
-                .child(note(text::DETECTION_NOTE.into()))
+                .child(note(t(text::DETECTION_NOTE).into()))
                 .child(
                     self.group_with(
                         Some(text::GROUP_MODEL),
                         [div()
                             .id("pii-models")
                             .role(gpui::Role::RadioGroup)
-                            .aria_label(text::PSEUDONYMIZATION)
+                            .aria_label(t(text::PSEUDONYMIZATION))
                             .children(
                                 PiiModel::ALL
                                     .into_iter()
@@ -967,10 +968,10 @@ impl Panel {
                         None,
                         [
                             self.setting_row(
-                                text::COMPARE_PSEUDONYMIZATION,
-                                text::COMPARE_DESCRIPTION,
+                                t(text::COMPARE_PSEUDONYMIZATION),
+                                t(text::COMPARE_DESCRIPTION),
                                 self.scrolled_quiet("compare-pii", text::COMPARE, theme, true, cx)
-                                    .aria_label(text::COMPARE_PSEUDONYMIZATION)
+                                    .aria_label(t(text::COMPARE_PSEUDONYMIZATION))
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         cx.emit(Event::Compare(Model::Pii(PiiModel::Fp16)))
                                     })),
@@ -982,14 +983,14 @@ impl Panel {
                     ),
                 ),
             Category::Recognition => div()
-                .child(note(text::RECOGNITION_NOTE.into()))
+                .child(note(t(text::RECOGNITION_NOTE).into()))
                 .child(
                     self.group_with(
                         Some(text::GROUP_MODEL),
                         [div()
                             .id("ocr-models")
                             .role(gpui::Role::RadioGroup)
-                            .aria_label(text::TEXT_RECOGNITION)
+                            .aria_label(t(text::TEXT_RECOGNITION))
                             .children(
                                 OcrModel::ALL
                                     .into_iter()
@@ -1005,12 +1006,12 @@ impl Panel {
                         Some(text::GROUP_QUALITY),
                         [
                             self.setting_row(
-                                text::RESOLUTION,
-                                text::RESOLUTION_DESCRIPTION,
+                                t(text::RESOLUTION),
+                                t(text::RESOLUTION_DESCRIPTION),
                                 div()
                                     .id("settings-dpi")
                                     .role(gpui::Role::RadioGroup)
-                                    .aria_label(text::RESOLUTION)
+                                    .aria_label(t(text::RESOLUTION))
                                     .map(|v| ui::segmented_track(v, theme))
                                     .children([150, 200, 300].map(|dpi| {
                                         self.segment(
@@ -1042,10 +1043,10 @@ impl Panel {
                         None,
                         [
                             self.setting_row(
-                                text::COMPARE_TEXT_RECOGNITION,
-                                text::COMPARE_DESCRIPTION,
+                                t(text::COMPARE_TEXT_RECOGNITION),
+                                t(text::COMPARE_DESCRIPTION),
                                 self.scrolled_quiet("compare-ocr", text::COMPARE, theme, true, cx)
-                                    .aria_label(text::COMPARE_TEXT_RECOGNITION)
+                                    .aria_label(t(text::COMPARE_TEXT_RECOGNITION))
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         cx.emit(Event::Compare(Model::Ocr(OcrModel::Cyrillic)))
                                     })),
@@ -1321,7 +1322,7 @@ impl Panel {
                             .py_2()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(theme.palette().review)
-                            .child(e),
+                            .child(crate::i18n::translation(&e).map(str::to_owned).unwrap_or(e)),
                     ),
                 )
             });

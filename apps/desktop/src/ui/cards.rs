@@ -100,13 +100,14 @@ pub fn setup_progress(
 ) -> gpui::Div {
     let (received, total) = state.overall();
     let label = if cancelling {
-        super::text::CANCELLING.to_owned()
+        crate::i18n::t(super::text::CANCELLING).to_owned()
     } else if state.downloading() {
         super::text::downloading((received * 100).checked_div(total).unwrap_or(0))
     } else if state.phase.is_empty() {
-        super::text::PREPARING.to_owned()
+        crate::i18n::t(super::text::PREPARING).to_owned()
     } else {
-        format!("{}…", state.phase.trim_end_matches('…'))
+        let phase = state.phase.trim_end_matches('…');
+        format!("{}…", crate::i18n::translation(phase).unwrap_or(phase))
     };
     div()
         .flex()

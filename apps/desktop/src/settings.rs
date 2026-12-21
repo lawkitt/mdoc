@@ -186,7 +186,7 @@ impl Panel {
             ocr_installations: Vec::new(),
             pending: Model::ALL.map(models::pending).to_vec(),
             confidence: field(
-                text::OCR_MINIMUM_CONFIDENCE,
+                crate::i18n::t(text::OCR_MINIMUM_CONFIDENCE),
                 &draft.ocr.minimum_confidence.to_string(),
                 theme.clone(),
                 cx,

@@ -78,8 +78,11 @@ impl Panel {
         let prompt = crate::ui::confirm_dialog::ask(
             PromptLevel::Critical,
             &text::remove_model_files(model.name()),
-            Some(text::REMOVE_MODEL_KEEPS),
-            &[text::REMOVE, crate::ui::text::CANCEL],
+            Some(crate::i18n::t(text::REMOVE_MODEL_KEEPS)),
+            &[
+                crate::i18n::t(text::REMOVE),
+                crate::i18n::t(crate::ui::text::CANCEL),
+            ],
             window,
             cx,
         );

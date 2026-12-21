@@ -1,5 +1,6 @@
 //! A model's row on the Detection and Recognition pages: its status, its
 //! buttons and its details.
+use crate::i18n::t;
 use crate::settings::{Panel, Status, text};
 use crate::{app::models, ui};
 use gpui::{AnyElement, Context, div, prelude::*, px};
@@ -46,8 +47,9 @@ impl Panel {
                 .sum::<u64>(),
         };
         // A missing model's size sits on its Download button.
+        let title = crate::settings::view::display_label(models::title(model));
         let status_label = if checking {
-            text::CHECKING.to_owned()
+            t(text::CHECKING).to_owned()
         } else {
             text::status_label(status)
         };
@@ -56,7 +58,7 @@ impl Panel {
         } else {
             bytes
         }));
-        let note = (missing && selected && !working).then_some(text::DOWNLOADS_ON_FIRST_USE);
+        let note = (missing && selected && !working).then_some(t(text::DOWNLOADS_ON_FIRST_USE));
         div()
             .id(("settings-choice", index))
             .flex()
@@ -74,7 +76,7 @@ impl Panel {
                     .child(
                         crate::ui::focus_ring(("select-model", index), theme)
                             .role(gpui::Role::RadioButton)
-                            .aria_label(models::title(model))
+                            .aria_label(title.clone())
                             .aria_toggled(selected.into())
                             .key_context("UiControl")
                             .tab_index(0)
@@ -111,12 +113,12 @@ impl Panel {
                                                         crate::ui::tokens::TEXT_BODY,
                                                     ))
                                                     .text_ellipsis()
-                                                    .child(models::title(model)),
+                                                    .child(title),
                                             )
                                             .when(model.recommended(), |v| {
                                                 v.child(
                                                     crate::ui::badge(
-                                                        text::RECOMMENDED,
+                                                        t(text::RECOMMENDED),
                                                         crate::ui::Tone::Neutral,
                                                         theme,
                                                     )
@@ -131,7 +133,7 @@ impl Panel {
                                             ))
                                             .text_color(palette.header_muted)
                                             .child(text::model_line(
-                                                model.summary(),
+                                                t(model.summary()),
                                                 (!(missing && !working))
                                                     .then(|| model_download::megabytes(bytes)),
                                                 &status_label,
@@ -284,13 +286,19 @@ impl Panel {
                     .text_color(palette.header_muted)
                     // The size is on the line or its Download button.
                     .child(div().text_color(palette.header_fg).child(model.name()))
-                    .child(evidence)
+                    .child(t(evidence))
                     .when_some(
                         match status {
                             Status::Damaged(e) | Status::Unavailable(e) => Some(e.clone()),
                             _ => None,
                         },
-                        |v, reason| v.child(reason),
+                        |v, reason| {
+                            v.child(
+                                crate::i18n::translation(&reason)
+                                    .map(str::to_owned)
+                                    .unwrap_or(reason),
+                            )
+                        },
                     );
                 if let Model::Pii(m) = model {
                     let manifest = mdoc_detect::manifest_for(m);
@@ -299,8 +307,8 @@ impl Panel {
                         manifest.repository, manifest.revision
                     );
                     details = details
-                        .child(m.description())
-                        .child(text::languages(m.languages()))
+                        .child(t(m.description()))
+                        .child(text::languages(t(m.languages())))
                         .child(
                             div()
                                 .flex()
@@ -336,8 +344,8 @@ impl Panel {
                         path.map(|p| p.display().to_string()).unwrap_or_else(|e| e),
                     ))
                     .child(match model {
-                        Model::Ocr(_) => text::OCR_RUNTIME,
-                        Model::Pii(_) => text::PII_RUNTIME,
+                        Model::Ocr(_) => t(text::OCR_RUNTIME),
+                        Model::Pii(_) => t(text::PII_RUNTIME),
                     })
                     .child(div().flex().flex_wrap().gap_2().when(!missing, |v| {
                         v.child(

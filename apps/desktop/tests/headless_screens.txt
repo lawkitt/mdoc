@@ -163,6 +163,11 @@ language-settings-de
 language-settings-ru
 language-updates-ru
 language-settings-ja
+language-settings-fr
+language-settings-zh-Hans
+language-settings-hi
+language-settings-es
+language-settings-ko
 language-palette-ko
 language-palette-pt-BR
 home-drop

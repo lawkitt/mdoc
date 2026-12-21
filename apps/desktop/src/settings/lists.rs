@@ -3,6 +3,7 @@
 //! Vault under the OS-held key, never in `settings.json`, so the window
 //! loads and saves them; while the Vault is locked they wait too.
 use super::{Event, Panel, text};
+use crate::i18n::t;
 use crate::{ui, ui::style::Theme, ui::text_field::SearchInput};
 use gpui::{AnyElement, Context, Entity, Focusable, actions, div, prelude::*, px};
 use mdoc_store::lists::Lists;
@@ -30,8 +31,8 @@ impl UserListsUi {
         };
         Self {
             lists: None,
-            always: input(text::ADD_ALWAYS_WORDING, cx),
-            never: input(text::ADD_NEVER_WORDING, cx),
+            always: input(t(text::ADD_ALWAYS_WORDING), cx),
+            never: input(t(text::ADD_NEVER_WORDING), cx),
         }
     }
 }
@@ -141,13 +142,13 @@ impl Panel {
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                    .child(text::ALWAYS_AND_NEVER),
+                    .child(t(text::ALWAYS_AND_NEVER)),
             )
             .child(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
-                    .child(text::LISTS_DESCRIPTION),
+                    .child(t(text::LISTS_DESCRIPTION)),
             );
         let Some(lists) = &self.user_lists.lists else {
             return section
@@ -161,7 +162,7 @@ impl Panel {
                                 .flex_1()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .text_color(p.header_muted)
-                                .child(text::LISTS_LOCKED),
+                                .child(t(text::LISTS_LOCKED)),
                         )
                         .child(
                             self.scrolled_quiet("user-lists-unlock", text::UNLOCK, theme, true, cx)
@@ -187,9 +188,9 @@ impl Panel {
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if always {
-                        text::ALWAYS_REPLACE
+                        t(text::ALWAYS_REPLACE)
                     } else {
-                        text::NEVER_REPLACE
+                        t(text::NEVER_REPLACE)
                     }),
             );
             if entries.is_empty() {
@@ -198,9 +199,9 @@ impl Panel {
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
                         .child(if always {
-                            text::NO_WORDINGS
+                            t(text::NO_WORDINGS)
                         } else {
-                            text::NO_NEVER_WORDINGS
+                            t(text::NO_NEVER_WORDINGS)
                         }),
                 );
             }
@@ -278,9 +279,9 @@ impl Panel {
                                 cx,
                             )
                             .aria_label(if always {
-                                text::ADD_TO_ALWAYS
+                                t(text::ADD_TO_ALWAYS)
                             } else {
-                                text::ADD_TO_NEVER
+                                t(text::ADD_TO_NEVER)
                             })
                             .when(cfg!(test), move |v| {
                                 v.debug_selector(move || add_id.clone())
@@ -295,7 +296,7 @@ impl Panel {
         let always = lists
             .always
             .iter()
-            .map(|e| (e.wording.clone(), Some(e.category().label())))
+            .map(|e| (e.wording.clone(), Some(t(e.category().label()))))
             .collect();
         let never = lists.never.iter().map(|w| (w.clone(), None)).collect();
         let always = rows(true, always, cx);

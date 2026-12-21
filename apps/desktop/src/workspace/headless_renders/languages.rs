@@ -30,6 +30,11 @@ pub(super) fn library(d: &mut Driver) -> Result<()> {
         ("de", Category::General),
         ("ru", Category::General),
         ("ja", Category::About),
+        ("fr", Category::Detection),
+        ("zh-Hans", Category::Recognition),
+        ("hi", Category::Spelling),
+        ("es", Category::Vault),
+        ("ko", Category::AiConnector),
     ] {
         select(d, tag)?;
         d.change(|w, window, cx| {

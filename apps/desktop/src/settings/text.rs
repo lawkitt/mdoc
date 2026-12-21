@@ -140,7 +140,7 @@ pub(super) const RESOLUTION: &str = "Resolution";
 pub(super) const RESOLUTION_DESCRIPTION: &str = "Pixels per inch for recognized pages.";
 
 pub(super) fn dpi(dpi: impl Display) -> String {
-    format!("{dpi} DPI")
+    phrase("{dpi} DPI", &[("dpi", &dpi)])
 }
 
 pub(super) const DETECTION_SENSITIVITY: &str = "Detection sensitivity";
@@ -164,13 +164,13 @@ pub(super) const CATEGORIES_TO_DETECT_DESCRIPTION: &str = "Scans of documents ou
 // The models: their rows, checks and setups.
 
 pub(super) fn status_label(status: &Status) -> String {
-    match status {
+    t(match status {
         Status::Unknown => "Not checked",
         Status::Missing => "Not downloaded",
         Status::Ready => "Installed",
         Status::Damaged(_) => "Repair needed",
         Status::Unavailable(_) => "Unavailable",
-    }
+    })
     .into()
 }
 
@@ -194,12 +194,15 @@ pub(super) const CHECKING_INSTALLED_MODELS: &str = "checking installed models";
 pub(super) const CHECKING_RUNTIME: &str = "Checking runtime";
 
 pub(super) fn download(megabytes: impl Display) -> String {
-    format!("Download · {} MB", megabytes)
+    phrase("Download · {mb} MB", &[("mb", &megabytes)])
 }
 
 /// Under the models while their shared runtime isn't downloaded.
 pub(super) fn runtime(megabytes: impl Display) -> String {
-    format!("The first download adds a {megabytes} MB shared runtime.")
+    phrase(
+        "The first download adds a {megabytes} MB shared runtime.",
+        &[("megabytes", &megabytes)],
+    )
 }
 
 /// A model row's second line: what it is, its size and status, and a note.
@@ -218,7 +221,7 @@ pub(super) fn model_line(
 }
 
 pub(super) fn languages(languages: impl Display) -> String {
-    format!("Languages: {}", languages)
+    phrase("Languages: {languages}", &[("languages", &languages)])
 }
 
 pub(super) fn model_facts(
@@ -227,11 +230,19 @@ pub(super) fn model_facts(
     license: &str,
     storage: impl Display,
 ) -> String {
-    format!("Source: {source}\nRevision: {revision}\nLicenses: {license}\nStorage: {storage}")
+    phrase(
+        "Source: {source}\nRevision: {revision}\nLicenses: {license}\nStorage: {storage}",
+        &[
+            ("source", &source),
+            ("revision", &revision),
+            ("license", &license),
+            ("storage", &storage),
+        ],
+    )
 }
 
 pub(super) fn remove_model_files(name: impl Display) -> String {
-    format!("Remove {} model files?", name)
+    phrase("Remove {name} model files?", &[("name", &name)])
 }
 
 /// Logged when the record of a setup could not be written.
@@ -262,7 +273,7 @@ pub(super) const ADD_TO_ALWAYS: &str = "Add to Always replace";
 pub(super) const ADD_TO_NEVER: &str = "Add to Never replace";
 
 pub(super) fn remove_wording(wording: &str) -> String {
-    format!("Remove “{wording}”")
+    phrase("Remove “{wording}”", &[("wording", &wording)])
 }
 
 // Spelling and the dictionary.
