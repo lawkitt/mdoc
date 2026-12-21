@@ -280,7 +280,8 @@ pub fn carry(
     // a rename at the source before the Forget left as it was.
     for name in incoming.names.iter_mut().filter(|name| name.forgotten) {
         let alias = (review.applied.iter())
-            .filter(|applied| applied.name.name == name.id)
+            // A form held apart shows its own name's alias (#2006).
+            .filter(|applied| applied.name.name == name.id && applied.form_of.is_none())
             .find_map(|applied| carried.text.get(applied.range.clone()));
         if let Some(alias) = alias.filter(|alias| **alias != name.alias) {
             let generated = mdoc_pii::restore::parse_alias(alias);

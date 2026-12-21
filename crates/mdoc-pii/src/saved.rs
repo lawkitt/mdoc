@@ -243,11 +243,7 @@ fn by_name(
         keys.iter().find_map(|key| number(names, key, text))
     };
     let gone = |key: &&str| names.name(key).is_some_and(|view| view.forgotten);
-    // The live name that holds `text` as another's form here reads it by.
-    let held_by = |category: Category, text: &str| match names.held(category, text)? {
-        crate::names::Named::One(name) => Some(name),
-        crate::names::Named::Several(ids) => ids.iter().find_map(|id| number(names, id, text)),
-    };
+    let held_by = |category: Category, text: &str| holder(names, category, text);
     // A cue is read at one of the review's own ranges.
     let ranges: Vec<Range<usize>> = (review.variants().iter())
         .flat_map(|v| v.mentions.iter())
@@ -344,7 +340,12 @@ fn by_name(
             Some(name) => (name, None),
             None => {
                 let person = (review.identity(identity)).filter(|i| i.category == Category::Person);
-                let holder = person.and_then(|_| held_by(Category::Person, &first.before));
+                // One forgotten since keeps the occurrence, which restores
+                // none of its words.
+                let lent = (last.lent.clone())
+                    .filter(|lent| names.name(&lent.name).is_some_and(|v| v.forgotten));
+                let holder =
+                    lent.or_else(|| person.and_then(|_| held_by(Category::Person, &first.before)));
                 (
                     holder.ok_or_else(unrecorded)?,
                     key(identity).map(str::to_owned),
@@ -422,6 +423,15 @@ fn current(view: &NameView, name: &NameRef) -> NameRef {
         name: name.name.clone(),
         wording: (view.now(&name.wording))
             .map_or_else(|| name.wording.clone(), |(id, _)| id.clone()),
+    }
+}
+
+/// The live name of `category` that holds `text`, as another's form in a
+/// document reads it by (#2006).
+fn holder(names: &dyn Names, category: Category, text: &str) -> Option<NameRef> {
+    match names.held(category, text)? {
+        crate::names::Named::One(name) => Some(name),
+        crate::names::Named::Several(ids) => ids.iter().find_map(|id| number(names, id, text)),
     }
 }
 
@@ -581,7 +591,11 @@ impl Review {
                     self.shown_as(pin.identity) == plan.identity
                         || self.same_group(plan.identity, pin.identity)
                 }) {
-                    return (pin.name.clone(), true);
+                    return StepName {
+                        name: pin.name.clone(),
+                        pinned: true,
+                        lent: None,
+                    };
                 }
                 // A step whose name, or whose identity, is still in this
                 // group keeps its source: identity operations never move
@@ -590,7 +604,12 @@ impl Review {
                 // new group (finding 3).
                 match predecessor {
                     Some(step) if self.keeps_name(step, plan.identity) => {
-                        (step.name.clone(), step.pinned)
+                        let lent = step.lent.clone();
+                        StepName {
+                            name: step.name.clone(),
+                            pinned: step.pinned,
+                            lent,
+                        }
                     }
                     _ => {
                         // One moved has its words, as its table has them
@@ -602,7 +621,15 @@ impl Review {
                         let name = moved
                             .or_else(|| own(plan.identity, wording))
                             .or_else(|| refer(plan.identity, wording));
-                        (name, false)
+                        // A form held apart has its words from another name.
+                        let lent = (name.is_none() && plan.category == Category::Person)
+                            .then(|| holder(door, plan.category, wording))
+                            .flatten();
+                        StepName {
+                            name,
+                            pinned: false,
+                            lent,
+                        }
                     }
                 }
             })
@@ -629,15 +656,21 @@ impl Review {
             (applied.form_of.as_ref())
                 .is_some_and(|form| names.name(form).is_some_and(|v| !v.forgotten))
         };
-        let taken: HashMap<u64, NameRef> = (saved.applied.iter())
-            .filter(|applied| !apart(applied))
-            .map(|applied| (applied.id, applied.name.clone()))
+        let taken: HashMap<u64, (Option<NameRef>, Option<NameRef>)> = (saved.applied.iter())
+            .map(|applied| {
+                let name = Some(applied.name.clone());
+                let names = match apart(&applied) {
+                    true => (None, name),
+                    false => (name, None),
+                };
+                (applied.id, names)
+            })
             .collect();
         let mut review = saved.open(text, names, history)?;
         // Each step is its occurrence's own.
         for applied in &mut review.tracking.applied {
             let mut step = applied.step.as_ref().clone();
-            step.name = taken.get(&applied.id).cloned();
+            (step.name, step.lent) = taken.get(&applied.id).cloned().unwrap_or_default();
             applied.step = Arc::new(step);
         }
         review.regroup();
@@ -1014,13 +1047,13 @@ impl SavedReview {
         for occurrence in &self.applied {
             let alias = at(&occurrence.range);
             let view = &views[&occurrence.name.name];
-            let before = (view.own(&occurrence.name.wording))
-                .map_or_else(|| view.alias.clone(), |(_, text)| text.to_string());
             // Whose it was replaced as: a form's own name, else the one
             // that holds its words (#2006).
             let whose = (occurrence.form_of.as_ref())
                 .filter(|form| live(form))
                 .unwrap_or(&occurrence.name.name);
+            let before = (view.own(&occurrence.name.wording))
+                .map_or_else(|| views[whose].alias.clone(), |(_, text)| text.to_string());
             let identity = store.identity(whose);
             let category = views[whose].category;
             // Text that is the alias of the group a merged name shows as
@@ -1040,6 +1073,7 @@ impl SavedReview {
                 predecessor: None,
                 name: None,
                 pinned: false,
+                lent: None,
             });
             applied.push(tracking::Applied {
                 id: occurrence.id,

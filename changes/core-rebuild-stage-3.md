@@ -14,3 +14,5 @@
   not only the one they show as (#2013).
 - A custom alias that spells someone's name is no longer proposed as that
   person, so a reply can't put them in the other one's place (#2016).
+- A document whose name was matched to someone you then forgot saves again
+  (#2005).

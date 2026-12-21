@@ -87,6 +87,9 @@ agree.
   move, Not a name on the full name and an exit record all read. A move
   into a table where another person holds the surname makes the same
   per-document fact, so no move gives the words away (#2006, #2009).
+  Once the person who holds them is forgotten, the replaced occurrence
+  reads as a forgotten name's: it keeps its own alias and restores no
+  words (#2005).
 - Before Fix the words, one whose live name was corrected elsewhere stays
   with it, so the same correction is the same person's in both documents.
 - It stays proposed in every state Undo and Redo reach, of the name it had

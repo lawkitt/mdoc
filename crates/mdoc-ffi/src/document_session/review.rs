@@ -811,9 +811,11 @@ impl ReviewText {
             };
             let source = self.text.clone();
             self.checkpoint(|review| review.propose_kept_mentions(&source, &ranges))?;
-            // Proposed again, a mention without an identity has one now.
+            // Proposed again, a mention has an identity: someone new when its
+            // name was forgotten (#2005).
+            self.name_finds()?;
             if let Some(At::Proposed { identity: now, .. }) = self.at(&range) {
-                identity = identity.or(now);
+                identity = now.or(identity);
             }
         }
         let ranges: HashSet<_> = match (scope, identity) {

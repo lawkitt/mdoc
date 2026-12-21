@@ -648,7 +648,8 @@ impl Review {
     /// Whether `applied` replaced a name its door holds forgotten.
     pub fn of_forgotten_name(&self, applied: &Applied) -> bool {
         let door = &self.names.names;
-        (applied.step.name.as_ref())
+        let step = &applied.step;
+        (step.name.as_ref().or(step.lent.as_ref()))
             .is_some_and(|n| door.name(&n.name).is_some_and(|v| v.forgotten))
     }
     /// `applied` as a reopen derives it from its name's table: a forgotten
@@ -761,8 +762,15 @@ impl Review {
             .collect()
     }
     /// What `applied` puts back as its name's table has it now: its own
-    /// words, or, its name forgotten or holding none, its name's alias.
+    /// words, or, its name forgotten or holding none, its name's alias; a
+    /// form's own when the name it had its words from was forgotten.
     pub fn applied_wording(&self, applied: &Applied) -> Arc<str> {
+        if applied.step.name.is_none()
+            && self.of_forgotten_name(applied)
+            && let Some(form) = self.identity(applied.step.identity)
+        {
+            return form.alias.as_str().into();
+        }
         let alias = |name: &names::NameRef| self.names.names.name(&name.name).map(|n| n.alias);
         self.own_words(applied).unwrap_or_else(|| {
             (applied.step.name.as_ref().and_then(alias))
@@ -778,6 +786,7 @@ impl Review {
             .and_then(|name| Some((name, self.names.names.name(&name.name)?)));
         match own {
             Some((name, view)) => view.own(&name.wording).map(|(_, text)| text.clone()),
+            None if self.of_forgotten_name(applied) => None,
             None => Some(applied.step.original_shared().clone()),
         }
     }
@@ -854,7 +863,13 @@ impl Review {
         names: Vec<names::NameRef>,
     ) -> Vec<Applied> {
         self.revision.advance();
-        let names: Vec<_> = names.into_iter().map(|name| (Some(name), true)).collect();
+        let names: Vec<_> = (names.into_iter())
+            .map(|name| tracking::StepName {
+                name: Some(name),
+                pinned: true,
+                lent: None,
+            })
+            .collect();
         self.tracking.prepare_corrections(plans, &names)
     }
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {

@@ -22,6 +22,10 @@ pub struct Step {
     /// `name` is its pinned mention's, not its wording's: a later step
     /// carries it whatever its wording's name becomes (#1653).
     pub pinned: bool,
+    /// Whose wording `original` is, when `name` is none: a form held apart
+    /// has its words from the name that holds them (#2006), and none once
+    /// that one is forgotten.
+    pub lent: Option<crate::names::NameRef>,
 }
 impl Step {
     pub fn original(&self) -> &str {
@@ -62,8 +66,13 @@ pub struct ReplacementPlan {
     pub category: Category,
     pub identity: u64,
 }
-/// A step's name, read before it is prepared, and whether it is a pin's.
-pub(crate) type StepName = (Option<crate::names::NameRef>, bool);
+/// A step's `name`, `pinned` and `lent`, read before it is prepared.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct StepName {
+    pub(crate) name: Option<crate::names::NameRef>,
+    pub(crate) pinned: bool,
+    pub(crate) lent: Option<crate::names::NameRef>,
+}
 type StepKey = (Arc<str>, Arc<str>, Category, usize, u64, StepName);
 #[derive(Clone, Debug)]
 pub struct Applied {
@@ -748,14 +757,14 @@ impl Tracking {
             .enumerate()
             .map(|(at, plan)| {
                 let predecessor = self.at(&plan.range).map(|o| o.step.clone());
-                let (name, pinned) = names.get(at).cloned().unwrap_or_default();
+                let named = names.get(at).cloned().unwrap_or_default();
                 let key = (
                     plan.before.clone(),
                     plan.after.clone(),
                     plan.category,
                     predecessor.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize),
                     plan.identity,
-                    (name.clone(), pinned),
+                    named.clone(),
                 );
                 let step = steps
                     .entry(key)
@@ -766,8 +775,9 @@ impl Tracking {
                             after: plan.after.clone(),
                             category: plan.category,
                             predecessor,
-                            name,
-                            pinned,
+                            name: named.name,
+                            pinned: named.pinned,
+                            lent: named.lent,
                         })
                     })
                     .clone();
@@ -870,7 +880,11 @@ impl Tracking {
                         a.step.after.clone(),
                         a.step.category,
                         a.step.identity,
-                        (a.step.name.clone(), a.step.pinned),
+                        StepName {
+                            name: a.step.name.clone(),
+                            pinned: a.step.pinned,
+                            lent: a.step.lent.clone(),
+                        },
                     );
                     a.step = shared
                         .entry(key)
@@ -883,6 +897,7 @@ impl Tracking {
                                 predecessor: None,
                                 name: a.step.name.clone(),
                                 pinned: a.step.pinned,
+                                lent: a.step.lent.clone(),
                             })
                         })
                         .clone();

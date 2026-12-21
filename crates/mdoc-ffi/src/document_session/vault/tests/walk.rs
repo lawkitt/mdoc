@@ -97,21 +97,7 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 15] = [
-    // A surname its letter joined to a full name, filed where that name is
-    // known, then forgotten there.
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee \
-         / B: draft Ann Lee = Mr Ann Lee met Bob. Lee paid. / B: back / B: forget Lee",
-        "a save is never refused",
-        2005,
-    ),
-    (
-        "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
-         / B: forget Lee Kim / B: replace-one Lee Kim",
-        "a save is never refused",
-        2005,
-    ),
+const KNOWN: [(&str, &str, u32); 13] = [
     (
         "A: doc Lee Kim ran. Lee sat. / A: scan Lee Kim / A: all / A: keep-one Lee Kim \
          / A: forget Lee Kim / A: undo / A: redo",
@@ -209,7 +195,7 @@ const KNOWN: [(&str, &str, u32); 15] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 22] = [
+const FIXED: [(&str, u32); 24] = [
     // A forgotten name's wording replaced in part blocks (#2001).
     (
         "A: doc Dee paid 12 Harbour Street, Leeds today. / B: doc Dee met 12 Harbour Street, Leeds. \
@@ -332,6 +318,18 @@ const FIXED: [(&str, u32); 22] = [
         "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex|Lee|Alex Lee / A: all \
          / A: rename Alex Lee|Alex",
         2016,
+    ),
+    // A surname its letter joined to a full name, filed where that name is
+    // known, then forgotten there.
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee \
+         / B: draft Ann Lee = Mr Ann Lee met Bob. Lee paid. / B: back / B: forget Lee",
+        2005,
+    ),
+    (
+        "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
+         / B: forget Lee Kim / B: replace-one Lee Kim",
+        2005,
     ),
 ];
 
