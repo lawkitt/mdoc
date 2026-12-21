@@ -97,7 +97,17 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 13] = [
+const KNOWN: [(&str, &str, u32); 14] = [
+    // A name filed beside someone who holds one of its case forms leaves
+    // that form with them, unlinked (`keep_forms_apart`); the walk counts
+    // the form's exits for them, and the reply reads the right person.
+    (
+        "A: early Анна Петрова|Петровой = Анна Петрова писала. Анны Петровой нет. \
+         / B: doc Анна Петрова и Пётр. Петрова тут. / B: scan Анна|Пётр|Анна Петрова \
+         / A: back / A: hand / A: reply-project 2",
+        "a reply restores no one where its exits disagree",
+        2007,
+    ),
     (
         "A: doc Lee Kim ran. Lee sat. / A: scan Lee Kim / A: all / A: keep-one Lee Kim \
          / A: forget Lee Kim / A: undo / A: redo",
@@ -580,6 +590,7 @@ type Marks = BTreeMap<String, Option<usize>>;
 type Step = (String, Vec<Word>, Marks, Marks);
 
 const RENUMBERS: &str = "a move renumbers no alias mdoc gave";
+const OWN: &str = "a filed letter keeps its own table";
 const REFUSED: &str = "a reserved alias is refused";
 const WHOLE: &str = "a Project's delete is done whole or not at all";
 
@@ -619,8 +630,12 @@ struct Walk {
     /// The names a letter brought to a place where it was not held, one the
     /// user had forgotten in the place it left (names-moves.md, What comes).
     came_dead: BTreeSet<(String, String)>,
-    /// The names of letters begun before the Vault was open.
-    early: BTreeSet<String>,
+    /// The names of letters begun before the Vault was open, each with the
+    /// aliases given before its letter joined it.
+    early: BTreeMap<String, BTreeSet<String>>,
+    /// Each letter's own table as it last left it: it keeps it for good, and
+    /// the app reads it only once the letter is Unfiled again.
+    own: BTreeMap<String, Vec<NameView>>,
     /// Each reply saved, oldest first, for an edit of it or a paste over it.
     replies: Vec<Saved>,
     log: String,
@@ -694,7 +709,8 @@ impl Walk {
             not_names: BTreeMap::new(),
             forgot: BTreeSet::new(),
             came_dead: BTreeSet::new(),
-            early: BTreeSet::new(),
+            early: BTreeMap::new(),
+            own: BTreeMap::new(),
             replies: Vec::new(),
             log: String::new(),
         }
@@ -792,6 +808,7 @@ impl Walk {
             return Ok(true);
         }
         self.take_in_the_forgotten(&landings);
+        self.a_letter_keeps_its_own_table(&landings)?;
         let after = self.views()?;
         if let Some((alias, tables)) = &asked {
             self.a_reserved_alias_is_refused(alias, tables)?;
@@ -874,6 +891,10 @@ impl Walk {
         text: &str,
         filed: bool,
     ) -> Result<(), Broken> {
+        let mut given: BTreeSet<String> = (self.tables().into_values().flatten())
+            .flat_map(|name| name.earlier.into_iter().chain([name.alias]))
+            .collect();
+        given.extend((self.views()?.into_values().flatten()).map(|place| place.alias));
         let showed = self.letters.early(letter, found, text, filed);
         self.texts.insert(letter.into(), text.into());
         let after = self.views()?;
@@ -889,7 +910,7 @@ impl Walk {
         let aliases: Vec<_> = (showed.into_iter())
             .filter_map(|(alias, words)| Some((alias, words.clone(), own(&words)?)))
             .collect();
-        self.early.extend(aliases.iter().map(|(.., id)| id.clone()));
+        (self.early).extend(aliases.iter().map(|(.., id)| (id.clone(), given.clone())));
         self.copies.push(Carried {
             letter: letter.into(),
             place,
@@ -920,7 +941,7 @@ impl Walk {
                 from: self.place_of(&letter),
                 left: self.table(&self.place_of(&letter)),
                 joined: match to == letter && self.letters.home(&letter).is_some() {
-                    true => self.own_table(&letter),
+                    true => self.own.get(&letter).cloned().unwrap_or_default(),
                     false => self.table(&to),
                 },
                 carried: self.carried_wordings(&letter),
@@ -965,7 +986,8 @@ impl Walk {
     /// #1955 decision 6: numbers are the Vault's, so a name that arrives
     /// where its id was not known keeps the alias mdoc gave it, but where a
     /// letter begun before the Vault was open, numbered from 1, gave another
-    /// the same.
+    /// the same: one also from 1, or numbered before that letter joined the
+    /// Vault. One numbered since is above its numbers.
     fn a_move_renumbers_no_alias(&self, landing: &Landing) -> Result<(), Broken> {
         let now = self.table(&landing.to);
         for name in landing.left.iter().filter(|n| !n.custom) {
@@ -973,10 +995,14 @@ impl Walk {
                 continue;
             }
             let holds = |n: &&NameView| n.alias == name.alias || n.earlier.contains(&name.alias);
+            // Both from 1, or one the Vault gave before the other joined it.
             let twice = (landing.joined.iter().filter(holds)).any(|n| {
-                [&n.id, &name.id]
-                    .iter()
-                    .any(|id| self.early.contains(&***id))
+                let early = |id: &str| self.early.get(id);
+                match (early(&n.id), early(&name.id)) {
+                    (Some(_), Some(_)) => true,
+                    (Some(given), None) | (None, Some(given)) => given.contains(&name.alias),
+                    (None, None) => false,
+                }
             });
             if let Some(new) = now.iter().find(|n| n.id == name.id)
                 && new.alias != name.alias
@@ -1012,9 +1038,7 @@ impl Walk {
         Ok(())
     }
 
-    /// A refused rename leaves every name a table held as it was, but for
-    /// words a name gained: a find of a forgotten one takes a new name all
-    /// the same, as any act on it does, or joins the one it belongs to.
+    /// A refused rename leaves every table as it was.
     fn a_refused_rename_changes_no_name(
         &self,
         alias: &str,
@@ -1022,15 +1046,8 @@ impl Walk {
     ) -> Result<(), Broken> {
         for (place, was) in before {
             let now = self.table(place);
-            let is_as_it_was = |name: &&NameView| {
-                now.iter().any(|now| {
-                    let mut now = now.clone();
-                    now.wordings.truncate(name.wordings.len());
-                    now == **name
-                })
-            };
-            if let Some(name) = was.iter().find(|name| !is_as_it_was(name)) {
-                let what = format!("{alias} was refused, and {} changed in {place}", name.alias);
+            if now != *was {
+                let what = format!("{alias} was refused, and {place} changed: {was:?} is {now:?}");
                 return Err((REFUSED, what));
             }
         }
@@ -1094,8 +1111,28 @@ impl Walk {
         names.map(|names| names.names()).unwrap_or_default()
     }
 
-    /// The own table of `letter`, filed, as stored: it keeps it for good, and
-    /// the app reads it only once the letter is Unfiled again.
+    /// Decision 66: a letter's own table stays with it as it left it, whatever
+    /// the Projects it goes through make of its names.
+    fn a_letter_keeps_its_own_table(&mut self, landings: &[Landing]) -> Result<(), Broken> {
+        for landing in landings {
+            if landing.from == landing.letter && self.place_of(&landing.letter) == landing.to {
+                (self.own).insert(landing.letter.clone(), landing.left.clone());
+            }
+        }
+        for letter in self.letters.open.keys() {
+            if self.letters.home(letter).is_none() {
+                continue;
+            }
+            let was = self.own.get(letter).cloned().unwrap_or_default();
+            let is = self.own_table(letter);
+            if is != was {
+                return Err((OWN, format!("{letter}: {was:?} is {is:?}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The own table of `letter`, filed, as stored.
     fn own_table(&self, letter: &str) -> Vec<NameView> {
         let store = self.letters.vault.store();
         (self.id_of(letter).ok())

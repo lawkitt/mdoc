@@ -325,6 +325,12 @@ impl DocumentView {
         let Some(changed) = self.read_names(cx) else {
             return;
         };
+        // Refused before anything waiting is named: it changes no name.
+        if let Some(refused) = self.rename_refused(&action) {
+            self.pii.error = Some(refused);
+            cx.notify();
+            return;
+        }
         // A name forgotten since, still to decide here, is someone new: the
         // action is tried again on them.
         match self.pii.review.bring_up() {
@@ -341,6 +347,25 @@ impl DocumentView {
         if changed {
             cx.emit(crate::workspace::TabEvent::NamesReloaded);
         }
+    }
+    /// Why the alias `action` gives is refused, as the names stand.
+    fn rename_refused(&self, action: &MappingAction) -> Option<String> {
+        let review = &self.pii.review;
+        let (id, alias, split) = match action {
+            MappingAction::Rename(id, alias) => (*id, alias, false),
+            MappingAction::Scoped {
+                identity,
+                ranges,
+                target: None,
+                alias: Some(alias),
+                ..
+            } => {
+                let all = ranges.len() == review.identity_count(*identity);
+                (*identity, alias, !all)
+            }
+            _ => return None,
+        };
+        (review.rename_refusal(id, alias, split)).map(|why| text::held_or(why, alias))
     }
     fn change_read_mapping(
         &mut self,

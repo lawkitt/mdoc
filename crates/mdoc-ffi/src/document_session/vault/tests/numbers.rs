@@ -66,6 +66,24 @@ fn a_letter_begun_before_the_vault_opens_never_reads_as_another_s() {
     assert_ne!(read(SharedFrom::Project { id: lease }), "Bob Hart signed.");
 }
 
+/// Reader X on #2027: the numbers a letter begun before the Vault opens gave
+/// are the Vault's once it is saved, so no name numbered since has one of
+/// them, and filing the two together renumbers neither.
+#[test]
+fn a_letter_begun_before_the_vault_opens_raises_its_numbers() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let early = session("Ann Lee met Cy Moss.", "Met");
+    propose(&early, &["Ann Lee", "Cy Moss"]);
+    early.replace_all().unwrap();
+    early.save_into_vault(vault.clone()).unwrap();
+    let since = DocumentSession::in_vault(vault.clone());
+    (since.import_text("Bob Hart paid.".into(), "Paid".into())).unwrap();
+    propose(&since, &["Bob Hart"]);
+    since.replace_all().unwrap();
+    assert_eq!(since.snapshot().unwrap().text, "PERSON_3 paid.");
+}
+
 /// Reader W on #2027: a letter of Lease says `PERSON_2` itself, and another
 /// letter there names Bob, who gets that number, or had it before the letter
 /// came. No exit of the first letter carries Bob, by hand, by the clipboard

@@ -74,6 +74,7 @@ agree.
   it anew, as a scan of this text groups what it finds; Same as joins the
   two. A follow leaves it proposed, so Forget does not bring the name back
   at once.
+  A rename that is refused comes before that and changes no name.
 - It goes to a name the user gave the wording only where nobody else holds it,
   and never to one a mention here was given to. A mention whose name the
   user chose is someone of its own, apart from the finds and the same for

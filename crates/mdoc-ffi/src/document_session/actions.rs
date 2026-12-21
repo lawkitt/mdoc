@@ -279,6 +279,31 @@ impl Document {
         self.review.counts().proposed
     }
 
+    /// Whether a rename of the mention at `range` to `alias` is refused, as
+    /// the names stand.
+    fn rename_refused(
+        &self,
+        range: &std::ops::Range<usize>,
+        scope: Scope,
+        alias: &str,
+    ) -> Result<(), ReviewError> {
+        let own = (self.review.at(range)).and_then(|at| self.review.entity(&at));
+        if let Some(identity) =
+            (self.review.identity_with_alias(alias)).filter(|other| Some(*other) != own)
+        {
+            let alias = alias.to_owned();
+            return Err(ReviewError::AliasTaken { alias, identity });
+        }
+        if let Some(by) = self.review.alias_held_by(alias, own) {
+            let alias = alias.to_owned();
+            return Err(ReviewError::AliasHeld { alias, by });
+        }
+        match own.and_then(|id| self.review.rename_refusal(range, scope, id, alias)) {
+            Some(why) => Err(CoreError::review(why).into()),
+            None => Ok(()),
+        }
+    }
+
     /// The mention with id `id` now.
     fn mention(&mut self, id: u64) -> Result<std::ops::Range<usize>, ReviewError> {
         self.review.mention_range(id).ok_or(ReviewError::NotFound)
@@ -297,6 +322,16 @@ impl Document {
         // merged or renamed one since this document last read them. Its text
         // follows later: the action's places are in the text as shown.
         self.review.read_names()?;
+        // Refused before anything waiting is named: it changes no name.
+        if let A::Rename {
+            mention,
+            scope,
+            alias,
+        } = &action
+        {
+            let range = self.mention(*mention)?;
+            self.rename_refused(&range, *scope, alias.trim())?;
+        }
         // What is still to decide is as the table has it before an action on
         // it; Undo and Redo reach a state already there.
         let review = &mut self.review.review;
@@ -352,22 +387,6 @@ impl Document {
                     .review
                     .at(&range)
                     .and_then(|at| self.review.entity(&at));
-                if let Some(identity) = self
-                    .review
-                    .identity_with_alias(alias)
-                    .filter(|other| Some(*other) != own)
-                {
-                    return Err(ReviewError::AliasTaken {
-                        alias: alias.to_owned(),
-                        identity,
-                    });
-                }
-                if let Some(by) = self.review.alias_held_by(alias, own) {
-                    return Err(ReviewError::AliasHeld {
-                        alias: alias.to_owned(),
-                        by,
-                    });
-                }
                 if let Err(error) = self.review.rename(range, scope, alias) {
                     // The refused write read the table as stored: a name
                     // another handle gave the alias since holds it now

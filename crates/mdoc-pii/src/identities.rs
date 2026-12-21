@@ -1315,24 +1315,32 @@ impl Review {
             .insert(group, kept);
         self.sync_identity_variants();
     }
-    /// Renames `id`, every mention of it; `one`: the one it has, which
-    /// decides no other.
-    pub fn rename_mentions(&mut self, id: u64, alias: &str, one: bool) -> Result<(), String> {
-        self.revision.advance();
+    /// Why `id` may not take `alias`, or, `split`, a new name split off it,
+    /// read without a write: an app asks before it names what waits, so a
+    /// refused rename changes no name.
+    pub fn rename_refusal(&self, id: u64, alias: &str, split: bool) -> Option<String> {
+        const HELD: &str = "That alias belongs to another identity. Use Assign or Merge instead.";
+        let Some(identity) = self.identity(id) else {
+            return Some("Identity is no longer available.".into());
+        };
+        let holder = self.names.names.alias_holder(alias);
+        // A forgotten name keeps its alias: its finds are someone new.
+        let own = !split && !self.forgotten_here(id);
+        if holder.is_some() && !own {
+            return Some(HELD.into());
+        }
         if let Some(refusal) = self.alias_refusal(id, alias) {
-            return Err(refusal.into());
+            return Some(refusal.into());
         }
         if !valid_replacement(alias) {
-            return Err("Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".into());
+            return Some("Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".into());
         }
         if self
             .active_identities()
             .into_iter()
             .any(|other| other != id && self.identity(other).is_some_and(|i| i.alias == alias))
         {
-            return Err(
-                "That alias belongs to another identity. Use Assign or Merge instead.".into(),
-            );
+            return Some(HELD.into());
         }
         // One a name merged into another group still holds, as its own alias
         // or an earlier one, names that group and restores it: this one
@@ -1351,30 +1359,35 @@ impl Review {
                 && in_other_group(other)
         });
         if held {
-            return Err(
-                "That alias belongs to another identity. Use Assign or Merge instead.".into(),
-            );
+            return Some(HELD.into());
         }
-        let identity = self
-            .identity(id)
-            .ok_or("Identity is no longer available.")?
-            .clone();
-        if identity.alias == alias && identity.custom_alias {
-            return Ok(());
+        if identity.alias == alias {
+            return None;
         }
-        if identity.alias != alias && self.in_text(alias) {
-            return Err(IN_TEXT.into());
+        if self.in_text(alias) {
+            return Some(IN_TEXT.into());
         }
         // An identity no mention uses keeps its alias all the same: one
         // alias names one name for good (Decision 27).
-        let other = (self.identities.ids()).find(|&other| {
+        let other = (self.identities.ids()).any(|other| {
             other != id
                 && (self.identity(other)).is_some_and(|i| i.alias == alias && i.key != identity.key)
         });
-        if other.is_some() {
-            return Err(
-                "That alias belongs to another identity. Use Assign or Merge instead.".into(),
-            );
+        if other {
+            return Some(HELD.into());
+        }
+        // As the table refuses it to a name that never held it.
+        (holder.is_none() && crate::restore::reserved_alias(alias)).then(|| GENERATED_ALIAS.into())
+    }
+    /// Renames `id`, every mention of it; `one`: the one it has, which
+    /// decides no other.
+    pub fn rename_mentions(&mut self, id: u64, alias: &str, one: bool) -> Result<(), String> {
+        self.revision.advance();
+        if let Some(refusal) = self.rename_refusal(id, alias, false) {
+            return Err(refusal);
+        }
+        if (self.identity(id)).is_some_and(|i| i.alias == alias && i.custom_alias) {
+            return Ok(());
         }
         self.name_action(id, |door, key| match one {
             true => door.rename_one(key, alias),

@@ -130,6 +130,22 @@ impl ReviewText {
         (self.door.names().alias_holder(alias.trim())).filter(|by| Some(by.as_str()) != key)
     }
 
+    /// Why identity `id`, in `scope` of the mention at `range`, may not take
+    /// `alias`. One it has it keeps.
+    pub fn rename_refusal(
+        &self,
+        range: &Range<usize>,
+        scope: Scope,
+        id: u64,
+        alias: &str,
+    ) -> Option<String> {
+        if self.review.identity(id).is_some_and(|i| i.alias == alias) {
+            return None;
+        }
+        let split = !self.whole(range, scope, id);
+        self.review.rename_refusal(id, alias, split)
+    }
+
     /// The wording an identity's toast names: its primary original, else
     /// its alias.
     pub(super) fn wording(&self, id: u64) -> String {
