@@ -1400,6 +1400,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             // of: Fix the words clears it (#1961). Review opens the
             // document again, which proposes one written out whole.
             case .fixWords(let wording, let alias)?: .partlyHidden(wording: wording, alias: alias)
+            case .otherAlias(let alias)?: .aliasIsAName(alias: alias)
             case .reopen?, nil: .namesNotReplaced(Int(count))
             }
         case nil: nil

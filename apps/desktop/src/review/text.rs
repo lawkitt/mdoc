@@ -621,6 +621,12 @@ pub(super) fn partly_hidden(wording: &str, alias: &str) -> String {
     )
 }
 
+/// Copy for AI refused for an alias that spells a known name, which the text
+/// would send written out (#2016).
+pub(super) fn alias_is_a_name(alias: &str) -> String {
+    format!("The alias “{alias}” is also a name mdoc knows. Choose another alias for it.")
+}
+
 /// A selection's copy that replaces its proposals first.
 pub(super) fn replace_and_copy_selection(proposals: usize) -> String {
     format!("Replace {} and Copy", proposals)

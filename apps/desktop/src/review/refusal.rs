@@ -93,6 +93,10 @@ impl Refusal {
                 reason: text::partly_hidden(&wording, &alias),
                 step: None,
             },
+            Some(mdoc_vault::WrittenOut::AsAlias { alias }) => Self {
+                reason: text::alias_is_a_name(&alias),
+                step: None,
+            },
             Some(mdoc_vault::WrittenOut::Whole { .. }) => Self {
                 reason: text::REOPEN_TO_REVIEW.into(),
                 step: None,

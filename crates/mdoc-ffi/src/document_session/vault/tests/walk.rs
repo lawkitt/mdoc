@@ -97,7 +97,7 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
+const KNOWN: [(&str, &str, u32); 13] = [
     // A name filed beside someone who holds one of its case forms leaves
     // that form with them, unlinked (`keep_forms_apart`); the walk counts
     // the form's exits for them, and the reply reads the right person.
@@ -170,14 +170,6 @@ const KNOWN: [(&str, &str, u32); 14] = [
         "a refusal names its remedy",
         2017,
     ),
-    // A custom alias that spells a known name does not leave, and a reopen
-    // proposes nothing inside it: only a rename lets the text go.
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all / A: rename Lee|Bob \
-         / A: copy",
-        "a reopen shows what stops a copy",
-        2017,
-    ),
     // The one New alias leaves to itself still reads the other's words.
     (
         "A: doc Dee met 12 Harbour Street, Leeds. / A: scan Dee / A: all / A: scan Leeds \
@@ -205,7 +197,7 @@ const KNOWN: [(&str, &str, u32); 14] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 24] = [
+const FIXED: [(&str, u32); 25] = [
     // A forgotten name's wording replaced in part blocks (#2001).
     (
         "A: doc Dee paid 12 Harbour Street, Leeds today. / B: doc Dee met 12 Harbour Street, Leeds. \
@@ -340,6 +332,13 @@ const FIXED: [(&str, u32); 24] = [
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
         2005,
+    ),
+    // A custom alias that spells a known name does not leave: the refusal
+    // asks for another one.
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all / A: rename Lee|Bob \
+         / A: copy",
+        2016,
     ),
 ];
 
@@ -1941,6 +1940,36 @@ impl Walk {
             Some(WrittenOutRemedy::FixWords { .. }) => {
                 FIX_WORDS.fetch_add(1, Ordering::Relaxed);
                 Ok(())
+            }
+            // Renamed, the alias counts no more.
+            Some(WrittenOutRemedy::OtherAlias { alias }) => {
+                let copy = Scratch::new();
+                copy_folder(self.letters.scratch.path(), copy.path());
+                let vault = vault(&copy);
+                let reopened = DocumentSession::new();
+                (reopened.open_from_vault(vault.clone(), id.to_string()))
+                    .map_err(|why| ("a letter opens", format!("{letter}: {why}")))?;
+                let of = (mentions(&reopened).into_iter())
+                    .find(|m| m.alias.as_ref() == Some(&alias))
+                    .map(|m| m.id);
+                let renamed = of.map(|mention| {
+                    reopened.review(ReviewAction::Rename {
+                        mention,
+                        scope: Scope::All,
+                        alias: "OTHER_ONE".into(),
+                    })
+                });
+                let saved = reopened.save_into_vault(vault.clone());
+                let saved = saved.map_err(|why| ("a save is never refused", why.to_string()))?;
+                let left = vault.store().written_out(&saved.id);
+                let still = matches!(&left, Ok(Some(mdoc_vault::WrittenOut::AsAlias { alias: a })) if *a == alias);
+                match matches!(renamed, Some(Ok(_))) && !still {
+                    true => Ok(()),
+                    false => Err((
+                        "a refusal names its remedy",
+                        format!("{} asks another alias for {alias}, then {left:?}", what()),
+                    )),
+                }
             }
             Some(WrittenOutRemedy::Reopen) => {
                 REOPENS.fetch_add(1, Ordering::Relaxed);

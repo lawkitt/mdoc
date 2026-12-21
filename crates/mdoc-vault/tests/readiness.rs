@@ -7,7 +7,7 @@ mod common;
 
 use common::{Folder, Person, new_document, new_project, person};
 use mdoc_pii::{Category, handoff, names::Names};
-use mdoc_vault::{Document, Owner, Readiness, Vault, VaultError};
+use mdoc_vault::{Document, Owner, Readiness, Vault, VaultError, WrittenOut};
 use std::{collections::BTreeMap, path::PathBuf};
 
 fn project_with(vault: &Vault, names: &[Person]) -> String {
@@ -586,6 +586,14 @@ fn a_name_renamed_to_another_names_wording_does_not_leave() {
     assert_eq!(
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
+    );
+    // No review proposes anything inside an alias (#2016), so no reopen is
+    // the way out.
+    assert_eq!(
+        vault.written_out(&letter).unwrap(),
+        Some(WrittenOut::AsAlias {
+            alias: "Leah".into()
+        })
     );
     assert!(vault.text_for_ai(&letter).is_err());
 }

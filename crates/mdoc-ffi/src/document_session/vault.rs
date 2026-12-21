@@ -52,6 +52,8 @@ pub enum WrittenOutRemedy {
     FixWords { wording: String, alias: String },
     /// Close and reopen the document to review it.
     Reopen,
+    /// `alias` spells a name the Vault knows: rename it.
+    OtherAlias { alias: String },
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -402,9 +404,10 @@ impl DocumentSession {
     /// proposal and no Keep, the step that lets it leave (#1961): Fix the
     /// words of the alias that covers a known wording only in part; else,
     /// for a whole known wording written out, reopening it, which proposes
-    /// that wording. `None` for any other state, for a known wording
-    /// around a word its Not a name or Keep excuses, and for a lone word
-    /// of a known name: no step proposes those.
+    /// that wording; else another alias for the one that spells a known
+    /// wording. `None` for any other state, for a known wording around a
+    /// word its Not a name or Keep excuses, and for a lone word of a known
+    /// name: no step proposes those (#2017).
     pub fn written_out_remedy(&self, vault: Arc<Vault>) -> Option<WrittenOutRemedy> {
         let id = {
             let guard = self.lock_document();
@@ -425,6 +428,9 @@ impl DocumentSession {
                 Some(WrittenOutRemedy::FixWords { wording, alias })
             }
             mdoc_vault::WrittenOut::Whole { .. } => Some(WrittenOutRemedy::Reopen),
+            mdoc_vault::WrittenOut::AsAlias { alias } => {
+                Some(WrittenOutRemedy::OtherAlias { alias })
+            }
             mdoc_vault::WrittenOut::AroundMark { .. } | mdoc_vault::WrittenOut::Word { .. } => None,
         }
     }

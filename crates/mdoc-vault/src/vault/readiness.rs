@@ -181,6 +181,7 @@ impl Document {
                     }
                 }
                 mdoc_pii::restore::WrittenOut::Whole { wording } => WrittenOut::Whole { wording },
+                mdoc_pii::restore::WrittenOut::AsAlias { alias } => WrittenOut::AsAlias { alias },
                 mdoc_pii::restore::WrittenOut::AroundMark { wording } => {
                     WrittenOut::AroundMark { wording }
                 }
@@ -204,6 +205,8 @@ pub enum WrittenOut {
     /// `wording`, known, is written out whole where no mark stands: the
     /// document opened again proposes it.
     Whole { wording: String },
+    /// `alias` spells a known wording: its name needs another alias.
+    AsAlias { alias: String },
     /// `wording`, known, is written out whole around a word its own Not a
     /// name or Keep excuses: nothing proposes it over that mark.
     AroundMark { wording: String },

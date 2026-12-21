@@ -93,7 +93,8 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - What the check counts as a whole wording, in capitals too, the review
   proposes, so a refusal always has a mention to act on, by Replace or Not
   a name (reader O on #2014). Inside a replaced occurrence it proposes
-  nothing, whatever the alias spells (#2016): a rename lets that text go. A
+  nothing, whatever the alias spells (#2016): the refusal asks for another
+  alias (`WrittenOut::AsAlias`). A
   bare category token ("BANK") is neither
   counted nor proposed. A lone word counts and is not proposed: as a find
   it would be a name of its own.

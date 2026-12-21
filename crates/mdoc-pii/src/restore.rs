@@ -1344,6 +1344,9 @@ pub enum WrittenOut {
     /// A whole known wording written out where no mark stands: a review
     /// opened over the text proposes it.
     Whole { wording: String },
+    /// A whole known wording an alias spells, which a review proposes
+    /// nothing inside (#2016): another alias for that name.
+    AsAlias { alias: String },
     /// A whole known wording around a word its Not a name or Keep excuses,
     /// which no review proposes over that mark.
     AroundMark { wording: String },
@@ -1353,8 +1356,8 @@ pub enum WrittenOut {
 
 /// What [`unmarked`] counts in `text`, as the step that clears it would
 /// read it: a known wording hidden in part first, then a whole one clear
-/// of the marks that excuse, then one around such a mark, then a lone
-/// word. `None` where it counts nothing, and past a wording hidden in
+/// of the marks that excuse, then one an alias spells, then one around such
+/// a mark, then a lone word. `None` where it counts nothing, and past a wording hidden in
 /// part where it reads the text otherwise than written.
 pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<WrittenOut> {
     let mut partly = names.partly_covered(text, marks);
@@ -1373,9 +1376,17 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
     let whole = |r: &Range<usize>| whole.iter().any(|(w, _)| w == r);
     let marked =
         |r: &Range<usize>| (marks.excused.iter()).any(|e| e.start < r.end && r.start < e.end);
-    if let Some((range, _)) = (places.iter()).find(|(r, _)| whole(r) && !marked(r)) {
+    let alias_of =
+        |r: &Range<usize>| (replaced.iter()).find(|at| at.start <= r.start && r.end <= at.end);
+    if let Some((range, _)) =
+        (places.iter()).find(|(r, _)| whole(r) && !marked(r) && alias_of(r).is_none())
+    {
         let wording = text[range.clone()].to_string();
         return Some(WrittenOut::Whole { wording });
+    }
+    if let Some(at) = (places.iter()).find_map(|(r, _)| alias_of(r).filter(|_| whole(r))) {
+        let alias = text[at.clone()].to_string();
+        return Some(WrittenOut::AsAlias { alias });
     }
     if let Some((range, _)) = (places.iter()).find(|(r, _)| whole(r)) {
         let wording = text[range.clone()].to_string();
