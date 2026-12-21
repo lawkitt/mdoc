@@ -95,9 +95,9 @@ pub(in crate::workspace) fn sidebar_toggle(
     theme: Theme,
 ) -> ui::Control {
     let label = if expanded {
-        text::COLLAPSE_SIDEBAR
+        crate::i18n::t(text::COLLAPSE_SIDEBAR)
     } else {
-        text::EXPAND_SIDEBAR
+        crate::i18n::t(text::EXPAND_SIDEBAR)
     };
     // Quiet, like every other title-bar icon.
     ui::header_icon_untipped("sidebar-toggle", label, ui::Icon::Sidebar, theme, false)
@@ -193,7 +193,7 @@ impl Workspace {
                             .px_4()
                             .py_1()
                             .text_color(theme.sidebar_caution())
-                            .child(text::FILES_CANNOT_OPEN),
+                            .child(crate::i18n::t(text::FILES_CANNOT_OPEN)),
                     )
                 })
                 .when(outline && !settings, |v| v.child(self.outline_list(cx)))
@@ -202,7 +202,7 @@ impl Workspace {
                         div()
                             .id("sidebar-tree")
                             .role(gpui::Role::Tree)
-                            .aria_label(text::PROJECTS_AND_DOCUMENTS)
+                            .aria_label(crate::i18n::t(text::PROJECTS_AND_DOCUMENTS))
                             .track_scroll(&self.sidebar_controls.sidebar_scroll)
                             .flex_1()
                             .min_h_0()
@@ -363,7 +363,7 @@ impl Workspace {
                 crate::ui::focus_ring("sidebar-search", theme)
                     .when(cfg!(test), |v| v.debug_selector(|| "sidebar-search".into()))
                     .role(gpui::Role::Button)
-                    .aria_label(text::SEARCH_OR_RUN)
+                    .aria_label(crate::i18n::t(text::SEARCH_OR_RUN))
                     .key_context("UiControl")
                     .tab_index(0)
                     .flex()
@@ -385,7 +385,7 @@ impl Workspace {
                             .size(px(crate::ui::tokens::ICON))
                             .text_color(p.header_muted),
                     )
-                    .child(div().flex_1().child(text::SEARCH))
+                    .child(div().flex_1().child(crate::i18n::t(text::SEARCH)))
                     .child(
                         div()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
@@ -394,15 +394,21 @@ impl Workspace {
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPalette), cx)),
             )
             .child(
-                nav_row("sidebar-home", ui::Icon::Home, text::HOME, theme, home)
-                    .track_focus(&self.sidebar_controls.panel_home_focus)
-                    .child(
-                        div()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                            .text_color(p.header_muted)
-                            .child(key(&ShowHome)),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.show_home(window, cx))),
+                nav_row(
+                    "sidebar-home",
+                    ui::Icon::Home,
+                    crate::i18n::t(text::HOME),
+                    theme,
+                    home,
+                )
+                .track_focus(&self.sidebar_controls.panel_home_focus)
+                .child(
+                    div()
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
+                        .text_color(p.header_muted)
+                        .child(key(&ShowHome)),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.show_home(window, cx))),
             )
             .into_any_element()
     }
@@ -415,7 +421,7 @@ impl Workspace {
             .pb_1()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
-            .child(super::text::PROJECTS)
+            .child(crate::i18n::t(super::text::PROJECTS))
             .into_any_element()
     }
     /// The update card and the Settings · theme · Help row.
@@ -449,29 +455,35 @@ impl Workspace {
                     .when(self.settings.read(cx).open, |v| v.child(div().flex_1()))
                     .when(!self.settings.read(cx).open, |v| {
                         v.child(
-                            nav_row("Settings", ui::Icon::Settings, text::SETTINGS, theme, false)
-                                .track_focus(&self.window.settings_focus)
-                                .flex_1()
-                                .when(dot, |v| {
-                                    v.child(
-                                        div()
-                                            .when(cfg!(test), |v| {
-                                                v.debug_selector(|| "update-dot".into())
-                                            })
-                                            .size(px(crate::ui::tokens::NOTICE_DOT))
-                                            .rounded_full()
-                                            .bg(theme.sidebar_warning()),
-                                    )
-                                })
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(Box::new(Settings), cx)
-                                }),
+                            nav_row(
+                                "Settings",
+                                ui::Icon::Settings,
+                                crate::i18n::t(text::SETTINGS),
+                                theme,
+                                false,
+                            )
+                            .track_focus(&self.window.settings_focus)
+                            .flex_1()
+                            .when(dot, |v| {
+                                v.child(
+                                    div()
+                                        .when(cfg!(test), |v| {
+                                            v.debug_selector(|| "update-dot".into())
+                                        })
+                                        .size(px(crate::ui::tokens::NOTICE_DOT))
+                                        .rounded_full()
+                                        .bg(theme.sidebar_warning()),
+                                )
+                            })
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(Settings), cx)
+                            }),
                         )
                     })
                     .child(
                         ui::header_icon_untipped(
                             "theme-toggle",
-                            style::theme_label(self.window.theme_choice),
+                            crate::i18n::t(style::theme_label(self.window.theme_choice)),
                             theme_icon,
                             theme,
                             false,
@@ -483,15 +495,24 @@ impl Workspace {
                             let (choice, theme) =
                                 (self.window.theme_tip.clone(), self.window.theme.clone());
                             style::live_tooltip(move || {
-                                (style::theme_label(choice.get()).into(), theme.get())
+                                (
+                                    crate::i18n::t(style::theme_label(choice.get())).into(),
+                                    theme.get(),
+                                )
                             })
                         })
                         .when(cfg!(test), |v| v.debug_selector(|| "theme-toggle".into()))
                         .on_click(cx.listener(|this, _, window, cx| this.cycle_theme(window, cx))),
                     )
                     .child(
-                        ui::header_icon("sidebar-help", "Help ↗", ui::Icon::Help, theme, false)
-                            .on_click(|_, _, cx| cx.open_url(crate::commands::menus::HELP_URL)),
+                        ui::header_icon(
+                            "sidebar-help",
+                            crate::i18n::t("Help ↗"),
+                            ui::Icon::Help,
+                            theme,
+                            false,
+                        )
+                        .on_click(|_, _, cx| cx.open_url(crate::commands::menus::HELP_URL)),
                     ),
             )
             .child(

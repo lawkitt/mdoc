@@ -67,6 +67,7 @@ mod expect;
 mod focus;
 mod gallery;
 mod home;
+mod languages;
 mod palette;
 mod projects;
 mod refusals;

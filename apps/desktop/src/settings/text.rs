@@ -1,6 +1,7 @@
 //! The words Settings shows: every string a user reads on its pages is a
 //! constant or a function here, and its counts are worded only here.
 use super::{Category, Status};
+use crate::i18n::phrase;
 use std::fmt::Display;
 
 // The dialog and its categories.
@@ -101,15 +102,21 @@ pub(super) fn update_failed(version: impl Display, message: impl Display) -> Str
 }
 
 pub(super) fn update_available(available: impl Display, current: impl Display) -> String {
-    format!("mdoc {} is available. You have {}.", available, current)
+    phrase(
+        "mdoc {available} is available. You have {current}.",
+        &[("available", &available), ("current", &current)],
+    )
 }
 
 pub(super) fn latest_version(current: impl Display) -> String {
-    format!("mdoc {} is the latest version.", current)
+    phrase(
+        "mdoc {version} is the latest version.",
+        &[("version", &current)],
+    )
 }
 
 pub(super) fn current_version(current: impl Display) -> String {
-    format!("You have mdoc {}.", current)
+    phrase("You have mdoc {version}.", &[("version", &current)])
 }
 
 // Detection and Recognition.
@@ -453,6 +460,10 @@ pub(super) const APP_LICENSE: &str = "App license";
 pub(super) const APP_LICENSE_DESCRIPTION: &str = "GNU General Public License, version 3 or later.";
 pub(super) const PRIVACY_NOTE: &str = "Your documents stay on this computer, and names are found on it. Text leaves only when you copy it for AI, share it or connect a Project to an AI app, and then only the replaced copy. Update checks send only the app version. Models and updates download only on request.";
 
-pub(super) fn version(version: impl Display, build: impl Display) -> String {
-    format!("Version {} · {}", version, build)
+pub(super) fn version(version: impl Display, build: &'static str) -> String {
+    let build = crate::i18n::t(build);
+    phrase(
+        "Version {version} · {build}",
+        &[("version", &version), ("build", &build)],
+    )
 }

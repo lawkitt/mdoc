@@ -19,7 +19,7 @@ pub(crate) fn visible(query: &str) -> Vec<(Group, Vec<Row>)> {
             let rows: Vec<Row> = shortcuts::rows()
                 .filter(|row| row.group == group)
                 .map(|row| Row {
-                    label: row.label,
+                    label: crate::i18n::t(row.label),
                     keys: row.key_labels(),
                 })
                 .filter(|row| {

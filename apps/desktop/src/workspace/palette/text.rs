@@ -28,7 +28,10 @@ pub(crate) const CANCEL_CONVERSION: &str = "Cancel conversion";
 
 /// A Settings category's row, under Go to.
 pub(crate) fn settings_category(category: impl std::fmt::Display) -> String {
-    format!("Settings › {category}")
+    format!(
+        "{} › {category}",
+        crate::i18n::t(crate::commands::table::SETTINGS.label)
+    )
 }
 /// A heading row's detail: its level.
 pub(crate) fn heading_level(level: impl std::fmt::Display) -> String {
@@ -43,10 +46,7 @@ pub(crate) fn document_detail(place: &str, kind: impl std::fmt::Display) -> Stri
 }
 /// A Project row's detail: how many documents it holds.
 pub(crate) fn documents(n: usize) -> String {
-    match n {
-        1 => "1 document".to_string(),
-        n => format!("{n} documents"),
-    }
+    crate::workspace::home::text::document_count(n)
 }
 
 /// The Page rows of the Reply page, in the Reply page's words.

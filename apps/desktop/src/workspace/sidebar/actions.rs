@@ -655,12 +655,12 @@ impl Workspace {
     }
     pub(in crate::workspace) fn navigation_label(&self, backwards: bool, cx: &App) -> String {
         let direction = if backwards {
-            super::text::BACK
+            crate::i18n::t(super::text::BACK)
         } else {
-            super::text::FORWARD
+            crate::i18n::t(super::text::FORWARD)
         };
         let destination = match self.navigation_target(backwards, cx) {
-            Some(Stop::Home) => Some(super::text::HOME.into()),
+            Some(Stop::Home) => Some(crate::i18n::t(super::text::HOME).into()),
             Some(Stop::Tab(id)) => self
                 .tabs
                 .get(*id)

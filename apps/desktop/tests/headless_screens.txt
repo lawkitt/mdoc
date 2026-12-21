@@ -33,6 +33,7 @@ settings-detection-lists
 settings-detection-lists-locked
 dictionary
 command-palette
+language-save-de
 keyboard-shortcuts
 find-replace
 before-after
@@ -155,6 +156,15 @@ narrow-minimum
 narrow-minimum-sidebar
 sidebar-hidden
 home-strip
+language-home-ru
+language-home-zh-Hans
+language-home-hi
+language-settings-de
+language-settings-ru
+language-updates-ru
+language-settings-ja
+language-palette-ko
+language-palette-pt-BR
 home-drop
 home-drop-refused
 home-library-narrow
@@ -164,6 +174,8 @@ home-strip-empty
 home-projects-many
 home-add-menu
 home-empty
+language-empty-es
+language-empty-fr
 home-locked
 home-keychain-denied
 welcome

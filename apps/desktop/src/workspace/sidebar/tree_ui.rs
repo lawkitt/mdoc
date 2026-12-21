@@ -136,7 +136,7 @@ impl Workspace {
                             .pb_1()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(palette.header_muted)
-                            .child(super::text::NO_PROJECTS_YET)
+                            .child(crate::i18n::t(super::text::NO_PROJECTS_YET))
                             .into_any_element()
                     } else {
                         label
@@ -281,9 +281,9 @@ impl Workspace {
             })
             .tab_stop(false)
             .aria_label(if expanded {
-                super::text::COLLAPSE_PROJECT
+                crate::i18n::t(super::text::COLLAPSE_PROJECT)
             } else {
-                super::text::EXPAND_PROJECT
+                crate::i18n::t(super::text::EXPAND_PROJECT)
             })
             .px_1()
             .py_0()
@@ -530,11 +530,11 @@ impl Workspace {
             .pb_1()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
-            .child(div().flex_1().child(super::text::PROJECTS))
+            .child(div().flex_1().child(crate::i18n::t(super::text::PROJECTS)))
             .child(
                 ui::header_icon_untipped(
                     "tree-new-project",
-                    super::text::NEW_PROJECT,
+                    crate::i18n::t(super::text::NEW_PROJECT),
                     ui::Icon::Plus,
                     theme,
                     false,
@@ -542,7 +542,7 @@ impl Workspace {
                 .when(!self.context_menu_open(), |v| {
                     v.tooltip(style::tooltip(
                         crate::commands::shortcuts::tip(
-                            super::text::NEW_PROJECT,
+                            crate::i18n::t(super::text::NEW_PROJECT),
                             &crate::workspace::NewProject,
                         ),
                         theme,
@@ -574,7 +574,7 @@ impl Workspace {
             .pb_1()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(palette.header_muted)
-            .child(div().flex_1().child(super::text::UNFILED))
+            .child(div().flex_1().child(crate::i18n::t(super::text::UNFILED)))
             .when(chosen > 1, |v| {
                 v.child(
                     ui::control(
@@ -599,7 +599,7 @@ impl Workspace {
             .child(
                 ui::header_icon_untipped(
                     "tree-new",
-                    super::text::NEW_DOCUMENT,
+                    crate::i18n::t(super::text::NEW_DOCUMENT),
                     ui::Icon::Plus,
                     theme,
                     false,
@@ -608,7 +608,7 @@ impl Workspace {
                 .when(!self.context_menu_open(), |v| {
                     v.tooltip(style::tooltip(
                         crate::commands::shortcuts::tip(
-                            super::text::NEW_DOCUMENT,
+                            crate::i18n::t(super::text::NEW_DOCUMENT),
                             &crate::workspace::New,
                         ),
                         theme,
@@ -637,7 +637,7 @@ impl Workspace {
         let label = if hidden > 0 {
             super::text::show_all(hidden)
         } else {
-            super::text::SHOW_FEWER.to_string()
+            crate::i18n::t(super::text::SHOW_FEWER).to_string()
         };
         self.tree_row(
             &RowKey::ShowAll,
@@ -748,7 +748,7 @@ impl Workspace {
             MenuItem::new(
                 "context-leave-project",
                 Icon::Inbox,
-                super::text::UNFILED,
+                crate::i18n::t(super::text::UNFILED),
                 0,
                 to(None),
             )
@@ -757,7 +757,7 @@ impl Workspace {
             MenuItem::new(
                 "context-new-project",
                 Icon::FolderPlus,
-                super::text::NEW_PROJECT,
+                crate::i18n::t(super::text::NEW_PROJECT),
                 1,
                 new,
             ),

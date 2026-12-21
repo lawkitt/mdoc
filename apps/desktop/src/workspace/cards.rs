@@ -112,8 +112,8 @@ impl Workspace {
     /// "Reviewed". In a column, `slot` keeps the dot's place for both.
     pub(in crate::workspace) fn review_status(&self, needs_review: bool, slot: bool) -> gpui::Div {
         self.status_line(
-            needs_review.then_some(text::NEEDS_REVIEW),
-            text::REVIEWED,
+            needs_review.then_some(crate::i18n::t(text::NEEDS_REVIEW)),
+            crate::i18n::t(text::REVIEWED),
             slot,
         )
     }
@@ -236,7 +236,24 @@ impl Workspace {
         let focus = controls.focus_of(&id, cx);
         let title = card.summary.title.clone();
         let kind = crate::workspace::sidebar::tree_ui::kind_word(card.summary);
-        let label = text::card_label(&title, kind, card.needs_review, &card.day);
+        let label = if crate::i18n::Language::active() == Default::default() {
+            text::card_label(&title, kind, card.needs_review, &card.day)
+        } else {
+            let status = crate::i18n::t(if card.needs_review {
+                text::NEEDS_REVIEW
+            } else {
+                text::REVIEWED
+            });
+            crate::i18n::phrase(
+                "{title}, {kind}, {status}, changed {day}",
+                &[
+                    ("title", &title),
+                    ("kind", &kind),
+                    ("status", &status),
+                    ("day", &card.day),
+                ],
+            )
+        };
         let (document, menu_of) = (card.document.clone(), of.clone());
         let row = SharedString::from(format!("{id}-row"));
         ui::reveal_focus(
@@ -274,7 +291,7 @@ impl Workspace {
                         .child(
                             self.object_more(
                                 format!("{prefix}-menu-{index}"),
-                                text::actions_for_document(&title),
+                                crate::i18n::phrase("Actions for “{title}”", &[("title", &title)]),
                                 of,
                                 Some(row),
                                 controls,

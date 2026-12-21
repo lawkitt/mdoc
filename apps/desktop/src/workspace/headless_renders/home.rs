@@ -3,7 +3,7 @@
 //! palette searching titles and Project names. They run on a Vault of their
 //! own, so earlier scenes' documents don't crowd the strip; the fixture
 //! Vault comes back after.
-use super::{Driver, Result};
+use super::{Driver, Result, languages};
 use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, NewReply, ReplyOwner, SourceKind, Vault,
 };
@@ -80,6 +80,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         fixture
     })?;
     d.capture("home-strip")?;
+    languages::library(d)?;
     // Files over the library: where they go, and files it can't open.
     d.change(|w, _, cx| {
         w.home.hold_drop = true;
@@ -183,6 +184,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         cx.notify();
     })?;
     d.capture("home-empty")?;
+    languages::empty(d)?;
 
     // Locked: the title and one line, nothing from the Vault.
     d.change(|w, _, cx| {

@@ -41,6 +41,17 @@ impl Language {
         ACTIVE.get()
     }
 
+    pub fn translate(self, english: &'static str) -> &'static str {
+        self.translation(english).unwrap_or(english)
+    }
+
+    fn translation(self, english: &str) -> Option<&'static str> {
+        match self.0 {
+            0 => None,
+            i => messages::lookup(english).map(|row| row[i - 1]),
+        }
+    }
+
     pub fn load(settings: Option<&Path>) {
         let tag = settings.and_then(|path| {
             std::fs::read_to_string(path.with_file_name("interface-language")).ok()
@@ -66,8 +77,30 @@ impl Language {
 
 /// Only static display copy. Selectors and command identities stay stable.
 pub(crate) fn t(english: &'static str) -> &'static str {
-    match Language::active().0 {
-        0 => english,
-        i => messages::lookup(english).map_or(english, |row| row[i - 1]),
+    Language::active().translate(english)
+}
+
+pub(crate) fn translation(english: &str) -> Option<&'static str> {
+    Language::active().translation(english)
+}
+
+/// Substitute named values in translation order. Never interpret braces in
+/// a title, project name or any other inserted value as another placeholder.
+pub(crate) fn phrase(english: &'static str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+    use std::fmt::Write;
+    let mut rest = t(english);
+    let mut out = String::new();
+    while let Some((before, tail)) = rest.split_once('{') {
+        let Some((key, after)) = tail.split_once('}') else {
+            break;
+        };
+        let Some((_, value)) = values.iter().find(|(name, _)| *name == key) else {
+            break;
+        };
+        out.push_str(before);
+        write!(out, "{value}").expect("write to String");
+        rest = after;
     }
+    out.push_str(rest);
+    out
 }

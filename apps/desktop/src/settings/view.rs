@@ -63,6 +63,14 @@ const SENSITIVITY: [(&str, f32); 3] = [
 /// A group card's corners.
 const GROUP_RADIUS: f32 = 10.;
 
+// Settings buttons may also carry a computed label, such as a hotkey.
+fn button_label(label: impl Into<gpui::SharedString>) -> gpui::SharedString {
+    let label = label.into();
+    crate::i18n::translation(&label)
+        .map(Into::into)
+        .unwrap_or(label)
+}
+
 impl Panel {
     pub(super) fn reveal(
         &self,
@@ -92,7 +100,7 @@ impl Panel {
         let id = id.into();
         self.reveal(
             id.clone(),
-            ui::action_control(id, label, theme, enabled),
+            ui::action_control(id, button_label(label), theme, enabled),
             enabled,
             cx,
         )
@@ -109,7 +117,7 @@ impl Panel {
         let id = id.into();
         self.reveal(
             id.clone(),
-            quiet_control(id, label, theme, enabled),
+            quiet_control(id, button_label(label), theme, enabled),
             enabled,
             cx,
         )
@@ -244,11 +252,11 @@ impl Panel {
             .flex()
             .flex_col()
             .child(self.setting_row(
-                text::AUTOMATIC_UPDATES,
-                text::AUTOMATIC_UPDATES_DESCRIPTION,
+                t(text::AUTOMATIC_UPDATES),
+                t(text::AUTOMATIC_UPDATES_DESCRIPTION),
                 self.switch(
                     "updates-automatic",
-                    text::CHECK_WHEN_MDOC_STARTS,
+                    t(text::CHECK_WHEN_MDOC_STARTS),
                     updates.check_automatically,
                     true,
                     |p| p.updates.check_automatically = !p.updates.check_automatically,
@@ -301,15 +309,15 @@ impl Panel {
                 )
             })
             .child(self.setting_row(
-                text::INCLUDE_PRERELEASES,
+                t(text::INCLUDE_PRERELEASES),
                 if prerelease_build {
-                    text::PRERELEASE_BUILD
+                    t(text::PRERELEASE_BUILD)
                 } else {
-                    text::PRERELEASES_DESCRIPTION
+                    t(text::PRERELEASES_DESCRIPTION)
                 },
                 self.switch(
                     "updates-prereleases",
-                    text::INCLUDE_PRERELEASES,
+                    t(text::INCLUDE_PRERELEASES),
                     updates.include_prereleases || prerelease_build,
                     !prerelease_build,
                     |p| p.updates.include_prereleases = !p.updates.include_prereleases,
@@ -424,7 +432,7 @@ impl Panel {
                         .px(px(14.))
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(label),
+                        .child(t(label)),
                 )
             })
             .child(
@@ -780,26 +788,26 @@ impl Panel {
         for (id, title, description, url) in [
             (
                 "about-help",
-                text::HELP,
-                text::HELP_DESCRIPTION,
+                t(text::HELP),
+                t(text::HELP_DESCRIPTION),
                 crate::commands::menus::HELP_URL,
             ),
             (
                 "about-website",
-                text::WEBSITE,
-                text::WEBSITE_DESCRIPTION,
+                t(text::WEBSITE),
+                t(text::WEBSITE_DESCRIPTION),
                 "https://github.com/lawkitt/mdoc",
             ),
             (
                 "about-issue",
-                text::REPORT_ISSUE,
-                text::REPORT_ISSUE_DESCRIPTION,
+                t(text::REPORT_ISSUE),
+                t(text::REPORT_ISSUE_DESCRIPTION),
                 "https://github.com/lawkitt/mdoc/issues/new",
             ),
             (
                 "about-licence",
-                text::APP_LICENSE,
-                text::APP_LICENSE_DESCRIPTION,
+                t(text::APP_LICENSE),
+                t(text::APP_LICENSE_DESCRIPTION),
                 "https://github.com/lawkitt/mdoc/blob/main/LICENSE",
             ),
         ] {
@@ -819,15 +827,15 @@ impl Panel {
                 .py_3()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                 .text_color(theme.pdf_style().header_muted)
-                .child(text::PRIVACY_NOTE),
+                .child(t(text::PRIVACY_NOTE)),
         )
         .into_any_element()
     }
 
     fn reset_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         self.setting_row(
-            text::RESET,
-            text::RESET_DESCRIPTION,
+            t(text::RESET),
+            t(text::RESET_DESCRIPTION),
             self.scrolled_quiet("reset-settings", text::RESET, theme, true, cx)
                 .when(cfg!(test), |v| v.debug_selector(|| "reset-settings".into()))
                 .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
@@ -885,11 +893,11 @@ impl Panel {
                 // MacOS; Windows only while the preview is on (its tray).
                 if crate::shelf::tray::setting_shown(self.draft.ai_connector.preview) {
                     app.push(self.setting_row(
-                        crate::shelf::tray::SETTING,
-                        text::KEEP_RUNNING,
+                        t(crate::shelf::tray::SETTING),
+                        t(text::KEEP_RUNNING),
                         self.switch(
                             "general-menu-bar",
-                            crate::shelf::tray::SETTING,
+                            t(crate::shelf::tray::SETTING),
                             self.draft.general.menu_bar,
                             true,
                             |p| p.general.menu_bar = !p.general.menu_bar,
@@ -901,20 +909,20 @@ impl Panel {
                 }
                 app.push(
                     self.setting_row(
-                        text::KEYBOARD_SHORTCUTS,
-                        text::KEYBOARD_SHORTCUTS_DESCRIPTION,
+                        t(text::KEYBOARD_SHORTCUTS),
+                        t(text::KEYBOARD_SHORTCUTS_DESCRIPTION),
                         self.scrolled_quiet("settings-shortcuts", text::SHOW, theme, true, cx)
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "settings-shortcuts".into())
                             })
-                            .aria_label(text::KEYBOARD_SHORTCUTS)
+                            .aria_label(t(text::KEYBOARD_SHORTCUTS))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Shortcuts))),
                         theme,
                     ),
                 );
                 div()
                     .child(self.group(None, look, theme))
-                    .child(self.group(Some(t(text::GROUP_APP)), app, theme))
+                    .child(self.group(Some(text::GROUP_APP), app, theme))
                     .child(self.group(
                         Some(text::GROUP_UPDATES),
                         [self.updates_section(theme, cx)],

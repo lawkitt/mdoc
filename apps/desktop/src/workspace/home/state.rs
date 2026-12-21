@@ -221,10 +221,10 @@ pub(in crate::workspace) fn now() -> u64 {
 pub(in crate::workspace) fn age(at: u64, now: u64) -> String {
     let seconds = now.saturating_sub(at);
     match seconds {
-        0..60 => text::JUST_NOW.into(),
+        0..60 => crate::i18n::t(text::JUST_NOW).into(),
         60..3_600 => text::minutes_ago(seconds / 60),
         3_600..86_400 => text::hours_ago(seconds / 3_600),
-        86_400..172_800 => text::YESTERDAY.into(),
+        86_400..172_800 => crate::i18n::t(text::YESTERDAY).into(),
         172_800..604_800 => text::days_ago(seconds / 86_400),
         _ => chrono::DateTime::from_timestamp(at as i64, 0).map_or_else(String::new, |date| {
             let date = date.with_timezone(&chrono::Local);
@@ -232,9 +232,9 @@ pub(in crate::workspace) fn age(at: u64, now: u64) -> String {
             let this_year = chrono::DateTime::from_timestamp(now as i64, 0)
                 .is_some_and(|today| year(&today.with_timezone(&chrono::Local)) == year(&date));
             date.format(if this_year {
-                text::DATE_THIS_YEAR
+                crate::i18n::t(text::DATE_THIS_YEAR)
             } else {
-                text::DATE_OTHER_YEAR
+                crate::i18n::t(text::DATE_OTHER_YEAR)
             })
             .to_string()
         }),
@@ -256,13 +256,13 @@ pub(in crate::workspace) fn day_of(at: u64, now: u64) -> String {
         .signed_duration_since(date.date_naive())
         .num_days();
     match days {
-        0 => text::TODAY.into(),
-        1 => text::YESTERDAY_DAY.into(),
+        0 => crate::i18n::t(text::TODAY).into(),
+        1 => crate::i18n::t(text::YESTERDAY_DAY).into(),
         _ => date
             .format(if date.year() == today.year() {
-                text::DATE_THIS_YEAR
+                crate::i18n::t(text::DATE_THIS_YEAR)
             } else {
-                text::DATE_OTHER_YEAR
+                crate::i18n::t(text::DATE_OTHER_YEAR)
             })
             .to_string(),
     }

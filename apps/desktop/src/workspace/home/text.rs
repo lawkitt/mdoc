@@ -1,6 +1,8 @@
 //! Home's words: each string a user reads on Home is a constant or a
 //! function here, with its counts and ages worded only here.
 
+use crate::i18n::{phrase, t};
+
 /// The header's title.
 pub(crate) const HOME: &str = "Home";
 /// The library's title (#1435).
@@ -11,13 +13,10 @@ pub(crate) fn library_summary(projects: usize, documents: usize, need_review: us
     let mut parts = Vec::new();
     match projects {
         0 => {}
-        1 => parts.push("1 Project".to_string()),
-        n => parts.push(format!("{n} Projects")),
+        1 => parts.push(phrase("1 Project", &[("n", &projects)])),
+        n => parts.push(phrase("{n} Projects", &[("n", &n)])),
     }
-    parts.push(match documents {
-        1 => "1 document".to_string(),
-        n => format!("{n} documents"),
-    });
+    parts.push(document_count(documents));
     if need_review > 0 {
         parts.push(self::need_review(need_review));
     }
@@ -32,45 +31,74 @@ pub(crate) const NEW_PROJECT: &str = crate::commands::table::NEW_PROJECT.label;
 pub(crate) const PROJECTS: &str = "Projects";
 /// The Projects section's link past its first rows, and back.
 pub(crate) fn show_all(n: usize) -> String {
-    format!("Show all {n}")
+    phrase("Show all {n}", &[("n", &n)])
 }
 pub(crate) const SHOW_FEWER: &str = "Show fewer";
+pub(crate) fn document_count(n: usize) -> String {
+    phrase(
+        if n == 1 {
+            "1 document"
+        } else {
+            "{n} documents"
+        },
+        &[("n", &n)],
+    )
+}
+
 /// A Project card's counts: "5 documents · 1 reply".
 pub(crate) fn project_counts(documents: usize, replies: usize) -> String {
-    let documents = match documents {
-        0 => "No documents".to_string(),
-        1 => "1 document".to_string(),
-        n => format!("{n} documents"),
+    let documents = if documents == 0 {
+        t("No documents").to_string()
+    } else {
+        document_count(documents)
     };
-    match replies {
-        0 => documents,
-        1 => format!("{documents} · 1 reply"),
-        n => format!("{documents} · {n} replies"),
+    if replies == 0 {
+        return documents;
     }
+    let replies = phrase(
+        if replies == 1 {
+            "1 reply"
+        } else {
+            "{n} replies"
+        },
+        &[("n", &replies)],
+    );
+    format!("{documents} · {replies}")
 }
 /// A Project card's status with nothing to review.
 pub(crate) const ALL_REVIEWED: &str = "All reviewed";
 /// A Project card as a screen reader reads it.
 pub(crate) fn project_card_label(name: &str, counts: &str, status: &str, day: &str) -> String {
-    format!("{name}, Project, {counts}, {status}, changed {day}")
+    phrase(
+        "{name}, Project, {counts}, {status}, changed {day}",
+        &[
+            ("name", &name),
+            ("counts", &counts),
+            ("status", &status),
+            ("day", &day),
+        ],
+    )
 }
 /// The sample's card, whose press opens the sample (#1437).
 pub(crate) fn sample_card_label(name: &str, counts: &str) -> String {
-    format!("{name}, sample Project, {counts}, Try the sample")
+    phrase(
+        "{name}, sample Project, {counts}, Try the sample",
+        &[("name", &name), ("counts", &counts)],
+    )
 }
 /// The empty library's heading and line.
 pub(crate) const ADD_FIRST_DOCUMENT: &str = "Add your first document";
 /// The drop pill while files are dragged over a full library.
 pub(crate) fn add_files(n: usize) -> String {
     match n {
-        1 => "Drop 1 file into Unfiled".to_string(),
-        n => format!("Drop {n} files into Unfiled"),
+        1 => phrase("Drop 1 file into Unfiled", &[("n", &n)]),
+        n => phrase("Drop {n} files into Unfiled", &[("n", &n)]),
     }
 }
 
 /// The banner after an update installed.
 pub(crate) fn installed(version: impl std::fmt::Display) -> String {
-    format!("mdoc {version} is installed.")
+    phrase("mdoc {version} is installed.", &[("version", &version)])
 }
 /// The banner's link to the release notes.
 pub(crate) const WHATS_NEW: &str = "What's new";
@@ -83,10 +111,20 @@ pub(crate) const CANT_BE_OPENED: &str = "These files can't be opened";
 /// dragged over it.
 pub(crate) fn drop_files(n: usize) -> String {
     match n {
-        1 => "Drop to open".to_string(),
-        n => format!("Drop {n} files"),
+        1 => t("Drop to open").to_string(),
+        n => phrase("Drop {n} files", &[("n", &n)]),
     }
 }
+/// Keep the converter's format list authoritative. If its wording changes,
+/// show the complete new hint until the translation catches up.
+pub(super) fn supported_formats() -> String {
+    let hint = mdoc_import::import::supported_formats();
+    match hint.strip_suffix(", image or Markdown") {
+        Some(formats) => phrase("{formats}, image or Markdown", &[("formats", &formats)]),
+        None => hint,
+    }
+}
+
 /// The drop zone's button.
 pub(crate) const OPEN_FILES: &str = crate::commands::table::OPEN.label;
 /// The drop zone's line under the supported formats.
@@ -98,18 +136,19 @@ pub(crate) const THIS_MAC: &str = "this Mac";
 pub(crate) const THIS_COMPUTER: &str = "this computer";
 /// The local note's tooltip, on `machine`.
 pub(crate) fn local_detail(machine: &str) -> String {
-    format!(
+    phrase(
         "Detection, conversion and Projects run on {machine}. mdoc goes online only \
-         to check for updates and to download models you choose."
+         to check for updates and to download models you choose.",
+        &[("machine", &machine)],
     )
 }
 /// The local note, as a screen reader reads it with its tooltip.
 pub(crate) fn local_label(machine: &str, detail: &str) -> String {
-    format!("Documents stay on {machine}. {detail}")
+    format!("{}. {detail}", local_note(machine))
 }
 /// The local note.
 pub(crate) fn local_note(machine: &str) -> String {
-    format!("Documents stay on {machine}")
+    phrase("Documents stay on {machine}", &[("machine", &machine)])
 }
 
 /// The quick actions.
@@ -124,8 +163,8 @@ pub(crate) const CONTINUE_REVIEWING: &str = "Continue reviewing";
 /// The strip's count of documents needing review beyond those shown.
 pub(crate) fn need_review(n: usize) -> String {
     match n {
-        1 => "1 needs review".to_string(),
-        n => format!("{n} need review"),
+        1 => phrase("1 needs review", &[("n", &n)]),
+        n => phrase("{n} need review", &[("n", &n)]),
     }
 }
 /// A card's place for a document in no Project.
@@ -147,17 +186,17 @@ pub(crate) fn card_label(
 /// How long ago, under an hour, a day and a week.
 pub(crate) const JUST_NOW: &str = "just now";
 pub(crate) fn minutes_ago(minutes: u64) -> String {
-    format!("{minutes} min ago")
+    phrase("{n} min ago", &[("n", &minutes)])
 }
 pub(crate) fn hours_ago(hours: u64) -> String {
-    format!("{hours} h ago")
+    phrase("{n} h ago", &[("n", &hours)])
 }
 pub(crate) const YESTERDAY: &str = "yesterday";
 /// A card's date, by day.
 pub(crate) const TODAY: &str = "Today";
 pub(crate) const YESTERDAY_DAY: &str = "Yesterday";
 pub(crate) fn days_ago(days: u64) -> String {
-    format!("{days} days ago")
+    phrase("{n} days ago", &[("n", &days)])
 }
 /// An older date, this year and earlier (chrono's format).
 pub(crate) const DATE_THIS_YEAR: &str = "%-d %b";

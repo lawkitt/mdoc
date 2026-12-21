@@ -19,7 +19,7 @@ impl Workspace {
         let mut list = ui::focus_ring("shortcuts-list", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "shortcuts-list".into()))
             .role(gpui::Role::List)
-            .aria_label(super::super::text::SHORTCUTS)
+            .aria_label(crate::i18n::t(super::super::text::SHORTCUTS))
             .track_focus(&sheet.list)
             .track_scroll(&sheet.scroll)
             .overflow_y_scroll()
@@ -82,7 +82,7 @@ impl Workspace {
                     .px_2()
                     .py_4()
                     .text_color(p.header_muted)
-                    .child(super::super::text::NO_SHORTCUT_MATCHES),
+                    .child(crate::i18n::t(super::super::text::NO_SHORTCUT_MATCHES)),
             );
         }
         let height = (window.viewport_size().height - px(144.)).max(px(240.));
@@ -100,7 +100,7 @@ impl Workspace {
                             "shortcuts-sheet",
                             theme,
                             gpui::Role::Dialog,
-                            super::super::text::KEYBOARD_SHORTCUTS_TITLE,
+                            crate::i18n::t(super::super::text::KEYBOARD_SHORTCUTS_TITLE),
                             &sheet.focus,
                             Some(SHEET),
                         )
@@ -127,7 +127,9 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .child(ui::card_title(super::super::text::KEYBOARD_SHORTCUTS_TITLE))
+                        .child(ui::card_title(crate::i18n::t(
+                            super::super::text::KEYBOARD_SHORTCUTS_TITLE,
+                        )))
                         .child(
                             div()
                                 .px_2()

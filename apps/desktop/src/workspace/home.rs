@@ -6,7 +6,7 @@
 mod actions;
 mod library;
 mod state;
-mod text;
+pub(super) mod text;
 mod view;
 
 pub(super) use state::{

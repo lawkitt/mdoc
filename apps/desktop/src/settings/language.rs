@@ -69,7 +69,9 @@ impl Panel {
                     .child(if self.language_error {
                         t("Could not save the language.")
                     } else {
-                        t("Quit and reopen mdoc to change the interface language.")
+                        // Readable even when returning from an unfamiliar language.
+                        self.language
+                            .translate("Quit and reopen mdoc to change the interface language.")
                     }),
             )
             .into_any_element()

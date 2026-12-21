@@ -38,7 +38,10 @@ pub(crate) const NEW_PROJECT: &str = "New Project";
 
 /// A Back or Forward control's label, with the stop it goes to.
 pub(crate) fn stop_toward(direction: impl Display, destination: impl Display) -> String {
-    format!("{direction} to {destination}")
+    crate::i18n::phrase(
+        "{direction} to {destination}",
+        &[("direction", &direction), ("destination", &destination)],
+    )
 }
 
 /// A document row's tooltip: its title, then a line for each state it is in.
@@ -64,7 +67,7 @@ pub(crate) fn document_tooltip(
 
 /// A Project as a Back or Forward stop.
 pub(crate) fn project_stop(name: impl Display) -> String {
-    format!("Project “{name}”")
+    crate::i18n::phrase("Project “{name}”", &[("name", &name)])
 }
 
 /// The delete question for one document, by its title.
@@ -94,12 +97,18 @@ pub(crate) fn could_not_delete(error: impl Display) -> String {
 
 /// A Project row, as a screen reader names it.
 pub(crate) fn project_row(name: impl Display, documents: impl Display) -> String {
-    format!("Project {name}, {documents} documents")
+    crate::i18n::phrase(
+        "Project {name}, {documents} documents",
+        &[("name", &name), ("documents", &documents)],
+    )
 }
 
 /// A Project row's tooltip.
 pub(crate) fn project_row_tooltip(name: impl Display) -> String {
-    format!("Project “{name}” · its names are kept in the Vault")
+    crate::i18n::phrase(
+        "Project “{name}” · its names are kept in the Vault",
+        &[("name", &name)],
+    )
 }
 
 /// Unfiled's delete button for the chosen documents.
@@ -114,7 +123,7 @@ pub(crate) fn delete_chosen_label(chosen: impl Display) -> String {
 
 /// Unfiled's row that shows the documents past its newest seven.
 pub(crate) fn show_all(hidden: impl Display) -> String {
-    format!("Show all ({hidden} more)")
+    crate::i18n::phrase("Show all ({hidden} more)", &[("hidden", &hidden)])
 }
 
 /// A sidebar row's Delete, for the `count` documents it deletes.

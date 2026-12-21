@@ -634,7 +634,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-copy-for-ai",
                 Icon::Anonymous,
-                table::COPY_FOR_AI.label,
+                crate::i18n::t(table::COPY_FOR_AI.label),
                 0,
                 dispatch(table::COPY_FOR_AI.make),
             )
@@ -643,7 +643,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-paste-reply",
                 Icon::Reply,
-                table::PASTE_AI_REPLY.label,
+                crate::i18n::t(table::PASTE_AI_REPLY.label),
                 0,
                 dispatch(table::PASTE_AI_REPLY.make),
             )
@@ -652,7 +652,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-copy-markdown",
                 Icon::Copy,
-                table::COPY_MARKDOWN.label,
+                crate::i18n::t(table::COPY_MARKDOWN.label),
                 1,
                 dispatch(table::COPY_MARKDOWN.make),
             )
@@ -661,7 +661,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-export",
                 Icon::Share,
-                table::EXPORT_MARKDOWN.label,
+                crate::i18n::t(table::EXPORT_MARKDOWN.label),
                 1,
                 dispatch(table::EXPORT_MARKDOWN.make),
             )
@@ -670,7 +670,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-notes",
                 Icon::StickyNote,
-                table::NOTES.label,
+                crate::i18n::t(table::NOTES.label),
                 2,
                 on(|this, window, cx| this.show_notes(window, cx)),
             )
@@ -710,7 +710,7 @@ impl DocumentView {
             MenuItem::new(
                 "more-close",
                 Icon::Close,
-                table::CLOSE.label,
+                crate::i18n::t(table::CLOSE.label),
                 3,
                 dispatch(table::CLOSE.make),
             )

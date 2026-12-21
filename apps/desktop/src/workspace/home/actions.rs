@@ -181,7 +181,7 @@ impl Workspace {
             .and_then(|item| item.text())
             .filter(|text| !has_files && !text.trim().is_empty())
         else {
-            self.notices.post(text::NO_TEXT_TO_PASTE);
+            self.notices.post(crate::i18n::t(text::NO_TEXT_TO_PASTE));
             cx.notify();
             return;
         };

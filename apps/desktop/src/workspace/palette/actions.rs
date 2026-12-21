@@ -32,7 +32,7 @@ impl Workspace {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_key_context(PALETTE)
-                .with_placeholder(text::SEARCH_OR_RUN)
+                .with_placeholder(crate::i18n::t(text::SEARCH_OR_RUN))
         });
         let changes = cx.subscribe(&input, |this, _, _: &SearchInputEvent, cx| {
             if let Some(palette) = &mut this.palette.palette {
@@ -79,19 +79,19 @@ impl Workspace {
         rows.extend(vec![
             Row {
                 section: text::ACTIONS,
-                label: table::NEW.label.into(),
+                label: crate::i18n::t(table::NEW.label).into(),
                 detail: None,
                 command: Command::NewTab,
             },
             Row {
                 section: text::ACTIONS,
-                label: table::OPEN.label.into(),
+                label: crate::i18n::t(table::OPEN.label).into(),
                 detail: None,
                 command: Command::OpenFiles,
             },
             Row {
                 section: text::ACTIONS,
-                label: text::PASTE_TEXT.into(),
+                label: crate::i18n::t(text::PASTE_TEXT).into(),
                 detail: None,
                 command: Command::PasteText,
             },
@@ -100,43 +100,43 @@ impl Workspace {
             rows.extend([
                 Row {
                     section: text::ACTIONS,
-                    label: table::PSEUDONYMIZE.label.into(),
+                    label: crate::i18n::t(table::PSEUDONYMIZE.label).into(),
                     detail: None,
                     command: Command::Pseudonymize,
                 },
                 Row {
                     section: text::ACTIONS,
-                    label: table::COPY_FOR_AI.label.into(),
+                    label: crate::i18n::t(table::COPY_FOR_AI.label).into(),
                     detail: None,
                     command: Command::CopyForAi,
                 },
                 Row {
                     section: text::ACTIONS,
-                    label: table::COPY_MARKDOWN.label.into(),
+                    label: crate::i18n::t(table::COPY_MARKDOWN.label).into(),
                     detail: None,
                     command: Command::CopyMarkdown,
                 },
                 Row {
                     section: text::ACTIONS,
-                    label: table::SAVE.label.into(),
+                    label: crate::i18n::t(table::SAVE.label).into(),
                     detail: None,
                     command: Command::Save,
                 },
                 Row {
                     section: text::ACTIONS,
-                    label: table::EXPORT_MARKDOWN.label.into(),
+                    label: crate::i18n::t(table::EXPORT_MARKDOWN.label).into(),
                     detail: None,
                     command: Command::ExportMarkdown,
                 },
                 Row {
                     section: text::ACTIONS,
-                    label: table::SIDE_BY_SIDE.label.into(),
+                    label: crate::i18n::t(table::SIDE_BY_SIDE.label).into(),
                     detail: None,
                     command: Command::BeforeAfter,
                 },
                 Row {
                     section: text::ACTIONS,
-                    label: text::WHAT_YOU_DID.into(),
+                    label: crate::i18n::t(text::WHAT_YOU_DID).into(),
                     detail: None,
                     command: Command::DecisionHistory,
                 },
@@ -153,7 +153,7 @@ impl Workspace {
             if names {
                 rows.push(Row {
                     section: text::ACTIONS,
-                    label: table::GO_TO_NAMES.label.into(),
+                    label: crate::i18n::t(table::GO_TO_NAMES.label).into(),
                     detail: None,
                     command: Command::GoToNames,
                 });
@@ -161,7 +161,7 @@ impl Workspace {
             if notes {
                 rows.push(Row {
                     section: text::ACTIONS,
-                    label: table::NOTES.label.into(),
+                    label: crate::i18n::t(table::NOTES.label).into(),
                     detail: None,
                     command: Command::Notes,
                 });
@@ -169,7 +169,7 @@ impl Workspace {
             if source {
                 rows.push(Row {
                     section: text::ACTIONS,
-                    label: table::OPEN_SOURCE_REPLY.label.into(),
+                    label: crate::i18n::t(table::OPEN_SOURCE_REPLY.label).into(),
                     detail: None,
                     command: Command::SourceReply,
                 });
@@ -185,7 +185,7 @@ impl Workspace {
                     let commands = formats.chain([&&table::INSERT_TABLE]).chain(grid);
                     rows.extend(commands.map(|command| Row {
                         section: text::FORMAT,
-                        label: command.label.into(),
+                        label: crate::i18n::t(command.label).into(),
                         detail: (editor.is_on(&*command.action())).then(|| text::FORMAT_ON.into()),
                         command: Command::Format(command),
                     }));
@@ -206,7 +206,7 @@ impl Workspace {
                 use crate::document::OriginalTool;
                 rows.push(Row {
                     section: text::ACTIONS,
-                    label: table::COMPARE_ORIGINAL.label.into(),
+                    label: crate::i18n::t(table::COMPARE_ORIGINAL.label).into(),
                     detail: None,
                     command: Command::CompareOriginal,
                 });
@@ -223,7 +223,7 @@ impl Workspace {
                     }
                     rows.push(Row {
                         section: text::ACTIONS,
-                        label: command.label.into(),
+                        label: crate::i18n::t(command.label).into(),
                         detail: None,
                         command: Command::Original(tool),
                     });
@@ -237,13 +237,13 @@ impl Workspace {
                 rows.extend([
                     Row {
                         section: text::ACTIONS,
-                        label: text::EXPAND_IDENTITIES.into(),
+                        label: crate::i18n::t(text::EXPAND_IDENTITIES).into(),
                         detail: None,
                         command: Command::ExpandIdentities,
                     },
                     Row {
                         section: text::ACTIONS,
-                        label: text::COLLAPSE_IDENTITIES.into(),
+                        label: crate::i18n::t(text::COLLAPSE_IDENTITIES).into(),
                         detail: None,
                         command: Command::CollapseIdentities,
                     },
@@ -256,14 +256,14 @@ impl Workspace {
             if converting {
                 rows.push(Row {
                     section: text::ACTIONS,
-                    label: text::CANCEL_CONVERSION.into(),
+                    label: crate::i18n::t(text::CANCEL_CONVERSION).into(),
                     detail: None,
                     command: Command::CancelConversion,
                 });
             }
             rows.extend([Row {
                 section: text::ACTIONS,
-                label: table::CLOSE.label.into(),
+                label: crate::i18n::t(table::CLOSE.label).into(),
                 detail: None,
                 command: Command::Close,
             }]);
@@ -271,55 +271,56 @@ impl Workspace {
         rows.extend([
             Row {
                 section: text::ACTIONS,
-                label: table::PASTE_AI_REPLY.label.into(),
+                label: crate::i18n::t(table::PASTE_AI_REPLY.label).into(),
                 detail: None,
                 command: Command::RestoreReply,
             },
             Row {
                 section: text::ACTIONS,
-                label: table::PSEUDONYMIZE_CLIPBOARD.label.into(),
+                label: crate::i18n::t(table::PSEUDONYMIZE_CLIPBOARD.label).into(),
                 detail: None,
                 command: Command::PseudonymizeClipboard,
             },
             Row {
                 section: text::ACTIONS,
-                label: table::OPEN_PROJECT.label.into(),
+                label: crate::i18n::t(table::OPEN_PROJECT.label).into(),
                 detail: None,
                 command: Command::OpenProject,
             },
             Row {
                 section: text::ACTIONS,
-                label: table::NEW_PROJECT.label.into(),
+                label: crate::i18n::t(table::NEW_PROJECT.label).into(),
                 detail: None,
                 command: Command::NewProject,
             },
             Row {
                 section: text::ACTIONS,
-                label: style::theme_switch_label(self.window.theme_choice.next()).into(),
+                label: crate::i18n::t(style::theme_switch_label(self.window.theme_choice.next()))
+                    .into(),
                 detail: None,
                 command: Command::Theme,
             },
             Row {
                 section: text::ACTIONS,
-                label: table::TOGGLE_SIDEBAR.label.into(),
+                label: crate::i18n::t(table::TOGGLE_SIDEBAR.label).into(),
                 detail: None,
                 command: Command::ToggleSidebar,
             },
             Row {
                 section: text::ACTIONS,
-                label: table::KEYBOARD_SHORTCUTS.label.into(),
+                label: crate::i18n::t(table::KEYBOARD_SHORTCUTS.label).into(),
                 detail: None,
                 command: Command::Shortcuts,
             },
             Row {
                 section: text::GO_TO,
-                label: table::HOME.label.into(),
+                label: crate::i18n::t(table::HOME.label).into(),
                 detail: None,
                 command: Command::Home,
             },
             Row {
                 section: text::GO_TO,
-                label: table::SETTINGS.label.into(),
+                label: crate::i18n::t(table::SETTINGS.label).into(),
                 detail: None,
                 command: Command::Settings,
             },
@@ -329,7 +330,7 @@ impl Workspace {
                 .into_iter()
                 .map(|category| Row {
                     section: text::GO_TO,
-                    label: text::settings_category(category.label()),
+                    label: text::settings_category(crate::i18n::t(category.label())),
                     detail: None,
                     command: Command::SettingsCategory(category),
                 }),
@@ -379,7 +380,7 @@ impl Workspace {
             .filter_map(|summary| {
                 let place = (summary.project.as_deref())
                     .and_then(|id| names.get(id).copied())
-                    .unwrap_or(text::UNFILED);
+                    .unwrap_or(crate::i18n::t(text::UNFILED));
                 Some(Row {
                     section: text::DOCUMENTS,
                     label: summary.title.clone(),
@@ -564,9 +565,9 @@ impl Workspace {
 
     /// The palette's rows for the page shown: its header and ⋯ actions.
     pub(super) fn page_rows(&self) -> Vec<Row> {
-        let row = |label: &str, action| Row {
+        let row = |label: &'static str, action| Row {
             section: text::PAGE,
-            label: label.into(),
+            label: crate::i18n::t(label).into(),
             detail: None,
             command: Command::Page(action),
         };

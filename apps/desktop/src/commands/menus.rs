@@ -75,7 +75,7 @@ pub(crate) fn set_live_views(views: &[LiveViewItem], cx: &mut App) {
 /// A command as the menu bar lists it: its menu name and its action.
 fn item(command: &Command) -> MenuItem {
     MenuItem::Action {
-        name: command.menu.into(),
+        name: crate::i18n::t(command.menu).into(),
         action: command.action(),
         os_action: command.os,
         checked: false,
@@ -134,7 +134,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
     if cfg!(target_os = "macos") {
         app.extend([
             MenuItem::separator(),
-            MenuItem::os_submenu(text::SERVICES, SystemMenuType::Services),
+            MenuItem::os_submenu(crate::i18n::t(text::SERVICES), SystemMenuType::Services),
             MenuItem::separator(),
             item(&table::HIDE_MDOC),
             item(&table::HIDE_OTHERS),
@@ -148,7 +148,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
     }
     vec![
         Menu::new(text::MENU_APP).items(app),
-        Menu::new(text::MENU_FILE).items([
+        Menu::new(crate::i18n::t(text::MENU_FILE)).items([
             item(&table::NEW),
             item(&table::OPEN),
             item(&table::OPEN_PROJECT),
@@ -163,7 +163,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             MenuItem::separator(),
             item(&table::CLOSE),
         ]),
-        Menu::new(text::MENU_PROJECT).items([
+        Menu::new(crate::i18n::t(text::MENU_PROJECT)).items([
             item(&table::NEW_PROJECT),
             item(&table::MOVE_TO_PROJECT),
             item(&table::MOVE_TO_NEW_PROJECT),
@@ -175,7 +175,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::EXPORT_PROJECT),
             item(&table::DELETE_PROJECT),
         ]),
-        Menu::new(text::MENU_EDIT).items([
+        Menu::new(crate::i18n::t(text::MENU_EDIT)).items([
             item(&table::UNDO),
             item(&table::REDO),
             MenuItem::separator(),
@@ -193,8 +193,8 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::PSEUDONYMIZE_CLIPBOARD),
             item(&table::RESTORE_CLIPBOARD),
         ]),
-        Menu::new(text::MENU_FORMAT).items(format_items()),
-        Menu::new(text::MENU_VIEW).items([
+        Menu::new(crate::i18n::t(text::MENU_FORMAT)).items(format_items()),
+        Menu::new(crate::i18n::t(text::MENU_VIEW)).items([
             item(&table::HOME),
             item(&table::COMMAND_PALETTE),
             item(&table::TOGGLE_SIDEBAR),
@@ -222,6 +222,6 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
         // GPUI registers the menu named "Window" as the app's Windows menu,
         // so macOS lists the open windows there, after the live views.
         Menu::new(text::MENU_WINDOW).items(window_items(views)),
-        Menu::new(text::MENU_HELP).items(help),
+        Menu::new(crate::i18n::t(text::MENU_HELP)).items(help),
     ]
 }

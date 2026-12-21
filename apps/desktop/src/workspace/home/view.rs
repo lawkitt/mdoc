@@ -51,7 +51,7 @@ impl Workspace {
         .child(
             div()
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .child(text::HOME),
+                .child(crate::i18n::t(text::HOME)),
         )
         .child(div().flex_1())
         .children(
@@ -152,12 +152,12 @@ impl Workspace {
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .child(div().flex_1().child(text::installed(&version)))
                 .child(
-                    ui::link_button("whats-new", text::WHATS_NEW, theme, true)
+                    ui::link_button("whats-new", crate::i18n::t(text::WHATS_NEW), theme, true)
                         .on_click(move |_, _, cx| Self::open_release_notes(&version, cx)),
                 )
                 .child(
                     ui::control("dismiss-whats-new", "×", theme, true)
-                        .aria_label(crate::ui::text::DISMISS)
+                        .aria_label(crate::i18n::t(crate::ui::text::DISMISS))
                         .on_click(|_, _, cx| Self::dismiss_whats_new(cx)),
                 )
                 .into_any_element(),
@@ -224,10 +224,10 @@ impl Workspace {
         // No Vault this run: nothing can be added, and the zone says why.
         let unavailable = self.home_unavailable();
         let title = match self.home.drop {
-            _ if unavailable.is_some() => text::DOCUMENTS_UNAVAILABLE.to_string(),
-            Some(0) => text::CANT_BE_OPENED.to_string(),
+            _ if unavailable.is_some() => crate::i18n::t(text::DOCUMENTS_UNAVAILABLE).to_string(),
+            Some(0) => crate::i18n::t(text::CANT_BE_OPENED).to_string(),
             Some(n) => text::drop_files(n),
-            None => text::ADD_FIRST_DOCUMENT.to_string(),
+            None => crate::i18n::t(text::ADD_FIRST_DOCUMENT).to_string(),
         };
         div()
             .id("home-drop")
@@ -262,11 +262,16 @@ impl Workspace {
                     .child(title),
             )
             .child(
-                ui::filled_button("home-open", text::OPEN_FILES, theme, unavailable.is_none())
-                    .when(cfg!(test), |v| v.debug_selector(|| "home-open".into()))
-                    .mt_1()
-                    .child(ui::key_hint(key(&Open)))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Open), cx)),
+                ui::filled_button(
+                    "home-open",
+                    crate::i18n::t(text::OPEN_FILES),
+                    theme,
+                    unavailable.is_none(),
+                )
+                .when(cfg!(test), |v| v.debug_selector(|| "home-open".into()))
+                .mt_1()
+                .child(ui::key_hint(key(&Open)))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(Open), cx)),
             )
             // The other ways in, quieter than Open files….
             .when(unavailable.is_none(), |v| {
@@ -282,16 +287,22 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_1()
+                        .flex_wrap()
+                        .justify_center()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                        .child(link("home-new", text::NEW_DOCUMENT, || Box::new(New)))
+                        .child(link("home-new", crate::i18n::t(text::NEW_DOCUMENT), || {
+                            Box::new(New)
+                        }))
                         .child(div().text_color(p.header_muted).child("·"))
-                        .child(link("home-paste", text::PASTE_TEXT, || {
+                        .child(link("home-paste", crate::i18n::t(text::PASTE_TEXT), || {
                             Box::new(PasteAsNewTab)
                         }))
                         .child(div().text_color(p.header_muted).child("·"))
-                        .child(link("home-restore", text::PASTE_AI_REPLY, || {
-                            Box::new(PasteAiResponse)
-                        })),
+                        .child(link(
+                            "home-restore",
+                            crate::i18n::t(text::PASTE_AI_REPLY),
+                            || Box::new(PasteAiResponse),
+                        )),
                 )
             })
             .child(
@@ -306,8 +317,8 @@ impl Workspace {
                     .map(|v| match unavailable {
                         Some(why) => v.max_w(px(460.)).child(why.to_owned()),
                         None => v
-                            .child(mdoc_import::import::supported_formats())
-                            .child(text::SEVERAL_AT_ONCE),
+                            .child(text::supported_formats())
+                            .child(crate::i18n::t(text::SEVERAL_AT_ONCE)),
                     }),
             )
             .into_any_element()
@@ -359,9 +370,9 @@ impl Workspace {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let machine = if cfg!(target_os = "macos") {
-            text::THIS_MAC
+            crate::i18n::t(text::THIS_MAC)
         } else {
-            text::THIS_COMPUTER
+            crate::i18n::t(text::THIS_COMPUTER)
         };
         let detail = text::local_detail(machine);
         div()

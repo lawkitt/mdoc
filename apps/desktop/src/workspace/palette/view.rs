@@ -39,7 +39,7 @@ impl Workspace {
                         .pb_1()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                         .text_color(p.header_muted)
-                        .child(section),
+                        .child(crate::i18n::t(section)),
                 );
             }
             let icon = match &row.command {
@@ -126,7 +126,7 @@ impl Workspace {
                     .px_3()
                     .py_4()
                     .text_color(p.header_muted)
-                    .child(text::NOTHING_MATCHES),
+                    .child(crate::i18n::t(text::NOTHING_MATCHES)),
             );
         }
         Some(
