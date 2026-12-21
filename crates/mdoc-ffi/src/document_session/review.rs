@@ -286,15 +286,17 @@ impl ReviewText {
         let ReviewDoor::StandIn(local) = &self.door else {
             return false;
         };
-        let aliases =
-            mdoc_vault::exits::carried(&local.table(), text, &[], &self.review.placed_aliases());
-        self.keep_aliases(aliases);
+        let table = local.table();
+        self.keep_exit_over(&table, text);
         true
     }
 
-    /// `aliases` left before the first save, read over its table: kept
-    /// for that save.
-    pub(crate) fn keep_aliases(&mut self, aliases: Vec<mdoc_vault::HandedAlias>) {
+    /// [`Self::keep_exit`] over `table`, its Project's, which it is not
+    /// saved in yet.
+    pub(crate) fn keep_exit_over(&mut self, table: &mdoc_vault::names::NamesTable, text: &str) {
+        let placed = self.review.placed_aliases();
+        let before = self.unsaved_exits.iter().flatten();
+        let aliases = mdoc_vault::exits::carried(table, text, &[], &placed, before);
         if !aliases.is_empty() && !self.unsaved_exits.contains(&aliases) {
             self.unsaved_exits.push(aliases);
         }

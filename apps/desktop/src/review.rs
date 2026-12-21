@@ -248,6 +248,10 @@ impl ReviewUi {
             self.unsaved_exits.push(aliases);
         }
     }
+    /// What the exits kept for the first save handed out.
+    pub(crate) fn handed_before(&self) -> impl Iterator<Item = &mdoc_vault::HandedAlias> {
+        self.unsaved_exits.iter().flatten()
+    }
     /// The exits kept for the first save, taken to be recorded.
     pub(crate) fn take_unsaved_exits(&mut self) -> Vec<Vec<mdoc_vault::HandedAlias>> {
         std::mem::take(&mut self.unsaved_exits)

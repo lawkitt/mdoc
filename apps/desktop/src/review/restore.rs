@@ -336,8 +336,9 @@ impl DocumentView {
         text: &str,
     ) -> Option<Result<mdoc_vault::exits::Replaced, usize>> {
         let table = self.pii.memory_names()?.table();
-        let replaced =
-            mdoc_vault::exits::clipboard(&table, text, &self.pii.review.placed_aliases());
+        let placed = self.pii.review.placed_aliases();
+        let before = self.pii.handed_before();
+        let replaced = mdoc_vault::exits::clipboard(&table, text, &placed, before);
         if let Ok(done) = &replaced {
             self.pii.keep_exit(done.aliases.clone());
         }
@@ -352,6 +353,7 @@ impl DocumentView {
                 text,
                 &[],
                 &self.pii.review.placed_aliases(),
+                self.pii.handed_before(),
             );
             self.pii.keep_exit(aliases);
         }

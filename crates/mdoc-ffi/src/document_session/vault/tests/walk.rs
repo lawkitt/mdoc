@@ -95,15 +95,18 @@ const DECIDES: [&str; 15] = [
     "unmerge",
 ];
 
+/// Sequences that still panic, each with what its panic says, as another in
+/// one is no known find, and its open issue.
+const KNOWN_PANICS: [(&str, &str, u32); 1] = [(
+    "A: doc Анна Петрова и Пётр. Петрова тут. / A: scan Анна Петрова|Петрова \
+     / A: keep-one Петрова / A: all / A: not Петрова / A: undo",
+    "end byte index 51 is out of bounds for string of length 44",
+    2030,
+)];
+
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
-    (
-        "A: doc Анна Петрова и Пётр. Петрова тут. / A: scan Анна Петрова|Петрова \
-         / A: keep-one Петрова / A: all / A: not Петрова / A: undo",
-        PANICS,
-        2030,
-    ),
+const KNOWN: [(&str, &str, u32); 13] = [
     // A name filed beside someone who holds one of its case forms leaves
     // that form with them, unlinked (`keep_forms_apart`); the walk counts
     // the form's exits for them, and the reply reads the right person.
@@ -2404,6 +2407,11 @@ fn part(part: u64, parts: u64) {
         let broken = play(script).0.map(|(rule, _)| rule);
         assert_eq!(broken, Some(*rule), "#{issue}, fixed? {script}");
     }
+    for (script, says, issue) in KNOWN_PANICS.iter().skip(skip).step_by(step) {
+        let broken = play(script).0;
+        let known = Some((PANICS, says.to_string()));
+        assert_eq!(broken, known, "#{issue}, fixed? {script}");
+    }
     for (script, issue) in FIXED.iter().skip(skip).step_by(step) {
         let broken = play(script).0;
         assert_eq!(broken, None, "#{issue} again: {script}");
@@ -2432,11 +2440,16 @@ fn part(part: u64, parts: u64) {
                     if let Some((rule, _)) = tried(&steps).0 {
                         let steps = shortened(steps, rule);
                         let script = steps.join(" / ");
-                        if KNOWN.iter().any(|(known, ..)| *known == script) {
-                            continue;
-                        }
                         let (broken, log) = tried(&steps);
                         let what = broken.map(|(_, what)| what).unwrap_or_default();
+                        let panic = |(known, says, _): &(&str, &str, u32)| {
+                            *known == script && rule == PANICS && *says == what
+                        };
+                        if KNOWN.iter().any(|(known, ..)| *known == script)
+                            || KNOWN_PANICS.iter().any(panic)
+                        {
+                            continue;
+                        }
                         println!("### {seed} {rule}\n{script}\n{log}  => {what}\n");
                         found.lock().unwrap().push((seed, rule));
                     }

@@ -288,6 +288,74 @@ fn an_alias_a_letter_only_said_is_no_one_whom_it_names_later() {
     }
 }
 
+/// Reader Z on #2027, Z1 and Z4: the desktop reads a hand copy's aliases as
+/// it is made and writes them later. One that only said `PERSON_1`, written
+/// after an exit that named Bob by it, a copy for AI or a hand copy, still
+/// names no one.
+#[test]
+fn a_hand_copy_written_late_carries_what_it_read() {
+    for by_hand in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        let bob = ["Bob Hart"];
+        let (_, paid) = saved(&vault, Some(&lease), "Bob Hart paid.", &bob, "Paid");
+        let says = "PERSON_1 called. Ann Lee signed.";
+        let (session, letter) = saved(&vault, Some(&lease), says, &["Ann Lee"], "Letter");
+        let id = letter.id.as_str();
+        let read = |session: &DocumentSession| {
+            let placed = (session.lock_document().as_ref().unwrap().review)
+                .review
+                .placed_aliases();
+            let text = session.snapshot().unwrap().text;
+            vault.store().read_exit(id, &text, &placed).unwrap()
+        };
+        let (owner, aliases) = read(&session);
+        typed(&session, " Bob Hart paid.");
+        propose(&session, &bob);
+        session.replace_all().unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        if by_hand {
+            let (owner, aliases) = read(&session);
+            vault.store().record_read(id, &owner, aliases).unwrap();
+        } else {
+            vault.text_for_ai(id.into()).unwrap();
+        }
+        vault.store().record_read(id, &owner, aliases).unwrap();
+        vault.text_for_ai(paid.id).unwrap();
+        let from = SharedFrom::Document { id: id.into() };
+        let read = vault.restore_text(from, "PERSON_1 called.".into()).unwrap();
+        assert_eq!(read.text, "PERSON_1 called.", "by hand {by_hand}");
+    }
+}
+
+/// Reader Z on #2027, Z2b: a letter that carried Bob as `PERSON_1` is filed
+/// where Carl has that alias. Typed there, it is not Bob, whose alias it is
+/// no more.
+#[test]
+fn an_alias_typed_after_its_person_lost_it_names_no_one() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let carl = ["Carl Dunn"];
+    saved(&vault, Some(&lease), "Carl Dunn paid.", &carl, "Carl");
+    let text = "Bob Hart called. Ann Lee signed.";
+    let (session, letter) = saved(&vault, None, text, &["Bob Hart", "Ann Lee"], "Letter");
+    assert!((session.snapshot().unwrap().text).starts_with("PERSON_1 called."));
+    vault.text_for_ai(letter.id.clone()).unwrap();
+    drop(session);
+    (vault.move_document(letter.id.clone(), Some(lease), vec![])).unwrap();
+    let (session, view) = reopened(&vault, &letter.id);
+    assert!(!view.text.contains("PERSON_1"), "{}", view.text);
+    typed(&session, " PERSON_1 came.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.record_copy(vault.clone(), text).unwrap();
+    let from = SharedFrom::Document { id: letter.id };
+    let read = vault.restore_text(from, "PERSON_1 came.".into()).unwrap();
+    assert_eq!(read.text, "PERSON_1 came.");
+}
+
 /// Bob's alias, cut from the letter that carried it and pasted back, still
 /// means him there: a reply to a copy made since reads him.
 #[test]

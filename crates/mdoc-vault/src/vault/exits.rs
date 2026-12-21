@@ -128,7 +128,9 @@ impl Vault {
                 let shown = shown_occurrences(&document, &known, &table);
                 let id = document.id.clone();
                 let checked = checked_for_ai(document, &known).map_err(VaultError::NotReady)?;
-                let aliases = exits::carried(&table, &checked.markdown, &shown, &HashSet::new());
+                let before = self.handed_before(&id)?;
+                let none = HashSet::new();
+                let aliases = exits::carried(&table, &checked.markdown, &shown, &none, &before);
                 (
                     owner,
                     id,
@@ -156,7 +158,8 @@ impl Vault {
                 let placed = (shown_occurrences(&stored, &known, &table).iter())
                     .filter_map(|(_, id)| Some(table.name(id)?.alias.clone()))
                     .collect();
-                let aliases = exits::carried(&table, text, &[], &placed);
+                let before = self.handed_before(document)?;
+                let aliases = exits::carried(&table, text, &[], &placed, &before);
                 (
                     owner,
                     document.to_string(),
@@ -175,7 +178,8 @@ impl Vault {
             } => {
                 let owner = owner_of(&self.document(document)?);
                 let table = names::read_table(&self.access, &owner)?;
-                let done = exits::clipboard(&table, text, placed)
+                let before = self.handed_before(document)?;
+                let done = exits::clipboard(&table, text, placed, &before)
                     .map_err(|count| VaultError::NotReady(Readiness::NamesNotReplaced(count)))?;
                 replaced = done.count;
                 (
@@ -194,7 +198,8 @@ impl Vault {
             } => {
                 let owner = owner_of(&self.document(document)?);
                 let table = names::read_table(&self.access, &owner)?;
-                let aliases = exits::carried(&table, text, &[], placed);
+                let before = self.handed_before(document)?;
+                let aliases = exits::carried(&table, text, &[], placed, &before);
                 (
                     owner,
                     document.to_string(),
@@ -216,9 +221,9 @@ impl Vault {
     /// What a hand copy of `text` from Document `document` carries, read
     /// now: the owner it leaves under and each alias with the name it
     /// reads there. A copy that records later, off the thread that made
-    /// it, records this ([`Self::record_read`]): a move or a rename landing
-    /// before its write never changes whom its aliases name (review of
-    /// #2014, finding 7).
+    /// it, records this ([`Self::record_read`]): a move, a rename or another
+    /// exit landing before its write never changes whom its aliases name
+    /// (review of #2014, finding 7).
     pub fn read_exit(
         &self,
         document: &str,
@@ -228,7 +233,8 @@ impl Vault {
         let _lock = self.access.lock_unless_held()?;
         let owner = owner_of(&self.document(document)?);
         let table = names::read_table(&self.access, &owner)?;
-        let aliases = exits::carried(&table, text, &[], placed);
+        let before = self.handed_before(document)?;
+        let aliases = exits::carried(&table, text, &[], placed, &before);
         Ok((owner, aliases))
     }
 
@@ -432,32 +438,26 @@ impl Vault {
         Ok(if best.2 { Vec::new() } else { best.1 })
     }
 
+    /// The aliases `document`'s recorded exits handed out, in its own file:
+    /// a move takes them along.
+    fn handed_before(&self, document: &str) -> Result<Vec<HandedAlias>, VaultError> {
+        let file = self.access.records_file(ObjectKind::Records, document)?;
+        Ok((file.records.into_iter())
+            .flat_map(|record| record.aliases)
+            .collect())
+    }
+
     /// Records the aliases an exit from `document` carried under `owner`,
     /// in its document's file and, in a Project, the Project's, as one
-    /// commit. A record equal to one a file keeps is not added there. An
-    /// alias of no one's that an exit of the document before this one named
-    /// the person holding it by still means them, as after a cut and a
-    /// paste of it: left out. Told here, as only the document's own file has
-    /// all its exits in order.
+    /// commit. A record equal to one a file keeps is not added there.
     fn record_exit(
         &self,
         lock: &WriteLock<'_>,
         owner: &Owner,
         document: &str,
-        mut aliases: Vec<HandedAlias>,
+        aliases: Vec<HandedAlias>,
         request: Option<String>,
     ) -> Result<(), VaultError> {
-        if aliases.iter().any(|alias| alias.name.is_none()) {
-            let table = names::read_table(&self.access, owner)?;
-            let before = self.access.records_file(ObjectKind::Records, document)?;
-            let named = |alias: &str| {
-                (before.records.iter().flat_map(|record| &record.aliases))
-                    .filter(|handed| handed.alias == alias)
-                    .filter_map(|handed| table.name(handed.name.as_deref()?))
-                    .any(|name| name.alias == alias && !name.forgotten)
-            };
-            aliases.retain(|handed| handed.name.is_some() || !named(&handed.alias));
-        }
         if aliases.is_empty() {
             return Ok(());
         }

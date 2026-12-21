@@ -457,8 +457,7 @@ impl DocumentSession {
                 (None, Some(project)) => {
                     let owner = mdoc_vault::Owner::Project(project.clone());
                     let table = vault.store().names(&owner)?.table();
-                    let aliases = mdoc_vault::exits::carried(&table, &text, &[], &placed);
-                    document.review.keep_aliases(aliases);
+                    document.review.keep_exit_over(&table, &text);
                     return Ok(());
                 }
                 (None, None) => return Ok(()),

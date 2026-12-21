@@ -102,7 +102,7 @@ impl Workspace {
     ) -> Result<(String, usize), ClipboardRefused> {
         let table = self.project_table(project);
         let table = table.ok_or(ClipboardRefused::Unrecorded)?;
-        match mdoc_vault::exits::clipboard(&table, text, &Default::default()) {
+        match mdoc_vault::exits::clipboard(&table, text, &Default::default(), []) {
             Ok(done) => Ok((done.text, done.count)),
             Err(left) => Err(ClipboardRefused::Left(left)),
         }
