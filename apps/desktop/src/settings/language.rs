@@ -19,6 +19,11 @@ impl Panel {
                 .is_none_or(|path| language.save(path).is_err());
         if changed && !self.language_error {
             language.activate();
+            // Recognition's saved value follows the new decimal separator.
+            // Keep invalid input visible for correction.
+            if self.number_error.is_none() {
+                self.update_fields(cx);
+            }
             cx.refresh_windows();
             // Replacing the task cancels the previous deadline. GPUI keeps
             // actions from each native menu rebuild, so coalesce arrow repeats.
@@ -31,6 +36,10 @@ impl Panel {
             }));
         }
         cx.notify();
+    }
+
+    pub(crate) fn clear_language_error(&mut self) {
+        self.language_error = false;
     }
 
     pub(crate) fn changing_language(&self) -> bool {

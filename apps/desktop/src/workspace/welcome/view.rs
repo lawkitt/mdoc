@@ -136,6 +136,9 @@ impl Workspace {
                                                     if let Some(welcome) = this.welcome.as_mut() {
                                                         welcome.languages_open =
                                                             !welcome.languages_open;
+                                                        this.settings.update(cx, |panel, _| {
+                                                            panel.clear_language_error()
+                                                        });
                                                         cx.notify();
                                                     }
                                                 })),

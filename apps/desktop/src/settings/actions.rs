@@ -77,6 +77,7 @@ impl Panel {
         self.recovery.forget();
         self.ai.forget(cx);
         self.number_error = None;
+        self.clear_language_error();
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         self.error = self.save_error.clone().or_else(|| {
             self.shared
@@ -160,7 +161,7 @@ impl Panel {
         cx.notify();
     }
 
-    fn update_fields(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn update_fields(&mut self, cx: &mut Context<Self>) {
         self.confidence.update(cx, |i, cx| {
             i.set_value(
                 text::confidence_value(self.draft.ocr.minimum_confidence),
