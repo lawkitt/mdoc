@@ -4,7 +4,7 @@
 use super::{
     Category, Review, exact_boundary,
     names::{By, Held, How, NameError, NameStep, NameView, Names},
-    restore::{MAX_ALIAS_NUMBER, parse_alias},
+    restore::MAX_ALIAS_NUMBER,
     valid_replacement,
 };
 use std::{
@@ -110,7 +110,8 @@ pub(super) struct SetAside {
 type Links = HashMap<String, Vec<String>>;
 /// A custom alias refused for reading as a generated one (#1955,
 /// correction 8).
-const GENERATED_ALIAS: &str = "An alias may not look like one mdoc gives, such as PERSON_1.";
+const GENERATED_ALIAS: &str =
+    "An alias may not look like one mdoc gives, such as PERSON_1 or NAME_P1.";
 /// A merge of two categories, refused (Decision 48 of #1527).
 const OTHER_CATEGORY: &str = "Give both the same category first, then merge them.";
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
@@ -1447,8 +1448,7 @@ impl Review {
         if identity.category == category {
             return Ok(Vec::new());
         }
-        // An alias-shaped word of the text is no alias the door gives.
-        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
+        self.avoid_shown();
         let step = self.name_action(id, |door, key| door.set_category(key, category))?;
         // The identities whose names changed category lose their owner.
         let changed: Vec<String> = match step.kind {
@@ -1535,17 +1535,15 @@ impl Review {
             Some(self.next_alias(category))
         }
     }
-    /// Whether `alias` is taken here: a generated token its text holds, one
-    /// a name of its door holds now or held, or one an identity or a
-    /// proposal of this review holds now or held before, merged into another
-    /// or not (the property test's seed 277).
-    fn alias_taken(&self, alias: &str) -> bool {
-        self.text_tokens.contains(alias)
-            || self.names.names.alias_holder(alias).is_some()
-            || (self.identities.ids())
-                .filter_map(|id| self.identities.get(id))
-                .any(|identity| identity.alias == alias)
-            || (self.candidates.variants.iter()).any(|variant| variant.replacement == alias)
+    /// Its door gives none of the aliases its text holds, nor one a find
+    /// of no name shows here.
+    fn avoid_shown(&self) {
+        let unnamed = (self.identities.ids())
+            .filter_map(|id| self.identities.get(id))
+            .filter(|identity| identity.key.is_empty())
+            .map(|identity| identity.alias.clone());
+        let shown = self.text_tokens.iter().cloned().chain(unnamed);
+        self.names.names.avoid(shown.collect());
     }
     /// Why identity `id` may not take `alias` that its door holds: a name
     /// that is no identity here holds it (#1527 Decision 27). The identity's own
@@ -1577,18 +1575,12 @@ impl Review {
             .map(|name| name.earlier)
             .unwrap_or_default()
     }
-    /// Preview without reserving a token or mutating policy on every render:
-    /// the door's next alias, or the first after it nothing here takes.
+    /// The alias a new name would get, given to none; past the last number
+    /// one no name gets, so a new name never waits for it.
     pub fn next_alias(&self, category: Category) -> String {
-        // Past the last number a generated alias takes, as the numbering
-        // did: never one held, so a new name never waits for one.
-        let from = (self.names.names.next_alias(category))
-            .and_then(|alias| parse_alias(&alias))
-            .map_or(MAX_ALIAS_NUMBER + 1, |(_, number)| number);
-        (from..)
-            .map(|number| format!("{}_{number}", category.token()))
-            .find(|alias| !self.alias_taken(alias))
-            .expect("a number no alias takes")
+        self.avoid_shown();
+        (self.names.names.next_alias(category))
+            .unwrap_or_else(|| format!("{}_{}", category.token(), MAX_ALIAS_NUMBER + 1))
     }
     /// A new identity's id and alias from its door, a name holding
     /// `wording` (or, with none, only the alias): the alias is its for good.
@@ -1621,42 +1613,15 @@ impl Review {
             true => (door.give_name(category, wording, alias)).map(|made| made.name),
             false => (door.new_name(category, &[wording], alias)).map(|made| made[0].name.clone()),
         };
-        if let (Some(alias), Some(wording)) = (custom, wording) {
-            // A custom alias takes no generated shape (decision 6 of #1955).
-            if super::restore::is_generated_alias(alias) {
-                return Err(NameError::GeneratedAlias);
-            }
-            return Ok((make(wording, Some(alias))?, alias.to_string()));
-        }
-        // A word of the text is no alias its door gives: it skips them,
-        // and the alias it gives stays generated (round 3, finding 6).
-        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
-        loop {
-            let alias = self.next_alias(category);
-            // The door's own next alias is a generated one, not custom.
-            let generated = self.names.names.next_alias(category).as_ref() == Some(&alias);
-            // Past the last number none is left (round 2, P2-6 of the
-            // review on #1654): no custom alias stands in for one.
-            if !generated && super::restore::parse_alias(&alias).is_none() {
-                return Err(NameError::NoAlias(category));
-            }
-            let asked = (!generated).then_some(alias.as_str());
-            let made = match (wording, &self.names.local) {
-                (Some(wording), _) => make(wording, asked),
-                (None, Some(local)) => local.claim(category, &alias),
-                (None, None) => Err(NameError::NoWording),
-            };
-            match made {
-                // The alias the door gave: another document may have taken
-                // the one previewed meanwhile.
-                Ok(id) => {
-                    let given = self.names.names.name(&id).map(|name| name.alias);
-                    return Ok((id, given.unwrap_or(alias)));
-                }
-                Err(NameError::AliasHeld { .. }) => continue,
-                Err(refused) => return Err(refused),
-            }
-        }
+        self.avoid_shown();
+        let id = match (wording, &self.names.local) {
+            (Some(wording), _) => make(wording, custom)?,
+            (None, Some(local)) => local.claim(category)?,
+            (None, None) => return Err(NameError::NoWording),
+        };
+        let given = door.name(&id).map(|name| name.alias);
+        let given = given.ok_or_else(|| NameError::Unknown(id.clone()))?;
+        Ok((id, given))
     }
     /// The name its door gives `wording` of `category` (`name_wordings`):
     /// its id, its alias and this review's identity of it, if any. `None`
@@ -1668,8 +1633,7 @@ impl Review {
         wording: &str,
         category: Category,
     ) -> Result<Option<(String, String, Option<u64>)>, NameError> {
-        // An alias-shaped word of the text is no alias the door gives.
-        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
+        self.avoid_shown();
         let door = self.names.names.clone();
         let named = door.name_wordings(&[(category, wording)])?;
         let Some(super::names::Named::One(named)) = named.into_iter().next() else {
@@ -1768,12 +1732,6 @@ impl Review {
     pub(super) fn several_hold(&self, wording: &str, category: Category) -> bool {
         let held = self.names.names.held(category, wording);
         matches!(held, Some(super::names::Named::Several(_)))
-    }
-    /// Aliases its door may not know of: never given to a new identity.
-    pub(super) fn learn_aliases(&mut self, aliases: impl IntoIterator<Item = String>) {
-        if let Some(local) = &self.names.local {
-            local.learn(aliases);
-        }
     }
     /// `wording`, found here, names identity `id`: the index finds it, and
     /// the door holds it among the name's wordings. One it refuses stays out.

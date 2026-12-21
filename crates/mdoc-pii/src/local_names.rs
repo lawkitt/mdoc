@@ -3,18 +3,21 @@
 //! Vault, a phone's before its first save). A review names through it as
 //! through the Vault's, by the same rules.
 #[cfg(test)]
-use super::names::NameView;
+use super::names::{Name, NameView};
 use super::{
     Category, Review,
-    names::{Door, Name, NameError, NameId, NamesTable, NewId, apply},
-    restore::parse_alias,
+    names::{Door, Giver, NameError, NameId, NamesTable, apply},
 };
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 /// The door over a table in memory: see the module's comment.
 #[derive(Debug, Default)]
 pub struct LocalNames {
     table: Mutex<Arc<NamesTable>>,
+    avoided: Mutex<Arc<HashSet<String>>>,
 }
 
 impl LocalNames {
@@ -26,24 +29,12 @@ impl LocalNames {
     pub fn of(table: NamesTable) -> Arc<Self> {
         Arc::new(Self {
             table: Mutex::new(Arc::new(table)),
+            avoided: Mutex::default(),
         })
     }
 
     pub fn table(&self) -> NamesTable {
         NamesTable::clone(&self.lock())
-    }
-
-    /// Aliases held now or before by names it does not know: each is
-    /// taken for good, by a name with no wording.
-    pub fn learn(&self, aliases: impl IntoIterator<Item = String>) {
-        let mut table = self.lock();
-        for alias in aliases {
-            if table.alias_holder(&alias).is_none() {
-                let category = parse_alias(&alias).map_or(Category::Other, |(c, _)| c);
-                let name = alias_only(super::new_key(), alias, category);
-                Arc::make_mut(&mut table).push(name);
-            }
-        }
     }
 
     /// `names` as they are, under their ids, where it holds none of them
@@ -60,23 +51,10 @@ impl LocalNames {
         table.revision += 1;
     }
 
-    /// A new name holding `alias` and no wording, unless a name holds it.
-    pub fn claim(&self, category: Category, alias: &str) -> Result<NameId, NameError> {
-        self.act(|table, new_id| {
-            if let Some(by) = table.alias_holder(alias) {
-                return Err(NameError::AliasHeld {
-                    alias: alias.to_string(),
-                    by: by.to_string(),
-                });
-            }
-            let id = new_id()?;
-            table.push(Name {
-                custom: false,
-                ..alias_only(id.clone(), alias.to_string(), category)
-            });
-            Ok(id)
-        })
-        .map(|(id, _)| id)
+    /// A new name with a generated alias and no wording.
+    pub fn claim(&self, category: Category) -> Result<NameId, NameError> {
+        self.act(|table, giver| table.new_alone(category, giver))
+            .map(|(id, _)| id)
     }
 
     /// Numbers given up to these, as if names had taken them (tests).
@@ -101,10 +79,8 @@ impl LocalNames {
         aliases
     }
 
-    /// `review` asks this table from now on, which keeps every alias its
-    /// text holds off the names it makes.
+    /// `review` asks this table from now on.
     pub fn attach(self: &Arc<Self>, review: &mut Review) {
-        self.learn(review.text_tokens.iter().cloned());
         review.set_door(super::Door {
             names: self.clone(),
             local: Some(self.clone()),
@@ -116,33 +92,27 @@ impl LocalNames {
     }
 }
 
-fn alias_only(id: NameId, alias: String, category: Category) -> Name {
-    Name {
-        id,
-        alias,
-        custom: true,
-        earlier: Vec::new(),
-        category,
-        wordings: Vec::new(),
-        forgotten: false,
-        came_forgotten: false,
-        merged_into: None,
-        decided: Default::default(),
-        renamed: Default::default(),
-        changed: 0,
-    }
-}
-
 impl Door for LocalNames {
     fn current(&self) -> Arc<NamesTable> {
         Arc::clone(&self.lock())
     }
+    fn set_avoided(&self, aliases: HashSet<String>) {
+        *self.avoided.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(aliases);
+    }
+    fn avoided(&self) -> Arc<HashSet<String>> {
+        Arc::clone(&self.avoided.lock().unwrap_or_else(|e| e.into_inner()))
+    }
     fn act<T>(
         &self,
-        rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
+        rule: impl FnOnce(&mut NamesTable, &mut Giver<'_>) -> Result<T, NameError>,
     ) -> Result<(T, u64), NameError> {
         let mut memory = self.lock();
-        let (answer, changed) = apply(&memory, &mut || Ok(super::new_key()), rule)?;
+        let avoid = self.avoided();
+        let mut giver = Giver {
+            new_id: &mut || Ok(super::new_key()),
+            avoid: &avoid,
+        };
+        let (answer, changed) = apply(&memory, &mut giver, rule)?;
         if let Some(table) = changed {
             *memory = Arc::new(table);
         }
@@ -158,8 +128,8 @@ mod tests {
     #[test]
     fn it_numbers_past_what_its_mapping_holds_and_gave() {
         let names = LocalNames::new();
-        names.learn(["PERSON_2".to_string()]);
-        names.learn_given([(Category::Organization, 4)]);
+        names.learn_given([(Category::Person, 1), (Category::Organization, 4)]);
+        names.avoid(["PERSON_2".to_string()].into());
         assert_eq!(
             names.next_alias(Category::Person).as_deref(),
             Some("PERSON_3")
@@ -170,7 +140,7 @@ mod tests {
         );
         let made = names.new_name(Category::Person, &["Boris"], None).unwrap();
         assert_eq!(names.name(&made[0].name).unwrap().alias, "PERSON_3");
-        assert_eq!(names.alias_holder("PERSON_2").map(|id| id.len()), Some(32));
+        assert_eq!(names.alias_holder("PERSON_2"), None);
     }
 
     #[test]
@@ -185,19 +155,6 @@ mod tests {
         );
         assert!(names.names().is_empty());
         assert_eq!(names.revision(), before);
-    }
-
-    #[test]
-    fn a_claimed_alias_is_refused_to_the_next_claim() {
-        let names = LocalNames::new();
-        let first = names.claim(Category::Person, "PERSON_1").unwrap();
-        assert_eq!(
-            names.claim(Category::Person, "PERSON_1"),
-            Err(NameError::AliasHeld {
-                alias: "PERSON_1".into(),
-                by: first
-            })
-        );
     }
 
     /// Rollup #1630, finding 5: a merge done again passes the merge's

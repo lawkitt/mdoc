@@ -788,6 +788,7 @@ impl Vault {
         Ok(Arc::new(DocumentNames {
             names,
             document: document.to_string(),
+            avoided: Default::default(),
         }))
     }
 

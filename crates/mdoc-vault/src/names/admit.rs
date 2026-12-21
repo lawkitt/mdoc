@@ -20,6 +20,8 @@ pub struct Uses<'a> {
     pub replies: &'a [NameId],
     /// Those it restores no more where it goes, as its user was told.
     pub lost: &'a [NameId],
+    /// Its text.
+    pub text: &'a str,
 }
 
 /// The names that come with a document, in the source's order.
@@ -29,6 +31,9 @@ pub struct Incoming {
     /// The wordings only a decision on their group holds with their names:
     /// one whose group comes apart here is its name's own from then on.
     pub grouped: HashSet<WordingId>,
+    /// The generated aliases the document's text holds: no name takes one
+    /// as a new alias.
+    pub avoid: HashSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +51,23 @@ pub struct IncomingName {
     /// What its link and a Rename of it decided, for no find here.
     pub decided: Decision,
     pub renamed: Decision,
+}
+
+impl IncomingName {
+    /// A new name holding `words`, under `alias`.
+    pub fn new(alias: &str, category: Category, words: &[&str]) -> Self {
+        Self {
+            id: mdoc_pii::new_key(),
+            alias: alias.into(),
+            custom: false,
+            category,
+            forgotten: false,
+            wordings: words.iter().map(|words| Wording::new(words)).collect(),
+            merged_into: None,
+            decided: Decision::default(),
+            renamed: Decision::default(),
+        }
+    }
 }
 
 impl Incoming {
@@ -104,14 +126,15 @@ impl Incoming {
             let come = wordings.get(name.id.as_str());
             come.is_some_and(|come| come.contains(wording.id.as_str()))
         };
-        Self::bring(from, &comes, &takes, &gone)
+        Self::bring(from, uses.text, &comes, &takes, &gone)
     }
 
-    /// The names of `from` that `comes` takes, each with the wordings of it
+    /// The names of `from` that `comes` takes for a document of `text`, each with the wordings of it
     /// `takes` does; `gone`: forgotten where they go, so each stays so,
     /// linked to nothing.
     pub fn bring(
         from: &NamesTable,
+        text: &str,
         comes: &impl Fn(&str) -> bool,
         takes: &impl Fn(&Name, &Wording) -> bool,
         gone: &impl Fn(&str) -> bool,
@@ -152,7 +175,11 @@ impl Incoming {
                 }
             })
             .collect();
-        Self { names, grouped }
+        Self {
+            names,
+            grouped,
+            avoid: mdoc_pii::restore::aliases_in(text),
+        }
     }
 }
 
@@ -441,32 +468,16 @@ fn aliases(
             aliases[at] = Some((name.alias.clone(), name.custom));
         }
     }
-    // Generated after every kept one is noted, so none is given twice.
-    let mut given: Vec<String> = Vec::new();
+    let mut avoid = incoming.avoid.clone();
+    avoid.extend(kept.iter().map(ToString::to_string));
     for (at, name) in incoming.names.iter().enumerate() {
         if fates[at] == Fate::New && aliases[at].is_none() {
-            let alias = next_free(to, name.category, &kept, &given)?;
-            given.push(alias.clone());
+            let alias = to.give_alias(name.category, &avoid)?;
+            avoid.insert(alias.clone());
             aliases[at] = Some((alias, false));
         }
     }
     Ok(aliases)
-}
-
-/// A generated alias of `category` no name of `to` holds and none of
-/// `kept` or `given` is; `given` raised to it.
-fn next_free(
-    to: &mut NamesTable,
-    category: Category,
-    kept: &HashSet<&str>,
-    given: &[String],
-) -> Result<String, NameError> {
-    loop {
-        let alias = to.give_alias(category)?;
-        if !kept.contains(alias.as_str()) && !given.contains(&alias) {
-            return Ok(alias);
-        }
-    }
 }
 
 #[cfg(test)]

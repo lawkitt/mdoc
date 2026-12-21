@@ -413,12 +413,34 @@ fn seed_name(
     alias: &str,
 ) -> String {
     use mdoc_pii::names::Names;
-    let names = vault
-        .names(&mdoc_vault::Owner::Project(project.to_string()))
-        .unwrap();
-    let alias = (!alias.is_empty()).then_some(alias);
-    let made = names.new_name(category, wordings, alias).unwrap();
-    made[0].name.clone()
+    let owner = mdoc_vault::Owner::Project(project.to_string());
+    if alias.is_empty() {
+        let names = vault.names(&owner).unwrap();
+        return names.new_name(category, wordings, None).unwrap()[0]
+            .name
+            .clone();
+    }
+    seed_alias(vault, &owner, category, wordings, alias)
+}
+
+/// A name of `wordings` under `alias` in `owner`'s table, as a document
+/// brings one.
+fn seed_alias(
+    vault: &mdoc_vault::Vault,
+    owner: &mdoc_vault::Owner,
+    category: mdoc_pii::Category,
+    wordings: &[&str],
+    alias: &str,
+) -> String {
+    use mdoc_vault::names::{Incoming, IncomingName};
+    let name = IncomingName::new(alias, category, wordings);
+    let id = name.id.clone();
+    let incoming = Incoming {
+        names: vec![name],
+        ..Default::default()
+    };
+    vault.admit_new(owner, &incoming).unwrap();
+    id
 }
 
 /// The window's Vault.

@@ -3,11 +3,11 @@
 //! tables and for one in memory ([`crate::local_names`]).
 use super::{
     Held, How, NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named,
-    Names, WordingId, rules::NewId,
+    Names, WordingId, rules::Giver,
 };
 use crate::{Category, restore::MAX_ALIAS_NUMBER};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 /// One owner's names. A missing record is an empty table.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,16 +272,17 @@ impl NamesTable {
     }
 
     /// The alias a new name of `category` would get: `<TOKEN>_<n>`, the
-    /// first number above `given` whose alias no name holds or held;
+    /// first number above `given` whose alias no name holds or held, and
+    /// that `avoid` has not;
     /// `None` past [`MAX_ALIAS_NUMBER`], the most
     /// [`crate::restore::parse_alias`] reads.
-    pub fn next_alias(&self, category: Category) -> Option<String> {
+    pub fn next_alias(&self, category: Category, avoid: &HashSet<String>) -> Option<String> {
         let given = (self.given.iter())
             .find(|(of, _)| *of == category)
             .map_or(0, |(_, number)| *number);
         (given + 1..=MAX_ALIAS_NUMBER)
             .map(|number| format!("{}_{number}", category.token()))
-            .find(|alias| self.alias_holder(alias).is_none())
+            .find(|alias| !avoid.contains(alias) && self.alias_holder(alias).is_none())
     }
 
     fn view_of(&self, id: &str) -> Option<NameView> {
@@ -363,31 +364,41 @@ pub trait Door: Send + Sync {
     /// that tells uses besides its document notes them, saved or not
     /// (reader P on #2014).
     fn note_used(&self, _names: &[&str]) {}
+    /// [`Names::avoid`], for a door of one document. One of none has no
+    /// text to keep clear of.
+    fn set_avoided(&self, _aliases: HashSet<String>) {}
+    fn avoided(&self) -> Arc<HashSet<String>> {
+        Arc::default()
+    }
     /// [`Door::act`], the rule also told, under the same lock, whether
     /// something besides this door's document uses a name. None does, for
     /// a door that holds one document's names alone.
     fn act_using<T>(
         &self,
-        rule: impl FnOnce(&mut NamesTable, &dyn Fn(&str) -> bool) -> Result<T, NameError>,
+        rule: impl FnOnce(
+            &mut NamesTable,
+            &mut Giver<'_>,
+            &dyn Fn(&str) -> bool,
+        ) -> Result<T, NameError>,
     ) -> Result<(T, u64), NameError> {
-        self.act(|table, _| rule(table, &|_| false))
+        self.act(|table, giver| rule(table, giver, &|_| false))
     }
     /// Applies `rule` to the table as stored; writes it, one revision
     /// later, only when it changed. Answers with the revision after.
     fn act<T>(
         &self,
-        rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
+        rule: impl FnOnce(&mut NamesTable, &mut Giver<'_>) -> Result<T, NameError>,
     ) -> Result<(T, u64), NameError>;
 
     /// An action that leaves a [`NameStep`]: built in its transaction,
     /// from the table as stored and the revision it wrote.
     fn step(
         &self,
-        rule: impl FnOnce(&mut NamesTable) -> Result<NameStepKind, NameError>,
+        rule: impl FnOnce(&mut NamesTable, &mut Giver<'_>) -> Result<NameStepKind, NameError>,
     ) -> Result<NameStep, NameError> {
-        let ((kind, before), at) = self.act(|table, _| {
+        let ((kind, before), at) = self.act(|table, giver| {
             let changed: Vec<u64> = table.names.iter().map(|name| name.changed).collect();
-            let kind = rule(table)?;
+            let kind = rule(table, giver)?;
             let before = (kind.names().into_iter())
                 .map(|id| {
                     let index = table.names.iter().position(|name| &name.id == id);
@@ -411,11 +422,11 @@ pub trait Door: Send + Sync {
     fn replay(
         &self,
         step: &mut NameStep,
-        rule: impl FnOnce(&mut NamesTable, &NameStep) -> Result<(), NameError>,
+        rule: impl FnOnce(&mut NamesTable, &NameStep, &mut Giver<'_>) -> Result<(), NameError>,
     ) -> Result<(), NameError> {
-        let (before, at) = self.act(|table, _| {
+        let (before, at) = self.act(|table, giver| {
             let before = table.changed_of(&step.kind);
-            rule(table, step)?;
+            rule(table, step, giver)?;
             Ok(before)
         })?;
         step.checks = (before.into_iter())
@@ -433,12 +444,12 @@ impl<D: Door> Names for D {
         self.reload_stored()
     }
     fn hand_back(&self, step: &mut NameStep) -> Result<bool, NameError> {
-        let (before, at) = self.act_using(|table, used| {
+        let (before, at) = self.act_using(|table, giver, used| {
             if table.hands_back_used(&step.kind, used) {
                 return Ok(None);
             }
             let before = table.changed_of(&step.kind);
-            NamesTable::undo(table, step)?;
+            table.undo(step, giver)?;
             Ok(Some(before))
         })?;
         let Some(before) = before else {
@@ -483,12 +494,15 @@ impl<D: Door> Names for D {
     fn alias_holder(&self, alias: &str) -> Option<NameId> {
         self.current().alias_holder(alias).map(str::to_string)
     }
+    fn avoid(&self, aliases: HashSet<String>) {
+        self.set_avoided(aliases);
+    }
     fn next_alias(&self, category: Category) -> Option<String> {
-        self.current().next_alias(category)
+        self.current().next_alias(category, &self.avoided())
     }
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError> {
         let named = self
-            .act(|table, new_id| table.name_wordings(asked, new_id))
+            .act(|table, giver| table.name_wordings(asked, giver))
             .map(|(answer, _)| answer)?;
         let ids: Vec<&str> = (named.iter())
             .flat_map(|named| match named {
@@ -522,7 +536,7 @@ impl<D: Door> Names for D {
         wordings: &[&str],
         alias: Option<&str>,
     ) -> Result<Vec<NameRef>, NameError> {
-        self.act(|table, new_id| table.new_name(category, wordings, alias, By::Attached, new_id))
+        self.act(|table, giver| table.new_name(category, wordings, alias, By::Attached, giver))
             .map(|(answer, _)| answer)
     }
     fn give_name(
@@ -531,17 +545,17 @@ impl<D: Door> Names for D {
         wording: &str,
         alias: Option<&str>,
     ) -> Result<NameRef, NameError> {
-        self.act(|table, new_id| table.new_name(category, &[wording], alias, By::Given, new_id))
+        self.act(|table, giver| table.new_name(category, &[wording], alias, By::Given, giver))
             .map(|(made, _)| made.into_iter().next().expect("one wording"))
     }
     fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
-        self.step(|table| table.rename_step(name, alias, true))
+        self.step(|table, _| table.rename_step(name, alias, true))
     }
     fn rename_one(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
-        self.step(|table| table.rename_step(name, alias, false))
+        self.step(|table, _| table.rename_step(name, alias, false))
     }
     fn leave_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
-        self.step(|table| table.leave_wording(name, wording))
+        self.step(|table, _| table.leave_wording(name, wording))
     }
     fn choose_wording(
         &self,
@@ -549,11 +563,11 @@ impl<D: Door> Names for D {
         wording: &str,
         from: &[NameId],
     ) -> Result<NameStep, NameError> {
-        self.step(|table| table.choose_wording(name, wording, from))
+        self.step(|table, _| table.choose_wording(name, wording, from))
     }
     fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError> {
-        self.step(|table| {
-            let from = table.set_category(name, category)?;
+        self.step(|table, giver| {
+            let from = table.set_category(name, category, giver)?;
             Ok(NameStepKind::Category {
                 name: name.to_string(),
                 from,
@@ -562,7 +576,7 @@ impl<D: Door> Names for D {
         })
     }
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError> {
-        self.step(|table| {
+        self.step(|table, _| {
             table.merge(name, into)?;
             let decided = table.name(name).map(|name| name.decided.clone());
             Ok(NameStepKind::Merge {
@@ -573,7 +587,7 @@ impl<D: Door> Names for D {
         })
     }
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError> {
-        self.step(|table| {
+        self.step(|table, _| {
             let (from, decided) = table.unmerge(name)?;
             Ok(NameStepKind::Unmerge {
                 name: name.to_string(),
@@ -586,7 +600,7 @@ impl<D: Door> Names for D {
         self.act(|table, _| table.forget(name)).map(drop)
     }
     fn correct_wording(&self, name: &str, from: &str, to: &str) -> Result<NameStep, NameError> {
-        self.step(|table| table.correct_wording(name, from, to))
+        self.step(|table, _| table.correct_wording(name, from, to))
     }
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
         self.replay(step, NamesTable::undo)
@@ -600,11 +614,11 @@ impl<D: Door> Names for D {
 /// it changed, else `None`.
 pub fn apply<T>(
     stored: &NamesTable,
-    new_id: NewId<'_>,
-    rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
+    giver: &mut Giver<'_>,
+    rule: impl FnOnce(&mut NamesTable, &mut Giver<'_>) -> Result<T, NameError>,
 ) -> Result<(T, Option<NamesTable>), NameError> {
     let mut table = stored.clone();
-    let answer = rule(&mut table, new_id)?;
+    let answer = rule(&mut table, giver)?;
     if table == *stored {
         return Ok((answer, None));
     }

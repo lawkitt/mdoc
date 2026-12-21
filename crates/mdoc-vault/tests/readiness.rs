@@ -486,16 +486,9 @@ fn names_made_before_the_vault_join_the_owners_table() {
     let incoming = Incoming {
         names: vec![IncomingName {
             id: "made-in-memory".into(),
-            alias: "PERSON_1".into(),
-            custom: false,
-            category: Category::Person,
-            forgotten: false,
-            wordings: vec![mdoc_pii::names::Wording::new("Ann Lee")],
-            merged_into: None,
-            decided: Default::default(),
-            renamed: Default::default(),
+            ..IncomingName::new("PERSON_1", Category::Person, &["Ann Lee"])
         }],
-        grouped: Default::default(),
+        ..Default::default()
     };
 
     let note = document(&vault, None, "");

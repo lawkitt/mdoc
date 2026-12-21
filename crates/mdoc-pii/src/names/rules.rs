@@ -9,12 +9,17 @@ use super::{
 };
 use crate::{
     Category,
-    restore::{holds_generated_alias, is_generated_alias, parse_alias},
+    restore::{parse_alias, reserved_alias},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
-/// Makes a new name's id.
-pub type NewId<'a> = &'a mut dyn FnMut() -> Result<NameId, NameError>;
+/// What a door gives a rule for a new name.
+pub struct Giver<'a> {
+    /// Makes its id.
+    pub new_id: &'a mut dyn FnMut() -> Result<NameId, NameError>,
+    /// Aliases it gives no name, though none holds them ([`Names::avoid`]).
+    pub avoid: &'a HashSet<String>,
+}
 
 impl NamesTable {
     /// The revision the action being applied writes.
@@ -59,8 +64,12 @@ impl NamesTable {
     }
 
     /// A new generated alias of `category`, and `given` raised to it.
-    pub fn give_alias(&mut self, category: Category) -> Result<String, NameError> {
-        let alias = (self.next_alias(category)).ok_or(NameError::NoAlias(category))?;
+    pub fn give_alias(
+        &mut self,
+        category: Category,
+        avoid: &HashSet<String>,
+    ) -> Result<String, NameError> {
+        let alias = (self.next_alias(category, avoid)).ok_or(NameError::NoAlias(category))?;
         if let Some((_, number)) = parse_alias(&alias) {
             self.raise_given(category, number);
         }
@@ -86,15 +95,15 @@ impl NamesTable {
         category: Category,
         wordings: Vec<Wording>,
         alias: Option<String>,
-        new_id: NewId<'_>,
+        giver: &mut Giver<'_>,
     ) -> Result<usize, NameError> {
-        let id = new_id()?;
+        let id = (giver.new_id)()?;
         let (alias, custom) = match alias {
             Some(alias) => {
                 self.note_alias(&alias);
                 (alias, true)
             }
-            None => (self.give_alias(category)?, false),
+            None => (self.give_alias(category, giver.avoid)?, false),
         };
         let changed = self.next();
         self.names.push(Name {
@@ -114,12 +123,22 @@ impl NamesTable {
         Ok(self.names.len() - 1)
     }
 
+    /// One new name with no wording.
+    pub fn new_alone(
+        &mut self,
+        category: Category,
+        giver: &mut Giver<'_>,
+    ) -> Result<NameId, NameError> {
+        let at = self.push_name(category, Vec::new(), None, giver)?;
+        Ok(self.names[at].id.clone())
+    }
+
     /// `name_wordings`: one answer per ask, each seeing the names the
     /// asks before it made.
     pub fn name_wordings(
         &mut self,
         asked: &[(Category, &str)],
-        new_id: NewId<'_>,
+        giver: &mut Giver<'_>,
     ) -> Result<Vec<Named>, NameError> {
         let mut answers = Vec::with_capacity(asked.len());
         for &(category, wording) in asked {
@@ -129,7 +148,7 @@ impl NamesTable {
             }
             let made = Wording::new(wording);
             let id = made.id.clone();
-            let at = self.push_name(category, vec![made], None, new_id)?;
+            let at = self.push_name(category, vec![made], None, giver)?;
             answers.push(Named::One(NameRef {
                 name: self.names[at].id.clone(),
                 wording: id,
@@ -318,7 +337,7 @@ impl NamesTable {
         wordings: &[&str],
         alias: Option<&str>,
         by: By,
-        new_id: NewId<'_>,
+        giver: &mut Giver<'_>,
     ) -> Result<Vec<NameRef>, NameError> {
         if wordings.is_empty() {
             return Err(NameError::NoWording);
@@ -344,7 +363,7 @@ impl NamesTable {
             };
             ids.push(id);
         }
-        let at = self.push_name(category, held, alias.map(str::to_string), new_id)?;
+        let at = self.push_name(category, held, alias.map(str::to_string), giver)?;
         let name = &self.names[at].id;
         Ok((ids.into_iter())
             .map(|wording| NameRef {
@@ -355,44 +374,45 @@ impl NamesTable {
     }
 
     /// Refuses an alias `name` (or a new name, for `None`) may not take:
-    /// one that a reply reads as a generated alias other than itself
-    /// (`PERSON-2`, `person_2`, `ACME-PERSON_2`), as it could
-    /// not tell the two apart (#1955, correction 8).
+    /// another name's, or one only mdoc gives ([`reserved_alias`]), which a
+    /// reply could not tell from a name mdoc gave it to. A name takes back
+    /// one it held, reserved or not.
     fn check_new_alias(&self, alias: &str, name: Option<&str>) -> Result<(), NameError> {
         if !valid_alias(alias) {
             return Err(NameError::InvalidAlias);
         }
-        if holds_generated_alias(alias) && !is_generated_alias(alias) {
-            return Err(NameError::GeneratedAlias);
-        }
+        self.unheld(alias, name)?;
         match self.alias_holder(alias) {
-            Some(by) if Some(by) != name => Err(NameError::AliasHeld {
-                alias: alias.to_string(),
-                by: by.to_string(),
-            }),
+            None if reserved_alias(alias) => Err(NameError::GeneratedAlias),
             _ => Ok(()),
         }
     }
 
-    /// `rename`. An alias `name` held before is taken back; a generated
-    /// one it never held is refused (decision 6 of #1955). Answers the
+    /// `AliasHeld` where a name but `name` holds `alias`.
+    fn unheld(&self, alias: &str, name: Option<&str>) -> Result<(), NameError> {
+        match self.alias_holder(alias).filter(|by| Some(*by) != name) {
+            Some(by) => Err(NameError::AliasHeld {
+                alias: alias.to_string(),
+                by: by.to_string(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// `rename`. An alias `name` held before is taken back. Answers the
     /// alias it had.
     pub fn rename(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
-        let at = self.live(name)?;
+        self.live(name)?;
         self.check_new_alias(alias, Some(name))?;
-        let held = &self.names[at];
-        let its_own = held.alias == alias || held.earlier.iter().any(|a| a == alias);
-        if is_generated_alias(alias) && !its_own {
-            return Err(NameError::GeneratedAlias);
-        }
         self.put_alias(name, alias)
     }
 
-    /// [`Self::rename`] to an alias the table held, as Undo and Redo put
-    /// it back.
+    /// [`Self::rename`] to an alias the name had, as Undo and Redo put it
+    /// back. The table may not know it had it: a document's names join one
+    /// without their earlier aliases.
     fn put_alias(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
         let at = self.live(name)?;
-        self.check_new_alias(alias, Some(name))?;
+        self.unheld(alias, Some(name))?;
         if self.names[at].alias == alias {
             return Ok(alias.to_string());
         }
@@ -553,6 +573,7 @@ impl NamesTable {
         &mut self,
         name: &str,
         category: Category,
+        giver: &mut Giver<'_>,
     ) -> Result<Vec<(NameId, Category)>, NameError> {
         self.live(name)?;
         let root = self.shown_id(name).unwrap_or(name).to_string();
@@ -564,7 +585,7 @@ impl NamesTable {
                 continue;
             }
             from.push((self.names[at].id.clone(), self.names[at].category));
-            self.recategorize(at, category)?;
+            self.recategorize(at, category, giver)?;
         }
         Ok(from)
     }
@@ -572,7 +593,12 @@ impl NamesTable {
     /// One name to `category`: a generated alias stays when it is already
     /// of that category (Decision 87), else becomes its latest earlier
     /// generated alias of that category, else a new one.
-    fn recategorize(&mut self, at: usize, category: Category) -> Result<(), NameError> {
+    fn recategorize(
+        &mut self,
+        at: usize,
+        category: Category,
+        giver: &mut Giver<'_>,
+    ) -> Result<(), NameError> {
         let changed = self.next();
         let of = |alias: &str| parse_alias(alias).is_some_and(|(of, _)| of == category);
         if !self.names[at].custom && !of(&self.names[at].alias) {
@@ -581,7 +607,7 @@ impl NamesTable {
                 .map(|index| self.names[at].earlier.remove(index));
             let alias = match taken_back {
                 Some(alias) => alias,
-                None => self.give_alias(category)?,
+                None => self.give_alias(category, giver.avoid)?,
             };
             let name = &mut self.names[at];
             let old = std::mem::replace(&mut name.alias, alias);
@@ -720,7 +746,7 @@ impl NamesTable {
 
     /// `undo`: the step's opposite, while the table is as the step left
     /// it.
-    pub fn undo(&mut self, step: &NameStep) -> Result<(), NameError> {
+    pub fn undo(&mut self, step: &NameStep, giver: &mut Giver<'_>) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
             // The step's own `custom` comes back (Decision 86).
@@ -746,7 +772,7 @@ impl NamesTable {
                 self.group_is(name, from.iter().map(|(id, _)| (id, *to)))?;
                 for (id, category) in from {
                     let at = self.live(id)?;
-                    self.recategorize(at, *category)?;
+                    self.recategorize(at, *category, giver)?;
                 }
                 Ok(())
             }
@@ -780,7 +806,7 @@ impl NamesTable {
 
     /// `redo`: the step again, while the table is as the step found it. It
     /// decides what the step decided, not what the names hold since.
-    pub fn redo(&mut self, step: &NameStep) -> Result<(), NameError> {
+    pub fn redo(&mut self, step: &NameStep, giver: &mut Giver<'_>) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
             NameStepKind::Rename {
@@ -801,7 +827,7 @@ impl NamesTable {
             }
             NameStepKind::Category { name, from, to } => {
                 self.group_is(name, from.iter().map(|(id, category)| (id, *category)))?;
-                let changed = self.set_category(name, *to)?;
+                let changed = self.set_category(name, *to, giver)?;
                 let mut asked: Vec<_> = from.iter().map(|(id, _)| id).collect();
                 let mut done: Vec<_> = changed.iter().map(|(id, _)| id).collect();
                 asked.sort();

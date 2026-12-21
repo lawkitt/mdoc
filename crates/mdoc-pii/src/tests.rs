@@ -4458,6 +4458,9 @@ impl Names for Refusing {
     fn alias_holder(&self, alias: &str) -> Option<crate::names::NameId> {
         self.0.alias_holder(alias)
     }
+    fn avoid(&self, aliases: HashSet<String>) {
+        self.0.avoid(aliases);
+    }
     fn next_alias(&self, category: Category) -> Option<String> {
         self.0.next_alias(category)
     }

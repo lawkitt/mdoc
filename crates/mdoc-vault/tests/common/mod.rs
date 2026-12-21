@@ -3,8 +3,11 @@
 //! table), Projects and Documents a test starts from.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
-use mdoc_pii::{Category, names::Names};
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, Project, SourceKind, Vault};
+use mdoc_pii::Category;
+use mdoc_vault::{
+    DocumentOrigin, NewDocument, NewProject, Owner, Project, SourceKind, Vault,
+    names::{Incoming, IncomingName},
+};
 use std::{
     collections::BTreeMap,
     fs,
@@ -91,16 +94,23 @@ pub fn person(alias: &str, originals: &[&str]) -> Person {
     }
 }
 
-/// `names` made in `owner`'s table, each under its alias: a generated one
-/// when it is the next.
+/// `names` in `owner`'s table, each under its alias: they come there as a
+/// document's names do, which keep theirs.
 pub fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
-    let door = vault.names(owner).unwrap();
-    for name in names {
-        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
-        let next = door.next_alias(name.category) == Some(name.alias.clone());
-        let alias = (name.custom || !next).then_some(name.alias.as_str());
-        (door.new_name(name.category, &wordings, alias)).unwrap();
-    }
+    let names = (names.iter())
+        .map(|name| {
+            let words: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
+            IncomingName {
+                custom: name.custom,
+                ..IncomingName::new(&name.alias, name.category, &words)
+            }
+        })
+        .collect();
+    let incoming = Incoming {
+        names,
+        ..Default::default()
+    };
+    vault.admit_new(owner, &incoming).unwrap();
 }
 
 /// A Project holding `names` in its table.

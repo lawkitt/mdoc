@@ -185,7 +185,7 @@ impl ReviewText {
             used.extend(linked);
         }
         let comes = |id: &str| used.iter().any(|name| name == id);
-        let incoming = Incoming::bring(&table, &comes, &|_, _| true, &|_| false);
+        let incoming = Incoming::bring(&table, &self.text, &comes, &|_, _| true, &|_| false);
         // No name to bring: the review goes on over the table as it
         // is, the scan and discovery it owes with it, and its Undo unless
         // a name it made is lacking.

@@ -44,7 +44,7 @@ enum NameRefusal: Error, Equatable, Sendable {
         case .invalidAlias:
             String(localized: "An alias starts with a letter and holds only letters, digits, - and _.")
         case .generatedAlias:
-            String(localized: "An alias may not look like one mdoc gives, such as PERSON_1.")
+            String(localized: "An alias may not look like one mdoc gives, such as PERSON_1 or NAME_P1.")
         case .otherCategory(let theirs):
             String(localized: "That name's category is \(theirs.label). Give this one the same category first, then merge.")
         case .changed:

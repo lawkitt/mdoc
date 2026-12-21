@@ -9,9 +9,9 @@ mod table;
 
 use super::Category;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
-pub use rules::NewId;
+pub use rules::Giver;
 pub use table::{By, Decision, Door, Holds, Name, NamesTable, Standing, Wording, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
@@ -361,6 +361,9 @@ pub trait Names: Send + Sync {
     fn names(&self) -> Vec<NameView>;
     /// The name that holds `alias`, current or earlier.
     fn alias_holder(&self, alias: &str) -> Option<NameId>;
+    /// From now on it gives no name one of `aliases`, which the text of
+    /// this door's document holds, or shows for a find of no name.
+    fn avoid(&self, aliases: HashSet<String>);
     /// The alias a new name of `category` would get now: gives nothing.
     /// `None` when every number is spent.
     fn next_alias(&self, category: Category) -> Option<String>;

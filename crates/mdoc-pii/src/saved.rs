@@ -1131,7 +1131,7 @@ impl SavedReview {
                 history,
             ),
             identities: IdentityStore::restored(identities, keep, every_mention, normalized),
-            text_tokens: crate::discovery::alias_tokens(text),
+            text_tokens: crate::restore::aliases_in(text),
             discovery_version: 0,
             names: Default::default(),
             next_id: store.next_id,

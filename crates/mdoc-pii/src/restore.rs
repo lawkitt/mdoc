@@ -1389,23 +1389,30 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
 
 /// Whether `text` is, or holds, a spelling the reply matcher reads as a
 /// generated alias (`PERSON_1`, `person 1`, `PERSON-1-led`).
-pub fn holds_generated_alias(text: &str) -> bool {
+fn holds_generated_alias(text: &str) -> bool {
     !generated_tokens(text, &|_| None).is_empty()
 }
 
-/// Whether `alias` is a generated alias as mdoc writes one (`PERSON_1`).
-pub fn is_generated_alias(alias: &str) -> bool {
-    matched_alias(alias).as_deref() == Some(alias)
+/// Each generated alias `text` holds in any spelling a reply reads as one
+/// (`PERSON_7` for `person 7`).
+pub fn aliases_in(text: &str) -> HashSet<String> {
+    (generated_tokens(text, &|_| None).into_iter())
+        .map(|(_, (category, number), _)| format!("{}_{number}", category.token()))
+        .collect()
 }
 
-/// The generated alias the matcher reads all of `written` as, if any.
-fn matched_alias(written: &str) -> Option<String> {
-    match generated_tokens(written, &|_| None).as_slice() {
-        [(range, (category, number), _)] if *range == (0..written.len()) => {
-            Some(format!("{}_{number}", category.token()))
-        }
-        _ => None,
-    }
+/// Whether `alias` is, or holds, one only mdoc gives, in any spelling: a
+/// generated alias, or a Personal document's (`SURNAME_P1`, ADR 0129), any
+/// word and a `P` number.
+pub fn reserved_alias(alias: &str) -> bool {
+    let parts: Vec<&str> = (alias.split(['_', '-']))
+        .filter(|part| !part.is_empty())
+        .collect();
+    let personal = |part: &str| {
+        let number = part.strip_prefix(['P', 'p']).unwrap_or_default();
+        !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+    };
+    holds_generated_alias(alias) || parts.iter().skip(1).any(|part| personal(part))
 }
 
 /// Generated-alias candidates: a category token in any case, one separator

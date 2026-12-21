@@ -136,6 +136,7 @@ impl DocumentView {
             assigned: &assigned,
             replies: &carried,
             lost: &[],
+            text: &text,
         };
         let table = (vault.names(&owner)).map_err(|e| e.to_string())?.table();
         let incoming = Incoming::of(&memory.table(), &uses, &table);

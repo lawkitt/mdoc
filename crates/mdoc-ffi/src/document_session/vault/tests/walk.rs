@@ -553,7 +553,7 @@ type Step = (String, Vec<Word>, Marks, Marks);
 
 /// Rules `main` breaks until the commit that builds them, each with its
 /// probe: a run passes over them, a probe does not (#1962).
-const WAITS: [&str; 3] = [RENUMBERS, REFUSED, WHOLE];
+const WAITS: [&str; 2] = [RENUMBERS, WHOLE];
 const RENUMBERS: &str = "a move renumbers no alias mdoc gave";
 const REFUSED: &str = "a reserved alias is refused";
 const WHOLE: &str = "a Project's delete is done whole or not at all";

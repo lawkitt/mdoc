@@ -367,7 +367,7 @@ impl Letter {
                     names.as_ref(),
                     Category::Person,
                     &["Boris Ivanov"],
-                    Some("PERSON_2"),
+                    None,
                 ))
                 .unwrap();
             }

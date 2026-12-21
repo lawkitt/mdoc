@@ -261,6 +261,7 @@ pub fn carry(carried: Carried<'_>, from: &NamesTable, joins: NamesTable) -> Resu
         assigned: &assigned,
         replies: &named,
         lost: &lost,
+        text: carried.text,
     };
     let mut incoming = Incoming::of(from, &uses, &joins);
     // One that comes forgotten keeps the alias the text shows for it, which

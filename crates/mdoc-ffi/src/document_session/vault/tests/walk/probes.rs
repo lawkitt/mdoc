@@ -244,7 +244,8 @@ fn filing_two_drafts_in_one_project_renumbers_no_alias() {
 }
 
 /// #1955 decision 6: the Personal shape is no name's to take, by the
-/// review's Rename or the names list's. A generated one is refused already.
+/// review's Rename or the names list's, nor is a generated one, in any
+/// spelling.
 #[test]
 fn a_rename_to_a_reserved_alias_is_refused() {
     for verb in ["rename", "list-rename"] {
@@ -252,13 +253,7 @@ fn a_rename_to_a_reserved_alias_is_refused() {
             let script = format!(
                 "A: doc Ann Lee called. / A: scan Ann Lee / A: all / A: {verb} Ann Lee|{alias}"
             );
-            let personal = alias.to_uppercase().contains("_P") || alias.contains("-P");
-            let expected = (personal || alias.contains("-p")) && !alias.contains("person");
-            assert_eq!(
-                breaks(&script),
-                expected.then_some(REFUSED),
-                "{verb} {alias}"
-            );
+            assert_eq!(breaks(&script), None, "{verb} {alias}");
         }
     }
 }

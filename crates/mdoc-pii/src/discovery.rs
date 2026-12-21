@@ -1,6 +1,6 @@
 //! Immutable, cancellable candidate discovery; reusable cached matcher.
 use super::{
-    exact_boundary, generated_alias, interval_conflict,
+    exact_boundary, interval_conflict,
     propagation::{bare_initials, glued, initials_glued, sentence_start},
     syntax::{crosses_syntax, plain_text_span, protected_syntax},
 };
@@ -50,21 +50,13 @@ pub struct DiscoveryResult {
     pub(super) matcher: Option<Arc<AhoCorasick>>,
     pub(super) tokens: HashSet<String>,
 }
-/// The generated aliases `source` holds as tokens.
-pub(super) fn alias_tokens(source: &str) -> HashSet<String> {
-    source
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-        .filter(|v| generated_alias(v))
-        .map(str::to_owned)
-        .collect()
-}
 impl DiscoveryInput {
     pub fn run(self, cancel: &AtomicBool) -> Option<DiscoveryResult> {
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
         let source: &str = &self.source;
-        let tokens = alias_tokens(source);
+        let tokens = crate::restore::aliases_in(source);
         let mut mentions = vec![Vec::new(); self.originals.len()];
         if self.originals.is_empty() {
             return Some(DiscoveryResult {

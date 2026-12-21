@@ -57,7 +57,7 @@ impl App {
             }))
             .unwrap();
             let names = vault.names(&Owner::Project(project.id.clone())).unwrap();
-            (names.new_name(Category::Person, &[original], Some("PERSON_1"))).unwrap();
+            (names.new_name(Category::Person, &[original], None)).unwrap();
             project.id
         };
         let document = |project: &str, title: &str, markdown: &str, ready: bool| {

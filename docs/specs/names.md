@@ -53,6 +53,15 @@ The types are `NamesTable`, `Name` and `Wording` in
   whose alias no name holds or held; `given` rises with it and with every
   custom alias of that shape.
 
+- A *reserved* alias is one only mdoc gives: a generated alias, or a
+  Personal document's ([ADR 0129](../adr/0129-personal-documents-restore-only-aliases.md)),
+  any word, `_P` and a number (`SURNAME_P1`); alone or inside a longer
+  alias, in any spelling a reply reads as one (`person-7`,
+  `ACME-ORG_3`). A reply could not tell it from one mdoc gave.
+- No name takes a generated alias its document's text holds, in any of
+  those spellings, or shows for a find of no name. The door skips them
+  (`avoid`, set by the review), and so does `admit` (`Incoming::avoid`).
+
 ## The door
 
 The trait `Names` and its types are in `crates/mdoc-pii/src/names.rs`.
@@ -96,13 +105,11 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   way, and no generated one is spent: today's split under a custom alias
   (`Mapping::Scoped`). With no wording it is `NoWording`.
 - `rename`: `InvalidAlias` unless `valid_replacement`; `GeneratedAlias`
-  for one a reply reads as a generated alias (`PERSON-2`, `person_2`,
-  `PERSON_2-staff`, correction 8 of #1955), or one in a generated
-  alias's own shape (`PERSON_7`) that the name never held (decision 6):
-  a reply could not tell the two apart. Undo and Redo put back what the
-  table held. The name's own alias changes nothing; its own earlier alias is taken back; another name's
-  alias, current or earlier, is `AliasHeld` (Decision 27). The old alias
-  joins `earlier`. An alias taken back that parses as generated is not
+  for a reserved alias that the name never held (decision 6 of #1955).
+  The name's own alias changes nothing; its own earlier alias is taken
+  back; another name's alias, current or earlier, is `AliasHeld`
+  (Decision 27). The old alias joins `earlier`. Undo and Redo put back
+  the step's alias, reserved or not. An alias taken back that parses as generated is not
   `custom`, but Undo and Redo restore the step's (Decision 86).
 - `set_category` is an action, with its opposite (Decision 47). It
   changes the name `name` shows as and every name whose links pass

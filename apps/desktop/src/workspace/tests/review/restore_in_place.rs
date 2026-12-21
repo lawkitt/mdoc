@@ -107,6 +107,11 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
         let view = active(&tabs, cx);
         // The names it was sent with are in its table: the reply view
         // reads them there.
+        let vault = vault(&tabs, cx);
+        let document = (vault.documents().into_iter())
+            .find(|document| document.title == name)
+            .unwrap();
+        let owner = mdoc_vault::Owner::Document(document.id);
         view.update(cx, |view, cx| {
             let names = view.pii.vault_names().expect("a Vault document");
             for e in &identities {
@@ -120,9 +125,7 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
                         }
                     }
                     None => {
-                        names
-                            .new_name(e.category, &originals, Some(&e.alias))
-                            .unwrap();
+                        seed_alias(&vault, &owner, e.category, &originals, &e.alias);
                     }
                 }
             }

@@ -53,7 +53,7 @@ pub enum TableRefusal {
     #[error("An alias starts with a letter and holds only letters, digits, - and _.")]
     InvalidAlias,
     /// A custom alias that reads as a generated one, or holds one.
-    #[error("An alias may not look like one mdoc gives, such as PERSON_1.")]
+    #[error("An alias may not look like one mdoc gives, such as PERSON_1 or NAME_P1.")]
     GeneratedAlias,
     /// Merge across categories: `category` is the other name's.
     #[error("That name's category is another one.")]

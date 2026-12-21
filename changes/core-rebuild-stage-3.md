@@ -1,0 +1,5 @@
+- **An alias already written in your document is nobody's.** When a
+  document's own text holds something like `PERSON_1` or `person 1`, no name
+  found there takes that alias, so a reply never puts a person in its place.
+  A custom alias can no longer look like one kept for personal documents,
+  such as `NAME_P1` (#1962).

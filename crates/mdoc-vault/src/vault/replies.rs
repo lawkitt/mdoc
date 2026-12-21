@@ -412,6 +412,7 @@ impl Vault {
             assigned: &[],
             replies: &named,
             lost: &[],
+            text: &document.markdown,
         };
         let mut own = NamesTable::default();
         admit(&Incoming::of(&from, &uses, &own), &mut own)
