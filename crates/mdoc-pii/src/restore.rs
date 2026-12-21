@@ -762,8 +762,48 @@ impl RestoreMap {
     /// ADDRESS_1" for "12 Harbour Street, Leeds" where "Leeds" alone was
     /// replaced. A title, a short or a lowercase word left is no name ("Mr
     /// PERSON_1"). Each with its identity's index, the wording, and the
-    /// replaced occurrence's range.
+    /// replaced occurrence's range. Read as written and as the AI reads it
+    /// (references decoded, emphasis and line breaks read through), as the
+    /// whole-wording check reads it: "**12 Harbour Street**, ADDRESS_1"
+    /// (reader S on #2014).
     fn partly_covered<'a>(
+        &'a self,
+        text: &str,
+        marks: &Marks<'_>,
+    ) -> Vec<(usize, &'a str, Range<usize>)> {
+        let mut found = self.partly_covered_in(text, marks);
+        let view = super::view::View::new(text);
+        if view.is_source() {
+            return found;
+        }
+        let mapped: Vec<(Range<usize>, Range<usize>)> = (marks.replaced.iter())
+            .map(|(range, _)| (view.view_range(range.clone()), range.clone()))
+            .collect();
+        let read = Marks {
+            replaced: (marks.replaced.iter())
+                .zip(&mapped)
+                .map(|((_, original), (at, _))| (at.clone(), *original))
+                .collect(),
+            excused: (marks.excused.iter())
+                .map(|range| view.view_range(range.clone()))
+                .collect(),
+        };
+        for (index, wording, at) in self.partly_covered_in(&view.text, &read) {
+            let Some((_, from)) = mapped.iter().find(|(read, _)| *read == at) else {
+                continue;
+            };
+            if !found
+                .iter()
+                .any(|(i, w, r)| (*i, *w, r) == (index, wording, from))
+            {
+                found.push((index, wording, from.clone()));
+            }
+        }
+        found
+    }
+
+    /// [`Self::partly_covered`] in `text` as written.
+    fn partly_covered_in<'a>(
         &'a self,
         text: &str,
         marks: &Marks<'_>,

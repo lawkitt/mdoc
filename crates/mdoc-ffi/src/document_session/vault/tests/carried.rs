@@ -337,3 +337,109 @@ fn a_reply_saved_while_merged_keeps_its_name_after_the_unmerge() {
     let pasted = save(&answer);
     assert_eq!(vault.restore_reply(pasted).unwrap().text, answer);
 }
+
+/// The alias a copy for AI of `id` starts its body with.
+fn first_alias(vault: &Vault, id: &str) -> String {
+    let sent = vault.text_for_ai(id.into()).unwrap();
+    let body = sent.rsplit("\n\n---\n\n").next().unwrap().to_string();
+    body.split(' ').next().unwrap().to_string()
+}
+
+fn reply_reads(vault: &Vault, id: &str, answer: &str) -> String {
+    let from = SharedFrom::Document { id: id.into() };
+    vault.restore_text(from, answer.into()).unwrap().text
+}
+
+/// Decision 107 through a move (reader S on #2014): Ann merged into Bob
+/// is copied, so one alias stood for both, and unmerged. Her sentence
+/// goes and the letter moves to another Project, or leaves for Unfiled:
+/// the alias still reads as no one, never as Bob alone.
+#[test]
+fn an_alias_copied_while_merged_names_no_one_after_the_unmerge_and_a_move() {
+    use super::play::Letters;
+    for step in ["move", "unfile"] {
+        let mut letters = Letters::new();
+        letters.write("A", "Ann Lee called. Bob Hart paid.");
+        letters.play("A", "scan Ann Lee|Bob Hart").unwrap();
+        letters.play("A", "all").unwrap();
+        letters.play("A", "list-merge Ann Lee|Bob Hart").unwrap();
+        let a = letters.open["A"].clone();
+        let id = a.save_into_vault(letters.vault.clone()).unwrap().id;
+        let answer = format!("{} will pay.", first_alias(&letters.vault, &id));
+        letters.play("A", "unmerge Ann Lee").unwrap();
+        assert_eq!(reply_reads(&letters.vault, &id, &answer), answer);
+        let text = a.snapshot().unwrap().text;
+        let end = text.find(". ").unwrap() as u64 + 2;
+        a.type_text(TextRange { start: 0, end }, String::new())
+            .unwrap();
+        letters.play("A", "save").unwrap();
+        letters.play("A", step).unwrap();
+        let read = reply_reads(&letters.vault, &id, &answer);
+        assert_eq!(read, answer, "after {step}");
+    }
+}
+
+/// The same with no edit: Ann marked by hand and linked into Bob, copied,
+/// then all three steps undone, and the Unfiled letter filed into a
+/// Project. The alias reads as no one there too.
+#[test]
+fn an_undone_merge_still_names_no_one_once_the_letter_is_filed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let text = "Ann Lee called. Bob Hart paid.";
+    let (session, saved) = saved(&vault, None, text, &["Bob Hart"], "Letter");
+    let text = session.snapshot().unwrap().text;
+    session
+        .add_selection(at(&text, "Ann Lee", 0), Some(Category::Person))
+        .unwrap();
+    session.replace_all().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let snap = session.snapshot().unwrap();
+    let identity = |wording: &str| {
+        (snap.mentions.iter())
+            .find(|m| m.original == wording)
+            .and_then(|m| m.identity)
+            .unwrap()
+    };
+    let link = ReviewAction::Link {
+        from: identity("Ann Lee"),
+        into: identity("Bob Hart"),
+    };
+    session.review(link).unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let answer = format!("{} will pay.", first_alias(&vault, &saved.id));
+    for _ in 0..3 {
+        session.undo().unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+    }
+    assert_eq!(reply_reads(&vault, &saved.id, &answer), answer);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let ask =
+        |agreed| (vault.move_document(saved.id.clone(), Some(project.clone()), agreed)).unwrap();
+    if let MoveAnswer::Asks { names } = ask(vec![]) {
+        ask(names.into_iter().map(|name| name.id).collect());
+    }
+    assert_eq!(reply_reads(&vault, &saved.id, &answer), answer);
+}
+
+/// A copied alias whose name the destination keeps restores that person
+/// after the move, as before it.
+#[test]
+fn an_alias_copied_before_a_move_restores_its_person_after_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let text = "Bob Hart paid.";
+    let (_session, saved) = saved(&vault, None, text, &["Bob Hart"], "Letter");
+    let answer = format!("{} will pay.", first_alias(&vault, &saved.id));
+    assert_eq!(
+        reply_reads(&vault, &saved.id, &answer),
+        "Bob Hart will pay."
+    );
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let moved = vault.move_document(saved.id.clone(), Some(project), vec![]);
+    assert!(matches!(moved.unwrap(), MoveAnswer::Done { .. }));
+    assert_eq!(
+        reply_reads(&vault, &saved.id, &answer),
+        "Bob Hart will pay."
+    );
+}

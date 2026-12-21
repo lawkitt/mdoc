@@ -176,3 +176,19 @@ fn an_exit_votes_for_each_mentions_own_name() {
     );
     assert_eq!(read_as(&walk, "A", "PERSON_2", "Bob"), Err(DISAGREE));
 }
+
+/// Reader S, P1 (Decision 107): Ann, merged into Bob from another letter,
+/// was one with him when B copied his alias, and is unmerged. That alias
+/// reads as no one now: Bob Hart breaks the rule.
+#[test]
+fn an_alias_copied_while_merged_restores_no_one_once_apart() {
+    let walk = walked(
+        "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
+         / B: scan Bob Hart / B: all / B: list-merge Ann Lee|Bob Hart / B: copy \
+         / B: unmerge Ann Lee",
+    );
+    let copy = walk.copies.last().unwrap();
+    let (alias, ..) = &copy.aliases[0];
+    assert_eq!(read_as(&walk, "B", alias, "Bob Hart"), Err(DISAGREE));
+    assert_eq!(read_as(&walk, "B", alias, alias), Ok(()));
+}

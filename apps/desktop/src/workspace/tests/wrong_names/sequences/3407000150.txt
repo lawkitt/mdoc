@@ -1,0 +1,6 @@
+# Found by the PC search on cbe9bab5 (#2014); since commit 3. Document
+# 2's hand mark of Boris, undone, hands its wording back: its name keeps
+# it as TakenBack, nobody's (Q5). Document 1's Boris, merged into Dmitry,
+# then arrives and rightly matches nothing there. The oracle counted the
+# taken-back wording as held; it no longer does (oracle edit in #2014).
+(3407000150, &[op(Mark, 1, 0, true), op(Mark, 1, 4, true), op(MoveNew, 1, 0, true), op(MoveNew, 2, 0, true), op(DeleteProject, 2, 0, true), op(Mark, 2, 3, true), op(Cancel, 2, 0, true), op(Merge, 1, 0, true), op(Move, 1, 1, true), ])

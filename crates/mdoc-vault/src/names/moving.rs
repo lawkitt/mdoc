@@ -63,14 +63,16 @@ pub enum Refused {
 
 /// The names its replies' tokens name, and those its handoffs carried, so
 /// a late reply to that text still restores; a forgotten one never comes
-/// for a handoff's sake (#1776). A move's own entry names none: it guards
-/// aliases, and its names came for their text.
+/// for a handoff's sake (#1776). Those a carried alias was one with come
+/// too, so a reply there still reads them apart (Decision 107; reader S
+/// on #2014). A move's own entry names none: it guards aliases, and its
+/// names came for their text.
 fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
     let mut named: Vec<NameId> = Vec::new();
     let tokens = (carried.replies.iter()).flat_map(|reply| &reply.tokens);
     let handed = (carried.records.iter())
         .flat_map(|record| &record.aliases)
-        .filter_map(|alias| alias.name.as_ref())
+        .flat_map(|alias| alias.name.iter().chain(&alias.with))
         .filter(|name| from.standing(name) == Standing::Live);
     for name in (tokens.filter_map(|token| token.name.as_ref())).chain(handed) {
         if !named.contains(name) {

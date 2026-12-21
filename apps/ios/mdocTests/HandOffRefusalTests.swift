@@ -165,6 +165,16 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertFalse(model.decide(identity: maya.id, .keep))
         let after = try XCTUnwrap(model.snapshot.candidates.first { $0.id == candidate.id })
         XCTAssertEqual(after.state, .proposed)
+        // Replaced, nor the details list's pill nor Keep instead keeps it
+        // (reader S on #2014).
+        model.beginReview()
+        model.select(candidate.id)
+        model.decideMention(candidate.id, .replace)
+        XCTAssertEqual(model.snapshot.candidates.first { $0.id == candidate.id }?.state, .replaced)
+        model.select(candidate.id)
+        model.decideMention(candidate.id, .keep)
+        model.changeCurrent(.keep)
+        XCTAssertEqual(model.snapshot.candidates.first { $0.id == candidate.id }?.state, .replaced)
 
         let session = try seeded.library.importDocument(.text(Letters.letter), title: "Unfiled", into: nil)
         _ = try session.recognize(observer: TestObserver())

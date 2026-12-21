@@ -1108,3 +1108,42 @@ fn a_deleted_projects_records_read_a_loose_spelling_too() {
         assert_eq!(places, [], "{reply}");
     }
 }
+
+/// A hand copy read, then recorded after its Document or its Project was
+/// deleted, writes nothing back for either (reader S on #2014).
+#[test]
+fn a_late_record_for_what_was_deleted_writes_nothing() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(&vault, "Lease", &[person("PERSON_1", &["Ann Lee"])]).id;
+    let new = |title, text| {
+        let document = new_document(Some(&project), title, text);
+        vault.create_document(document).unwrap().id
+    };
+    let (letter, memo) = (
+        new("Letter", "PERSON_1 wrote."),
+        new("Memo", "PERSON_1 paid."),
+    );
+    let read = |id: &str| vault.read_exit(id, "PERSON_1 wrote.").unwrap();
+    let (late, later) = (read(&letter), read(&memo));
+    assert!(!late.1.is_empty());
+    vault.delete_document(&letter).unwrap();
+    let written = vault.record_read(&letter, &late.0, late.1);
+    assert!(
+        matches!(written, Err(VaultError::NotFound { .. })),
+        "{written:?}"
+    );
+    vault
+        .delete_project(&project, ProjectDocuments::MoveToUnfiled)
+        .unwrap();
+    let after_delete = folder.files();
+    let written = vault.record_read(&memo, &later.0, later.1);
+    assert!(
+        matches!(written, Err(VaultError::NotFound { .. })),
+        "{written:?}"
+    );
+    assert_eq!(
+        folder.files().keys().collect::<Vec<_>>(),
+        after_delete.keys().collect::<Vec<_>>()
+    );
+}

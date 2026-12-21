@@ -272,6 +272,17 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
         )
     );
     golden("settlement-docx/restored.md", &desktop.text);
+    // The phone restores it through its Vault, by the copy it recorded,
+    // exactly as desktop does.
+    let scratch = Scratch::new("docx-vault");
+    let vault = Vault::open(scratch.0.join("vault").display().to_string(), KEY.to_vec()).unwrap();
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    session.record_copy(vault.clone(), copied.clone()).unwrap();
+    let from = SharedFrom::Document { id: saved.id };
+    let restored = vault.restore_text(from, reply).unwrap();
+    assert_eq!(restored.text, desktop.text);
+    assert_eq!(restored.values, desktop.values as u64);
+    assert_eq!(restored.unrecognised, 0);
 }
 
 // ---- Through the Vault ----------------------------------------------------

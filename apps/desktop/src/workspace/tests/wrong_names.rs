@@ -1586,17 +1586,32 @@ impl Run<'_> {
 
     /// Once settled, a Project holding two names merged never holds either
     /// of them apart too: the document that brought the merge and the
-    /// Project would name one person two ways.
+    /// Project would name one person two ways. A wording an Undo handed
+    /// back (`TakenBack`, Q5 on #1961) is nobody's, so it holds no one.
     fn check_wordings(&mut self) -> Result<(), String> {
         for project in self.projects() {
             let identities = self.cx.update(|_, cx| {
                 let tabs = self.tabs.read(cx);
                 tabs.projects.project(&project)?;
                 let vault = tabs.opened_vault()?;
-                Some(table_identities(
-                    &vault,
-                    mdoc_vault::Owner::Project(project.clone()),
-                ))
+                let owner = mdoc_vault::Owner::Project(project.clone());
+                let views = vault.names(&owner).ok()?.table().views();
+                let mut rows = table_identities(&vault, owner);
+                for row in &mut rows {
+                    let Some(view) = views.iter().find(|view| view.id.as_str() == row.id) else {
+                        continue;
+                    };
+                    let back = |text: &String| {
+                        (view.wordings.iter()).any(|(id, held)| {
+                            **held == **text
+                                && (view.held.iter()).any(|(at, so)| {
+                                    at == id && *so == mdoc_pii::names::Held::TakenBack
+                                })
+                        })
+                    };
+                    row.originals.retain(|text| !back(text));
+                }
+                Some(rows)
             });
             let identities = identities.unwrap_or_default();
             let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
@@ -3453,3 +3468,40 @@ mod merges;
 mod replies;
 
 mod moves;
+
+/// 3407000150's end: document 2's hand mark of Boris, undone by Cancel,
+/// left his wording taken back, nobody's (Q5). Document 1 then brought
+/// Boris merged into Dmitry as PERSON_2. Applied and copied there, a reply
+/// reads PERSON_2 as that group's primary wording, Dmitry Orlov's (Boris
+/// was merged into him), and PERSON_1 as no one: the taken-back name
+/// restores nobody (the hub on #2014).
+fn the_taken_back_name_restores_no_one(run: &mut Run) -> Result<(), String> {
+    run.park();
+    let id = run.world.documents[1].id.to_string();
+    let vault = vault(&run.tabs, run.cx);
+    let carried = vault.records(&id).map_err(|e| e.to_string())?;
+    let carried: Vec<&str> = (carried.iter().flat_map(|r| &r.aliases))
+        .map(|a| a.alias.as_str())
+        .collect();
+    if !carried.contains(&"PERSON_2") || carried.contains(&"PERSON_1") {
+        return Err(format!("the copy carried {carried:?}"));
+    }
+    let from = mdoc_vault::SharedFrom::Document(id);
+    let (read, _) =
+        (vault.restore_text(&from, "PERSON_1 met PERSON_2.")).map_err(|e| e.to_string())?;
+    match read.text.as_str() {
+        "PERSON_1 met Dmitry Orlov." => Ok(()),
+        other => Err(format!("the reply reads {other:?}")),
+    }
+}
+
+#[test]
+fn a_wording_taken_back_by_cancel_restores_no_one() {
+    let found = recorded().into_iter().find(|r| r.file == "3407000150.txt");
+    let found = found.expect("the pinned sequence");
+    // Document 1's marks applied, and its text copied by hand.
+    let more = [op(Apply, 1, 0, true), op(CopyText, 1, 0, true)];
+    let ops: Vec<Op> = found.ops.iter().copied().chain(more).collect();
+    let result = run_then(found.seed, &ops, Some(the_taken_back_name_restores_no_one));
+    assert!(result.is_ok(), "{result:?}");
+}

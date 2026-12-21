@@ -162,6 +162,13 @@ fn a_wording_hidden_in_part_blocks_however_it_is_written() {
             format!("Dee met 12 Harbour Street, {l} &amp; Co."),
             vec![&leeds],
         ),
+        // A reference inside the part left written out reads as the AI
+        // reads it (reader S).
+        (
+            0,
+            format!("Dee met 12&#32;Harbour Street, {l}."),
+            vec![&leeds],
+        ),
     ] {
         assert!(!marked(at, &text, &marks).is_ready(), "{text}");
     }

@@ -1348,9 +1348,10 @@ impl Access {
             .flat_map(|summary| summary.names.iter().cloned())
             .collect();
         drop(state);
+        // The names a carried alias was one with too (Decision 107).
         let carried = (self.owner_records(owner, &ids)?.into_iter())
             .flat_map(|record| record.aliases)
-            .filter_map(|alias| alias.name);
+            .flat_map(|alias| alias.name.into_iter().chain(alias.with));
         Ok((members.into_iter())
             .chain(replies)
             .chain(unsaved)

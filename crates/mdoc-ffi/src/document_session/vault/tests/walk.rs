@@ -518,11 +518,13 @@ struct Walk {
 
 /// What an exit carried by the walk's own account: the letter, the place
 /// whose table it was made under, and each alias it showed with its
-/// words and the id of the name that held it there.
+/// words and the id of the name that held it there, and in `with` the
+/// other names of that one's group then (Decision 107).
 struct Carried {
     letter: String,
     place: String,
     aliases: Vec<(String, String, String)>,
+    with: Vec<Vec<String>>,
 }
 
 /// A reply as saved: where it was saved from, the letter whose box it was
@@ -762,9 +764,18 @@ impl Walk {
                 Some((p.alias.clone(), p.words.clone(), name))
             })
             .collect();
-        let carried = |aliases| Carried {
+        let carried = |aliases: Vec<(String, String, String)>| Carried {
             letter: letter.into(),
             place: place.clone(),
+            with: (aliases.iter())
+                .map(|(_, _, id)| {
+                    let group = root(&table, id);
+                    (table.iter())
+                        .filter(|n| *n.id != **id && root(&table, &n.id) == group)
+                        .map(|n| n.id.to_string())
+                        .collect()
+                })
+                .collect(),
             aliases,
         };
         match verb {
@@ -1141,10 +1152,12 @@ impl Walk {
     /// a vote for each alias from each exit made under `place`'s table, or
     /// by a letter there now, or by `by`: for the name it carried, but one
     /// made elsewhere by another letter votes for no one where `place`'s
-    /// table gives the alias to another group. No vote, or votes for names
-    /// apart there now, or a forgotten name: no one. Votes for one group
-    /// live there: one of its wordings. Answers the name each alias is
-    /// bound to, if any.
+    /// table gives the alias to another group. A vote whose name was one
+    /// with others at the exit and is not one with each of them there now
+    /// (apart, forgotten, or never held) is for no one (Decision 107). No
+    /// vote, or votes for names apart there now, or a forgotten name: no
+    /// one. Votes for one group live there: one of its wordings. Answers
+    /// the name each alias is bound to, if any.
     fn a_reply_restores_what_its_exits_carried(
         &self,
         place: &str,
@@ -1159,14 +1172,18 @@ impl Walk {
         for (alias, read) in aliases.iter().zip(read) {
             let held = holder(&table, alias).and_then(|id| root(&table, &id));
             let votes: Vec<Option<String>> = (self.copies.iter().filter(speaks))
-                .flat_map(|c| (c.aliases.iter()).map(move |a| (c, a)))
-                .filter(|(_, (a, ..))| a == alias)
-                .map(|(c, (_, _, id))| {
+                .flat_map(|c| (c.aliases.iter().zip(&c.with)).map(move |a| (c, a)))
+                .filter(|(_, ((a, ..), _))| a == alias)
+                .map(|(c, ((_, _, id), with))| {
                     let own = c.place == place || by == Some(&c.letter);
                     let other = held
                         .as_ref()
                         .is_some_and(|held| root(&table, id).as_ref() != Some(held));
-                    (own || !other).then(|| id.clone())
+                    let apart = (with.iter()).any(|other| {
+                        let live = (table.iter()).any(|n| *n.id == **other && !n.forgotten);
+                        !live || root(&table, other) != root(&table, id)
+                    });
+                    ((own || !other) && !apart).then(|| id.clone())
                 })
                 .collect();
             let roots: BTreeSet<Option<String>> = (votes.iter())

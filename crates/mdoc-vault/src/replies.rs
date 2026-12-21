@@ -187,11 +187,10 @@ fn agreed(names: &[NameView], votes: &Votes, written: &str, key: &str) -> Option
     let first = cast.first()?.clone()?;
     let shown = group(names, &first);
     let live = |id: &str| (names.iter()).any(|name| name.id == id && !name.forgotten);
-    // A name a record's alias was one with then, apart in T now: in
-    // another group, or forgotten there (reader R on #2014, R4). One T
-    // never held is no evidence either way.
-    let held = |id: &str| names.iter().any(|name| name.id == id);
-    let apart = (with.iter()).any(|id| held(id) && (!live(id) || group(names, id) != shown));
+    // A name a record's alias was one with then that is not one with it
+    // in T now: in another group, forgotten there (reader R on #2014, R4),
+    // or never held there (reader S): never read as the holder.
+    let apart = (with.iter()).any(|id| !live(id) || group(names, id) != shown);
     if apart
         || cast
             .iter()

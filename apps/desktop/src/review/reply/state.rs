@@ -199,12 +199,12 @@ impl ReplyBox {
     /// that is not its document's: `id` gone, nothing here reads it right.
     /// A Project's reply is read elsewhere once its document is no longer
     /// there, a move undone since its save included (#2014, the search's
-    /// 3305000064).
+    /// 3305000064). Votes that could not be read name no place: not
+    /// elsewhere (reader S on #2014).
     pub(crate) fn read_elsewhere(&self, id: &str) -> bool {
         let left = |stored: &Stored| match &stored.reply.owner {
-            mdoc_vault::ReplyOwner::Project(project) => {
-                self.votes.owner != Some(mdoc_vault::Owner::Project(project.clone()))
-            }
+            mdoc_vault::ReplyOwner::Project(project) => (self.votes.owner.as_ref())
+                .is_some_and(|owner| *owner != mdoc_vault::Owner::Project(project.clone())),
             mdoc_vault::ReplyOwner::Document(_) => false,
         };
         self.saved_id().as_deref() == Some(id)

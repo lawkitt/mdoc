@@ -22,6 +22,14 @@ pub(in crate::workspace::headless_renders) fn reply_view(
         })
     })?;
     d.settle()?;
+    // Copied first, as a user does before asking an AI: the reply's alias
+    // is one that copy carried, so it restores (#1955 decision 10).
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+        })
+    })?;
+    d.settle()?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             let names = v.pii.review().names().names();

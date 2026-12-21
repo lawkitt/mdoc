@@ -209,7 +209,8 @@ impl Vault {
     }
 
     /// Records the aliases [`Self::read_exit`] read, under the owner it
-    /// read them under.
+    /// read them under: [`VaultError::NotFound`], and nothing written, when
+    /// the Document or that Project was deleted since (reader S on #2014).
     pub fn record_read(
         &self,
         document: &str,
@@ -220,6 +221,10 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
+        self.document(document)?;
+        if let Owner::Project(project) = owner {
+            self.project(project)?;
+        }
         self.record_exit(&lock, owner, document, aliases, None)
     }
 

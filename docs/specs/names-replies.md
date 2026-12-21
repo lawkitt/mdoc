@@ -43,8 +43,8 @@ pub struct NameToken {
   document's record made under another owner votes no one where T gives
   the alias to another group (#1818).
 - The token names the votes' name when all are one group in T, and no
-  name a vote's alias was one with stands apart, in another group or
-  forgotten: the group's shown
+  name a vote's alias was one with stands apart, in another group,
+  forgotten, or not held in T: the group's shown
   name if it is among them and live, else the oldest vote's, live in T.
   No record, a vote for no one, or votes apart: no one (decision 10),
   and the user may name it (below). A hyphen join (`CLIENT` and
