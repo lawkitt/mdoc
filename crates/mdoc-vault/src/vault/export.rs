@@ -87,7 +87,7 @@ impl Vault {
                     names.create_together(&folder, &safe_stem(&document.title), &extensions)?;
                 for ((_, mut file), (_, text)) in files.into_iter().zip(&texts) {
                     file.write_all(text.as_bytes())?;
-                    file.sync_all()?;
+                    crate::disk::sync(&file)?;
                 }
                 if let Some(kept) = &document.original {
                     let (stem, extension) = split_name(&kept.info.file_name);
@@ -97,7 +97,7 @@ impl Vault {
                     let (path, mut file) = originals.create(&dir, &safe_stem(stem), &extension)?;
                     let copied = io::copy(&mut reader, &mut file)
                         .map_err(original::read_error)
-                        .and_then(|_| file.sync_all().map_err(VaultError::from));
+                        .and_then(|_| crate::disk::sync(&file).map_err(VaultError::from));
                     if let Err(error) = copied {
                         drop(file);
                         let _ = std::fs::remove_file(&path);

@@ -1,7 +1,8 @@
 //! Random steps in up to three letters of one Project, and what must hold
 //! after each one, whoever is named how. A short run goes with the other
-//! tests; `MDOC_WALK_COUNT` sequences from `MDOC_WALK_SEED` make a long one
-//! (`MDOC_WALK_JOBS` at a time, `MDOC_WALK_RULE` for one rule alone).
+//! tests. Any of `MDOC_WALK_COUNT` sequences (1,000), from `MDOC_WALK_SEED`
+//! (0), `MDOC_WALK_JOBS` at a time (4), makes a long one, which plays every
+//! known case too; `MDOC_WALK_RULE` checks one rule alone.
 //! What it finds it prints shortened, as a script to play again
 //! (`MDOC_WALK_SCRIPT`) and to pin: fixed, in `waiting.rs`; in [`KNOWN`]
 //! while its issue is open.
@@ -92,7 +93,7 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 17] = [
+const KNOWN: [(&str, &str, u32); 19] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
@@ -195,6 +196,18 @@ const KNOWN: [(&str, &str, u32); 17] = [
     (
         "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Ann / A: hand \
          / A: replace-one Mr Ann Lee / A: reply 1",
+        "a reply restores only what an exit carried",
+        1961,
+    ),
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Lee|Alex|Lee / A: hand \
+         / A: replace Lee / A: reply-project 1",
+        "a reply restores only what an exit carried",
+        1961,
+    ),
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Bob / A: hand / A: all \
+         / A: reply 1",
         "a reply restores only what an exit carried",
         1961,
     ),
@@ -1537,7 +1550,8 @@ mod no_sequence_of_steps_names_anyone_wrong {
 }
 
 fn part(part: u64, parts: u64) {
-    let long = std::env::var_os("MDOC_WALK_COUNT").is_some();
+    let long = (["MDOC_WALK_COUNT", "MDOC_WALK_SEED", "MDOC_WALK_JOBS"].iter())
+        .any(|name| std::env::var_os(name).is_some());
     if let Ok(script) = std::env::var("MDOC_WALK_SCRIPT") {
         if part == 0 {
             let steps: Vec<String> = script.split(" / ").map(str::to_owned).collect();
@@ -1550,27 +1564,30 @@ fn part(part: u64, parts: u64) {
         return;
     }
     let play = |script: &str| walk(&script.split(" / ").map(str::to_owned).collect::<Vec<_>>());
-    let known = (KNOWN.iter()).skip(part as usize).step_by(parts as usize);
+    let (skip, step) = match long {
+        true => (0, 1),
+        false => (part as usize, parts as usize),
+    };
     // A run of one rule alone (`MDOC_WALK_RULE`) sees no other rule break.
     let one_rule = std::env::var_os("MDOC_WALK_RULE").is_some();
-    for (script, rule, issue) in known.filter(|_| !one_rule) {
+    for (script, rule, issue) in KNOWN.iter().skip(skip).step_by(step).filter(|_| !one_rule) {
         let broken = play(script).0.map(|(rule, _)| rule);
         assert_eq!(broken, Some(*rule), "#{issue}, fixed? {script}");
     }
-    for (script, issue) in FIXED.iter().skip(part as usize).step_by(parts as usize) {
+    for (script, issue) in FIXED.iter().skip(skip).step_by(step) {
         let broken = play(script).0;
         assert_eq!(broken, None, "#{issue} again: {script}");
     }
-    // The short run's seeds break no rule now: one that breaks a known one
-    // is shortened before it is matched, a cost each run, and its steps play
-    // in KNOWN anyway.
+    // The short run's 64 seeds break no rule but seed 28, which finds
+    // #2006's first known case: shortened before it is matched, as any
+    // seed's find.
     let (first, count, jobs) = match long {
         true => (
             number("MDOC_WALK_SEED", 0),
-            number("MDOC_WALK_COUNT", 0),
+            number("MDOC_WALK_COUNT", 1000),
             number("MDOC_WALK_JOBS", 4),
         ),
-        false => (100_022 + part * 5, 5, 2),
+        false => (part * 8, 8, 2),
     };
     let next = AtomicU64::new(first);
     let found = Mutex::new(Vec::new());
