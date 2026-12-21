@@ -70,6 +70,28 @@ impl DocumentView {
         id: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if self.pii.memory_names().is_none() {
+            return Ok(());
+        }
+        // The exits before this save stay kept until they are recorded: a
+        // join that fails keeps them for the next (reader R on #2014, R1).
+        let exits = self.pii.take_unsaved_exits();
+        let joined = self.join_names(vault, id, &exits, cx);
+        if joined.is_err() {
+            for aliases in exits {
+                self.pii.keep_exit(aliases);
+            }
+        }
+        joined
+    }
+
+    fn join_names(
+        &mut self,
+        vault: &mdoc_vault::Vault,
+        id: &str,
+        exits: &[Vec<mdoc_vault::HandedAlias>],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         use mdoc_pii::names::{NameId, NameRef};
         use mdoc_vault::names::{Incoming, Uses};
         let Some(memory) = self.pii.memory_names() else {
@@ -78,6 +100,7 @@ impl DocumentView {
         let owner = mdoc_vault::Owner::Document(id.to_string());
         let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
         if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
+            (vault.record_unsaved(id, exits.to_vec())).map_err(|e| e.to_string())?;
             self.pii
                 .set_door(crate::review::ReviewDoor::Vault(names, None));
             return Ok(());
@@ -94,8 +117,6 @@ impl DocumentView {
         let refs: Vec<NameRef> = (saved.wordings.iter())
             .filter_map(|wording| wording.name.as_ref())
             .chain(saved.applied.iter().map(|applied| &applied.name))
-            // A mark Undo took back still names its wording (Decision 55).
-            .chain(&saved.left_off)
             .cloned()
             .chain(pins)
             .collect();
@@ -105,15 +126,22 @@ impl DocumentView {
             .chain(own)
             .cloned()
             .collect();
+        // A name an exit carried comes, as a reply's does: its record
+        // names it.
+        let carried: Vec<NameId> = (exits.iter().flatten())
+            .filter_map(|handed| handed.name.clone())
+            .collect();
         let uses = Uses {
             refs: &refs,
             assigned: &assigned,
-            replies: &[],
+            replies: &carried,
             lost: &[],
         };
         let table = (vault.names(&owner)).map_err(|e| e.to_string())?.table();
         let incoming = Incoming::of(&memory.table(), &uses, &table);
         (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
+        // The exits before this save, under the ids it kept.
+        (vault.record_unsaved(id, exits.to_vec())).map_err(|e| e.to_string())?;
         let shown = |id: &str| names.shown(id).map(|name| name.alias);
         let (saved, moved) = saved.rendered(&text, &NameRef::clone, &shown);
         // A new document's table held nothing an alias could clash with.
@@ -930,8 +958,9 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         let path = self.editor.read(cx).history_path();
-        // An Undo travels to a state its Redo reaches back from: the marks
-        // it took back leave their wordings off (#1527 Decision 55).
+        // An Undo travels to a state its Redo reaches back from: a known
+        // wording whose mark it took back is a proposal again (#1955,
+        // decision 11).
         let undone = (transaction.changes.iter()).any(|change| {
             change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
         });
@@ -958,7 +987,8 @@ impl DocumentView {
             self.sync_identity_selection_after_history(cx);
         }
         if let Some(marks) = marks {
-            self.pii.review.took_back(marks);
+            let text = self.editor.read(cx).text().to_owned();
+            self.pii.review.propose_taken_back(&text, marks);
         }
         self.sync_annotations(cx);
         // The text a travel brings back shows its names as the table does

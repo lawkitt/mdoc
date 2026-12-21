@@ -9,29 +9,6 @@ use std::{
     sync::Arc,
 };
 
-/// Where a reply's aliases came from (#1781): what the documents of the
-/// table it restores from handed out, as read there now. The default
-/// knows nothing: every alias names its holder.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Origin {
-    /// Each alias handed out, with the one name every handoff read it as;
-    /// `None` where they disagree or it names no one there now.
-    pub handed: HashMap<String, Option<crate::names::NameId>>,
-    /// It could not be read: no alias a stored binding does not hold
-    /// names anyone.
-    pub unread: bool,
-}
-
-impl Origin {
-    /// What a reader that could not read the origin uses.
-    pub fn unread() -> Self {
-        Self {
-            unread: true,
-            ..Self::default()
-        }
-    }
-}
-
 /// The generated alias `written` spells loosely (`person 1`, `PERSON-1`,
 /// `Person_01` for `PERSON_1`), as the reply matcher reads it; `None` for
 /// any other text.
@@ -88,6 +65,9 @@ struct Entry {
     name: RestoreName,
     /// Where its `originals` hold words that are not its own.
     others: Vec<usize>,
+    /// Where its `originals` hold words corrected since: no lone word of
+    /// theirs is its name's.
+    corrected: Vec<usize>,
     earlier: Vec<String>,
     merged_into: Option<String>,
 }
@@ -160,6 +140,9 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {
     identities: Vec<RestoreName>,
+    /// Each name's corrected originals, by index: no lone word of theirs
+    /// counts.
+    corrected: Vec<Vec<usize>>,
     /// Each name's earlier aliases, which name it too.
     earlier: Vec<Vec<String>>,
     /// Each name's merge link, as it was built.
@@ -197,15 +180,22 @@ fn entries_of(names: &[crate::names::NameView]) -> Vec<Entry> {
         }
         at
     };
+    // A wording whose mark an Undo took back is nobody's (#1955, decision
+    // 11): no one's text, known nowhere; a name of none such is unworded.
+    let taken_back = |name: &crate::names::NameView, id: &str| {
+        name.held(id) == Some(crate::names::Held::TakenBack)
+    };
+    let has_words =
+        |name: &crate::names::NameView| (name.wordings.iter()).any(|(id, _)| !taken_back(name, id));
     let worded: HashSet<&str> = (names.iter())
-        .filter(|name| !name.wordings.is_empty())
+        .filter(|name| has_words(name))
         .map(root)
         .collect();
     let mut kept: HashSet<&str> = (names.iter())
         .filter(|name| !name.forgotten && worded.contains(root(name)))
         .map(|name| name.id.as_str())
         .collect();
-    for name in names.iter().filter(|name| !name.wordings.is_empty()) {
+    for name in names.iter().filter(|name| has_words(name)) {
         kept.insert(&name.id);
         let mut at = name.merged_into.as_deref();
         while let Some(id) = at.filter(|id| kept.insert(id)) {
@@ -215,16 +205,26 @@ fn entries_of(names: &[crate::names::NameView]) -> Vec<Entry> {
     }
     (names.iter())
         .filter(|name| kept.contains(name.id.as_str()))
-        .map(|name| Entry {
+        .map(|name| {
+            let wordings: Vec<_> = (name.wordings.iter())
+                .filter(|(id, _)| !taken_back(name, id))
+                .collect();
+            (name, wordings)
+        })
+        .map(|(name, wordings)| Entry {
             name: RestoreName {
                 id: name.id.clone(),
                 alias: name.alias.clone(),
                 category: name.category,
                 custom: name.custom,
-                originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
+                originals: (wordings.iter()).map(|(_, w)| w.clone()).collect(),
             },
-            others: (name.wordings.iter().enumerate())
+            others: (wordings.iter().enumerate())
                 .filter(|(_, (id, _))| !crate::names::Held::own(name.held(id)))
+                .map(|(at, _)| at)
+                .collect(),
+            corrected: (wordings.iter().enumerate())
+                .filter(|(_, (id, _))| name.corrected.iter().any(|(from, _)| from == id))
                 .map(|(at, _)| at)
                 .collect(),
             earlier: name.earlier.clone(),
@@ -264,6 +264,7 @@ pub fn read_spellings(
                 originals: vec![spelling.wording.clone()],
             },
             others: Vec::new(),
+            corrected: Vec::new(),
             earlier: Vec::new(),
             merged_into: None,
         })
@@ -320,6 +321,7 @@ impl RestoreMap {
                 originals: vec![pending.wording],
             },
             others: Vec::new(),
+            corrected: Vec::new(),
             earlier: Vec::new(),
             merged_into: None,
         }));
@@ -331,225 +333,6 @@ impl RestoreMap {
     /// written (names-replies.md, Restoring).
     pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
         Self::build(entries_of(&names), retired_of(&names))
-    }
-    /// The alias tokens of `text`, a reply, read over every alias of
-    /// `names`, current and earlier, forgotten names' included
-    /// ([`read_spellings`]): each token's range and the id of the name
-    /// holding its alias, `None` for one naming none. `kept` is what a
-    /// stored reply binds, each alias as written and the id it names: a
-    /// token of one takes that id, so after a move it keeps its name
-    /// whatever `names` give its alias now, also a spelling they no longer
-    /// hold, and stands where it is written, before a
-    /// longer alias over it. Only an alias new to the reply is read from
-    /// `names` (names-replies.md, Changing a reply; #1527 Decision 59).
-    fn read_reply(
-        names: &[crate::names::NameView],
-        text: &str,
-        kept: &HashMap<&str, &str>,
-    ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
-        let map = Self::build(entries_of(names), retired_of(names));
-        let at: HashMap<&str, usize> = (map.identities.iter().enumerate())
-            .map(|(index, identity)| (identity.id.as_str(), index))
-            .collect();
-        let wording = |id: &str, alias: &str| {
-            (at.get(id)).map_or_else(|| Arc::from(alias), |&index| map.wordings[index].clone())
-        };
-        let mut spelled: Vec<(&str, &str)> = (kept.iter()).map(|(a, id)| (*a, *id)).collect();
-        spelled.sort_unstable();
-        let spelled: Vec<(&str, Spelling<'_>)> = (spelled.into_iter())
-            .map(|(alias, id)| {
-                let category = (names.iter().find(|name| name.id == id))
-                    .map_or(Category::Person, |name| name.category);
-                let spelling = Spelling {
-                    alias,
-                    category,
-                    custom: true,
-                    wording: wording(id, alias),
-                };
-                (id, spelling)
-            })
-            .collect();
-        let current = (names.iter()).map(|name| (name, name.alias.as_str(), name.custom));
-        let earlier = (names.iter())
-            .flat_map(|name| (name.earlier.iter()).map(move |alias| (name, alias.as_str(), false)));
-        let held = (current.chain(earlier)).map(|(name, alias, custom)| {
-            let spelling = Spelling {
-                alias,
-                category: name.category,
-                custom,
-                wording: wording(&name.id, alias),
-            };
-            (name.id.as_str(), spelling)
-        });
-        let read = |entries: &[(&str, Spelling<'_>)]| {
-            let spellings: Vec<Spelling<'_>> = (entries.iter())
-                .map(|(_, spelling)| spelling.clone())
-                .collect();
-            (read_spellings(text, &spellings).into_iter())
-                .map(|(range, read)| (range, read.map(|k| entries[k].0.to_owned())))
-                .collect::<Vec<_>>()
-        };
-        let written = |range: &Range<usize>| text.get(range.clone()).and_then(|t| kept.get(t));
-        // A spelling it binds is a token where it stands, before a longer
-        // alias over it (#1589 lane 1, finding 1).
-        let bound: Vec<_> = (read(&spelled).into_iter())
-            .filter(|(range, _)| written(range).is_some())
-            .collect();
-        let all: Vec<_> = spelled.into_iter().chain(held).collect();
-        let free = (read(&all).into_iter()).filter(|(range, _)| {
-            !(bound.iter()).any(|(b, _)| b.start < range.end && range.start < b.end)
-        });
-        let mut tokens: Vec<_> = bound.iter().cloned().chain(free).collect();
-        tokens.sort_by_key(|(range, _)| range.start);
-        (tokens.into_iter())
-            .map(|(range, name)| match written(&range) {
-                Some(id) => (range, Some(id.to_string())),
-                None => (range, name),
-            })
-            .collect()
-    }
-    /// What a stored reply binds, for [`Self::read_reply_from`]'s `kept`:
-    /// each token of `markdown` as written, with the id it names, `None`
-    /// where it names no one; one that names someone wins.
-    pub fn kept<'a>(
-        markdown: &'a str,
-        tokens: impl IntoIterator<Item = (Range<usize>, Option<&'a str>)>,
-    ) -> HashMap<&'a str, Option<&'a str>> {
-        let mut kept: HashMap<&str, Option<&str>> = HashMap::new();
-        for (range, id) in tokens {
-            if let Some(written) = markdown.get(range) {
-                let entry = kept.entry(written).or_insert(id);
-                if entry.is_none() {
-                    *entry = id;
-                }
-            }
-        }
-        kept
-    }
-    /// [`Self::read_reply`] of a reply to text its owner's documents
-    /// handed out (#1781; docs/specs/names-replies.md, Where an alias came
-    /// from). Read with `kept` alone first, so a stored binding stands
-    /// where it is written whatever was handed out over it; then a token
-    /// `kept` does not bind names what `origin` read its alias as, a loose
-    /// spelling of a generated alias by that alias, else its holder; with
-    /// `origin` unread, no one. Before that, another spelling of a
-    /// generated alias `kept` binds takes its id, when every spelling of
-    /// it `kept` binds names one (#1804: one alias, one name in a reply).
-    /// Both sides are grouped by [`alias_key`]: a spelling a name holds as
-    /// written is its own alias.
-    pub fn read_reply_from(
-        names: &[crate::names::NameView],
-        text: &str,
-        kept: &HashMap<&str, Option<&str>>,
-        origin: &Origin,
-    ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
-        // The name `id` shows as: links followed, a forgotten name itself.
-        let shown = |id: &str| -> String {
-            let mut at = id.to_string();
-            for _ in 0..names.len() {
-                let Some(name) = names.iter().find(|name| name.id == at) else {
-                    break;
-                };
-                match (&name.merged_into, name.forgotten) {
-                    (Some(next), false) => at = next.clone(),
-                    _ => break,
-                }
-            }
-            at
-        };
-        let holder = |alias: &str| {
-            (names.iter())
-                .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
-                .map(|name| name.id.as_str())
-        };
-        // A kept alias another name holds now, which the document's
-        // handoffs read as someone else (a move gave it away), binds no
-        // more (#1826).
-        let stale = |written: &str, id: &str| {
-            let key = alias_key(names, written);
-            let other = |alias: &str| {
-                (origin.handed.get(alias))
-                    .is_some_and(|handed| handed.as_deref().map(shown) != Some(shown(id)))
-            };
-            (other(written) || other(&key))
-                && (holder(&key).or_else(|| holder(written)))
-                    .is_some_and(|at| shown(at) != shown(id))
-        };
-        // What the stored reply reads as no one stays so until Who is: an
-        // alias it holds is never new to it.
-        let none: HashSet<&str> = (kept.iter())
-            .filter(|(written, id)| id.is_none_or(|id| stale(written, id)))
-            .map(|(written, _)| *written)
-            .collect();
-        let none_keys: HashSet<String> = none
-            .iter()
-            .map(|written| alias_key(names, written))
-            .collect();
-        let bound: HashMap<&str, &str> = (kept.iter())
-            .filter_map(|(written, id)| Some((*written, (*id)?)))
-            .collect();
-        let kept: HashMap<&str, &str> = (bound.iter())
-            .filter(|(written, _)| !none.contains(*written))
-            .map(|(written, id)| (*written, *id))
-            .collect();
-        let kept = &kept;
-        // Kept spellings of generated aliases, by alias: one a name holds
-        // as written is its own alias, never a spelling of another. One
-        // that binds no more still counts as a name it binds, so it binds
-        // no other spelling and leaves none to another name (#1804).
-        let mut spelled: HashMap<String, Option<&str>> = HashMap::new();
-        for (written, id) in &bound {
-            if let Some(alias) = generated_key(names, written) {
-                let id = (!none.contains(written)).then_some(*id);
-                let agreed = spelled.entry(alias).or_insert(id);
-                if *agreed != id {
-                    *agreed = None;
-                }
-            }
-        }
-        // Read with every stored spelling, those that name no one too, so
-        // they tokenize as they did; those are cleared below.
-        let spellings: HashMap<&str, &str> = (kept.iter().map(|(written, id)| (*written, *id)))
-            .chain(
-                none.iter()
-                    .map(|written| (*written, bound.get(written).copied().unwrap_or(""))),
-            )
-            .collect();
-        (Self::read_reply(names, text, &spellings).into_iter())
-            .map(|(range, name)| {
-                let written = text.get(range.clone()).unwrap_or_default();
-                if none.contains(written) {
-                    return (range, None);
-                }
-                if kept.contains_key(written) {
-                    return (range, name);
-                }
-                let bound = (generated_key(names, written))
-                    .and_then(|alias| spelled.get(&alias).copied().flatten());
-                if let Some(id) = bound {
-                    return (range, Some(id.to_string()));
-                }
-                if none_keys.contains(&alias_key(names, written)) {
-                    return (range, None);
-                }
-                if origin.unread {
-                    return (range, None);
-                }
-                // Its handoffs by the alias it is (`alias_key`): a spelling
-                // of a generated alias reads as that alias's. A custom one
-                // held as written that the matcher also reads as a
-                // generated alias is either where that alias went out for
-                // someone else than it reads: no one (#1810).
-                let key = alias_key(names, written);
-                let handed = (origin.handed.get(written)).or_else(|| origin.handed.get(&key));
-                let read = handed.cloned().unwrap_or(name);
-                let spelled = (key == written).then(|| matched_alias(written)).flatten();
-                let other = (spelled.filter(|alias| alias != written))
-                    .and_then(|alias| origin.handed.get(&alias))
-                    .is_some_and(|handed| *handed != read);
-                (range, if other { None } else { read })
-            })
-            .collect()
     }
     /// `text` restored from a table's names with its tokens as read, each
     /// a range and the id it names: a token restores to the primary
@@ -577,6 +360,7 @@ impl RestoreMap {
         let (shown, primaries) = group_primaries(&entries);
         let identities: Vec<RestoreName> = entries.iter().map(|e| e.name.clone()).collect();
         let earlier: Vec<Vec<String>> = entries.iter().map(|e| e.earlier.clone()).collect();
+        let corrected: Vec<Vec<usize>> = entries.iter().map(|e| e.corrected.clone()).collect();
         let merged_into = entries.into_iter().map(|e| e.merged_into).collect();
         let wordings = identities
             .iter()
@@ -626,6 +410,7 @@ impl RestoreMap {
         retired.dedup();
         Self {
             identities,
+            corrected,
             earlier,
             merged_into,
             retired,
@@ -746,20 +531,32 @@ impl RestoreMap {
         }
     }
     /// The reverse of [`Self::restore`]: replace every known original in
-    /// `text` with its identity's alias (exact wording, whole words, longest
-    /// first). Returns the text and how many names were replaced. Names this
+    /// `text` with its identity's alias (exact wording or in capitals, whole
+    /// words, longest first). Returns the text and how many names were replaced. Names this
     /// map doesn't know stay as they are; no detection runs.
     pub fn pseudonymize(&self, text: &str) -> (String, usize) {
+        let (out, replaced) = self.pseudonymized(text);
+        (out, replaced.len())
+    }
+    /// [`Self::pseudonymize`], with where each alias stands in the text it
+    /// gives, the wording it replaced and its name's id: the marks
+    /// [`unmarked`] reads.
+    pub fn pseudonymized(&self, text: &str) -> (String, Vec<(Range<usize>, String, String)>) {
         let found = self.originals_in(text, &[]);
         let mut out = String::with_capacity(text.len());
+        let mut replaced = Vec::with_capacity(found.len());
         let mut last = 0;
         for (range, owner) in &found {
             out.push_str(&text[last..range.start]);
-            out.push_str(&self.identities[self.shown[*owner]].alias);
+            let identity = &self.identities[self.shown[*owner]];
+            let start = out.len();
+            out.push_str(&identity.alias);
+            let wording = text[range.clone()].to_string();
+            replaced.push((start..out.len(), wording, identity.id.clone()));
             last = range.end;
         }
         out.push_str(&text[last..]);
-        (out, found.len())
+        (out, replaced)
     }
     /// A title as a window over any app shows it (#1913): each known wording
     /// replaced by its name's alias wherever it stands, joined to letters or
@@ -821,21 +618,30 @@ impl RestoreMap {
         out
     }
     /// How many names of this map still appear in `text`: by an original
-    /// wording (exact, whole words), or by a lone word of a multi-word
-    /// person original ("Марина" of "Марина Сергеевна"): names a
-    /// pseudonymized text did not replace. Counted by alias, as
-    /// a document's mapping and its Project's list one person twice. Text and
-    /// originals are read as detection reads them (`view`): "Ann&#97;
-    /// Petrova" is "Anna Petrova".
+    /// wording (whole words, as written or in capitals), or by a lone word
+    /// of a multi-word person original ("Марина" of "Марина Сергеевна",
+    /// "МАРИНА"): names a pseudonymized text did not replace. Counted by
+    /// alias, as a document's mapping and its Project's list one person
+    /// twice. Text and originals are read as detection reads them
+    /// (`view`): "Ann&#97; Petrova" is "Anna Petrova". An alias in the text
+    /// hides nothing by its spelling: another name's custom alias `Anna`
+    /// is Anna Petrova's first name here (#1958).
     pub fn known_names(&self, text: &str) -> usize {
-        self.known_names_except(text, &[])
+        self.known_names_except(text, &[], &[])
     }
     /// [`Self::known_names`] without the matches that lie wholly inside one
     /// of `excused`, ranges of `text`: a Keep or Not a name excuses its own
-    /// text, never a longer name around it nor one across two of them. A
-    /// text that reads otherwise than written (a character reference)
-    /// excuses nothing.
-    pub fn known_names_except(&self, text: &str, excused: &[Range<usize>]) -> usize {
+    /// text, never a longer name around it nor one across two of them.
+    /// `replaced` are the ranges of `text` its review replaced, each an
+    /// alias: a lone word inside one is that alias's, as a custom alias may
+    /// share a word with an original. A text that reads otherwise than
+    /// written (a character reference) excuses nothing and takes no range.
+    pub fn known_names_except(
+        &self,
+        text: &str,
+        excused: &[Range<usize>],
+        replaced: &[Range<usize>],
+    ) -> usize {
         let decoded = super::view::decoded(text);
         let changed = |value: &str| matches!(super::view::decoded(value), Cow::Owned(_));
         let references = self
@@ -844,11 +650,11 @@ impl RestoreMap {
             .flat_map(|identity| &identity.originals)
             .any(|original| changed(original));
         if !references && matches!(decoded, Cow::Borrowed(_)) {
-            return self.leftovers(text, excused);
+            return self.leftovers(text, excused, replaced);
         }
-        let excused = match decoded {
-            Cow::Borrowed(_) => excused,
-            Cow::Owned(_) => &[],
+        let (excused, replaced) = match decoded {
+            Cow::Borrowed(_) => (excused, replaced),
+            Cow::Owned(_) => (&[][..], &[][..]),
         };
         let entries = (self
             .identities
@@ -863,21 +669,60 @@ impl RestoreMap {
             Entry {
                 name,
                 others: Vec::new(),
+                corrected: Vec::new(),
                 earlier: earlier.clone(),
                 merged_into: merged_into.clone(),
             }
         })
         .collect();
-        Self::build(entries, self.retired.clone()).leftovers(&decoded, excused)
+        Self::build(entries, self.retired.clone()).leftovers(&decoded, excused, replaced)
     }
-    fn leftovers(&self, text: &str, excused: &[Range<usize>]) -> usize {
+    /// The aliases of the names [`Self::known_names`] counts in `text`.
+    fn leftover_aliases<'a>(
+        &'a self,
+        text: &str,
+        excused: &[Range<usize>],
+        replaced: &[Range<usize>],
+    ) -> HashSet<&'a str> {
+        (self.leftover_places(text, excused, replaced).into_iter())
+            .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
+            .collect()
+    }
+    /// The whole known wordings `text` holds as written, in capitals too,
+    /// outside `excused`, as [`unmarked`] counts them: where a review
+    /// proposes them, each with its name's category (reader O on #2014,
+    /// item 3). A lone word it counts is not proposed: as a find it would
+    /// make a name of its own.
+    pub fn unmarked_places(
+        &self,
+        text: &str,
+        excused: &[Range<usize>],
+    ) -> Vec<(Range<usize>, Category)> {
+        if matches!(super::view::decoded(text), Cow::Owned(_)) {
+            return Vec::new();
+        }
+        let token = |range: &Range<usize>| {
+            Category::ALL
+                .iter()
+                .any(|c| c.token() == &text[range.clone()])
+        };
+        (self.originals_in(text, excused).into_iter())
+            .filter(|(range, _)| !token(range))
+            .map(|(range, owner)| (range, self.identities[self.shown[owner]].category))
+            .collect()
+    }
+    fn leftover_places(
+        &self,
+        text: &str,
+        excused: &[Range<usize>],
+        replaced: &[Range<usize>],
+    ) -> Vec<(Range<usize>, usize)> {
         let whole = self.originals_in(text, excused);
-        // A word inside a whole original or an alias is no leftover of its
-        // own: a custom alias may share a word with an original.
-        let taken: Vec<Range<usize>> = whole
-            .iter()
-            .map(|(range, _)| range.clone())
-            .chain(self.tokens(text).into_iter().map(|token| token.range))
+        // A word inside a whole original or a replaced occurrence is no
+        // leftover of its own: a custom alias may share a word with an
+        // original. Only the review's ranges say where an alias stands.
+        let taken: Vec<Range<usize>> = (whole.iter().map(|(range, _)| range.clone()))
+            .chain(replaced.iter().cloned())
             .collect();
         let words = self.name_words_in(text).into_iter().filter(|(range, _)| {
             !taken
@@ -887,25 +732,173 @@ impl RestoreMap {
         let inside = |range: &Range<usize>| {
             (excused.iter()).any(|e| e.start <= range.start && range.end <= e.end)
         };
+        // A bare category token ("BANK") is no name a review proposes, nor
+        // one that blocks (reader O on #2014, item 3).
+        let token = |range: &Range<usize>| {
+            Category::ALL
+                .iter()
+                .any(|c| c.token() == &text[range.clone()])
+        };
         whole
             .into_iter()
             .chain(words.filter(|(range, _)| !inside(range)))
-            .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
-            .collect::<HashSet<_>>()
-            .len()
+            .filter(|(range, _)| !token(range))
+            .collect()
+    }
+    fn leftovers(&self, text: &str, excused: &[Range<usize>], replaced: &[Range<usize>]) -> usize {
+        self.leftover_aliases(text, excused, replaced).len()
+    }
+    /// The names a known wording in `text` names that a replaced occurrence
+    /// covers in part ([`Self::partly_covered`]).
+    fn partly_replaced<'a>(&'a self, text: &str, marks: &Marks<'_>) -> HashSet<&'a str> {
+        (self.partly_covered(text, marks).into_iter())
+            .map(|(index, ..)| self.identities[self.shown[index]].alias.as_str())
+            .collect()
+    }
+    /// Each known wording in `text` that a replaced occurrence covers in
+    /// part, by the wording it stands for, or by any part of the known one
+    /// where that is unknown (a forgotten name's), the rest of it written
+    /// out with a word that reads as a name (#2001): "12 Harbour Street,
+    /// ADDRESS_1" for "12 Harbour Street, Leeds" where "Leeds" alone was
+    /// replaced. A title, a short or a lowercase word left is no name ("Mr
+    /// PERSON_1"). Each with its identity's index, the wording, and the
+    /// replaced occurrence's range. Read as written and with character
+    /// references decoded, as the whole-wording check reads it:
+    /// "12&#32;Harbour Street, ADDRESS_1" (reader S on #2014). Neither
+    /// reads through emphasis, a line break or a no-break space inside the
+    /// part left written out (#2024).
+    fn partly_covered<'a>(
+        &'a self,
+        text: &str,
+        marks: &Marks<'_>,
+    ) -> Vec<(usize, &'a str, Range<usize>)> {
+        let mut found = self.partly_covered_in(text, marks);
+        let view = super::view::View::new(text);
+        if view.is_source() {
+            return found;
+        }
+        let mapped: Vec<(Range<usize>, Range<usize>)> = (marks.replaced.iter())
+            .map(|(range, _)| (view.view_range(range.clone()), range.clone()))
+            .collect();
+        let read = Marks {
+            replaced: (marks.replaced.iter())
+                .zip(&mapped)
+                .map(|((_, original), (at, _))| (at.clone(), *original))
+                .collect(),
+            excused: (marks.excused.iter())
+                .map(|range| view.view_range(range.clone()))
+                .collect(),
+        };
+        for (index, wording, at) in self.partly_covered_in(&view.text, &read) {
+            let Some((_, from)) = mapped.iter().find(|(read, _)| *read == at) else {
+                continue;
+            };
+            if !found
+                .iter()
+                .any(|(i, w, r)| (*i, *w, r) == (index, wording, from))
+            {
+                found.push((index, wording, from.clone()));
+            }
+        }
+        found
+    }
+
+    /// [`Self::partly_covered`] in `text` as written.
+    fn partly_covered_in<'a>(
+        &'a self,
+        text: &str,
+        marks: &Marks<'_>,
+    ) -> Vec<(usize, &'a str, Range<usize>)> {
+        let excused = |at: usize| (marks.excused.iter()).any(|range| range.contains(&at));
+        let name_like = |word: &str| {
+            word.chars().filter(|c| c.is_alphabetic()).count() >= 3
+                && !word.starts_with(char::is_lowercase)
+                && !super::identities::TITLES.contains(&word.to_lowercase().as_str())
+        };
+        let named = |rest: &str| {
+            (rest.split(|c: char| !c.is_alphanumeric())).any(|w| !w.is_empty() && name_like(w))
+        };
+        let mut found = Vec::new();
+        // The text with each replaced occurrence whose wording is known put
+        // back, so a wording two of them hide in part reads whole
+        // ("ADDRESS_1 Harbour Street, ADDRESS_2"). Only what is left
+        // written out between them can name anyone: two occurrences put
+        // back side by side never count alone.
+        let rebuilt = Rebuilt::of(text, marks);
+        for (index, identity) in self.identities.iter().enumerate() {
+            if matches!(identity.category, Category::Url | Category::Email) {
+                continue;
+            }
+            for wording in &identity.originals {
+                for piece in rebuilt.pieces.iter().filter(|p| p.replaced) {
+                    let original = &rebuilt.text[piece.at.clone()];
+                    for offset in offsets(wording, original) {
+                        let Some(start) = piece.at.start.checked_sub(offset) else {
+                            continue;
+                        };
+                        let Some(span) = rebuilt.matches(start, wording) else {
+                            continue;
+                        };
+                        if !super::exact_boundary(&rebuilt.text, &span, wording) {
+                            continue;
+                        }
+                        let rest: String = (rebuilt.text[span.clone()].char_indices())
+                            .map(|(i, c)| match rebuilt.in_text(span.start + i) {
+                                Some(at) if !excused(at) => c,
+                                _ => ' ',
+                            })
+                            .collect();
+                        if named(&rest) {
+                            found.push((index, wording.as_ref(), piece.from.clone()));
+                        }
+                    }
+                }
+                // A forgotten name's occurrence stands for a wording no
+                // longer known: any part of a known wording around it.
+                for (range, original) in &marks.replaced {
+                    if !original.is_empty() || text.get(range.clone()).is_none() {
+                        continue;
+                    }
+                    for (prefix, suffix) in around(wording, original) {
+                        let fits = text[..range.start].ends_with(prefix)
+                            && text[range.end..].starts_with(suffix);
+                        if !fits {
+                            continue;
+                        }
+                        let span = range.start - prefix.len()..range.end + suffix.len();
+                        if !super::exact_boundary(text, &span, &text[span.clone()]) {
+                            continue;
+                        }
+                        let covered = |at: usize| {
+                            (marks.replaced.iter()).any(|(r, _)| r.contains(&at)) || excused(at)
+                        };
+                        let rest: String = (text[span.clone()].char_indices())
+                            .map(|(i, c)| if covered(span.start + i) { ' ' } else { c })
+                            .collect();
+                        if named(&rest) {
+                            found.push((index, wording.as_ref(), range.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        found
     }
     /// Lone words of multi-word person originals in `text`, exact and
     /// whole, with the first identity that has each. Only name-like words:
     /// 3+ letters, not starting lowercase, no courtesy title, so
     /// "Ms", "van" and initials never count.
     fn name_words_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
-        let mut patterns: Vec<&str> = Vec::new();
+        let mut patterns: Vec<Cow<'_, str>> = Vec::new();
         let mut owners = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
             if identity.category != Category::Person {
                 continue;
             }
-            for original in &identity.originals {
+            for (at, original) in identity.originals.iter().enumerate() {
+                if self.corrected[index].contains(&at) {
+                    continue;
+                }
                 let words: Vec<&str> = original
                     .split_whitespace()
                     .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
@@ -920,9 +913,13 @@ impl RestoreMap {
                 for word in words {
                     let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
                         && !word.starts_with(char::is_lowercase);
-                    if name_like && !patterns.contains(&word) {
-                        patterns.push(word);
-                        owners.push(index);
+                    // As written, and in capitals ("ANNA").
+                    let upper = word.to_uppercase();
+                    for word in [Cow::Borrowed(word), Cow::Owned(upper)] {
+                        if name_like && !patterns.contains(&word) {
+                            patterns.push(word);
+                            owners.push(index);
+                        }
                     }
                 }
             }
@@ -930,7 +927,8 @@ impl RestoreMap {
         if patterns.is_empty() {
             return Vec::new();
         }
-        let Ok(matcher) = aho_corasick::AhoCorasick::new(&patterns) else {
+        let Ok(matcher) = aho_corasick::AhoCorasick::new(patterns.iter().map(|p| p.as_bytes()))
+        else {
             return Vec::new();
         };
         matcher
@@ -961,6 +959,12 @@ impl RestoreMap {
                 }
                 patterns.push(Cow::Borrowed(original.as_ref()));
                 owners.push(index);
+                // In capitals too: "ANNA PETROVA" is Anna Petrova.
+                let upper = original.to_uppercase();
+                if !raw && upper != original.as_ref() {
+                    patterns.push(Cow::Owned(upper));
+                    owners.push(index);
+                }
             }
         }
         if patterns.is_empty() {
@@ -1154,6 +1158,104 @@ impl Restoration {
     }
 }
 
+/// A text with each replaced occurrence whose wording is known put back
+/// (#1961), in pieces that say where each came from.
+struct Rebuilt {
+    text: String,
+    pieces: Vec<Piece>,
+}
+
+/// A piece of a [`Rebuilt`] text: `at` there, `from` in the text as it
+/// leaves; `replaced`: an occurrence put back, else text as written.
+struct Piece {
+    at: Range<usize>,
+    from: Range<usize>,
+    replaced: bool,
+}
+
+impl Rebuilt {
+    fn of(text: &str, marks: &Marks<'_>) -> Self {
+        let mut known: Vec<&(Range<usize>, &str)> = (marks.replaced.iter())
+            .filter(|(range, original)| !original.is_empty() && text.get(range.clone()).is_some())
+            .collect();
+        known.sort_by_key(|(range, _)| range.start);
+        let mut rebuilt = Self {
+            text: String::new(),
+            pieces: Vec::new(),
+        };
+        let mut last = 0;
+        for (range, original) in known {
+            if range.start < last {
+                continue;
+            }
+            rebuilt.push(&text[last..range.start], last..range.start, false);
+            rebuilt.push(original, range.clone(), true);
+            last = range.end;
+        }
+        rebuilt.push(&text[last..], last..text.len(), false);
+        rebuilt
+    }
+
+    fn push(&mut self, piece: &str, from: Range<usize>, replaced: bool) {
+        if piece.is_empty() {
+            return;
+        }
+        let at = self.text.len()..self.text.len() + piece.len();
+        self.text.push_str(piece);
+        self.pieces.push(Piece { at, from, replaced });
+    }
+
+    fn piece(&self, at: usize) -> Option<&Piece> {
+        self.pieces.iter().find(|piece| piece.at.contains(&at))
+    }
+
+    /// Where `at` stands in the text as it leaves, when written there.
+    fn in_text(&self, at: usize) -> Option<usize> {
+        let piece = self.piece(at).filter(|piece| !piece.replaced)?;
+        Some(piece.from.start + at - piece.at.start)
+    }
+
+    /// The span `wording` takes from `start`, as written or in capitals
+    /// where the text is written, in any case where a wording was put back
+    /// (its case is the table's).
+    fn matches(&self, start: usize, wording: &str) -> Option<Range<usize>> {
+        let rest = self.text.get(start..)?;
+        let mut written = rest.char_indices();
+        for want in wording.chars() {
+            let (i, got) = written.next()?;
+            let put_back = self.piece(start + i)?.replaced;
+            let same = got == want
+                || (!put_back && single_upper(want) == Some(got))
+                || (put_back && got.to_lowercase().eq(want.to_lowercase()));
+            if !same {
+                return None;
+            }
+        }
+        let end = written.next().map_or(self.text.len(), |(i, _)| start + i);
+        Some(start..end)
+    }
+}
+
+/// `c` in capitals, where that is one character.
+fn single_upper(c: char) -> Option<char> {
+    let mut upper = c.to_uppercase();
+    let first = upper.next()?;
+    upper.next().is_none().then_some(first)
+}
+
+/// Where `original` stands inside `wording`, in any case.
+fn offsets(wording: &str, original: &str) -> Vec<usize> {
+    let mut at: Vec<usize> = wording.match_indices(original).map(|(i, _)| i).collect();
+    let (low, low_original) = (wording.to_lowercase(), original.to_lowercase());
+    if low.len() == wording.len() && low_original.len() == original.len() {
+        at.extend(low.match_indices(&low_original).map(|(i, _)| i));
+    }
+    at.sort_unstable();
+    at.dedup();
+    at.retain(|i| wording.is_char_boundary(*i));
+    at
+}
+
 fn word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -1176,6 +1278,124 @@ fn word_end(text: &str, at: usize) -> bool {
 }
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
+}
+/// Each way `wording` reads as a prefix, `original`, then a suffix: where
+/// `original` is empty, unknown, each split of it around a part of at
+/// least one character.
+fn around<'w>(wording: &'w str, original: &str) -> Vec<(&'w str, &'w str)> {
+    if !original.is_empty() {
+        return (wording.match_indices(original))
+            .map(|(at, _)| (&wording[..at], &wording[at + original.len()..]))
+            .collect();
+    }
+    let bounds: Vec<usize> = (wording.char_indices().map(|(at, _)| at))
+        .chain([wording.len()])
+        .collect();
+    let mut splits = Vec::new();
+    for (n, &start) in bounds.iter().enumerate() {
+        for &end in &bounds[n + 1..] {
+            splits.push((&wording[..start], &wording[end..]));
+        }
+    }
+    splits
+}
+
+/// What a document marked in a text as it leaves: each replaced occurrence
+/// (its range, holding an alias, and the wording it stands for), and each
+/// Not a name mark, with an Unfiled document's Keeps (#1955, decision 11).
+#[derive(Clone, Debug, Default)]
+pub struct Marks<'a> {
+    pub replaced: Vec<(Range<usize>, &'a str)>,
+    pub excused: Vec<Range<usize>>,
+}
+
+/// Decision 11 of #1955: how many names of `names` `text` sends written
+/// out that the user did not mark. A known wording, or a lone word of a
+/// known person's wording, as written or in capitals, counts unless it
+/// stands inside a replaced occurrence or one of `marks.excused`; a
+/// wording a replaced occurrence covers only in part counts too (#2001).
+/// What an alias spells hides nothing: only `marks` say where one stands
+/// (#1958). Counted by name, as a document's own names and its Project's
+/// list one person twice.
+pub fn unmarked(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> usize {
+    let replaced: Vec<Range<usize>> = marks
+        .replaced
+        .iter()
+        .map(|(range, _)| range.clone())
+        .collect();
+    // A text that reads otherwise than written excuses nothing; a wording
+    // replaced in part still counts, as written around its occurrences.
+    if matches!(super::view::decoded(text), Cow::Owned(_)) {
+        return names.known_names(text) + names.partly_replaced(text, marks).len();
+    }
+    let mut aliases = names.leftover_aliases(text, &marks.excused, &replaced);
+    aliases.extend(names.partly_replaced(text, marks));
+    aliases.len()
+}
+
+/// One thing [`unmarked`] counts in `text`, the first of its kind, by
+/// what lets the text leave (#1961).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WrittenOut {
+    /// A known wording a replaced occurrence covers only in part (#2001),
+    /// with that occurrence's range: Fix the words of it to cover the
+    /// wording.
+    PartlyHidden { wording: String, at: Range<usize> },
+    /// A whole known wording written out where no mark stands: a review
+    /// opened over the text proposes it.
+    Whole { wording: String },
+    /// A whole known wording around a word its Not a name or Keep excuses,
+    /// which no review proposes over that mark.
+    AroundMark { wording: String },
+    /// A lone word of a known name, which no review proposes.
+    Word { word: String },
+}
+
+/// What [`unmarked`] counts in `text`, as the step that clears it would
+/// read it: a known wording hidden in part first, then a whole one clear
+/// of the marks that excuse, then one around such a mark, then a lone
+/// word. `None` where it counts nothing, and past a wording hidden in
+/// part where it reads the text otherwise than written.
+pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<WrittenOut> {
+    let mut partly = names.partly_covered(text, marks);
+    partly.sort_by_key(|(_, _, range)| range.start);
+    if let Some((_, wording, at)) = partly.into_iter().next() {
+        let wording = wording.to_string();
+        return Some(WrittenOut::PartlyHidden { wording, at });
+    }
+    if matches!(super::view::decoded(text), Cow::Owned(_)) {
+        return None;
+    }
+    let replaced: Vec<Range<usize>> = (marks.replaced.iter()).map(|(r, _)| r.clone()).collect();
+    let mut places = names.leftover_places(text, &marks.excused, &replaced);
+    places.sort_by_key(|(range, _)| range.start);
+    let whole = names.unmarked_places(text, &marks.excused);
+    let whole = |r: &Range<usize>| whole.iter().any(|(w, _)| w == r);
+    let marked =
+        |r: &Range<usize>| (marks.excused.iter()).any(|e| e.start < r.end && r.start < e.end);
+    if let Some((range, _)) = (places.iter()).find(|(r, _)| whole(r) && !marked(r)) {
+        let wording = text[range.clone()].to_string();
+        return Some(WrittenOut::Whole { wording });
+    }
+    if let Some((range, _)) = (places.iter()).find(|(r, _)| whole(r)) {
+        let wording = text[range.clone()].to_string();
+        return Some(WrittenOut::AroundMark { wording });
+    }
+    let (range, _) = places.into_iter().next()?;
+    Some(WrittenOut::Word {
+        word: text[range].to_string(),
+    })
+}
+
+/// Whether `text` is, or holds, a spelling the reply matcher reads as a
+/// generated alias (`PERSON_1`, `person 1`, `PERSON-1-led`).
+pub fn holds_generated_alias(text: &str) -> bool {
+    !generated_tokens(text, &|_| None).is_empty()
+}
+
+/// Whether `alias` is a generated alias as mdoc writes one (`PERSON_1`).
+pub fn is_generated_alias(alias: &str) -> bool {
+    matched_alias(alias).as_deref() == Some(alias)
 }
 
 /// The generated alias the matcher reads all of `written` as, if any.

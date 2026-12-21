@@ -12,7 +12,7 @@ use super::Vault;
 use crate::{
     VaultError,
     names::{self, NamesTable, Owner},
-    records::{Document, ReplyOwner},
+    records::Document,
 };
 use mdoc_pii::{names::NameView, restore::RestoreMap};
 use sha2::Digest;
@@ -106,15 +106,17 @@ impl Document {
         }
         // A saved review that does not open over its text and table says
         // nothing of how its names show now.
-        let Some(render) = &known.render else {
+        let Some((sent, replaced, exempt)) = self.as_it_leaves(known) else {
             return Readiness::NotReviewed;
         };
-        // The text as it leaves, each name as it shows now (Decision 54),
-        // less what its Not a name and Keep occurrences excuse: the
-        // document's own marks (Decision 49), by place, never by spelling.
-        // Each excuses its own text only, never a longer name around it.
-        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        let missed = RestoreMap::from_names(known.counted()).known_names_except(&sent, &exempt);
+        let marks = mdoc_pii::restore::Marks {
+            replaced: (replaced.iter())
+                .map(|(r, w)| (r.clone(), w.as_str()))
+                .collect(),
+            excused: exempt,
+        };
+        let names = RestoreMap::from_names(known.views());
+        let missed = mdoc_pii::restore::unmarked(&sent, &names, &marks);
         // In a Project no Keep lets it leave, though its table may not hold
         // the name kept (#1429).
         let kept = (self.review.iter().flat_map(|review| &review.exclusions))
@@ -129,6 +131,84 @@ impl Document {
             missed => Readiness::NamesNotReplaced(missed),
         }
     }
+
+    /// Its text as it leaves against `known`, with what decision 11 reads
+    /// of it: each replaced occurrence's range there and the wording it
+    /// stands for, and the ranges its marks excuse. `None` where its saved
+    /// review does not open over its text and table.
+    fn as_it_leaves(&self, known: &Known) -> Option<(String, Replaced, Vec<Range<usize>>)> {
+        let render = known.render.as_ref()?;
+        // The text as it leaves, each name as it shows now (Decision 54),
+        // less what its Not a name and Keep occurrences excuse: the
+        // document's own marks (Decision 49), by place, never by spelling.
+        // Each excuses its own text only, never a longer name around it.
+        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
+        // Its replaced occurrences, each an alias where it leaves with the
+        // wording it stands for: a lone word is never read inside one, nor
+        // anywhere else by an alias's spelling (#1958); a wording one
+        // covers in part counts (#2001). Decision 11 of #1955.
+        let wording = |r: &mdoc_pii::names::NameRef| {
+            let (name, _) = known.names.iter().find(|(name, _)| name.id == r.name)?;
+            let (_, wording) = name.wordings.iter().find(|(id, _)| *id == r.wording)?;
+            Some(wording.as_ref())
+        };
+        let applied = self.review.iter().flat_map(|review| &review.applied);
+        let replaced = (applied.map(|applied| {
+            let original = wording(&applied.name).unwrap_or_default();
+            (rendered_range(render, &applied.range), original.to_string())
+        }))
+        .collect();
+        Some((sent, replaced, exempt))
+    }
+
+    /// The first thing its readiness counts as written out, by the step
+    /// that clears it (#1961).
+    fn written_out(&self, known: &Known) -> Option<WrittenOut> {
+        let (sent, replaced, exempt) = self.as_it_leaves(known)?;
+        let marks = mdoc_pii::restore::Marks {
+            replaced: (replaced.iter())
+                .map(|(r, w)| (r.clone(), w.as_str()))
+                .collect(),
+            excused: exempt,
+        };
+        let names = RestoreMap::from_names(known.views());
+        Some(
+            match mdoc_pii::restore::written_out(&sent, &names, &marks)? {
+                mdoc_pii::restore::WrittenOut::PartlyHidden { wording, at } => {
+                    WrittenOut::PartlyHidden {
+                        wording,
+                        alias: sent.get(at)?.to_string(),
+                    }
+                }
+                mdoc_pii::restore::WrittenOut::Whole { wording } => WrittenOut::Whole { wording },
+                mdoc_pii::restore::WrittenOut::AroundMark { wording } => {
+                    WrittenOut::AroundMark { wording }
+                }
+                mdoc_pii::restore::WrittenOut::Word { word } => WrittenOut::Word { word },
+            },
+        )
+    }
+}
+
+/// Each replaced occurrence's range in a text as it leaves, with the
+/// wording it stands for.
+type Replaced = Vec<(Range<usize>, String)>;
+
+/// The first thing a document's readiness counts as written out, by the
+/// step that clears it ([`Vault::written_out`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WrittenOut {
+    /// `wording`, known, leaves with only `alias` replaced inside it: Fix
+    /// the words of `alias` to cover it.
+    PartlyHidden { wording: String, alias: String },
+    /// `wording`, known, is written out whole where no mark stands: the
+    /// document opened again proposes it.
+    Whole { wording: String },
+    /// `wording`, known, is written out whole around a word its own Not a
+    /// name or Keep excuses: nothing proposes it over that mark.
+    AroundMark { wording: String },
+    /// `word`, a lone word of a known name: no review proposes it.
+    Word { word: String },
 }
 
 /// The names a document is checked against, read with it under one lock.
@@ -149,30 +229,13 @@ pub(super) struct Known {
     /// Its Not a name occurrences in its stored text, and its Keep ones
     /// while Unfiled.
     exempt: Vec<Range<usize>>,
-    /// Its `left_off` wordings not counted now, by group and spelling: no
-    /// other document of its owner refers to a name of that group and no
-    /// reply of its own names one (Decision 55).
-    left_off: Vec<(String, String)>,
 }
 
 impl Known {
-    /// Every name a text it sends may not hold written out, without the
-    /// wordings it may leave off now, each in its own group only.
-    fn counted(&self) -> Vec<NameView> {
-        (self.names.iter())
-            .map(|(name, shown)| {
-                let mut name = name.clone();
-                let left = |o: &str| (self.left_off.iter()).any(|(g, w)| g == shown && w == o);
-                name.wordings.retain(|(_, wording)| !left(wording));
-                name
-            })
-            .collect()
-    }
-
-    /// [`Self::counted`] without the wordings it marked Not a name either:
+    /// Every name of the table without the wordings it marked Not a name:
     /// what a selection copied by hand is checked against.
     fn known(&self) -> Vec<NameView> {
-        let mut names = self.counted();
+        let mut names = self.views();
         for name in &mut names {
             (name.wordings).retain(|(_, w)| !self.not_names.iter().any(|n| n == w.as_ref()));
         }
@@ -235,15 +298,23 @@ pub(super) fn shown_occurrences(
     };
     (review.applied.iter())
         .filter_map(|applied| {
-            let shown = table.shown_id(&applied.name.name)?;
-            let start = moved(render, applied.range.start);
-            let end = match render.iter().find(|(range, _)| *range == applied.range) {
-                Some((_, alias)) => start + alias.len(),
-                None => moved(render, applied.range.end),
-            };
-            Some((start..end, shown.to_string()))
+            // A form held apart is shown as its own name (#2006).
+            let whose = applied.form_of.as_ref().unwrap_or(&applied.name.name);
+            let shown = table.shown_id(whose)?;
+            Some((rendered_range(render, &applied.range), shown.to_string()))
         })
         .collect()
+}
+
+/// Where a replaced occurrence of the stored text, `range`, stands once
+/// `render` is made: the alias its name shows as now.
+fn rendered_range(render: &[(Range<usize>, String)], range: &Range<usize>) -> Range<usize> {
+    let start = moved(render, range.start);
+    let end = match render.iter().find(|(edit, _)| edit == range) {
+        Some((_, alias)) => start + alias.len(),
+        None => moved(render, range.end),
+    };
+    start..end
 }
 
 impl Known {
@@ -263,7 +334,6 @@ impl Known {
             revision: table.revision,
             render: Some(Vec::new()),
             exempt: Vec::new(),
-            left_off: Vec::new(),
         }
     }
 }
@@ -290,6 +360,15 @@ impl Vault {
         let _lock = self.access.lock_unless_held()?;
         let document = self.document(id)?;
         Ok(document.readiness(&self.known_of(&document)?))
+    }
+
+    /// What the Document `id`'s text, refused as
+    /// [`Readiness::NamesNotReplaced`], leaves written out first, by the
+    /// step that clears it (#1961). `None` where it counts nothing.
+    pub fn written_out(&self, id: &str) -> Result<Option<WrittenOut>, VaultError> {
+        let _lock = self.access.lock_unless_held()?;
+        let document = self.document(id)?;
+        Ok(document.written_out(&self.known_of(&document)?))
     }
 
     /// What Copy for AI, Share, the shelf and MCP send for the Document
@@ -426,23 +505,6 @@ impl Vault {
             .collect();
         let mut known = Known::of(&table, &not_names);
         if let Some(review) = &document.review {
-            // Its left_off wordings are excused while no other document of
-            // the owner hides their group and no reply of its own names one
-            // (Decision 55).
-            let group = |name: &str| table.shown_id(name).map(str::to_string);
-            let left_off: Vec<(String, String)> = (review.left_off.iter())
-                .filter_map(|r| {
-                    let wording = table.name(&r.name)?.text(&r.wording)?;
-                    Some((group(&r.name)?, wording.to_string()))
-                })
-                .collect();
-            let hidden = if left_off.is_empty() {
-                None
-            } else {
-                self.hidden_elsewhere(document, &owner, &table)?
-            };
-            let excused = |group: &String| hidden.as_ref().is_some_and(|h| !h.contains(group));
-            known.left_off = left_off.into_iter().filter(|(g, _)| excused(g)).collect();
             // Its Not a name occurrences, and while Unfiled its Keeps: the
             // user let that text leave as written, whatever a reply names
             // since (#1429). A Project counts no Keep.
@@ -463,59 +525,6 @@ impl Vault {
                     });
         }
         Ok(known)
-    }
-}
-
-impl Vault {
-    /// The groups of `owner`'s `table` that another document of `owner`
-    /// hides or a reply of `owner` names now, by shown id; `None` while
-    /// a record does not open, as it may. Read from the summaries after
-    /// taking in what other handles stored, never this handle's copy
-    /// (Decision 77); `.lock` held.
-    fn hidden_elsewhere(
-        &self,
-        document: &Document,
-        owner: &Owner,
-        table: &NamesTable,
-    ) -> Result<Option<std::collections::HashSet<String>>, VaultError> {
-        self.rescan()?;
-        let state = self.state();
-        if !state.manifest.documents.damaged.is_empty()
-            || !state.manifest.replies.damaged.is_empty()
-        {
-            return Ok(None);
-        }
-        let in_owner = |id: &str| match owner {
-            Owner::Project(project) => (state.manifest.documents.ok.get(id))
-                .is_some_and(|entry| entry.summary.project.as_deref() == Some(project.as_str())),
-            Owner::Document(own) => id == own.as_str(),
-        };
-        let documents = (state.manifest.documents.ok.values())
-            .map(|entry| &entry.summary)
-            .filter(|summary| summary.id != document.id && in_owner(&summary.id))
-            .flat_map(|summary| &summary.hidden);
-        // Every reply of the owner: a Project's own, and those of the
-        // documents in it now, whichever member it was pasted in.
-        let replies = (state.manifest.replies.ok.values())
-            .map(|entry| &entry.summary)
-            .filter(|summary| match (&summary.owner, owner) {
-                (ReplyOwner::Project(of), Owner::Project(project)) => of == project.as_str(),
-                (ReplyOwner::Project(_), Owner::Document(_)) => false,
-                (ReplyOwner::Document(of), _) => in_owner(of),
-            })
-            .flat_map(|summary| &summary.names);
-        Ok(Some(
-            (documents.chain(replies))
-                .filter_map(|id| table.shown_id(id).map(str::to_string))
-                .collect(),
-        ))
-    }
-
-    /// Whether `document`, as stored, is Ready now: the connector's
-    /// receipt reads again a text that sends `left_off` wordings, as one
-    /// another document began to name since stops it; `.lock` held.
-    pub(super) fn still_ready(&self, document: &Document) -> Result<bool, VaultError> {
-        Ok(document.readiness(&self.known_of(document)?) == Readiness::Ready)
     }
 }
 

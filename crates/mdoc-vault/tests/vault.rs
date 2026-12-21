@@ -701,6 +701,7 @@ fn names_in_use_reads_another_handles_save() {
     let owner = Owner::Project(p.id.clone());
     assert!(second.names_in_use(&owner).unwrap().is_empty());
     let applied = vec![SavedApplied {
+        form_of: None,
         id: 1,
         range: 0..8,
         name: NameRef {

@@ -5,7 +5,7 @@
 //! Document in its place that is reviewed like any other.
 mod common;
 
-use common::{Folder, KEY, Person, new_document, new_project, person, seed};
+use common::{Folder, KEY, Person, copied_now, handed, new_document, new_project, person, seed};
 use mdoc_vault::{
     DocumentOrigin, Fault, FaultHook, NewReply, ObjectKind, Owner, Readiness, ReplyOwner,
     SourceKind, Stage, Vault, VaultError,
@@ -166,6 +166,7 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
             person("PERSON_2", &["Boris Ivanov"]),
         ],
     );
+    handed(&vault, &memo, "PERSON_1 and PERSON_2.");
     let id = reply(
         &vault,
         ReplyOwner::Project(memo.clone()),
@@ -240,6 +241,7 @@ fn an_unfiled_reply_promotes_into_unfiled_with_its_names() {
             person("PERSON_3", &["Carl Diaz"]),
         ],
     );
+    copied_now(&vault, &note);
     let id = reply(
         &vault,
         ReplyOwner::Document(note.clone()),

@@ -71,9 +71,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   (Decision 34): `names_in_use` is the union of `DocumentSummary.names`,
   the ids each saved review's wordings, applied occurrences and
   assignments refer to, kept in the manifest (format 3) as its other
-  summaries are; the host adds its open reviews' ids. An exclusion, a
-  `left_off` reference, an `owners` pair and a wording with no mention
-  use no name.
+  summaries are; the host adds its open reviews' ids. An exclusion, an
+  `owners` pair and a wording with no mention use no name.
 - A reply's tokens do not count (Decision 34).
 - The Project page's Add a name is `name_wordings` with a guessed
   category: unused until a document names it, and proposed meanwhile.

@@ -62,7 +62,7 @@ impl DocumentView {
     }
     pub(crate) fn known_identities(&self) -> Restorable {
         let review = &self.pii.review;
-        let off = self.left_off();
+        let off = self.not_names();
         let mut names = review.names().names();
         for name in &mut names {
             let id = name.id.clone();
@@ -81,11 +81,11 @@ impl DocumentView {
             .collect();
         Restorable { names, pending }
     }
-    /// Pending mentions as readiness counts them: a wording an Undo left
-    /// off here is proposed but excused (#1527 Decision 55).
+    /// Pending mentions as readiness counts them: a wording marked Not a
+    /// name here is excused.
     pub(crate) fn pending(&self) -> usize {
         let review = &self.pii.review;
-        let off = self.left_off();
+        let off = self.not_names();
         (review.variants().iter())
             .filter(|variant| {
                 let key = review.identity(variant.identity).map(|i| i.key.as_str());
@@ -94,27 +94,16 @@ impl DocumentView {
             .map(|variant| variant.mentions.len())
             .sum()
     }
-    /// Whether a name's wording is one an Undo left off here (#1527
-    /// Decision 55) or one this document took off as Not a name, by the
-    /// name's group and the wording.
-    fn left_off(&self) -> impl Fn(&str, &str) -> bool {
+    /// Whether a name's wording is one this document took off as Not a
+    /// name, by the name's group and the wording.
+    fn not_names(&self) -> impl Fn(&str, &str) -> bool {
         let review = &self.pii.review;
         let door = review.names();
         let group = {
             let door = door.clone();
             move |key: &str| door.shown(key).map(|root| root.id)
         };
-        // A Redo, or a new mark, of a wording marks it again: it is left
-        // off no more.
-        let marks = review.marks();
-        let held = review.marks_hold(&marks);
-        let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
-            .filter(|left| !held(left))
-            .filter_map(|left| {
-                let wording = door.name(&left.name)?.text(&left.wording)?.clone();
-                Some((group(&left.name)?, wording))
-            })
-            .collect();
+        let mut left_off: Vec<(String, Arc<str>)> = Vec::new();
         // Not a name is the document's own mark: its wording is not
         // counted, whatever other documents do (names-saved.md).
         left_off.extend(
@@ -138,8 +127,21 @@ impl DocumentView {
         if self.project.link().is_none() {
             excused.extend(review.kept_mentions().into_iter().map(|(range, ..)| range));
         }
-        RestoreMap::from_restorable(self.known_identities())
-            .known_names_except(self.editor.read(cx).text(), &excused)
+        // Its replaced occurrences hold aliases: a lone word is never read
+        // in one, nor anywhere else by an alias's spelling (#1958); a
+        // wording one covers in part counts (#1955, decision 11).
+        let marks = mdoc_pii::restore::Marks {
+            replaced: (review.applied().iter())
+                .map(|applied| (applied.range.clone(), applied.step.original()))
+                .collect(),
+            excused,
+        };
+        let names = RestoreMap::from_restorable(self.known_identities());
+        mdoc_pii::restore::unmarked(self.editor.read(cx).text(), &names, &marks)
+    }
+    /// Whether the review shows nothing to act on: no proposal and no Keep.
+    pub(crate) fn shows_nothing(&self) -> bool {
+        self.pii.review.remaining() == 0 && self.kept_entries().is_empty()
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.
@@ -323,15 +325,52 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
-        if count > 0 {
-            crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
+        // The window runs the exit: the Vault's for a saved document.
+        cx.emit(crate::workspace::TabEvent::ReplaceClipboard(text));
+    }
+    /// Replace Known Names in Clipboard for a document not saved yet: over
+    /// its own table, the record kept for its first save. `None` when it
+    /// has no table of its own.
+    pub(crate) fn replace_clipboard_unsaved(
+        &mut self,
+        text: &str,
+    ) -> Option<Result<mdoc_vault::exits::Replaced, usize>> {
+        let table = self.pii.memory_names()?.table();
+        let replaced = mdoc_vault::exits::clipboard(&table, text);
+        if let Ok(done) = &replaced {
+            self.pii.keep_exit(done.aliases.clone());
         }
+        Some(replaced)
+    }
+    /// `text` left a document not saved yet as it is: the aliases it
+    /// carried over its table in memory, kept for its first save.
+    pub(crate) fn keep_left(&mut self, text: &str) {
+        if let Some(names) = self.pii.memory_names() {
+            let aliases = mdoc_vault::exits::carried(&names.table(), text, &[]);
+            self.pii.keep_exit(aliases);
+        }
+    }
+    /// What came of Replace Known Names in Clipboard: the text written, or
+    /// why nothing was (#1955 Q3).
+    pub(crate) fn clipboard_replaced(
+        &mut self,
+        replaced: Result<(String, usize), ClipboardRefused>,
+        cx: &mut Context<Self>,
+    ) {
         let source = self.project.link().map_or_else(
             || crate::i18n::t(text::THIS_DOCUMENT).to_string(),
             |l| format!("“{}”", l.name),
         );
-        let notice = text::pseudonymized_clipboard(count, &source);
+        let notice = match replaced {
+            Ok((replaced, count)) => {
+                if count > 0 {
+                    crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
+                }
+                text::pseudonymized_clipboard(count, &source)
+            }
+            Err(ClipboardRefused::Left(left)) => text::clipboard_left_names(left, &source),
+            Err(ClipboardRefused::Unrecorded) => text::CLIPBOARD_NOT_RECORDED.into(),
+        };
         self.show_clipboard_notice(notice, cx);
     }
     /// Edit › Restore Clipboard: the shelf's Restore with this
@@ -354,7 +393,17 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let restored = crate::shelf::restore_clipboard(&text, names);
+        // The window reads it as a reply to this document (correction 6).
+        cx.emit(crate::workspace::TabEvent::RestoreClipboard(text));
+    }
+    /// What came of Restore Clipboard over the clipboard's `text`.
+    pub(crate) fn clipboard_restored(
+        &mut self,
+        text: &str,
+        restored: mdoc_pii::restore::RestoredText,
+        cx: &mut Context<Self>,
+    ) {
+        let restored = crate::shelf::ClipboardRestore::of(restored);
         if restored.text != text {
             crate::app::clipboard::write(
                 cx,
@@ -446,4 +495,13 @@ impl DocumentView {
 /// Some name of `names` holds a wording: one a restore map takes.
 pub(crate) fn knows_a_wording(names: &[mdoc_pii::names::NameView]) -> bool {
     names.iter().any(|name| !name.wordings.is_empty())
+}
+
+/// Why Replace Known Names in Clipboard wrote nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClipboardRefused {
+    /// This many known names would stay written out.
+    Left(usize),
+    /// Its record could not be written.
+    Unrecorded,
 }

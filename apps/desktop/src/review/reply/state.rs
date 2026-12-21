@@ -2,9 +2,9 @@
 //! from the tab's door, and what each edit asks the tab to do.
 use crate::review::text;
 use mdoc_pii::names::NameView;
-use mdoc_pii::restore::{Origin, RestoreMap, RestoredText};
-use mdoc_vault::Reply;
-use std::{collections::HashMap, ops::Range};
+use mdoc_pii::restore::{RestoreMap, RestoredText};
+use mdoc_vault::{Reply, ReplyChange, Votes, replies};
+use std::ops::Range;
 
 /// What the document view carries out for a reply-box transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,9 +20,9 @@ pub(crate) enum ReplyEffect {
 /// The tab's AI reply as pasted, and its restoration from the names its
 /// door gives now, read with the reply it saved: a saved box restores its
 /// stored tokens from its owner's table, as its Reply page does, and an
-/// edit that keeps the reply keeps the ids its aliases bind there, as its
-/// save will; only an alias new to the reply is read from the door
-/// (names-replies.md, Restoring). The text stays as pasted.
+/// edit keeps the binding of each token it leaves alone, as its save
+/// will; a new token reads by the exit records' votes (names-replies.md,
+/// Restoring). The text stays as pasted.
 #[derive(Default)]
 pub(crate) struct ReplyBox {
     text: String,
@@ -43,12 +43,15 @@ pub(crate) struct ReplyBox {
     saved: Option<(Option<String>, u64)>,
     /// The AI Reply as the Vault holds it, its tokens as read when saved.
     stored: Option<Stored>,
-    /// Bumped whenever `stored` or `origin` changes.
+    /// Bumped whenever `stored` or `votes` changes.
     stored_at: u64,
-    /// Where the document's handed-out aliases came from, as the Vault
-    /// read it last: an alias new to the reply reads by it, as its save
-    /// will (#1781). Until read, any holder.
-    origin: Origin,
+    /// The exit records its document's place reads a reply by, as the
+    /// Vault read them last: a new token reads by them, as its save will
+    /// (#1955 decision 9). Until read, none: no token names anyone.
+    votes: Votes,
+    /// Since its last save the whole reply was pasted over, or pasted into
+    /// an empty box: its next save keeps no binding (decision 9.5).
+    replaced: bool,
 }
 
 /// The saved reply, the table it restores from and whether an edit keeps it.
@@ -89,6 +92,9 @@ impl ReplyBox {
             return Vec::new();
         }
         let had = self.exists();
+        if !had {
+            self.replaced = true;
+        }
         self.text = text.to_owned();
         self.revision += 1;
         self.next = 0;
@@ -123,9 +129,27 @@ impl ReplyBox {
         (self.exists() && !current).then(|| (self.text.clone(), self.revision))
     }
 
+    /// A paste covered the whole reply: it is a new reply's text, keeping
+    /// no binding.
+    pub(crate) fn pasted_over(&mut self) {
+        self.replaced = true;
+    }
+
+    /// How its text changed since its last save.
+    pub(crate) fn change(&self) -> ReplyChange {
+        if self.replaced {
+            ReplyChange::Replaced
+        } else {
+            ReplyChange::Edit
+        }
+    }
+
     /// `reply` saved this box's text at `revision`, read against the
     /// door's table.
     pub(crate) fn mark_saved(&mut self, reply: &Reply, revision: u64) {
+        if revision == self.revision {
+            self.replaced = false;
+        }
         if self.exists() {
             self.saved = Some((Some(reply.id.clone()), revision));
             self.set_stored(Some(Stored {
@@ -145,10 +169,10 @@ impl ReplyBox {
         }
     }
 
-    /// The document's [`Origin`] as the Vault holds it now.
-    pub(crate) fn set_origin(&mut self, origin: Origin) {
-        if self.origin != origin {
-            self.origin = origin;
+    /// The votes of its document's place as the Vault holds them now.
+    pub(crate) fn set_votes(&mut self, votes: Votes) {
+        if self.votes != votes {
+            self.votes = votes;
             self.stored_at += 1;
         }
     }
@@ -173,10 +197,19 @@ impl ReplyBox {
 
     /// Whether its text is as reply `id` saved it, and was read by a table
     /// that is not its document's: `id` gone, nothing here reads it right.
+    /// A Project's reply is read elsewhere once its document is no longer
+    /// there, a move undone since its save included (#2014, the search's
+    /// 3305000064). Votes that could not be read name no place: not
+    /// elsewhere (reader S on #2014).
     pub(crate) fn read_elsewhere(&self, id: &str) -> bool {
+        let left = |stored: &Stored| match &stored.reply.owner {
+            mdoc_vault::ReplyOwner::Project(project) => (self.votes.owner.as_ref())
+                .is_some_and(|owner| *owner != mdoc_vault::Owner::Project(project.clone())),
+            mdoc_vault::ReplyOwner::Document(_) => false,
+        };
         self.saved_id().as_deref() == Some(id)
             && self.unsaved().is_none()
-            && self.stored.as_ref().is_none_or(|stored| !stored.kept)
+            && (self.stored.as_ref()).is_none_or(|stored| !stored.kept || left(stored))
     }
 
     /// Whether it holds the text of a reply deleted since.
@@ -227,7 +260,7 @@ impl ReplyBox {
             kept,
         }) = &self.stored
         else {
-            return self.read_new(names, &HashMap::new());
+            return self.read_new(names, &[]);
         };
         if self.unsaved().is_none() && reply.markdown == self.text {
             let read: Vec<_> = (reply.tokens.iter())
@@ -236,23 +269,25 @@ impl ReplyBox {
             let names = own.as_deref().unwrap_or(names);
             return RestoreMap::restore_tokens(names, &self.text, &read);
         }
-        if !kept {
-            return self.read_new(names, &HashMap::new());
+        if self.replaced {
+            return self.read_new(names, &[]);
         }
-        let tokens = reply.tokens.iter();
-        let bound = RestoreMap::kept(
-            &reply.markdown,
-            tokens.map(|token| (token.start..token.end, token.name.as_deref())),
-        );
-        // As its save reads it: from the owner's table as reread.
-        self.read_new(own.as_deref().unwrap_or(names), &bound)
+        // An edit keeps the names of the tokens it left alone, under
+        // another owner too (correction 3).
+        let bound = replies::kept(&reply.markdown, &reply.tokens, &self.text);
+        // As its save reads it: from the owner's table as reread, or where
+        // the document is now once the edit is a new reply's.
+        match kept {
+            true => self.read_new(own.as_deref().unwrap_or(names), &bound),
+            false => self.read_new(names, &bound),
+        }
     }
 
     /// The box's text restored as its save reads it: `kept` binds the
-    /// aliases the reply it saved bound, and an alias new to it reads by
-    /// the document's origin.
-    fn read_new(&self, names: &[NameView], kept: &HashMap<&str, Option<&str>>) -> RestoredText {
-        let read = RestoreMap::read_reply_from(names, &self.text, kept, &self.origin);
+    /// places the reply it saved left alone, and a new token reads by the
+    /// votes.
+    fn read_new(&self, names: &[NameView], kept: &[replies::Read]) -> RestoredText {
+        let read = replies::read(names, &self.votes, &self.text, kept);
         RestoreMap::restore_tokens(names, &self.text, &read)
     }
 
@@ -320,31 +355,6 @@ mod tests {
         }]
     }
 
-    /// Codex on #1724, P1: a forgotten name's custom alias stays as
-    /// written in the box, as on the saved page; it is never read as a
-    /// looser spelling of another name's alias.
-    #[test]
-    fn a_forgotten_custom_alias_is_no_spelling_of_another_alias() {
-        let mut names = anna();
-        names.push(NameView {
-            id: "b".into(),
-            alias: "PERSON-1".into(),
-            custom: true,
-            earlier: Vec::new(),
-            category: Category::Person,
-            wordings: Vec::new(),
-            held: Vec::new(),
-            corrected: Vec::new(),
-            forgotten: true,
-            merged_into: None,
-        });
-        let mut reply = ReplyBox::default();
-        reply.edited("PERSON-1 paid PERSON_1.", false);
-        reply.refresh(names);
-        assert_eq!(reply.restored().text, "PERSON-1 paid Anna Petrova.");
-        assert_eq!(reply.restored().unresolved.len(), 1);
-    }
-
     /// Codex on #1738, P2: a reply read with a table its door has not
     /// followed yet, another handle having moved its document between the
     /// two, restores from that table, as its Reply page does.
@@ -373,47 +383,5 @@ mod tests {
         reply.reread(stored, Some(boris), true);
         reply.refresh(anna());
         assert_eq!(reply.restored().text, "Boris Ivanov wrote.");
-    }
-
-    /// Codex on #1826, P1 4: the box's edit reads its kept alias with the
-    /// table it reread, as its save does: there Boris holds `PERSON_1`,
-    /// which the move gave away, so it names no one, though the door still
-    /// has Anna holding it.
-    #[test]
-    fn an_edit_with_a_table_its_door_lags_reads_as_its_save() {
-        let mut there = anna();
-        there[0].alias = "PERSON_2".into();
-        there.push(NameView {
-            id: "b".into(),
-            alias: "PERSON_1".into(),
-            wordings: vec![("1".into(), "Boris Ivanov".into())],
-            ..anna().remove(0)
-        });
-        let mut reply = ReplyBox::default();
-        reply.edited("PERSON_1 wrote.", false);
-        let stored = Reply {
-            id: "r".into(),
-            owner: mdoc_vault::ReplyOwner::Document("d".into()),
-            title: String::new(),
-            source_app: None,
-            markdown: "PERSON_1 wrote.".into(),
-            created: 0,
-            tokens: vec![mdoc_vault::NameToken {
-                start: 0,
-                end: 8,
-                name: Some("a".into()),
-            }],
-        };
-        let (_, revision) = reply.unsaved().unwrap();
-        reply.mark_saved(&stored, revision);
-        reply.reread(stored, Some(there), true);
-        let handed = HashMap::from([("PERSON_1".to_string(), None)]);
-        reply.set_origin(Origin {
-            handed,
-            ..Default::default()
-        });
-        reply.edited("PERSON_1 wrote again.", false);
-        reply.refresh(anna());
-        assert_eq!(reply.restored().text, "PERSON_1 wrote again.");
     }
 }

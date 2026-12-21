@@ -185,3 +185,44 @@ fn the_shelf_s_settings_keeps_an_open_page_open(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|_, cx| assert!(tabs.read(cx).settings.read(cx).open));
 }
+
+/// A saved channel change requests an automatic recheck. Cancelling the
+/// download must not offer the old channel's release again.
+#[gpui::test]
+fn cancelling_a_download_after_opting_out_withdraws_the_beta(cx: &mut TestAppContext) {
+    use crate::app::updater::{self, Asset, Install, UpdateAvailable, UpdateState};
+    let (_tabs, cx) = boot(cx, Session::default());
+    cx.update(|_, cx| {
+        let version = "9.0.0-beta.1".to_owned();
+        let mut state = UpdateState::default();
+        state.eligibility = Some(Ok(()));
+        state.available = Some(UpdateAvailable {
+            version: version.clone(),
+            html_url: String::new(),
+            notes: String::new(),
+            dmg: Some(Asset {
+                url: String::new(),
+                size: 100,
+            }),
+            checksums: Some(String::new()),
+        });
+        state.install = Install::Downloading {
+            version,
+            received: 1,
+            total: 100,
+            progress: Default::default(),
+        };
+        cx.set_global(state);
+        updater::preferences_changed(mdoc_store::settings::UpdatesConfig::default(), cx);
+        updater::cancel_install(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let state = updater::state(cx);
+        assert!(
+            state.installable().is_err(),
+            "beta offered after opting out"
+        );
+        assert!(state.available.is_none());
+    });
+}

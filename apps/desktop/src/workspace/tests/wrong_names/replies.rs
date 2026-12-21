@@ -35,6 +35,7 @@ fn a_reply_in_an_earlier_alias_restores_once_saved(cx: &mut TestAppContext) {
         view.review_changed(cx);
     });
     settle(cx);
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 signed for ORG_1.", window, cx)
     });
@@ -89,6 +90,9 @@ fn a_pasted_reply_restores_another_members_alias(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(first, window, cx));
     cx.run_until_parked();
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
+    // The member that uses PERSON_2 was copied too.
+    copy_text(&cx_view(&tabs, cx, second), cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 was paid by PERSON_2.".into(),
     ));
@@ -142,6 +146,7 @@ fn a_second_member_cannot_give_its_name_an_alias_the_first_took(cx: &mut TestApp
         assert!(view.rename_identity(id, "CLIENT", cx).is_err());
         assert_eq!(view.pii.review().identity(id).unwrap().alias, "ORG_1");
     });
+    copy_text(&first, cx);
     first.update_in(cx, |view, window, cx| {
         view.fill_reply("ORG_1 agrees.", window, cx)
     });
@@ -189,6 +194,7 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
         &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
     );
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
     });
@@ -202,6 +208,7 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
     settle(cx);
     // An edit while merged: the box saves its text as it stands.
     let merged = view.read_with(cx, |view, _| view.reply.text().to_owned());
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply(&format!("{merged} Today."), window, cx)
     });
@@ -277,8 +284,8 @@ fn boxed(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> (String, St
 /// and its text stays as pasted. Saved, it reads its stored tokens as its
 /// Reply page does: a token that named no one at its save stays
 /// unrecognized, an alias given to that spelling since notwithstanding,
-/// until an edit reads it again (names-replies.md, Restoring; Codex on
-/// #1731, P1 3).
+/// and an edit that leaves it alone keeps it so (names-replies.md,
+/// Restoring; Codex on #1731, P1 3; #1955 correction 3).
 #[gpui::test]
 fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -296,6 +303,7 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
         (alias("Boris Ivanov"), alias("Carl Berg"))
     });
     let reply = format!("PAYER paid {carl}.");
+    copy_text(&second, cx);
     first.update_in(cx, |view, window, cx| view.fill_reply(&reply, window, cx));
     settle(cx);
     let id = (first.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
@@ -327,10 +335,10 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     assert_eq!(boxed(&first, cx), (reply.clone(), merged.into()));
     assert_eq!(page(cx), merged);
 
-    // An edit reads the spelling again, as its save will.
+    // An edit keeps each token it leaves alone: no exit carried `PAYER`.
     let edited = format!("{reply} Done.");
     first.update_in(cx, |view, window, cx| view.fill_reply(&edited, window, cx));
-    let read = "Boris Ivanov paid Boris Ivanov. Done.";
+    let read = "PAYER paid Boris Ivanov. Done.";
     assert_eq!(boxed(&first, cx), (edited.clone(), read.into()), "pending");
     settle(cx);
     assert_eq!(boxed(&first, cx), (edited, read.into()), "saved");
@@ -352,6 +360,7 @@ fn the_box_of_a_letter_that_left_follows_its_replys_project(cx: &mut TestAppCont
     };
     let carl = second.read_with(cx, |view, _| alias(view, "Carl Berg"));
     let reply = format!("{carl} agreed.");
+    copy_text(&second, cx);
     first.update_in(cx, |view, window, cx| view.fill_reply(&reply, window, cx));
     settle(cx);
     let tab = tabs.read_with(cx, |tabs, _| tabs.tabs.active());
@@ -374,6 +383,7 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let names = [("Boris Ivanov", Person)];
     let (tabs, cx, first, _, project) = two_members(cx, dir.path(), ("Boris Ivanov paid.", &names));
+    copy_text(&first, cx);
     first.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_2 paid PERSON_1.", window, cx)
     });
@@ -395,8 +405,9 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
 }
 
 /// Anna's document, Unfiled, and Boris's Project, where PERSON_1 is
-/// Boris and Anna another name, so a move gives hers a new alias; then the
-/// box filled with "PERSON_1 replied." and saved.
+/// Boris and Anna another name, so a move gives hers a new alias; each
+/// copied where it is, then the box filled with "PERSON_1 replied." and
+/// saved.
 fn anna_reply_and_boris_project(
     cx: &mut VisualTestContext,
     tabs: &Entity<Workspace>,
@@ -412,6 +423,8 @@ fn anna_reply_and_boris_project(
         &[("Boris Ivanov", Person), ("Anna Petrova", Person)],
     );
     let project = new_project(tabs, cx, other);
+    // Copied there, where Boris is PERSON_1.
+    copy_text(&cx_view(tabs, cx, other), cx);
     let tab = open_applied(
         tabs,
         cx,
@@ -422,6 +435,8 @@ fn anna_reply_and_boris_project(
     );
     settle(cx);
     let view = active(tabs, cx);
+    // Copied Unfiled, where Anna is PERSON_1.
+    copy_text(&view, cx);
     if fill_first {
         view.update_in(cx, |view, window, cx| {
             view.fill_reply("PERSON_1 replied.", window, cx)
@@ -432,10 +447,10 @@ fn anna_reply_and_boris_project(
 }
 
 /// A reply saved, then its document moved into a Project where its alias
-/// is someone else's: it keeps the name its tokens bind, in the box, Copy reply and the Reply page alike (names-replies.md,
-/// Restoring; #1527 Decision 59; Codex on #1731, P1 3). An edit's token of
-/// that alias, which the move gave away, names no one, as its save does
-/// (#1826).
+/// is someone else's: it keeps the name its tokens bind, in the box, Copy
+/// reply and the Reply page alike (names-replies.md, Restoring; #1527
+/// Decision 59; Codex on #1731, P1 3). An edit keeps the binding of a
+/// token it leaves alone, as its save does (#1955 correction 3).
 #[gpui::test]
 fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -458,11 +473,15 @@ fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
-    // An edit, before and after its save.
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 replied again.", window, cx)
+    // An edit typed in the box, before and after its save: its token is
+    // left alone, so it keeps Anna.
+    view.update(cx, |view, cx| {
+        let editor = view.reply_box().cloned().expect("the box");
+        let at = "PERSON_1 replied".len();
+        editor.update(cx, |editor, cx| editor.replace_range(at..at, " again", cx));
     });
-    let again = "PERSON_1 replied again.";
+    cx.run_until_parked();
+    let again = "Anna Petrova replied again.";
     assert_eq!(boxed(&view, cx).1, again, "the edit, pending");
     settle(cx);
     assert_eq!(boxed(&view, cx).1, again, "the edit, saved");
@@ -472,8 +491,9 @@ fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
 }
 
 /// A box filled after its document moved into a Project where its alias
-/// is someone else's restores no one for it: nothing recorded says which
-/// table the text was copied in (#1781, replacing #1527 Decision 57).
+/// is someone else's restores no one for it: the letter's copy carried it
+/// for Anna, the Project's member's for Boris, and they disagree (#1955
+/// decision 9; #1781, replacing #1527 Decision 57).
 #[gpui::test]
 fn a_reply_filled_after_a_move_restores_no_one_for_a_colliding_alias(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -686,6 +706,7 @@ fn a_move_where_a_name_was_forgotten_asks_and_a_move_back_restores_it(cx: &mut T
     move_tab(&tabs, cx, tab, None);
     settle(cx);
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied.", window, cx)
     });
@@ -800,6 +821,7 @@ fn a_projects_reply_restores_from_its_project_after_its_document_left(cx: &mut T
     let project = new_project(&tabs, cx, tab);
     settle(cx);
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied.", window, cx)
     });
@@ -829,6 +851,7 @@ fn a_projects_reply_restores_from_its_project_after_its_document_left(cx: &mut T
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
 
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied again.", window, cx)
     });
@@ -952,6 +975,7 @@ fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut
         &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
     );
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
     });
@@ -964,11 +988,13 @@ fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut
     });
     settle(cx);
     // Written while they were one: one alias for both.
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_2 owes PERSON_2. Today.", window, cx)
     });
     settle(cx);
     let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| view.fill_reply("", window, cx));
     settle(cx);
     view.update_in(cx, |view, window, cx| {
@@ -996,6 +1022,7 @@ fn a_merged_members_token_restores_its_groups_primary_wording(cx: &mut TestAppCo
     let dir = tempfile::tempdir().unwrap();
     let names = [("A. Petrova", Person)];
     let (tabs, cx, _, second, project) = two_members(cx, dir.path(), ("A. Petrova paid.", &names));
+    copy_text(&second, cx);
     second.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_2 paid.", window, cx)
     });
@@ -1040,6 +1067,8 @@ fn a_box_whose_reply_is_gone_never_names_someone_else(cx: &mut TestAppContext) {
         let memo = open(cx, "memo.md", "Clara Moss met Dmitry Orlov.", &people);
         let joined = new_project(&tabs, cx, memo);
         settle(cx);
+        // The receipt, which uses PERSON_2, was copied.
+        copy_text(&cx_view(&tabs, cx, receipt), cx);
         tabs.update_in(cx, |tabs, window, cx| tabs.activate(lease, window, cx));
         let view = active(&tabs, cx);
         view.update_in(cx, |view, window, cx| {
@@ -1181,4 +1210,122 @@ fn a_name_given_at_an_open_is_kept_with_what_is_decided_about_it(cx: &mut TestAp
         }
         assert_eq!(names(cx).names().len(), held);
     }
+}
+
+/// #1955 decision 10: Paste AI Reply in a member copied for AI restores no
+/// one for an alias only a member never copied uses, never by its holder;
+/// Who is on the Reply page names it there.
+#[gpui::test]
+fn a_pasted_alias_no_exit_carried_restores_no_one_until_who_is(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, first);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Boris Ivanov paid.",
+        &[("Boris Ivanov", Person)],
+    );
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(first, window, cx));
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    copy_text(&view, cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "PERSON_1 was paid by PERSON_2.".into(),
+    ));
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), "Anna Petrova was paid by PERSON_2.");
+
+    let id = id_again(&tabs, cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_alias_menu(id, "PERSON_2".into(), gpui::Point::default(), window, cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.update(|_, cx| tabs.read(cx).reply_menu.is_some()),
+        "the menu"
+    );
+    // Boris chosen from it, as the menu offers him.
+    let choices = vault(&tabs, cx).reply_choices(&id_again(&tabs, cx), "PERSON_2");
+    let boris = (choices.unwrap().into_iter())
+        .find(|choice| choice.wording == "Boris Ivanov")
+        .unwrap()
+        .name;
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.choose_alias_name(boris, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        page_text(&tabs, cx),
+        "Anna Petrova was paid by Boris Ivanov."
+    );
+}
+
+/// The id of the reply the Reply page shows.
+fn id_again(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    cx.update(|_, cx| tabs.read(cx).reply_page.as_ref().unwrap().id().to_string())
+}
+
+/// Review of #2014, finding 7: a hand copy's record reads its aliases as
+/// the tab showed them when it was copied. A move that lands before the
+/// record is written, into a Project where its alias is another person's,
+/// never makes the record name that one.
+#[gpui::test]
+fn a_hand_copy_records_its_aliases_as_they_were_copied(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    let receipt = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Boris Ivanov paid.",
+        &[("Boris Ivanov", Person)],
+    );
+    let project = new_project(&tabs, cx, receipt);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &[("Anna Petrova", Person)],
+    );
+    settle(cx);
+    let view = active(&tabs, cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(lease, cx).unwrap());
+    let vault = vault(&tabs, cx);
+    let own = mdoc_vault::Owner::Document(document.as_str().to_string());
+    let anna = vault.names(&own).unwrap().table().views()[0].id.clone();
+    // Copied; the move into the Brief, where PERSON_1 is Boris, is asked
+    // before its record is written.
+    view.update_in(cx, |view, window, cx| {
+        view.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+    });
+    move_tab(&tabs, cx, lease, Some(&project));
+    settle(cx);
+    let records = vault.records(document.as_str()).unwrap();
+    let person_1: Vec<_> = (records.iter().flat_map(|r| &r.aliases))
+        .filter(|handed| handed.alias == "PERSON_1")
+        .map(|handed| handed.name.clone())
+        .collect();
+    assert_eq!(person_1, [Some(anna)]);
 }

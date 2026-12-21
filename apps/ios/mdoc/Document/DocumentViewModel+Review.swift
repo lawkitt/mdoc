@@ -123,7 +123,8 @@ extension DocumentViewModel {
     /// Replace or Keep in the bar's scope, then on to the next undecided
     /// candidate; the last decision ends review with All reviewed.
     func decideCurrent(_ decision: Decision) {
-        guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        guard let candidate = reviewedCandidate, !reviewWaitsForJob(), decision != .keep || offersKeep
+        else { return }
         // A decided name changes in place, as the card's Keep instead and
         // Replace instead do (ADR 0101), from the long press, K and Return
         // too (#678); deciding it as it is changes nothing.
@@ -171,7 +172,8 @@ extension DocumentViewModel {
     /// A state pill in the full view: that one mention changes, and the bar
     /// stays where it is.
     func decideMention(_ id: CandidateID, _ decision: Decision) {
-        guard let current = reviewedCandidate, !reviewWaitsForJob() else { return }
+        guard let current = reviewedCandidate, !reviewWaitsForJob(), decision != .keep || offersKeep
+        else { return }
         let index = reviewOrder.index(of: current.id)
         guard perform({ try session.decide(id, decision, scope: .this) }) else { return }
         Haptics.decision()
@@ -191,7 +193,8 @@ extension DocumentViewModel {
     /// "Keep instead" or "Replace instead" on a decided card, in the bar's
     /// scope: the card stays, showing its new state, until Next.
     func changeCurrent(_ decision: Decision) {
-        guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        guard let candidate = reviewedCandidate, !reviewWaitsForJob(), decision != .keep || offersKeep
+        else { return }
         let index = reviewOrder.index(of: candidate.id)
         guard perform({ try session.decide(candidate.id, decision, scope: reviewScope) }) else { return }
         Haptics.decision()

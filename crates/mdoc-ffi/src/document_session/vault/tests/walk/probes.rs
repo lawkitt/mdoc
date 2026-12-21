@@ -1,0 +1,225 @@
+//! The walk's own rules, each handed a case it must tell (the fresh
+//! reader's probes on #2014): a letter's script, then a body or a reading
+//! of the probe's own. Each fails on the walk before commit 1b.
+use super::*;
+
+fn walked(script: &str) -> Walk {
+    let mut walk = Walk::new();
+    for step in script.split(" / ") {
+        walk.play(step).unwrap();
+    }
+    walk
+}
+
+/// Rule (b) for one alias of a reply pasted into `letter`'s box.
+fn read_as(walk: &Walk, letter: &str, alias: &str, read: &str) -> Result<(), &'static str> {
+    let place = walk.place_of(letter);
+    let aliases = [alias.to_owned()];
+    let read =
+        walk.a_reply_restores_what_its_exits_carried(&place, Some(letter), &aliases, &[read]);
+    read.map(drop).map_err(|(rule, _)| rule)
+}
+
+/// Rule (a) for `body` sent from `letter`.
+fn sends(walk: &Walk, letter: &str, body: &str) -> Result<(), &'static str> {
+    let views = walk.views().unwrap();
+    let sent = walk.sends_no_word_the_user_did_not_mark(letter, body, &views);
+    sent.map_err(|(rule, _)| rule)
+}
+
+const EVERY: &str = "a reply restores the name every exit carried";
+const DISAGREE: &str = "a reply restores no one where its exits disagree";
+const MARK: &str = "an exit sends no word the user did not mark";
+
+/// Reader item 1: one person carried under two wordings ("Ann Lee",
+/// "Lee") by every exit is restored: votes compare names, not wordings.
+#[test]
+fn a_person_carried_under_two_wordings_is_restored() {
+    let walk = walked(
+        "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
+         / B: move / B: scan Ann Lee|Bob / B: all / A: scan Ann Lee|Bob / A: all / A: copy \
+         / A: move / A: copy",
+    );
+    assert_eq!(read_as(&walk, "A", "PERSON_1", "PERSON_1"), Err(EVERY));
+}
+
+/// Reader item 2: Bob Penrow's `PERSON_1`, copied while Unfiled, speaks
+/// in B's box for no one where B's Project gives `PERSON_1` to Lee Kim;
+/// with B's own copy beside it, the votes disagree (decision 9.2, #1818).
+#[test]
+fn an_alias_another_group_holds_here_restores_no_one() {
+    let start = "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / B: doc Lee Kim ran. Lee sat. \
+                 / A: unfile / A: scan Bob Penrow / A: all / A: copy / B: scan Lee Kim / B: all";
+    for script in [
+        format!("{start} / B: copy / A: back"),
+        format!("{start} / A: back"),
+    ] {
+        let walk = walked(&script);
+        for wrong in ["Lee Kim", "Bob Penrow"] {
+            assert_eq!(
+                read_as(&walk, "B", "PERSON_1", wrong),
+                Err(DISAGREE),
+                "{script}"
+            );
+        }
+        assert_eq!(
+            read_as(&walk, "B", "PERSON_1", "PERSON_1"),
+            Ok(()),
+            "{script}"
+        );
+    }
+}
+
+/// Reader item 3: a forgotten person is never restored, by the walk's own
+/// account of the Forget.
+#[test]
+fn a_forgotten_person_is_not_restored() {
+    let walk = walked(
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Bob / A: all / A: copy \
+         / A: forget Mr Ann Lee",
+    );
+    assert_eq!(
+        read_as(&walk, "A", "PERSON_1", "Mr Ann Lee"),
+        Err("a reply restores no forgotten person")
+    );
+    assert_eq!(read_as(&walk, "A", "PERSON_1", "PERSON_1"), Ok(()));
+}
+
+/// Reader item 4: a known name in capitals leaves unmarked (correction
+/// 11), and a letter holds capitals.
+#[test]
+fn a_name_in_capitals_is_a_word_the_user_did_not_mark() {
+    let walk = walked("A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Bob / A: all");
+    assert_eq!(
+        sends(&walk, "A", "PERSON_1 met PERSON_2. PERSON_1 paid."),
+        Ok(())
+    );
+    assert_eq!(
+        sends(&walk, "A", "PERSON_1 met PERSON_2. LEE paid."),
+        Err(MARK)
+    );
+    assert_eq!(
+        sends(&walk, "A", "MR ANN LEE met PERSON_2. ANN paid."),
+        Err(MARK)
+    );
+    assert!(LETTERS.iter().any(|(text, _)| text.contains("ANN LEE")));
+}
+
+/// Reader item 5: Undo takes a Not a name back, and the word blocks again.
+#[test]
+fn an_undone_not_a_name_excuses_nothing() {
+    let walk = walked(
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Bob / A: all / A: not Lee \
+         / A: undo",
+    );
+    assert_eq!(
+        sends(&walk, "A", "Mr Ann Lee met PERSON_2. Lee paid."),
+        Err(MARK)
+    );
+}
+
+/// Reader item 6: the connector's read is an exit whose aliases vote, and
+/// a reply can be edited and pasted over.
+#[test]
+fn a_connector_read_votes_and_a_reply_is_edited_and_pasted_over() {
+    let mut walk = walked(
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Bob / A: all / A: connector",
+    );
+    assert_eq!(walk.copies.len(), 1);
+    assert_eq!(read_as(&walk, "A", "PERSON_1", "PERSON_1"), Err(EVERY));
+    for step in ["A: reply 0", "A: edit 0", "A: paste 0"] {
+        assert!(walk.play(step).unwrap(), "{step}");
+    }
+    assert_eq!(walk.replies.len(), 1);
+}
+
+/// Reader item 8: a Keep in a Project lets no word leave (decision 11).
+#[test]
+fn a_keep_in_a_project_excuses_nothing() {
+    let walk = walked(
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Bob / A: keep Bob / A: all",
+    );
+    assert_eq!(
+        sends(&walk, "A", "PERSON_1 met Bob. PERSON_1 paid."),
+        Err(MARK)
+    );
+}
+
+/// Reader item 9: an alias where a name was replaced is no word of a
+/// name, though it spells one; and the walk renames to such words.
+#[test]
+fn an_alias_that_spells_a_known_word_is_no_leak() {
+    let walk = walked(
+        "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee|Bob / A: all \
+         / A: rename Bob|Ann",
+    );
+    assert_eq!(
+        sends(&walk, "A", "PERSON_1 met Ann. PERSON_1 paid."),
+        Ok(())
+    );
+    let renames = (0..2000).flat_map(sequence);
+    assert!(
+        renames
+            .into_iter()
+            .any(|step| step.ends_with("|Ann") && step.contains("rename"))
+    );
+}
+
+/// Reader O, item 1: a copy made while Bob was merged into Ann Lee
+/// carried each mention as its own name; unmerged, the two are apart, so
+/// a reply's PERSON_2 reads as no one, never as Bob.
+#[test]
+fn an_exit_votes_for_each_mentions_own_name() {
+    let walk = walked(
+        "A: doc Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all \
+         / A: merge Ann Lee|Bob / A: copy / A: unmerge Ann Lee",
+    );
+    assert_eq!(read_as(&walk, "A", "PERSON_2", "Bob"), Err(DISAGREE));
+}
+
+/// Reader S, P1 (Decision 107): Ann, merged into Bob from another letter,
+/// was one with him when B copied his alias, and is unmerged. That alias
+/// reads as no one now: Bob Hart breaks the rule.
+#[test]
+fn an_alias_copied_while_merged_restores_no_one_once_apart() {
+    let walk = walked(
+        "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
+         / B: scan Bob Hart / B: all / B: list-merge Ann Lee|Bob Hart / B: copy \
+         / B: unmerge Ann Lee",
+    );
+    let copy = walk.copies.last().unwrap();
+    let (alias, ..) = &copy.aliases[0];
+    assert_eq!(read_as(&walk, "B", alias, "Bob Hart"), Err(DISAGREE));
+    assert_eq!(read_as(&walk, "B", alias, alias), Ok(()));
+}
+
+/// Reader T, P1 (#1781): B, copied while Ann was merged into its Bob,
+/// moves to Sale. The move brings Bob alone, never Ann, whom the copy's
+/// alias was only one with.
+#[test]
+fn a_move_brings_no_name_its_copy_was_only_one_with() {
+    let mut walk = walked(
+        "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
+         / B: scan Bob Hart / B: all / B: list-merge Ann Lee|Bob Hart / B: copy",
+    );
+    assert_eq!(walk.play("B: move").map_err(|(rule, _)| rule), Ok(true));
+}
+
+/// Reader U: a chain Bob -> Ann -> Carl, B (Bob only) copied or not, and
+/// Sale's own Ann in Q. B's move brings no wording of Ann's, whom the
+/// copy's alias was only one with; Carl's, the group head, comes with the
+/// record (Decision 4), and B's alias reads it there as it did in Lease.
+#[test]
+fn a_move_brings_no_wording_of_a_name_between_on_the_links() {
+    for copy in ["", " / B: copy"] {
+        let mut walk = walked(&format!(
+            "A: doc Ann Lee called. / B: doc Bob Hart paid. / C: doc Carl Dunn sat. \
+             / A: scan Ann Lee / A: all / B: scan Bob Hart / B: all / C: scan Carl Dunn \
+             / C: all / B: list-merge Bob Hart|Ann Lee / B: list-merge Ann Lee|Carl Dunn{copy} \
+             / Q: doc Ann Lee signed. / Q: scan Ann Lee / Q: all"
+        ));
+        let played = walk.play("B: move").map_err(|(rule, _)| rule);
+        assert_eq!(played, Ok(true), "copy {copy:?}");
+        assert_eq!(walk.play("Q: copy").map_err(|(rule, _)| rule), Ok(true));
+    }
+}

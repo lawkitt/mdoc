@@ -1394,7 +1394,13 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         case .ready?: .ready
         case .notReviewed?: .notReviewed
         case .changedSinceReview?: .changedSinceReview
-        case .namesNotReplaced(let count)?: .namesNotReplaced(Int(count))
+        case .namesNotReplaced(let count)?: switch ffi.writtenOutRemedy(vault: library.vault) {
+            // A known name hidden in part that the review shows nothing
+            // of: Fix the words clears it (#1961). Review opens the
+            // document again, which proposes one written out whole.
+            case .fixWords(let wording, let alias)?: .partlyHidden(wording: wording, alias: alias)
+            case .reopen?, nil: .namesNotReplaced(Int(count))
+            }
         case nil: nil
         }
     }
@@ -1403,7 +1409,6 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// document: its Project's, or its own while Unfiled (#1091 Decision
     /// 4), and the Reply pane shows it.
     func restoreReply(_ reply: String) throws -> DocumentSnapshot {
-        _ = try core { try ffi.restoreReply(reply: reply) }
         // What the reply restores with is saved first, a first save the
         // locked phone held back too, which makes its Vault id (review 4).
         try saveChanges()
@@ -1519,6 +1524,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// document's Project knows.
     func checkSelection(_ range: SourceRange) throws -> SelectionCheck {
         try core { try ffi.checkSelection(vault: library.vault, range: range.textRange) }
+    }
+
+    func recordCopy(_ text: String) {
+        // The text has left already: a record that can't be written
+        // leaves its aliases restoring no one.
+        try? core { try ffi.recordCopy(vault: library.vault, text: text) }
     }
 
     func replaceSelection(_ range: SourceRange) throws -> SelectionReplacement {

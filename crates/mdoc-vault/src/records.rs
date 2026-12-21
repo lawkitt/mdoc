@@ -1,6 +1,7 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
+use crate::names::Owner;
 use mdoc_pii::{Category, names::NameId, saved::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
@@ -346,12 +347,6 @@ pub struct DocumentSummary {
     /// here, a Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
-    /// The names it hides: its replaced occurrences' and its assignments',
-    /// each once, sorted. Another document of its owner may send a wording
-    /// of a group none of them hides written out, if it kept or left it
-    /// off (#1527 Decision 55).
-    #[serde(default)]
-    pub hidden: Vec<NameId>,
 }
 
 impl DocumentSummary {
@@ -369,7 +364,6 @@ impl DocumentSummary {
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
             names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
-            hidden: (document.review.as_ref()).map_or_else(Vec::new, names_hidden),
         }
     }
 }
@@ -389,19 +383,16 @@ fn names_used(review: &SavedReview) -> Vec<NameId> {
             (wording.name.iter())
                 .filter(move |_| mentioned)
                 .map(|r| &r.name)
+                .chain(wording.form_of.iter().filter(move |_| mentioned))
                 .chain(&wording.own)
         })
         .chain(review.applied.iter().map(|applied| &applied.name.name))
-        .chain(review.assignments.iter().map(|assignment| &assignment.name))
-        .collect();
-    names.into_iter().cloned().collect()
-}
-
-/// The names `review` hides: its replaced occurrences' and its
-/// assignments', each once, sorted.
-fn names_hidden(review: &SavedReview) -> Vec<NameId> {
-    let names: std::collections::BTreeSet<&NameId> = (review.applied.iter())
-        .map(|applied| &applied.name.name)
+        .chain(
+            review
+                .applied
+                .iter()
+                .filter_map(|applied| applied.form_of.as_ref()),
+        )
         .chain(review.assignments.iter().map(|assignment| &assignment.name))
         .collect();
     names.into_iter().cloned().collect()
@@ -499,8 +490,8 @@ pub struct ReplySummary {
     pub title: String,
     pub source_app: Option<String>,
     pub created: u64,
-    /// The names its tokens read, each once, sorted: what a `left_off`
-    /// wording of its document is read against (Decision 55).
+    /// The names its tokens read, each once, sorted: an Undo of a mark
+    /// hands back no wording of theirs (Q5 on #1961).
     #[serde(default)]
     pub names: Vec<NameId>,
 }
@@ -521,23 +512,36 @@ impl ReplySummary {
     }
 }
 
-/// One AI handoff of a Document (#1776): the aliases its text carried
-/// and the name each read then. No text, wording, title or time
-/// (docs/specs/names-replies.md, What was handed out).
+/// One exit's record (#1955 decisions 7, 8 and 14): the aliases the text
+/// that left carried and the name each read then, under the table it was
+/// made under. No text, wording, title or time
+/// (docs/specs/names-replies.md, What was handed out). Kept in its
+/// owner's file and in its document's; only a delete removes one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Handoff {
+pub struct ExitRecord {
     pub id: String,
-    /// The Project it left from; `None`: Unfiled. A move keeps it.
+    /// Whose table it was made under. A move keeps it.
+    pub made_under: Owner,
+    /// The document it left from; `None` for text of no document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
+    pub document: Option<String>,
     /// Each alias it carried once, in the order the text gives them.
     pub aliases: Vec<HandedAlias>,
-    /// Not text handed out but a move's entry (#1781): each alias the
-    /// document showed in `project` for a name the table it joined gives
-    /// another name, with that name's id there, none for a forgotten
-    /// one. Text nobody recorded
-    /// reads such an alias as no one while another name holds it.
-    pub moved: bool,
+    /// A connected AI app's read: its request's id, empty until
+    /// milestone 13 gives a delivery one to return. `None` for every other
+    /// exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+}
+
+impl ExitRecord {
+    /// The Project it was made under; `None`: an Unfiled document's.
+    pub fn project(&self) -> Option<&str> {
+        match &self.made_under {
+            Owner::Project(id) => Some(id),
+            Owner::Document(_) => None,
+        }
+    }
 }
 
 /// An alias a handoff carried and the name it read in the table it left
@@ -547,6 +551,10 @@ pub struct HandedAlias {
     pub alias: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<NameId>,
+    /// The other live names `name` was one with then: once one of them
+    /// stands apart, a reply's alias reads no one (the hub's Q1 on #1961).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<NameId>,
 }
 
 /// The user-wide Always and Never lists (Settings › Detection), sealed in

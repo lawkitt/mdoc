@@ -17,7 +17,7 @@ use super::text::neutral_name;
 use crate::workspace::ProjectLink;
 use mdoc_pii::{
     Category,
-    restore::{Restorable, RestoreMap},
+    restore::{Restorable, RestoreMap, RestoredText},
 };
 use mdoc_store::document_id::VaultId;
 use std::time::SystemTime;
@@ -454,13 +454,15 @@ pub(crate) struct ClipboardRestore {
     pub unrecognised: usize,
 }
 
-/// Restore Clipboard: replace one Project's aliases in `text` with their
-/// primary wordings, matching as Restore does. Projects are never mixed.
-pub(crate) fn restore_clipboard(text: &str, names: Restorable) -> ClipboardRestore {
-    let restored = RestoreMap::from_restorable(names).restore_in_place(text);
-    ClipboardRestore {
-        restored: restored.values,
-        unrecognised: restored.unresolved.len(),
-        text: restored.text,
+impl ClipboardRestore {
+    /// Restore Clipboard as the Vault read the text: as a reply to one
+    /// document or Project is read, by the exits that carried its aliases
+    /// (#1955 decision 10, correction 6). Projects are never mixed.
+    pub(crate) fn of(restored: RestoredText) -> Self {
+        Self {
+            restored: restored.values,
+            unrecognised: restored.unresolved.len(),
+            text: restored.text,
+        }
     }
 }

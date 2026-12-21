@@ -100,26 +100,10 @@ impl DocumentSession {
                 continue;
             }
             // This review's own names come through its door, without the
-            // wordings it took off: as Not a name, or by an Undo (#1527
-            // Decision 55) no mark has undone since. An Undo excuses one
-            // only while no other member hides its group, which the Vault
-            // reads from a record: a Project draft has none, so it counts.
+            // wordings it took off as Not a name.
             let review = &document.review.review;
             let door = review.names();
-            let marks = review.marks();
-            let held = review.marks_hold(&marks);
-            let draft_in_project = matches!(&read.1, Some((None, Some(_))));
-            let mut off = review.not_a_name_pairs();
-            off.extend(
-                (review.left_off().iter())
-                    .filter(|_| !draft_in_project)
-                    .filter(|left| !held(left))
-                    .filter_map(|left| {
-                        let name = door.name(&left.name)?;
-                        let wording = name.text(&left.wording)?.to_string();
-                        Some((left.name.clone(), wording))
-                    }),
-            );
+            let off = review.not_a_name_pairs();
             for mut name in door.names() {
                 let id = name.id.clone();
                 (name.wordings).retain(|(_, w)| !off.iter().any(|(k, o)| *k == id && **o == **w));

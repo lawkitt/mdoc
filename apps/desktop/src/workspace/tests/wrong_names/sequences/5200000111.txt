@@ -1,0 +1,7 @@
+# Desktop search on #2014 after commit 5: Anna merged into Boris, document
+# 0 showed her as his alias, Copy text carried it, and the box was filled;
+# the merge's Undo then left the box naming Boris for Anna's words. Main
+# can't make this sequence: it has no Copy text step. Fixed in #1961
+# (commit 5b): a record keeps the names its alias was one with, and a
+# reply reads no one once they stand apart (the hub's Q1).
+(5200000111, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 0, 0, true), op(Merge, 0, 0, true), op(CopyText, 0, 0, true), op(FillBox, 0, 0, true), op(Undo, 0, 0, true), ])

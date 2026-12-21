@@ -1,0 +1,1 @@
+- **Settings switches are centered.** The extra shaded edge under each switch is gone, and the click area stays the same size.

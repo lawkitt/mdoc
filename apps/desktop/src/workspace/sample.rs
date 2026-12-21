@@ -208,6 +208,7 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
         text.push_str(&AGREEMENT[from..start]);
         let alias = &made[name].1;
         applied.push(SavedApplied {
+            form_of: None,
             id: next as u64 + 1,
             range: text.len()..text.len() + alias.len(),
             name: made[name].0[wording].clone(),
@@ -237,6 +238,13 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
             // with no model (review of #1925, finding 2).
             stored.scanned = true;
             stored.set_ready(true);
+        })
+        .map_err(|e| error(&e))?;
+    // Copied for AI once, so its reply restores the names that copy
+    // carried (#1955 decision 9).
+    vault
+        .exit(mdoc_vault::Exit::Copy {
+            document: &document.id,
         })
         .map_err(|e| error(&e))?;
     let mut reply = REPLY.to_string();

@@ -478,6 +478,7 @@ impl Workspace {
                     (text::alias_held(alias), None)
                 }
                 Refusal::Rename(NameError::InvalidAlias) => (text::INVALID_ALIAS.into(), None),
+                Refusal::Rename(NameError::GeneratedAlias) => (text::GENERATED_ALIAS.into(), None),
                 Refusal::Merge {
                     into,
                     error: NameError::OtherCategory,

@@ -102,19 +102,20 @@ impl Vault {
     /// Note that `app` read Document `document` of Project `project` now,
     /// or its part `part`, as [`Vault::text_for_ai_in`] checked it `at`
     /// ([`AiRead::at`](super::AiRead)): only while neither record nor the
-    /// Project's table changed since, under the write lock, so no edit,
-    /// move, exclusion or new name lands between the check and the line. `Ok(None)`: one did, or the
-    /// Document is gone; nothing is written, and the caller reads again.
-    /// `NotFound` once the Project is gone.
-    pub fn record_ai_read(
+    /// Project's table changed since, under the write lock `lock`, so no
+    /// edit, move, exclusion or new name lands between the check and the
+    /// line. `Ok(None)`: one did, or the Document is gone; nothing is
+    /// written, and the caller reads again. `NotFound` once the Project is
+    /// gone. The connector's exit ([`super::Exit::Connector`]).
+    pub(super) fn read_noted(
         &self,
+        lock: &WriteLock<'_>,
         project: &str,
         app: &str,
         document: &str,
         part: Option<usize>,
         at: ReadAt,
     ) -> Result<Option<AiActivity>, VaultError> {
-        let lock = self.write_lock()?;
         let stored = self.load_record::<Project>(project)?;
         let read = match self.load_record::<Document>(document) {
             Err(VaultError::NotFound { .. }) => return Ok(None),
@@ -128,16 +129,6 @@ impl Vault {
         if read.project.as_deref() != Some(project) || read.exclude_from_ai || now_at != at {
             return Ok(None);
         }
-        // Another document's save that starts hiding a name it sends as a
-        // `left_off` or kept wording bumps none of the three (Decision 55;
-        // #1731's review, finding 1).
-        let excused = (read.review.iter()).any(|review| {
-            !review.left_off.is_empty()
-                || (review.exclusions.iter()).any(|e| !e.silent && e.name.is_some())
-        });
-        if excused && !self.still_ready(&read)? {
-            return Ok(None);
-        }
         let entry = AiActivity {
             at: now(),
             app: app_name(app),
@@ -146,7 +137,7 @@ impl Vault {
                 part,
             },
         };
-        self.record_locked(&lock, project, &entry)?;
+        self.record_locked(lock, project, &entry)?;
         Ok(Some(entry))
     }
 
@@ -236,11 +227,25 @@ mod tests {
         let door = vault.names(&Owner::Project(project.clone())).unwrap();
         door.name_wordings(&[(Category::Person, "Anna Petrova")])
             .unwrap();
-        let line = vault.record_ai_read(&project, "Claude", &letter, None, at);
+        let read = |at| {
+            let exit = crate::Exit::Connector {
+                project: &project,
+                app: "Claude",
+                document: &letter,
+                part: None,
+                at,
+                text: "A letter.",
+                request: None,
+            };
+            vault
+                .exit(exit)
+                .map(|exited| exited.and_then(|exited| exited.read))
+        };
+        let line = read(at);
         assert_eq!(line.unwrap(), None, "a name came between check and line");
         let again = vault.text_for_ai_in(&project, &letter).unwrap().at;
         assert_ne!(again, at);
-        let line = vault.record_ai_read(&project, "Claude", &letter, None, again);
+        let line = read(again);
         assert!(line.unwrap().is_some());
     }
 }

@@ -11,6 +11,9 @@ enum SavedReadiness: Equatable, Sendable {
     case changedSinceReview
     /// Its text still holds this many names its Project knows, written out.
     case namesNotReplaced(Int)
+    /// Its review shows nothing to act on, and `wording`, a name its
+    /// Project knows, leaves with only `alias` replaced inside it (#1961).
+    case partlyHidden(wording: String, alias: String)
     /// Marked "exclude from AI" (on a computer): mdoc's own exits refuse it.
     case excludedFromAI
 }
@@ -36,6 +39,9 @@ enum HandOffRefusal: Equatable, Sendable {
     case namesNotChecked
     /// Names the Project knows are written out in the text: Review.
     case namesWrittenOut(Int)
+    /// `wording`, a known name, hidden only in part by `alias`, and the
+    /// review shows nothing: Fix the words of `alias` (#1961).
+    case partlyHidden(wording: String, alias: String)
     /// Excluded from AI, which only a computer changes.
     case excludedFromAI
     /// Anything else: the text could not be prepared.
@@ -80,6 +86,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .notReviewed: self = .notChecked
         case .changedSinceReview: self = .changedSinceReview
         case .namesNotReplaced(let count): self = .namesWrittenOut(count)
+        case .partlyHidden(let wording, let alias): self = .partlyHidden(wording: wording, alias: alias)
         case .excludedFromAI: self = .excludedFromAI
         }
     }
@@ -103,6 +110,7 @@ enum HandOffRefusal: Equatable, Sendable {
             count == 1
                 ? String(localized: "1 known name is written out")
                 : String(localized: "\(count) known names are written out")
+        case .partlyHidden: String(localized: "A known name is only partly hidden")
         case .excludedFromAI: String(localized: "Excluded from AI")
         case .failed: String(localized: "The text couldn't be prepared")
         }
@@ -125,6 +133,8 @@ enum HandOffRefusal: Equatable, Sendable {
             String(localized: "This phone can't find names. Read the text and mark any name still in it before it goes to an AI.")
         case .namesWrittenOut:
             String(localized: "A name this document's Project knows is still written out. Replace it first.")
+        case .partlyHidden(let wording, let alias):
+            String(localized: "“\(wording)” is only partly hidden. Fix the words of \(alias) to cover all of it.")
         case .excludedFromAI:
             String(localized: "This document is set to stay out of AI apps. Only mdoc on a computer changes that.")
         case .failed:
@@ -142,7 +152,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .notScanned, .notChecked, .changedSinceReview: findsNames ? .findNames : nil
         case .namesWrittenOut: .review
         case .namesNotChecked: .namesChecked
-        case .notRead, .excludedFromAI, .failed: nil
+        case .notRead, .excludedFromAI, .failed, .partlyHidden: nil
         }
     }
 

@@ -22,6 +22,14 @@ pub(in crate::workspace::headless_renders) fn reply_view(
         })
     })?;
     d.settle()?;
+    // Copied first, as a user does before asking an AI: the reply's alias
+    // is one that copy carried, so it restores (#1955 decision 10).
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+        })
+    })?;
+    d.settle()?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             let names = v.pii.review().names().names();
@@ -160,6 +168,23 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
             mdoc_pii::names::Names::new_name(&*table, *category, &originals, Some(alias))
                 .map_err(|e| format!("{e:?}"))?;
         }
+        // The text sent, copied by hand: its aliases are the ones a reply
+        // restores (#1955 decision 9).
+        let sent = include_str!("../../../../../../tests/fixtures/restore/claude-en/sent.md");
+        let document = vault
+            .create_document(mdoc_vault::NewDocument {
+                project: Some(project.id.clone()),
+                title: "Settlement agreement".into(),
+                source_kind: mdoc_vault::SourceKind::Markdown,
+                origin: mdoc_vault::DocumentOrigin::Ordinary,
+                markdown: sent.into(),
+            })
+            .map_err(|e| e.to_string())?;
+        let copy = mdoc_vault::Exit::AsIs {
+            document: &document.id,
+            text: sent,
+        };
+        vault.exit(copy).map_err(|e| e.to_string())?;
         let reply = vault
             .save_reply(mdoc_vault::NewReply {
                 owner: mdoc_vault::ReplyOwner::Project(project.id),

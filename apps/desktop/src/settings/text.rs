@@ -127,26 +127,31 @@ pub(super) const DOWNLOAD_AND_INSTALL: &str = "Download and install";
 pub(super) const RESTART_NOW: &str = "Restart now";
 pub(super) const VIEW_RELEASE: &str = "View release ↗";
 pub(super) const CHECKING_FOR_UPDATES: &str = "Checking for updates…";
+pub(super) const CHECK_FAILED: &str = "Couldn't check for updates. Try again later.";
 
-pub(super) fn downloading_update(version: impl Display, percent: impl Display) -> String {
-    phrase(
-        "Downloading mdoc {version}… {percent}%",
-        &[("version", &version), ("percent", &percent)],
-    )
+pub(super) fn downloading_update(version: impl Display, percent: Option<u8>) -> String {
+    match percent {
+        Some(100) => phrase("Preparing mdoc {version}…", &[("version", &version)]),
+        Some(n) => phrase(
+            "Downloading mdoc {version}… {percent}%",
+            &[("version", &version), ("percent", &n)],
+        ),
+        None => phrase("Downloading mdoc {version}…", &[("version", &version)]),
+    }
 }
 
 pub(super) fn update_ready(version: impl Display) -> String {
     phrase(
-        "mdoc {version} is ready. It replaces this version when mdoc restarts or quits.",
+        "mdoc {version} is ready. It will install when you quit mdoc.",
         &[("version", &version)],
     )
 }
 
 pub(super) fn update_failed(version: impl Display, message: &str) -> String {
-    let message = crate::i18n::translation(message).unwrap_or(message);
+    let reason = crate::i18n::translation(message).unwrap_or(message);
     phrase(
         "Couldn't update to mdoc {version}. {message}",
-        &[("version", &version), ("message", &message)],
+        &[("version", &version), ("message", &reason)],
     )
 }
 

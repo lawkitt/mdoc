@@ -15,7 +15,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
 ## The move
 
 - `move_document`, under `.lock`, reads the document, its own replies and
-  handoffs and both tables as stored, and writes one commit. The table it
+  exit records and both tables as stored, and writes one commit. The table it
   joins is an empty one for a new Project and for an Unfiled document's
   first entry.
 - A name and a wording keep their ids in every table, so no reference, no
@@ -61,14 +61,16 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   occurrences and assignments refer to, the names the document's own
   replies' tokens name, and each name on the merge links of one the
   destination does not hold.
-- Its handoffs' names come as reply tokens' do, unless forgotten (#1776).
+- The names its exit records carried come as reply tokens' do, unless
+  forgotten (#1776); never a name a carried alias was only one with
+  (`with`), which a reply there reads as apart (#1781).
 - A wording with no mention, pending or replaced, nor mark is no use: it
   stays behind unless its name comes anyway.
 - So do all the wordings, forms too, of someone only the table it leaves
   matched, whom the destination does not hold and the user decided nothing
   about: their pending mentions come as finds of no name (#1781, #1820).
   Of anyone else, all come.
-- An exclusion, a `left_off` reference and an `owners` pair bring no
+- An exclusion and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
   never used.
 - A name comes with the wordings the review's references stand for now, and
@@ -87,7 +89,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   ([2026-12-20](https://github.com/lawkitt/mdoc/issues/1960#issuecomment-7890284889)).
   A find of one forgotten where it goes comes as a find of no name.
 - The saved review's text takes the alias each name shows where it goes, a
-  forgotten name's own included; `left_off` is cleared.
+  forgotten name's own included.
 
 ## Admitting
 

@@ -13,6 +13,7 @@ use crate::{
         Document, DocumentOrigin, DocumentSummary, NameToken, NewDocument, NewReply, Project,
         ProjectSummary, Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind,
     },
+    replies::{self, ReplyChange},
 };
 use mdoc_pii::{
     Category,
@@ -160,8 +161,8 @@ impl Vault {
             ReplyOwner::Project(id) => SharedFrom::Project(id.clone()),
             ReplyOwner::Document(id) => SharedFrom::Document(id.clone()),
         };
-        let origin = self.origin_locked(&from)?;
-        let tokens = (self.owner_table(&new.owner)?).name_tokens(&new.markdown, &origin);
+        let votes = self.votes_locked(&from)?;
+        let tokens = (self.owner_table(&new.owner)?).name_tokens(&new.markdown, &votes, &[]);
         self.save_bound_locked(&lock, new, tokens)
     }
 
@@ -180,8 +181,10 @@ impl Vault {
     ) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let owner = self.shared_owner(from)?;
-        let origin = self.origin_locked(from)?;
-        let tokens = self.owner_table(&owner)?.name_tokens(&markdown, &origin);
+        let votes = self.votes_locked(from)?;
+        let tokens = self
+            .owner_table(&owner)?
+            .name_tokens(&markdown, &votes, &[]);
         let new = NewReply {
             owner,
             title,
@@ -193,13 +196,15 @@ impl Vault {
 
     /// [`Self::save_shared_reply`] in place of AI Reply `id`: the same id,
     /// so a Document promoted from it still points at it, with `markdown`
-    /// read again as a new save would read it, but for the aliases the
-    /// stored reply names already, which keep their ids (Decision 59). Its
+    /// read again as a new save would read it, but for the places `change`
+    /// keeps: an [`ReplyChange::Edit`] keeps the binding of each token it
+    /// left alone, a [`ReplyChange::Replaced`] none (decision 9.5). Its
     /// owner, app and creation time stay: a Document's reply edited while
     /// the Document is in a Project still follows the Document. A reply a
     /// Project owns stays there: once the document has left that Project,
     /// the edit saves a new reply, owned as a save from `from` is now, with
-    /// its app, and the old one stays (names-replies.md). Refused as
+    /// its app, and the old one stays (names-replies.md); the tokens it left
+    /// alone keep their names there too (correction 3). Refused as
     /// a save is once what `from` names is gone; `NotFound` once the reply
     /// is deleted: save a new one instead.
     pub fn update_shared_reply(
@@ -208,6 +213,7 @@ impl Vault {
         from: &SharedFrom,
         title: String,
         markdown: String,
+        change: ReplyChange,
     ) -> Result<Reply, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
@@ -215,11 +221,19 @@ impl Vault {
         let lock = self.write_lock()?;
         let stored: Reply = self.load_record(id)?;
         let owner = self.shared_owner(from)?;
-        let origin = self.origin_locked(from)?;
+        let votes = self.votes_locked(from)?;
+        let kept = match change {
+            ReplyChange::Edit => replies::kept(&stored.markdown, &stored.tokens, &markdown),
+            ReplyChange::Replaced => Vec::new(),
+        };
         // A reply a Project owns stays there: once its document has left
-        // that Project, the edit is a new reply's.
+        // that Project, the edit is a new reply's. A token the edit left
+        // alone keeps its name there too (correction 3): the same person,
+        // or no one where that table lacks the name.
         if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
-            let tokens = self.owner_table(&owner)?.name_tokens(&markdown, &origin);
+            let tokens = self
+                .owner_table(&owner)?
+                .name_tokens(&markdown, &votes, &kept);
             let new = NewReply {
                 owner,
                 title,
@@ -228,8 +242,7 @@ impl Vault {
             };
             return self.save_bound_locked(&lock, new, tokens);
         }
-        let tokens =
-            (self.owner_table(&stored.owner)?).name_tokens_keeping(&markdown, &stored, &origin);
+        let tokens = (self.owner_table(&stored.owner)?).name_tokens(&markdown, &votes, &kept);
         let reply = Reply {
             id: stored.id,
             tokens,
@@ -523,8 +536,8 @@ impl Vault {
     }
 
     /// `markdown` restored as saving it as a reply to text shared from
-    /// `from` would restore it now, by where its aliases came from
-    /// ([`Self::reply_origin`]), with the table it restores from: read
+    /// `from` would restore it now, read by its votes
+    /// ([`Self::reply_votes`]), with the table it restores from: read
     /// under one `.lock`, as one moment's.
     pub fn restore_text(
         &self,
@@ -534,8 +547,8 @@ impl Vault {
         let _lock = self.access.lock_unless_held()?;
         let owner = self.shared_owner(from)?;
         let table = self.owner_table(&owner)?;
-        let origin = self.origin_locked(from)?;
-        Ok((table.restore_preview(markdown, &origin), table))
+        let votes = self.votes_locked(from)?;
+        Ok((table.restore_preview(markdown, &votes), table))
     }
 
     /// The table a reply of `owner` restores from now, read under one

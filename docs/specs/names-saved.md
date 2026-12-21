@@ -75,34 +75,49 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - A Keep or Not a name excuses only matches wholly inside it, never
   `Northwind Medical` around a kept `Northwind`; a character reference
   in the text excuses none.
-- `left_off` lists the wordings whose mark here Undo took back, until the
-  document names one again, as references (Decision 55). The review keeps
-  it outside its undo history: the host hands `Review::marks()`, read
-  before an Undo, to `Review::took_back` after it; a mark again, a Redo's
-  included, drops it. A mark is a replaced occurrence's wording or a hand
-  mark still in place (#1451); a proposal a scan or the table seeded is
-  none. It excuses only at readiness and on the way out: the session
-  still proposes a left-off wording, as an Undo of a Replace gives it
-  back, and `Review::left_off()` is what the host does not seed again at
-  a reopen. The Vault stores it as sent: an alias typed over is no Undo,
-  so the wording counts.
-- A `left_off` wording is not counted only while no other
-  document of the owner hides a name of its group (replaces it, or
-  assigns it) and no reply of the owner, from any member, names one.
-  That is read at `readiness` and every outbound read, under the lock,
-  from the manifest rescanned against the stored records,
-  `DocumentSummary.hidden` and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
-  a handle's copy; it is never stored. A document or reply of the owner
-  that does not open for now excuses nothing.
-- Saves write the manifest debounced; the read rescans under
-  the lock (Decision 77).
-- So once another document replaces that wording, or a reply restores
-  it, this one is `NamesNotReplaced` until it replaces the wording or
-  marks it Not a name: Copy for AI, Share and the connector send no
-  wording another document hides.
-- A proposal pending in another document hides nothing.
-- This narrowed `left_off` is Decision 55: without it an Undo would
-  leave its document not Ready until the name is forgotten.
+- A wording counts as written and in capitals (`ANNA PETROVA`), and so
+  does a lone word of a person's wording of two or more words (`Anna`,
+  `ANNA`). A lone word inside one of the document's replaced occurrences
+  is that alias's; nowhere else does an alias hide one by its spelling:
+  `Anna` left in the text is Anna Petrova's first name though another
+  name's custom alias is `Anna` (#1958, correction 11 of #1955).
+- A known wording replaced only in part counts: "12 Harbour Street,
+  ADDRESS_1", where only "Leeds" of "12 Harbour Street, Leeds" was
+  replaced, sends the rest of the address. A title or a lowercase word
+  left beside a person's alias is no name ("Mr PERSON_1"; #2001).
+- What may leave written out is an explicit choice (decision 11 of
+  #1955): every other known wording blocks every exit that checks, Copy
+  for AI, Share, the clipboard replace and the connector, whatever another
+  document or a reply does. Nothing is stored or read to excuse one; `left_off`,
+  `DocumentSummary.hidden` and Decisions 55 and 77 are gone.
+- What the check counts as a whole wording, in capitals too, the review
+  proposes, so a refusal always has a mention to act on, by Replace or Not
+  a name (reader O on #2014). A bare category token ("BANK") is neither
+  counted nor proposed. A lone word counts and is not proposed: as a find
+  it would be a name of its own.
+- Where the review shows nothing to act on, the refusal names the step
+  that clears what the check counts first (`Vault::written_out`, #1961).
+  A wording replaced only in part: on the iPhone, Fix the words of the
+  alias inside it; on the desktop, Review again on that alias, then
+  replace all of it. A whole wording a review opened now would propose:
+  on the desktop, close and reopen the document; on the iPhone, Review
+  opens it again. A wording around the document's own Not a name or
+  Keep, and a lone word, name no step yet (#2017).
+- An Undo of a Replace leaves the mark: the occurrence is a proposal
+  again. An Undo of a hand mark hands back the name the mark made: its
+  wording is held taken back, nobody's, so the word is as it was, known
+  nowhere, and a reply's alias of it restores no one. Redo, or the same
+  wording marked again in its category, brings the name back under its
+  own id and alias (Q5 on #1961).
+- The hand-back spares a name something else uses when the Undo runs:
+  another document of its owner that refers to it, saved or only open, a
+  reply of the owner whose tokens bound it, an exit record that carried
+  its alias, its own document's too ([names-replies.md](names-replies.md)),
+  a Same as or a merge. Its
+  wording stays its own, and the occurrence is a proposal again. The
+  check and the Undo are one transaction ([names-commit.md](names-commit.md)).
+- A save that names a mention by a wording an Undo handed back gives the
+  wording back to its name first.
 - Reviewed means scanned: only a scan of all the text stores `scanned`
   (a phone that finds no names stores `names_checked_by_hand`). An
   applied alias alone, such as a mark by hand, is neither: Copy for AI,

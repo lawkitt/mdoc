@@ -612,6 +612,20 @@ pub(super) const EXCLUDED_FROM_AI: &str = "This document is excluded from AI.";
 pub(super) const HANDOFF_UNRECORDED: &str =
     "mdoc could not save a record of this copy, so nothing was copied. Try again.";
 pub(super) const NO_NAMES_REPLACED: &str = "No names in this document are replaced.";
+/// Copy for AI refused for a known name written out that the review shows
+/// nothing of: opened again, it proposes the name (#1961).
+pub(super) const REOPEN_TO_REVIEW: &str = "A name its Project knows is still written out. \
+     Close and reopen the document to review it.";
+
+/// Copy for AI refused for `wording`, a known name, left with only `alias`
+/// replaced inside it (#1961): Review again takes the replacement back,
+/// and a mark over the whole wording hides all of it.
+pub(super) fn partly_hidden(wording: &str, alias: &str) -> String {
+    format!(
+        "“{wording}” is only partly hidden. Choose Review again on {alias}, then select all \
+         of it and replace it."
+    )
+}
 
 /// A selection's copy that replaces its proposals first.
 pub(super) fn replace_and_copy_selection(proposals: usize) -> String {
@@ -652,6 +666,20 @@ pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
         ),
     }
 }
+
+/// Pseudonymize Clipboard refused (#1955 Q3): `left` names mdoc knows from
+/// `source` would stay written out where no replacement covers them, as a
+/// lone part of a name.
+pub(super) fn clipboard_left_names(left: usize, source: &str) -> String {
+    format!(
+        "{left} {} from {source} would stay written out in the clipboard, as part of a \
+         name. Nothing was replaced; the clipboard is unchanged.",
+        if left == 1 { "name" } else { "names" }
+    )
+}
+/// Pseudonymize Clipboard could not record what it would send.
+pub(super) const CLIPBOARD_NOT_RECORDED: &str =
+    "mdoc couldn't record the names this would send, so the clipboard is unchanged. Try again.";
 
 /// Restore Clipboard's notice: names restored and aliases left unrecognized.
 pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &str) -> String {

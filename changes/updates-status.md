@@ -1,0 +1,1 @@
+- **Check for Updates… opens the update controls.** Settings shows when a check fails and lets you retry. On Mac, you can see when the download finishes and when the update is ready to install (fixes #1300). You can dismiss the sidebar notice with the keyboard without restarting mdoc.

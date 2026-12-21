@@ -509,9 +509,11 @@ struct ReviewDetails: View {
                     snippet: model.snippet(of: mention), state: mention.state,
                     isCurrent: mention.id == candidate.id, tint: candidate.category.color,
                     onOpen: { model.openMention(mention.id) },
-                    onToggle: {
-                        model.decideMention(mention.id, mention.state == .replaced ? .keep : .replace)
-                    })
+                    // A Project offers no Keep (#1914): its replaced
+                    // mention's state shows, and does nothing.
+                    onToggle: mention.state == .replaced && !model.offersKeep
+                        ? nil
+                        : { model.decideMention(mention.id, mention.state == .replaced ? .keep : .replace) })
                 if offset < mentions.count - 1 {
                     Divider().padding(.leading, Space.s)
                 }
@@ -547,7 +549,8 @@ struct MentionRow: View {
     let isCurrent: Bool
     let tint: Color
     let onOpen: () -> Void
-    let onToggle: () -> Void
+    /// None where the flip is a Keep a Project does not offer.
+    let onToggle: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.s) {
@@ -570,12 +573,14 @@ struct MentionRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(spoken))
             .accessibilityHint(Text("Scrolls the text to it."))
-            Button(action: onToggle) {
+            Button(action: { onToggle?() }) {
                 StateButtonLabel(state: state, tint: tint)
             }
             .buttonStyle(.plain)
+            .disabled(onToggle == nil)
             .accessibilityLabel(Text(ReviewDetails.stateName(state)))
-            .accessibilityHint(Text(state == .replaced ? "Keeps this one." : "Replaces this one."))
+            .accessibilityHint(
+                Text(onToggle == nil ? "" : state == .replaced ? "Keeps this one." : "Replaces this one."))
             .accessibilityIdentifier("mention-state")
         }
         .padding(.horizontal, Space.s)

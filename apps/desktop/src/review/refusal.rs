@@ -84,6 +84,23 @@ impl Refusal {
         }
     }
 
+    /// A refusal for a name written out where the review shows nothing to
+    /// act on, naming the step that clears what the Vault counts first
+    /// (`Vault::written_out`, #1961); else this refusal as it is.
+    pub(crate) fn naming(self, written_out: Option<mdoc_vault::WrittenOut>) -> Self {
+        match written_out {
+            Some(mdoc_vault::WrittenOut::PartlyHidden { wording, alias }) => Self {
+                reason: text::partly_hidden(&wording, &alias),
+                step: None,
+            },
+            Some(mdoc_vault::WrittenOut::Whole { .. }) => Self {
+                reason: text::REOPEN_TO_REVIEW.into(),
+                step: None,
+            },
+            _ => self,
+        }
+    }
+
     /// A document with no applied alias: names to replace, none found yet,
     /// or every proposal kept as written.
     pub(crate) fn nothing_applied(pending: usize, scanned: bool) -> Self {

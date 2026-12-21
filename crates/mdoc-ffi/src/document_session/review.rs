@@ -103,6 +103,9 @@ pub(crate) struct ReviewText {
     /// The `followed` its text was brought in line with: a state Undo or
     /// Redo reaches from before a follow is brought in line on arrival.
     rendered: u64,
+    /// The aliases each exit carried before its first save, read over its
+    /// stand-in: that save records them under the table it joins.
+    unsaved_exits: Vec<Vec<mdoc_vault::HandedAlias>>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -166,6 +169,8 @@ impl ReviewText {
         // What the review refers to comes, with the names on its links: a
         // mark Undo took back left its name in the stand-in only.
         let mut used = referred(&saved);
+        // A name an exit before this save carried comes: its record names it.
+        used.extend((self.unsaved_exits.iter().flatten()).filter_map(|h| h.name.clone()));
         let table = local.table();
         let all = &table.names;
         loop {
@@ -230,8 +235,13 @@ impl ReviewText {
         let (saved, text) = saved.rendered(&self.text, &NameRef::clone, &alias);
         if text != self.text {
             let dismissed = std::mem::take(&mut self.dismissed);
+            // Exits before the first save stay for it, each alias as it
+            // left and the name id it stood for, whatever alias that name
+            // shows as now (reader R on #2014, R1).
+            let exits = std::mem::take(&mut self.unsaved_exits);
             *self = Self::new(text);
             self.dismissed = dismissed;
+            self.unsaved_exits = exits;
             self.set_door(door);
         }
         self.reopen(saved)
@@ -251,6 +261,7 @@ impl ReviewText {
             .map_err(|error| CoreError::review(error.to_string()))?;
         reopened.set_door(self.door.clone());
         reopened.dismissed = std::mem::take(&mut self.dismissed);
+        reopened.unsaved_exits = std::mem::take(&mut self.unsaved_exits);
         *self = reopened;
         self.sync_ids();
         Ok(())
@@ -259,6 +270,31 @@ impl ReviewText {
     /// Whether its names are still its stand-in's, not yet a table's.
     pub(crate) fn stands_in(&self) -> bool {
         matches!(self.door, ReviewDoor::StandIn(_))
+    }
+
+    /// `text` left before the first save: the aliases it carried over the
+    /// stand-in, kept for that save. False once it has a table: the Vault
+    /// records it then.
+    pub(crate) fn keep_exit(&mut self, text: &str) -> bool {
+        let ReviewDoor::StandIn(local) = &self.door else {
+            return false;
+        };
+        let aliases = mdoc_vault::exits::carried(&local.table(), text, &[]);
+        self.keep_aliases(aliases);
+        true
+    }
+
+    /// `aliases` left before the first save, read over its table: kept
+    /// for that save.
+    pub(crate) fn keep_aliases(&mut self, aliases: Vec<mdoc_vault::HandedAlias>) {
+        if !aliases.is_empty() && !self.unsaved_exits.contains(&aliases) {
+            self.unsaved_exits.push(aliases);
+        }
+    }
+
+    /// The exits kept for the first save, taken to be recorded.
+    pub(crate) fn take_unsaved_exits(&mut self) -> Vec<Vec<mdoc_vault::HandedAlias>> {
+        std::mem::take(&mut self.unsaved_exits)
     }
 
     /// The review asks `door` for its names from now on.
@@ -272,7 +308,7 @@ impl ReviewText {
     /// Its door's table as it is now, followed (#1696): a rename, merge,
     /// unmerge or Forget made elsewhere shows in its text, as replaced
     /// occurrences show their names' aliases now (Decision 54). No step:
-    /// its edits, Undo and `left_off` stay, and a state Undo or Redo
+    /// its edits and Undo stay, and a state Undo or Redo
     /// reaches later is brought in line too. False when its door has not
     /// changed since it last followed.
     pub(crate) fn follow(&mut self) -> Result<bool, CoreError> {
@@ -317,17 +353,11 @@ impl ReviewText {
     }
 
     /// The names its door holds that it lacks, proposed: another
-    /// document's, or those a review begun elsewhere joins. No step.
+    /// document's, those a review begun elsewhere joins, or a wording
+    /// whose mark here Undo took back (#1955, decision 11). No step.
     pub(crate) fn propose_door_names(&mut self) {
-        self.propose_door_names_but(&[]);
-    }
-
-    /// Its door's names it lacks proposed, but for the wordings
-    /// `left_off` names: a mark here Undo took back stays off until
-    /// another document names it (#1527 Decision 55).
-    pub(crate) fn propose_door_names_but(&mut self, left_off: &[mdoc_pii::names::NameRef]) {
         let text = self.text.clone();
-        if self.review.propose_known_but(&text, left_off) > 0 {
+        if self.review.propose_known(&text) > 0 {
             self.sync_ids();
         }
     }
@@ -989,7 +1019,9 @@ impl ReviewText {
 fn referred(saved: &SavedReview) -> HashSet<String> {
     (saved.wordings.iter())
         .flat_map(|w| (w.name.iter()).map(|r| r.name.clone()).chain(w.own.clone()))
+        .chain(saved.wordings.iter().filter_map(|w| w.form_of.clone()))
         .chain(saved.applied.iter().map(|a| a.name.name.clone()))
+        .chain(saved.applied.iter().filter_map(|a| a.form_of.clone()))
         .chain(saved.assignments.iter().map(|a| a.name.clone()))
         .chain(saved.exclusions.iter().filter_map(|e| e.name.clone()))
         .chain(
@@ -998,7 +1030,6 @@ fn referred(saved: &SavedReview) -> HashSet<String> {
                 .iter()
                 .flat_map(|(a, b)| [a.clone(), b.clone()]),
         )
-        .chain(saved.left_off.iter().map(|r| r.name.clone()))
         .collect()
 }
 
@@ -1031,42 +1062,6 @@ mod tests {
     fn range(text: &str, wording: &str, nth: usize) -> Range<usize> {
         let start = text.match_indices(wording).nth(nth).unwrap().0;
         start..start + wording.len()
-    }
-
-    /// An alias as written names the name whose alias it is (Codex on
-    /// #1719, finding 2): a custom `PERSON-2` restores to its own name,
-    /// not to the name whose generated `PERSON_2` it also reads as, in a
-    /// reply and at the head of its row. Forgotten, it stays as written.
-    #[test]
-    fn a_custom_alias_restores_to_its_own_name() {
-        let text = "Carl Ames met Boris Kay.";
-        let mut document = document(
-            text,
-            &[
-                ("Carl Ames", Category::Person),
-                ("Boris Kay", Category::Person),
-            ],
-        );
-        document.replace_all().unwrap();
-        let carl = range(&document.text.clone(), "PERSON_1", 0);
-        document.rename(carl, Scope::All, "PERSON-2").unwrap();
-        assert_eq!(document.text, "PERSON-2 met PERSON_2.");
-        let restored = |document: &ReviewText| {
-            let names = document.review.names().names();
-            crate::text::RestoredReply::of_names(names, "PERSON-2 and PERSON_2 met.").text
-        };
-        assert_eq!(restored(&document), "Carl Ames and Boris Kay met.");
-        document.sync_ids();
-        let rows = super::super::snapshot::of("", &Default::default(), &document, None, true);
-        let carl = (rows.identities.iter())
-            .find(|row| row.alias == "PERSON-2")
-            .unwrap();
-        assert_eq!(carl.originals[0], "Carl Ames");
-        let names = document.door.names();
-        names
-            .forget(&names.alias_holder("PERSON-2").unwrap())
-            .unwrap();
-        assert_eq!(restored(&document), "PERSON-2 and Boris Kay met.");
     }
 
     // ---- Undo and redo ---------------------------------------------

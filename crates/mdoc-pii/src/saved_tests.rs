@@ -439,6 +439,7 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
         start..start + 3
     };
     let wording = SavedWording {
+        form_of: None,
         id: 1,
         name: Some(ann[0].clone()),
         category: None,
@@ -472,13 +473,13 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
             },
         ],
         applied: vec![SavedApplied {
+            form_of: None,
             id: 4,
             range: 0..alias.len(),
             name: alice[0].clone(),
         }],
         assignments: Vec::new(),
         exclusions: Vec::new(),
-        left_off: Vec::new(),
         owners: Vec::new(),
         annotation_counters: Vec::new(),
         provenance_id: 0,
@@ -1366,6 +1367,7 @@ fn a_moved_cue_never_reads_a_new_alias() {
     const ANN: std::ops::Range<usize> = 9..12;
     let saved = SavedReview {
         applied: vec![SavedApplied {
+            form_of: None,
             id: 1,
             range: 0..8,
             name: NameRef {
@@ -1374,6 +1376,7 @@ fn a_moved_cue_never_reads_a_new_alias() {
             },
         }],
         wordings: vec![SavedWording {
+            form_of: None,
             id: 2,
             name: None,
             category: Some(Category::Person),
@@ -1417,180 +1420,6 @@ fn a_moved_cue_moves_with_its_label() {
     assert_eq!(moved.wordings[0].cues, Some(shifted.clone()));
     let labels = |cues: &[Cue], text: &str| cues.iter().map(|c| c.label(text)).collect::<Vec<_>>();
     assert_eq!(labels(&shifted, &text), labels(&cues, SOURCE));
-}
-
-/// A table holding Ann Lee, and her wording.
-fn ann_lee() -> (Arc<crate::local_names::LocalNames>, NameRef) {
-    let door = crate::local_names::LocalNames::new();
-    let ann = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
-    (door, ann[0].clone())
-}
-
-/// A review of `text` over `door` whose each ALIAS, Ann Lee's alias
-/// there, is a mark of her, saved with `left_off`; and the text.
-fn ann_marked(
-    door: &Arc<crate::local_names::LocalNames>,
-    ann: &NameRef,
-    text: &str,
-    left_off: Vec<NameRef>,
-) -> (Review, String) {
-    let alias = door.name(&ann.name).unwrap().alias;
-    let text = text.replace("ALIAS", &alias);
-    let applied = (text.match_indices(&alias).enumerate())
-        .map(|(n, (start, _))| SavedApplied {
-            id: n as u64 + 1,
-            range: start..start + alias.len(),
-            name: ann.clone(),
-        })
-        .collect();
-    let saved = SavedReview {
-        applied,
-        left_off,
-        next_id: 100,
-        ..Default::default()
-    };
-    let review = Review::restore_names(saved, &text, door.clone(), 0).unwrap();
-    (review, text)
-}
-
-/// An Undo that took back a mark leaves its wording off (Decision 55),
-/// also one made and undone before any save, until a mark of it again.
-#[test]
-fn an_undo_leaves_the_marks_wording_off_until_it_is_marked_again() {
-    let (door, ann) = ann_lee();
-    let (marked, _) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
-    let before = marked.marks();
-    assert_eq!(before, std::slice::from_ref(&ann));
-    // As the Undo left it: the wording back, no mark.
-    let (mut undone, text) = ann_marked(&door, &ann, "Ann Lee signed.", Vec::new());
-    undone.took_back(before);
-    let saved = undone.save_names(&text).unwrap();
-    assert_eq!(saved.left_off, std::slice::from_ref(&ann));
-    // Saved and reopened, it stays off.
-    let (reopened, text) = ann_marked(&door, &ann, "Ann Lee signed.", saved.left_off);
-    assert_eq!(
-        reopened.save_names(&text).unwrap().left_off,
-        std::slice::from_ref(&ann)
-    );
-    // Marked again, it is not.
-    let (again, text) = ann_marked(&door, &ann, "ALIAS signed.", vec![ann.clone()]);
-    assert!(again.save_names(&text).unwrap().left_off.is_empty());
-}
-
-/// An alias typed over is no Undo: nothing is left off, also for a
-/// wording an earlier Undo left off and a mark took back since.
-#[test]
-fn an_alias_typed_over_leaves_nothing_off() {
-    let (door, ann) = ann_lee();
-    for left_off in [Vec::new(), vec![ann.clone()]] {
-        let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", left_off);
-        let alias = text.find(" signed.").unwrap();
-        let typed = "Ann Lee signed.";
-        review.on_transaction(
-            &mdoc_history::EditorTransaction {
-                revision: 1,
-                changes: vec![mdoc_history::HistoryChange {
-                    copies: vec![],
-                    before: 0,
-                    after: 1,
-                    edits: vec![mdoc_history::SourceEdit {
-                        range: 0..alias,
-                        new_len: "Ann Lee".len(),
-                    }],
-                }],
-                retained: vec![0, 1],
-            },
-            typed,
-        );
-        assert!(review.marks().is_empty(), "the edit took the mark");
-        assert!(review.save_names(typed).unwrap().left_off.is_empty());
-    }
-}
-
-/// `took_back` leaves off only the marks the Undo took.
-#[test]
-fn took_back_leaves_off_only_marks_gone() {
-    let (door, ann) = ann_lee();
-    let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
-    review.took_back(vec![ann]);
-    assert!(review.save_names(&text).unwrap().left_off.is_empty());
-}
-
-/// A hand mark only proposed, never replaced, is a mark too (#1451's
-/// "marked by mistake"): undone, its wording is left off; marked by hand
-/// again, it is not. A proposal the table seeds is no mark.
-#[test]
-fn an_undone_hand_mark_only_proposed_is_left_off() {
-    let (door, ann) = ann_lee();
-    let text = "Ann Lee signed.";
-    let (mut marked, _) = ann_marked(&door, &ann, text, Vec::new());
-    assert!(marked.marks().is_empty(), "nothing marked yet");
-    marked.add_manual(text, 0..7, Category::Person).unwrap();
-    let before = marked.marks();
-    assert_eq!(before.len(), 1);
-    let wording = door.name(&before[0].name).unwrap().wordings;
-    assert!(
-        wording
-            .iter()
-            .any(|(n, w)| *n == before[0].wording && &**w == "Ann Lee")
-    );
-    // As the Undo left it.
-    let (mut undone, _) = ann_marked(&door, &ann, text, Vec::new());
-    undone.took_back(before.clone());
-    assert_eq!(undone.save_names(text).unwrap().left_off, before);
-    // Marked by hand again, it is not left off.
-    undone.add_manual(text, 0..7, Category::Person).unwrap();
-    assert!(undone.save_names(text).unwrap().left_off.is_empty());
-}
-
-/// Ann Lee as a host seeds her from `door`'s table.
-fn ann_known(door: &Arc<crate::local_names::LocalNames>, ann: &NameRef) -> NameView {
-    NameView {
-        wordings: vec![(ann.wording.clone(), Arc::from("Ann Lee"))],
-        ..door.name(&ann.name).unwrap()
-    }
-}
-
-/// A hand mark undone keeps its variant's priority, but it is no mark
-/// once the Undo took it out of place: a table seed giving the wording a
-/// mention again neither counts it nor ends left_off (a1's shelf trace).
-#[test]
-fn an_undone_hand_mark_seeded_again_stays_left_off() {
-    let (door, ann) = ann_lee();
-    let text = "Ann Lee signed.";
-    let (mut review, _) = ann_marked(&door, &ann, text, Vec::new());
-    let snapshot = review.identity_snapshot();
-    review.add_manual(text, 0..7, Category::Person).unwrap();
-    let (from, to) = (review.revision(), review.revision() + 1);
-    review.commit_identity_snapshot(from, to, snapshot.clone());
-    let before = review.marks();
-    assert_eq!(before.len(), 1);
-    review.restore_identity_snapshot(snapshot);
-    review.refresh(text);
-    review.took_back(before.clone());
-    crate::tests::seeded(&mut review, &[ann_known(&door, &ann)], text);
-    review.refresh(text);
-    assert!(review.marks().is_empty(), "{:?}", review.marks());
-    assert_eq!(review.save_names(text).unwrap().left_off, before);
-}
-
-/// Left off is a readiness and outbound excuse, never a filter on the
-/// session (Decision 55): a left-off wording the host seeds is still
-/// proposed, and `left_off` reads it until a mark of it again.
-#[test]
-fn a_left_off_wording_is_still_proposed_in_the_session() {
-    let (door, ann) = ann_lee();
-    let text = "Ann Lee signed.";
-    let known = [ann_known(&door, &ann)];
-    let (mut review, _) = ann_marked(&door, &ann, text, vec![ann.clone()]);
-    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
-    crate::tests::seeded(&mut review, &known, text);
-    assert_eq!(review.remaining(), 1);
-    review.refresh(text);
-    assert_eq!(review.remaining(), 1, "also after rediscovery");
-    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
-    review.add_manual(text, 0..7, Category::Person).unwrap();
-    assert!(review.save_names(text).unwrap().left_off.is_empty());
 }
 
 /// #1589, a1, property test seeds 103 and 1: an occurrence a merge moved

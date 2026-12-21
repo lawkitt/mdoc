@@ -43,6 +43,17 @@ pub(super) struct FromVault {
 }
 
 /// Where `save_into_vault` put the document.
+/// What lets a document leave that its review shows nothing to act on
+/// for ([`DocumentSession::written_out_remedy`]).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum WrittenOutRemedy {
+    /// `wording`, a name its Project knows, leaves with only `alias`
+    /// replaced inside it: Fix the words of `alias` to cover it.
+    FixWords { wording: String, alias: String },
+    /// Close and reopen the document to review it.
+    Reopen,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SavedVaultDocument {
     /// Its id in the Vault.
@@ -195,7 +206,7 @@ impl DocumentSession {
     /// during the save is not recorded as saved: save before replacing it.
     /// Its names as its owner's table holds them now (#1696): a rename,
     /// merge or Forget made through another handle, window or document
-    /// shows in its text, its edits, Undo and `left_off` kept; a Forget
+    /// shows in its text, its edits and Undo kept; a Forget
     /// writes no wording back. The host calls it when the document comes to
     /// the front and after a names-list action, and shows the snapshot.
     /// It reads the table through the door the session acts through,
@@ -386,6 +397,73 @@ impl DocumentSession {
     pub fn names_checked(&self) -> bool {
         (self.lock_document().as_ref()).is_some_and(Document::names_checked)
     }
+
+    /// Refused as `Readiness::NamesNotReplaced` while its review shows no
+    /// proposal and no Keep, the step that lets it leave (#1961): Fix the
+    /// words of the alias that covers a known wording only in part; else,
+    /// for a whole known wording written out, reopening it, which proposes
+    /// that wording. `None` for any other state, for a known wording
+    /// around a word its Not a name or Keep excuses, and for a lone word
+    /// of a known name: no step proposes those.
+    pub fn written_out_remedy(&self, vault: Arc<Vault>) -> Option<WrittenOutRemedy> {
+        let id = {
+            let guard = self.lock_document();
+            let document = guard.as_ref()?;
+            let counts = document.review.counts();
+            if counts.proposed > 0 || counts.kept > 0 {
+                return None;
+            }
+            document.vault.as_ref()?.id.clone()?
+        };
+        let store = vault.store();
+        let refused = store.readiness(&id).ok()?;
+        if !matches!(refused, mdoc_vault::Readiness::NamesNotReplaced(_)) {
+            return None;
+        }
+        match store.written_out(&id).ok()?? {
+            mdoc_vault::WrittenOut::PartlyHidden { wording, alias } => {
+                Some(WrittenOutRemedy::FixWords { wording, alias })
+            }
+            mdoc_vault::WrittenOut::Whole { .. } => Some(WrittenOutRemedy::Reopen),
+            mdoc_vault::WrittenOut::AroundMark { .. } | mdoc_vault::WrittenOut::Word { .. } => None,
+        }
+    }
+
+    /// `text` left the document as it is, a copy by hand (#1955 decision
+    /// 7): never refused. Saved, the Vault records the aliases it carried;
+    /// before its first save, the session keeps them for that save. Call it
+    /// once the copy is made.
+    pub fn record_copy(&self, vault: Arc<Vault>, text: String) -> Result<(), CoreError> {
+        let id = {
+            let mut guard = self.lock_document();
+            let document = guard.as_mut().ok_or_else(no_document)?;
+            if document.review.keep_exit(&text) {
+                return Ok(());
+            }
+            let Some(place) = document.vault.as_ref() else {
+                return Ok(());
+            };
+            match (&place.id, &place.project) {
+                (Some(id), _) => id.clone(),
+                // In a Project, not saved yet: read over its table, whose
+                // ids the first save keeps.
+                (None, Some(project)) => {
+                    let owner = mdoc_vault::Owner::Project(project.clone());
+                    let table = vault.store().names(&owner)?.table();
+                    let aliases = mdoc_vault::exits::carried(&table, &text, &[]);
+                    document.review.keep_aliases(aliases);
+                    return Ok(());
+                }
+                (None, None) => return Ok(()),
+            }
+        };
+        let exit = mdoc_vault::Exit::AsIs {
+            document: &id,
+            text: &text,
+        };
+        vault.store().exit(exit)?;
+        Ok(())
+    }
 }
 
 /// What a Vault save writes, taken from the document under its lock; then
@@ -469,7 +547,9 @@ impl Document {
             };
             let door = vault.door_for(Some(&id), &owner)?;
             let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
-            return self.review.adopt(door, admit);
+            self.review.adopt(door, admit)?;
+            let exits = self.review.take_unsaved_exits();
+            return Ok(vault.store().record_unsaved(&id, exits)?);
         }
         let store = vault.store();
         let new = NewDocument {
@@ -507,7 +587,10 @@ impl Document {
         };
         let door = vault.door_for(Some(&created.id), &owner)?;
         let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
-        self.review.adopt(door, admit)
+        self.review.adopt(door, admit)?;
+        // The exits before this save, under the ids it kept.
+        let exits = self.review.take_unsaved_exits();
+        Ok(vault.store().record_unsaved(&created.id, exits)?)
     }
 
     /// The document is saved as it was when `pending` was taken.
@@ -669,10 +752,9 @@ fn open_review(
         // does not open is refused, never rebuilt from its aliases: a save
         // would overwrite what it holds (Codex on #1693, finding 2).
         Some(saved) => {
-            let left_off = saved.left_off.clone();
             review.reopen_now(saved)?;
             review.propose_set_aside();
-            review.propose_door_names_but(&left_off);
+            review.propose_door_names();
         }
         // No review saved (a record whose first write is still to come):
         // its text holds no alias, and its owner's names are proposed.

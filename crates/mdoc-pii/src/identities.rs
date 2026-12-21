@@ -108,6 +108,9 @@ pub(super) struct SetAside {
 }
 /// The names a door links into each name, by that name's id.
 type Links = HashMap<String, Vec<String>>;
+/// A custom alias refused for reading as a generated one (#1955,
+/// correction 8).
+const GENERATED_ALIAS: &str = "An alias may not look like one mdoc gives, such as PERSON_1.";
 /// A merge of two categories, refused (Decision 48 of #1527).
 const OTHER_CATEGORY: &str = "Give both the same category first, then merge them.";
 const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
@@ -128,10 +131,14 @@ pub(super) struct IdentityStore {
     /// session, since a host may hold a snapshot no history state keeps
     /// (one it stages a change on).
     steps: HashMap<u64, super::names::NameStep>,
-    last_step: u64,
+    pub(super) last_step: u64,
     /// Opposites the door refused while the review reached another state
     /// (`Changed` after another document's change): the host's to tell.
     refused: Vec<NameError>,
+    /// The steps that made a hand mark's name ([`Review::add_manual`]):
+    /// an Undo hands such a name's wording back unless something else
+    /// uses the name (Q5 on #1961).
+    pub(super) made: HashSet<u64>,
     /// The door revision whose wordings the index holds.
     indexed: Option<u64>,
     /// The names its door links into each name, by that name's id, as of
@@ -222,7 +229,7 @@ impl IdentityStore {
     }
     /// `value` is a wording of identity `id`; with `keep`, unless the
     /// index has another for it.
-    fn index_wording(&mut self, value: &str, category: Category, id: u64, keep: bool) {
+    pub(super) fn index_wording(&mut self, value: &str, category: Category, id: u64, keep: bool) {
         let entry = self
             .index
             .entry((category, normalization_key(value, category)));
@@ -920,6 +927,18 @@ impl Review {
             let door = self.names.names.clone();
             let done = match again {
                 true => door.redo(&mut step),
+                // A name something else depends on keeps the wordings its
+                // mark brought: the step retires, the wording stays its
+                // own, and the occurrence is a proposal again (Q5 on #1961).
+                false if self.identities.made.contains(&number) => {
+                    match door.hand_back(&mut step) {
+                        Ok(false) => {
+                            self.identities.steps.remove(&number);
+                            continue;
+                        }
+                        done => done.map(drop),
+                    }
+                }
                 false => door.undo(&mut step),
             };
             match done {
@@ -1397,6 +1416,7 @@ impl Review {
                 Err("That alias belongs to another identity. Use Assign or Merge instead.".into())
             }
             Err(NameError::InvalidAlias) => Err("Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".into()),
+            Err(NameError::GeneratedAlias) => Err(GENERATED_ALIAS.into()),
             Err(NameError::NoAlias(category)) => {
                 Err(format!("No {} alias is left.", category.token()))
             }
@@ -1602,6 +1622,10 @@ impl Review {
             false => (door.new_name(category, &[wording], alias)).map(|made| made[0].name.clone()),
         };
         if let (Some(alias), Some(wording)) = (custom, wording) {
+            // A custom alias takes no generated shape (decision 6 of #1955).
+            if super::restore::is_generated_alias(alias) {
+                return Err(NameError::GeneratedAlias);
+            }
             return Ok((make(wording, Some(alias))?, alias.to_string()));
         }
         // A word of the text is no alias its door gives: it skips them,
@@ -1836,6 +1860,7 @@ impl Review {
                 "That alias belongs to another identity. Use Assign or Merge instead.".to_string()
             }
             NameError::InvalidAlias => "Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".to_string(),
+            NameError::GeneratedAlias => GENERATED_ALIAS.to_string(),
             e => e.to_string(),
         }
         };

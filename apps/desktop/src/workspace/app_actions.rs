@@ -22,12 +22,10 @@ pub(crate) fn bind(cx: &mut App) {
             panel.show_category(crate::settings::Category::About, window, cx)
         });
     });
-    // Settings at About, where the result shows, and a check now.
     app_action::<CheckForUpdates>(cx, |this, window, cx| {
         window.activate_window();
-        this.settings.update(cx, |panel, cx| {
-            panel.show_category(crate::settings::Category::About, window, cx)
-        });
+        this.settings
+            .update(cx, |panel, cx| panel.show_updates(window, cx));
         let updates = this
             .window
             .preferences

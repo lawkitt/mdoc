@@ -18,12 +18,15 @@ final class HandOffRefusalTests: XCTestCase {
 
     /// The letter with Maya Ellison kept as written and every other name
     /// replaced: the review is done, but the quotation replaced her in the
-    /// same Project, so the Vault refuses one known name written out.
+    /// same Project, so the Vault refuses one known name written out. The
+    /// phone offers no Keep in a Project (#1914): the Keep is the core's,
+    /// as one made before that or on the desktop.
     private func keptKnownName() throws -> (DocumentViewModel, Seeded) {
         let seeded = try Fixture.seeded()
         let model = try seeded.model(seeded.letter)
         let maya = try XCTUnwrap(model.snapshot.identities.first { $0.primaryWording == "Maya Ellison" })
-        model.decide(identities: [maya.id], .keep)
+        let first = try XCTUnwrap(model.snapshot.mentions(of: maya.id).first)
+        XCTAssertTrue(model.perform { try model.session.decide(first.id, .keep, scope: .all) })
         model.replaceAllPending()
         XCTAssertEqual(model.snapshot.phase, .ready)
         try model.session.saveChanges()
@@ -114,5 +117,74 @@ final class HandOffRefusalTests: XCTestCase {
         model.take(.review)
         XCTAssertEqual(model.snapshot.pendingCount, 1)
         XCTAssertEqual(model.review.reviewedCandidate?.original, "Zara Quinn")
+    }
+
+    /// A known address the text hides only in part, the review showing
+    /// nothing: the refusal names it and Fix the words of the alias inside
+    /// it, the one step that hides all of it (#1961).
+    func testANameHiddenInPartNamesFixTheWords() async throws {
+        let (core, storage) = try Fixture.core()
+        let ellison = try Fixture.createProject(Letters.ellisonProject, in: core)
+        let note = try core.library.importDocument(.text("Dee paid 12 Harbour Street, Leeds today."), title: "Note", into: ellison)
+        _ = try note.recognize(observer: TestObserver())
+        _ = try note.propose([.init(wording: "Leeds", category: .address)])
+        _ = try note.replaceAllPending()
+        try note.saveChanges()
+        let jobs = LongJobRunner(background: NoBackgroundContinuation())
+        let model = DocumentViewModel(session: note, jobs: jobs, storage: storage, findsNames: true)
+
+        let other = try core.library.importDocument(.text("Dee met 12 Harbour Street, Leeds."), title: "Other", into: ellison)
+        _ = try other.recognize(observer: TestObserver())
+        _ = try other.propose([.init(wording: "12 Harbour Street, Leeds", category: .address)])
+        _ = try other.replaceAllPending()
+        try other.saveChanges()
+
+        await model.checkSaved().value
+        let refusal = try XCTUnwrap(model.handOffRefusal)
+        XCTAssertEqual(refusal, .partlyHidden(wording: "12 Harbour Street, Leeds", alias: "ADDRESS_1"))
+        XCTAssertEqual(refusal.detail, "“12 Harbour Street, Leeds” is only partly hidden. Fix the words of ADDRESS_1 to cover all of it.")
+        assertPlain(refusal.reason)
+    }
+
+    /// #1914 (review of #2014, finding 10): in a Project no Keep is offered,
+    /// by the card, K, the menus or Select, and Not a name takes its place;
+    /// an Unfiled document still offers Keep.
+    func testAProjectOffersNoKeep() throws {
+        let seeded = try Fixture.seeded()
+        let model = try seeded.model(seeded.letter)
+        XCTAssertFalse(model.offersKeep)
+        let maya = try XCTUnwrap(model.snapshot.identities.first { $0.primaryWording == "Maya Ellison" })
+        let candidate = try XCTUnwrap(model.snapshot.candidates.first { $0.identityID == maya.id })
+        XCTAssertEqual(candidate.state, .proposed)
+        let card = model.cardActions(for: candidate)
+        XCTAssertEqual([card.other, card.filled], [.notAName, .replace])
+        XCTAssertNil(model.keyAction(.keep, for: candidate))
+        XCTAssertFalse(model.actions(for: candidate).contains(.keep))
+        XCTAssertEqual(model.actions(for: candidate).filter { $0 == .notAName }.count, 1)
+        model.decide(identities: [maya.id], .keep)
+        XCTAssertFalse(model.decide(identity: maya.id, .keep))
+        let after = try XCTUnwrap(model.snapshot.candidates.first { $0.id == candidate.id })
+        XCTAssertEqual(after.state, .proposed)
+        // Replaced, nor the details list's pill nor Keep instead keeps it
+        // (reader S on #2014).
+        model.beginReview()
+        model.select(candidate.id)
+        model.decideMention(candidate.id, .replace)
+        XCTAssertEqual(model.snapshot.candidates.first { $0.id == candidate.id }?.state, .replaced)
+        model.select(candidate.id)
+        model.decideMention(candidate.id, .keep)
+        model.changeCurrent(.keep)
+        XCTAssertEqual(model.snapshot.candidates.first { $0.id == candidate.id }?.state, .replaced)
+
+        let session = try seeded.library.importDocument(.text(Letters.letter), title: "Unfiled", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        _ = try session.propose(Letters.names)
+        let unfiled = DocumentViewModel(
+            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: seeded.storage)
+        XCTAssertTrue(unfiled.offersKeep)
+        let proposed = try XCTUnwrap(unfiled.snapshot.candidates.first { $0.state == .proposed })
+        let offered = unfiled.cardActions(for: proposed)
+        XCTAssertEqual([offered.other, offered.filled], [.keep, .replace])
+        XCTAssertEqual(unfiled.keyAction(.keep, for: proposed), .keep)
     }
 }

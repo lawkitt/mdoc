@@ -644,7 +644,7 @@ mod tests {
         // The narrowing corrected the name's old wording (#1717):
         // restore puts back the new words, and the row lists them alone.
         assert_eq!(fixed.identities[0].originals, ["Ann Lee"]);
-        let restore = |reply: &str| session.restore_reply(reply.into()).unwrap().text;
+        let restore = |reply: &str| session.table_reads(reply.into()).unwrap().text;
         assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
         // Undo brings the old wording back.
         let undone = session.review(ReviewAction::Undo).unwrap();

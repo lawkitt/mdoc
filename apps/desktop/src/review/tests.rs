@@ -582,7 +582,7 @@ fn renaming_an_alias_back_frees_its_old_name(cx: &mut gpui::TestAppContext) {
             app.confirm_alias(false, mapping::Applying::Nothing, cx)
         };
         app.update_in(cx, |app, window, cx| {
-            assert!(rename(app, 0, "PERSON_3", window, cx));
+            assert!(rename(app, 0, "WITNESS", window, cx));
             if scope == mapping::Scope::Mention {
                 // The other mention joins the renamed entity.
                 let target = app
@@ -590,7 +590,7 @@ fn renaming_an_alias_back_frees_its_old_name(cx: &mut gpui::TestAppContext) {
                     .review
                     .active_identities()
                     .into_iter()
-                    .find(|&i| app.pii.review.identity(i).unwrap().alias == "PERSON_3")
+                    .find(|&i| app.pii.review.identity(i).unwrap().alias == "WITNESS")
                     .unwrap();
                 let at = source.match_indices("Daniel").nth(1).unwrap().0;
                 let candidate = app
@@ -616,7 +616,7 @@ fn renaming_an_alias_back_frees_its_old_name(cx: &mut gpui::TestAppContext) {
                 .map(|i| app.pii.review.identity(i).unwrap().alias.clone())
                 .collect();
             if scope == mapping::Scope::Mention {
-                // The other mention took PERSON_2's identity into PERSON_3:
+                // The other mention took PERSON_2's identity into WITNESS:
                 // PERSON_2 is that group's earlier alias, which restores
                 // it, so the one mention split off may not take it (property
                 // test seed 431). Assign is the way back.

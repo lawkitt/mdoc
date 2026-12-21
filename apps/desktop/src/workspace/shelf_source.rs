@@ -176,19 +176,23 @@ impl Workspace {
     }
 
     /// Row `key`'s document as it leaves now, at an exit only: the Vault's
-    /// outbound check again, with the aliases its text carries recorded as
-    /// a handoff (`Vault::hand_out`, #1776). A record that can't be
+    /// outbound check again, with the aliases its text carries recorded
+    /// (`Vault::exit`, #1955 decision 7). A record that can't be
     /// written withholds the text as [`Withheld::Unrecorded`], never as a
     /// review to finish. `None` outside the Vault, where a row is never
     /// ready.
     pub(crate) fn hand_out(&self, key: &ShelfKey, cx: &App) -> Option<Result<String, Withheld>> {
         let vault = self.vault.vault()?;
+        let copy = |document: &str| {
+            let exited = vault.exit(mdoc_vault::Exit::Copy { document });
+            exited.map(|exited| exited.map(|exited| exited.text).unwrap_or_default())
+        };
         let handed = match key {
             ShelfKey::Tab(id) => match self.tabs.get(*id)?.view()?.read(cx).session.document.id() {
-                Some(DocumentId::Vault(document)) => vault.hand_out(document.as_str()),
+                Some(DocumentId::Vault(document)) => copy(document.as_str()),
                 _ => return None,
             },
-            ShelfKey::Document(id) => vault.hand_out(id.as_str()),
+            ShelfKey::Document(id) => copy(id.as_str()),
         };
         Some(handed.map_err(|error| match error {
             VaultError::NotReady(readiness) => Withheld::Refused(readiness),
@@ -316,7 +320,7 @@ impl Workspace {
                     match row.text_for_ai() {
                         Some(text) => Ok(text.to_owned()),
                         None if unrecorded => Err(Refusal::unrecorded()),
-                        None => Err(Refusal::of_row(&row, false)),
+                        None => Err(self.naming(Refusal::of_row(&row, false), &row, &view, cx)),
                     }
                 }
                 (None, shelf::Readiness::Checking)
@@ -325,7 +329,10 @@ impl Workspace {
                     self.shelf_source.copy_for_ai_waiting = Some((id, clipboard));
                     return;
                 }
-                (None, _) => Err(Refusal::of_row(&row, self.tabs.unsaved.contains(&id))),
+                (None, _) => {
+                    let refusal = Refusal::of_row(&row, self.tabs.unsaved.contains(&id));
+                    Err(self.naming(refusal, &row, &view, cx))
+                }
             },
             None => Err(self.no_row_refusal(&view, cx)),
         };
@@ -335,7 +342,7 @@ impl Workspace {
             Err(why) => view.copy_for_ai_refused(why, cx),
         });
         if copied {
-            self.refresh_box_origins(cx);
+            self.refresh_box_votes(cx);
         }
     }
 
@@ -360,6 +367,28 @@ impl Workspace {
             return true;
         }
         view.update(cx, |view, cx| view.run_copy_step(step, window, cx))
+    }
+
+    /// `refusal` of `row`, for a name written out that tab `view`'s review
+    /// shows nothing of, naming the step that clears it (#1961).
+    fn naming(
+        &self,
+        refusal: Refusal,
+        row: &ShelfDocument,
+        view: &gpui::Entity<DocumentView>,
+        cx: &App,
+    ) -> Refusal {
+        if !matches!(row.readiness, shelf::Readiness::NamesNotReplaced(_))
+            || !view.read(cx).shows_nothing()
+        {
+            return refusal;
+        }
+        match (self.vault.vault(), view.read(cx).session.document.id()) {
+            (Some(vault), Some(DocumentId::Vault(document))) => {
+                refusal.naming(vault.written_out(document.as_str()).ok().flatten())
+            }
+            _ => refusal,
+        }
     }
 
     /// Whether tab `view`'s Vault document is kept from AI.

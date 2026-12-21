@@ -87,7 +87,15 @@ impl Panel {
             .or_insert_with(|| cx.focus_handle())
             .clone()
             .tab_stop(enabled);
-        ui::reveal_focus(control.track_focus(&focus), focus, self.scroll.clone())
+        // A switch is centered beside its title and help text. Leave room
+        // for both beyond the fade, including at the larger interface size.
+        let margin = px(SCROLL_FADE) + ui::tokens::text(ui::tokens::TEXT_BODY) * 2.;
+        ui::reveal_focus_with_margin(
+            control.track_focus(&focus),
+            focus,
+            self.scroll.clone(),
+            margin,
+        )
     }
 
     pub(super) fn scrolled_control(
@@ -124,9 +132,97 @@ impl Panel {
         )
     }
 
+    fn update_status(state: &updater::UpdateState, theme: Theme, cx: &App) -> gpui::Div {
+        use updater::{Check, Install};
+        let current = env!("CARGO_PKG_VERSION");
+        let (status, icon) = match &state.install {
+            Install::Downloading { version, .. } => (
+                text::downloading_update(version, state.percent()),
+                (state.percent() != Some(100)).then_some(ui::Icon::Download),
+            ),
+            Install::Ready { version, .. } => (text::update_ready(version), Some(ui::Icon::Check)),
+            Install::Failed { version, message } => (
+                text::update_failed(version, message),
+                Some(ui::Icon::Refresh),
+            ),
+            Install::Idle if state.check == Check::Checking => {
+                (t(text::CHECKING_FOR_UPDATES).to_string(), None)
+            }
+            Install::Idle if state.check == Check::Failed => {
+                (t(text::CHECK_FAILED).to_string(), Some(ui::Icon::Refresh))
+            }
+            Install::Idle => match &state.available {
+                Some(update) => (
+                    text::update_available(&update.version, current),
+                    Some(ui::Icon::Download),
+                ),
+                None if state.check == Check::Succeeded => {
+                    (text::latest_version(current), Some(ui::Icon::Check))
+                }
+                None => (text::current_version(current), Some(ui::Icon::Refresh)),
+            },
+        };
+        // Only announce a change of phase, not every progress tick.
+        let spoken = match &state.install {
+            Install::Downloading { version, .. } if state.percent() != Some(100) => {
+                text::downloading_update(version, None)
+            }
+            _ => status.clone(),
+        };
+        let symbol = match icon {
+            None => ui::spinner("update-spinner", theme),
+            Some(icon) => {
+                let image = gpui::svg()
+                    .data(icon.data())
+                    .size(px(ui::tokens::ICON))
+                    .text_color(theme.accent());
+                ui::fade_in(("update-symbol", icon as usize), image, cx)
+            }
+        };
+        let recheck = match (&state.install, state.check) {
+            (Install::Idle, _) => None,
+            (_, Check::Checking) => Some(t(text::CHECKING_FOR_UPDATES)),
+            (_, Check::Failed) => Some(t(text::CHECK_FAILED)),
+            _ => None,
+        };
+        let label = ui::live_text("updates-status", spoken)
+            .when(cfg!(test), |v| v.debug_selector(|| "updates-status".into()))
+            .text_size(ui::tokens::text(ui::tokens::TEXT_BODY))
+            .child(status);
+        div()
+            .flex()
+            .flex_auto()
+            .min_w_0()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .size(px(ui::tokens::ICON_LARGE))
+                    .child(symbol),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(label)
+                    .when_some(recheck, |v, note| {
+                        v.child(
+                            ui::live_text("updates-recheck", note)
+                                .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
+                                .child(note),
+                        )
+                    }),
+            )
+    }
+
     /// Settings → Updates: detection and, on macOS, installation
     /// after an explicit click.
     fn updates_section(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        use updater::{Check, Install};
         let p = theme.pdf_style();
         let updates = self.draft.updates;
         let state = updater::state(cx);
@@ -135,72 +231,68 @@ impl Panel {
             state.eligibility,
             Some(Err(updater::Ineligible::Unsupported))
         );
-        let status = match &state.install {
-            updater::Install::Downloading { version, .. } => {
-                text::downloading_update(version, state.percent().unwrap_or(0))
-            }
-            updater::Install::Ready { version, .. } => text::update_ready(version),
-            updater::Install::Failed { version, message } => text::update_failed(version, message),
-            updater::Install::Idle if state.checking => t(text::CHECKING_FOR_UPDATES).to_string(),
-            updater::Install::Idle => match &state.available {
-                Some(update) => text::update_available(&update.version, env!("CARGO_PKG_VERSION")),
-                None if state.checked => text::latest_version(env!("CARGO_PKG_VERSION")),
-                None => text::current_version(env!("CARGO_PKG_VERSION")),
-            },
-        };
+        let checking = state.check == Check::Checking;
+        let check_failed = state.check == Check::Failed;
+        let busy = matches!(state.install, Install::Downloading { .. });
+        let available = state.available.as_ref().filter(|_| !busy);
         // Why this copy can't install the available update, if it can't.
-        let blocked = state
-            .available
-            .as_ref()
+        let blocked = available
             .and_then(|_| state.installable().err())
             .filter(|why| !why.is_empty() && installs);
         let can_install = state.installable().is_ok()
-            && matches!(
-                state.install,
-                updater::Install::Idle | updater::Install::Failed { .. }
-            );
-        let notes = state.available.as_ref().map(|u| {
+            && matches!(state.install, Install::Idle | Install::Failed { .. });
+        let notes = available.map(|u| {
             let text = u.notes.trim();
             match text.char_indices().nth(400) {
                 Some((end, _)) => format!("{}…", &text[..end]),
                 None => text.to_owned(),
             }
         });
-        let release = state
-            .available
-            .as_ref()
+        let release = available
             .map(|u| u.html_url.clone())
             .or_else(|| match &state.install {
-                updater::Install::Failed { version, .. } => Some(updater::release_url(version)),
+                Install::Failed { version, .. } | Install::Ready { version, .. } => {
+                    Some(updater::release_url(version))
+                }
                 _ => None,
             });
-        let busy = matches!(state.install, updater::Install::Downloading { .. });
+        let release_visible = release.is_some();
         let actions = div()
             .flex()
             .flex_wrap()
             .justify_end()
             .items_center()
             .gap_2()
-            .when(!busy, |v| {
-                v.child(
-                    self.scrolled_quiet(
-                        "updates-check",
-                        text::CHECK_NOW,
-                        theme,
-                        !state.checking,
-                        cx,
+            .when(
+                !busy
+                    && (!matches!(state.install, Install::Ready { .. })
+                        || checking
+                        || check_failed),
+                |v| {
+                    v.child(
+                        self.scrolled_quiet(
+                            "updates-check",
+                            if check_failed {
+                                text::TRY_AGAIN
+                            } else {
+                                text::CHECK_NOW
+                            },
+                            theme,
+                            !checking,
+                            cx,
+                        )
+                        .when(cfg!(test), |v| v.debug_selector(|| "updates-check".into()))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            updater::spawn_check(this.draft.updates.include_prereleases, false, cx)
+                        })),
                     )
-                    .when(cfg!(test), |v| v.debug_selector(|| "updates-check".into()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        updater::spawn_check(this.draft.updates.include_prereleases, false, cx)
-                    })),
-                )
-            })
+                },
+            )
             .when(can_install, |v| {
                 v.child(
                     self.scrolled_control(
                         "updates-install",
-                        if matches!(state.install, updater::Install::Failed { .. }) {
+                        if matches!(state.install, Install::Failed { .. }) {
                             text::TRY_AGAIN
                         } else {
                             text::DOWNLOAD_AND_INSTALL
@@ -222,31 +314,41 @@ impl Panel {
                         .on_click(|_, _, cx| updater::cancel_install(cx)),
                 )
             })
-            .when(
-                matches!(state.install, updater::Install::Ready { .. }),
-                |v| {
-                    v.child(
-                        self.scrolled_control(
-                            "updates-restart",
-                            text::RESTART_NOW,
-                            theme,
-                            true,
-                            cx,
-                        )
+            .when(matches!(state.install, Install::Ready { .. }), |v| {
+                v.child(
+                    self.scrolled_control("updates-restart", text::RESTART_NOW, theme, true, cx)
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "updates-restart".into())
                         })
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::RestartToUpdate))),
-                    )
-                },
-            )
+                )
+            })
             .when_some(release, |v, url| {
                 v.child(
-                    self.scrolled_control("updates-view", text::VIEW_RELEASE, theme, true, cx)
+                    self.scrolled_quiet("updates-view", text::VIEW_RELEASE, theme, true, cx)
                         .when(cfg!(test), |v| v.debug_selector(|| "updates-view".into()))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             });
+        let progress = match state.install {
+            Install::Downloading {
+                received, total, ..
+            } if received < total => Some(ui::progress_bar(received, total, theme)),
+            _ => None,
+        };
+        let status = div()
+            .flex()
+            .gap_3()
+            .when(release_visible, |v| v.flex_col())
+            .when(!release_visible, |v| v.items_center())
+            .child(Self::update_status(&state, theme, cx))
+            .child(actions);
+        let detail = |s: String| {
+            div()
+                .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
+                .text_color(p.header_muted)
+                .child(s)
+        };
         // The switch has a row of its own, so every Settings switch shares
         // the right-hand column; the status and its actions follow.
         div()
@@ -269,46 +371,16 @@ impl Panel {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .flex_col()
                     .gap_3()
                     .py_3()
                     .border_b_1()
                     .border_color(p.border)
-                    .child(
-                        div()
-                            .when(cfg!(test), |v| v.debug_selector(|| "updates-status".into()))
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                            .child(status),
-                    )
-                    .child(div().max_w(px(260.)).child(actions)),
+                    .child(status)
+                    .children(progress)
+                    .children(blocked.map(|why| detail(t(why).to_owned())))
+                    .children(notes.filter(|n| !n.is_empty()).map(detail)),
             )
-            .when_some(
-                match &state.install {
-                    updater::Install::Downloading {
-                        received, total, ..
-                    } => Some((*received, *total)),
-                    _ => None,
-                },
-                |v, (received, total)| v.child(ui::progress_bar(received, total, theme)),
-            )
-            .when_some(blocked, |v, why| {
-                v.child(
-                    div()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                        .text_color(p.header_muted)
-                        .child(t(why)),
-                )
-            })
-            .when_some(notes.filter(|n| !n.is_empty()), |v, notes| {
-                v.child(
-                    div()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                        .text_color(p.header_muted)
-                        .child(notes),
-                )
-            })
             .child(self.setting_row(
                 t(text::INCLUDE_PRERELEASES),
                 if prerelease_build {
@@ -516,14 +588,24 @@ impl Panel {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.scrolled_quiet(id, "", theme, enabled, cx)
+        // Only the track paints a fill. The larger hit target stays clear
+        // around it, including on hover.
+        let control = ui::focus_ring(id, theme)
             .when(cfg!(test), |v| v.debug_selector(move || id.into()))
             .role(gpui::Role::Switch)
             .aria_label(label)
             .aria_toggled(on.into())
-            .p_0()
-            .rounded_full()
-            .child(ui::switch(on, theme, cx))
+            .key_context("UiControl")
+            .tab_index(0)
+            .tab_stop(enabled)
+            .flex_shrink_0()
+            .h(px(ui::tokens::SMALL_BUTTON))
+            .flex()
+            .items_center()
+            .when(enabled, |v| v.cursor_pointer().hover(|s| s.opacity(0.88)))
+            .when(!enabled, |v| v.opacity(ui::tokens::DISABLED_OPACITY))
+            .child(ui::switch(on, theme, cx));
+        self.reveal(id, control, enabled, cx)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if enabled {
                     this.flip_switch(flip, cx);
@@ -949,11 +1031,19 @@ impl Panel {
                 div()
                     .child(self.group(None, look, theme))
                     .child(self.group(Some(text::GROUP_APP), app, theme))
-                    .child(self.group(
-                        Some(text::GROUP_UPDATES),
-                        [self.updates_section(theme, cx)],
-                        theme,
-                    ))
+                    .child(
+                        // Leave room above the heading for the scroll fade.
+                        div()
+                            .id("settings-updates")
+                            .anchor_scroll(self.updates_anchor.clone())
+                            .mt(px(-SCROLL_FADE))
+                            .pt(px(SCROLL_FADE))
+                            .child(self.group(
+                                Some(text::GROUP_UPDATES),
+                                [self.updates_section(theme, cx)],
+                                theme,
+                            )),
+                    )
                     .child(self.group(None, [self.reset_row(theme, cx)], theme))
             }
             Category::Detection => div()
@@ -1278,6 +1368,11 @@ impl Panel {
                     }),
                 |v, work| v.child(ui::activity("model-work-activity", t(work), theme).pt_3()),
             );
+        // Only the first layout knows where Updates starts at this text size.
+        if let Some(anchor) = self.updates_anchor.take() {
+            anchor.scroll_to(window, cx);
+            window.on_next_frame(|window, _| window.refresh());
+        }
         // The rows scroll under their fades and scrollbar; a failed save
         // stays in view below them, however far the page scrolled.
         let rows = div()

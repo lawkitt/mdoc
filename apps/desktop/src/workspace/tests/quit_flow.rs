@@ -146,6 +146,7 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
         &[("Anna Petrova", Person)],
     );
     wait(cx, 1000);
+    copy_text(&active(&tabs, cx), cx);
     let vault = cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap());
     tabs.update_in(cx, |tabs, window, cx| {
         let view = tabs.tabs.get(tab).unwrap().view().unwrap().clone();

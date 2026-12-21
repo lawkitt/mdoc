@@ -7,7 +7,10 @@ use super::{
     table::{By, Decision, Holds, Name, NamesTable, Wording},
     valid_alias,
 };
-use crate::{Category, restore::parse_alias};
+use crate::{
+    Category,
+    restore::{holds_generated_alias, is_generated_alias, parse_alias},
+};
 use std::collections::BTreeSet;
 
 /// Makes a new name's id.
@@ -351,10 +354,16 @@ impl NamesTable {
             .collect())
     }
 
-    /// Refuses an alias `name` (or a new name, for `None`) may not take.
+    /// Refuses an alias `name` (or a new name, for `None`) may not take:
+    /// one that a reply reads as a generated alias other than itself
+    /// (`PERSON-2`, `person_2`, `ACME-PERSON_2`), as it could
+    /// not tell the two apart (#1955, correction 8).
     fn check_new_alias(&self, alias: &str, name: Option<&str>) -> Result<(), NameError> {
         if !valid_alias(alias) {
             return Err(NameError::InvalidAlias);
+        }
+        if holds_generated_alias(alias) && !is_generated_alias(alias) {
+            return Err(NameError::GeneratedAlias);
         }
         match self.alias_holder(alias) {
             Some(by) if Some(by) != name => Err(NameError::AliasHeld {
@@ -365,9 +374,23 @@ impl NamesTable {
         }
     }
 
-    /// `rename`. An alias `name` held before is taken back. Answers the
+    /// `rename`. An alias `name` held before is taken back; a generated
+    /// one it never held is refused (decision 6 of #1955). Answers the
     /// alias it had.
     pub fn rename(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
+        let at = self.live(name)?;
+        self.check_new_alias(alias, Some(name))?;
+        let held = &self.names[at];
+        let its_own = held.alias == alias || held.earlier.iter().any(|a| a == alias);
+        if is_generated_alias(alias) && !its_own {
+            return Err(NameError::GeneratedAlias);
+        }
+        self.put_alias(name, alias)
+    }
+
+    /// [`Self::rename`] to an alias the table held, as Undo and Redo put
+    /// it back.
+    fn put_alias(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
         let at = self.live(name)?;
         self.check_new_alias(alias, Some(name))?;
         if self.names[at].alias == alias {
@@ -711,7 +734,7 @@ impl NamesTable {
                 ..
             } => {
                 self.alias_is(name, to)?;
-                self.rename(name, from)?;
+                self.put_alias(name, from)?;
                 let at = self.live(name)?;
                 self.put_by(at, chosen, By::Chosen, By::Attached);
                 self.names[at].renamed.clone_from(from_renamed);
@@ -770,7 +793,7 @@ impl NamesTable {
                 ..
             } => {
                 self.alias_is(name, from)?;
-                self.rename(name, to)?;
+                self.put_alias(name, to)?;
                 let at = self.live(name)?;
                 self.put_by(at, chosen, By::Attached, By::Chosen);
                 self.names[at].renamed.clone_from(to_renamed);
@@ -851,6 +874,28 @@ impl NamesTable {
     }
 
     /// The `changed` of each name `kind` checks, in its order.
+    /// Whether undoing `kind` hands back a wording of a name something else
+    /// uses: what `used` says, a merge into or out of it, or another of its
+    /// wordings lent (Q5 on #1961).
+    pub fn hands_back_used(&self, kind: &NameStepKind, used: &dyn Fn(&str) -> bool) -> bool {
+        let NameStepKind::Wordings(changed) = kind else {
+            return false;
+        };
+        let all = self.views();
+        (changed.iter())
+            .filter(|(was, _)| was.by == By::Lent && was.left)
+            .any(|(_, is)| {
+                let Some(name) = all.iter().find(|n| n.id == is.name) else {
+                    return false;
+                };
+                used(&name.id)
+                    || name.merged_into.is_some()
+                    || (all.iter()).any(|other| other.merged_into.as_ref() == Some(&name.id))
+                    || (name.held.iter())
+                        .any(|(id, held)| *id != is.wording && *held == super::Held::Lent)
+            })
+    }
+
     pub fn changed_of(&self, kind: &NameStepKind) -> Vec<(NameId, u64)> {
         (kind.names().into_iter())
             .map(|id| {

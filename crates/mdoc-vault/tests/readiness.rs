@@ -447,6 +447,7 @@ fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
     let letter = document(&vault, Some(&project), text);
     let review = SavedReview {
         applied: vec![SavedApplied {
+            form_of: None,
             id: 1,
             range: 0.."PERSON_1".len(),
             name: NameRef {
@@ -523,6 +524,7 @@ fn applied_review(
 ) -> mdoc_pii::saved::SavedReview {
     mdoc_pii::saved::SavedReview {
         applied: vec![mdoc_pii::saved::SavedApplied {
+            form_of: None,
             id: 1,
             range,
             name: mdoc_pii::names::NameRef {

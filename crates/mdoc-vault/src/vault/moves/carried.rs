@@ -1,17 +1,15 @@
 //! A move's names through the tables (docs/specs/names-moves.md, The
-//! move): what the document's review, its own replies and its handoffs use
-//! comes from the table it leaves into the table it joins, and the
-//! document, that table and its handoffs are written as one commit.
-use super::super::{Vault, WriteLock, commit::Entry, handoffs::HandoffsFile};
+//! move): what the document's review, its own replies and its exit records
+//! use comes from the table it leaves into the table it joins, and the
+//! document and that table are written as one commit. No move edits a
+//! record.
+use super::super::{Vault, WriteLock, commit::Entry};
 use crate::{
     ObjectKind, VaultError,
     names::{self, AskedName, Carried, Carry, NamesTable, Owner, Refused, asked, carry},
     records::{Document, Project, Reply, ReplyOwner},
 };
-use mdoc_pii::{
-    names::{NameError, NameId},
-    saved::SavedReview,
-};
+use mdoc_pii::{names::NameId, saved::SavedReview};
 use std::io;
 
 impl Vault {
@@ -36,26 +34,25 @@ impl Vault {
         let source = names::read_table(&self.access, &from)?;
         let joined = names::read_table(&self.access, to)?;
         let replies = self.own_replies(&document.id)?;
-        // Handoffs that cannot be read for now refuse the move, as a reply
-        // does: they may not stay with ids of the table it leaves.
-        let handoffs = self.handoffs_file(&document.id)?.handoffs;
+        // Records that cannot be read for now refuse the move, as a reply
+        // does: the names they carried come with it.
+        let records = (self.access)
+            .records_file(ObjectKind::Records, &document.id)?
+            .records;
         let carried = Carried {
             text: &document.markdown,
             review,
             replies: &replies,
-            handoffs: &handoffs,
-            project: document.project.as_deref(),
+            records: &records,
         };
         let asks = asked(&carried, &source, &joined);
         if agreed.is_some_and(|agreed| asks.iter().any(|name| !agreed.contains(&name.id))) {
             return Ok(Err(asks));
         }
-        let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
-        let mut carry =
-            carry(carried, &source, joined, &mut new_id).map_err(|refused| match refused {
-                Refused::Names(error) => VaultError::Names(error.to_string()),
-                Refused::Review(error) => VaultError::Names(error.to_string()),
-            })?;
+        let mut carry = carry(carried, &source, joined).map_err(|refused| match refused {
+            Refused::Names(error) => VaultError::Names(error.to_string()),
+            Refused::Review(error) => VaultError::Names(error.to_string()),
+        })?;
         if matches!(to, Owner::Project(_)) {
             propose_kept(&mut carry)?;
         }
@@ -75,9 +72,8 @@ impl Vault {
     }
 
     /// Write the moved `document`, as settled over its stored revision,
-    /// `made`, the new Project it joins, `to`'s table as `carried` left it
-    /// and its handoffs, in one commit; the table and the handoffs only
-    /// when they changed. The handle's door of `to` then shows the table,
+    /// `made`, the new Project it joins and `to`'s table as `carried` left
+    /// it, in one commit; the table only when it changed. The handle's door of `to` then shows the table,
     /// before the lock is released. The document as written.
     pub(super) fn commit_carried(
         &self,
@@ -114,16 +110,6 @@ impl Vault {
         }
         if let Some(table) = &table {
             entries.push(put(ObjectKind::Names, to.id(), serde_json::to_vec(table))?);
-        }
-        if let Some(handoffs) = &carried.handoffs {
-            let file = HandoffsFile {
-                handoffs: handoffs.clone(),
-            };
-            entries.push(put(
-                ObjectKind::Handoffs,
-                &document.id,
-                serde_json::to_vec(&file),
-            )?);
         }
         let committed = self.commit(lock, entries);
         // The door shows what is stored, whether or not the commit landed

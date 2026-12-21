@@ -434,13 +434,15 @@ struct IdentitiesView: View {
                 Text("Replace").frame(maxWidth: .infinity)
             }
             .primaryAction()
-            Button {
-                model.decide(identities: ids, .keep)
-                selection = []
-            } label: {
-                Text("Keep").frame(maxWidth: .infinity)
+            if model.offersKeep {
+                Button {
+                    model.decide(identities: ids, .keep)
+                    selection = []
+                } label: {
+                    Text("Keep").frame(maxWidth: .infinity)
+                }
+                .secondaryAction()
             }
-            .secondaryAction()
             Menu {
                 Button {
                     model.merge(ids)

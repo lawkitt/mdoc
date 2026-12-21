@@ -292,8 +292,12 @@ impl Vault {
                 return Ok(false);
             }
         }
-        // Its AI activity first: a failure there leaves the Project whole.
+        // Its AI activity and the exit records made under it first: a
+        // failure there leaves the Project whole. Its documents keep their
+        // own copies, which still name it (#1955 correction 5).
         self.delete_activity_locked(&lock, id)?;
+        self.check_alive()?;
+        super::remove_sealed(&crate::manifest::project_records_path(&self.root, id))?;
         for document in self.documents_in(Some(id)) {
             match documents {
                 ProjectDocuments::MoveToUnfiled => {
@@ -444,8 +448,19 @@ fn marked_names(review: &SavedReview) -> std::collections::HashSet<NameId> {
     let mentioned = (review.wordings.iter())
         .filter(|wording| !wording.mentions.is_empty() || pending.contains(&wording.id))
         .filter_map(|wording| wording.name.as_ref());
+    let forms = (review
+        .wordings
+        .iter()
+        .filter_map(|wording| wording.form_of.clone()))
+    .chain(
+        review
+            .applied
+            .iter()
+            .filter_map(|applied| applied.form_of.clone()),
+    );
     (review.applied.iter().map(|applied| &applied.name))
         .chain(mentioned)
         .map(|name| name.name.clone())
+        .chain(forms)
         .collect()
 }

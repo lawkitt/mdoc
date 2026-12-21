@@ -40,6 +40,7 @@ pub(crate) use app_actions::bind as bind_app_actions;
 ))]
 pub(crate) mod headless_renders;
 mod home;
+mod left;
 mod notices;
 mod object_menu;
 pub(crate) mod palette;
@@ -118,6 +119,15 @@ pub(super) enum TabEvent {
     /// Copy for AI, from the Share tab, the menu or its shortcut: the
     /// window checks it as the shelf does before anything is copied.
     CopyForAi,
+    /// Text left the tab as it is (a hand copy, Copy text, Export text):
+    /// the window records the aliases it carried (#1955 decision 7).
+    Left(String),
+    /// Replace Known Names in Clipboard over this clipboard text: the
+    /// window runs the exit and tells the tab what came of it.
+    ReplaceClipboard(String),
+    /// Restore Clipboard over this clipboard text: the window reads it as
+    /// a reply to the tab's document and tells the tab what came of it.
+    RestoreClipboard(String),
     /// The header's ⋯, its bottom right corner here: the window opens the
     /// document's menu, or closes it (#1431).
     Menu(gpui::Point<gpui::Pixels>),

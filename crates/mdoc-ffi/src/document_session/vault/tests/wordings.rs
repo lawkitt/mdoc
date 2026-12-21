@@ -61,7 +61,7 @@ fn check(script: &str) -> Result<(), String> {
                         .save_into_vault(letters.vault.clone())
                         .expect(script);
                     let sent = session.copy_for_ai().expect(script);
-                    let read = session.restore_reply(sent).unwrap().text;
+                    let read = session.table_reads(sent).unwrap().text;
                     (read == text || read.ends_with(&format!("\n\n{text}")), read)
                 }
                 Wanted::Shows(wording, wanted, equal) => {

@@ -538,8 +538,9 @@ fn clipboard_names_and_project_categories_follow_the_tab(cx: &mut TestAppContext
 }
 
 /// Edit › Restore Clipboard puts the tab's names back in copied text, as the
-/// shelf's Restore does; ⇧⌘C and ⇧⌘M copy for AI and copy the
-/// Markdown (decision 10 of the UI polish grill).
+/// shelf's Restore does, by the exits that carried them (correction 6):
+/// before any, an alias restores no one; ⇧⌘C and ⇧⌘M copy for AI and copy
+/// the Markdown (decision 10 of the UI polish grill).
 #[gpui::test]
 fn restore_clipboard_and_the_copy_keys_work_from_the_document(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -554,28 +555,16 @@ fn restore_clipboard_and_the_copy_keys_work_from_the_document(cx: &mut TestAppCo
             .unwrap_or_default()
     };
 
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-        "PERSON_1 thanks ORG_1 and PERSON_9.".into(),
-    ));
+    let reply = "PERSON_1 thanks ORG_1 and PERSON_9.";
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
     cx.dispatch_action(crate::workspace::RestoreClipboard);
     cx.run_until_parked();
-    assert_eq!(
-        clipboard(cx),
-        "Anna Petrova thanks Northwind Traders Ltd and PERSON_9."
-    );
+    assert_eq!(clipboard(cx), reply, "no exit carried them yet");
     let restored = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             crate::review::restored_clipboard::is_restored(&cx.read_from_clipboard().unwrap())
         })
     };
-    assert!(restored(cx));
-
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-        "Nothing to restore.".into(),
-    ));
-    cx.dispatch_action(crate::workspace::RestoreClipboard);
-    cx.run_until_parked();
-    assert_eq!(clipboard(cx), "Nothing to restore.");
 
     cx.update(|window, cx| window.focus(&focus, cx));
     cx.simulate_keystrokes("secondary-shift-c");
@@ -590,6 +579,24 @@ fn restore_clipboard_and_the_copy_keys_work_from_the_document(cx: &mut TestAppCo
         for_ai,
         view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
     );
+
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+    cx.dispatch_action(crate::workspace::RestoreClipboard);
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx),
+        "Anna Petrova thanks Northwind Traders Ltd and PERSON_9."
+    );
+    assert!(restored(cx));
+
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "Nothing to restore.".into(),
+    ));
+    cx.dispatch_action(crate::workspace::RestoreClipboard);
+    cx.run_until_parked();
+    assert_eq!(clipboard(cx), "Nothing to restore.");
+
+    cx.update(|window, cx| window.focus(&focus, cx));
     cx.simulate_keystrokes("secondary-shift-m");
     cx.run_until_parked();
     assert_eq!(
@@ -917,6 +924,7 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
             .unwrap();
         let saved = mdoc_pii::saved::SavedReview {
             applied: vec![mdoc_pii::saved::SavedApplied {
+                form_of: None,
                 id: 1,
                 range: 0..8,
                 name,

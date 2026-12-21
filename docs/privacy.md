@@ -24,7 +24,11 @@ and Share never include them. mdoc goes online only for:
 
 Text reaches an AI tool only when you paste it there yourself, or when an AI
 app reads it through the [AI connector](#ai-connector-preview), and that tool's
-own data terms then apply.
+own data terms then apply. Each time text leaves, mdoc keeps a record in the
+Vault of the aliases it carried and whom each stood for, so a reply restores
+those names and no others: an alias no record carried names no one. It
+never keeps the text, a title or a time. A record goes only
+when you delete its document or Project.
 
 When mdoc stops on an error it can record (a panic in its own code), it offers
 a masked crash report at the next launch and sends it only if you choose to. On Windows, mdoc keeps itself
@@ -55,7 +59,9 @@ same setting.
   N", never its title), with their size and whether each is Ready; a Ready
   document's text, with aliases in place of the names you replaced; and,
   for a document that isn't Ready, only that it needs review. Each read
-  checks the document against its Project's names again.
+  checks the document against its Project's names again: a name it knows,
+  in capitals or replaced only in part too, leaves written out only where
+  you marked it Not a name, as with every other exit.
 - **What it never gets:** original files, the replacement mapping, restored
   replies, notes, documents excluded from AI, other Projects or Unfiled
   documents. A name that detection and your review both missed stays in

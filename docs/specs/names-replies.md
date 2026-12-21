@@ -31,77 +31,79 @@ pub struct NameToken {
 
 ## Reading its tokens
 
-- At a save each alias-shaped token (`RestoreMap::tokens` over every
-  alias, current and earlier, of the owner's table, forgotten names'
-  included) takes the id of the name that holds that alias; no tab hands
-  a save its own reading.
-- A token that is an alias as written names that alias's holder,
-  exact, as an alias has one name for good. A looser spelling of
-  a generated alias (`date-1` for `DATE_1`) names its holder only where
-  no alias as written covers that text: today's matcher gives the loose
-  reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
-  name.
-- A custom alias held as written that the matcher also reads as a
-  generated alias (`PERSON-1`, not `PERSON__1`) reads as no one, copied
-  itself or not, where a handoff carried that alias for someone else
-  (#1810).
-- A token names the alias's own holder, never the name it shows as:
-  links are followed when it restores.
-- Text sent while X was merged into Y carries Y's alias, so after an
-  Unmerge its reply restores Y, the name it showed (Decision 56).
-- A reply's save reads the table and writes the reply under one lock
+- At a save each alias-shaped token (`replies::read`, over every alias of
+  the owner's table T, current, earlier and forgotten names', and every
+  alias a record carried) reads by its votes; no tab hands a save its own
+  reading. Table, votes and reply are read and written under one lock
   ([names-commit.md](names-commit.md)).
-- Where an alias came from (#1781, replacing Decision 57): an alias the
-  handoffs of the owner's documents carried names the one name they all
-  read it as now, and no one where they disagree; one no handoff carried
-  names its holder. A move's entry reads as its name while that name
-  holds the alias, else as no one, for a reply from its own document or
-  its Project as a whole. Text nobody recorded never restores the name a
-  move's collision gave its alias.
-- A member's copy made outside the Project speaks for its own replies;
-  for others, no one where the Project's holder differs (#1818).
-- A move's entry gives way only to its document's copies made before it;
-  a later copy votes beside it (#1809), so a reply to it in the alias
-  that collided reads as no one.
+- Votes (#1955 decision 9): the exit records of T's owner's file, then of
+  each document T holds now, each once (`Vault::reply_votes`). A record
+  that carried the token's alias casts one vote: its name, when it was
+  made under T's owner or by the document the reply is from; another
+  document's record made under another owner votes no one where T gives
+  the alias to another group (#1818).
+- The token names the votes' name when all are one group in T, and no
+  name a vote's alias was one with stands apart, in another group,
+  forgotten, or not held in T: the group's shown
+  name if it is among them and live, else the oldest vote's, live in T.
+  No record, a vote for no one, or votes apart: no one (decision 10),
+  and the user may name it (below). A hyphen join (`CLIENT` and
+  `CLIENT-led` carried for two people) is no one too.
+- One key groups spellings (`restore::alias_key`): a looser spelling of a
+  generated alias (`date-1` for `DATE_1`) is that alias. No custom alias
+  reads as a generated one (`rename` refuses it, [names.md](names.md)).
+- A token names its own name, never the name it shows as: links are
+  followed when it restores. A record keeps the other live names its
+  alias's name was one with (`with`): text sent while X was merged into Y
+  reads as no one once X or Y stands apart again, and Who is decides.
+  This reverses Decision 56 of #1527 (the maintainer, on #1961). It
+  applies to a reply read after the split, a paste or an edit's new
+  tokens; a reply saved while they were merged keeps the name it showed
+  (decision 9.5; the maintainer, on #2014).
+- A connected app's delivery reads only the connector records (`request`
+  set) of the documents it names.
 - A draft in the reply box when its document moves is saved first, where
-  it was pasted; a later paste reads by the rule above.
+  it was pasted; it is never read again for another owner.
 
 ## What was handed out
 
 ```rust
-// crates/mdoc-vault/src/records.rs; docs/<id>/handoffs.enc
-pub struct Handoff {
+// crates/mdoc-vault/src/records.rs; records/<project id>.enc and docs/<id>/records.enc
+pub struct ExitRecord {
     pub id: String,
-    pub project: Option<String>,   // the Project it left from
+    pub made_under: Owner,         // the table it was made under
+    pub document: Option<String>,  // the document it left from
     pub aliases: Vec<HandedAlias>, // each once, in order
-    pub moved: bool,               // a move's entry, below
+    pub request: Option<String>,   // a connected app's read: Some
 }
-pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
+pub struct HandedAlias {
+    pub alias: String,
+    pub name: Option<NameId>, // None: no one
+    pub with: Vec<NameId>,    // the live names `name` was one with then
+}
 ```
 
-- `Vault::hand_out` is the exit of Copy for AI, Share and the shelf's
-  copy and drag, the mobile core's `text_for_ai` included: `text_for_ai`'s
-  check and the record in one moment under `.lock` (#1776). A refusal
-  records nothing.
-- It records each token written exactly as its name's alias, current or
-  earlier, with that name's id; never text, a wording, a title or a time.
-  A handoff equal to one kept (same Project, same aliases) is not added.
-- A selection copied by hand, Copy text, Export text and the clipboard
-  replace record nothing; connector reads join with #1783.
-- A move leaves each handoff as it is: its names keep their ids where they
-  go, and one that did not come names no one there.
-- Forget writes nothing to it; a forgotten name restores nothing.
-  Deleting the Document deletes the file with its folder.
-- A move writes one `moved` entry, bringing no name: each alias the
-  text or a reply token showed that the destination gives another name
-  (#1826), and each alias (current, earlier, its group's) a name it
-  brings shows no more (#1824, costs as #1809), with its id there (none
-  if forgotten), and its old Project.
-- `Vault::handoffs` reads it; `Vault::reply_origin` reads replies by it,
-  and `Vault::reply_places` names the places whose handoffs (never move
-  entries) carried most of a reply's aliases: the Restore extension and
-  its shortcut use that place only when it is one, else ask; never the
-  last copy (#1781).
+- `Vault::exit(Exit)` is every exit (#1955 decision 7): under `.lock` it
+  refuses a blocking exit as `text_for_ai` does, or records the aliases
+  the text carried. A refusal records nothing. `Exit::Copy` is Copy for
+  AI, Share and the shelf; `Exit::Connector` a connected app's read, label
+  and headings too; `Exit::Clipboard` the clipboard replace (Q3);
+  `Exit::AsIs` a hand copy, Copy text or Export text, never refused. A
+  document not saved yet keeps its records for its first save.
+- A record holds each alias the text shows with its name's id, never
+  text, a wording, a title or a time; one already kept is not added. One
+  commit writes it to its owner's file (the document's own while
+  Unfiled) and its document's.
+- Only a delete removes one: a document's delete its file, a Project's
+  delete the Project's; with Move to Unfiled, the documents' copies
+  still name the deleted Project.
+- A record is a use: Undo hands back no name an exit carried
+  ([names-saved.md](names-saved.md)).
+- A move writes no record: its document's records go with it.
+- `Vault::reply_places` names the places whose records carried most of a
+  reply's aliases, each counted under the owner it was made under; a tie,
+  or a deleted Project among the best, names none. The Restore extension
+  and its shortcut use a place only when there is one, else ask (#1781).
 
 ## Restoring
 
@@ -128,16 +130,15 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 ## Changing a reply
 
 - The reply box's later edits keep the reply:
-  `Vault::update_shared_reply(id, from, title, markdown)` keeps the id, so
+  `Vault::update_shared_reply(id, from, title, markdown, change)` keeps the id, so
   a promoted Document still points at it, the app, creation time and
   owner, and writes `title`, `markdown` and `tokens` under one lock.
   `NotFound` once the reply is deleted. A reply a Project owns stays there: once its
   document has left that Project, the box's next edit saves a new reply.
-- A token whose alias the stored reply already binds takes that id: within
-  one reply an alias names one name (Decision 76). Unless another name holds it now
-  and the handoffs read it as someone else: then no one (#1826). Known
-  risk (#1804): a Who is on an alias no one held, later taken there, names its name for a reply to an unrecorded copy.
-  Only an alias new to the reply is read from the owner's table.
+- A binding belongs to its place in the text (decision 9.5):
+  `ReplyChange::Edit` keeps the binding of each token in the unchanged
+  start and end, and a new token reads by its votes; `Replaced`, a paste
+  over the whole reply, keeps none. The box says which.
 - Nothing else changes a reply's `markdown` or its tokens' ids, a move
   included.
 - Promote to Document restores the reply as above; promoted into Unfiled,
@@ -157,16 +158,13 @@ reply alone.
 - `Vault::assign_reply_alias(reply, alias, name)` writes `name` on that
   reply's tokens of `alias` (any spelling of a generated alias) that
   restore no one, under the write lock. It is then a binding like any
-  other: an edit keeps it unless a move gave its alias away (#1826), a
-  move leaves it, Forget undoes it. Nothing else changes.
+  other: an edit that leaves the token alone keeps it, a move leaves it,
+  Forget undoes it. Nothing else changes.
 - It refuses, writing nothing, a name `reply_choices` does not offer, and
   an alias that restores someone wherever the reply has it.
-- One key groups a reply's spellings, for the assignment and for
-  reading (`restore::alias_key`): text a name holds as written, current
-  or earlier, forgotten included, is its own alias unless it is the
-  canonical `PERSON_n` form; any other spelling of a generated alias is
-  that alias. An edit's spelling of a generated alias the reply binds
-  takes that binding, unless the reply binds it to two names.
+- The assignment groups spellings by `restore::alias_key`, as reading
+  does: text a name holds as written is its own alias unless it is the
+  canonical `PERSON_n` form.
 - Desktop: a click on a red token on the Reply page or in a box's Reply
   view opens the menu, a box's only after its draft is saved, as a writer
   job, as a new reply when its own was deleted; the choice names it by id. iOS: the Reply pane's

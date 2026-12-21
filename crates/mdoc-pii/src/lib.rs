@@ -228,10 +228,6 @@ pub struct Review {
     /// The identity here of the name each merged identity shows as, as the
     /// door's table links them: its mentions are that one's (#1438).
     roots: BTreeMap<u64, u64>,
-    /// The wordings whose mark here an Undo took back, until a mark of
-    /// one again (#1527 Decision 55): saved as `left_off`. Outside the
-    /// undo history, as an Undo writes it.
-    left_off: Vec<names::NameRef>,
 }
 
 /// A review's door: a table of its own until its document's owner gives
@@ -458,19 +454,6 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl Review {
     pub fn on_transaction(&mut self, transaction: &mdoc_history::EditorTransaction, source: &str) {
         self.revision.advance();
-        // A wording marked here again is no longer left off, whatever
-        // this transaction does to the mark: only an Undo leaves it off.
-        let marks = self.marks();
-        if !self.left_off.is_empty() {
-            let kept = {
-                let held = self.marks_hold(&marks);
-                (self.left_off.iter())
-                    .filter(|name| !held(name))
-                    .cloned()
-                    .collect()
-            };
-            self.left_off = kept;
-        }
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
@@ -1354,7 +1337,17 @@ impl Review {
         self.source = source.into();
         self.refresh(source);
     }
-    pub fn ingest(&mut self, source: &str, mut detections: Vec<Detection>) -> Result<(), String> {
+    pub fn ingest(&mut self, source: &str, detections: Vec<Detection>) -> Result<(), String> {
+        self.ingest_found(source, detections, true)
+    }
+    /// [`Self::ingest`]; `scan`: it is a scan of the text, which marks it
+    /// scanned.
+    pub(crate) fn ingest_found(
+        &mut self,
+        source: &str,
+        mut detections: Vec<Detection>,
+        scan: bool,
+    ) -> Result<(), String> {
         self.revision.advance();
         if detections.iter().any(|detected| {
             detected.range.start >= detected.range.end
@@ -1635,7 +1628,9 @@ impl Review {
             self.relink_marked(source);
         }
         self.refresh(source);
-        self.mark_scanned();
+        if scan {
+            self.mark_scanned();
+        }
         Ok(())
     }
     /// The recognizer of variant `id` when this scan created it (its id
@@ -1777,6 +1772,26 @@ impl Review {
         let start = self.scan_start();
         self.forget_cancelled(original);
         let existed = self.candidates.by_original(original).is_some();
+        // A wording an Undo handed back, marked again in its category,
+        // brings back the name it was, id and alias, while nobody holds it
+        // (Q5 on #1961).
+        let door = self.names.names.clone();
+        let handed_back = |name: &names::NameView| {
+            let back = |id: &str| name.held(id) == Some(names::Held::TakenBack);
+            !name.forgotten
+                && name.merged_into.is_none()
+                && name.category == category
+                && (name.wordings.iter()).any(|(id, w)| &**w == original && back(id))
+                && name.wordings.iter().all(|(id, _)| back(id))
+        };
+        let mut revived = match door.held(category, original) {
+            None => (door.names().into_iter().find(handed_back))
+                .and_then(|name| door.add_wording(&name.id, original, names::How::Found).ok())
+                .map(|(_, step)| step),
+            Some(_) => None,
+        };
+        let named_before: HashSet<names::NameId> =
+            (door.names().into_iter()).map(|name| name.id).collect();
         // A wording taken off as Not a name names no one: marked again, it
         // is someone new, with an id and alias of its own.
         let silenced = (self.candidates.by_original(original))
@@ -1792,11 +1807,19 @@ impl Review {
         let (id, fresh) = match named {
             Ok(named) => named,
             Err(refused) => {
+                if let Some(mut step) = revived.take() {
+                    let _ = door.undo(&mut step);
+                }
                 self.take_back_scan(start);
                 self.refresh(source);
                 return Err(refused.to_string());
             }
         };
+        if let Some(step) = revived {
+            self.record(step);
+            let number = self.identities.last_step;
+            self.identities.made.insert(number);
+        }
         if let Some(fresh) = fresh {
             // The identities it was taken out of stay without it, and pins
             // of its mentions go: the new mark names someone new.
@@ -1811,6 +1834,23 @@ impl Review {
                 .unpin(|pin| source.get(pin.range.clone()) == Some(original));
             self.remember_normalized(original, category, fresh);
             self.assign_variant(id, fresh)?;
+        }
+        // A name the mark made is the mark's: its Undo hands its wordings
+        // back, and Redo brings them again under the same id (#1955,
+        // decision 11; Q5 on #1961).
+        for made in self.names.names.names() {
+            if named_before.contains(&made.id) {
+                continue;
+            }
+            for (wording, _) in &made.wordings {
+                let made = names::NameRef {
+                    name: made.id.clone(),
+                    wording: wording.clone(),
+                };
+                self.record(names::NameStep::brought(&made, names::By::Attached));
+                let number = self.identities.last_step;
+                self.identities.made.insert(number);
+            }
         }
         self.manual_priority += 1;
         let priority = self.manual_priority;
@@ -2011,15 +2051,25 @@ impl Review {
         self.refresh(&source);
     }
     /// Not a name for these pending mentions and these kept
-    /// ranges, as one metadata change, refreshing once.
+    /// ranges, as one metadata change, refreshing once. A form joined here
+    /// to a name whose words another holds (#2006) is left out when its
+    /// name's own words are in: it is that other name's word, and goes back
+    /// to it (reader M's F3 on #2012).
     pub fn not_a_name_mentions(
         &mut self,
         mentions: impl IntoIterator<Item = (u64, Range<usize>)>,
         kept: &HashSet<(usize, usize)>,
     ) {
         self.revision.advance();
-        let mentions: Vec<_> = mentions
-            .into_iter()
+        let mentions: Vec<(u64, Range<usize>)> = mentions.into_iter().collect();
+        let joined = |id: &u64| self.variant(*id).is_some_and(|v| self.joined_apart(v));
+        let own = mentions.iter().any(|(id, _)| !joined(id));
+        let joined: HashSet<u64> = (mentions.iter())
+            .map(|(id, _)| *id)
+            .filter(|id| own && joined(id))
+            .collect();
+        let mentions: Vec<_> = (mentions.into_iter())
+            .filter(|(id, _)| !joined.contains(id))
             .filter_map(|(id, range)| {
                 let group = self.variant(id)?;
                 group.mentions.contains(&range).then(|| {
@@ -2032,6 +2082,11 @@ impl Review {
         self.tracking.exclude_many(mentions, true);
         let source = self.source.clone();
         self.refresh(&source);
+        if !joined.is_empty() {
+            let people = self.people();
+            self.relink_forms(&people, false);
+            self.refresh(&source);
+        }
     }
     pub fn keep(&mut self, id: u64, single: Option<Range<usize>>) {
         self.revision.advance();

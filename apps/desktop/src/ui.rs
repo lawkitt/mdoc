@@ -337,9 +337,19 @@ impl Icon {
 /// moving document state. Revealing only on arrival leaves the wheel free to
 /// move a focused control away.
 pub fn reveal_focus<E: ParentElement + Styled>(
+    control: E,
+    focus: FocusHandle,
+    scroll: gpui::ScrollHandle,
+) -> E {
+    reveal_focus_with_margin(control, focus, scroll, px(0.))
+}
+
+/// Keep the focus ring clear of scroll fades and leave context on either side.
+pub fn reveal_focus_with_margin<E: ParentElement + Styled>(
     mut control: E,
     focus: FocusHandle,
     scroll: gpui::ScrollHandle,
+    margin: gpui::Pixels,
 ) -> E {
     // Absolute children use the padding box, inside the control's border.
     let border = control.style().border_widths.clone();
@@ -372,6 +382,9 @@ pub fn reveal_focus<E: ParentElement + Styled>(
                     .map(|width| width.to_pixels(window.rem_size()))
                     .fold(px(0.), |a, b| a.max(b));
                 let bounds = bounds.dilate(px(gpui_pdf::FOCUS_RING_OUTSET) + border);
+                // In a short viewport the control itself takes priority.
+                let room = (viewport.size.height - bounds.size.height).max(px(0.)) / 2.;
+                let bounds = bounds.dilate(margin.min(room));
                 let delta = if bounds.top() < viewport.top() {
                     viewport.top() - bounds.top()
                 } else if bounds.bottom() > viewport.bottom() {

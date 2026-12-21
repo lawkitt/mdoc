@@ -14,6 +14,7 @@ const NOTES: &str = "Call Anna Petrova about the deposit before Friday.";
 fn paste_reply(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, reply: &str) -> String {
     let view = active(tabs, cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.paste_ai_response(&PasteAiResponse, window, cx)
     });

@@ -29,10 +29,23 @@ impl DocumentView {
             editor
         });
         let subscription = cx.subscribe_in(&editor, window, |this, editor, event, window, cx| {
-            if let mdoc_editor::EditorEvent::Changed = event {
-                let text = editor.read(cx).text().to_owned();
-                let effects = this.reply.edited(&text, this.showing_reply());
-                this.carry_out_reply(effects, window, cx);
+            match event {
+                // A paste over all of it is a new reply's text (decision 9.5).
+                mdoc_editor::EditorEvent::Transaction(transaction) => {
+                    let all = 0..this.reply.text().len();
+                    let over = (transaction.changes.iter())
+                        .flat_map(|change| &change.edits)
+                        .any(|edit| edit.range == all && edit.new_len > 0);
+                    if over && !all.is_empty() {
+                        this.reply.pasted_over();
+                    }
+                }
+                mdoc_editor::EditorEvent::Changed => {
+                    let text = editor.read(cx).text().to_owned();
+                    let effects = this.reply.edited(&text, this.showing_reply());
+                    this.carry_out_reply(effects, window, cx);
+                }
+                _ => {}
             }
         });
         self.reply_box = Some((editor, subscription));
@@ -55,6 +68,9 @@ impl DocumentView {
         self.ensure_reply_box(window, cx);
         if let Some(editor) = self.reply_box().cloned() {
             editor.update(cx, |editor, cx| editor.set_text(text.to_owned(), cx));
+        }
+        if self.reply.exists() {
+            self.reply.pasted_over();
         }
         let effects = self.reply.edited(text, self.showing_reply());
         self.carry_out_reply(effects, window, cx);

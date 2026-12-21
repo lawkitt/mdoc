@@ -1,16 +1,40 @@
 //! Home: Pseudonymize clipboard leaves the clipboard with aliases and
-//! the Vault as it was; a card acts on its own document only.
+//! the Vault as it was but for its exit records; a card acts on its own
+//! document only.
 use super::*;
 use std::time::SystemTime;
 
 /// What the Vault holds: its summaries, and every file under its root with
-/// its length and modified time.
+/// its length and modified time, but its exit records.
 #[derive(Debug, PartialEq)]
 struct VaultState {
     documents: Vec<mdoc_vault::DocumentSummary>,
     projects: Vec<mdoc_vault::ProjectSummary>,
     replies: Vec<mdoc_vault::ReplySummary>,
     files: Vec<(PathBuf, u64, SystemTime)>,
+}
+
+/// An exit record's file: a document's own or its Project's.
+fn is_records(path: &std::path::Path) -> bool {
+    path.file_name().is_some_and(|name| name == "records.enc")
+        || (path.parent()).is_some_and(|dir| dir.ends_with("records"))
+}
+
+/// How many exit record files the Vault holds.
+fn records_files(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> usize {
+    let root = vault(tabs, cx).root().to_path_buf();
+    let in_dir = |dir: PathBuf| {
+        (std::fs::read_dir(dir).into_iter().flatten().flatten())
+            .filter(|entry| is_records(&entry.path()))
+            .count()
+    };
+    let docs: usize = (std::fs::read_dir(root.join("docs"))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .map(|entry| in_dir(entry.path()))
+    .sum();
+    docs + in_dir(root.join("records"))
 }
 
 fn vault_state(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> VaultState {
@@ -20,7 +44,7 @@ fn vault_state(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> VaultSta
             let meta = entry.metadata().unwrap();
             if meta.is_dir() {
                 walk(&entry.path(), files);
-            } else {
+            } else if !is_records(&entry.path()) {
                 files.push((entry.path(), meta.len(), meta.modified().unwrap()));
             }
         }
@@ -46,7 +70,7 @@ fn settle(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn pseudonymize_clipboard_leaves_the_vault_unchanged(cx: &mut TestAppContext) {
+fn pseudonymize_clipboard_writes_only_its_exit_records(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
@@ -74,6 +98,8 @@ fn pseudonymize_clipboard_leaves_the_vault_unchanged(cx: &mut TestAppContext) {
         );
     });
     assert_eq!(vault_state(&tabs, cx), before);
+    // What left is recorded, in the document's file and its Project's.
+    assert_eq!(records_files(&tabs, cx), 2);
     assert_eq!(live(&tabs, cx), views);
 
     // From the document, with names to replace and with none.
@@ -113,6 +139,7 @@ fn home_clipboard_actions_use_the_active_documents_mapping(cx: &mut TestAppConte
         );
         assert!(source.read(cx).clipboard_notice.text().is_some());
     });
+    copy_text(&source, cx);
     click_toolbar(cx, "sidebar-home");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
         "PERSON_1 owes ORG_1.".into(),

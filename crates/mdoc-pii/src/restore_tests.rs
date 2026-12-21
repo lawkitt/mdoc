@@ -417,8 +417,12 @@ fn lone_words_skip_titles_short_and_lowercase_words_and_aliases() {
         0
     );
     assert_eq!(map.known_names("Anna met Berg."), 1);
-    // A custom alias that shares a word with an original is no leftover.
-    assert_eq!(map.known_names("Мария Иванова подписала."), 0);
+    // A replaced occurrence under a custom alias that shares a word with an
+    // original is no leftover; the same words nobody replaced are (#1958).
+    let sent = "Мария Иванова подписала.";
+    let alias = 0.."Мария Иванова".len();
+    assert_eq!(map.known_names_except(sent, &[], &[alias]), 0);
+    assert_eq!(map.known_names(sent), 1);
     assert_eq!(map.known_names("Мария подписала."), 1);
     assert_eq!(map.known_names("Northwind and Trading Ltd."), 0);
 }

@@ -359,6 +359,19 @@ pub trait Door: Send + Sync {
     fn reload_stored(&self) -> Result<bool, NameError> {
         Ok(false)
     }
+    /// A review through this door binds `names` to its mentions: a door
+    /// that tells uses besides its document notes them, saved or not
+    /// (reader P on #2014).
+    fn note_used(&self, _names: &[&str]) {}
+    /// [`Door::act`], the rule also told, under the same lock, whether
+    /// something besides this door's document uses a name. None does, for
+    /// a door that holds one document's names alone.
+    fn act_using<T>(
+        &self,
+        rule: impl FnOnce(&mut NamesTable, &dyn Fn(&str) -> bool) -> Result<T, NameError>,
+    ) -> Result<(T, u64), NameError> {
+        self.act(|table, _| rule(table, &|_| false))
+    }
     /// Applies `rule` to the table as stored; writes it, one revision
     /// later, only when it changed. Answers with the revision after.
     fn act<T>(
@@ -419,6 +432,23 @@ impl<D: Door> Names for D {
     fn reload(&self) -> Result<bool, NameError> {
         self.reload_stored()
     }
+    fn hand_back(&self, step: &mut NameStep) -> Result<bool, NameError> {
+        let (before, at) = self.act_using(|table, used| {
+            if table.hands_back_used(&step.kind, used) {
+                return Ok(None);
+            }
+            let before = table.changed_of(&step.kind);
+            NamesTable::undo(table, step)?;
+            Ok(Some(before))
+        })?;
+        let Some(before) = before else {
+            return Ok(false);
+        };
+        step.checks = (before.into_iter())
+            .map(|(name, before)| NameCheck { name, before, at })
+            .collect();
+        Ok(true)
+    }
     fn name(&self, id: &str) -> Option<NameView> {
         self.current().view_of(id)
     }
@@ -430,10 +460,22 @@ impl<D: Door> Names for D {
         self.current().views()
     }
     fn held(&self, category: Category, wording: &str) -> Option<Named> {
-        self.current().held(category, wording)
+        let held = self.current().held(category, wording);
+        match &held {
+            Some(Named::One(name)) => self.note_used(&[&name.name]),
+            Some(Named::Several(names)) => {
+                self.note_used(&names.iter().map(String::as_str).collect::<Vec<_>>())
+            }
+            None => {}
+        }
+        held
     }
     fn chosen(&self, category: Category, wording: &str) -> Option<NameRef> {
-        self.current().chosen(category, wording)
+        let chosen = self.current().chosen(category, wording);
+        if let Some(name) = &chosen {
+            self.note_used(&[&name.name]);
+        }
+        chosen
     }
     fn movable(&self, name: &str, wording: &str) -> bool {
         self.current().movable(name, wording)
@@ -445,11 +487,24 @@ impl<D: Door> Names for D {
         self.current().next_alias(category)
     }
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError> {
-        self.act(|table, new_id| table.name_wordings(asked, new_id))
-            .map(|(answer, _)| answer)
+        let named = self
+            .act(|table, new_id| table.name_wordings(asked, new_id))
+            .map(|(answer, _)| answer)?;
+        let ids: Vec<&str> = (named.iter())
+            .flat_map(|named| match named {
+                Named::One(name) => vec![name.name.as_str()],
+                Named::Several(names) => names.iter().map(String::as_str).collect(),
+            })
+            .collect();
+        self.note_used(&ids);
+        Ok(named)
     }
     fn held_besides(&self, category: Category, wording: &str, apart: &[NameId]) -> Option<NameRef> {
-        self.current().held_besides(category, wording, apart)
+        let held = self.current().held_besides(category, wording, apart);
+        if let Some(name) = &held {
+            self.note_used(&[&name.name]);
+        }
+        held
     }
     fn add_wording(
         &self,
@@ -457,6 +512,7 @@ impl<D: Door> Names for D {
         wording: &str,
         how: How<'_>,
     ) -> Result<(NameRef, NameStep), NameError> {
+        self.note_used(&[name]);
         self.act(|table, _| table.add_wording(name, wording, how))
             .map(|((at, kind), _)| (at, NameStep::of_wordings(kind)))
     }

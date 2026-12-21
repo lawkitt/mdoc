@@ -986,9 +986,10 @@ impl EditorState {
             None => self.copy_metadata.clone(),
         };
         cx.write_to_clipboard(match metadata {
-            Some(metadata) => ClipboardItem::new_string_with_metadata(text, metadata),
-            None => ClipboardItem::new_string(text),
+            Some(metadata) => ClipboardItem::new_string_with_metadata(text.clone(), metadata),
+            None => ClipboardItem::new_string(text.clone()),
         });
+        cx.emit(crate::EditorEvent::Copied(text));
     }
 
     /// The range a Copy of the selection takes; empty without a selection.

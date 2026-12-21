@@ -306,20 +306,11 @@ fn the_door_s_names_it_lacks_are_proposed() {
     assert_eq!(other.propose_known(text), 0);
 }
 
-/// A wording left off stays off; a forgotten name holds no wording and is
-/// not proposed.
+/// A forgotten name holds no wording and is not proposed.
 #[test]
-fn a_wording_left_off_or_forgotten_is_not_proposed() {
-    let (_, _, door, ann, bob) = ann_and_bob();
+fn a_forgotten_wording_is_not_proposed() {
+    let (_, _, door, _, bob) = ann_and_bob();
     let text = "Bob called Ann.";
-    let mut other = Review::default();
-    other.set_names(door.clone());
-    other.refresh(text);
-    let wording = door.name(&ann).unwrap().holding("Ann").unwrap().clone();
-    let left_off = NameRef { name: ann, wording };
-    assert_eq!(other.propose_known_but(text, &[left_off]), 1);
-    assert_eq!(proposed(&other), [("Bob".into(), "PERSON_2".into())]);
-
     door.forget(&bob).unwrap();
     let mut third = Review::default();
     third.set_names(door);
@@ -457,8 +448,7 @@ fn a_name_in_use_has_its_new_wording_proposed() {
 }
 
 /// Codex on #1709, finding 4: a name merged into another proposes its
-/// wording under the group's alias, and a wording left off in the group
-/// stays off for each of its names.
+/// wording under the group's alias.
 #[test]
 fn a_merged_name_s_wording_is_proposed_under_its_group() {
     let door: Arc<dyn Names> = crate::local_names::LocalNames::new();
@@ -474,15 +464,6 @@ fn a_merged_name_s_wording_is_proposed_under_its_group() {
     let plans = review.pending_plans(text, &HashMap::new()).unwrap();
     let afters: Vec<&str> = plans.iter().map(|plan| plan.after.as_ref()).collect();
     assert_eq!(afters, ["PERSON_2", "PERSON_2"]);
-
-    let mut left = over(door, text);
-    let off = NameRef {
-        name: lee.name.clone(),
-        wording: (left.names().name(&lee.name).unwrap().wordings[1].0).clone(),
-    };
-    left.propose_known_but(text, &[off]);
-    let wordings: Vec<String> = proposed(&left).into_iter().map(|(w, _)| w).collect();
-    assert_eq!(wordings, ["Ms Lee"]);
 }
 
 /// "PERSON_1 met PERSON_1.": Bob merged into Ann here, its occurrence

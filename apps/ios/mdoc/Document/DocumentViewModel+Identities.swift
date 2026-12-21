@@ -25,6 +25,7 @@ extension DocumentViewModel {
     /// The round state button: a proposed name is replaced; after that it
     /// switches between Replaced and Kept.
     func toggle(_ identity: Identity) {
+        guard identity.state != .replaced || offersKeep else { return }
         let decision: Decision = identity.state == .replaced ? .keep : .replace
         decide(identities: [identity.id], decision)
     }
@@ -32,7 +33,7 @@ extension DocumentViewModel {
     /// Replace or Keep every mention of each identity, one undo step each;
     /// the toast's Undo takes them all back.
     func decide(identities ids: [IdentityID], _ decision: Decision) {
-        guard !reviewWaitsForJob(), !ids.isEmpty else { return }
+        guard !reviewWaitsForJob(), !ids.isEmpty, decision != .keep || offersKeep else { return }
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
         var steps = 0
         for id in ids {

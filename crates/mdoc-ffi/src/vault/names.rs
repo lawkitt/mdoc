@@ -26,14 +26,17 @@ pub struct TableName {
 
 impl From<NameView> for TableName {
     fn from(name: NameView) -> Self {
+        // One an Undo handed back is nobody's (Q5 on #1961).
+        let wordings = (name.wordings.iter())
+            .filter(|(id, _)| name.held(id) != Some(mdoc_pii::names::Held::TakenBack))
+            .map(|(_, wording)| wording.to_string())
+            .collect();
         Self {
             id: name.id,
             alias: name.alias,
             category: name.category.into(),
             custom: name.custom,
-            wordings: (name.wordings.into_iter())
-                .map(|(_, wording)| wording.to_string())
-                .collect(),
+            wordings,
             merged_into: name.merged_into,
             forgotten: name.forgotten,
         }
@@ -49,6 +52,9 @@ pub enum TableRefusal {
     AliasHeld { alias: String, by: String },
     #[error("An alias starts with a letter and holds only letters, digits, - and _.")]
     InvalidAlias,
+    /// A custom alias that reads as a generated one, or holds one.
+    #[error("An alias may not look like one mdoc gives, such as PERSON_1.")]
+    GeneratedAlias,
     /// Merge across categories: `category` is the other name's.
     #[error("That name's category is another one.")]
     OtherCategory { category: Category },
@@ -69,6 +75,7 @@ impl From<NameError> for TableRefusal {
         match error {
             NameError::AliasHeld { alias, by } => Self::AliasHeld { alias, by },
             NameError::InvalidAlias => Self::InvalidAlias,
+            NameError::GeneratedAlias => Self::GeneratedAlias,
             NameError::Gone => Self::Gone,
             NameError::Store(message) => Self::Store { message },
             // Its category is filled in by `merge_name`, which knows it.

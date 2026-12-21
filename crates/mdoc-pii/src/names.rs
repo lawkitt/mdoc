@@ -66,6 +66,10 @@ pub enum NameError {
         by: NameId,
     },
     InvalidAlias,
+    /// A custom alias that is, or holds, a spelling mdoc reads as a
+    /// generated alias (`PERSON-1`, `person 1`, `PERSON_1-led`): a reply
+    /// could not tell the two apart (#1955, correction 8).
+    GeneratedAlias,
     Merged(NameId),
     SameGroup,
     NotMerged,
@@ -89,6 +93,7 @@ impl std::fmt::Display for NameError {
             Self::Forgotten(_) => f.write_str(crate::NAME_FORGOTTEN),
             Self::AliasHeld { alias, by } => write!(f, "alias {alias} belongs to name {by}"),
             Self::InvalidAlias => f.write_str("not a valid alias"),
+            Self::GeneratedAlias => f.write_str("an alias that reads as a generated one"),
             Self::Merged(id) => write!(f, "name {id} is merged into another"),
             Self::SameGroup => f.write_str("the names already show as one"),
             Self::NotMerged => f.write_str("the name is not merged"),
@@ -432,6 +437,13 @@ pub trait Names: Send + Sync {
     /// Issues the step's opposite while the table is as the step left it,
     /// and sets `step.checks` to the write it made.
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;
+    /// Undoes `step`, a hand mark's that made a name, as [`Self::undo`],
+    /// unless something besides this door's document uses a name whose
+    /// wording it would hand back: then nothing changes, and `false` (Q5 on
+    /// #1961). The check and the write are one transaction.
+    fn hand_back(&self, step: &mut NameStep) -> Result<bool, NameError> {
+        self.undo(step).map(|()| true)
+    }
     /// Issues the step again while the table is as the step found it, and
     /// sets `step.checks` to the write it made.
     fn redo(&self, step: &mut NameStep) -> Result<(), NameError>;

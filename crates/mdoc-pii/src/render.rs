@@ -120,34 +120,63 @@ impl Review {
     /// text now, holds their wordings: another document's, or those a
     /// review begun elsewhere joins. No step. Returns how many wordings it
     /// proposed, a mark put back included: none when its door refused them.
-    pub fn propose_known(&mut self, text: &str) -> usize {
-        self.propose_known_but(text, &[])
-    }
-
-    /// [`Self::propose_known`], but for the wordings `left_off` names: a
-    /// mark Undo took back stays off until another document names it
-    /// (#1527 Decision 55). A wording left off is excused in its own group
-    /// only.
     ///
     /// Each name is read as its group, the name it shows as: a wording
     /// two groups hold is proposed under neither, and no name is made for
     /// it (Codex on #1709, finding 2); one its group holds twice is
     /// proposed once. A name in use here still has the wordings it gained
     /// since proposed (finding 3). One only lent to a name is proposed as a
-    /// new one.
-    pub fn propose_known_but(&mut self, text: &str, left_off: &[NameRef]) -> usize {
+    /// new one. A wording a mark here Undo took back is proposed again
+    /// (#1955, decision 11).
+    pub fn propose_known(&mut self, text: &str) -> usize {
+        self.propose_known_of(text, None)
+    }
+
+    /// [`Self::propose_known`] after an Undo, for only the wordings whose
+    /// every mark it took back: `before` is [`Self::marks`] read before it.
+    /// Each is a proposal again (#1955, decision 11); nothing else the
+    /// door holds is proposed, so a Redo restores the state it left.
+    pub fn propose_taken_back(&mut self, text: &str, before: Vec<NameRef>) -> usize {
+        let marks = self.marks();
+        let taken: Vec<NameRef> = {
+            let held = self.marks_hold(&marks);
+            before.into_iter().filter(|name| !held(name)).collect()
+        };
+        if taken.is_empty() {
+            return 0;
+        }
+        // A form the mark held joins the letter's one full name again, as
+        // the scan before it had it (#2009); not the mark's own words.
+        let door = self.names.names.clone();
+        let own: Vec<Arc<str>> = (taken.iter())
+            .filter_map(|at| {
+                let view = door.name(&at.name)?;
+                let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
+                Some(wording.clone())
+            })
+            .collect();
+        self.propose_known_of(text, Some(&taken)) + self.join_forms(&own)
+    }
+
+    fn propose_known_of(&mut self, text: &str, only: Option<&[NameRef]>) -> usize {
         let door = self.names.names.clone();
         let root = |id: &str| {
             door.shown(id)
                 .map_or_else(|| id.to_string(), |view| view.id)
         };
-        let off: Vec<(String, Arc<str>)> = (left_off.iter())
-            .filter_map(|at| {
-                let view = door.name(&at.name)?;
-                let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
-                Some((root(&at.name), wording.clone()))
-            })
-            .collect();
+        let only: Option<Vec<(String, Arc<str>)>> = only.map(|only| {
+            (only.iter())
+                .filter_map(|at| {
+                    let view = door.name(&at.name)?;
+                    let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
+                    Some((root(&at.name), wording.clone()))
+                })
+                .collect()
+        });
+        let wanted = |group: &str, wording: &Arc<str>| {
+            only.as_ref()
+                .is_none_or(|only| only.iter().any(|(g, w)| g == group && w == wording))
+        };
         let mut names: Vec<(String, NameView)> = (door.names().into_iter())
             .filter(|name| !name.forgotten)
             .map(|name| (root(&name.id), name))
@@ -185,8 +214,8 @@ impl Review {
         let lacking: Vec<NameView> = (names.into_iter())
             .filter_map(|(group, mut name)| {
                 name.wordings.retain(|(_, wording)| {
-                    holders.get(wording).is_some_and(|held| held.len() == 1)
-                        && !off.iter().any(|(at, w)| *at == group && w == wording)
+                    wanted(&group, wording)
+                        && holders.get(wording).is_some_and(|held| held.len() == 1)
                         && !known.contains(wording)
                         && taken.insert(wording.clone())
                 });
@@ -194,14 +223,19 @@ impl Review {
             })
             .collect();
         lent.retain(|(_, wording)| {
+            if only.is_some() {
+                return false;
+            }
             let whole = |(at, _)| exact_boundary(text, &(at..at + wording.len()), wording);
             !known.contains(wording)
-                && !off.iter().any(|(_, w)| w == wording)
                 && text.match_indices(wording.as_ref()).any(whole)
                 && taken.insert(wording.clone())
         });
         if lacking.is_empty() && lent.is_empty() {
-            return 0;
+            return match only {
+                Some(_) => 0,
+                None => self.propose_unmarked(text),
+            };
         }
         // Only what it proposed: a reseed its door refused is no change
         // (#1718's review, finding 2).
@@ -212,7 +246,49 @@ impl Review {
         // A name merged into another shows as its group (finding 4).
         self.regroup();
         self.refresh(text);
+        if only.is_none() {
+            proposed += self.propose_unmarked(text);
+            // A form still waiting joins the one full name here it fits
+            // (#2006); with none proposed, nothing joins.
+            proposed += self.join_forms(&[]);
+        }
         proposed
+    }
+
+    /// Proposes each place an exit's check counts as a known name the user
+    /// did not mark that no mention holds: a known wording in capitals, a
+    /// lone word of a known name. One reading, so a refusal always has a
+    /// mention to act on, by Replace or Not a name (reader O on #2014,
+    /// item 3). No step.
+    pub(crate) fn propose_unmarked(&mut self, text: &str) -> usize {
+        let names = crate::restore::RestoreMap::from_names(self.names.names.names());
+        let excused = self.not_a_name_ranges();
+        let replaced: Vec<_> = (self.applied().iter()).map(|a| a.range.clone()).collect();
+        let held: Vec<std::ops::Range<usize>> = (self.candidates().iter())
+            .map(|c| c.range.clone())
+            .chain(replaced.iter().cloned())
+            .chain(self.tracking.exclusions.iter().map(|e| e.range.clone()))
+            .collect();
+        let overlaps =
+            |r: &std::ops::Range<usize>| held.iter().any(|h| h.start < r.end && r.start < h.end);
+        let found: Vec<crate::Detection> = (names.unmarked_places(text, &excused))
+            .into_iter()
+            .filter(|(range, _)| !overlaps(range))
+            .map(|(range, category)| crate::Detection {
+                range,
+                category,
+                score: 1.0,
+                recognizer: crate::Recognizer::Model,
+            })
+            .collect();
+        if found.is_empty() {
+            return 0;
+        }
+        let before = self.candidates().len();
+        if self.ingest_found(text, found, false).is_err() {
+            return 0;
+        }
+        self.candidates().len().saturating_sub(before)
     }
 }
 

@@ -5,18 +5,19 @@
 //! live, and Forget undoes it at once.
 mod common;
 
-use common::{Folder, new_document, new_project, person, seed};
+use common::{Folder, handed, new_document, new_project, person, seed};
 use mdoc_pii::names::Names;
 use mdoc_vault::{Owner, SharedFrom, Vault};
 
-/// A Project where Anna Petrova is `PERSON_1` and Bob Hart `PERSON_2`;
-/// its id and the two names' ids.
+/// A Project where Anna Petrova is `PERSON_1` and Bob Hart `PERSON_2`,
+/// copied by hand once; its id and the two names' ids.
 fn petrova(vault: &Vault) -> (String, String, String) {
     let people = [
         person("PERSON_1", &["Anna Petrova"]),
         person("PERSON_2", &["Bob Hart"]),
     ];
     let project = new_project(vault, "Petrova", &people).id;
+    handed(vault, &project, "PERSON_1 met PERSON_2.");
     let door = vault.names(&Owner::Project(project.clone())).unwrap();
     let anna = door.alias_holder("PERSON_1").unwrap();
     let bob = door.alias_holder("PERSON_2").unwrap();
@@ -141,11 +142,18 @@ fn an_assignment_stands_across_an_edit_and_a_move() {
     vault.assign_reply_alias(&id, "PERSON_9", &anna).unwrap();
 
     let edited = "PERSON_9 agreed. Ask PERSON_9.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
-    assert_eq!(
-        restored(&vault, &id),
-        "Anna Petrova agreed. Ask Anna Petrova."
-    );
+    (vault.update_shared_reply(
+        &id,
+        &from,
+        "Reply".into(),
+        edited,
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
+    // The new token votes afresh, and no exit carried it (#1955
+    // correction 3): only the assigned one stands.
+    let assigned = "Anna Petrova agreed. Ask PERSON_9.";
+    assert_eq!(restored(&vault, &id), assigned);
 
     let to = new_project(&vault, "Hart", &[person("PERSON_1", &["Bob Hart"])]).id;
     vault
@@ -153,37 +161,13 @@ fn an_assignment_stands_across_an_edit_and_a_move() {
         .unwrap()
         .done()
         .unwrap();
-    assert_eq!(
-        restored(&vault, &id),
-        "Anna Petrova agreed. Ask Anna Petrova."
-    );
-}
-
-/// Review of #1804, P1 1: a forgotten name's custom alias `PERSON-9`
-/// and an invented `PERSON_9` both restore no one, but they are not one
-/// alias: naming `PERSON_9` leaves `PERSON-9` as written.
-#[test]
-fn naming_a_generated_alias_leaves_a_custom_alias_like_it_alone() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, anna, _) = petrova(&vault);
-    let owner = Owner::Project(project.clone());
-    let mut carl = person("PERSON-9", &["Carl Moss"]);
-    carl.custom = true;
-    seed(&vault, &owner, &[carl]);
-    let door = vault.names(&owner).unwrap();
-    door.forget(&door.alias_holder("PERSON-9").unwrap())
-        .unwrap();
-    let id = reply(&vault, &project, "PERSON-9 and PERSON_9 agreed.");
-
-    vault.assign_reply_alias(&id, "PERSON_9", &anna).unwrap();
-
-    assert_eq!(restored(&vault, &id), "PERSON-9 and Anna Petrova agreed.");
+    assert_eq!(restored(&vault, &id), assigned);
 }
 
 /// Review of #1804, P1 2: once `PERSON_9` is Anna in a reply, another
-/// spelling of it added by an edit is Anna too, never the name the
-/// Project gives `PERSON_9` since: one alias names one name in a reply.
+/// spelling of it added by an edit is never the name the Project gives
+/// `PERSON_9` since: a new token votes afresh, and no exit carried it
+/// (#1955 correction 3).
 #[test]
 fn an_edit_spelling_a_named_alias_otherwise_names_the_same_person() {
     let folder = Folder::new();
@@ -199,54 +183,45 @@ fn an_edit_spelling_a_named_alias_otherwise_names_the_same_person() {
 
     let from = SharedFrom::Project(project.clone());
     let edited = "PERSON_9 agreed. Ask PERSON-9.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
+    (vault.update_shared_reply(
+        &id,
+        &from,
+        "Reply".into(),
+        edited,
+        mdoc_vault::ReplyChange::Edit,
+    ))
+    .unwrap();
 
+    assert_eq!(restored(&vault, &id), "Anna Petrova agreed. Ask PERSON-9.");
+}
+
+/// Correction 8 of #1955: no custom alias reads as another generated one,
+/// so a reply's `PERSON-2` is Bob's `PERSON_2`, never a custom alias of
+/// Anna's: the rename and a new name under that alias are refused.
+#[test]
+fn no_custom_alias_reads_as_a_generated_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, anna, _) = petrova(&vault);
+    let door = vault.names(&Owner::Project(project.clone())).unwrap();
+    for alias in ["PERSON-2", "person_2", "PERSON_2-staff", "PERSON-9"] {
+        assert_eq!(
+            door.rename(&anna, alias).err(),
+            Some(mdoc_pii::names::NameError::GeneratedAlias),
+            "{alias}"
+        );
+    }
+    let made = door.new_name(mdoc_pii::Category::Person, &["Carl Berg"], Some("PERSON-3"));
+    assert_eq!(made.err(), Some(mdoc_pii::names::NameError::GeneratedAlias));
+    // Decision 6: a generated shape is refused but for an alias the name
+    // held.
     assert_eq!(
-        restored(&vault, &id),
-        "Anna Petrova agreed. Ask Anna Petrova."
+        door.rename(&anna, "PERSON_7").err(),
+        Some(mdoc_pii::names::NameError::GeneratedAlias)
     );
-}
+    door.rename(&anna, "WITNESS").unwrap();
+    door.rename(&anna, "PERSON_1").unwrap();
 
-/// Independent read of d30e87e4, P1: a stored `PERSON-1` that names Carl
-/// through his custom alias is not a spelling of `PERSON_1`, Anna's
-/// generated alias: an edit's `PERSON_1` is Anna.
-#[test]
-fn a_kept_custom_alias_does_not_bind_a_generated_alias_like_it() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, _, _) = petrova(&vault);
-    let mut carl = person("PERSON-1", &["Carl Moss"]);
-    carl.custom = true;
-    seed(&vault, &Owner::Project(project.clone()), &[carl]);
-    let id = reply(&vault, &project, "PERSON-1 agreed.");
-
-    let from = SharedFrom::Project(project.clone());
-    let edited = "PERSON-1 agreed. Ask PERSON_1.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
-
-    assert_eq!(restored(&vault, &id), "Carl Moss agreed. Ask Anna Petrova.");
-}
-
-/// Independent read of d30e87e4, P2: once Carl, whose custom alias the
-/// reply keeps as `PERSON-1`, is forgotten, an edit's `PERSON_1` is still
-/// Anna's.
-#[test]
-fn a_forgotten_kept_custom_alias_leaves_a_generated_alias_like_it_its_holders() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, _, _) = petrova(&vault);
-    let owner = Owner::Project(project.clone());
-    let mut carl = person("PERSON-1", &["Carl Moss"]);
-    carl.custom = true;
-    seed(&vault, &owner, &[carl]);
-    let id = reply(&vault, &project, "PERSON-1 agreed.");
-    let door = vault.names(&owner).unwrap();
-    door.forget(&door.alias_holder("PERSON-1").unwrap())
-        .unwrap();
-
-    let from = SharedFrom::Project(project.clone());
-    let edited = "PERSON-1 agreed. Ask PERSON_1.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edited)).unwrap();
-
-    assert_eq!(restored(&vault, &id), "PERSON-1 agreed. Ask Anna Petrova.");
+    let reply = reply(&vault, &project, "PERSON-2 wrote.");
+    assert_eq!(restored(&vault, &reply), "Bob Hart wrote.");
 }

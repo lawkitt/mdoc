@@ -95,8 +95,12 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   With `alias` it takes that alias as `rename` would, refused the same
   way, and no generated one is spent: today's split under a custom alias
   (`Mapping::Scoped`). With no wording it is `NoWording`.
-- `rename`: `InvalidAlias` unless `valid_replacement`; the name's own alias
-  changes nothing; its own earlier alias is taken back; another name's
+- `rename`: `InvalidAlias` unless `valid_replacement`; `GeneratedAlias`
+  for one a reply reads as a generated alias (`PERSON-2`, `person_2`,
+  `PERSON_2-staff`, correction 8 of #1955), or one in a generated
+  alias's own shape (`PERSON_7`) that the name never held (decision 6):
+  a reply could not tell the two apart. Undo and Redo put back what the
+  table held. The name's own alias changes nothing; its own earlier alias is taken back; another name's
   alias, current or earlier, is `AliasHeld` (Decision 27). The old alias
   joins `earlier`. An alias taken back that parses as generated is not
   `custom`, but Undo and Redo restore the step's (Decision 86).

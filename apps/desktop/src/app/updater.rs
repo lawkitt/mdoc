@@ -4,8 +4,8 @@
 //! Checks compare the newest release with `CARGO_PKG_VERSION` and publish
 //! [`UpdateState`] for the toolbar dot, the update banner and Settings →
 //! Updates. A check is one unauthenticated GET that carries only the app
-//! version (User-Agent); failures are silent and offline behaves like "no
-//! update". Nothing is downloaded until the user clicks **Download and
+//! version (User-Agent). Check failures appear only in Settings.
+//! Nothing is downloaded until the user clicks **Download and
 //! install**; the downloaded app is verified, staged, and swapped in only
 //! while mdoc quits ([`apply_at_quit`]).
 
@@ -31,9 +31,11 @@ const REPOSITORY: &str = "lawkitt/mdoc";
 /// by render code.
 #[derive(Clone, Debug, Default)]
 pub struct UpdateState {
-    pub checking: bool,
-    /// A check has succeeded at least once this session.
-    pub checked: bool,
+    pub check: Check,
+    /// Effective channel of the active check or its published result.
+    includes_prereleases: bool,
+    /// Most recent channel preference saved while the updater was busy.
+    pending: Option<mdoc_store::settings::UpdatesConfig>,
     /// `Some` when a newer release exists.
     pub available: Option<UpdateAvailable>,
     /// `available` came from an automatic check; only those raise the banner.
@@ -51,6 +53,16 @@ pub struct UpdateState {
     pub restart_requested: bool,
 }
 impl gpui::Global for UpdateState {}
+
+/// A failed check must neither claim the app is current nor discard a staged update.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Check {
+    #[default]
+    Idle,
+    Checking,
+    Succeeded,
+    Failed,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UpdateAvailable {
@@ -150,7 +162,12 @@ impl UpdateState {
     /// Whether Settings carries the update dot: a newer release exists or an
     /// install needs attention. The one-time "installed" notice doesn't count.
     pub fn marks_settings(&self) -> bool {
-        self.available.is_some() || self.banner().is_some_and(|b| b.kind != BannerKind::Updated)
+        self.available.is_some()
+            || matches!(
+                self.install,
+                Install::Ready { .. } | Install::Downloading { .. }
+            )
+            || self.banner().is_some_and(|b| b.kind != BannerKind::Updated)
     }
 
     /// Download progress in percent while downloading.
@@ -158,7 +175,9 @@ impl UpdateState {
         match &self.install {
             Install::Downloading {
                 received, total, ..
-            } if *total > 0 => Some((received * 100 / total).min(100) as u8),
+            } if *total > 0 => {
+                Some((u128::from(*received) * 100 / u128::from(*total)).min(100) as u8)
+            }
             _ => None,
         }
     }
@@ -274,17 +293,63 @@ pub fn init(cx: &mut gpui::App) {
     .detach();
 }
 
+/// A saved preference supersedes an old offer, even if automatic checks
+/// were disabled. Never interrupt a download the user explicitly started.
+pub fn preferences_changed(updates: mdoc_store::settings::UpdatesConfig, cx: &mut gpui::App) {
+    let mut state = state(cx);
+    // A manual check may already be using the draft channel as it saves.
+    // An opt-out always cancels deferred work, but keeps a matching result.
+    if (state.check == Check::Checking || !updates.check_automatically)
+        && state.includes_prereleases == includes_prereleases(updates.include_prereleases)
+    {
+        state.pending = None;
+        publish(state, cx);
+    } else if state.check == Check::Checking || matches!(state.install, Install::Downloading { .. })
+    {
+        if state.check != Check::Checking {
+            state.check = Check::Idle;
+        }
+        state.available = None;
+        state.pending = Some(updates);
+        publish(state, cx);
+    } else if updates.check_automatically {
+        spawn_check(updates.include_prereleases, true, cx);
+    } else {
+        state.available = None;
+        state.check = Check::Idle;
+        publish(state, cx);
+    }
+}
+
+/// A recheck can finish while a previous download is already staged.
+/// Honor the latest preference even in that case.
+fn finish(mut state: UpdateState, cx: &mut gpui::App) {
+    let pending = state.pending.take();
+    publish(state, cx);
+    if let Some(updates) = pending {
+        preferences_changed(updates, cx);
+    }
+}
+
 /// Check in the background, then publish the result and repaint. A check
-/// already in flight makes this a no-op. `automatic` marks checks the user
-/// didn't start by hand; only those raise the *available* banner.
+/// already in flight makes this a no-op. Only automatic checks raise the
+/// available banner.
 pub fn spawn_check(opted_in: bool, automatic: bool, cx: &mut gpui::App) {
     let mut state = state(cx);
-    if state.checking {
+    if state.check == Check::Checking || matches!(state.install, Install::Downloading { .. }) {
         return;
     }
-    state.checking = true;
-    publish(state, cx);
+    // Withdraw the old offer everywhere while checking. Only reinstate its
+    // automatic banner if the same release is still available.
+    let prior_banner = state
+        .available
+        .take()
+        .filter(|_| state.automatic)
+        .map(|u| u.version);
     let include = includes_prereleases(opted_in);
+    state.check = Check::Checking;
+    state.includes_prereleases = include;
+    publish(state, cx);
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
@@ -292,16 +357,24 @@ pub fn spawn_check(opted_in: bool, automatic: bool, cx: &mut gpui::App) {
             .await;
         cx.update(|cx| {
             let mut state = self::state(cx);
-            state.checking = false;
+            if state.pending.is_some() {
+                state.check = Check::Idle;
+                finish(state, cx);
+                return;
+            }
             if let (Ok(releases), Some(current)) = (result, current()) {
-                state.checked = true;
+                state.check = Check::Succeeded;
                 let found = newest(releases, &current, include);
-                if found.as_ref().map(|f| &f.version)
-                    != state.available.as_ref().map(|a| &a.version)
+                state.automatic = found
+                    .as_ref()
+                    .is_some_and(|u| automatic || prior_banner.as_ref() == Some(&u.version));
+                // A retry must never download a different version than the
+                // failure names. Leave a quit-time failure visible at launch.
+                if let Install::Failed { version, .. } = &state.install
+                    && (!automatic || found.as_ref().is_some_and(|u| u.version != *version))
                 {
-                    state.automatic = false;
+                    state.install = Install::Idle;
                 }
-                state.automatic |= automatic && found.is_some();
                 state.available = found;
                 // A newer release than the staged one replaces it.
                 if let (Install::Ready { version, staged }, Some(available)) =
@@ -311,6 +384,8 @@ pub fn spawn_check(opted_in: bool, automatic: bool, cx: &mut gpui::App) {
                     discard(staged.clone(), cx);
                     state.install = Install::Idle;
                 }
+            } else {
+                state.check = Check::Failed;
             }
             publish(state, cx);
         });
@@ -378,14 +453,19 @@ pub fn start_install(cx: &mut gpui::App) {
                 return;
             }
             state.install = match result {
-                Ok(staged) => Install::Ready { version, staged },
+                Ok(staged) => {
+                    // The newly completed download was explicitly approved.
+                    // A deferred check must not displace it.
+                    state.pending = None;
+                    Install::Ready { version, staged }
+                }
                 Err(download::Stop::Cancelled) => Install::Idle,
                 Err(download::Stop::Failed(message)) => {
                     eprintln!("{}", text::update_failed_log(&version, &message));
                     Install::Failed { version, message }
                 }
             };
-            publish(state, cx);
+            finish(state, cx);
         });
     })
     .detach();
@@ -397,7 +477,7 @@ pub fn cancel_install(cx: &mut gpui::App) {
     if let Install::Downloading { progress, .. } = &state.install {
         progress.cancel.store(true, Ordering::Relaxed);
         state.install = Install::Idle;
-        publish(state, cx);
+        finish(state, cx);
     }
 }
 

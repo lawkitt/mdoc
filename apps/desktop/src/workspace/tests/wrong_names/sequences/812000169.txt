@@ -1,3 +1,5 @@
-# #1979: a second answer pasted over the whole box keeps the first answer's
-# names. Open until the reply rule of #1961.
-open reply box names Dmitry Orlov where: (812000169, &[op(Mark, 0, 0, true), op(Mark, 2, 1, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), op(UndoMove, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 3, true), op(FillBox, 2, 0, true), ])
+# #1979: a second answer pasted over the whole box kept the first answer's
+# names. Fixed by the reply rule of #1961: a paste over the whole reply
+# keeps no binding, and its tokens read by the exits' records, here the
+# Replace and Copy before it (#1955 correction 3).
+(812000169, &[op(Mark, 0, 0, true), op(Mark, 2, 1, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), op(UndoMove, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 3, true), op(FillBox, 2, 0, true), ])

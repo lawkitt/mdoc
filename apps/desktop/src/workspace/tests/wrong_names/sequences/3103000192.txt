@@ -1,0 +1,9 @@
+# Reader P search on #2014: a reply box in a document made Unfiled named
+# the wrong person after a Merge and its Undo; main did the same. The box
+# read an alias no exit had carried by its holder now, and read it again
+# after the Undo gave the alias to Boris. Fixed by the reply rule of #1961
+# (commit 5): only an exit's record votes, and a token keeps the name it
+# was bound to where it stands. Pinned with a Copy text before the fill, so
+# the box restores all four tokens through the Merge and its Undo; without
+# it, each restores no one.
+(3103000192, &[op(Scan, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Apply, 1, 0, true), op(DeleteProject, 1, 0, true), op(CopyText, 1, 0, true), op(FillBox, 1, 0, true), op(Merge, 1, 5, true), op(Save, 0, 0, true), op(Undo, 1, 0, true), ])

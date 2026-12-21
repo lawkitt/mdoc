@@ -1,7 +1,7 @@
 //! Whose a find still to decide is, once its name was forgotten, corrected
 //! in another letter or its step undone (docs/specs/names-wordings.md).
 //! Scripts as in `wordings.rs`.
-use super::wordings::all;
+use super::{play::Letters, wordings::all};
 
 /// Names replaced after a Forget are new ones: the letter still saves and
 /// opens.
@@ -111,4 +111,66 @@ fn a_mention_given_by_hand_stays_whose_it_is_after_a_correction_elsewhere() {
         .map(|then| format!("{GIVEN}{then}B: alike Ann Lee#1|Cy"))
         .each_ref()
         .map(String::as_str));
+}
+
+/// A lone surname the Project's names gave another person joins the one
+/// full name of its own letter that it fits, after a scan or when the
+/// letter opens, while the Project keeps the word as that other person's:
+/// no name holds it twice, and a move out and back admits nothing through
+/// the join (#2006; reader M's G1 and F3 on #2012). A reply to the letter
+/// restores its own person.
+#[test]
+fn a_surname_from_the_project_is_its_own_letter_s_and_the_project_keeps_it() {
+    const ANN: &str = "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Mr Ann Lee / \
+         C: doc Lee Kim ran. Lee sat. / ";
+    for (then, sent, back) in [
+        (
+            "C: scan Lee Kim",
+            "PERSON_2 ran. PERSON_2 sat.",
+            "Lee Kim ran. Lee Kim sat.",
+        ),
+        (
+            "C: scan Lee Kim / C: reopen",
+            "PERSON_2 ran. PERSON_2 sat.",
+            "Lee Kim ran. Lee Kim sat.",
+        ),
+        (
+            "C: move / C: scan Lee Kim / C: back",
+            "PERSON_2 ran. PERSON_2 sat.",
+            "Lee Kim ran. Lee Kim sat.",
+        ),
+        (
+            "C: scan Lee Kim|Lee / C: not Lee Kim / C: reopen",
+            "Lee Kim ran. PERSON_1 sat.",
+            "Lee Kim ran. Mr Ann Lee sat.",
+        ),
+    ] {
+        let script = format!("{ANN}{then}");
+        let mut letters = Letters::new();
+        for step in script.split(" / ") {
+            let (letter, step) = step.split_once(": ").unwrap();
+            match step.strip_prefix("doc ") {
+                Some(text) => letters.write(letter, text),
+                None => letters
+                    .play(letter, step)
+                    .map(|_| ())
+                    .unwrap_or_else(|why| panic!("{script}: {step}: {why:?}")),
+            }
+        }
+        let c = letters.open["C"].clone();
+        c.replace_all().unwrap();
+        c.save_into_vault(letters.vault.clone()).unwrap();
+        let copied = c.copy_for_ai().unwrap();
+        assert!(copied.ends_with(sent), "{script}: {copied}");
+        assert!(
+            c.table_reads(copied).unwrap().text.ends_with(back),
+            "{script}"
+        );
+        let owner = mdoc_vault::Owner::Project(letters.projects[0].clone());
+        let holders: Vec<String> = (super::table(&letters.vault, owner).into_iter())
+            .filter(|(_, words)| words.split('|').any(|w| w == "Lee"))
+            .map(|(alias, _)| alias)
+            .collect();
+        assert_eq!(holders, ["PERSON_1"], "{script}");
+    }
 }

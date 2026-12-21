@@ -19,17 +19,23 @@ pub(crate) const NOTICES: &str = "Notices";
 pub(crate) const CLOSE_NOTICES: &str = "Close notices";
 
 /// The update card's title and detail, by the update's state.
+pub(crate) const DISMISS_UPDATE: &str = "Dismiss update notice";
 pub(crate) const UPDATE_AVAILABLE: &str = "Update available";
 pub(crate) fn available_detail(version: impl std::fmt::Display) -> String {
     format!("v{version}")
 }
 pub(crate) const DOWNLOADING_UPDATE: &str = "Downloading update";
+pub(crate) const PREPARING_UPDATE: &str = "Preparing update";
 pub(crate) fn downloading_detail(version: impl std::fmt::Display, percent: u8) -> String {
-    format!("v{version} · {percent}%")
+    crate::i18n::phrase(
+        "v{version} · {percent}%",
+        &[("version", &version), ("percent", &percent)],
+    )
 }
-pub(crate) const INSTALLED_NEXT_LAUNCH: &str = "Installed, next launch";
-pub(crate) fn ready_detail(version: impl std::fmt::Display) -> String {
-    crate::i18n::phrase("v{version} · relaunch", &[("version", &version)])
+pub(crate) const UPDATE_READY: &str = "Update ready";
+pub(crate) fn ready_detail(version: impl std::fmt::Display, compact: bool) -> String {
+    let separator = if compact { "\n" } else { " · " };
+    format!("v{version}{separator}{}", crate::i18n::t("Restart now"))
 }
 pub(crate) const UPDATE_FAILED: &str = "Update failed";
 pub(crate) fn failed_detail(version: impl std::fmt::Display) -> String {

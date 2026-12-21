@@ -143,12 +143,15 @@ impl Panel {
         );
     }
 
-    /// The update card opens General, which owns Automatic updates.
+    /// The app menu and update card both reveal the Updates group, even
+    /// when the rest of General fills the window.
     pub fn show_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_category(Category::General, window, cx);
+        self.updates_anchor = Some(gpui::ScrollAnchor::for_handle(self.scroll.clone()));
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.updates_anchor = None;
         self.refresh_watch = None;
         self.open = false;
         self.dictionary = None;
@@ -245,13 +248,12 @@ impl Panel {
         let prefs = self.draft.clone();
         let reset_theme = self.reset_theme.take();
         let saved_updates = prefs.updates;
-        let check_updates = self
+        let updates_changed = self
             .shared
             .borrow()
             .current
             .as_ref()
-            .is_some_and(|old| old.updates != prefs.updates)
-            && prefs.updates.check_automatically;
+            .is_some_and(|old| old.updates != prefs.updates);
         let unticked: std::collections::HashSet<_> = self
             .shared
             .borrow()
@@ -313,8 +315,12 @@ impl Panel {
                         if reset_theme == Some(this.theme_revision) {
                             cx.emit(Event::ThemeSelected(ThemeChoice::System));
                         }
-                        if check_updates && this.draft.updates == saved_updates {
-                            updater::spawn_check(saved_updates.include_prereleases, true, cx);
+                        if updates_changed {
+                            // An overtaken save may revoke a pending automatic
+                            // check, but only the current choice can start one.
+                            let mut updates = saved_updates;
+                            updates.check_automatically &= this.draft.updates == saved_updates;
+                            updater::preferences_changed(updates, cx);
                         }
                         cx.emit(Event::Applied);
                         if !unticked.is_empty() {
@@ -368,6 +374,7 @@ impl Panel {
             self.commit_visible_number(cx);
         }
         self.category = category;
+        self.updates_anchor = None;
         self.dictionary = None;
         self.recovery.forget();
         self.ai.forget(cx);

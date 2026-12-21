@@ -75,9 +75,7 @@ fn same_as_on_one_replaced_mention_saves() {
         // A reply restores each alias to its group's primary wording
         // (names-replies.md): Lee's group holds "Ann" too now, and "Lee"
         // is as full and numbered first.
-        let reply = session
-            .restore_reply(session.copy_for_ai().unwrap())
-            .unwrap();
+        let reply = session.table_reads(session.copy_for_ai().unwrap()).unwrap();
         let replaced = text.replacen("Ann", "Lee", 1);
         assert!(
             reply.text.ends_with(&format!("\n\n{replaced}")),
@@ -114,7 +112,7 @@ fn same_as_on_one_replaced_mention_saves_after_undo_and_redo() {
     let reads = |wanted: &str| {
         session.save_into_vault(vault.clone()).expect("the save");
         let text = session.snapshot().unwrap().text;
-        assert_eq!(session.restore_reply(text).unwrap().text, wanted);
+        assert_eq!(session.table_reads(text).unwrap().text, wanted);
     };
     reads("Lee met Lee. Annabel left.");
     assert_eq!(session.undo().unwrap().text, people.text);
@@ -420,7 +418,7 @@ fn a_replace_after_a_forget_elsewhere_restores() {
         };
         let alias = nth_mention(&view, "Ann").alias.clone().unwrap();
         letter.save_into_vault(vault.clone()).expect("the save");
-        let reply = letter.restore_reply(format!("{alias} agreed.")).unwrap();
+        let reply = letter.table_reads(format!("{alias} agreed.")).unwrap();
         assert_eq!(reply.text, "Ann agreed.", "all {all}");
         let names = super::vault(&scratch).project_names(project).unwrap();
         let was = names.iter().find(|name| name.id == ann).unwrap();

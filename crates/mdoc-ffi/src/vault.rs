@@ -462,7 +462,7 @@ impl Vault {
     /// Copy for AI's text of document `id` as saved, refused unless it is
     /// Ready now and not excluded from AI: what the apps' Copy for AI and
     /// Share send, as text and as a file. Called at the exit only: the
-    /// aliases it carries are recorded as a handoff (`Vault::hand_out`),
+    /// aliases it carries are recorded (`Vault::exit`, #1955 decision 7),
     /// never the text.
     pub fn text_for_ai(&self, id: String) -> Result<String, CoreError> {
         #[cfg(test)]
@@ -471,10 +471,10 @@ impl Vault {
             let document = self.store.document(&id)?;
             mdoc_pii::handoff::for_ai(&document.markdown, std::iter::empty())
         } else {
-            self.store.hand_out(&id)?
+            self.copy_for_ai(&id)?
         };
         #[cfg(not(test))]
-        let text = self.store.hand_out(&id)?;
+        let text = self.copy_for_ai(&id)?;
         Ok(text)
     }
 
@@ -508,6 +508,13 @@ fn md_file_name(title: &str) -> String {
 impl Vault {
     pub(crate) fn store(&self) -> &mdoc_vault::Vault {
         &self.store
+    }
+
+    /// Copy for AI's exit of document `id` (`Vault::exit`).
+    fn copy_for_ai(&self, id: &str) -> Result<String, CoreError> {
+        let exit = mdoc_vault::Exit::Copy { document: id };
+        let exited = self.store.exit(exit)?;
+        Ok(exited.map(|exited| exited.text).unwrap_or_default())
     }
 
     /// Held across a check and the writes it decides; never across a

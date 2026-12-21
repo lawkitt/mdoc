@@ -5,56 +5,36 @@
 //! document's text is checked against (docs/specs/names-saved.md).
 use super::NamesTable;
 use crate::records::{HandedAlias, NameToken, Reply};
+use crate::replies::{self, Read, Votes};
 use mdoc_pii::names::NameId;
-use mdoc_pii::restore::{Origin, RestoreMap, RestoredText};
-use std::{collections::HashMap, ops::Range};
+use mdoc_pii::restore::{RestoreMap, RestoredText, Spelling, read_spellings};
+use std::ops::Range;
 
 /// What a table reads of a reply and of a text for AI.
 pub trait TableReplies {
-    /// Each alias token of `markdown`, read over every alias of the
-    /// table, current and earlier, forgotten names' included, with the id
-    /// of the name holding it; `None` for one that names no one here. An
-    /// alias as written names its holder: the matcher reads a looser
-    /// spelling of a generated alias first. With `origin` known (#1781),
-    /// an alias its documents handed out names what every handoff read it
-    /// as, or no one where they disagree; one none handed out names its
-    /// holder only where `origin` lets it. `Origin::default()`: no record.
-    fn name_tokens(&self, markdown: &str, origin: &Origin) -> Vec<NameToken>;
     /// The aliases a text for AI carries, each once, with the name holding
-    /// each: first its replaced occurrences, `shown`, each a range of
+    /// each and the other live names of its group: first its replaced occurrences, `shown`, each a range of
     /// `markdown` and the name whose alias it shows there, which decide
     /// whatever surrounds them; then, outside them, a token written exactly
     /// as its name's alias, current or earlier. A looser spelling or an
     /// alias-shaped token naming no one is the document's own text, not an
     /// alias handed out.
     fn handed_aliases(&self, markdown: &str, shown: &[(Range<usize>, NameId)]) -> Vec<HandedAlias>;
-    /// [`Self::name_tokens`] of `markdown`, edited from `stored`: a token
-    /// whose alias the stored reply already names takes that id, so after
-    /// a move it keeps its name whatever the table gives its alias now
-    /// (Decision 59), also a spelling the table no longer holds.
-    /// Only an alias new to the reply is read from the table.
-    fn name_tokens_keeping(
-        &self,
-        markdown: &str,
-        stored: &Reply,
-        origin: &Origin,
-    ) -> Vec<NameToken>;
+    /// `markdown` read by `votes` over this table (#1955 decision 9):
+    /// `kept` binds the places it keeps, and each other alias names whom
+    /// its records agree on ([`crate::replies::read`]).
+    fn name_tokens(&self, markdown: &str, votes: &Votes, kept: &[Read]) -> Vec<NameToken>;
     /// `reply` restored from this table: each token as the primary
     /// wording of the group its name shows in, under the alias the token
     /// holds. A token of a forgotten or unknown name, or of a group with
     /// no wording, names no one.
     fn restore_reply(&self, reply: &Reply) -> RestoredText;
-    /// `markdown` restored as a reply with that `origin` would be saved
-    /// now: [`Self::restore_reply`] of its [`Self::name_tokens`], for a
-    /// reply not saved yet.
-    fn restore_preview(&self, markdown: &str, origin: &Origin) -> RestoredText;
+    /// `markdown` restored as saving it read by `votes` would restore it
+    /// now, for a reply not saved yet.
+    fn restore_preview(&self, markdown: &str, votes: &Votes) -> RestoredText;
 }
 
 impl TableReplies for NamesTable {
-    fn name_tokens(&self, markdown: &str, origin: &Origin) -> Vec<NameToken> {
-        read_tokens(self, markdown, &HashMap::new(), origin)
-    }
-
     fn handed_aliases(&self, markdown: &str, shown: &[(Range<usize>, NameId)]) -> Vec<HandedAlias> {
         let mut handed: Vec<HandedAlias> = Vec::new();
         let mut add = |alias: &str, id: &str| {
@@ -62,6 +42,7 @@ impl TableReplies for NamesTable {
                 handed.push(HandedAlias {
                     alias: alias.to_string(),
                     name: Some(id.to_string()),
+                    with: Vec::new(),
                 });
             }
         };
@@ -74,56 +55,69 @@ impl TableReplies for NamesTable {
                 add(written, id);
             }
         }
-        for token in self.name_tokens(markdown, &Origin::default()) {
-            let range = token.start..token.end;
-            let (Some(id), Some(written)) = (token.name, markdown.get(range.clone())) else {
-                continue;
-            };
+        for (range, id) in exact_aliases(self, markdown) {
             let inside =
                 (occurrences.iter()).any(|(r, _)| r.start < range.end && range.start < r.end);
-            let exact = self.name(&id).is_some_and(|name| {
-                name.alias == written || name.earlier.iter().any(|alias| alias == written)
-            });
-            if exact && !inside {
-                add(written, &id);
+            if !inside {
+                add(&markdown[range], &id);
             }
+        }
+        // An alias stood for its whole group: the other live members, so
+        // a reply reads no one once the group comes apart (the hub's Q1 on
+        // #1961).
+        let views = self.views();
+        for handed in &mut handed {
+            let Some(id) = &handed.name else { continue };
+            let shown = replies::group(&views, id);
+            handed.with = (views.iter())
+                .filter(|name| &name.id != id && !name.forgotten)
+                .filter(|name| replies::group(&views, &name.id) == shown)
+                .map(|name| name.id.clone())
+                .collect();
         }
         handed
     }
 
-    fn name_tokens_keeping(
-        &self,
-        markdown: &str,
-        stored: &Reply,
-        origin: &Origin,
-    ) -> Vec<NameToken> {
-        let tokens = stored.tokens.iter();
-        let kept = RestoreMap::kept(
-            &stored.markdown,
-            tokens.map(|token| (token.start..token.end, token.name.as_deref())),
-        );
-        read_tokens(self, markdown, &kept, origin)
+    fn name_tokens(&self, markdown: &str, votes: &Votes, kept: &[Read]) -> Vec<NameToken> {
+        replies::as_tokens(replies::read(&self.views(), votes, markdown, kept))
     }
 
     fn restore_reply(&self, reply: &Reply) -> RestoredText {
         restore_tokens(self, &reply.markdown, &reply.tokens)
     }
 
-    fn restore_preview(&self, markdown: &str, origin: &Origin) -> RestoredText {
-        restore_tokens(self, markdown, &self.name_tokens(markdown, origin))
+    fn restore_preview(&self, markdown: &str, votes: &Votes) -> RestoredText {
+        restore_tokens(self, markdown, &self.name_tokens(markdown, votes, &[]))
     }
 }
 
-/// The tokens of `markdown` as [`RestoreMap::read_reply_from`] reads
-/// them over `table`'s names, `kept` and `origin`.
-fn read_tokens(
-    table: &NamesTable,
-    markdown: &str,
-    kept: &HashMap<&str, Option<&str>>,
-    origin: &Origin,
-) -> Vec<NameToken> {
-    (RestoreMap::read_reply_from(&table.views(), markdown, kept, origin).into_iter())
-        .map(|(range, name)| NameToken::new(range.start, range.end, name))
+/// Each token of `markdown` written exactly as a name's alias, current or
+/// earlier, with that name's id.
+fn exact_aliases(table: &NamesTable, markdown: &str) -> Vec<(Range<usize>, NameId)> {
+    let views = table.views();
+    // Current aliases first: one that is a name's own names it, never a
+    // name that held it before.
+    let current = (views.iter()).map(|name| (name, &name.alias, name.custom));
+    let earlier = (views.iter())
+        .flat_map(|name| (name.earlier.iter()).map(move |alias| (name, alias, false)));
+    let all: Vec<_> = current.chain(earlier).collect();
+    let spellings: Vec<Spelling<'_>> = (all.iter())
+        .map(|(name, alias, custom)| Spelling {
+            alias,
+            category: name.category,
+            custom: *custom,
+            wording: (name.wordings.first()).map_or_else(|| "".into(), |(_, w)| w.clone()),
+        })
+        .collect();
+    let owners: Vec<&str> = all.iter().map(|(name, ..)| name.id.as_str()).collect();
+    (read_spellings(markdown, &spellings).into_iter())
+        .filter_map(|(range, at)| {
+            let id = owners[at?];
+            let written = markdown.get(range.clone())?;
+            let name = table.name(id)?;
+            let exact = name.alias == written || name.earlier.iter().any(|alias| alias == written);
+            exact.then(|| (range, id.to_string()))
+        })
         .collect()
 }
 

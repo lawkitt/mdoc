@@ -7,9 +7,7 @@
 //! alias, current or earlier, may name two ids among the open members and
 //! their Project, an undone merge leaves every alias naming whom it named
 //! before, and no copy may hold a name the document or its Project knows,
-//! but one an Undo there wrote out again, while no other document of its
-//! owner hides a name of its group and no reply of it names one
-//! (names-saved.md, Decision 55).
+//! however an Undo there wrote it out again (#1955, decision 11).
 //!
 //! What is right is known from outside the app: each document's text is a
 //! row of [`CUTS`] with one name between each two, so a text, a copy and a
@@ -18,8 +16,7 @@
 //!
 //! A copy is read the same way when it leaves: which alias stood for whom
 //! is the search's own record ([`Written::handed`]), never the Vault's
-//! handoffs, and which names a copy may hold written out is its own count
-//! ([`Run::left_off`]), never the review's `left_off`.
+//! handoffs.
 //!
 //! - **On a pull request** the same 20 seeds run each time, so the whole file
 //!   stays under 30 seconds. **The nightly** runs the ignored test (`just
@@ -179,17 +176,23 @@ enum Kind {
     Restart,
     CopyOut,
     ReplaceAndCopy,
+    /// Copy text: the whole text as it is, never refused.
+    CopyText,
+    /// Replace Known Names in Clipboard over a copy of the letter as
+    /// written, its names spelled out.
+    ReplaceClipboard,
     Merge,
     Rename,
     Forget,
 }
 use Kind::{
-    Apply, Cancel, Close, CopyOut, DeleteProject, FillBox, Forget, Mark, Merge, Move, MoveNew,
-    PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, Restart, Save, Scan, Undo, UndoMove,
+    Apply, Cancel, Close, CopyOut, CopyText, DeleteProject, FillBox, Forget, Mark, Merge, Move,
+    MoveNew, PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, ReplaceClipboard, Restart, Save,
+    Scan, Undo, UndoMove,
 };
 
 /// How often each step comes.
-const WEIGHTS: [(Kind, u64); 21] = [
+const WEIGHTS: [(Kind, u64); 23] = [
     (Mark, 18),
     (Cancel, 6),
     (Undo, 10),
@@ -208,6 +211,8 @@ const WEIGHTS: [(Kind, u64); 21] = [
     (Restart, 1),
     (CopyOut, 10),
     (ReplaceAndCopy, 3),
+    (CopyText, 4),
+    (ReplaceClipboard, 3),
     (Merge, 8),
     (Rename, 6),
     (Forget, 6),
@@ -384,8 +389,6 @@ struct Pasted {
     /// The Project that document was in when it was written: the reply is
     /// that Project's, or, with none, the document's, which it follows.
     project: Option<String>,
-    /// The names its tokens stand for: the slots that held an alias.
-    tokens: BTreeSet<usize>,
     /// Whose each alias it shows is ([`holders`]): a token names them,
     /// through any merge of theirs since (names-replies.md).
     holders: BTreeMap<String, BTreeSet<usize>>,
@@ -485,13 +488,6 @@ struct Written {
     marked_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<usize>>,
     /// The names a scan found in it, known for good.
     found: BTreeSet<usize>,
-    /// The names an Undo here wrote out again where it showed an alias,
-    /// until it shows one for them again or moves: it may send them as
-    /// written while no other document of its owner hides them
-    /// (names-saved.md, Decision 55).
-    /// A hand mark an Undo takes back counts too, as `Review::took_back`
-    /// counts it: an Undo of a mark is what a Cancel of it runs.
-    taken_back: BTreeSet<usize>,
     /// The names merged by hand, two by two, as its editor is now: the one
     /// merged away, then the one it joined.
     merged: BTreeSet<(usize, usize)>,
@@ -527,12 +523,6 @@ impl World {
 }
 
 impl Written {
-    /// After an Undo, with `before`, what it marked before it: each name
-    /// whose mark the Undo took back is taken back (Decision 55).
-    fn took_back(&mut self, before: &BTreeSet<usize>) {
-        self.taken_back.extend(before.difference(&self.marked));
-    }
-
     /// `names` were forgotten where it is: its own mentions of them are
     /// still to decide about, under no name.
     fn forget(&mut self, names: &BTreeSet<usize>) {
@@ -543,7 +533,6 @@ impl Written {
 
     /// `name` was marked or found here: it has a name again.
     fn name(&mut self, name: usize) {
-        self.taken_back.remove(&name);
         self.unnamed.remove(&name);
     }
 }
@@ -577,6 +566,13 @@ struct Reached {
     reply_tokens: usize,
     /// and how many of those restore no one. No rule: a number to compare.
     no_one: usize,
+    /// Copies refused for a name written out that the tab shows nothing
+    /// of (#1961), by the step the refusal names: Fix the words,
+    fix_words: usize,
+    /// a reopen, which then showed a proposal or let the copy go,
+    reopens: usize,
+    /// or none.
+    unnamed: usize,
 }
 
 impl Reached {
@@ -602,6 +598,9 @@ impl Reached {
             came_apart: _,
             reply_tokens,
             no_one: _,
+            fix_words: _,
+            reopens: _,
+            unnamed: _,
         } = *self;
         let reached = [
             copies,
@@ -713,6 +712,8 @@ struct Run<'a> {
     /// Each document's place before an Undo of a move: one refused
     /// (#1527 Decision 20) moves nothing.
     undoing: Option<Vec<(String, Option<String>)>>,
+    /// A copy refused with nothing shown is tried again after a reopen.
+    reopening: bool,
 }
 
 impl Run<'_> {
@@ -733,8 +734,9 @@ impl Run<'_> {
 
     /// Each question open: a move's is answered as its step says, any
     /// other cancelled. A move asks about names its document shows, or one
-    /// merged with them, each live where it is and itself forgotten in the
-    /// Project the question names.
+    /// merged with them, or one a copy of it carried (its replies restore
+    /// by those, #1955 decision 9), each live where it is and itself
+    /// forgotten in the Project the question names.
     fn answer(&mut self) {
         while let Some((asks, more)) = self.cx.pending_prompt() {
             if asks.starts_with("You forgot ") {
@@ -756,9 +758,14 @@ impl Run<'_> {
                     let same = self.same(document);
                     let from = self.world.place_seen(document);
                     let written = &self.world.documents[document];
+                    let carried = |person: usize| {
+                        (written.handed.values().flatten().flatten())
+                            .any(|held| same[*held] == same[person])
+                    };
                     let shows = |person: usize| {
                         (written.names.iter().zip(&written.shown))
                             .any(|(name, shown)| same[*name] == same[person] && shown.named())
+                            || carried(person)
                     };
                     let to = (projects.iter()).filter(|to| {
                         (asked.iter()).all(|person| {
@@ -981,6 +988,8 @@ impl Run<'_> {
             }
             Restart => unreachable!("run by the sequence"),
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
+            CopyText => self.copy_text(document)?,
+            ReplaceClipboard => self.replace_clipboard(document)?,
             Merge => self.merge(document, op.b as usize)?,
             Rename => self.rename(document, op.b as usize),
             Forget => self.forget(document, op.b as usize),
@@ -1577,17 +1586,32 @@ impl Run<'_> {
 
     /// Once settled, a Project holding two names merged never holds either
     /// of them apart too: the document that brought the merge and the
-    /// Project would name one person two ways.
+    /// Project would name one person two ways. A wording an Undo handed
+    /// back (`TakenBack`, Q5 on #1961) is nobody's, so it holds no one.
     fn check_wordings(&mut self) -> Result<(), String> {
         for project in self.projects() {
             let identities = self.cx.update(|_, cx| {
                 let tabs = self.tabs.read(cx);
                 tabs.projects.project(&project)?;
                 let vault = tabs.opened_vault()?;
-                Some(table_identities(
-                    &vault,
-                    mdoc_vault::Owner::Project(project.clone()),
-                ))
+                let owner = mdoc_vault::Owner::Project(project.clone());
+                let views = vault.names(&owner).ok()?.table().views();
+                let mut rows = table_identities(&vault, owner);
+                for row in &mut rows {
+                    let Some(view) = views.iter().find(|view| view.id.as_str() == row.id) else {
+                        continue;
+                    };
+                    let back = |text: &String| {
+                        (view.wordings.iter()).any(|(id, held)| {
+                            **held == **text
+                                && (view.held.iter()).any(|(at, so)| {
+                                    at == id && *so == mdoc_pii::names::Held::TakenBack
+                                })
+                        })
+                    };
+                    row.originals.retain(|text| !back(text));
+                }
+                Some(rows)
             });
             let identities = identities.unwrap_or_default();
             let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
@@ -1850,18 +1874,11 @@ impl Run<'_> {
         draw(self.cx);
         if let Some(button) = self.cx.debug_bounds("direct-cancel-addition") {
             self.follow_history();
-            let marked: Vec<_> = (self.world.documents.iter())
-                .map(|written| written.marked.clone())
-                .collect();
             self.cx
                 .simulate_click(button.center(), gpui::Modifiers::none());
             self.park();
             self.world.reached.cancels += 1;
-            // A state not seen before keeps its marks: none taken back.
             self.follow_history();
-            for (written, marked) in self.world.documents.iter_mut().zip(&marked) {
-                written.took_back(marked);
-            }
         }
     }
 
@@ -1873,7 +1890,6 @@ impl Run<'_> {
         // Showing it ended a move that waited, whose reload starts a new
         // history.
         self.follow_history();
-        let before = self.text(&view);
         view.update_in(self.cx, |view, window, cx| {
             view.editor.update(cx, |editor, cx| {
                 if undo {
@@ -1884,23 +1900,11 @@ impl Run<'_> {
             })
         });
         let at = self.at(&view);
-        let after = self.text(&view);
         let written = &mut self.world.documents[document];
-        if undo && let (Ok(before), Ok(after)) = (slots_of(&before), slots_of(&after)) {
-            for ((was, now), name) in before.iter().zip(&after).zip(written.names) {
-                if name_in(was.1) == Ok(None) && name_in(now.1) == Ok(Some(name)) {
-                    written.taken_back.insert(name);
-                }
-            }
-        }
-        // A state not seen before: what was marked there is not known, and
-        // no mark is known to be taken back.
-        let marked = std::mem::take(&mut written.marked);
+        // A state not seen before: what was marked there is not known.
+        written.marked.clear();
         if let Some(now) = written.marked_at.get(&at) {
             written.marked = now.clone();
-            if undo {
-                written.took_back(&marked);
-            }
         }
         if let Some(merged) = written.merged_at.get(&at) {
             written.merged = merged.clone();
@@ -2000,35 +2004,6 @@ impl Run<'_> {
         known
     }
 
-    /// The names an Undo in `document` took back that a copy of it may
-    /// send as written: only while no other document of its owner hides a
-    /// name of its group and no reply of its owner names one
-    /// (names-saved.md, Decision 55). Its group is read by the merges in
-    /// force where it is: a merge in another owner's table joins nothing
-    /// here. A reply names what its tokens stand for, by the merges then
-    /// too, since a token may name either name of a merge since undone.
-    fn left_off(&mut self, document: usize) -> BTreeSet<usize> {
-        let Some(hidden) = self.hidden_elsewhere(document) else {
-            return BTreeSet::new();
-        };
-        let same = self.same(document);
-        let named: Vec<(usize, [usize; 6])> = (self.owners_replies(document).into_iter())
-            .map(|tag| &self.world.replies[tag])
-            .flat_map(|reply| reply.tokens.iter().map(|token| (*token, reply.then)))
-            .collect();
-        let kept = |name: usize| {
-            hidden.iter().any(|other| same[*other] == same[name])
-                || (named.iter())
-                    .any(|(token, then)| same[*token] == same[name] || then[*token] == then[name])
-        };
-        let written = &self.world.documents[document];
-        // A mark still in place here is not taken back.
-        (written.taken_back.iter().copied())
-            .filter(|name| !written.marked.contains(name))
-            .filter(|name| !kept(*name))
-            .collect()
-    }
-
     /// The Project `document` is in now.
     fn place(&mut self, document: usize) -> Option<String> {
         let id = self.world.documents[document].id.to_string();
@@ -2087,31 +2062,6 @@ impl Run<'_> {
             .collect()
     }
 
-    /// The tags of the replies of `document`'s owner, whichever document
-    /// they were written in: those written in a member of its Project
-    /// while there, and those written in a document Unfiled then that is
-    /// with it now (itself, while Unfiled). Whose each is comes from this
-    /// search's record; whether it is still there comes from the Vault,
-    /// since a box keeps one reply, a save may be refused and a Project's
-    /// delete takes its replies.
-    fn owners_replies(&mut self, document: usize) -> BTreeSet<usize> {
-        let stored = self.stored_replies();
-        let here = self.place(document);
-        let places: Vec<Option<String>> = (0..self.world.documents.len())
-            .map(|other| self.place(other))
-            .collect();
-        (self.world.replies.iter().enumerate())
-            .filter(|(tag, _)| stored.contains(tag))
-            .filter(|(_, reply)| match &reply.project {
-                Some(project) => here.as_ref() == Some(project),
-                None => {
-                    reply.document == document || (here.is_some() && places[reply.document] == here)
-                }
-            })
-            .map(|(tag, _)| tag)
-            .collect()
-    }
-
     /// The other documents of `document`'s Project.
     fn members_besides(&mut self, document: usize) -> Vec<usize> {
         let summaries = vault(&self.tabs, self.cx).documents();
@@ -2137,41 +2087,6 @@ impl Run<'_> {
             .collect()
     }
 
-    /// The names another document of `document`'s Project hides: replaces,
-    /// or pins a mention of to its name, as stored or in its open tab. A
-    /// mark or a scan's find still pending there hides nothing
-    /// (names-saved.md, Decision 55). `None` while one does not open: it
-    /// excuses nothing.
-    fn hidden_elsewhere(&mut self, document: usize) -> Option<BTreeSet<usize>> {
-        let mut hidden = BTreeSet::new();
-        for other in self.members_besides(document) {
-            let id = self.world.documents[other].id.to_string();
-            let stored = vault(&self.tabs, self.cx).document(&id).ok()?;
-            let pins: Vec<usize> = (stored.review.iter())
-                .flat_map(|review| review.assignments.iter().map(|pin| pin.range.start))
-                .collect();
-            let mut texts = vec![(stored.markdown, pins)];
-            if let Some(view) = self.view(other) {
-                let pins = view.read_with(self.cx, |view, _| {
-                    (view.pii.review().assignments().iter())
-                        .map(|pin| pin.range.start)
-                        .collect()
-                });
-                texts.push((self.text(&view), pins));
-            }
-            let names = self.world.documents[other].names;
-            for (text, pins) in &texts {
-                for ((range, slot), name) in slots_of(text).ok()?.into_iter().zip(names) {
-                    let pinned = pins.iter().any(|at| range.contains(at));
-                    if pinned || name_in(slot) == Ok(None) {
-                        hidden.insert(name);
-                    }
-                }
-            }
-        }
-        Some(hidden)
-    }
-
     /// An AI's reply to `document` as it reads now, its slots the
     /// document's; `None` while it shows no alias.
     fn reply_to(&mut self, document: usize, view: &Entity<DocumentView>) -> Option<String> {
@@ -2187,10 +2102,6 @@ impl Run<'_> {
         self.follow_places();
         let then = self.same(document);
         let names = self.world.documents[document].names.to_vec();
-        let tokens = (slots.iter().zip(&names))
-            .filter(|(slot, _)| name_in(slot) == Ok(None))
-            .map(|(_, name)| *name)
-            .collect();
         let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
         let merges = self.pairs_at(document, &places);
         let holders = holders(&slots_of(&text).ok()?, &names, &merges).ok()?;
@@ -2202,7 +2113,6 @@ impl Run<'_> {
             then,
             document,
             project,
-            tokens,
             holders,
             handed,
             shown,
@@ -2241,17 +2151,120 @@ impl Run<'_> {
         let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
         if copied == BEFORE {
             self.world.reached.refusals += 1;
-            return Ok(());
+            return self.refusal_names_its_remedy(document, &view);
         }
         self.world.reached.copies += 1;
         self.handed_out(document, &copied)?;
-        // A Replace and Copy showed aliases again before it copied.
-        let text = self.text(&view);
-        self.shown_again(document, &text);
         let map = RestoreMap::from_names(
             view.read_with(self.cx, |view, _| view.pii.review().names().names()),
         );
         self.check_copy(document, "Copy for AI", &copied, &map)
+    }
+
+    /// A copy refused for a name written out while the tab shows nothing to
+    /// act on names the step that lets it leave (#1961): Fix the words, or
+    /// Close and reopen, after which the tab shows a proposal or copies.
+    fn refusal_names_its_remedy(
+        &mut self,
+        document: usize,
+        view: &Entity<DocumentView>,
+    ) -> Result<(), String> {
+        let (nothing, reason) = view.read_with(self.cx, |view, _| {
+            let reason = view.copy_refusal.as_ref().map(|r| r.reason.clone());
+            (view.shows_nothing(), reason)
+        });
+        let Some(reason) = reason.filter(|_| nothing && !self.reopening) else {
+            return Ok(());
+        };
+        if reason.contains("only partly hidden") {
+            self.world.reached.fix_words += 1;
+            return Ok(());
+        }
+        if !reason.contains("Close and reopen") {
+            if reason.contains("written out") {
+                self.world.reached.unnamed += 1;
+                eprintln!("UNNAMED {document}: {reason}");
+            }
+            return Ok(());
+        }
+        self.world.reached.reopens += 1;
+        if let Some(tab) = self.open(document) {
+            self.tabs
+                .update_in(self.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+        }
+        self.park();
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        if !view.read_with(self.cx, |view, _| view.shows_nothing()) {
+            return Ok(());
+        }
+        self.reopening = true;
+        let copied = self.copy(document, false);
+        self.reopening = false;
+        copied?;
+        let refused = view.read_with(self.cx, |view, _| view.copy_refusal.is_some());
+        match refused {
+            true => Err(format!("a reopen shows what stops a copy: {reason}")),
+            false => Ok(()),
+        }
+    }
+
+    /// Copy text: the text as it is leaves, never refused, and its aliases
+    /// are recorded as Copy for AI's are (#1955 decision 7).
+    fn copy_text(&mut self, document: usize) -> Result<(), String> {
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        self.clipboard(BEFORE);
+        view.update_in(self.cx, |view, window, cx| {
+            view.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+        });
+        self.settle();
+        self.follow_history();
+        self.follow_places();
+        let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        if copied == BEFORE {
+            return Ok(());
+        }
+        self.handed_out(document, &copied)
+    }
+
+    /// Replace Known Names in Clipboard over the letter as written: what it
+    /// writes holds no name its owner's table knows, and its aliases are
+    /// recorded; refused, the clipboard stays as it was (#1955 Q3).
+    fn replace_clipboard(&mut self, document: usize) -> Result<(), String> {
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        let names = self.world.documents[document].names;
+        let slots: Vec<String> = (names.iter()).map(|n| NAMES[*n].0.to_string()).collect();
+        let written = written_with("Clip", &slots);
+        self.clipboard(&written);
+        view.update_in(self.cx, |view, window, cx| {
+            view.pseudonymize_clipboard(&crate::workspace::PseudonymizeClipboard, window, cx)
+        });
+        // The names it replaced by: those known when it ran, before a scan
+        // the open started finds more.
+        let map = RestoreMap::from_names(
+            view.read_with(self.cx, |view, _| view.pii.review().names().names()),
+        );
+        self.settle();
+        self.follow_history();
+        self.follow_places();
+        let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        if copied == written {
+            self.world.reached.refusals += 1;
+            return Ok(());
+        }
+        self.world.reached.copies += 1;
+        self.handed_out(document, &copied)?;
+        if map.known_names(&copied) > 0 {
+            return Err(format!(
+                "Replace Known Names in Clipboard of document {document} left a known name: {copied}"
+            ));
+        }
+        Ok(())
     }
 
     /// `copied` left `document` for an AI: whom each alias in it stood for
@@ -2266,19 +2279,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Shown as an alias again in `text`, a name taken back is not left
-    /// off.
-    fn shown_again(&mut self, document: usize, text: &str) {
-        let written = &mut self.world.documents[document];
-        if let Ok(slots) = slots_of(text) {
-            for ((_, slot), name) in slots.iter().zip(written.names) {
-                if name_in(slot) == Ok(None) {
-                    written.taken_back.remove(&name);
-                }
-            }
-        }
-    }
-
     /// Nothing that left holds a known name, and its aliases name the
     /// people the document names.
     fn check_copy(
@@ -2288,11 +2288,7 @@ impl Run<'_> {
         copied: &str,
         map: &RestoreMap,
     ) -> Result<(), String> {
-        let left_off = self.left_off(document);
-        let sent: Vec<usize> = (self.known(document).into_iter())
-            .filter(|name| !left_off.contains(name))
-            .collect();
-        for name in sent {
+        for name in self.known(document) {
             let name = NAMES[name].0;
             if copied.contains(name) {
                 return Err(format!(
@@ -2360,8 +2356,6 @@ impl Run<'_> {
                 {
                     pairs.retain(|(a, b)| !held_apart(own, *a, *b));
                 }
-                // A move clears what an Undo took back (names-moves.md).
-                self.world.documents[d].taken_back.clear();
                 // It brings its names: a question named each one forgotten
                 // where it goes, live where it was.
                 let key = |place: Option<&Option<String>>| {
@@ -2458,7 +2452,6 @@ impl Run<'_> {
             if !ready || text.is_empty() {
                 continue;
             }
-            self.shown_again(document, &text);
             let map = RestoreMap::from_names(identities);
             let what = format!("document {document}");
             let same = self.same(document);
@@ -2678,6 +2671,14 @@ impl Run<'_> {
             .map(|person| now[*person])
             .collect::<BTreeSet<_>>();
             let name = name_in(end)?;
+            // An alias no exit ever carried restores no one (#1955
+            // decision 10): every copy of every document is in `handed`.
+            let carried = (self.world.documents.iter()).any(|w| w.handed.contains_key(slot));
+            if !carried && name.is_some() && name_in(slot)?.is_none() {
+                return Err(format!(
+                    "{what} names {end} though no exit carried {slot}: {text:?} restored to {restored:?}"
+                ));
+            }
             if by_now.is_empty() {
                 if name.is_some() {
                     return Err(format!(
@@ -2916,7 +2917,6 @@ fn run_in(
                     marked: BTreeSet::new(),
                     marked_at: HashMap::new(),
                     found: BTreeSet::new(),
-                    taken_back: BTreeSet::new(),
                     unnamed: BTreeSet::new(),
                     merged: BTreeSet::new(),
                     merged_at: HashMap::new(),
@@ -2935,6 +2935,7 @@ fn run_in(
             settled: true,
             ended: false,
             undoing: None,
+            reopening: false,
         };
         this.park();
         this.follow_history();
@@ -3348,9 +3349,9 @@ fn a_search_without_the_outbound_check_reports_a_leak_and_goes_on() {
     let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
     let dir = tempfile::tempdir().unwrap();
     let report = dir.path().join("found.txt");
-    // Seeds 1 and 4 leak; two more run after them. No time to shrink: the
+    // Seeds 8 and 10 leak; two more run after them. No time to shrink: the
     // sequences stay as drawn.
-    let searched = search(1, 6, None, Duration::ZERO, Some(&report));
+    let searched = search(7, 6, None, Duration::ZERO, Some(&report));
     assert_eq!(searched.ran, 6);
     let leaks: Vec<&Find> = (searched.finds.iter())
         .filter(|find| find.why.contains("Copy for AI") && find.why.contains("leaked"))
@@ -3362,47 +3363,6 @@ fn a_search_without_the_outbound_check_reports_a_leak_and_goes_on() {
     let found = std::fs::read_to_string(&report).unwrap();
     assert_eq!(found, print_finds(&searched.finds));
     assert!(found.contains(&format!("({}, &[op(", leak.seed)), "{found}");
-}
-
-/// A fault in the app's own count of what a copy may hold written out:
-/// document 0's alias for Boris Ivanov is typed over with his name, which
-/// is no Undo, and its review is told an Undo took that mark back. Its
-/// `left_off` then excuses him, and Copy for AI sends him.
-fn leave_off_a_name_no_undo_took_back(run: &mut Run) -> Result<(), String> {
-    const BORIS: usize = 1;
-    let (_, view) = run.show(0).ok_or("document 0 does not open")?;
-    let text = run.text(&view);
-    let (range, _) = slots_of(&text)?[BORIS].clone();
-    let marks = view.update(run.cx, |view, cx| {
-        let marks = view.pii.review().marks();
-        (view.editor).update(cx, |editor, cx| {
-            editor.replace_range(range, NAMES[BORIS].0, cx)
-        });
-        marks
-    });
-    run.park();
-    view.update(run.cx, |view, cx| {
-        view.pii.review_mut().took_back(marks);
-        view.review_changed(cx);
-    });
-    run.settle();
-    run.copy(0, false)
-}
-
-/// The search counts for itself what a copy may hold written out: a name
-/// the app's own `left_off` excuses with no Undo is a leak.
-#[test]
-fn a_name_the_apps_left_off_excuses_with_no_undo_is_a_leak() {
-    // Seed 0's finder finds every name: a scanned document is Ready.
-    let ops = [op(Scan, 0, 0, true), op(Apply, 0, 0, true)];
-    assert!(run(0, &[ops[0], ops[1], op(CopyOut, 0, 0, true)]).is_ok());
-    match run_then(0, &ops, Some(leave_off_a_name_no_undo_took_back)) {
-        Err(Failure::Rule(why)) => assert!(
-            why.starts_with("Copy for AI of document 0 leaked Boris Ivanov"),
-            "{why}"
-        ),
-        other => panic!("{other:?}"),
-    }
 }
 
 /// A fault in a Project's delete: document 1 comes home to its own table,
@@ -3508,3 +3468,40 @@ mod merges;
 mod replies;
 
 mod moves;
+
+/// 3407000150's end: document 2's hand mark of Boris, undone by Cancel,
+/// left his wording taken back, nobody's (Q5). Document 1 then brought
+/// Boris merged into Dmitry as PERSON_2. Applied and copied there, a reply
+/// reads PERSON_2 as that group's primary wording, Dmitry Orlov's (Boris
+/// was merged into him), and PERSON_1 as no one: the taken-back name
+/// restores nobody (the hub on #2014).
+fn the_taken_back_name_restores_no_one(run: &mut Run) -> Result<(), String> {
+    run.park();
+    let id = run.world.documents[1].id.to_string();
+    let vault = vault(&run.tabs, run.cx);
+    let carried = vault.records(&id).map_err(|e| e.to_string())?;
+    let carried: Vec<&str> = (carried.iter().flat_map(|r| &r.aliases))
+        .map(|a| a.alias.as_str())
+        .collect();
+    if !carried.contains(&"PERSON_2") || carried.contains(&"PERSON_1") {
+        return Err(format!("the copy carried {carried:?}"));
+    }
+    let from = mdoc_vault::SharedFrom::Document(id);
+    let (read, _) =
+        (vault.restore_text(&from, "PERSON_1 met PERSON_2.")).map_err(|e| e.to_string())?;
+    match read.text.as_str() {
+        "PERSON_1 met Dmitry Orlov." => Ok(()),
+        other => Err(format!("the reply reads {other:?}")),
+    }
+}
+
+#[test]
+fn a_wording_taken_back_by_cancel_restores_no_one() {
+    let found = recorded().into_iter().find(|r| r.file == "3407000150.txt");
+    let found = found.expect("the pinned sequence");
+    // Document 1's marks applied, and its text copied by hand.
+    let more = [op(Apply, 1, 0, true), op(CopyText, 1, 0, true)];
+    let ops: Vec<Op> = found.ops.iter().copied().chain(more).collect();
+    let result = run_then(found.seed, &ops, Some(the_taken_back_name_restores_no_one));
+    assert!(result.is_ok(), "{result:?}");
+}

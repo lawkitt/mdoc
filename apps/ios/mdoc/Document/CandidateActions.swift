@@ -34,11 +34,13 @@ enum ReviewKey: Hashable {
 
 extension CandidateAction {
     /// The decisions a name in `state` offers: Replace and Keep while
-    /// proposed, else the other choice ("instead").
-    static func decisions(for state: MentionState) -> [CandidateAction] {
+    /// proposed, else the other choice ("instead"). Where no Keep is
+    /// offered (in a Project, #1914), Not a name takes Keep's place; a name
+    /// kept before stays reviewable, with Replace instead.
+    static func decisions(for state: MentionState, keeps: Bool = true) -> [CandidateAction] {
         switch state {
-        case .proposed: [.replace, .keep]
-        case .replaced: [.keepInstead]
+        case .proposed: keeps ? [.replace, .keep] : [.replace, .notAName]
+        case .replaced: keeps ? [.keepInstead] : [.notAName]
         case .kept: [.replaceInstead]
         }
     }
@@ -54,6 +56,11 @@ extension CandidateAction {
 }
 
 extension DocumentViewModel {
+    /// Whether a name may be kept: in an Unfiled document only. In a
+    /// Project any Keep stops the document from leaving, so none is
+    /// offered there, by the card, the menus, K or Select (#1914).
+    var offersKeep: Bool { snapshot.projectID == nil }
+
     /// Past this many identities Same as… opens a searchable list instead of
     /// a menu (ADR 0098).
     static let sameAsListLimit = 8
@@ -65,7 +72,8 @@ extension DocumentViewModel {
     /// original wording is the menu's header (`CandidateMenu`); a forgotten
     /// name's is its alias, and it has no words to fix (#1732).
     func actions(for candidate: Candidate) -> [CandidateAction] {
-        var actions = CandidateAction.decisions(for: candidate.state)
+        var actions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
+            .filter { $0 != .notAName }
         if candidate.state == .proposed { actions.append(.replaceThisOne) }
         if candidate.state != .kept && !sameAsTargets(for: candidate).all.isEmpty {
             actions.append(.sameAs)
@@ -79,14 +87,14 @@ extension DocumentViewModel {
     /// The card's two buttons beside Undo: Keep and Replace (filled) while
     /// proposed, else the other choice and Next (filled).
     func cardActions(for candidate: Candidate) -> (other: CandidateAction, filled: CandidateAction) {
-        let decisions = CandidateAction.decisions(for: candidate.state)
+        let decisions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
         return decisions.count > 1 ? (decisions[1], decisions[0]) : (decisions[0], .next)
     }
 
     /// What a key does on the card: Return replaces, or goes Next once
     /// replaced; K keeps, and does nothing on a kept name.
     func keyAction(_ key: ReviewKey, for candidate: Candidate) -> CandidateAction? {
-        let decisions = CandidateAction.decisions(for: candidate.state)
+        let decisions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
         switch key {
         case .return: return decisions.first { $0.decision == .replace } ?? .next
         case .keep: return decisions.first { $0.decision == .keep }

@@ -282,13 +282,14 @@ fn a_delivered_reply_restores_by_identity() {
     assert_eq!(saved.title, "Reply to Memo and 1 more");
 
     // A merged group's title restores as its body does: by the wording of
-    // the name it shows as, not of the name named first.
+    // the name it shows as, not of the name named first. The memo's read
+    // carried `PERSON_2` (#1955 correction 7).
     let door = f.vault.names(&Owner::Project(shared.clone())).unwrap();
     let (anna, tom) = (door.alias_holder("PERSON_1"), door.alias_holder("PERSON_2"));
     door.merge(&anna.unwrap(), &tom.unwrap()).unwrap();
     let merged = Delivery {
         title: Some("Advice for PERSON_2".into()),
-        ..reply(&[&letter], "PERSON_2 agrees.")
+        ..reply(&[&letter, &memo], "PERSON_2 agrees.")
     };
     let merged = f.deliver(merged).unwrap();
     assert_eq!(
@@ -423,4 +424,34 @@ fn a_project_whose_activity_cannot_go_stays_whole() {
     assert!(f.vault.project(&shared).is_ok());
     assert_eq!(f.vault.documents_in(Some(&shared)).len(), 1);
     assert_eq!(f.vault.project_replies(&shared).len(), 1);
+}
+
+/// #1955 decision 10: a delivered reply's alias no read the delivery names
+/// carried restores no one, though the Project gives it to Tom, never read
+/// by its holder; a hand copy of a member is no connector read
+/// (correction 7). Who is names it in that reply alone.
+#[test]
+fn a_delivered_alias_no_read_carried_restores_no_one_until_it_is_named() {
+    let f = fixture();
+    let (shared, letter) = f.shared_with_a_read_letter();
+    name_in(&f.vault, &shared, "Tom Reed");
+    let memo = f.ready(Some(&shared), "Memo", "PERSON_2 wrote.");
+    let copy = mdoc_vault::Exit::AsIs {
+        document: &memo,
+        text: "PERSON_2 wrote.",
+    };
+    f.vault.exit(copy).unwrap();
+    let delivered = f
+        .deliver(reply(&[&letter], "PERSON_1 and PERSON_2 agree."))
+        .unwrap();
+    assert_eq!(delivered.unresolved, ["PERSON_2"]);
+    let restored = |f: &Fixture| f.vault.restore_reply(&delivered.reply).unwrap().text;
+    assert_eq!(restored(&f), "Anna Petrova and PERSON_2 agree.");
+
+    let door = f.vault.names(&Owner::Project(shared)).unwrap();
+    let tom = door.alias_holder("PERSON_2").unwrap();
+    (f.vault
+        .assign_reply_alias(&delivered.reply, "PERSON_2", &tom))
+    .unwrap();
+    assert_eq!(restored(&f), "Anna Petrova and Tom Reed agree.");
 }

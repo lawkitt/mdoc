@@ -299,6 +299,9 @@ impl Workspace {
                 self.open_move_menu(id, *at, window, cx)
             }
             TabEvent::CopyForAi => self.copy_tab_for_ai(id, window, cx),
+            TabEvent::Left(text) => self.record_left(id, text.clone(), cx),
+            TabEvent::ReplaceClipboard(text) => self.replace_clipboard(id, text.clone(), cx),
+            TabEvent::RestoreClipboard(text) => self.restore_clipboard(id, text.clone(), cx),
             TabEvent::Menu(at) => self.toggle_tab_menu(id, *at, window, cx),
             TabEvent::Ask {
                 with,

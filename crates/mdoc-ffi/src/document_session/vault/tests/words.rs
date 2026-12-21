@@ -425,7 +425,7 @@ fn joined(apart: Apart, replaced: bool, reopen: bool, case: &str) -> Result<(), 
     let was = letter.session.snapshot().unwrap().text;
     let names = letter.names().len();
     let reply = format!("{} agreed.", before[2].1);
-    let restored = |letter: &Letter| letter.session.restore_reply(reply.clone()).unwrap().text;
+    let restored = |letter: &Letter| letter.session.table_reads(reply.clone()).unwrap().text;
     let of_old = restored(&letter);
     letter.fix(2, "Ann Lee");
     let mut want = before.clone();

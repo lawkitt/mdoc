@@ -8,8 +8,8 @@ use super::{Access, Last, Stage, State, Vault, WriteLock, remove_sealed};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::{
-        Entry as Summarized, Record, document_path, handoffs_path, load, names_path, project_path,
-        reply_path,
+        Entry as Summarized, Record, document_path, load, names_path, project_path,
+        project_records_path, records_path, reply_path,
     },
     names::{Owner, read_table},
     records::{Document, Project, Reply},
@@ -406,7 +406,8 @@ fn destination(root: &Path, kind: ObjectKind, id: &str) -> Option<PathBuf> {
         ObjectKind::Document => Some(document_path(root, id)),
         ObjectKind::Reply => Some(reply_path(root, id)),
         ObjectKind::Names => Some(names_path(root, id)),
-        ObjectKind::Handoffs => Some(handoffs_path(root, id)),
+        ObjectKind::Records => Some(records_path(root, id)),
+        ObjectKind::ProjectRecords => Some(project_records_path(root, id)),
         _ => None,
     }
 }
@@ -422,7 +423,8 @@ mod kind {
             ObjectKind::Document => Some("document"),
             ObjectKind::Reply => Some("reply"),
             ObjectKind::Names => Some("names"),
-            ObjectKind::Handoffs => Some("handoffs"),
+            ObjectKind::Records => Some("records"),
+            ObjectKind::ProjectRecords => Some("project-records"),
             _ => None,
         }
     }
@@ -433,7 +435,8 @@ mod kind {
             ObjectKind::Document,
             ObjectKind::Reply,
             ObjectKind::Names,
-            ObjectKind::Handoffs,
+            ObjectKind::Records,
+            ObjectKind::ProjectRecords,
         ]
         .into_iter()
         .find(|kind| slug(*kind) == Some(name))

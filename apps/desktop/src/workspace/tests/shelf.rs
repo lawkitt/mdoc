@@ -958,3 +958,107 @@ fn a_reopened_unedited_document_keeps_its_stored_time(cx: &mut TestAppContext) {
     assert_eq!(listed.len(), 1, "the tab's row, in place of the stored one");
     assert_eq!(listed, stored);
 }
+
+/// Review of #2014, findings 1 and 4: the shelf's Pseudonymize goes through
+/// the exit that checks it and records what it carried, and Restore, the
+/// shelf's and Edit's, reads by the records: an alias no exit carried
+/// restores no one, one an exit carried names its person.
+#[gpui::test]
+fn the_clipboard_rows_go_through_the_exits(cx: &mut TestAppContext) {
+    use crate::shelf::shelf_ui::ClipboardRow::{Pseudonymize, Restore};
+    use crate::workspace::ClipboardSource;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let ready = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, ready);
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(ready, cx).unwrap());
+    let records =
+        |cx: &mut VisualTestContext| (vault(&tabs, cx).records(document.as_str()).unwrap()).len();
+    let shelf = open_shelf(cx);
+    let tab = ClipboardSource::Tab {
+        id: ready,
+        title: "lease".into(),
+    };
+    let whole = ClipboardSource::Project {
+        id: project.clone(),
+        name: "lease".into(),
+    };
+    let run = |source: &ClipboardSource, row, text: &str, cx: &mut VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.into()));
+        let source = source.clone();
+        (shelf.update(cx, |view, window, cx| {
+            view.choose(source, window, cx);
+            view.clipboard(row, window, cx);
+        }))
+        .unwrap();
+        cx.run_until_parked();
+        cx.read_from_clipboard().unwrap().text().unwrap()
+    };
+    let reply = "PERSON_1 agreed.";
+    for source in [&tab, &whole] {
+        assert_eq!(run(source, Restore, reply, cx), reply, "{source:?}");
+    }
+    let view = active(&tabs, cx);
+    let edit_restore = |cx: &mut VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+        view.update_in(cx, |view, window, cx| {
+            view.restore_clipboard(&crate::workspace::RestoreClipboard, window, cx)
+        });
+        cx.run_until_parked();
+        cx.read_from_clipboard().unwrap().text().unwrap()
+    };
+    assert_eq!(edit_restore(cx), reply, "Edit › Restore Clipboard");
+    // A known word left written out: refused from either source, nothing
+    // written, nothing recorded.
+    let partly = "Anna Petrova called. ANNA said Petrova will pay.";
+    for source in [&tab, &whole] {
+        assert_eq!(run(source, Pseudonymize, partly, cx), partly, "{source:?}");
+    }
+    assert_eq!(records(cx), 0);
+    // Replaced with the Project's names: checked, but no document carries
+    // it, so nothing records it. A reply to it restores no one until Who
+    // is names its alias.
+    let called = run(&whole, Pseudonymize, "Anna Petrova called.", cx);
+    assert_eq!(called, "PERSON_1 called.");
+    assert_eq!(records(cx), 0);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
+    let page = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let page = tabs.read(cx).reply_page.as_ref().expect("the Reply page");
+            (page.id().to_string(), page.restored().text.clone())
+        })
+    };
+    let (id, text) = page(cx);
+    assert_eq!(text, reply);
+    let choices = vault(&tabs, cx).reply_choices(&id, "PERSON_1").unwrap();
+    let anna = (choices.into_iter())
+        .find(|choice| choice.wording == "Anna Petrova")
+        .unwrap()
+        .name;
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_alias_menu(id, "PERSON_1".into(), gpui::Point::default(), window, cx);
+        tabs.choose_alias_name(anna, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(page(cx).1, "Anna Petrova agreed.");
+    // Replaced from the tab: recorded, so its alias restores Anna.
+    let called = run(&tab, Pseudonymize, "Anna Petrova called.", cx);
+    assert_eq!(called, "PERSON_1 called.");
+    assert_eq!(records(cx), 1);
+    for source in [&tab, &whole] {
+        assert_eq!(run(source, Restore, reply, cx), "Anna Petrova agreed.");
+    }
+    assert_eq!(edit_restore(cx), "Anna Petrova agreed.");
+}

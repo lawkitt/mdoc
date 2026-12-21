@@ -119,7 +119,12 @@ impl Workspace {
     }
 
     /// A name chosen: the menu closes, and the write waits its turn.
-    fn choose_alias_name(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn choose_alias_name(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(menu) = self.reply_menu.take() else {
             return;
         };

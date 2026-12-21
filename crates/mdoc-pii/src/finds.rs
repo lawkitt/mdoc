@@ -294,7 +294,8 @@ impl Review {
     fn stray(&self, variant: &Variant, at: usize) -> Option<Find> {
         let from = self.own_identity(variant.id)?;
         let unnamed = self.key_of(from).is_none();
-        (unnamed || !self.has_find(from, &variant.original)).then(|| Find {
+        let lost = unnamed || !self.has_find(from, &variant.original);
+        (lost && !self.joined_apart(variant)).then(|| Find {
             variant: variant.id,
             from,
             category: variant.category,
@@ -349,6 +350,17 @@ impl Review {
         {
             let apart = self.told_apart(&find.wording);
             let link = (form.then(|| self.propagation_target(&find.wording))).flatten();
+            // A form of the letter's one full name whose words another name
+            // holds joins it here alone: the table keeps them theirs (#2006).
+            if let Some(to) = link.filter(|to| self.held_by_another(*to, &find.wording)) {
+                (self.identities).index_wording(&find.wording, find.category, to, false);
+                self.reassign(find.variant, find.from, to, true);
+                if let Some(variant) = self.candidates.variant_mut(find.variant) {
+                    variant.managed = true;
+                }
+                changed = true;
+                continue;
+            }
             let found = match self.find_name(&find.wording, find.category, link, Some(&apart)) {
                 Ok(found) => found,
                 Err(_) if self.key_of(find.from).is_none() => {

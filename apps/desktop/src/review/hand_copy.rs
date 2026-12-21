@@ -264,13 +264,15 @@ impl DocumentView {
         let text = self.editor.read(cx).text();
         let copy = text[range.clone()].to_owned();
         let item = match self.selection_check(text, range) {
-            Some(SelectionCheck::Clean) => ClipboardItem::new_string(copy),
+            Some(SelectionCheck::Clean) => ClipboardItem::new_string(copy.clone()),
             _ => match marked().metadata {
-                Some(metadata) => ClipboardItem::new_string_with_metadata(copy, metadata),
-                None => ClipboardItem::new_string(copy),
+                Some(metadata) => ClipboardItem::new_string_with_metadata(copy.clone(), metadata),
+                None => ClipboardItem::new_string(copy.clone()),
             },
         };
         crate::app::clipboard::write(cx, item);
+        // Its aliases left: the window records them.
+        cx.emit(crate::workspace::TabEvent::Left(copy));
         cx.notify();
     }
 }

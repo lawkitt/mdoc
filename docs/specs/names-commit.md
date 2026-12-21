@@ -75,8 +75,8 @@ staged, then published by one small record. In order:
   nothing is written. Under the Vault's own key it is
   `VaultError::Damaged` for `ObjectKind::Commit`, which every read and
   write above answers while it lies there.
-- A move's entries: the Document, its handoffs when the move adds its own
-  entry, the destination's table and a new Project's record. The source's table,
+- A move's entries: the Document, the destination's table and a new
+  Project's record; its exit records stay where they are. The source's table,
   which a move does not change, is not written (Decision 69).
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
   rename and removal: a crash at any of them leaves, after reopening, the
@@ -113,9 +113,16 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   name the reply's owner forgot.
 - So what is put together is read under one `.lock`, after any
   `commit.enc` is finished: a reply, its owner and that owner's table
-  (`reply_names`; `names_table` for a reply not saved yet); a Document,
-  its table and the summaries its `left_off` is read against
-  (`text_for_ai`, `text_for_ai_in`, `known_identities`, `readiness`).
+  (`reply_names`; `names_table` for a reply not saved yet); a Document
+  and its table (`text_for_ai`, `text_for_ai_in`, `known_identities`,
+  `readiness`).
+- An Undo of a hand mark hands its name back in one transaction with the
+  check that nothing else uses it (`Names::hand_back`): under the lock,
+  the Vault's door reads the manifest, `DocumentSummary.names` and
+  `ReplySummary.names`, and the names other documents' doors on this
+  handle bound, saved or not; a document not saved yet counts every
+  such use, its own too. A manifest it cannot read counts as a use
+  ([names-saved.md](names-saved.md)).
 - A reply's save, and its edit, read the table and write the reply under
   one lock.
 - Outside an open document a reply is restored from `reply_names`, read
@@ -124,14 +131,9 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   change.
 - The connector's receipt names the table too: `ReadAt::names` is the
   revision of the table the text was checked against, and
-  `record_ai_read` answers `Ok(None)` when it moved, as for the Document's
+  `Vault::exit(Exit::Connector)` answers `Ok(None)` when it moved, as for the Document's
   and the Project's. A name made in the Project between the check and the
   release bumps neither of those two.
-- Nor does another document's save that starts using a name this text
-  sends as a `left_off` wording ([names-saved.md](names-saved.md)). So
-  `record_ai_read` reads again, under its lock and from the manifest
-  rescanned then (Decision 77), whether each such wording is still excused, and answers
-  `Ok(None)` when one is not.
 
 ## The owner check
 

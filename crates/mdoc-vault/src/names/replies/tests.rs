@@ -41,6 +41,32 @@ fn table(names: Vec<Name>) -> NamesTable {
     }
 }
 
+/// Votes from one record of `table`'s own that carried each alias,
+/// current and earlier, for the name holding it.
+fn carried(table: &NamesTable) -> Votes {
+    let owner = crate::Owner::Document("d".into());
+    let aliases = (table.names.iter())
+        .flat_map(|name| {
+            (std::iter::once(&name.alias).chain(&name.earlier)).map(|alias| HandedAlias {
+                alias: alias.clone(),
+                name: Some(name.id.clone()),
+                with: Vec::new(),
+            })
+        })
+        .collect();
+    Votes {
+        owner: Some(owner.clone()),
+        document: None,
+        records: vec![crate::ExitRecord {
+            id: "e".into(),
+            made_under: owner,
+            document: Some("d".into()),
+            aliases,
+            request: None,
+        }],
+    }
+}
+
 fn reply(markdown: &str, tokens: Vec<NameToken>) -> Reply {
     Reply {
         id: "r".into(),
@@ -66,7 +92,7 @@ fn the_preview_reads_a_forgotten_names_aliases_as_written() {
         boris,
     ]);
     let text = "PERSON-1 paid PERSON_1; PAYER.";
-    let preview = table.restore_preview(text, &Default::default());
+    let preview = table.restore_preview(text, &carried(&table));
     assert_eq!(preview.text, "PERSON-1 paid Anna Petrova; PAYER.");
 }
 
@@ -79,7 +105,7 @@ fn the_preview_reads_a_forgotten_names_aliases_as_written() {
 fn a_map_from_the_table_s_names_restores_members_as_its_preview() {
     let preview_and_map = |table: &NamesTable, text: &str| {
         let map = RestoreMap::from_names(table.views());
-        let preview = table.restore_preview(text, &Default::default()).text;
+        let preview = table.restore_preview(text, &carried(table)).text;
         (preview, map.restore_in_place(text).text)
     };
     // A member that holds no wording, not forgotten.
@@ -127,8 +153,9 @@ fn a_kept_token_wins_over_a_longer_alias_over_it() {
     let table = table(vec![boris]);
     let text = "PERSON_1-staff agreed.";
     let stored = reply(text, vec![NameToken::new(0, 8, Some("anna".into()))]);
+    let kept = replies::kept(&stored.markdown, &stored.tokens, text);
     assert_eq!(
-        table.name_tokens_keeping(text, &stored, &Default::default()),
+        table.name_tokens(text, &carried(&table), &kept),
         [NameToken::new(0, 8, Some("anna".into()))]
     );
 }

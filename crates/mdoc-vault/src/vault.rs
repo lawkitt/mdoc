@@ -5,8 +5,8 @@
 mod activity;
 mod commit;
 mod deliveries;
+mod exits;
 mod export;
-mod handoffs;
 mod moves;
 mod readiness;
 mod replies;
@@ -14,9 +14,10 @@ mod staging;
 
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
 pub use deliveries::{Delivered, NewDelivery};
+pub use exits::{Exit, Exited};
 pub use export::{Exported, ORIGINALS};
 pub use moves::{Move, MoveUndo, Moved, ProjectDocuments};
-pub use readiness::{AiRead, AiText, ReadAt, Readiness};
+pub use readiness::{AiRead, AiText, ReadAt, Readiness, WrittenOut};
 pub use replies::{ReplyChoice, ReplyHandle};
 pub use staging::StagedImport;
 
@@ -173,6 +174,10 @@ struct Shared {
     /// The tables of names this handle has read, by owner: one each, which
     /// every window of the process shares.
     names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
+    /// The names each document's reviews bound to its mentions through
+    /// this handle, saved or not, for as long as it is open: an Undo of a
+    /// hand mark hands none of them back (reader P on #2014).
+    used: Mutex<HashMap<String, HashSet<NameId>>>,
 }
 
 /// `.lock`, held: in this process through the mutex, across handles and
@@ -1282,6 +1287,76 @@ impl Access {
         (self.shared.state)
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Notes that a review of `document` (`None`: not saved yet) bound
+    /// `names` to its mentions.
+    pub(crate) fn note_used(&self, document: Option<&str>, names: &[&str]) {
+        if names.is_empty() {
+            return;
+        }
+        let mut used = (self.shared.used).lock().unwrap_or_else(|e| e.into_inner());
+        let noted = used
+            .entry(document.unwrap_or_default().to_string())
+            .or_default();
+        noted.extend(names.iter().map(|name| name.to_string()));
+    }
+
+    /// The names something besides document `besides` uses: those `owner`'s
+    /// other documents and its replies refer to, as the folder has them
+    /// now ([`Vault::names_in_use`]), and those other documents' reviews
+    /// bound through this handle, saved or not. For a document not saved
+    /// yet (`None`), every use counts, its own too. Under `.lock`, which
+    /// the caller holds.
+    pub(crate) fn names_used_besides(
+        &self,
+        owner: &Owner,
+        besides: Option<&str>,
+    ) -> Result<HashSet<NameId>, VaultError> {
+        let unsaved: HashSet<NameId> = {
+            let used = (self.shared.used).lock().unwrap_or_else(|e| e.into_inner());
+            (used.iter())
+                .filter(|(document, _)| besides.is_none_or(|besides| *document != besides))
+                .flat_map(|(_, names)| names.iter().cloned())
+                .collect()
+        };
+        let mut state = self.state();
+        state.manifest.check(&self.sealer, &self.root)?;
+        let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
+        let members: Vec<&DocumentSummary> = (documents)
+            .filter(|summary| match owner {
+                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
+                Owner::Document(id) => summary.id == *id && summary.project.is_none(),
+            })
+            .collect();
+        // Its replies, the acting document's own among them, read what
+        // their tokens bound.
+        let replies = (state.manifest.replies.ok.values())
+            .map(|entry| &entry.summary)
+            .filter(|reply| match &reply.owner {
+                ReplyOwner::Project(id) => *owner == Owner::Project(id.clone()),
+                ReplyOwner::Document(id) => members.iter().any(|member| member.id == *id),
+            });
+        // What an exit carried, the acting document's own exits too: a
+        // reply may still name it (#1955 decision 8).
+        let ids: Vec<String> = members.iter().map(|summary| summary.id.clone()).collect();
+        let replies: Vec<NameId> = replies
+            .flat_map(|reply| reply.names.iter().cloned())
+            .collect();
+        let members: Vec<NameId> = (members.iter())
+            .filter(|summary| besides.is_none_or(|besides| summary.id != besides))
+            .flat_map(|summary| summary.names.iter().cloned())
+            .collect();
+        drop(state);
+        // The names a carried alias was one with too (Decision 107).
+        let carried = (self.owner_records(owner, &ids)?.into_iter())
+            .flat_map(|record| record.aliases)
+            .flat_map(|alias| alias.name.into_iter().chain(alias.with));
+        Ok((members.into_iter())
+            .chain(replies)
+            .chain(unsaved)
+            .chain(carried)
+            .collect())
     }
 
     fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {

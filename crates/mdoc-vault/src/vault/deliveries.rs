@@ -6,7 +6,7 @@ use super::{
     Vault,
     activity::{AiActivity, AiEvent, app_name},
 };
-use crate::names::TableReplies;
+use crate::names::{Owner, TableReplies};
 use crate::{
     ObjectKind, VaultError,
     clock::now,
@@ -90,14 +90,18 @@ impl Vault {
             }
             titles.push(document.title);
         }
+        // Only the connector's own records of the documents it names vote,
+        // for the text and the title; nothing falls back to the table
+        // (#1955 decision 9.1, correction 7).
+        let mut votes = self.owner_votes(Owner::Project(project.to_string()), None)?;
+        votes.records.retain(|record| {
+            record.request.is_some()
+                && (record.document.as_ref()).is_some_and(|id| delivery.read.contains(id))
+        });
         let given = (delivery.title.as_deref())
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
         let title = match given {
-            Some(title) => {
-                table
-                    .restore_preview(title, &mdoc_pii::restore::Origin::default())
-                    .text
-            }
+            Some(title) => table.restore_preview(title, &votes).text,
             None => reply_to(&titles),
         };
         let app = app_name(&delivery.app);
@@ -106,7 +110,7 @@ impl Vault {
             owner: ReplyOwner::Project(project.to_string()),
             title: title.chars().take(TITLE_CHARS).collect(),
             source_app: (!app.is_empty()).then(|| app.clone()),
-            tokens: table.name_tokens(&delivery.markdown, &mdoc_pii::restore::Origin::default()),
+            tokens: table.name_tokens(&delivery.markdown, &votes, &[]),
             markdown: delivery.markdown,
             created: now(),
         };

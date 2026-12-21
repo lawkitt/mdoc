@@ -52,7 +52,7 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Tooling:** GUI checks by agents: shared helpers, a throwaway keychain, covered windows that keep rendering.
 - **iOS:** the Original's selection menu offers one marked Copy, without Share, Look Up or Translate ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
 - **Android:** select and copy in the Original, which needs a text layer `PdfRenderer` lacks ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
-- **Restore:** a copy for AI never gives someone else an alias a moved document's move entry still holds, so later replies to it stay resolvable ([#1809](https://github.com/lawkitt/mdoc/issues/1809)).
+- **Restore:** a copy for AI never gives someone else an alias an earlier copy of a moved document carried, so later replies to it stay resolvable ([#1809](https://github.com/lawkitt/mdoc/issues/1809)).
 - **Restore:** a Who is naming an alias no name holds reserves it for that name, as an earlier alias, so no one else takes it later ([#1826](https://github.com/lawkitt/mdoc/issues/1826)).
 
 ## Deferred

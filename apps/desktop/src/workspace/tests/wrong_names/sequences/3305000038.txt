@@ -1,0 +1,6 @@
+# Found by the PC search on e8a4957e (#2014): a move asked about a name
+# forgotten where it goes that its document never showed. Its clipboard
+# replace carried the name (the clip holds every name of the document), and
+# a move asks for the names its records use. The product was right: the
+# oracle now counts a name a copy carried (oracle edit in #2014).
+(3305000038, &[op(Mark, 2, 5, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 0, 0, true), op(Move, 0, 4, true), op(ReplaceClipboard, 0, 0, true), op(Forget, 0, 2, true), op(Move, 0, 0, true), op(Forget, 2, 0, true), op(UndoMove, 2, 0, true), ])

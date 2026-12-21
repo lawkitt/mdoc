@@ -24,6 +24,8 @@ enum NameRefusal: Error, Equatable, Sendable {
     /// Another name holds the alias, or held it (Decision 27).
     case aliasHeld(alias: String, by: String)
     case invalidAlias
+    /// A custom alias that reads as one mdoc gives, or holds one.
+    case generatedAlias
     /// Merge across categories: change one first (Decision 48).
     case otherCategory(Category)
     /// The name changed under the action: merged, forgotten, gone, in
@@ -41,6 +43,8 @@ enum NameRefusal: Error, Equatable, Sendable {
             String(localized: "\(alias) is another name's alias, given to it or used before. Choose another alias.")
         case .invalidAlias:
             String(localized: "An alias starts with a letter and holds only letters, digits, - and _.")
+        case .generatedAlias:
+            String(localized: "An alias may not look like one mdoc gives, such as PERSON_1.")
         case .otherCategory(let theirs):
             String(localized: "That name's category is \(theirs.label). Give this one the same category first, then merge.")
         case .changed:
