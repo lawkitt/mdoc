@@ -338,29 +338,36 @@ impl DocumentView {
                         .child(link.name.clone())
                         .into_any_element(),
                 });
+        // Keep a long breadcrumb inside the space left by the toolbar.
         let crumb = div()
             .flex()
+            .when(self.project_name_field.is_none(), |v| v.overflow_hidden())
             .items_center()
             .gap(px(6.))
             .min_w_0()
             .flex_shrink(1.)
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-            .when_some(project, |v, project_name| {
-                v.child(project_name).child(
-                    gpui::svg()
-                        .data(ui::Icon::ChevronRight.data())
-                        .size(px(12.))
-                        .flex_shrink_0()
-                        .text_color(p.header_muted),
-                )
-            })
+            .when_some(
+                project.filter(|_| {
+                    self.project_name_field.is_some() || self.chrome_width(window) >= 720.
+                }),
+                |v, project_name| {
+                    v.child(project_name).child(
+                        gpui::svg()
+                            .data(ui::Icon::ChevronRight.data())
+                            .size(px(12.))
+                            .flex_shrink_0()
+                            .text_color(p.header_muted),
+                    )
+                },
+            )
             .child({
                 // A long file name keeps its extension; hover shows it whole.
                 let (stem, extension) = split_extension(&name);
                 div()
                     .id("document-name")
                     .flex()
-                    .min_w(px(40.))
+                    .min_w_0()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .tooltip(crate::ui::style::tooltip(name.to_string(), theme))
                     .child(div().min_w_0().truncate().child(stem.to_string()))
@@ -460,8 +467,7 @@ impl DocumentView {
                 .when(!detached, |v| v.border_b_1().border_color(p.border)),
             self.title.armed.clone(),
         )
-        .child(crumb)
-        .child(div().flex_1().min_w_0())
+        .child(crumb.flex_grow(1.))
         .child(ui::no_drag(controls));
         ui::title_bar(bar, (!detached).then_some(p.border), window, theme)
     }

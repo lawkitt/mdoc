@@ -218,6 +218,8 @@ pub(super) struct MappingUi {
     previous_focus: Option<FocusHandle>,
     scroll: gpui::ScrollHandle,
     list_scroll: gpui::UniformListScrollHandle,
+    share_scroll: gpui::ScrollHandle,
+    share_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     pub(super) focus: FocusHandle,
     /// The header's expand/collapse-all toggle.
     pub(super) expand_all_focus: FocusHandle,
@@ -511,6 +513,8 @@ impl MappingUi {
             previous_focus: None,
             scroll: gpui::ScrollHandle::new(),
             list_scroll: gpui::UniformListScrollHandle::new(),
+            share_scroll: gpui::ScrollHandle::new(),
+            share_controls: Default::default(),
             focus: cx.focus_handle(),
             expand_all_focus: cx.focus_handle().tab_stop(true),
             popup_menu_focus: cx.focus_handle(),

@@ -138,8 +138,8 @@ pub(crate) fn left_out(line: impl Display) -> String {
     phrase("Left out of the text: {line}", &[("line", &line)])
 }
 
-pub(crate) const HIDE_REPLACEMENTS: &str = "Hide names";
-pub(crate) const SHOW_REPLACEMENTS: &str = "Show names";
+pub(crate) const HIDE_REPLACEMENTS: &str = "Hide Names, Share and Notes";
+pub(crate) const SHOW_REPLACEMENTS: &str = "Show Names, Share and Notes";
 pub(crate) const MORE_ACTIONS: &str = "Document actions";
 /// Why a menu row is off.
 pub(crate) const CONVERT_FIRST: &str = "Convert the document to text first.";

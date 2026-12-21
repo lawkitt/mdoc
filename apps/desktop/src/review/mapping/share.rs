@@ -54,6 +54,29 @@ impl DocumentView {
             .into_any_element()
     }
 
+    // Scroll the outer pane on focus arrival. The reply editor keeps its
+    // own inner scroll position and its existing single Tab stop.
+    fn share_focus(&self, id: gpui::ElementId, enabled: bool, cx: &App) -> gpui::FocusHandle {
+        self.pii
+            .mapping
+            .share_controls
+            .borrow_mut()
+            .entry(id)
+            .or_insert_with(|| cx.focus_handle().tab_index(0))
+            .clone()
+            .tab_stop(enabled)
+    }
+
+    fn share_control(&self, control: ui::Control, enabled: bool, cx: &App) -> ui::Control {
+        let id = gpui::Element::id(&control).expect("a Share control has an id");
+        let focus = self.share_focus(id, enabled, cx);
+        ui::reveal_focus(
+            control.track_focus(&focus),
+            focus,
+            self.pii.mapping.share_scroll.clone(),
+        )
+    }
+
     pub(super) fn share_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
         let p = theme.pdf_style();
@@ -106,6 +129,7 @@ impl DocumentView {
             .child(
                 div()
                     .id("share-body")
+                    .track_scroll(&self.pii.mapping.share_scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -129,6 +153,7 @@ impl DocumentView {
                             theme,
                             copy_enabled,
                         )
+                        .map(|control| self.share_control(control, copy_enabled, cx))
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "share-copy-for-ai".into())
                         })
@@ -154,6 +179,7 @@ impl DocumentView {
                     .child(section(t(text::PROJECT)))
                     .child(match &link {
                         Some(link) => ui::control("share-project-page", "", theme, true)
+                            .map(|control| self.share_control(control, true, cx))
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "share-project-page".into())
                             })
@@ -211,6 +237,9 @@ impl DocumentView {
                                                     theme,
                                                     true,
                                                 )
+                                                .map(|control| {
+                                                    self.share_control(control, true, cx)
+                                                })
                                                 .when(cfg!(test), |v| {
                                                     v.debug_selector(|| {
                                                         "share-move-to-project".into()
@@ -237,6 +266,7 @@ impl DocumentView {
                                         theme,
                                         true,
                                     )
+                                    .map(|control| self.share_control(control, true, cx))
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "share-new-project".into())
                                     })
@@ -364,84 +394,92 @@ impl DocumentView {
                 .text_color(p.header_muted)
                 .child(text)
         };
+        let input = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .pt_3()
+                    .pb_1()
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(p.header_muted)
+                    .child(t(text::AI_REPLY_HEADING)),
+            )
+            .child(
+                ui::focus_ring("share-reply-box", theme)
+                    .ring_for(&focus)
+                    .aria_label(t(text::AI_REPLY))
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "share-reply-box".into())
+                    })
+                    .key_context("ReplyBox")
+                    .min_h(px(72.))
+                    .max_h(px(180.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.reply_scroll)
+                    .px_2()
+                    .py_1()
+                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.bg)
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+                    .cursor_text()
+                    .on_click(cx.listener(|this, _, window, cx| this.focus_reply_box(window, cx)))
+                    .child(editor),
+            )
+            .when(!exists, |v| {
+                v.child(muted(t(text::PASTE_THE_AIS_ANSWER).into()))
+            });
         Some(
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(
-                    div()
-                        .pt_3()
-                        .pb_1()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(p.header_muted)
-                        .child(t(text::AI_REPLY_HEADING)),
-                )
-                .child(
-                    // The editor tracks its own handle; the box only rings it.
-                    ui::focus_ring("share-reply-box", theme)
-                        .ring_for(&focus)
-                        .aria_label(t(text::AI_REPLY))
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "share-reply-box".into())
-                        })
-                        .key_context("ReplyBox")
-                        .min_h(px(72.))
-                        .max_h(px(180.))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.reply_scroll)
-                        .px_2()
-                        .py_1()
-                        .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                        .border_1()
-                        .border_color(p.border)
-                        .bg(p.bg)
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                        .cursor_text()
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.focus_reply_box(window, cx)),
-                        )
-                        .child(editor),
-                )
-                .child(if exists {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .gap_1()
-                        // An alias left unrecognized needs the user: the
-                        // count reads as a caution, not a footnote.
-                        .child(
-                            muted(localized(
-                                "{restored} values restored · {unrecognized} unrecognized",
-                                &[
-                                    ("restored", &self.reply.restored().values),
-                                    ("unrecognized", &self.reply.unrecognised()),
-                                ],
-                                || self.reply.summary(),
-                            ))
-                            .when(unresolved > 0, |v| {
-                                v.text_color(
-                                    crate::ui::style::markdown_style(self.theme.get())
-                                        .alert_caution,
-                                )
-                            })
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "share-reply-summary".into())
-                            }),
-                        )
-                        .when(!restorable, |v| {
-                            v.child(
-                                muted(t(text::NOTHING_CAN_BE_RESTORED).into())
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "share-reply-nothing".into())
-                                    }),
+                .child(ui::reveal_focus(
+                    input,
+                    focus,
+                    self.pii.mapping.share_scroll.clone(),
+                ))
+                .when(exists, |v| {
+                    v.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_start()
+                            .gap_1()
+                            // An alias left unrecognized needs the user: the
+                            // count reads as a caution, not a footnote.
+                            .child(
+                                muted(localized(
+                                    "{restored} values restored · {unrecognized} unrecognized",
+                                    &[
+                                        ("restored", &self.reply.restored().values),
+                                        ("unrecognized", &self.reply.unrecognised()),
+                                    ],
+                                    || self.reply.summary(),
+                                ))
+                                .when(unresolved > 0, |v| {
+                                    v.text_color(
+                                        crate::ui::style::markdown_style(self.theme.get())
+                                            .alert_caution,
+                                    )
+                                })
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "share-reply-summary".into())
+                                }),
                             )
-                        })
-                        .into_any_element()
-                } else {
-                    muted(t(text::PASTE_THE_AIS_ANSWER).into()).into_any_element()
+                            .when(!restorable, |v| {
+                                v.child(
+                                    muted(t(text::NOTHING_CAN_BE_RESTORED).into())
+                                        .when(cfg!(test), |v| {
+                                            v.debug_selector(|| "share-reply-nothing".into())
+                                        }),
+                                )
+                            }),
+                    )
                 })
                 .child(
                     div()
@@ -456,6 +494,7 @@ impl DocumentView {
                                 restorable,
                             )
                             .whitespace_nowrap()
+                            .map(|control| self.share_control(control, restorable, cx))
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "share-copy-reply".into())
                             })
@@ -475,6 +514,7 @@ impl DocumentView {
                                 restorable,
                             )
                             .whitespace_nowrap()
+                            .map(|control| self.share_control(control, restorable, cx))
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "share-open-reply".into())
                             })
@@ -496,6 +536,7 @@ impl DocumentView {
                                     theme,
                                     true,
                                 )
+                                .map(|control| self.share_control(control, true, cx))
                                 .when(cfg!(test), |v| {
                                     v.debug_selector(|| "share-next-unrecognised".into())
                                 })
@@ -520,7 +561,12 @@ impl DocumentView {
                     .children(self.saved_replies.iter().enumerate().map(|(index, row)| {
                         let id = row.id.clone();
                         let key = format!("share-saved-reply-{index}");
-                        div()
+                        let focus = self.share_focus(
+                            gpui::SharedString::from(key.clone()).into(),
+                            true,
+                            cx,
+                        );
+                        let row = div()
                             .flex()
                             .flex_col()
                             .child(
@@ -530,6 +576,7 @@ impl DocumentView {
                                     theme,
                                     true,
                                 )
+                                .track_focus(&focus)
                                 .when(cfg!(test), move |v| v.debug_selector(move || key.clone()))
                                 .truncate()
                                 .on_click(cx.listener(
@@ -549,7 +596,8 @@ impl DocumentView {
                                     .text_color(p.header_muted)
                                     .truncate()
                                     .child(row.detail.clone()),
-                            )
+                            );
+                        ui::reveal_focus(row, focus, self.pii.mapping.share_scroll.clone())
                     }))
                 })
                 .into_any_element(),

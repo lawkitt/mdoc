@@ -1,6 +1,7 @@
 //! How the Project's names draw under the Replacements panel: the names
 //! this document doesn't mention, and the field that adds one.
-use crate::review::text;
+use crate::i18n::t;
+use crate::review::{text, view::localized};
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
@@ -41,15 +42,25 @@ impl DocumentView {
                 .child(
                     ui::control(
                         "project-names-toggle",
-                        if absent.is_empty() {
-                            // Nothing to list: keep only the way to add a name.
-                            text::add_a_name_to(if open { "▾" } else { "▸" }, &link.name)
-                        } else {
-                            text::in_project_not_here(
-                                if open { "▾" } else { "▸" },
-                                &link.name,
-                                absent.len(),
-                            )
+                        {
+                            let mark = if open { "▾" } else { "▸" };
+                            if absent.is_empty() {
+                                localized(
+                                    "{mark} Add a name to “{project}”",
+                                    &[("mark", &mark), ("project", &link.name)],
+                                    || text::add_a_name_to(mark, &link.name),
+                                )
+                            } else {
+                                localized(
+                                    "{mark} In “{project}”, not in this document ({n})",
+                                    &[
+                                        ("mark", &mark),
+                                        ("project", &link.name),
+                                        ("n", &absent.len()),
+                                    ],
+                                    || text::in_project_not_here(mark, &link.name, absent.len()),
+                                )
+                            }
                         },
                         theme,
                         true,
@@ -107,7 +118,7 @@ impl DocumentView {
                                                     })
                                                     .flex_shrink_0()
                                                     .text_color(palette.header_muted)
-                                                    .child(text::UNUSED),
+                                                    .child(t(text::UNUSED)),
                                             )
                                         })
                                         .child(

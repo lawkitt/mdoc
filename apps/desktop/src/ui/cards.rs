@@ -152,9 +152,11 @@ pub fn guide_strip(
     theme: Theme,
 ) -> (gpui::Stateful<gpui::Div>, super::Control) {
     let p = theme.pdf_style();
+    // Let the action move below the guide before the text collapses.
     let strip = div()
         .id(id)
         .flex()
+        .flex_wrap()
         .items_center()
         .gap_3()
         .px_3()
@@ -163,13 +165,20 @@ pub fn guide_strip(
         .bg(p.placeholder_bg)
         .text_size(super::tokens::text(super::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
-        .child(div().flex_1().min_w_0().child(words));
+        .child(
+            div()
+                .flex_grow(1.)
+                .flex_basis(px(160.))
+                .min_w_0()
+                .child(words),
+        );
     let next = super::primary_button(
         gpui::SharedString::from(format!("{id}-next")),
         format!("{action} →"),
         theme,
         true,
     )
+    .max_w(gpui::relative(1.))
     .text_size(super::tokens::text(super::tokens::TEXT_BODY));
     (strip, next)
 }
