@@ -1,0 +1,2 @@
+# #2007: a name made anew in a letter's own table, brought back by an Undo.
+(2902000115, &[op(Mark, 1, 0, true), op(Mark, 1, 2, true), op(MoveNew, 1, 0, true), op(Forget, 1, 0, true), op(Rename, 1, 0, true), op(Move, 1, 0, true), op(Apply, 1, 0, true), op(UndoMove, 1, 0, true), ])

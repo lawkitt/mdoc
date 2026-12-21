@@ -1,0 +1,2 @@
+# #2007: a name live in a letter's own table, home again after a delete.
+(2802000004, &[op(Mark, 0, 0, true), op(Reopen, 0, 0, true), op(ReplaceAndCopy, 0, 0, true), op(MoveNew, 0, 0, true), op(Undo, 1, 0, true), op(MoveNew, 0, 0, true), op(Rename, 0, 2, true), op(DeleteProject, 2, 0, true), op(Apply, 0, 0, true), op(Forget, 0, 0, true), op(DeleteProject, 1, 0, true), ])

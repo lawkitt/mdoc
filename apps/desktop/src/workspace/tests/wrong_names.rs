@@ -1330,6 +1330,17 @@ impl Run<'_> {
         (self.world.places).forget(&project, &all, &forgotten);
         for written in &mut self.world.documents {
             if project_of(written).as_ref() == Some(&project) {
+                let proposed: BTreeSet<usize> = (written.names.iter().zip(&written.shown))
+                    .filter(|(person, shown)| {
+                        forgotten.contains(person)
+                            && written.named.contains(person)
+                            && !shown.is_alias()
+                    })
+                    .map(|(person, _)| *person)
+                    .collect();
+                for person in proposed {
+                    self.world.places.anew(&project, person);
+                }
                 written.forget(&forgotten);
             }
         }
@@ -2216,7 +2227,11 @@ impl Run<'_> {
             Some(step @ Step::ReplaceAndCopy(_)) if replace => {
                 self.tabs.update_in(self.cx, |tabs, window, cx| {
                     tabs.run_tab_step(tab, step, window, cx);
-                })
+                });
+                // It looks for names by itself, and keeps what it proposes.
+                let place = self.world.place_seen(document);
+                let names = self.world.documents[document].names;
+                self.world.places.perhaps(&place, &names);
             }
             _ => view.update_in(self.cx, |view, window, cx| {
                 view.copy_for_ai(&CopyForAi, window, cx)

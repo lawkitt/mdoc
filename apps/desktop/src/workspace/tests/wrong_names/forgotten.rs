@@ -145,6 +145,13 @@ impl Places {
         }
     }
 
+    /// `person`, forgotten in `place`, is still proposed by a document there:
+    /// its next action names them anew, so one named there since may be live.
+    pub(super) fn anew(&mut self, place: &str, person: usize) {
+        self.made += 1;
+        (self.held.entry(place.to_string()).or_default()).insert((person, self.made), State::Maybe);
+    }
+
     /// `person` is marked or found in `place`: named there.
     pub(super) fn mark(&mut self, place: &str, person: usize) {
         self.name(place, person);
