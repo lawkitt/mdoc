@@ -559,14 +559,24 @@ impl Panel {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.scrolled_quiet(id, "", theme, enabled, cx)
+        // Only the track paints a fill. The larger hit target stays clear
+        // around it, including on hover.
+        let control = ui::focus_ring(id, theme)
             .when(cfg!(test), |v| v.debug_selector(move || id.into()))
             .role(gpui::Role::Switch)
             .aria_label(label)
             .aria_toggled(on.into())
-            .p_0()
-            .rounded_full()
-            .child(ui::switch(on, theme, cx))
+            .key_context("UiControl")
+            .tab_index(0)
+            .tab_stop(enabled)
+            .flex_shrink_0()
+            .h(px(ui::tokens::SMALL_BUTTON))
+            .flex()
+            .items_center()
+            .when(enabled, |v| v.cursor_pointer().hover(|s| s.opacity(0.88)))
+            .when(!enabled, |v| v.opacity(ui::tokens::DISABLED_OPACITY))
+            .child(ui::switch(on, theme, cx));
+        self.reveal(id, control, enabled, cx)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if enabled {
                     this.flip_switch(flip, cx);
