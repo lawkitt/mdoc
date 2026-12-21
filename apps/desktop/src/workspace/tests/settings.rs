@@ -142,7 +142,7 @@ fn unticking_withdraws_unapplied_proposals_only_in_tabs_without_a_project(cx: &m
     );
     cx.update(|_, cx| {
         let view = loose.read(cx);
-        assert!(view.editor.read(cx).text().starts_with("PERSON_1 met"));
+        assert!(!view.editor.read(cx).text().contains("Anna Petrova"));
         assert_eq!(view.pii.review().applied().len(), 1, "applied stays");
     });
     assert!(

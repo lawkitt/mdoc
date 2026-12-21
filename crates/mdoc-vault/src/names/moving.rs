@@ -11,7 +11,7 @@ use super::{
 use crate::records::{ExitRecord, Reply};
 use mdoc_pii::{
     Recognizer, Review,
-    names::{NameError, NameId, NameRef, Standing, WordingId},
+    names::{NameError, NameId, NameRef, Numbers, Standing, WordingId},
     saved::{RestoreError, SavedAssignment, SavedReview, SavedWording},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -135,8 +135,14 @@ fn lost(carried: &Carried<'_>, from: &NamesTable, to: &NamesTable) -> Vec<NameId
 }
 
 /// `carried`, from `from`, joining `joins`: an empty table for a new Project
-/// and for an Unfiled document's first entry.
-pub fn carry(carried: Carried<'_>, from: &NamesTable, joins: NamesTable) -> Result<Carry, Refused> {
+/// and for an Unfiled document's first entry. A clashing alias takes one of
+/// `numbers`.
+pub fn carry(
+    carried: Carried<'_>,
+    from: &NamesTable,
+    joins: NamesTable,
+    numbers: &mut Numbers,
+) -> Result<Carry, Refused> {
     let named = answered(&carried, from);
     let lost = lost(&carried, from, &joins);
     let review = carried.review;
@@ -277,7 +283,7 @@ pub fn carry(carried: Carried<'_>, from: &NamesTable, joins: NamesTable) -> Resu
         }
     }
     let mut to = joins.clone();
-    admit(&incoming, &mut to).map_err(Refused::Names)?;
+    admit(&incoming, &mut to, numbers).map_err(Refused::Names)?;
     let mut landed: HashMap<&str, &str> = HashMap::new();
     // One forgotten there is in no group.
     let live = |name: &&IncomingName| to.standing(&name.id) == Standing::Live;

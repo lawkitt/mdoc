@@ -1,0 +1,2 @@
+# #2007, as 2702000046, after a Project's delete.
+(2902000033, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Forget, 0, 0, true), op(MoveNew, 0, 0, true), op(Apply, 0, 0, true), op(Move, 2, 2, true), op(DeleteProject, 2, 0, true), op(Save, 0, 0, true), op(Move, 2, 0, true), op(UndoMove, 2, 0, true), ])

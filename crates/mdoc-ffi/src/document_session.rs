@@ -187,6 +187,9 @@ pub struct DocumentSession {
     /// This phone finds no names (`set_no_name_finder`): a Vault save
     /// with no proposals left counts as reviewed by hand.
     by_hand: AtomicBool,
+    /// The numbers its document's names take before its first save; `None`:
+    /// from 1.
+    counter: Option<Arc<dyn mdoc_pii::names::Counter>>,
 }
 
 /// The session's jobs, one at a time: a new job stops the one before. Its
@@ -229,17 +232,31 @@ impl Drop for Job<'_> {
     }
 }
 
-#[uniffi::export]
 impl DocumentSession {
-    #[uniffi::constructor]
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self {
+    fn over(counter: Option<Arc<dyn mdoc_pii::names::Counter>>) -> Self {
+        Self {
             document: Mutex::new(None),
             job: Mutex::new(Jobs::default()),
             generation: Mutex::new(0),
             saving: Mutex::new(()),
             by_hand: AtomicBool::new(false),
-        })
+            counter,
+        }
+    }
+}
+
+#[uniffi::export]
+impl DocumentSession {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::over(None))
+    }
+
+    /// One whose document is to be saved in `vault`: the names it makes
+    /// before that take the Vault's numbers, so filing it renumbers none.
+    #[uniffi::constructor]
+    pub fn in_vault(vault: Arc<crate::vault::Vault>) -> Arc<Self> {
+        Arc::new(Self::over(Some(vault.store().counter())))
     }
 
     /// Import `path`: PDF, DOCX (in-process) and the other formats desktop
@@ -721,6 +738,9 @@ impl DocumentSession {
             rules_owed: true,
             names_checked: None,
         };
+        if let Some(counter) = &self.counter {
+            document.review.draw_from(counter.clone());
+        }
         if let Some(opened) = opened {
             document.origin = opened.origin;
             if let Some(from) = opened.vault {

@@ -824,7 +824,7 @@ private let typingSignposter = OSSignposter(subsystem: "io.github.lawkitt.mdoc",
 final class RealSession: DocumentSession, @unchecked Sendable {
     let id: DocumentID
     let created = Date()
-    private let ffi = MdocFFI.DocumentSession()
+    private let ffi: MdocFFI.DocumentSession
     // Strong: a session keeps its library open while it is used.
     private let library: RealLibrary
     private let lock = NSLock()
@@ -880,6 +880,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     ) {
         self.id = id
         self.library = library
+        ffi = MdocFFI.DocumentSession.inVault(vault: library.vault)
         self.source = source
         chosenPlace = (title, projectID)
         self.ocrStarted = ocrStarted

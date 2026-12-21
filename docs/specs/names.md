@@ -49,10 +49,6 @@ The types are `NamesTable`, `Name` and `Wording` in
   live name's alias.
 - A group's *primary wording*, which a reply restores, is in
   [names-replies.md](names-replies.md).
-- A generated alias is `<TOKEN>_<n>`, `n` the first number above `given`
-  whose alias no name holds or held; `given` rises with it and with every
-  custom alias of that shape.
-
 - A *reserved* alias is one only mdoc gives: a generated alias, or a
   Personal document's ([ADR 0129](../adr/0129-personal-documents-restore-only-aliases.md)),
   any word, `_P` and a number (`SURNAME_P1`); alone or inside a longer
@@ -61,6 +57,31 @@ The types are `NamesTable`, `Name` and `Wording` in
 - No name takes a generated alias its document's text holds, in any of
   those spellings, or shows for a find of no name. The door skips them
   (`avoid`, set by the review), and so does `admit` (`Incoming::avoid`).
+
+## Numbers
+
+`Numbers` in `crates/mdoc-pii/src/names/numbers.rs` counts; `device.enc`
+(`crates/mdoc-vault/src/device.rs`) keeps what a device gave (decision 6 of
+[#1955](https://github.com/lawkitt/mdoc/issues/1955)).
+
+- A generated alias is `<TOKEN>_<n>`. Each category has one counter for the
+  whole Vault, so no two names of a Vault get one alias, and a move, a filing
+  or a Project's delete renumbers none. A new Project's first person may be
+  `PERSON_47`.
+- `n` is the first number above the last one given whose alias no name of the
+  table holds or held and the text does not hold. No number is given twice.
+- A device gives numbers of its own block of `BLOCK`, a million of each
+  category. A Vault has one device today, whose block is the first.
+- `device.enc` holds the device's id and its counters. It is read and written
+  under `.lock`, before the record that uses a number: a crash between the two
+  leaves a gap.
+- A `device.enc` that is missing or does not open is made again with the
+  next number, under a new device id, its counters above every alias a table
+  or an exit record holds.
+- Two names still meet under one alias where a table is not the Vault's: a
+  custom alias two tables gave, and a letter begun before the Vault
+  ([names-commit.md](names-commit.md), Before the Vault). There the one that
+  comes takes a new number ([names-moves.md](names-moves.md), Admitting).
 
 ## The door
 
@@ -81,8 +102,8 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   for one mention stays allowed.
 - `name` answers for a forgotten name too, with no wording; `alias_holder`
   answers for earlier aliases; `next_alias` previews and gives nothing.
-- Generated numbers stop at `MAX_ALIAS_NUMBER`, read or given; then
-  `next_alias` is `None`, giving one `NoAlias`.
+- With its block spent, `next_alias` is `None` and giving a number is
+  `NoAlias`.
 - `name_wordings`, one ask each, in order, in one transaction:
   - no name of that category that is not forgotten holds the wording as
     text: a new name with a generated alias;

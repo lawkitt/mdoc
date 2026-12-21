@@ -202,7 +202,10 @@ impl Workspace {
             VaultEffect::None => {}
         }
         // Its Projects and the user-wide lists come with it.
-        if self.vault.vault().is_some() {
+        if let Some(vault) = self.vault.vault() {
+            for view in self.tabs.iter().filter_map(|tab| tab.view()) {
+                view.read(cx).pii.number_in(vault);
+            }
             self.load_projects(cx);
             self.start_ai_connector(window, cx);
         } else if self.vault.unavailable().is_some() {

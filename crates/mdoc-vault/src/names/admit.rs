@@ -6,7 +6,7 @@
 use super::{Holds, Name, NamesTable, Standing};
 use mdoc_pii::{
     Category,
-    names::{By, Decision, NameError, NameId, NameRef, Wording, WordingId},
+    names::{By, Decision, NameError, NameId, NameRef, Numbers, Wording, WordingId},
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -237,9 +237,13 @@ impl Fate {
 
 /// Admits `incoming` into `to` (docs/specs/names-moves.md, "Admitting"). A
 /// refused admit, an alias it cannot make, leaves `to` as it was.
-pub fn admit(incoming: &Incoming, to: &mut NamesTable) -> Result<(), NameError> {
+pub fn admit(
+    incoming: &Incoming,
+    to: &mut NamesTable,
+    numbers: &mut Numbers,
+) -> Result<(), NameError> {
     let before = to.clone();
-    let answer = admit_into(incoming, &before, to);
+    let answer = admit_into(incoming, &before, to, numbers);
     if answer.is_err() {
         *to = before;
     }
@@ -250,12 +254,13 @@ fn admit_into(
     incoming: &Incoming,
     before: &NamesTable,
     to: &mut NamesTable,
+    numbers: &mut Numbers,
 ) -> Result<(), NameError> {
     let fates: Vec<Fate> = (incoming.names.iter())
         .map(|name| Fate::of(name, before))
         .collect();
     let links = links(incoming, before, &fates);
-    let aliases = aliases(incoming, before, &fates, to)?;
+    let aliases = aliases(incoming, before, &fates, numbers)?;
     let changed = to.revision + 1;
     let mut brought: Vec<(&NameId, &WordingId)> = Vec::new();
     for ((name, fate), (link, alias)) in
@@ -450,12 +455,12 @@ fn links<'a>(
 
 /// Each new name's alias and `custom`; `None` for the others. An alias
 /// no name of `before` holds or held is kept with its `custom`; any other
-/// takes a generated one. `given` rises over each.
+/// takes a new generated one.
 fn aliases(
     incoming: &Incoming,
     before: &NamesTable,
     fates: &[Fate],
-    to: &mut NamesTable,
+    numbers: &mut Numbers,
 ) -> Result<Vec<Option<(String, bool)>>, NameError> {
     let mut kept: HashSet<&str> = HashSet::new();
     let mut aliases: Vec<Option<(String, bool)>> = vec![None; incoming.names.len()];
@@ -464,16 +469,18 @@ fn aliases(
             && before.alias_holder(&name.alias).is_none()
             && kept.insert(&name.alias)
         {
-            to.note_alias(&name.alias);
+            numbers.note(&name.alias);
             aliases[at] = Some((name.alias.clone(), name.custom));
         }
     }
-    let mut avoid = incoming.avoid.clone();
-    avoid.extend(kept.iter().map(ToString::to_string));
     for (at, name) in incoming.names.iter().enumerate() {
         if fates[at] == Fate::New && aliases[at].is_none() {
-            let alias = to.give_alias(name.category, &avoid)?;
-            avoid.insert(alias.clone());
+            let taken = |alias: &str| {
+                incoming.avoid.contains(alias)
+                    || kept.contains(alias)
+                    || before.alias_holder(alias).is_some()
+            };
+            let alias = numbers.give(name.category, &taken)?;
             aliases[at] = Some((alias, false));
         }
     }

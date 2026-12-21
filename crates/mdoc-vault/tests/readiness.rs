@@ -182,18 +182,18 @@ fn an_unfiled_document_is_checked_against_its_own_names() {
     let vault = folder.open();
     // A Project's names say nothing about an Unfiled document.
     project_with(&vault, &[person("PERSON_1", &["Boris Ivanov"])]);
-    let note = document(&vault, None, "PERSON_1 met Boris Ivanov.");
+    let note = document(&vault, None, "PERSON_2 met Boris Ivanov.");
     let own = Owner::Document(note.clone());
-    seed(&vault, &own, &[person("PERSON_1", &["Anna Petrova"])]);
+    seed(&vault, &own, &[person("PERSON_2", &["Anna Petrova"])]);
     save_ready(&vault, &note);
     assert_eq!(vault.readiness(&note).unwrap(), Readiness::Ready);
     assert_eq!(
         vault.text_for_ai(&note).unwrap(),
-        handoff::for_ai("PERSON_1 met Boris Ivanov.", ["PERSON_1"])
+        handoff::for_ai("PERSON_2 met Boris Ivanov.", ["PERSON_2"])
     );
 
     // Its own table gaining a name it holds makes it not Ready.
-    seed(&vault, &own, &[person("PERSON_2", &["Boris Ivanov"])]);
+    seed(&vault, &own, &[person("PERSON_3", &["Boris Ivanov"])]);
     assert_eq!(
         vault.readiness(&note).unwrap(),
         Readiness::NamesNotReplaced(1)
@@ -245,8 +245,11 @@ fn a_moved_document_is_not_ready_until_saved_ready_again() {
     let folder = Folder::new();
     let vault = folder.open();
     let from = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
-    let to = project_with(&vault, &[person("PERSON_1", &["Boris Ivanov"])]);
+    let to = project_with(&vault, &[person("PERSON_2", &["Boris Ivanov"])]);
     let letter = document(&vault, Some(&from), "PERSON_1 signed.");
+    let anna = vault.names(&Owner::Project(from)).unwrap().names()[0].clone();
+    let review = applied_review(0..8, &anna.id, &anna.wordings[0].0);
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
     save_ready(&vault, &letter);
 
     vault
@@ -326,9 +329,9 @@ fn text_for_ai_in_refuses_a_document_of_another_project_or_unfiled() {
     let folder = Folder::new();
     let vault = folder.open();
     let shared = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
-    let other = project_with(&vault, &[person("PERSON_1", &["Boris Ivanov"])]);
+    let other = project_with(&vault, &[person("PERSON_2", &["Boris Ivanov"])]);
     let letter = document(&vault, Some(&shared), "PERSON_1 signed.");
-    let elsewhere = document(&vault, Some(&other), "PERSON_1 wrote.");
+    let elsewhere = document(&vault, Some(&other), "PERSON_2 wrote.");
     let unfiled = document(&vault, None, "PERSON_1 called.");
     let draft = document(&vault, Some(&other), "Not reviewed.");
     for id in [&letter, &elsewhere, &unfiled] {
@@ -491,14 +494,6 @@ fn names_made_before_the_vault_join_the_owners_table() {
         ..Default::default()
     };
 
-    let note = document(&vault, None, "");
-    let own = Owner::Document(note.clone());
-    vault.admit_new(&own, &incoming).unwrap();
-    let names = vault.names(&own).unwrap().names();
-    assert_eq!(names.len(), 1);
-    assert_eq!(names[0].id, "made-in-memory");
-    assert_eq!(names[0].alias, "PERSON_1");
-
     let project = project_with(&vault, &[person("PERSON_1", &["Bob Hart"])]);
     let theirs = Owner::Project(project);
     vault.admit_new(&theirs, &incoming).unwrap();
@@ -506,6 +501,14 @@ fn names_made_before_the_vault_join_the_owners_table() {
     let ann = names.iter().find(|n| n.id == "made-in-memory").unwrap();
     assert_eq!(names.len(), 2);
     assert_ne!(ann.alias, "PERSON_1", "Bob holds it there");
+
+    let note = document(&vault, None, "");
+    let own = Owner::Document(note.clone());
+    vault.admit_new(&own, &incoming).unwrap();
+    let names = vault.names(&own).unwrap().names();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0].id, "made-in-memory");
+    assert_eq!(names[0].alias, "PERSON_1");
 }
 
 /// A review over `text` whose one replaced occurrence, `range`, is name

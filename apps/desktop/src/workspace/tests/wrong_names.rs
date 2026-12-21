@@ -443,6 +443,9 @@ struct World {
     /// Whom each id named, by the words any table ever gave it: a name may
     /// arrive without words, and the table that had them be deleted since.
     named: BTreeMap<String, BTreeSet<usize>>,
+    /// Each name a Project's table ever held with words, by both ids: not
+    /// one that only ever came there forgotten.
+    live: BTreeSet<(String, String)>,
     /// Each document's place, the merges in force there and the notice, as
     /// the last check saw them: a move since brings those merges along.
     seen: Option<Seen>,
@@ -1080,8 +1083,9 @@ impl Run<'_> {
         // wording of its own still shows the names linked to it. The app's
         // links are taken only where the search's own merges join them:
         // to the name's own people, or, with none, to someone.
+        // A move or a delete that landed since brings its merges first.
+        self.follow_places();
         let same = self.same(document);
-        self.remember();
         for side in [from, into] {
             // One that came with a move for a name linked to it brought no
             // wording: a table that holds its id, or held it once, says
@@ -1503,6 +1507,10 @@ impl Run<'_> {
                 (self.world.named.entry(row.id.clone()).or_default()).extend(people);
             }
         }
+        for (project, rows) in &held.names {
+            let live = rows.iter().filter(|row| !row.originals.is_empty());
+            (self.world.live).extend(live.map(|row| (project.clone(), row.id.clone())));
+        }
     }
 
     /// Every Project's names as stored, and each document's place.
@@ -1576,11 +1584,11 @@ impl Run<'_> {
                         old.alias
                     ));
                 };
-                // One that only came forgotten was never held there: what
-                // brings it live brings its links (#1960).
-                let people = names_in(new);
-                let held = |person: &usize| self.world.places.ever(project, *person);
-                if old.originals.is_empty() && !people.is_empty() && !people.iter().any(held) {
+                // One that only came forgotten was never held there, though
+                // its person may be under another id: what brings it live
+                // brings its links (names-moves.md, Admitting).
+                let held = (self.world.live).contains(&(project.clone(), old.id.clone()));
+                if old.originals.is_empty() && !new.originals.is_empty() && !held {
                     continue;
                 }
                 // A name of the same id takes the wordings brought that it
@@ -2908,6 +2916,7 @@ fn run_in(
         left_unfiled: BTreeMap::new(),
         own_unfiled: BTreeMap::new(),
         named: BTreeMap::new(),
+        live: BTreeSet::new(),
         seen: None,
         places: Places::default(),
         agreed: Vec::new(),
@@ -2995,20 +3004,25 @@ fn run_in(
 /// Deletes `project` of the Vault in `root`, its documents going to
 /// Unfiled, with a crash at write `stop` of it. Opened again, the Vault
 /// holds every record as it was, byte for byte, or no record of the
-/// Project and every document, none of them in it (#1955 decision 15).
+/// Project or its replies and every document, none of them in it (#1955
+/// decision 15).
 fn cut_delete(root: &Path, project: &str, stop: usize) -> Result<(), String> {
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-    /// The records under `dir`, but the manifest, the lock and temp files.
+    /// The records under `dir`, but the manifest, the device's, whose
+    /// numbers a delete that stops has perhaps spent, the lock and temp files.
     fn files(dir: &Path, found: &mut BTreeMap<std::path::PathBuf, Vec<u8>>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             if path.is_dir() {
                 files(&path, found);
-            } else if !name.starts_with('.') && !name.starts_with("manifest") {
+            } else if !["manifest", "device", "."]
+                .iter()
+                .any(|n| name.starts_with(n))
+            {
                 found.insert(path.clone(), std::fs::read(&path).unwrap());
             }
         }
@@ -3030,6 +3044,12 @@ fn cut_delete(root: &Path, project: &str, stop: usize) -> Result<(), String> {
         );
     let vault = mdoc_vault::Vault::open_with_hook(root, &[3; 32], hook).unwrap();
     let documents = vault.documents().len();
+    let mut goes = vec![project.to_string()];
+    for reply in vault.project_replies(project) {
+        if reply.owner == mdoc_vault::ReplyOwner::Project(project.into()) {
+            goes.push(reply.id);
+        }
+    }
     let before = read();
     left.store(stop, Ordering::SeqCst);
     drop(vault.delete_project(project, mdoc_vault::ProjectDocuments::MoveToUnfiled));
@@ -3039,8 +3059,9 @@ fn cut_delete(root: &Path, project: &str, stop: usize) -> Result<(), String> {
     if after == before {
         return Ok(());
     }
-    let of_it = (after.keys()).filter(|path| path.to_string_lossy().contains(project));
-    let of_it = of_it.count();
+    let of_it = (after.keys())
+        .filter(|path| goes.iter().any(|id| path.to_string_lossy().contains(id)))
+        .count();
     let inside = vault.documents_in(Some(project)).len();
     match of_it == 0 && inside == 0 && vault.documents().len() == documents {
         true => Ok(()),
@@ -3420,8 +3441,11 @@ mod every_sequence_found_stays_fixed {
 }
 
 /// An open issue's sequence that passes is fixed: take its `open` away.
+/// The search draws a [`CutDelete`] once none that plays one is open.
 #[test]
 fn every_open_sequence_still_fails() {
+    let cuts = |r: &Recorded| r.open.is_some() && r.ops.iter().any(|op| op.kind == CutDelete);
+    assert_eq!(DRAWS_CUTS, !recorded().iter().any(cuts));
     for r in recorded() {
         let Some(reason) = r.open else {
             continue;

@@ -292,6 +292,23 @@ fn new_project(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: u64) ->
     project_of_tab(tabs, cx, id).expect("the tab moved into a new Project")
 }
 
+/// Renames `alias` to `custom` in tab `id`, as the user would: two tables may
+/// each give a name the same custom alias, where numbers are the Vault's.
+fn rename(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: u64,
+    alias: &str,
+    custom: &str,
+) {
+    let view = cx.update(|_, cx| tabs.read(cx).tabs.get(id).unwrap().view().unwrap().clone());
+    view.update(cx, |view, cx| {
+        let name = crate::names::called(view.pii.review(), alias).unwrap();
+        view.rename_identity(name, custom, cx).unwrap();
+    });
+    cx.run_until_parked();
+}
+
 /// Move tab `id`'s document into Project `to`, or Unfiled.
 fn move_tab(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: u64, to: Option<&str>) {
     tabs.update_in(cx, |tabs, window, cx| {

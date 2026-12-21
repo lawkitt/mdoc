@@ -95,7 +95,7 @@ fn incoming(names: &[Captured]) -> mdoc_vault::names::Incoming {
 /// wordings in `source` proposed, as desktop opens a Project member.
 fn propose_names(review: &mut Review, names: &[Captured], source: &str) {
     let mut table = mdoc_vault::NamesTable::default();
-    mdoc_vault::names::admit(&incoming(names), &mut table).unwrap();
+    mdoc_vault::names::admit(&incoming(names), &mut table, &mut Default::default()).unwrap();
     mdoc_vault::MemoryNames::of(table).attach(review);
     review.propose_known(source);
 }

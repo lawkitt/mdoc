@@ -2,10 +2,10 @@
 //! door"): its rules ([`super::rules`]) are the same for the Vault's stored
 //! tables and for one in memory ([`crate::local_names`]).
 use super::{
-    Held, How, NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named,
-    Names, WordingId, rules::Giver,
+    Giver, Held, How, NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView,
+    Named, Names, Numbers, WordingId,
 };
-use crate::{Category, restore::MAX_ALIAS_NUMBER};
+use crate::Category;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
 
@@ -16,8 +16,6 @@ pub struct NamesTable {
     pub revision: u64,
     /// In creation order. A name is never removed.
     pub names: Vec<Name>,
-    /// The highest number given, by category.
-    pub given: Vec<(Category, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,14 +232,6 @@ impl Name {
 }
 
 impl NamesTable {
-    /// Adds `name` as it is, the numbers its aliases show given.
-    pub fn push(&mut self, name: Name) {
-        for alias in std::iter::once(&name.alias).chain(&name.earlier) {
-            self.note_alias(alias);
-        }
-        self.names.push(name);
-    }
-
     pub fn name(&self, id: &str) -> Option<&Name> {
         self.names.iter().find(|name| name.id == id)
     }
@@ -269,20 +259,6 @@ impl NamesTable {
         (self.names.iter())
             .find(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias))
             .map(|name| name.id.as_str())
-    }
-
-    /// The alias a new name of `category` would get: `<TOKEN>_<n>`, the
-    /// first number above `given` whose alias no name holds or held, and
-    /// that `avoid` has not;
-    /// `None` past [`MAX_ALIAS_NUMBER`], the most
-    /// [`crate::restore::parse_alias`] reads.
-    pub fn next_alias(&self, category: Category, avoid: &HashSet<String>) -> Option<String> {
-        let given = (self.given.iter())
-            .find(|(of, _)| *of == category)
-            .map_or(0, |(_, number)| *number);
-        (given + 1..=MAX_ALIAS_NUMBER)
-            .map(|number| format!("{}_{number}", category.token()))
-            .find(|alias| !avoid.contains(alias) && self.alias_holder(alias).is_none())
     }
 
     fn view_of(&self, id: &str) -> Option<NameView> {
@@ -370,6 +346,8 @@ pub trait Door: Send + Sync {
     fn avoided(&self) -> Arc<HashSet<String>> {
         Arc::default()
     }
+    /// The numbers it draws from, as last read.
+    fn numbers(&self) -> Numbers;
     /// [`Door::act`], the rule also told, under the same lock, whether
     /// something besides this door's document uses a name. None does, for
     /// a door that holds one document's names alone.
@@ -498,7 +476,9 @@ impl<D: Door> Names for D {
         self.set_avoided(aliases);
     }
     fn next_alias(&self, category: Category) -> Option<String> {
-        self.current().next_alias(category, &self.avoided())
+        let (table, avoid) = (self.current(), self.avoided());
+        let taken = |alias: &str| avoid.contains(alias) || table.alias_holder(alias).is_some();
+        self.numbers().next(category, &taken)
     }
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError> {
         let named = self

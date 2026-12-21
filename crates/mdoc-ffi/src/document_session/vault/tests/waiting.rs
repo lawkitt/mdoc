@@ -135,8 +135,9 @@ fn a_surname_from_the_project_is_its_own_letter_s_and_the_project_keeps_it() {
             "Lee Kim ran. Lee Kim sat.",
         ),
         (
+            // PERSON_2 was the Lee it found first in the other Project.
             "C: move / C: scan Lee Kim / C: back",
-            "PERSON_2 ran. PERSON_2 sat.",
+            "PERSON_3 ran. PERSON_3 sat.",
             "Lee Kim ran. Lee Kim sat.",
         ),
         (

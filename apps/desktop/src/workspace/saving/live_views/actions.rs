@@ -235,6 +235,9 @@ impl Workspace {
                 cx,
             );
             view.active = id == self.tabs.active();
+            if let Some(vault) = self.vault.vault() {
+                view.pii.number_in(vault);
+            }
             view.session.name = record.blank.then(|| record.name.clone()).flatten();
             view.lifecycle.restore(
                 document.is_some(),

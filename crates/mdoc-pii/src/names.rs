@@ -4,6 +4,7 @@
 //!
 //! A review holds an `Arc<dyn Names>` and no list of names: every alias,
 //! category, wording and link it shows is read through it.
+mod numbers;
 mod rules;
 mod table;
 
@@ -11,7 +12,7 @@ use super::Category;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
 
-pub use rules::Giver;
+pub use numbers::{BLOCK, Counter, Drawn, Giver, Numbers};
 pub use table::{By, Decision, Door, Holds, Name, NamesTable, Standing, Wording, apply};
 
 /// A name's id: 32 lowercase hex digits ([`crate::new_key`]). It never
@@ -80,8 +81,7 @@ pub enum NameError {
     Changed,
     /// The owner, or the acting document's place in it, is gone.
     Gone,
-    /// Every generated alias of the category, up to
-    /// [`crate::restore::MAX_ALIAS_NUMBER`], is held or was.
+    /// The device gave every number of the category it has ([`BLOCK`]).
     NoAlias(Category),
     /// The write failed; nothing changed.
     Store(String),

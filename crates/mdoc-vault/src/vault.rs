@@ -38,7 +38,7 @@ use crate::{
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
 };
-use mdoc_pii::names::NameId;
+use mdoc_pii::names::{NameId, Numbers};
 use mdoc_store::lists::Lists;
 use std::{
     collections::{HashMap, HashSet},
@@ -130,7 +130,7 @@ pub enum Saved {
 
 pub struct Vault {
     root: PathBuf,
-    access: Access,
+    pub(crate) access: Access,
     opened: ManifestCheck,
     /// `false` for a [`ReplyHandle`]: the manifest is checked and kept in
     /// memory but never written, not at open, on flush or on drop.
@@ -174,6 +174,8 @@ struct Shared {
     /// The tables of names this handle has read, by owner: one each, which
     /// every window of the process shares.
     names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
+    /// The numbers given, as this handle last read them.
+    numbers: Mutex<Option<Numbers>>,
     /// The names each document's reviews bound to its mentions through
     /// this handle, saved or not, for as long as it is open: an Undo of a
     /// hand mark hands none of them back (reader P on #2014).
@@ -1286,6 +1288,12 @@ impl Access {
 
     fn state(&self) -> MutexGuard<'_, State> {
         (self.shared.state)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn shown_numbers(&self) -> MutexGuard<'_, Option<Numbers>> {
+        (self.shared.numbers)
             .lock()
             .unwrap_or_else(|e| e.into_inner())
     }

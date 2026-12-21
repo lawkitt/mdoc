@@ -41,7 +41,7 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
     let root = dir.path().join("vault");
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
     cx.simulate_resize(size(px(1400.), px(850.)));
-    // The Project knows Anna as PERSON_1 and Boris as PERSON_2.
+    // The Project calls Anna CLIENT and Boris TENANT.
     let member = open_applied(
         &tabs,
         cx,
@@ -51,8 +51,10 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
         &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
     );
     let project = new_project(&tabs, cx, member);
+    rename(&tabs, cx, member, "PERSON_1", "CLIENT");
+    rename(&tabs, cx, member, "PERSON_2", "TENANT");
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    // The Unfiled document knows them the other way round.
+    // The Unfiled document calls them the other way round.
     let unfiled = open_applied(
         &tabs,
         cx,
@@ -61,8 +63,10 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
         "Boris Ivanov wrote to Anna Petrova.",
         &[("Boris Ivanov", Person), ("Anna Petrova", Person)],
     );
+    rename(&tabs, cx, unfiled, "PERSON_3", "CLIENT");
+    rename(&tabs, cx, unfiled, "PERSON_4", "TENANT");
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(unfiled, cx).unwrap());
-    let reply = "PERSON_2 owes PERSON_1 the deposit.";
+    let reply = "TENANT owes CLIENT the deposit.";
     let id = paste_reply(&tabs, cx, reply);
     let restored = "Anna Petrova owes Boris Ivanov the deposit.";
     assert_eq!(page_text(&tabs, cx), restored);
@@ -83,7 +87,7 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
             .clone();
         assert_eq!(
             view.read(cx).editor.read(cx).text(),
-            "PERSON_2 wrote to PERSON_1.",
+            "TENANT wrote to CLIENT.",
             "the move gave both people the Project's aliases"
         );
     });

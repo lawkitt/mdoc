@@ -3,3 +3,7 @@
   found there takes that alias, so a reply never puts a person in its place.
   A custom alias can no longer look like one kept for personal documents,
   such as `NAME_P1` (#1962).
+- **Names keep their numbers when you file a document.** A number belongs to
+  one name in your whole Vault, so filing documents into a Project no longer
+  turns `PERSON_1` into `PERSON_2`. A new Project may start at a higher number
+  (#1962).

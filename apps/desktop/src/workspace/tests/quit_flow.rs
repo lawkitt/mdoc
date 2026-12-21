@@ -120,7 +120,7 @@ fn a_failed_late_notes_write_cancels_the_quit(cx: &mut TestAppContext) {
 /// move waits is saved before the window closes, the quit the last job.
 /// Its text stays as written, and the move saves it first, read where it
 /// was pasted: in the Project it moved to it still names Anna, never
-/// Boris, who holds PERSON_1 there (#1781, replacing #1527 Decision 57).
+/// Boris, who is CLIENT there (#1781, replacing #1527 Decision 57).
 #[gpui::test]
 fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
     cx: &mut TestAppContext,
@@ -137,6 +137,7 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
         &[("Boris Ivanov", Person)],
     );
     let to = new_project(&tabs, cx, other);
+    rename(&tabs, cx, other, "PERSON_1", "CLIENT");
     let tab = open_applied(
         &tabs,
         cx,
@@ -145,6 +146,7 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
         "Anna Petrova wrote.",
         &[("Anna Petrova", Person)],
     );
+    rename(&tabs, cx, tab, "PERSON_2", "CLIENT");
     wait(cx, 1000);
     copy_text(&active(&tabs, cx), cx);
     let vault = cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap());
@@ -159,9 +161,9 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
         });
         tabs.autosave(tab, window, cx);
         tabs.move_tab(tab, Some(to.clone()), window, cx);
-        // Written against its Unfiled aliases, where PERSON_1 is Anna.
+        // Written against its Unfiled aliases, where CLIENT is Anna.
         view.update(cx, |view, cx| {
-            view.fill_reply("PERSON_1 replied.", window, cx)
+            view.fill_reply("CLIENT replied.", window, cx)
         });
         tabs.quit(window, cx);
     });
@@ -175,7 +177,7 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
         .find(|name| name.wordings.iter().any(|(_, w)| &**w == "Anna Petrova"))
         .unwrap()
         .id;
-    assert_eq!(saved.markdown, "PERSON_1 replied.", "never rewritten");
+    assert_eq!(saved.markdown, "CLIENT replied.", "never rewritten");
     assert_eq!(saved.bound_ids(), [anna.as_str()]);
     assert_eq!(
         vault.restore_reply(&replies[0].id).unwrap().text,

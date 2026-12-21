@@ -1,0 +1,207 @@
+//! `device.enc`: this device's id in the Vault, and the numbers it gave
+//! generated aliases (docs/specs/names.md, Numbers). Read and written under
+//! `.lock`, and written before what uses a number of it, so no crash gives
+//! one twice.
+use crate::{
+    ObjectKind, VaultError,
+    names::{store_error, stored_table},
+    new_id,
+    seal::{Unseal, read_limited},
+    vault::{Access, Vault, WriteLock},
+};
+use mdoc_pii::names::{Counter, Drawn, NameError, Numbers};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+/// `device.enc`'s id in its authenticated data.
+const DEVICE_ID: &str = "device";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Device {
+    pub(crate) id: String,
+    pub(crate) numbers: Numbers,
+}
+
+fn device_path(root: &Path) -> PathBuf {
+    root.join("device.enc")
+}
+
+/// `device.enc` as stored; `None` when it is missing or does not open.
+fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
+    let mut file = match File::open(device_path(&access.root)) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let bytes = match read_limited(&mut file) {
+        Ok(bytes) => bytes,
+        Err(Unseal::Io(e)) => return Err(e.into()),
+        Err(_) => return Ok(None),
+    };
+    let plain = access.sealer.open(ObjectKind::Device, DEVICE_ID, &bytes);
+    Ok(plain
+        .ok()
+        .and_then(|plain| serde_json::from_slice(&plain).ok()))
+}
+
+/// The ids `dir` holds a file or folder of.
+fn ids_in(dir: &Path) -> io::Result<Vec<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        let name = name.to_str().unwrap_or_default();
+        let id = name.strip_suffix(".enc").unwrap_or(name);
+        if crate::is_id(id) {
+            ids.push(id.to_string());
+        }
+    }
+    Ok(ids)
+}
+
+/// A new device's: above every number a table or an exit record shows. One
+/// that never opens shows none; one that cannot be read for now is an
+/// error.
+fn made(access: &Access) -> Result<Device, VaultError> {
+    let mut numbers = Numbers::default();
+    for id in ids_in(&access.root.join("names"))? {
+        let names = match stored_table(access, &id) {
+            Err(VaultError::Damaged { .. }) => continue,
+            table => table?.names,
+        };
+        for name in names {
+            numbers.note(&name.alias);
+            name.earlier.iter().for_each(|alias| numbers.note(alias));
+        }
+    }
+    for (kind, folder) in [
+        (ObjectKind::Records, "docs"),
+        (ObjectKind::ProjectRecords, "records"),
+    ] {
+        for id in ids_in(&access.root.join(folder))? {
+            let records = match access.records_file(kind, &id) {
+                Err(VaultError::Damaged { .. }) => continue,
+                file => file?.records,
+            };
+            (records.iter().flat_map(|record| &record.aliases))
+                .for_each(|handed| numbers.note(&handed.alias));
+        }
+    }
+    Ok(Device {
+        id: new_id()?,
+        numbers,
+    })
+}
+
+impl Access {
+    /// This device's record, under `.lock`; one is made, a new device's,
+    /// when none opens.
+    pub(crate) fn device(&self) -> Result<Device, VaultError> {
+        if let Some(device) = stored(self)? {
+            self.show_numbers(&device.numbers);
+            return Ok(device);
+        }
+        let device = made(self)?;
+        self.keep_device(&device)?;
+        Ok(device)
+    }
+
+    /// `device`, changed, stored under `.lock`: before what uses it.
+    pub(crate) fn keep_device(&self, device: &Device) -> Result<(), VaultError> {
+        let plain = serde_json::to_vec(device).map_err(io::Error::from)?;
+        self.write_object(
+            ObjectKind::Device,
+            DEVICE_ID,
+            &device_path(&self.root),
+            &plain,
+        )?;
+        self.show_numbers(&device.numbers);
+        Ok(())
+    }
+
+    /// `rule` over the numbers given so far, those it gives stored before
+    /// this answers. Under `.lock`.
+    pub(crate) fn numbering<T>(
+        &self,
+        rule: impl FnOnce(&mut Numbers) -> Result<T, VaultError>,
+    ) -> Result<T, VaultError> {
+        let mut device = self.device()?;
+        let before = device.numbers.clone();
+        let answer = rule(&mut device.numbers)?;
+        if device.numbers != before {
+            self.keep_device(&device)?;
+        }
+        Ok(answer)
+    }
+
+    /// The numbers as this handle last read them, for a preview.
+    pub(crate) fn numbers(&self) -> Numbers {
+        if let Some(numbers) = self.shown_numbers().clone() {
+            return numbers;
+        }
+        let device = match stored(self) {
+            Ok(None) => made(self),
+            Ok(Some(device)) => Ok(device),
+            Err(error) => Err(error),
+        };
+        let numbers = device.map(|device| device.numbers).unwrap_or_default();
+        self.show_numbers(&numbers);
+        numbers
+    }
+
+    fn show_numbers(&self, numbers: &Numbers) {
+        *self.shown_numbers() = Some(numbers.clone());
+    }
+}
+
+/// The Vault's counter, for a document not saved in it yet.
+struct VaultCounter(Access);
+
+impl Counter for VaultCounter {
+    fn numbers(&self) -> Numbers {
+        self.0.numbers()
+    }
+    fn draw(&self) -> Result<Box<dyn Drawn + '_>, NameError> {
+        let lock = self.0.write_lock().map_err(store_error)?;
+        let device = self.0.device().map_err(store_error)?;
+        Ok(Box::new(Drawing {
+            access: &self.0,
+            _lock: lock,
+            device,
+        }))
+    }
+}
+
+/// The device's record, under `.lock` until it is kept.
+struct Drawing<'a> {
+    access: &'a Access,
+    _lock: WriteLock<'a>,
+    device: Device,
+}
+
+impl Drawn for Drawing<'_> {
+    fn numbers(&mut self) -> &mut Numbers {
+        &mut self.device.numbers
+    }
+    fn keep(self: Box<Self>) -> Result<(), NameError> {
+        self.access.keep_device(&self.device).map_err(store_error)
+    }
+}
+
+impl Vault {
+    /// The numbers a document not saved here yet gives its names, so none
+    /// is another name's of this Vault (docs/specs/names-commit.md, Before
+    /// the Vault).
+    pub fn counter(&self) -> Arc<dyn Counter> {
+        Arc::new(VaultCounter(self.access.clone()))
+    }
+}

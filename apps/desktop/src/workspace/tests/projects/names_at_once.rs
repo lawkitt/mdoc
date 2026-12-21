@@ -444,11 +444,13 @@ fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestA
     let text = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
     };
-    assert_eq!(text(cx), "PERSON_1 met PERSON_2.");
+    assert_eq!(text(cx), "PERSON_2 met PERSON_3.");
+    rename(&tabs, cx, first, "PERSON_1", "CLIENT");
+    rename(&tabs, cx, second, "PERSON_2", "CLIENT");
     view.update(cx, |view, cx| {
         let review = view.pii.review();
-        let from = crate::names::called(review, "PERSON_1").unwrap();
-        let into = crate::names::called(review, "PERSON_2").unwrap();
+        let from = crate::names::called(review, "CLIENT").unwrap();
+        let into = crate::names::called(review, "PERSON_3").unwrap();
         view.merge_identities(from, into, cx);
     });
     cx.run_until_parked();
@@ -461,13 +463,13 @@ fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestA
     let view = view_of(&tabs, cx, second);
     let exported = view.read_with(cx, |view, _| crate::names::held(view.pii.review()));
     let anna = (project_rows(&tabs, cx, &project).into_iter())
-        .find(|i| i.alias == "PERSON_1")
+        .find(|i| i.alias == "CLIENT")
         .unwrap()
         .id;
     for e in &exported {
         let names = std::iter::once(&e.alias).chain(&e.previous);
         assert!(
-            !names.into_iter().any(|a| a == "PERSON_1") || e.id == anna,
+            !names.into_iter().any(|a| a == "CLIENT") || e.id == anna,
             "{exported:?}"
         );
     }

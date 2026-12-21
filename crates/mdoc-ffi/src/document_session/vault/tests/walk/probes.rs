@@ -43,13 +43,14 @@ fn a_person_carried_under_two_wordings_is_restored() {
     assert_eq!(read_as(&walk, "A", "PERSON_1", "PERSON_1"), Err(EVERY));
 }
 
-/// Reader item 2: Bob Penrow's `PERSON_1`, copied while Unfiled, speaks
-/// in B's box for no one where B's Project gives `PERSON_1` to Lee Kim;
+/// Reader item 2: Bob Penrow's `CLIENT`, copied while Unfiled, speaks
+/// in B's box for no one where B's Project gives `CLIENT` to Lee Kim;
 /// with B's own copy beside it, the votes disagree (decision 9.2, #1818).
 #[test]
 fn an_alias_another_group_holds_here_restores_no_one() {
     let start = "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / B: doc Lee Kim ran. Lee sat. \
-                 / A: unfile / A: scan Bob Penrow / A: all / A: copy / B: scan Lee Kim / B: all";
+                 / A: unfile / A: scan Bob Penrow / A: all / A: rename Bob Penrow|CLIENT / A: copy \
+                 / B: scan Lee Kim / B: all / B: rename Lee Kim|CLIENT";
     for script in [
         format!("{start} / B: copy / A: back"),
         format!("{start} / A: back"),
@@ -57,16 +58,12 @@ fn an_alias_another_group_holds_here_restores_no_one() {
         let walk = walked(&script);
         for wrong in ["Lee Kim", "Bob Penrow"] {
             assert_eq!(
-                read_as(&walk, "B", "PERSON_1", wrong),
+                read_as(&walk, "B", "CLIENT", wrong),
                 Err(DISAGREE),
                 "{script}"
             );
         }
-        assert_eq!(
-            read_as(&walk, "B", "PERSON_1", "PERSON_1"),
-            Ok(()),
-            "{script}"
-        );
+        assert_eq!(read_as(&walk, "B", "CLIENT", "CLIENT"), Ok(()), "{script}");
     }
 }
 
@@ -233,14 +230,18 @@ fn breaks(script: &str) -> Option<&'static str> {
     (steps.into_iter()).find_map(|step| walk.play(step).err().map(|(rule, _)| rule))
 }
 
+/// Whether `rule` breaks: as long as it waits, and no longer.
+fn waits_while_it_breaks(rule: &str, breaks: bool) {
+    assert_eq!(WAITS.contains(&rule), breaks, "{rule}");
+}
+
 /// #1955 decision 6: two letters begun in no Project, each with its own
-/// first person, are filed in one Project: neither alias changes. `main`
-/// gives both PERSON_1.
+/// first person, are filed in one Project: neither alias changes.
 #[test]
 fn filing_two_drafts_in_one_project_renumbers_no_alias() {
     let filed = "A: draft Ann Lee = Ann Lee called. / B: draft Bob Hart = Bob Hart paid. \
                  / A: back / B: back";
-    assert_eq!(breaks(filed), Some(RENUMBERS));
+    waits_while_it_breaks(RENUMBERS, breaks(filed).is_some());
 }
 
 /// #1955 decision 6: the Personal shape is no name's to take, by the
@@ -248,25 +249,62 @@ fn filing_two_drafts_in_one_project_renumbers_no_alias() {
 /// spelling.
 #[test]
 fn a_rename_to_a_reserved_alias_is_refused() {
-    for verb in ["rename", "list-rename"] {
-        for alias in RESERVED {
+    let given = ["rename", "list-rename"].iter().any(|verb| {
+        RESERVED.iter().any(|alias| {
             let script = format!(
                 "A: doc Ann Lee called. / A: scan Ann Lee / A: all / A: {verb} Ann Lee|{alias}"
             );
-            assert_eq!(breaks(&script), None, "{verb} {alias}");
-        }
+            breaks(&script).is_some()
+        })
+    });
+    waits_while_it_breaks(REFUSED, given);
+}
+
+const LEASE: &str = "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
+                     / B: scan Bob Hart / B: all / A: copy / A: reply-project 0";
+
+/// #1955 decision 15: a Project's delete stopped at each of its writes, its
+/// letters going to Unfiled or with it.
+#[test]
+fn a_delete_cut_short_is_whole_or_nothing() {
+    for delete in ["delete", "erase"] {
+        let halves = (1..=12)
+            .filter(|stop| breaks(&format!("{LEASE} / A: {delete} {stop}")) == Some(WHOLE))
+            .count();
+        waits_while_it_breaks(WHOLE, halves > 0);
     }
 }
 
-/// #1955 decision 15: a Project's delete stopped at each of its writes.
+/// Reader V, P2: a delete that leaves only the Project's own reply is half
+/// done.
 #[test]
-fn a_delete_cut_short_is_whole_or_nothing() {
-    let broken = (1..=12).filter(|stop| {
-        let script = format!(
-            "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan Ann Lee / A: all \
-             / B: scan Bob Hart / B: all / A: copy / A: reply-project 0 / A: delete {stop}"
-        );
-        breaks(&script) == Some(WHOLE)
-    });
-    assert!(broken.count() > 0);
+fn a_reply_left_by_a_delete_is_half_of_it() {
+    let mut walk = walked(LEASE);
+    walk.strict = true;
+    // Past its last write: the delete is done.
+    walk.letters.play("A", "delete 1000").unwrap();
+    let mut cut = walk.letters.cut.take().unwrap();
+    assert!(walk.a_delete_is_done_whole_or_not_at_all(&cut).is_ok());
+    let reply = |path: &&String| path.starts_with("replies/");
+    let left = cut.before.keys().find(reply).unwrap().clone();
+    cut.after.insert(left, Vec::new());
+    let half = walk.a_delete_is_done_whole_or_not_at_all(&cut);
+    assert_eq!(half.map_err(|(rule, _)| rule), Err(WHOLE));
+}
+
+/// Reader V, P2: Ann, forgotten in Lease, is live in Sale, where the user
+/// never forgot her: a name mdoc forgets there by itself still counts as
+/// one, and a letter of Sale's that sends her words breaks the rule.
+#[test]
+fn a_forget_in_one_project_excuses_no_word_in_another() {
+    let walk = walked(
+        "A: doc Ann Lee called. / B: doc Ann Lee paid. / A: scan Ann Lee / A: all \
+         / B: scan Ann Lee / B: all / A: move / B: forget Ann Lee",
+    );
+    let sale = walk.letters.projects[walk.letters.now[1]].clone();
+    let names = walk.letters.vault.project_names(sale.clone()).unwrap();
+    let ann = (names.iter()).find(|n| n.wordings.iter().any(|w| w == "Ann Lee"));
+    let ann = ann.unwrap().id.clone();
+    super::super::forget_group(&walk.letters.vault, &sale, &ann).unwrap();
+    assert_eq!(sends(&walk, "A", "Ann Lee called."), Err(MARK));
 }

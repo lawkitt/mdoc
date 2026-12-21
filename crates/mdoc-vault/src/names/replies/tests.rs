@@ -34,11 +34,7 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
 }
 
 fn table(names: Vec<Name>) -> NamesTable {
-    NamesTable {
-        revision: 1,
-        names,
-        given: Vec::new(),
-    }
+    NamesTable { revision: 1, names }
 }
 
 /// Votes from one record of `table`'s own that carried each alias,

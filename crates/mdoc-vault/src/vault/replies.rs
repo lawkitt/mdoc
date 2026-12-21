@@ -415,8 +415,11 @@ impl Vault {
             text: &document.markdown,
         };
         let mut own = NamesTable::default();
-        admit(&Incoming::of(&from, &uses, &own), &mut own)
-            .map_err(|error| VaultError::Names(error.to_string()))?;
+        let incoming = Incoming::of(&from, &uses, &own);
+        (self.access).numbering(|numbers| {
+            admit(&incoming, &mut own, numbers)
+                .map_err(|error| VaultError::Names(error.to_string()))
+        })?;
         own.revision = 1;
         let put = |kind, plain: Vec<u8>| CommitEntry::Put {
             kind,

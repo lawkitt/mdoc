@@ -15,13 +15,14 @@ mod tests;
 
 use crate::{
     ObjectKind, VaultError,
+    device::Device,
     manifest::{LoadError, Record, load, names_path},
     records::{Document, Project},
     seal::{Unseal, read_limited},
     vault::Access,
 };
 pub use admit::{Incoming, IncomingName, Uses, admit};
-use mdoc_pii::names::{Door, Giver, NameError, NameId, apply};
+use mdoc_pii::names::{Door, Giver, NameError, NameId, Numbers, apply};
 pub use mdoc_pii::{
     local_names::LocalNames as MemoryNames,
     names::{Decision, Holds, Name, NamesTable, Standing, Wording},
@@ -65,7 +66,7 @@ fn reload_error(error: VaultError) -> NameError {
     }
 }
 
-fn store_error(error: impl std::fmt::Display) -> NameError {
+pub(crate) fn store_error(error: impl std::fmt::Display) -> NameError {
     NameError::Store(error.to_string())
 }
 
@@ -150,8 +151,17 @@ impl VaultNames {
         check_owner(&self.access, &self.owner, document).map_err(door_error)?;
         let stored = read_table(&self.access, &self.owner).map_err(store_error)?;
         let mut new_id = || crate::new_id().map_err(store_error);
+        let mut given: Option<Device> = None;
+        let mut give = |category, taken: &dyn Fn(&str) -> bool| {
+            let device = match &mut given {
+                Some(device) => device,
+                None => given.insert(self.access.device().map_err(store_error)?),
+            };
+            device.numbers.give(category, taken)
+        };
         let mut giver = Giver {
             new_id: &mut new_id,
+            give: &mut give,
             avoid,
         };
         let (answer, changed) = match apply(&stored, &mut giver, rule) {
@@ -161,6 +171,9 @@ impl VaultNames {
                 return Err(error);
             }
         };
+        if let Some(device) = &given {
+            self.access.keep_device(device).map_err(store_error)?;
+        }
         let table = match changed {
             Some(table) => {
                 if let Err(error) = write_table(&self.access, &self.owner, &table) {
@@ -187,6 +200,9 @@ impl Door for VaultNames {
     }
     fn current(&self) -> Arc<NamesTable> {
         self.table()
+    }
+    fn numbers(&self) -> Numbers {
+        self.access.numbers()
     }
     fn act<T>(
         &self,
@@ -245,6 +261,9 @@ pub(crate) struct DocumentNames {
 impl Door for DocumentNames {
     fn current(&self) -> Arc<NamesTable> {
         self.names.table()
+    }
+    fn numbers(&self) -> Numbers {
+        self.names.access.numbers()
     }
     fn set_avoided(&self, aliases: HashSet<String>) {
         *self.avoided.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(aliases);
@@ -351,7 +370,7 @@ pub(crate) fn read_table(access: &Access, owner: &Owner) -> Result<NamesTable, V
     access.settled(|| stored_table(access, owner.id()))
 }
 
-fn stored_table(access: &Access, id: &str) -> Result<NamesTable, VaultError> {
+pub(crate) fn stored_table(access: &Access, id: &str) -> Result<NamesTable, VaultError> {
     let damaged = || VaultError::Damaged {
         kind: ObjectKind::Names,
         id: id.to_string(),

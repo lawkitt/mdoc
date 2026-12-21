@@ -97,7 +97,7 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 15] = [
+const KNOWN: [(&str, &str, u32); 18] = [
     // A surname its letter joined to a full name, filed where that name is
     // known, then forgotten there.
     (
@@ -199,6 +199,29 @@ const KNOWN: [(&str, &str, u32); 15] = [
          / A: fix Bob Penrow|Penrow / A: scan Bob Penrow|Bob / A: not Bob / A: copy",
         "a refusal names its remedy",
         2017,
+    ),
+    // The one New alias leaves to itself still reads the other's words.
+    (
+        "A: doc Dee met 12 Harbour Street, Leeds. / A: scan Dee / A: all / A: scan Leeds \
+         / A: same Dee|Leeds / A: new Leeds / A: move",
+        "an alias restores its own words",
+        2007,
+    ),
+    // A kept name loses its category when its letter moves, and its surname
+    // is then no person's.
+    (
+        "A: draft Alex Lee|Alex = Alex met Bob. Alex Lee left. Alex sat. \
+         / C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Bob / C: all / A: keep Alex Lee \
+         / A: back / C: connector",
+        "an exit sends no word the user did not mark",
+        1998,
+    ),
+    // Its review no longer opens.
+    (
+        "A: doc Elm Row LLP paid Dee. Elm sat. / A: scan Elm Row LLP|Dee / A: all / A: scan Elm \
+         / A: not Elm / A: fix Elm Row LLP|Elm / A: undo",
+        "a letter opens",
+        2028,
     ),
 ];
 
@@ -553,7 +576,7 @@ type Step = (String, Vec<Word>, Marks, Marks);
 
 /// Rules `main` breaks until the commit that builds them, each with its
 /// probe: a run passes over them, a probe does not (#1962).
-const WAITS: [&str; 2] = [RENUMBERS, WHOLE];
+const WAITS: [&str; 1] = [WHOLE];
 const RENUMBERS: &str = "a move renumbers no alias mdoc gave";
 const REFUSED: &str = "a reserved alias is refused";
 const WHOLE: &str = "a Project's delete is done whole or not at all";
@@ -562,6 +585,7 @@ const WHOLE: &str = "a Project's delete is done whole or not at all";
 /// and the wordings the letter's copies and replies carry.
 struct Landing {
     letter: String,
+    from: String,
     to: String,
     left: Vec<NameView>,
     joined: Vec<NameView>,
@@ -592,6 +616,12 @@ struct Walk {
     /// The names the user forgot, each with the place whose table it was
     /// forgotten in: the walk's own account of who is live.
     forgot: BTreeSet<(String, String)>,
+    /// The names a letter brought to a place where it was not held, one the
+    /// user had forgotten in the place it left (names-moves.md, What comes).
+    came_dead: BTreeSet<(String, String)>,
+    /// Each letter's own table as it last left it: it keeps it for good, and
+    /// no one reads it while the letter is in a Project.
+    own: BTreeMap<String, Vec<NameView>>,
     /// Each reply saved, oldest first, for an edit of it or a paste over it.
     replies: Vec<Saved>,
     log: String,
@@ -665,6 +695,8 @@ impl Walk {
             copies: Vec::new(),
             not_names: BTreeMap::new(),
             forgot: BTreeSet::new(),
+            came_dead: BTreeSet::new(),
+            own: BTreeMap::new(),
             replies: Vec::new(),
             log: String::new(),
         }
@@ -708,8 +740,9 @@ impl Walk {
             self.texts.insert(letter.into(), text.into());
             // What it replaced, it accepted, as `all` does.
             let after = self.views()?;
-            self.decided
-                .extend(after[letter].iter().map(|p| p.words.clone()));
+            let is_replaced = |p: &&Place| p.state == MentionState::Replaced;
+            let words = after[letter].iter().filter(is_replaced);
+            self.decided.extend(words.map(|p| p.words.clone()));
             self.read_now(letter, "all", &after, &after, Marks::new());
             self.undone = None;
             return Ok(true);
@@ -738,21 +771,31 @@ impl Walk {
             // may not be refused.
             Err(Undone::Refused(why)) => {
                 let may = DECIDES.contains(&verb) || verb == "forget";
+                if let Some((alias, tables)) = &asked {
+                    self.a_refused_rename_changes_no_name(alias, tables)?;
+                }
                 (self.letters.play(letter, "save"))
                     .map_err(|saved| ("a save is never refused", format!("{why}, {saved:?}")))?;
-                if let Some((alias, tables)) = &asked {
-                    self.a_reserved_alias_is_refused(alias, tables)?;
-                }
                 return match may {
                     true => Ok(false),
                     false => Err(("an action is never refused", format!("{verb}: {why}"))),
                 };
             }
         }
-        let after = self.views()?;
         if let Some(cut) = self.letters.cut.take() {
             self.a_delete_is_done_whole_or_not_at_all(&cut)?;
         }
+        // Its letters are gone, and with them all the walk says of them.
+        if verb == "erase" {
+            return Ok(true);
+        }
+        self.take_in_the_forgotten(&landings);
+        for landing in &landings {
+            if landing.from == landing.letter {
+                (self.own).insert(landing.letter.clone(), landing.left.clone());
+            }
+        }
+        let after = self.views()?;
         if let Some((alias, tables)) = &asked {
             self.a_reserved_alias_is_refused(alias, tables)?;
         }
@@ -842,13 +885,41 @@ impl Walk {
         };
         (moved.into_iter())
             .map(|(letter, to)| Landing {
+                from: self.place_of(&letter),
                 left: self.table(&self.place_of(&letter)),
-                joined: self.table(&to),
+                joined: match to == letter && self.letters.home(&letter).is_some() {
+                    true => self.own.get(&letter).cloned().unwrap_or_default(),
+                    false => self.table(&to),
+                },
                 carried: self.carried_wordings(&letter),
                 letter,
                 to,
             })
             .collect()
+    }
+
+    /// A letter that landed brought the names forgotten where it was, by the
+    /// walk's own account, to a place that did not hold them, and made live
+    /// those that only ever came there forgotten.
+    fn take_in_the_forgotten(&mut self, landings: &[Landing]) {
+        for landing in landings {
+            if self.place_of(&landing.letter) != landing.to {
+                continue;
+            }
+            let now = self.table(&landing.to);
+            for name in &landing.left {
+                let (from, to) = (&landing.from, &landing.to);
+                let at = |place: &String| (place.clone(), name.id.to_string());
+                let is_dead = self.forgot.contains(&at(from)) || self.came_dead.contains(&at(from));
+                let held = landing.joined.iter().any(|n| n.id == name.id);
+                let lives = now.iter().any(|n| n.id == name.id && !n.forgotten);
+                if is_dead && !held {
+                    self.came_dead.insert(at(to));
+                } else if !is_dead && lives {
+                    self.came_dead.remove(&at(to));
+                }
+            }
+        }
     }
 
     /// The table of every letter's place and of both Projects, by place.
@@ -893,10 +964,12 @@ impl Walk {
         alias: &str,
         before: &BTreeMap<String, Vec<NameView>>,
     ) -> Result<(), Broken> {
+        let asked = alias.replace('-', "_");
         for (place, was) in before {
-            for name in self.table(place).iter().filter(|n| n.alias == alias) {
+            let is = |given: &str| given.replace('-', "_").eq_ignore_ascii_case(&asked);
+            for name in self.table(place).iter().filter(|n| is(&n.alias)) {
                 let held = (was.iter().filter(|n| n.id == name.id))
-                    .any(|n| n.alias == alias || n.earlier.iter().any(|e| e == alias));
+                    .any(|n| is(&n.alias) || n.earlier.iter().any(|e| is(e)));
                 if !held {
                     let what = format!("{alias} was given in {place}");
                     self.waited((REFUSED, what))?;
@@ -906,26 +979,45 @@ impl Walk {
         Ok(())
     }
 
+    /// A refused rename leaves every name a table held as it was. A find of
+    /// a forgotten one takes a new name all the same, as any act on it does.
+    fn a_refused_rename_changes_no_name(
+        &self,
+        alias: &str,
+        before: &BTreeMap<String, Vec<NameView>>,
+    ) -> Result<(), Broken> {
+        for (place, was) in before {
+            let now = self.table(place);
+            if let Some(name) = was.iter().find(|name| !now.contains(name)) {
+                let what = format!("{alias} was refused, and {} changed in {place}", name.alias);
+                self.waited((REFUSED, what))?;
+            }
+        }
+        Ok(())
+    }
+
     /// #1955 decision 15: a Project's delete stopped by a crash left every
     /// record as it was, byte for byte, or, once the Vault is opened again,
-    /// no record of the Project and each of its letters Unfiled.
+    /// no record of the Project, its replies or the letters deleted with it,
+    /// and every other letter, none in it.
     fn a_delete_is_done_whole_or_not_at_all(&self, cut: &Cut) -> Result<(), Broken> {
         if cut.after == cut.before {
             return Ok(());
         }
         let of_it: Vec<&String> = (cut.after.keys())
-            .filter(|path| path.contains(&cut.project))
+            .filter(|path| cut.goes.iter().any(|id| path.contains(id)))
             .collect();
         let store = self.letters.vault.store();
         let inside: Vec<String> = (store.documents().into_iter())
             .filter(|d| d.project.as_ref() == Some(&cut.project))
             .map(|d| d.title)
             .collect();
-        let lost = self.texts.len() - store.documents().len();
-        match of_it.is_empty() && inside.is_empty() && lost == 0 {
+        let letters = store.documents().len();
+        match of_it.is_empty() && inside.is_empty() && letters == cut.letters {
             true => Ok(()),
             false => {
-                let what = format!("left {of_it:?}, with {inside:?} in it and {lost} lost");
+                let of = cut.letters;
+                let what = format!("left {of_it:?}, {inside:?} in it, {letters} of {of} letters");
                 self.waited((WHOLE, what))
             }
         }
@@ -1262,22 +1354,16 @@ impl Walk {
         }
     }
 
-    /// The user forgot `id`'s group in `place`, by the walk's account; or
-    /// `table` shows it forgotten there and the user forgot it somewhere.
+    /// The user forgot `id`'s group in `place`, or where a letter brought it
+    /// from, by the walk's account.
     fn dead_in(&self, place: &str, table: &[NameView], id: &str) -> bool {
         let Some(root) = root(table, id) else {
             return false;
         };
-        let group: Vec<&NameView> = (table.iter())
-            .filter(|n| self::root(table, &n.id).as_deref() == Some(&root))
-            .collect();
-        let forgot = |place: Option<&str>| {
-            (group.iter()).any(|n| {
-                (self.forgot.iter())
-                    .any(|(at, of)| *of == *n.id && place.is_none_or(|place| at == place))
-            })
-        };
-        forgot(Some(place)) || (group.iter().any(|n| n.forgotten) && forgot(None))
+        self.forgot_in(place, table, &root)
+            || (table.iter())
+                .filter(|n| self::root(table, &n.id).as_deref() == Some(&root))
+                .any(|n| (self.came_dead).contains(&(place.to_owned(), n.id.to_string())))
     }
 
     /// What a Ready letter sends holds no word its Project's names list

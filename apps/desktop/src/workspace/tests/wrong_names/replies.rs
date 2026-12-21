@@ -423,7 +423,8 @@ fn anna_reply_and_boris_project(
         &[("Boris Ivanov", Person), ("Anna Petrova", Person)],
     );
     let project = new_project(tabs, cx, other);
-    // Copied there, where Boris is PERSON_1.
+    rename(tabs, cx, other, "PERSON_1", "CLIENT");
+    // Copied there, where Boris is CLIENT.
     copy_text(&cx_view(tabs, cx, other), cx);
     let tab = open_applied(
         tabs,
@@ -433,13 +434,14 @@ fn anna_reply_and_boris_project(
         "Anna Petrova wrote.",
         &[("Anna Petrova", Person)],
     );
+    rename(tabs, cx, tab, "PERSON_3", "CLIENT");
     settle(cx);
     let view = active(tabs, cx);
-    // Copied Unfiled, where Anna is PERSON_1.
+    // Copied Unfiled, where Anna is CLIENT.
     copy_text(&view, cx);
     if fill_first {
         view.update_in(cx, |view, window, cx| {
-            view.fill_reply("PERSON_1 replied.", window, cx)
+            view.fill_reply("CLIENT replied.", window, cx)
         });
         settle(cx);
     }
@@ -458,7 +460,7 @@ fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(1400.), px(850.)));
     let (tab, project, view) = anna_reply_and_boris_project(cx, &tabs, dir.path(), true);
     let anna = (
-        "PERSON_1 replied.".to_string(),
+        "CLIENT replied.".to_string(),
         "Anna Petrova replied.".to_string(),
     );
     assert_eq!(boxed(&view, cx), anna);
@@ -477,7 +479,7 @@ fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     // left alone, so it keeps Anna.
     view.update(cx, |view, cx| {
         let editor = view.reply_box().cloned().expect("the box");
-        let at = "PERSON_1 replied".len();
+        let at = "CLIENT replied".len();
         editor.update(cx, |editor, cx| editor.replace_range(at..at, " again", cx));
     });
     cx.run_until_parked();
@@ -504,12 +506,9 @@ fn a_reply_filled_after_a_move_restores_no_one_for_a_colliding_alias(cx: &mut Te
     settle(cx);
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 replied.", window, cx)
+        view.fill_reply("CLIENT replied.", window, cx)
     });
-    let nobody = (
-        "PERSON_1 replied.".to_string(),
-        "PERSON_1 replied.".to_string(),
-    );
+    let nobody = ("CLIENT replied.".to_string(), "CLIENT replied.".to_string());
     assert_eq!(boxed(&view, cx), nobody, "pending");
     settle(cx);
     assert_eq!(boxed(&view, cx), nobody, "saved");
@@ -1300,6 +1299,7 @@ fn a_hand_copy_records_its_aliases_as_they_were_copied(cx: &mut TestAppContext) 
         &[("Boris Ivanov", Person)],
     );
     let project = new_project(&tabs, cx, receipt);
+    rename(&tabs, cx, receipt, "PERSON_1", "CLIENT");
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     let lease = open_applied(
         &tabs,
@@ -1309,13 +1309,14 @@ fn a_hand_copy_records_its_aliases_as_they_were_copied(cx: &mut TestAppContext) 
         "Anna Petrova signed.",
         &[("Anna Petrova", Person)],
     );
+    rename(&tabs, cx, lease, "PERSON_2", "CLIENT");
     settle(cx);
     let view = active(&tabs, cx);
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(lease, cx).unwrap());
     let vault = vault(&tabs, cx);
     let own = mdoc_vault::Owner::Document(document.as_str().to_string());
     let anna = vault.names(&own).unwrap().table().views()[0].id.clone();
-    // Copied; the move into the Brief, where PERSON_1 is Boris, is asked
+    // Copied; the move into the Brief, where CLIENT is Boris, is asked
     // before its record is written.
     view.update_in(cx, |view, window, cx| {
         view.copy_markdown(&crate::document::CopyMarkdown, window, cx)
@@ -1323,9 +1324,9 @@ fn a_hand_copy_records_its_aliases_as_they_were_copied(cx: &mut TestAppContext) 
     move_tab(&tabs, cx, lease, Some(&project));
     settle(cx);
     let records = vault.records(document.as_str()).unwrap();
-    let person_1: Vec<_> = (records.iter().flat_map(|r| &r.aliases))
-        .filter(|handed| handed.alias == "PERSON_1")
+    let client: Vec<_> = (records.iter().flat_map(|r| &r.aliases))
+        .filter(|handed| handed.alias == "CLIENT")
         .map(|handed| handed.name.clone())
         .collect();
-    assert_eq!(person_1, [Some(anna)]);
+    assert_eq!(client, [Some(anna)]);
 }

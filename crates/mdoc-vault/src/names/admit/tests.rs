@@ -29,18 +29,9 @@ fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
     }
 }
 
-/// A table of `names` at revision 1, `given` raised over their aliases.
+/// A table of `names` at revision 1.
 fn table(names: Vec<Name>) -> NamesTable {
-    let mut table = NamesTable {
-        revision: 1,
-        names,
-        given: Vec::new(),
-    };
-    let aliases: Vec<String> = table.names.iter().map(|n| n.alias.clone()).collect();
-    for alias in aliases {
-        table.note_alias(&alias);
-    }
-    table
+    NamesTable { revision: 1, names }
 }
 
 fn at(name: &str, wording: u32) -> NameRef {
@@ -59,7 +50,8 @@ fn refs(uses: &[(&str, u32)]) -> Vec<NameRef> {
 /// `to` after admitting what `uses` brings from `from`.
 fn moved(from: &NamesTable, uses: &Uses<'_>, to: &NamesTable) -> NamesTable {
     let mut table = to.clone();
-    admit(&Incoming::of(from, uses, to), &mut table).unwrap();
+    let incoming = Incoming::of(from, uses, to);
+    admit(&incoming, &mut table, &mut Numbers::default()).unwrap();
     table
 }
 

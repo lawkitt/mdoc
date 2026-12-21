@@ -143,7 +143,7 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext) {
+fn a_move_keeps_numbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Organization, Person};
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
@@ -166,19 +166,19 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
         &[("Boris Ivanov", Person)],
     );
     let second_view = active(&tabs, cx);
-    assert_eq!(text_of(&second_view, cx), "PERSON_1 wrote to Anna Petrova.");
+    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to Anna Petrova.");
 
     move_tab(&tabs, cx, second, Some(&project));
     let second_view = view_of(&tabs, cx, second);
     assert_eq!(
         text_of(&second_view, cx),
         "PERSON_2 wrote to Anna Petrova.",
-        "Boris takes the next free number"
+        "Boris keeps his number"
     );
     assert_eq!(
         stored(&tabs, cx, second).markdown,
         "PERSON_2 wrote to Anna Petrova.",
-        "the Vault holds the rewritten text"
+        "and so in the Vault"
     );
     cx.update(|_, cx| {
         let view = second_view.read(cx);
@@ -235,8 +235,12 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
         "Boris Ivanov signed.",
         &[("Boris Ivanov", Person)],
     );
+    // Both tables call theirs CLIENT, so Boris takes another alias there.
+    rename(&tabs, cx, first, "PERSON_1", "CLIENT");
+    rename(&tabs, cx, second, "PERSON_2", "CLIENT");
     move_tab(&tabs, cx, second, Some(&project));
-    assert_eq!(stored(&tabs, cx, second).markdown, "PERSON_2 signed.");
+    let moved = stored(&tabs, cx, second).markdown;
+    assert_eq!(moved, "PERSON_3 signed.");
     // Undo from the toast: back in Unfiled, with its own alias again.
     draw(cx);
     let undo = cx.debug_bounds("move-toast-undo").unwrap().center();
@@ -244,7 +248,7 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
     cx.run_until_parked();
     let document = stored(&tabs, cx, second);
     assert_eq!(document.project, None);
-    assert_eq!(document.markdown, "PERSON_1 signed.");
+    assert_eq!(document.markdown, "CLIENT signed.");
     assert_eq!(
         table_names(
             &vault(&tabs, cx),
@@ -255,7 +259,7 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
         "Boris Ivanov"
     );
     let view = view_of(&tabs, cx, second);
-    assert_eq!(text_of(&view, cx), "PERSON_1 signed.");
+    assert_eq!(text_of(&view, cx), "CLIENT signed.");
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
         assert_eq!(view.read(cx).pii.review().applied().len(), 1);
@@ -264,7 +268,7 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
         // A move changes no table but the destination's: the name it
         // brought stays there, unused (Decisions 34 and 37).
         assert!(
-            names.iter().any(|i| i.alias == "PERSON_2"),
+            names.iter().any(|i| i.alias == "PERSON_3"),
             "the name it brought stays"
         );
     });
@@ -288,7 +292,7 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(restored, window, cx));
     cx.run_until_parked();
     let view = active(&tabs, cx);
-    assert_eq!(text_of(&view, cx), "PERSON_1 signed.");
+    assert_eq!(text_of(&view, cx), "CLIENT signed.");
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
         assert_eq!(view.read(cx).pii.review().applied().len(), 1);

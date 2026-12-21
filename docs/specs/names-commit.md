@@ -158,6 +158,10 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   `save_into_vault` or `join_project` gives it a Vault. Until then its
   review holds a `MemoryNames`: the table's rules over a `NamesTable` in
   memory, with no file.
+- Once its Vault is open, that table draws the Vault's numbers
+  (`Vault::counter`), so its names keep them wherever they are filed. A letter
+  begun before that counts from 1: its first save, or a move, may renumber a
+  name, and a copy made before reads as its own names in its box only.
 - A session that has named nothing takes the `VaultNames` of the Project
   it joins at once (Decision 24).
 - Otherwise its first save, or `join_project`, calls `admit_new`: one

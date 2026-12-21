@@ -133,7 +133,8 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
 - `admit` changes no alias, category, link or existing wording of a name
   live there, links no two of them, and links no forgotten name to
   anything.
-- `given` rises over every alias it adds.
+- An alias it adds that is of this device's block raises its counter
+  ([names.md](names.md#numbers)).
 
 ## Undo
 

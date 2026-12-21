@@ -189,7 +189,10 @@ impl Vault {
         names::check_owner(&self.access, owner, None)?;
         let stored = names::read_table(&self.access, owner)?;
         let mut table = stored.clone();
-        admit(incoming, &mut table).map_err(|error| VaultError::Names(error.to_string()))?;
+        (self.access).numbering(|numbers| {
+            admit(incoming, &mut table, numbers)
+                .map_err(|error| VaultError::Names(error.to_string()))
+        })?;
         if table != stored {
             table.revision = stored.revision + 1;
             if let Err(error) = names::write_table(&self.access, owner, &table) {

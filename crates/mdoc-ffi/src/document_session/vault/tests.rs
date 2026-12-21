@@ -558,7 +558,11 @@ fn an_alias_retired_by_not_a_name_stays_retired_when_reopened() {
         let ann = (session.snapshot().unwrap().mentions.into_iter())
             .find(|m| m.original == "Ann Lee")
             .unwrap();
-        assert_eq!(ann.alias.as_deref(), Some("PERSON_1"));
+        (session.rename(ann.range, Scope::All, "CLIENT".into())).unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        let ann = (session.snapshot().unwrap().mentions.into_iter())
+            .find(|m| m.original == "Ann Lee")
+            .unwrap();
         session
             .review(ReviewAction::NotAName {
                 mention: ann.id,
@@ -576,7 +580,7 @@ fn an_alias_retired_by_not_a_name_stays_retired_when_reopened() {
             .unwrap()
             .range;
         assert!(
-            reopened.rename(bob, Scope::All, "PERSON_1".into()).is_err(),
+            reopened.rename(bob, Scope::All, "CLIENT".into()).is_err(),
             "{place:?}"
         );
         vault.delete_document(saved.id).unwrap();

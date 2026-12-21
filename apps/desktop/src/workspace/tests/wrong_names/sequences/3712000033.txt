@@ -1,0 +1,4 @@
+# The search's mistake: a name that only came forgotten to a Project is live
+# there once a letter brings it live. The Project held its person under
+# another id, and the search took that for the name.
+(3712000033, &[op(Scan, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 1, 2, true), op(Mark, 1, 3, true), op(Apply, 1, 0, true), op(Mark, 2, 0, true), op(Mark, 2, 1, true), op(Mark, 2, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Apply, 2, 0, true), op(Forget, 2, 0, true), op(DeleteProject, 2, 0, true), op(MoveNew, 2, 0, true), op(Move, 1, 1, true), op(Move, 0, 3, true), ])

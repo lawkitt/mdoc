@@ -4,11 +4,12 @@
 mod common;
 
 use common::{Folder, KEY, new_document};
+use mdoc_pii::{Category, names::Names};
 #[cfg(unix)]
 use mdoc_vault::ProjectDocuments;
 use mdoc_vault::{
     Colour, Document, DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject,
-    ObjectKind, Project, ProjectSummary, Saved, SourceKind, Vault, VaultError,
+    ObjectKind, Owner, Project, ProjectSummary, Saved, SourceKind, Vault, VaultError,
 };
 use std::{
     path::PathBuf,
@@ -743,4 +744,25 @@ fn an_unreadable_document_folder_refuses_its_projects_delete() {
     assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
     assert!(dir.join("doc.enc").is_file());
     assert_eq!(vault.document(&d.id).unwrap().markdown, "one");
+}
+
+/// The device's record lost, with the numbers it gave: the next name is
+/// numbered above every other all the same (docs/specs/names.md, Numbers).
+#[test]
+fn a_lost_device_record_gives_no_name_another_s_alias() {
+    let folder = Folder::new();
+    let named = |vault: &Vault, words: &str| {
+        let letter = vault
+            .create_document(new_document(None, words, ""))
+            .unwrap();
+        let door = vault.names(&Owner::Document(letter.id)).unwrap();
+        let made = door.new_name(Category::Person, &[words], None).unwrap();
+        door.name(&made[0].name).unwrap().alias
+    };
+    let vault = folder.open();
+    let given = ["Ann Lee", "Bob Hart"].map(|words| named(&vault, words));
+    assert_eq!(given, ["PERSON_1", "PERSON_2"]);
+    drop(vault);
+    std::fs::remove_file(folder.root.join("device.enc")).unwrap();
+    assert_eq!(named(&folder.open(), "Carl Dunn"), "PERSON_3");
 }

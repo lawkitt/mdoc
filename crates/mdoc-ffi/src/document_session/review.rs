@@ -267,6 +267,13 @@ impl ReviewText {
         Ok(())
     }
 
+    /// Its stand-in's new names take `counter`'s numbers.
+    pub(crate) fn draw_from(&self, counter: std::sync::Arc<dyn mdoc_pii::names::Counter>) {
+        if let ReviewDoor::StandIn(local) = &self.door {
+            local.draw_from(counter);
+        }
+    }
+
     /// Whether its names are still its stand-in's, not yet a table's.
     pub(crate) fn stands_in(&self) -> bool {
         matches!(self.door, ReviewDoor::StandIn(_))

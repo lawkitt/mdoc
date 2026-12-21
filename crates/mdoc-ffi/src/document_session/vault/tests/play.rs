@@ -48,6 +48,10 @@ pub(super) struct Letters {
 /// held before it and once the Vault was opened again.
 pub(super) struct Cut {
     pub(super) project: String,
+    /// The ids of all that goes with it, its own first: its replies, and
+    /// its letters with theirs when they are deleted too.
+    pub(super) goes: Vec<String>,
+    pub(super) letters: usize,
     pub(super) before: Files,
     pub(super) after: Files,
 }
@@ -56,7 +60,8 @@ pub(super) struct Cut {
 pub(super) type Files = BTreeMap<String, Vec<u8>>;
 
 /// The records under `root`: not the manifest, which any open may write
-/// again, nor the lock and temp files.
+/// again, the device's, whose numbers a delete that stops has perhaps
+/// spent, nor the lock and temp files.
 fn files(root: &Path) -> Files {
     fn read(dir: &Path, root: &Path, found: &mut Files) {
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -64,7 +69,10 @@ fn files(root: &Path) -> Files {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             if path.is_dir() {
                 read(&path, root, found);
-            } else if !name.starts_with('.') && !name.starts_with("manifest") {
+            } else if !["manifest", "device", "."]
+                .iter()
+                .any(|n| name.starts_with(n))
+            {
                 let at = path.strip_prefix(root).unwrap();
                 let at = at.to_string_lossy().replace('\\', "/");
                 found.insert(at, std::fs::read(&path).unwrap());
@@ -105,7 +113,8 @@ impl Letters {
     /// A new letter of `text` in no Project: `found` (`Ann Lee|Bob`) is
     /// found and replaced before its first save.
     pub(super) fn draft(&mut self, letter: &str, found: &str, text: &str) {
-        let session = session(text, letter);
+        let session = DocumentSession::in_vault(self.vault.clone());
+        session.import_text(text.into(), letter.into()).unwrap();
         self.homes.insert(letter.into(), None);
         self.open.insert(letter.into(), session.clone());
         self.act(letter, &format!("scan {found}")).unwrap();
@@ -113,10 +122,10 @@ impl Letters {
         session.save_into_vault(self.vault.clone()).unwrap();
     }
 
-    /// Deletes the Project `letter` is in, its letters going to Unfiled;
-    /// with `stop`, a crash stops the delete at that many of its writes, if
-    /// it has as many. The letters are then opened again.
-    fn delete(&mut self, letter: &str, stop: Option<usize>) -> Result<(), Undone> {
+    /// Deletes the Project `letter` is in, its letters going to Unfiled, or
+    /// with it (`erase`); with `stop`, a crash stops the delete at that many
+    /// of its writes, if it has as many. The letters are then opened again.
+    fn delete(&mut self, letter: &str, erase: bool, stop: Option<usize>) -> Result<(), Undone> {
         let home = self.homes[letter].ok_or(Undone::Missing)?;
         let project = self.projects[home].clone();
         let mut ids = BTreeMap::new();
@@ -126,10 +135,26 @@ impl Letters {
                 .map_err(refused)?;
             ids.insert(name.clone(), saved.id);
         }
+        let documents = || match erase {
+            true => ProjectDocuments::Delete,
+            false => ProjectDocuments::MoveToUnfiled,
+        };
+        let inside: Vec<String> = (self.open.keys())
+            .filter(|name| self.homes[*name] == Some(home))
+            .cloned()
+            .collect();
+        let mut goes = vec![project.clone()];
+        for reply in self.vault.store().project_replies(&project) {
+            if erase || reply.owner == mdoc_vault::ReplyOwner::Project(project.clone()) {
+                goes.push(reply.id);
+            }
+        }
+        if erase {
+            goes.extend(inside.iter().map(|name| ids[name].clone()));
+        }
         self.open.clear();
-        let unfiled = ProjectDocuments::MoveToUnfiled;
         match stop {
-            None => (self.vault.delete_project(project.clone(), unfiled)).map_err(refused)?,
+            None => (self.vault.delete_project(project.clone(), documents())).map_err(refused)?,
             Some(stop) => {
                 let root = self.scratch.path().join("vault");
                 let (armed, steps) = (Arc::new(AtomicUsize::new(0)), AtomicUsize::new(0));
@@ -145,16 +170,26 @@ impl Letters {
                 self.vault = Vault::open_with_hook(root.display().to_string(), &KEY, hook);
                 let before = files(&root);
                 armed.store(1, Ordering::SeqCst);
-                drop(self.vault.delete_project(project.clone(), unfiled));
+                drop(self.vault.delete_project(project.clone(), documents()));
+                // Opening finishes a commit it left.
                 self.vault = vault(&self.scratch);
                 self.cut = Some(Cut {
                     project: project.clone(),
+                    goes,
+                    letters: match erase {
+                        true => ids.len() - inside.len(),
+                        false => ids.len(),
+                    },
                     before,
                     after: files(&root),
                 });
             }
         }
         for (name, id) in ids {
+            if erase && self.vault.store().document(&id).is_err() {
+                self.homes.remove(&name);
+                continue;
+            }
             let place = self.vault.store().document(&id).map_err(refused)?.project;
             let place = place.and_then(|id| self.projects.iter().position(|p| *p == id));
             self.homes.insert(name.clone(), place);
@@ -208,8 +243,8 @@ impl Letters {
 
     fn act(&mut self, letter: &str, step: &str) -> Result<(), Undone> {
         let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
-        if verb == "delete" {
-            return self.delete(letter, rest.parse().ok());
+        if verb == "delete" || verb == "erase" {
+            return self.delete(letter, verb == "erase", rest.parse().ok());
         }
         let session = self.open[letter].clone();
         let (vault, project) = (

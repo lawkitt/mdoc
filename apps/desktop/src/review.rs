@@ -257,6 +257,13 @@ impl ReviewUi {
         door.attach(&mut self.review);
         self.door = door;
     }
+    /// Its new names take the numbers of `vault`, now open, so filing it
+    /// renumbers none of them.
+    pub(crate) fn number_in(&self, vault: &mdoc_vault::Vault) {
+        if let ReviewDoor::Memory(names) = &self.door {
+            names.draw_from(vault.counter());
+        }
+    }
     /// The table in memory it names in; none once it names in the Vault.
     pub(crate) fn memory_names(&self) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
         match &self.door {

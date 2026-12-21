@@ -3,7 +3,7 @@
 //! under `.lock`; a refused action returns before it changes anything, and
 //! the door writes the table only when it changed.
 use super::{
-    Held, HeldAs, How, NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
+    Giver, Held, HeldAs, How, NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingId,
     table::{By, Decision, Holds, Name, NamesTable, Wording},
     valid_alias,
 };
@@ -11,15 +11,7 @@ use crate::{
     Category,
     restore::{parse_alias, reserved_alias},
 };
-use std::collections::{BTreeSet, HashSet};
-
-/// What a door gives a rule for a new name.
-pub struct Giver<'a> {
-    /// Makes its id.
-    pub new_id: &'a mut dyn FnMut() -> Result<NameId, NameError>,
-    /// Aliases it gives no name, though none holds them ([`Names::avoid`]).
-    pub avoid: &'a HashSet<String>,
-}
+use std::collections::BTreeSet;
 
 impl NamesTable {
     /// The revision the action being applied writes.
@@ -63,31 +55,10 @@ impl NamesTable {
             .collect()
     }
 
-    /// A new generated alias of `category`, and `given` raised to it.
-    pub fn give_alias(
-        &mut self,
-        category: Category,
-        avoid: &HashSet<String>,
-    ) -> Result<String, NameError> {
-        let alias = (self.next_alias(category, avoid)).ok_or(NameError::NoAlias(category))?;
-        if let Some((_, number)) = parse_alias(&alias) {
-            self.raise_given(category, number);
-        }
-        Ok(alias)
-    }
-
-    fn raise_given(&mut self, category: Category, number: u64) {
-        match self.given.iter_mut().find(|(c, _)| *c == category) {
-            Some((_, given)) => *given = (*given).max(number),
-            None => self.given.push((category, number)),
-        }
-    }
-
-    /// `given` rises with every alias of the generated shape a name takes.
-    pub fn note_alias(&mut self, alias: &str) {
-        if let Some((category, number)) = parse_alias(alias) {
-            self.raise_given(category, number);
-        }
+    /// A new generated alias of `category`: one no name holds or held.
+    fn give_alias(&self, category: Category, giver: &mut Giver<'_>) -> Result<String, NameError> {
+        let taken = |alias: &str| giver.avoid.contains(alias) || self.alias_holder(alias).is_some();
+        (giver.give)(category, &taken)
     }
 
     fn push_name(
@@ -99,11 +70,8 @@ impl NamesTable {
     ) -> Result<usize, NameError> {
         let id = (giver.new_id)()?;
         let (alias, custom) = match alias {
-            Some(alias) => {
-                self.note_alias(&alias);
-                (alias, true)
-            }
-            None => (self.give_alias(category, giver.avoid)?, false),
+            Some(alias) => (alias, true),
+            None => (self.give_alias(category, giver)?, false),
         };
         let changed = self.next();
         self.names.push(Name {
@@ -416,7 +384,6 @@ impl NamesTable {
         if self.names[at].alias == alias {
             return Ok(alias.to_string());
         }
-        self.note_alias(alias);
         let changed = self.next();
         let name = &mut self.names[at];
         let taken_back = match name.earlier.iter().position(|earlier| earlier == alias) {
@@ -607,7 +574,7 @@ impl NamesTable {
                 .map(|index| self.names[at].earlier.remove(index));
             let alias = match taken_back {
                 Some(alias) => alias,
-                None => self.give_alias(category, giver.avoid)?,
+                None => self.give_alias(category, giver)?,
             };
             let name = &mut self.names[at];
             let old = std::mem::replace(&mut name.alias, alias);
