@@ -1,7 +1,7 @@
 //! The words Settings shows: every string a user reads on its pages is a
 //! constant or a function here, and its counts are worded only here.
 use super::{Category, Status};
-use crate::i18n::phrase;
+use crate::i18n::{phrase, t};
 use std::fmt::Display;
 
 // The dialog and its categories.
@@ -33,7 +33,10 @@ pub(super) const RESET_DESCRIPTION: &str = "Restore this category's defaults.";
 
 /// What a failed save of the choices says.
 pub(super) fn not_saved(e: impl Display) -> String {
-    format!("Could not save settings: {e}. Previous defaults remain active.")
+    phrase(
+        "Could not save settings: {e}. Previous defaults remain active.",
+        &[("e", &e)],
+    )
 }
 
 // Buttons several pages share.
@@ -290,26 +293,26 @@ pub(super) const NO_MATCHING_WORDS: &str = "No matching words.";
 /// How many words the dictionary holds.
 pub(super) fn words(n: usize) -> String {
     match n {
-        1 => "1 word".to_string(),
-        n => format!("{n} words"),
+        1 => t("1 word").to_string(),
+        n => phrase("{n} words", &[("n", &n)]),
     }
 }
 
 /// How many of the dictionary's words match the search.
 pub(super) fn words_of(shown: usize, all: usize) -> String {
-    format!("{} of {}", shown, all)
+    phrase("{shown} of {all}", &[("shown", &shown), ("all", &all)])
 }
 
 pub(super) fn add_word(word: &str) -> String {
-    format!("Add “{word}”")
+    phrase("Add “{word}”", &[("word", &word)])
 }
 
 pub(super) fn remove_from_dictionary(word: &str) -> String {
-    format!("Remove {word} from your dictionary")
+    phrase("Remove {word} from your dictionary", &[("word", &word)])
 }
 
 pub(super) fn removed_word(word: &str) -> String {
-    format!("Removed “{word}”")
+    phrase("Removed “{word}”", &[("word", &word)])
 }
 
 // Vault.
@@ -325,7 +328,7 @@ pub(super) const RECOVERY_KEY_NOTE: &str = "mdoc never saves the recovery key. W
 pub(super) const RECOVERY_QR: &str = "QR code of the recovery key";
 
 pub(super) fn qr_failed(e: impl Display) -> String {
-    format!("The QR code could not be made: {e}")
+    phrase("The QR code could not be made: {e}", &[("e", &e)])
 }
 
 // AI connector.

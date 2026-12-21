@@ -1,6 +1,7 @@
 //! The dictionary as drawn: Spelling's summary line, and the searchable
 //! list that replaces the page while it is open.
 use super::{AddDictionaryWord, Typed};
+use crate::i18n::t;
 use crate::settings::{Panel, text, view::quiet_control};
 use crate::ui;
 use crate::ui::style::Theme;
@@ -19,7 +20,7 @@ impl Panel {
             (store.words.words.len(), store.words.error.clone())
         };
         let summary = match count {
-            0 => text::NO_WORDS_YET.to_string(),
+            0 => t(text::NO_WORDS_YET).to_string(),
             n => text::words(n),
         };
         div()
@@ -27,7 +28,7 @@ impl Panel {
             .flex_col()
             .child(
                 self.setting_row(
-                    text::YOUR_DICTIONARY,
+                    t(text::YOUR_DICTIONARY),
                     summary,
                     self.scrolled_quiet("manage-dictionary", text::MANAGE, theme, true, cx)
                         .when(cfg!(test), |v| {
@@ -88,14 +89,14 @@ impl Panel {
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
-                    .child(text::ALREADY_IN_DICTIONARY)
+                    .child(t(text::ALREADY_IN_DICTIONARY))
                     .into_any_element(),
             ),
             Typed::Invalid => Some(
                 div()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
-                    .child(text::NOT_A_WORD)
+                    .child(t(text::NOT_A_WORD))
                     .into_any_element(),
             ),
             Typed::Empty => None,
@@ -109,9 +110,9 @@ impl Panel {
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(if all.is_empty() {
-                    text::DICTIONARY_EMPTY
+                    t(text::DICTIONARY_EMPTY)
                 } else {
-                    text::NO_MATCHING_WORDS
+                    t(text::NO_MATCHING_WORDS)
                 })
         });
         let list = (!shown.is_empty()).then(|| {
@@ -135,7 +136,7 @@ impl Panel {
                                     let target = word.clone();
                                     quiet_control(
                                         gpui::SharedString::from(format!("remove-word-{word}")),
-                                        text::REMOVE,
+                                        t(text::REMOVE),
                                         theme,
                                         true,
                                     )
@@ -176,7 +177,7 @@ impl Panel {
                         .child(text::removed_word(word)),
                 )
                 .child(
-                    quiet_control("undo-remove-word", text::UNDO, theme, true)
+                    quiet_control("undo-remove-word", t(text::UNDO), theme, true)
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "undo-remove-word".into())
                         })

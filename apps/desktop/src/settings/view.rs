@@ -603,9 +603,9 @@ impl Panel {
             ),
         ] {
             rows = rows.child(self.setting_row(
-                title,
-                description,
-                self.switch(id, title, on, enabled, flip, theme, cx),
+                t(title),
+                t(description),
+                self.switch(id, t(title), on, enabled, flip, theme, cx),
                 theme,
             ));
         }
@@ -1219,7 +1219,7 @@ impl Panel {
             .pb(px(16.))
             .when(self.dictionary.is_some(), |v| {
                 v.child(
-                    quiet_control("close-dictionary", text::BACK_TO_SPELLING, theme, true)
+                    quiet_control("close-dictionary", t(text::BACK_TO_SPELLING), theme, true)
                         .when(cfg!(test), |v| {
                             v.debug_selector(|| "close-dictionary".into())
                         })
@@ -1233,7 +1233,7 @@ impl Panel {
                     .text_size(crate::ui::tokens::text(PAGE_TITLE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if self.dictionary.is_some() {
-                        text::YOUR_DICTIONARY
+                        t(text::YOUR_DICTIONARY)
                     } else {
                         t(self.category.label())
                     }),

@@ -3,6 +3,7 @@
 //! panel holds it in memory while the page shows and wipes it when the
 //! page goes. mdoc never writes it to a file, a log or the clipboard.
 use super::{Event, Panel, text};
+use crate::i18n::t;
 use crate::ui::style::{self, Theme};
 use gpui::{AnyElement, Context, Hsla, div, prelude::*, px};
 use zeroize::Zeroizing;
@@ -87,8 +88,8 @@ impl Panel {
             .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::ShowRecoveryKey)))
         };
         let mut section = div().flex().flex_col().child(self.setting_row(
-            text::RECOVERY_KEY,
-            text::RECOVERY_KEY_DESCRIPTION,
+            t(text::RECOVERY_KEY),
+            t(text::RECOVERY_KEY_DESCRIPTION),
             button,
             theme,
         ));
@@ -98,7 +99,7 @@ impl Panel {
                     .py_3()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(theme.palette().destructive)
-                    .child(why.clone()),
+                    .child(crate::i18n::translation(why).unwrap_or(why).to_owned()),
             );
         }
         if let Some(shown) = shown {
@@ -121,7 +122,7 @@ impl Panel {
                     .py_3()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(muted)
-                    .child(text::RECOVERY_KEY_NOTE),
+                    .child(t(text::RECOVERY_KEY_NOTE)),
             )
             .into_any_element()
     }
@@ -135,7 +136,7 @@ fn key_text(shown: &Shown, theme: Theme) -> AnyElement {
     div()
         .id("recovery-key-text")
         .role(gpui::Role::Label)
-        .aria_label(text::RECOVERY_KEY)
+        .aria_label(t(text::RECOVERY_KEY))
         .flex()
         .flex_wrap()
         .gap_x_3()
@@ -161,7 +162,7 @@ fn qr(shown: &Shown) -> AnyElement {
             v.debug_selector(|| "recovery-key-qr".into())
         })
         .role(gpui::Role::Image)
-        .aria_label(text::RECOVERY_QR)
+        .aria_label(t(text::RECOVERY_QR))
         .flex_shrink_0()
         .w(side)
         .h(side)

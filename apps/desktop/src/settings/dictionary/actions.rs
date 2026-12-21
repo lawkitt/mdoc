@@ -1,6 +1,7 @@
 //! Adding and removing the dictionary's words, with a short Undo, and
 //! saving them.
 use super::{DictionaryView, Typed, UNDO_WINDOW};
+use crate::i18n::t;
 use crate::settings::{Event, Panel, text};
 use crate::ui::text_field::{self, SearchInput};
 use gpui::{App, Context, Focusable, UniformListScrollHandle, Window, prelude::*};
@@ -34,7 +35,7 @@ impl Panel {
             SearchInput::new(cx)
                 .with_theme(self.theme.clone())
                 .with_key_context("SettingsInput")
-                .with_placeholder(text::SEARCH_OR_ADD_WORD)
+                .with_placeholder(t(text::SEARCH_OR_ADD_WORD))
         });
         let subscription = cx.subscribe(&query, |this, _, _: &text_field::SearchInputEvent, cx| {
             if let Some(view) = &this.dictionary {
