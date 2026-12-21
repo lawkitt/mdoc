@@ -437,11 +437,12 @@ pub trait Names: Send + Sync {
     /// Issues the step's opposite while the table is as the step left it,
     /// and sets `step.checks` to the write it made.
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;
-    /// Whether another document of its owner refers to name `name`, as
-    /// stored: an Undo hands back no wording of such a name (Q5 on #1961).
-    /// None does, for a door that holds one document's names alone.
-    fn used_besides(&self, _name: &str) -> bool {
-        false
+    /// Undoes `step`, a hand mark's that made a name, as [`Self::undo`],
+    /// unless something besides this door's document uses a name whose
+    /// wording it would hand back: then nothing changes, and `false` (Q5 on
+    /// #1961). The check and the write are one transaction.
+    fn hand_back(&self, step: &mut NameStep) -> Result<bool, NameError> {
+        self.undo(step).map(|()| true)
     }
     /// Issues the step again while the table is as the step found it, and
     /// sets `step.checks` to the write it made.

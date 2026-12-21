@@ -429,8 +429,14 @@ fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppConte
     mark_as(&view, cx, "lease", Person);
     cancel_mark(cx);
     written(cx);
+    // The member's open review proposes the word by then, saved or not: a
+    // use, so the Cancel leaves the name, and the word is a proposal here
+    // (reader P on #2014, P1).
     let (left, refused, _) = leaves(&view, cx);
-    assert_eq!((left, refused), (0, None));
+    assert_eq!(
+        (left, refused.as_deref()),
+        (1, Some("1 proposal is left to review."))
+    );
 
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(other, window, cx));
     cx.run_until_parked();

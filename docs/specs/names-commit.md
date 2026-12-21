@@ -116,11 +116,13 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   (`reply_names`; `names_table` for a reply not saved yet); a Document
   and its table (`text_for_ai`, `text_for_ai_in`, `known_identities`,
   `readiness`).
-- An Undo of a hand mark asks the door whether another document of its
-  owner or a reply of the owner uses the name (`Names::used_besides`):
-  the Vault's door reads the manifest rescanned under the lock,
-  `DocumentSummary.names` and `ReplySummary.names`, and a manifest it
-  cannot read counts as a use ([names-saved.md](names-saved.md)).
+- An Undo of a hand mark hands its name back in one transaction with the
+  check that nothing else uses it (`Names::hand_back`): under the lock,
+  the Vault's door reads the manifest, `DocumentSummary.names` and
+  `ReplySummary.names`, and the names other documents' doors on this
+  handle bound, saved or not; a document not saved yet counts every
+  such use, its own too. A manifest it cannot read counts as a use
+  ([names-saved.md](names-saved.md)).
 - A reply's save, and its edit, read the table and write the reply under
   one lock.
 - Outside an open document a reply is restored from `reply_names`, read

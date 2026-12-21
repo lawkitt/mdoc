@@ -874,6 +874,28 @@ impl NamesTable {
     }
 
     /// The `changed` of each name `kind` checks, in its order.
+    /// Whether undoing `kind` hands back a wording of a name something else
+    /// uses: what `used` says, a merge into or out of it, or another of its
+    /// wordings lent (Q5 on #1961).
+    pub fn hands_back_used(&self, kind: &NameStepKind, used: &dyn Fn(&str) -> bool) -> bool {
+        let NameStepKind::Wordings(changed) = kind else {
+            return false;
+        };
+        let all = self.views();
+        (changed.iter())
+            .filter(|(was, _)| was.by == By::Lent && was.left)
+            .any(|(_, is)| {
+                let Some(name) = all.iter().find(|n| n.id == is.name) else {
+                    return false;
+                };
+                used(&name.id)
+                    || name.merged_into.is_some()
+                    || (all.iter()).any(|other| other.merged_into.as_ref() == Some(&name.id))
+                    || (name.held.iter())
+                        .any(|(id, held)| *id != is.wording && *held == super::Held::Lent)
+            })
+    }
+
     pub fn changed_of(&self, kind: &NameStepKind) -> Vec<(NameId, u64)> {
         (kind.names().into_iter())
             .map(|id| {

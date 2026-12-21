@@ -102,10 +102,12 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   wording marked again in its category, brings the name back under its
   own id and alias (Q5 on #1961).
 - The hand-back spares a name something else uses when the Undo runs:
-  another document of its owner that refers to it, a reply of the owner
-  whose tokens bound it, a Same as or a merge. Its wording stays its own,
-  and the occurrence is a proposal again. The Vault reads the stored
-  summaries for it ([names-commit.md](names-commit.md)).
+  another document of its owner that refers to it, saved or only open, a
+  reply of the owner whose tokens bound it, a Same as or a merge. Its
+  wording stays its own, and the occurrence is a proposal again. The
+  check and the Undo are one transaction ([names-commit.md](names-commit.md)).
+- A save that names a mention by a wording an Undo handed back gives the
+  wording back to its name first.
 - Reviewed means scanned: only a scan of all the text stores `scanned`
   (a phone that finds no names stores `names_checked_by_hand`). An
   applied alias alone, such as a mark by hand, is neither: Copy for AI,

@@ -185,6 +185,34 @@ impl Door for VaultNames {
     ) -> Result<(T, u64), NameError> {
         self.act_for(None, rule)
     }
+    fn note_used(&self, names: &[&str]) {
+        self.access.note_used(None, names);
+    }
+    fn act_using<T>(
+        &self,
+        rule: impl FnOnce(&mut NamesTable, &dyn Fn(&str) -> bool) -> Result<T, NameError>,
+    ) -> Result<(T, u64), NameError> {
+        self.acting_using(None, rule)
+    }
+}
+
+impl VaultNames {
+    /// [`Door::act_using`] for `document` (`None`: not saved yet).
+    fn acting_using<T>(
+        &self,
+        document: Option<&str>,
+        rule: impl FnOnce(&mut NamesTable, &dyn Fn(&str) -> bool) -> Result<T, NameError>,
+    ) -> Result<(T, u64), NameError> {
+        let (access, owner) = (&self.access, &self.owner);
+        self.act_for(document, |table, _| {
+            // Under the transaction's lock; unread counts as used, and an
+            // Undo then hands nothing back.
+            let used = access.names_used_besides(owner, document).ok();
+            rule(table, &|name| {
+                used.as_ref().is_none_or(|used| used.contains(name))
+            })
+        })
+    }
 }
 
 /// The door a review acts through ([`crate::Vault::names_of`]): each
@@ -207,13 +235,14 @@ impl Door for DocumentNames {
     ) -> Result<(T, u64), NameError> {
         self.names.act_for(Some(&self.document), rule)
     }
-    fn used_besides(&self, name: &str) -> bool {
-        // Unread counts as used: an Undo then hands nothing back.
-        (self
-            .names
-            .access
-            .names_used_besides(&self.names.owner, &self.document))
-        .map_or(true, |used| used.contains(name))
+    fn note_used(&self, names: &[&str]) {
+        self.names.access.note_used(Some(&self.document), names);
+    }
+    fn act_using<T>(
+        &self,
+        rule: impl FnOnce(&mut NamesTable, &dyn Fn(&str) -> bool) -> Result<T, NameError>,
+    ) -> Result<(T, u64), NameError> {
+        self.names.acting_using(Some(&self.document), rule)
     }
 }
 

@@ -173,6 +173,10 @@ struct Shared {
     /// The tables of names this handle has read, by owner: one each, which
     /// every window of the process shares.
     names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
+    /// The names each document's reviews bound to its mentions through
+    /// this handle, saved or not, for as long as it is open: an Undo of a
+    /// hand mark hands none of them back (reader P on #2014).
+    used: Mutex<HashMap<String, HashSet<NameId>>>,
 }
 
 /// `.lock`, held: in this process through the mutex, across handles and
@@ -1284,14 +1288,37 @@ impl Access {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The names `owner`'s documents other than `besides` refer to, as
-    /// the folder has them now ([`Vault::names_in_use`]).
+    /// Notes that a review of `document` (`None`: not saved yet) bound
+    /// `names` to its mentions.
+    pub(crate) fn note_used(&self, document: Option<&str>, names: &[&str]) {
+        if names.is_empty() {
+            return;
+        }
+        let mut used = (self.shared.used).lock().unwrap_or_else(|e| e.into_inner());
+        let noted = used
+            .entry(document.unwrap_or_default().to_string())
+            .or_default();
+        noted.extend(names.iter().map(|name| name.to_string()));
+    }
+
+    /// The names something besides document `besides` uses: those `owner`'s
+    /// other documents and its replies refer to, as the folder has them
+    /// now ([`Vault::names_in_use`]), and those other documents' reviews
+    /// bound through this handle, saved or not. For a document not saved
+    /// yet (`None`), every use counts, its own too. Under `.lock`, which
+    /// the caller holds.
     pub(crate) fn names_used_besides(
         &self,
         owner: &Owner,
-        besides: &str,
+        besides: Option<&str>,
     ) -> Result<HashSet<NameId>, VaultError> {
-        let _lock = self.held_lock()?;
+        let unsaved: HashSet<NameId> = {
+            let used = (self.shared.used).lock().unwrap_or_else(|e| e.into_inner());
+            (used.iter())
+                .filter(|(document, _)| besides.is_none_or(|besides| *document != besides))
+                .flat_map(|(_, names)| names.iter().cloned())
+                .collect()
+        };
         let mut state = self.state();
         state.manifest.check(&self.sealer, &self.root)?;
         let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
@@ -1310,9 +1337,10 @@ impl Access {
                 ReplyOwner::Document(id) => members.iter().any(|member| member.id == *id),
             });
         Ok((members.iter())
-            .filter(|summary| summary.id != besides)
+            .filter(|summary| besides.is_none_or(|besides| summary.id != besides))
             .flat_map(|summary| summary.names.iter().cloned())
             .chain(replies.flat_map(|reply| reply.names.iter().cloned()))
+            .chain(unsaved)
             .collect())
     }
 

@@ -1,0 +1,3 @@
+# Reader P on #2014 (P1): a Cancel handed back a name a moved letter used
+# unsaved; the name came back beside a second one for the same word.
+(3111000055, &[op(Scan, 0, 0, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Mark, 1, 2, true), op(Cancel, 1, 0, true), op(Apply, 0, 0, true), op(Merge, 1, 10, true), ])

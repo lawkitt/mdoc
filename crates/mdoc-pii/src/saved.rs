@@ -402,7 +402,38 @@ impl Review {
     /// ids are names of its door, which it reads and never writes.
     /// `text` is the text it is saved with, as `restore_names` takes it.
     pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
+        self.bring_back_taken();
         by_name(self, text, self.names.names.as_ref(), &self.taken())
+    }
+
+    /// Each wording this review names its mentions by that an Undo
+    /// elsewhere handed back is its name's again: what a document saves
+    /// under a name, the name holds (reader P on #2014).
+    fn bring_back_taken(&self) {
+        let door = self.names.names.as_ref();
+        let pending = (self.variants().iter())
+            .filter(|v| !v.kept && !v.mentions.is_empty())
+            .filter_map(|v| {
+                Some((
+                    self.identity(self.own_identity(v.id)?)?.key.clone(),
+                    v.original.to_string(),
+                ))
+            });
+        let applied = (self.tracking.applied.iter()).filter_map(|applied| {
+            let name = applied.step.name.as_ref()?;
+            let text = door.name(&name.name)?.text(&name.wording)?.to_string();
+            Some((name.name.clone(), text))
+        });
+        for (key, wording) in pending.chain(applied).collect::<Vec<_>>() {
+            let taken = door.name(&key).is_some_and(|name| {
+                !name.forgotten
+                    && (name.holding(&wording))
+                        .is_some_and(|id| name.held(id) == Some(super::names::Held::TakenBack))
+            });
+            if taken {
+                let _ = door.add_wording(&key, &wording, super::names::How::Found);
+            }
+        }
     }
 
     /// The wordings it marks now: those of its replaced occurrences, and

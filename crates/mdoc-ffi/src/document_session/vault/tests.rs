@@ -1628,39 +1628,91 @@ fn an_undone_mark_hands_its_name_back() {
 
 /// Q5 on #1961: a name the mark made that another letter of its Project
 /// uses by the Undo keeps its wording: the occurrence is a proposal again,
-/// and the letter is not Ready, so nothing sends it.
+/// and the letter is not Ready, so nothing sends it. A use not saved yet
+/// counts as one saved (reader P on #2014, P1): the other letter's reply
+/// still restores the name, and a third letter, opened before that save
+/// too, proposes it.
 #[test]
 fn an_undone_mark_keeps_a_name_another_letter_uses() {
+    for (memo_saved, third_first) in [(true, false), (false, false), (false, true)] {
+        let case = format!("memo saved {memo_saved}, third opened first {third_first}");
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let text = "Ann Lee met Bob Hart.";
+        let (session, saved) = saved(&vault, Some(&project), text, &["Ann Lee"], "Letter");
+        let now = session.snapshot().unwrap().text;
+        (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
+        session.replace_all().unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        let memo = self::session("Bob Hart signed.", "Memo");
+        (memo.join_project(vault.clone(), project.clone())).unwrap();
+        memo.replace_all().unwrap();
+        assert_eq!(memo.snapshot().unwrap().text, "PERSON_2 signed.");
+        if memo_saved {
+            memo.save_into_vault(vault.clone()).unwrap();
+        }
+        session.undo().unwrap();
+        session.undo().unwrap();
+        let view = session.snapshot().unwrap();
+        assert_eq!(view.text, "PERSON_1 met Bob Hart.", "{case}");
+        let bob = (view.mentions.iter()).find(|m| m.original == "Bob Hart");
+        assert_eq!(
+            bob.map(|m| m.state),
+            Some(MentionState::Proposed),
+            "{case}: {view:?}"
+        );
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        assert_ne!(
+            vault.readiness(saved.id.clone()).unwrap(),
+            crate::vault::Readiness::Ready,
+            "{case}"
+        );
+        assert!(vault.text_for_ai(saved.id.clone()).is_err(), "{case}");
+        let third = || {
+            let third = self::session("Bob Hart paid.", "Third");
+            (third.join_project(vault.clone(), project.clone())).unwrap();
+            third.replace_all().unwrap();
+            third
+        };
+        let early = third_first.then(third);
+        let memo_id = memo.save_into_vault(vault.clone()).unwrap().id;
+        let third = early.unwrap_or_else(third);
+        assert_eq!(third.snapshot().unwrap().text, "PERSON_2 paid.", "{case}");
+        let reply = (vault.store())
+            .save_reply(mdoc_vault::NewReply {
+                owner: mdoc_vault::ReplyOwner::Document(memo_id),
+                title: "Reply".into(),
+                source_app: None,
+                markdown: "PERSON_2 left.".into(),
+            })
+            .unwrap();
+        let restored = vault.store().restore_reply(&reply.id).unwrap().text;
+        assert_eq!(restored, "Bob Hart left.", "{case}");
+    }
+}
+
+/// Q5 on #1961: the name an undone hand mark handed back is nobody's in
+/// the Project: a letter that joins it after proposes no one for the
+/// word, where a name stayed it would be that name's.
+#[test]
+fn a_handed_back_name_is_no_one_s_in_another_letter() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap().id;
     let text = "Ann Lee met Bob Hart.";
-    let (session, saved) = saved(&vault, Some(&project), text, &["Ann Lee"], "Letter");
+    let (session, _) = saved(&vault, Some(&project), text, &["Ann Lee"], "Letter");
     let now = session.snapshot().unwrap().text;
     (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
     session.replace_all().unwrap();
     session.save_pending_into_vault(vault.clone()).unwrap();
+    session.undo().unwrap();
+    session.undo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
     let memo = self::session("Bob Hart signed.", "Memo");
     (memo.join_project(vault.clone(), project.clone())).unwrap();
-    memo.replace_all().unwrap();
-    assert_eq!(memo.snapshot().unwrap().text, "PERSON_2 signed.");
-    memo.save_into_vault(vault.clone()).unwrap();
-    session.undo().unwrap();
-    session.undo().unwrap();
-    let view = session.snapshot().unwrap();
-    assert_eq!(view.text, "PERSON_1 met Bob Hart.");
-    let bob = (view.mentions.iter()).find(|m| m.original == "Bob Hart");
-    assert_eq!(
-        bob.map(|m| m.state),
-        Some(MentionState::Proposed),
-        "{view:?}"
-    );
-    session.save_pending_into_vault(vault.clone()).unwrap();
-    assert_ne!(
-        vault.readiness(saved.id.clone()).unwrap(),
-        crate::vault::Readiness::Ready
-    );
-    assert!(vault.text_for_ai(saved.id).is_err());
+    let view = memo.snapshot().unwrap();
+    assert!(view.mentions.is_empty(), "{view:?}");
 }
 
 /// Reader O on #2014, item 3: what an exit's check counts as a known name

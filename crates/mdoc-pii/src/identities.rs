@@ -923,17 +923,22 @@ impl Review {
             let Some(mut step) = self.identities.steps.get(&number).cloned() else {
                 continue;
             };
-            // A name something else depends on keeps the wordings its
-            // mark brought: the step retires, the wording stays its own,
-            // and the occurrence is a proposal again (Q5 on #1961).
-            if !again && self.identities.made.contains(&number) && self.hands_back_used(&step) {
-                self.identities.steps.remove(&number);
-                continue;
-            }
             let crossed = step.checks.clone();
             let door = self.names.names.clone();
             let done = match again {
                 true => door.redo(&mut step),
+                // A name something else depends on keeps the wordings its
+                // mark brought: the step retires, the wording stays its
+                // own, and the occurrence is a proposal again (Q5 on #1961).
+                false if self.identities.made.contains(&number) => {
+                    match door.hand_back(&mut step) {
+                        Ok(false) => {
+                            self.identities.steps.remove(&number);
+                            continue;
+                        }
+                        done => done.map(drop),
+                    }
+                }
                 false => door.undo(&mut step),
             };
             match done {
@@ -956,30 +961,6 @@ impl Review {
         if before.len() != same || now.len() != same {
             self.follow_links();
         }
-    }
-    /// Whether undoing `step` hands back a wording of a name something
-    /// besides this review uses: another document of its owner, a Same as,
-    /// or a merge into or out of it.
-    fn hands_back_used(&self, step: &super::names::NameStep) -> bool {
-        let super::names::NameStepKind::Wordings(changed) = &step.kind else {
-            return false;
-        };
-        let door = self.names.names.as_ref();
-        let all = door.names();
-        (changed.iter())
-            .filter(|(was, _)| was.by == super::names::By::Lent && was.left)
-            .any(|(_, is)| {
-                let Some(name) = all.iter().find(|n| n.id == is.name) else {
-                    return false;
-                };
-                door.used_besides(&name.id)
-                    || name.merged_into.is_some()
-                    || all
-                        .iter()
-                        .any(|other| other.merged_into.as_ref() == Some(&name.id))
-                    || (name.held.iter())
-                        .any(|(id, held)| *id != is.wording && *held == super::names::Held::Lent)
-            })
     }
     /// Name steps an Undo or Redo could not take back or do again, since
     /// the last call: the door's table changed under them.
