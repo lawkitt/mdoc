@@ -204,3 +204,22 @@ fn a_move_brings_no_name_its_copy_was_only_one_with() {
     );
     assert_eq!(walk.play("B: move").map_err(|(rule, _)| rule), Ok(true));
 }
+
+/// Reader U: a chain Bob -> Ann -> Carl, B (Bob only) copied or not, and
+/// Sale's own Ann in Q. B's move brings no wording of Ann's, whom the
+/// copy's alias was only one with; Carl's, the group head, comes with the
+/// record (Decision 4), and B's alias reads it there as it did in Lease.
+#[test]
+fn a_move_brings_no_wording_of_a_name_between_on_the_links() {
+    for copy in ["", " / B: copy"] {
+        let mut walk = walked(&format!(
+            "A: doc Ann Lee called. / B: doc Bob Hart paid. / C: doc Carl Dunn sat. \
+             / A: scan Ann Lee / A: all / B: scan Bob Hart / B: all / C: scan Carl Dunn \
+             / C: all / B: list-merge Bob Hart|Ann Lee / B: list-merge Ann Lee|Carl Dunn{copy} \
+             / Q: doc Ann Lee signed. / Q: scan Ann Lee / Q: all"
+        ));
+        let played = walk.play("B: move").map_err(|(rule, _)| rule);
+        assert_eq!(played, Ok(true), "copy {copy:?}");
+        assert_eq!(walk.play("Q: copy").map_err(|(rule, _)| rule), Ok(true));
+    }
+}
