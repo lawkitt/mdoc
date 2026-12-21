@@ -20,14 +20,21 @@ use super::{
 use crate::{
     ObjectKind, VaultError, exits, is_id,
     manifest::{project_records_path, records_path},
-    names::{self, Owner, TableReplies},
+    names::{self, Owner},
     records::{Document, ExitRecord, HandedAlias, SharedFrom},
-    replies::Votes,
+    replies::{self, Votes},
     seal::{Unseal, read_limited},
 };
-use mdoc_pii::restore::alias_key;
+use mdoc_pii::{
+    names::NameView,
+    restore::{alias_key, parse_alias},
+};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs::File, io};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io,
+};
 
 /// A record file: its records, oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,99 +368,108 @@ impl Vault {
     /// records alone (#1781, correction 5): the aliases it shows counted
     /// by the owner each record was made under, a deleted Project's too.
     /// The Projects and Unfiled documents that count the most, at least
-    /// one: more than one is a tie nobody may guess through, and so is a
-    /// deleted Project counting as many, which then leaves none. So does a
-    /// document filed since, by its records made before, but for the Project
-    /// it is in, whose replies those records speak for too (reader AB on
-    /// #2027). None: a reply to text no recorded exit carried.
+    /// one: more than one is a tie nobody may guess through. None: a reply
+    /// to text no recorded exit carried, or one with a place to guess wrong
+    /// (readers AB and AC on #2027):
+    /// - a deleted Project counts as many;
+    /// - so does a document by the records made before it was filed, and the
+    ///   place is not the Project it is in, or was in as it was deleted;
+    /// - the one place does not count a record that carried a numbered alias
+    ///   the reply shows. A number is given once, so it is another's there.
+    ///   A custom alias is often used in several places.
     pub fn reply_places(&self, markdown: &str) -> Result<Vec<SharedFrom>, VaultError> {
         let _lock = self.access.lock_unless_held()?;
         self.rescan()?;
         let projects: HashSet<String> = self.projects().into_iter().map(|p| p.id).collect();
-        let documents = self.documents();
-        // Every record once: each Project's file, then each document's.
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut records: Vec<ExitRecord> = Vec::new();
-        let files = (projects
-            .iter()
-            .map(|id| (ObjectKind::ProjectRecords, id.as_str())))
-        .chain((documents.iter()).map(|d| (ObjectKind::Records, d.id.as_str())));
-        for (kind, id) in files {
+        // Each document with the place that reads its records.
+        let documents: HashMap<String, SharedFrom> = (self.documents().into_iter())
+            .map(|d| {
+                let own = SharedFrom::Document(d.id.clone());
+                (d.id, d.project.map_or(own, SharedFrom::Project))
+            })
+            .collect();
+        // Every record once, under its owner, with the places whose replies
+        // it votes for: each Project's file, then each document's.
+        let mut by_owner: Vec<(Owner, Vec<Counted>)> = Vec::new();
+        let files = (projects.iter())
+            .map(|id| {
+                let place = SharedFrom::Project(id.clone());
+                (ObjectKind::ProjectRecords, id, place)
+            })
+            .chain((documents.iter()).map(|(id, place)| (ObjectKind::Records, id, place.clone())));
+        for (kind, id, place) in files {
             for record in self.access.records_file(kind, id)?.records {
-                if seen.insert(record.id.clone()) {
-                    records.push(record);
+                let at = match (by_owner.iter()).position(|(owner, _)| *owner == record.made_under)
+                {
+                    Some(at) => at,
+                    None => {
+                        by_owner.push((record.made_under.clone(), Vec::new()));
+                        by_owner.len() - 1
+                    }
+                };
+                let kept = &mut by_owner[at].1;
+                match kept.iter_mut().find(|(seen, _)| seen.id == record.id) {
+                    Some((_, places)) => places.push(place.clone()),
+                    None => kept.push((record, vec![place.clone()])),
                 }
             }
         }
-        let mut by_owner: Vec<(Owner, HashSet<String>)> = Vec::new();
-        for record in records {
-            let aliases = record.aliases.into_iter().map(|a| a.alias);
-            match by_owner
-                .iter_mut()
-                .find(|(owner, _)| *owner == record.made_under)
-            {
-                Some((_, held)) => held.extend(aliases),
-                None => by_owner.push((record.made_under, aliases.collect())),
-            }
-        }
-        // With the best places, what no place stands for: where it may be
-        // read all the same, if anywhere.
         let mut best: (usize, Vec<SharedFrom>, Vec<Option<SharedFrom>>) = Default::default();
-        for (owner, handed) in by_owner {
-            // The aliases it shows, as the reply is read with that owner's
-            // names, when it has a table still (`alias_key`): a loose
-            // spelling as its alias. A handed alias also counts as written.
+        // The places that count each record of a numbered alias it shows.
+        let mut numbered: Vec<Vec<SharedFrom>> = Vec::new();
+        for (owner, kept) in by_owner {
             let place = match &owner {
                 Owner::Project(id) => projects
                     .contains(id)
                     .then(|| SharedFrom::Project(id.clone())),
-                Owner::Document(id) => (documents.iter())
-                    .any(|d| d.id == *id && d.project.is_none())
-                    .then(|| SharedFrom::Document(id.clone())),
+                Owner::Document(id) => (documents.get(id))
+                    .filter(|place| matches!(place, SharedFrom::Document(_)))
+                    .cloned(),
             };
-            let shown: HashSet<String> = match place {
-                Some(_) => {
-                    let table = names::read_table(&self.access, &owner)?;
-                    let views = table.views();
-                    let votes = Votes::default();
-                    (table.name_tokens(markdown, &votes, &[]).into_iter())
-                        .filter_map(|token| markdown.get(token.start..token.end))
-                        .map(|written| alias_key(&views, written))
-                        .collect()
-                }
-                // No table to read it with: a loose spelling of a generated
-                // alias still reads as that alias; a custom one must be
-                // written as handed (review of #2014, finding 6).
-                None => (markdown.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')))
-                    .filter(|word| !word.is_empty())
-                    .map(|word| alias_key(&[], word))
-                    .collect(),
+            let views = match place {
+                Some(_) => names::read_table(&self.access, &owner)?.views(),
+                None => Vec::new(),
             };
-            let count = (handed.iter())
-                .filter(|alias| shown.contains(*alias) || shows(markdown, alias))
-                .count();
-            if count == 0 || count < best.0 {
+            let (records, places): (Vec<ExitRecord>, Vec<_>) = kept.into_iter().unzip();
+            let shown = shown_aliases(&views, &records, markdown);
+            if shown.is_empty() {
                 continue;
             }
-            if count > best.0 {
-                best = (count, Vec::new(), Vec::new());
+            for (record, places) in records.iter().zip(&places) {
+                let of = |handed: &HandedAlias| {
+                    shown.contains(&handed.alias) && parse_alias(&handed.alias).is_some()
+                };
+                if record.aliases.iter().any(of) {
+                    numbered.push(places.clone());
+                }
             }
-            match place {
-                Some(place) => best.1.push(place),
-                // A deleted Project, or a document's records made before it
-                // was filed.
-                None => best.2.push(match &owner {
-                    Owner::Project(_) => None,
-                    Owner::Document(id) => (documents.iter())
-                        .find(|d| d.id == *id)
-                        .and_then(|d| d.project.clone())
-                        .map(SharedFrom::Project),
+            if shown.len() > best.0 {
+                best = (shown.len(), Vec::new(), Vec::new());
+            }
+            if shown.len() < best.0 {
+                continue;
+            }
+            match (place, &owner) {
+                (Some(place), _) => best.1.push(place),
+                (None, Owner::Project(_)) => best.2.push(None),
+                // Filed since, or deleted: then only the Project it was
+                // recorded in still counts it.
+                (None, Owner::Document(id)) => best.2.push(match documents.get(id) {
+                    Some(home) => Some(home.clone()),
+                    None => places.into_iter().flatten().next(),
                 }),
             }
         }
         let (_, places, placeless) = best;
-        let spoken_for = |place| (placeless.iter()).all(|read_in| read_in.as_ref() == Some(place));
-        Ok(match places.iter().all(spoken_for) {
+        let [place] = places.as_slice() else {
+            return Ok(match placeless.is_empty() {
+                true => places,
+                false => Vec::new(),
+            });
+        };
+        let counted = (placeless.iter()).all(|home| home.as_ref() == Some(place))
+            && numbered.iter().all(|places| places.contains(place));
+        Ok(match counted {
             true => places,
             false => Vec::new(),
         })
@@ -470,7 +486,10 @@ impl Vault {
 
     /// Records the aliases an exit from `document` carried under `owner`,
     /// in its document's file and, in a Project, the Project's, as one
-    /// commit. A record equal to one a file keeps is not added there.
+    /// commit: of one made before the document was filed, the Project it is
+    /// in now, whose replies then count it though the document is deleted
+    /// (reader AC on #2027). A record equal to one a file keeps is not added
+    /// there.
     fn record_exit(
         &self,
         lock: &WriteLock<'_>,
@@ -497,7 +516,11 @@ impl Vault {
                 && (record.aliases.iter()).all(|alias| kept.aliases.contains(alias))
         };
         let mut files = vec![(ObjectKind::Records, document)];
-        if let Owner::Project(project) = owner {
+        let home = match owner {
+            Owner::Project(project) => Some(project.clone()),
+            Owner::Document(_) => self.document(document)?.project,
+        };
+        if let Some(project) = &home {
             files.push((ObjectKind::ProjectRecords, project));
         }
         let mut entries = Vec::new();
@@ -578,6 +601,29 @@ impl Access {
         }
         Ok(records)
     }
+}
+
+/// A record and the places whose replies it votes for.
+type Counted = (ExitRecord, Vec<SharedFrom>);
+
+/// The aliases `records`, one owner's, carried that `markdown` shows, each
+/// once: read as a reply to that owner is ([`replies::read`]), a loose
+/// spelling as its alias, over `names`, its table, or none when it has no
+/// place now. One also counts as written.
+fn shown_aliases(names: &[NameView], records: &[ExitRecord], markdown: &str) -> HashSet<String> {
+    let votes = Votes {
+        records: records.to_vec(),
+        ..Votes::default()
+    };
+    let read: HashSet<String> = (replies::read(names, &votes, markdown, &[]).into_iter())
+        .filter_map(|(range, _)| markdown.get(range))
+        .map(|written| alias_key(names, written))
+        .collect();
+    (records.iter().flat_map(|record| &record.aliases))
+        .map(|handed| &handed.alias)
+        .filter(|alias| read.contains(&alias_key(names, alias)) || shows(markdown, alias))
+        .cloned()
+        .collect()
 }
 
 /// Whether `markdown` shows `alias` as written, as a word of its own: no

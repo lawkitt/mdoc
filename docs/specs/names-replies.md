@@ -97,17 +97,17 @@ pub struct HandedAlias {
   an exit recorded before it left named the person who has it now. It
   holds no text, wording, title or time; one already kept is not added. One
   commit writes it to its owner's file (the document's own while
-  Unfiled) and its document's.
+  Unfiled), its document's and its Project's.
 - Only a delete removes one: a document's delete its file, a Project's
   delete the Project's; with Move to Unfiled, the documents' copies
   still name the deleted Project.
 - A record is a use: Undo hands back no name an exit carried
   ([names-saved.md](names-saved.md)).
 - A move writes no record: its document's records go with it.
-- `Vault::reply_places` names the places whose records carried most of a
-  reply's aliases, each counted under the owner it was made under; a deleted
-  Project, or a document filed elsewhere, among the best leaves none. The Restore extension
-  and its shortcut use a place only when there is one, else ask (#1781).
+- `Vault::reply_places`: the owners records were made under that carried
+  most of a reply's aliases, as read there. None if a deleted Project or
+  a since-filed document ties, or the one misses a record of a numbered
+  alias shown. Restore and its shortcut use one place, else ask (#1781).
 
 ## Restoring
 

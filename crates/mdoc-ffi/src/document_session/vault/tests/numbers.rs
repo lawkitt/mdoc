@@ -543,9 +543,80 @@ fn a_filed_letters_earlier_copy_leaves_no_other_place_to_guess() {
             assert_eq!(read.text, text, "{way}, in Lease");
         }
         file(&other).unwrap();
-        let places = vault.store().reply_places(&text).unwrap();
-        assert_eq!(places, [], "{way}, in Other");
+        for spelled in ["PERSON_1", "Person 1", "person-1", "PERSON\u{a0}1"] {
+            let reply = format!("{spelled} called.");
+            let places = vault.store().reply_places(&reply).unwrap();
+            assert_eq!(places, [], "{way}, in Other: {reply}");
+        }
     }
+}
+
+/// Reader AC on #2027, AC3 and AC4: a letter copied while it named Bob
+/// `PERSON_1` in no Project joins Lease, where `PERSON_1` is Carl, whose
+/// letter was copied too. Lease keeps what that copy carried when the letter
+/// is deleted, there or with the Project it moved to: a reply with the alias
+/// names no one in Lease, and never Carl.
+#[test]
+fn a_project_keeps_a_deleted_letters_earlier_copy() {
+    for moved in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        let other = vault.create_project("Other".into()).unwrap().id;
+        let carl = ["Carl Dunn"];
+        let (_, memo) = saved(&vault, Some(&lease), "Carl Dunn paid.", &carl, "Carl");
+        let sent = vault.text_for_ai(memo.id).unwrap();
+        assert!(sent.ends_with("PERSON_1 paid."), "{sent}");
+        let letter = session("Bob Hart called.", "Letter");
+        propose(&letter, &["Bob Hart"]);
+        let text = letter.replace_all().unwrap().text;
+        letter.record_copy(vault.clone(), text.clone()).unwrap();
+        letter.join_project(vault.clone(), lease.clone()).unwrap();
+        let id = letter.save_into_vault(vault.clone()).unwrap().id;
+        drop(letter);
+        if moved {
+            (vault.move_document(id, Some(other.clone()), vec![])).unwrap();
+            (vault.delete_project(other, ProjectDocuments::Delete)).unwrap();
+        } else {
+            vault.delete_document(id).unwrap();
+        }
+        let from = SharedFrom::Project { id: lease };
+        let read = vault.restore_text(from, text.clone()).unwrap();
+        assert_eq!(read.text, text, "moved {moved}");
+    }
+}
+
+/// Reader AC on #2027, AC2: Lease's copy carried Carl's `PERSON_1` and
+/// Dana's `PERSON_2`, another letter's Bob's `PERSON_1`. A reply with both
+/// aliases shows more of Lease's, and still may be to a text that named Bob:
+/// Lease is not picked. One with `PERSON_2` alone is to Lease's copy.
+#[test]
+fn a_reply_with_one_alias_two_copies_carried_picks_no_place() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let people = ["Carl Dunn", "Dana Wu"];
+    let (_, memo) = saved(
+        &vault,
+        Some(&lease),
+        "Carl Dunn paid Dana Wu.",
+        &people,
+        "Memo",
+    );
+    let sent = vault.text_for_ai(memo.id).unwrap();
+    assert!(sent.ends_with("PERSON_1 paid PERSON_2."), "{sent}");
+    let letter = session("Bob Hart called.", "Letter");
+    propose(&letter, &["Bob Hart"]);
+    let text = letter.replace_all().unwrap().text;
+    assert_eq!(text, "PERSON_1 called.");
+    letter.save_into_vault(vault.clone()).unwrap();
+    letter.record_copy(vault.clone(), text).unwrap();
+    let places = |reply: &str| vault.store().reply_places(reply).unwrap();
+    assert_eq!(places("PERSON_1 and PERSON_2 met."), []);
+    assert_eq!(
+        places("PERSON_2 agreed."),
+        [mdoc_vault::SharedFrom::Project(lease)]
+    );
 }
 
 /// #2005: a surname filed as a form of a name another letter holds, which

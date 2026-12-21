@@ -1708,7 +1708,7 @@ impl Walk {
     /// Decision 9 with corrections 2 and 3: a reply to text read in
     /// `place`, pasted in letter `by`'s box (none for its Project's), takes
     /// a vote for each alias from each exit made under `place`'s table, or
-    /// by a letter there now, or by `by`: for the name it carried, but one
+    /// recorded there, or by a letter there now, or by `by`: for the name it carried, but one
     /// made elsewhere by another letter votes for no one where `place`'s
     /// table gives the alias to another group. A vote whose name was one
     /// with others at the exit and is not one with each of them there now
@@ -1726,7 +1726,9 @@ impl Walk {
     ) -> Result<Vec<Option<String>>, Broken> {
         let table = self.table(place);
         let here = |letter: &str| self.place_of(letter) == place;
-        let speaks = |c: &&Carried| c.place == place || here(&c.letter) || by == Some(&c.letter);
+        // A Project keeps what it recorded, though the letter has left.
+        let kept = |c: &Carried| c.place == place || c.recorded == place;
+        let speaks = |c: &&Carried| kept(c) || here(&c.letter) || by == Some(&c.letter);
         let mut bound = Vec::new();
         for (alias, read) in aliases.iter().zip(read) {
             let key = &spelled(alias);
@@ -1802,14 +1804,28 @@ impl Walk {
         let copies = || (self.copies.iter()).filter(|c| self.letters.open.contains_key(&c.letter));
         let aliases: BTreeSet<&String> =
             (copies().flat_map(|c| c.aliases.iter().map(|(alias, ..)| alias))).collect();
-        for alias in aliases {
-            let reply = format!("{alias} called.");
+        // Each alias as written, a numbered one spelled loosely too, and
+        // beside each other alias (reader AC on #2027).
+        let mut replies: Vec<(&String, String, String)> = Vec::new();
+        for alias in &aliases {
+            replies.push((alias, alias.to_string(), format!("{alias} called.")));
+            if mdoc_pii::restore::parse_alias(alias).is_none() {
+                continue;
+            }
+            let loose = alias.replace('_', " ");
+            replies.push((alias, loose.clone(), format!("{loose} called.")));
+            for beside in aliases.iter().filter(|beside| *beside != alias) {
+                let reply = format!("{alias} met {beside}.");
+                replies.push((alias, alias.to_string(), reply));
+            }
+        }
+        for (alias, written, reply) in replies {
             let places = store.reply_places(&reply).unwrap();
             let [place] = places.as_slice() else {
                 continue;
             };
             let (read, _) = store.restore_text(place, &reply).unwrap();
-            if read.text == reply {
+            if read.text.starts_with(&written) {
                 continue;
             }
             let owner = match place {
