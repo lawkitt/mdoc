@@ -1337,6 +1337,16 @@ impl Review {
         self.source = source.into();
         self.refresh(source);
     }
+    /// The aliases its replaced occurrences show: what an exit's record may
+    /// name. Another alias of its text is the document's own word, whoever
+    /// the table gave it to (docs/specs/names-replies.md, What was handed
+    /// out).
+    pub fn placed_aliases(&self) -> HashSet<String> {
+        (self.tracking.applied.iter())
+            .filter_map(|applied| self.source.get(applied.range.clone()))
+            .map(str::to_string)
+            .collect()
+    }
     pub fn ingest(&mut self, source: &str, detections: Vec<Detection>) -> Result<(), String> {
         self.ingest_found(source, detections, true)
     }

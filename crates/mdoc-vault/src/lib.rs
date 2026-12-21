@@ -40,6 +40,8 @@ mod records;
 pub mod recovery;
 pub mod replies;
 mod seal;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod vault;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]

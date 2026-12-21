@@ -1124,7 +1124,10 @@ fn a_late_record_for_what_was_deleted_writes_nothing() {
         new("Letter", "PERSON_1 wrote."),
         new("Memo", "PERSON_1 paid."),
     );
-    let read = |id: &str| vault.read_exit(id, "PERSON_1 wrote.").unwrap();
+    let read = |id: &str| {
+        let placed = common::placed(&vault, id);
+        vault.read_exit(id, "PERSON_1 wrote.", &placed).unwrap()
+    };
     let (late, later) = (read(&letter), read(&memo));
     assert!(!late.1.is_empty());
     vault.delete_document(&letter).unwrap();

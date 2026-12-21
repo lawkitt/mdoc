@@ -122,6 +122,36 @@ impl Letters {
         session.save_into_vault(self.vault.clone()).unwrap();
     }
 
+    /// As [`Self::draft`], begun before the Vault was open, so numbered from
+    /// 1, and copied by hand before its first save, Unfiled or, `filed`, in
+    /// the first Project. The aliases and words the copy showed.
+    pub(super) fn early(
+        &mut self,
+        letter: &str,
+        found: &str,
+        text: &str,
+        filed: bool,
+    ) -> Vec<(String, String)> {
+        let session = DocumentSession::new();
+        session.import_text(text.into(), letter.into()).unwrap();
+        self.homes.insert(letter.into(), filed.then(|| self.now[0]));
+        self.open.insert(letter.into(), session.clone());
+        self.act(letter, &format!("scan {found}")).unwrap();
+        self.act(letter, "all").unwrap();
+        let copy = session.snapshot().unwrap().text;
+        let showed = (mentions(&session).into_iter())
+            .filter(|m| m.state == MentionState::Replaced)
+            .filter_map(|m| Some((m.alias?, m.original)))
+            .collect();
+        session.record_copy(self.vault.clone(), copy).unwrap();
+        if filed {
+            let project = self.projects[self.now[0]].clone();
+            session.join_project(self.vault.clone(), project).unwrap();
+        }
+        session.save_into_vault(self.vault.clone()).unwrap();
+        showed
+    }
+
     /// Deletes the Project `letter` is in, its letters going to Unfiled, or
     /// with it (`erase`); with `stop`, a crash stops the delete at that many
     /// of its writes, if it has as many. The letters are then opened again.

@@ -60,10 +60,21 @@ pub enum Exit<'a> {
     },
     /// Replace Known Names in Clipboard from Document `document`: `text`
     /// with each wording its table knows replaced (#1955 Q3). Blocking.
-    Clipboard { document: &'a str, text: &'a str },
+    /// `placed`: the aliases the document shows as it is open
+    /// (`mdoc_pii::Review::placed_aliases`), the only others of `text` it
+    /// records.
+    Clipboard {
+        document: &'a str,
+        text: &'a str,
+        placed: &'a HashSet<String>,
+    },
     /// A hand copy, Copy text or Export text from Document `document`:
-    /// `text` leaves as it is. Never refused.
-    AsIs { document: &'a str, text: &'a str },
+    /// `text` leaves as it is; `placed` as for the clipboard. Never refused.
+    AsIs {
+        document: &'a str,
+        text: &'a str,
+        placed: &'a HashSet<String>,
+    },
 }
 
 impl Exit<'_> {
@@ -117,7 +128,7 @@ impl Vault {
                 let shown = shown_occurrences(&document, &known, &table);
                 let id = document.id.clone();
                 let checked = checked_for_ai(document, &known).map_err(VaultError::NotReady)?;
-                let aliases = exits::carried(&table, &checked.markdown, &shown);
+                let aliases = exits::carried(&table, &checked.markdown, &shown, &HashSet::new());
                 (
                     owner,
                     id,
@@ -141,7 +152,11 @@ impl Vault {
                 };
                 let owner = Owner::Project(project.to_string());
                 let table = names::read_table(&self.access, &owner)?;
-                let aliases = exits::carried(&table, text, &[]);
+                let (stored, known) = self.checkable(self.document(document)?)?;
+                let placed = (shown_occurrences(&stored, &known, &table).iter())
+                    .filter_map(|(_, id)| Some(table.name(id)?.alias.clone()))
+                    .collect();
+                let aliases = exits::carried(&table, text, &[], &placed);
                 (
                     owner,
                     document.to_string(),
@@ -153,10 +168,14 @@ impl Vault {
                     Some(request.unwrap_or_default()),
                 )
             }
-            Exit::Clipboard { document, text } => {
+            Exit::Clipboard {
+                document,
+                text,
+                placed,
+            } => {
                 let owner = owner_of(&self.document(document)?);
                 let table = names::read_table(&self.access, &owner)?;
-                let done = exits::clipboard(&table, text)
+                let done = exits::clipboard(&table, text, placed)
                     .map_err(|count| VaultError::NotReady(Readiness::NamesNotReplaced(count)))?;
                 replaced = done.count;
                 (
@@ -168,10 +187,14 @@ impl Vault {
                     None,
                 )
             }
-            Exit::AsIs { document, text } => {
+            Exit::AsIs {
+                document,
+                text,
+                placed,
+            } => {
                 let owner = owner_of(&self.document(document)?);
                 let table = names::read_table(&self.access, &owner)?;
-                let aliases = exits::carried(&table, text, &[]);
+                let aliases = exits::carried(&table, text, &[], placed);
                 (
                     owner,
                     document.to_string(),
@@ -200,11 +223,12 @@ impl Vault {
         &self,
         document: &str,
         text: &str,
+        placed: &HashSet<String>,
     ) -> Result<(Owner, Vec<HandedAlias>), VaultError> {
         let _lock = self.access.lock_unless_held()?;
         let owner = owner_of(&self.document(document)?);
         let table = names::read_table(&self.access, &owner)?;
-        let aliases = exits::carried(&table, text, &[]);
+        let aliases = exits::carried(&table, text, &[], placed);
         Ok((owner, aliases))
     }
 

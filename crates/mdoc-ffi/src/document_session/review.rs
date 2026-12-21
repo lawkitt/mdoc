@@ -286,7 +286,8 @@ impl ReviewText {
         let ReviewDoor::StandIn(local) = &self.door else {
             return false;
         };
-        let aliases = mdoc_vault::exits::carried(&local.table(), text, &[]);
+        let aliases =
+            mdoc_vault::exits::carried(&local.table(), text, &[], &self.review.placed_aliases());
         self.keep_aliases(aliases);
         true
     }

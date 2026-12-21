@@ -20,6 +20,7 @@ impl Workspace {
         let Some(view) = self.tabs.get(id).and_then(|tab| tab.view().cloned()) else {
             return;
         };
+        let placed = view.read(cx).pii.review().placed_aliases();
         let document = view.read(cx).session.document.vault.clone();
         match (document, self.vault.vault().cloned()) {
             (Some(document), Some(vault)) => {
@@ -27,7 +28,8 @@ impl Workspace {
                 // thread, so a copy waits for no write. A move or a rename
                 // landing before the write changes no name it records
                 // (review of #2014, finding 7).
-                let Ok((owner, aliases)) = vault.read_exit(document.as_str(), &text) else {
+                let read = vault.read_exit(document.as_str(), &text, &placed);
+                let Ok((owner, aliases)) = read else {
                     return;
                 };
                 let write = cx.background_spawn(async move {
@@ -69,6 +71,7 @@ impl Workspace {
                 let exit = Exit::Clipboard {
                     document: document.as_str(),
                     text,
+                    placed: &view.read(cx).pii.review().placed_aliases(),
                 };
                 let replaced = match vault.exit(exit) {
                     Ok(Some(exited)) => Ok((exited.text, exited.replaced)),
@@ -99,7 +102,7 @@ impl Workspace {
     ) -> Result<(String, usize), ClipboardRefused> {
         let table = self.project_table(project);
         let table = table.ok_or(ClipboardRefused::Unrecorded)?;
-        match mdoc_vault::exits::clipboard(&table, text) {
+        match mdoc_vault::exits::clipboard(&table, text, &Default::default()) {
             Ok(done) => Ok((done.text, done.count)),
             Err(left) => Err(ClipboardRefused::Left(left)),
         }

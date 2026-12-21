@@ -82,6 +82,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         let copy = mdoc_vault::Exit::AsIs {
             document: &member.id,
             text: &alias,
+            placed: &[alias.clone()].into(),
         };
         vault.exit(copy).map_err(|e| e.to_string())?;
         vault

@@ -12,18 +12,20 @@ use mdoc_pii::{
     names::NameId,
     restore::{Marks, RestoreMap, unmarked},
 };
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 /// The aliases `text` carries, each once in the order it gives them, with
 /// the name each reads in `table`: those at `shown`, the replaced
 /// occurrences and the name each stands for, then each other alias of a
-/// name written out exactly. What an exit's record holds.
+/// name written out exactly and `placed`, one the document's own review
+/// shows (`mdoc_pii::Review::placed_aliases`). What an exit's record holds.
 pub fn carried(
     table: &NamesTable,
     text: &str,
     shown: &[(Range<usize>, NameId)],
+    placed: &HashSet<String>,
 ) -> Vec<HandedAlias> {
-    table.handed_aliases(text, shown)
+    table.handed_aliases(text, shown, placed)
 }
 
 /// What Replace Known Names in Clipboard gives.
@@ -37,9 +39,14 @@ pub struct Replaced {
 
 /// Replace Known Names in Clipboard over `table` (#1955 Q3): `text` with
 /// each wording `table` knows replaced by its name's alias, and the aliases
-/// it carries; or, while a known word stays written out that no
-/// replacement covers, how many, and nothing leaves.
-pub fn clipboard(table: &NamesTable, text: &str) -> Result<Replaced, usize> {
+/// it carries, those it wrote and those `placed` in the document; or, while
+/// a known word stays written out that no replacement covers, how many, and
+/// nothing leaves.
+pub fn clipboard(
+    table: &NamesTable,
+    text: &str,
+    placed: &HashSet<String>,
+) -> Result<Replaced, usize> {
     let map = RestoreMap::from_names(table.views());
     let (replaced, at) = map.pseudonymized(text);
     let marks = Marks {
@@ -52,7 +59,7 @@ pub fn clipboard(table: &NamesTable, text: &str) -> Result<Replaced, usize> {
         0 => {
             let shown: Vec<(Range<usize>, NameId)> =
                 (at.into_iter()).map(|(range, _, id)| (range, id)).collect();
-            let aliases = carried(table, &replaced, &shown);
+            let aliases = carried(table, &replaced, &shown, placed);
             Ok(Replaced {
                 count: shown.len(),
                 text: replaced,

@@ -71,11 +71,7 @@ impl App {
             .unwrap()
             .id;
             if ready {
-                (vault.update_document(&id, |d| {
-                    d.scanned = true;
-                    d.set_ready(true);
-                }))
-                .unwrap();
+                mdoc_vault::test_support::ready_with_its_aliases(&vault, &id).unwrap();
             }
             id
         };

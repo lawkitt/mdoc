@@ -8,7 +8,7 @@ use crate::records::{HandedAlias, NameToken, Reply};
 use crate::replies::{self, Read, Votes};
 use mdoc_pii::names::NameId;
 use mdoc_pii::restore::{RestoreMap, RestoredText, Spelling, read_spellings};
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 /// What a table reads of a reply and of a text for AI.
 pub trait TableReplies {
@@ -16,10 +16,15 @@ pub trait TableReplies {
     /// each and the other live names of its group: first its replaced occurrences, `shown`, each a range of
     /// `markdown` and the name whose alias it shows there, which decide
     /// whatever surrounds them; then, outside them, a token written exactly
-    /// as its name's alias, current or earlier. A looser spelling or an
-    /// alias-shaped token naming no one is the document's own text, not an
-    /// alias handed out.
-    fn handed_aliases(&self, markdown: &str, shown: &[(Range<usize>, NameId)]) -> Vec<HandedAlias>;
+    /// as its name's alias, current or earlier, that is `placed`: one the
+    /// document's review shows in its text. Any other is the document's own
+    /// word, not an alias handed out.
+    fn handed_aliases(
+        &self,
+        markdown: &str,
+        shown: &[(Range<usize>, NameId)],
+        placed: &HashSet<String>,
+    ) -> Vec<HandedAlias>;
     /// `markdown` read by `votes` over this table (#1955 decision 9):
     /// `kept` binds the places it keeps, and each other alias names whom
     /// its records agree on ([`crate::replies::read`]).
@@ -35,7 +40,12 @@ pub trait TableReplies {
 }
 
 impl TableReplies for NamesTable {
-    fn handed_aliases(&self, markdown: &str, shown: &[(Range<usize>, NameId)]) -> Vec<HandedAlias> {
+    fn handed_aliases(
+        &self,
+        markdown: &str,
+        shown: &[(Range<usize>, NameId)],
+        placed: &HashSet<String>,
+    ) -> Vec<HandedAlias> {
         let mut handed: Vec<HandedAlias> = Vec::new();
         let mut add = |alias: &str, id: &str| {
             if !handed.iter().any(|seen| seen.alias == alias) {
@@ -58,7 +68,7 @@ impl TableReplies for NamesTable {
         for (range, id) in exact_aliases(self, markdown) {
             let inside =
                 (occurrences.iter()).any(|(r, _)| r.start < range.end && range.start < r.end);
-            if !inside {
+            if !inside && placed.contains(&markdown[range.clone()]) {
                 add(&markdown[range], &id);
             }
         }

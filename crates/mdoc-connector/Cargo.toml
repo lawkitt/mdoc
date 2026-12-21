@@ -28,6 +28,7 @@ mdoc-store = { path = "../mdoc-store" }
 mdoc-vault = { path = "../mdoc-vault" }
 
 [dev-dependencies]
+mdoc-vault = { path = "../mdoc-vault", features = ["test-support"] }
 tempfile = "3"
 
 [lints]

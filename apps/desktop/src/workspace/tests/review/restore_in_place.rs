@@ -131,6 +131,17 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
             }
             view.review_changed(cx);
         });
+        // It was sent with them, its review having placed each.
+        let mdoc_vault::Owner::Document(id) = &owner else {
+            unreachable!("an Unfiled document")
+        };
+        let placed = identities.iter().map(|e| e.alias.clone()).collect();
+        let sent = mdoc_vault::Exit::AsIs {
+            document: id,
+            text: sent,
+            placed: &placed,
+        };
+        vault.exit(sent).unwrap();
         open_share(&view, cx);
         fill(&view, &read("reply.md"), cx);
         assert_eq!(reply_view_text(&view, cx), read("expected.md"), "{name}");

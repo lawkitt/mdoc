@@ -1,6 +1,7 @@
 - **An alias already written in your document is nobody's.** When a
   document's own text holds something like `PERSON_1` or `person 1`, no name
-  found there takes that alias, so a reply never puts a person in its place.
+  found there takes that alias, so a reply never puts a person in its place,
+  not even one another document of the Project calls by it.
   A custom alias can no longer look like one kept for personal documents,
   such as `NAME_P1` (#1962).
 - **Names keep their numbers when you file a document.** A number belongs to

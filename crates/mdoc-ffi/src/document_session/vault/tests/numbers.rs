@@ -65,3 +65,128 @@ fn a_letter_begun_before_the_vault_opens_never_reads_as_another_s() {
     assert_eq!(read(own), "Ann Lee signed.");
     assert_ne!(read(SharedFrom::Project { id: lease }), "Bob Hart signed.");
 }
+
+/// Reader W on #2027: a letter of Lease says `PERSON_2` itself, and another
+/// letter there names Bob, who gets that number, or had it before the letter
+/// came. No exit of the first letter carries Bob, by hand, by the clipboard
+/// or for an AI, so a reply to it reads him nowhere.
+#[test]
+fn an_alias_a_letter_only_says_is_not_the_name_another_letter_gave_it_to() {
+    for moved in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        let says = "PERSON_2 called. Ann Lee signed.";
+        let home = (!moved).then_some(lease.as_str());
+        let bob = |first: &[&str]| {
+            for name in first {
+                saved(
+                    &vault,
+                    Some(&lease),
+                    &format!("{name} paid."),
+                    &[name],
+                    "Paid",
+                );
+            }
+        };
+        if moved {
+            bob(&["Carl Dunn", "Bob Hart"]);
+        }
+        let (session, letter) = saved(&vault, home, says, &["Ann Lee"], "Letter");
+        if moved {
+            drop(session);
+            (vault.move_document(letter.id.clone(), Some(lease.clone()), vec![])).unwrap();
+        } else {
+            bob(&["Bob Hart"]);
+        }
+        let held = vault.project_names(lease.clone()).unwrap();
+        let bobs = held.iter().find(|n| n.alias == "PERSON_2").unwrap();
+        assert_eq!(bobs.wordings, ["Bob Hart"], "moved {moved}");
+
+        let (session, _) = reopened(&vault, &letter.id);
+        let text = session.snapshot().unwrap().text;
+        session.record_copy(vault.clone(), text).unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        vault.text_for_ai(letter.id.clone()).unwrap();
+        let from = SharedFrom::Document {
+            id: letter.id.clone(),
+        };
+        let read = vault.restore_text(from, "PERSON_2 called.".into()).unwrap();
+        assert_eq!(read.text, "PERSON_2 called.", "moved {moved}");
+    }
+}
+
+/// Reader W on #2027: `device.enc` put back as an older copy, by a restored
+/// backup, or lost while a letter not saved yet holds a number, gives a
+/// number again. One of the two people it names takes another where they
+/// meet, and a reply to either's copy reads the other nowhere.
+#[test]
+fn a_number_given_twice_names_nobody_else_once_the_letters_meet() {
+    for lost in [false, true] {
+        let scratch = Scratch::new();
+        let device = scratch.path().join("vault/device.enc");
+        let open = || {
+            let vault = Vault::open(
+                scratch.path().join("vault").display().to_string(),
+                KEY.into(),
+            );
+            vault.unwrap()
+        };
+        let begun = |vault: &Arc<Vault>, who: &str| {
+            let letter = DocumentSession::in_vault(vault.clone());
+            letter
+                .import_text(format!("{who} signed."), who.into())
+                .unwrap();
+            propose(&letter, &[who]);
+            letter.replace_all().unwrap();
+            letter
+        };
+        let kept = |vault: &Arc<Vault>, letter: &DocumentSession| {
+            let id = letter.save_into_vault(vault.clone()).unwrap().id;
+            let copy = letter.snapshot().unwrap().text;
+            letter.record_copy(vault.clone(), copy).unwrap();
+            id
+        };
+        let vault = open();
+        begun(&vault, "Zoe Hale");
+        let older = std::fs::read(&device).unwrap();
+        let ann = begun(&vault, "Ann Lee");
+        let first = (!lost).then(|| kept(&vault, &ann));
+        match lost {
+            true => std::fs::remove_file(&device).unwrap(),
+            false => std::fs::write(&device, older).unwrap(),
+        }
+        let vault = open();
+        if lost {
+            // Zoe's number was in no table either.
+            begun(&vault, "Cy Moss");
+        }
+        let bob = begun(&vault, "Bob Hart");
+        let second = kept(&vault, &bob);
+        let first = first.unwrap_or_else(|| kept(&vault, &ann));
+        let copy = |id: &String| {
+            let records = vault.store().records(id).unwrap();
+            records[0].aliases[0].alias.clone()
+        };
+        let texts = [&first, &second].map(copy);
+        assert_eq!(texts, ["PERSON_2", "PERSON_2"], "the number is given twice");
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        for id in [&first, &second] {
+            (vault.move_document(id.clone(), Some(lease.clone()), vec![])).unwrap();
+        }
+        let held = vault.project_names(lease.clone()).unwrap();
+        assert_ne!(held[0].alias, held[1].alias);
+        let others = [(&first, "Bob Hart"), (&second, "Ann Lee")];
+        for (letter, other) in others {
+            let own = SharedFrom::Document { id: letter.clone() };
+            let read = vault.restore_text(own, "PERSON_2 agrees.".into()).unwrap();
+            assert!(!read.text.contains(other), "lost {lost}: {}", read.text);
+        }
+        let all = SharedFrom::Project { id: lease };
+        let read = vault.restore_text(all, "PERSON_2 agrees.".into()).unwrap();
+        assert_eq!(
+            read.text, "PERSON_2 agrees.",
+            "lost {lost}: it may be either"
+        );
+    }
+}

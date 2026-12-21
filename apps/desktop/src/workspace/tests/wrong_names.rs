@@ -706,6 +706,53 @@ fn arrival(was: &[NameRow], is: &[NameRow]) -> (bool, bool) {
     (into(false), into(true))
 }
 
+/// `old`, which had only come forgotten to the Project holding `was`, is
+/// live there as `new`: under the alias it had, with no word its document
+/// did not bring from `from`, and linked as it was there or into a name
+/// that is a person of its group there.
+fn came_back(
+    old: &NameRow,
+    new: &NameRow,
+    was: &[NameRow],
+    from: &[NameRow],
+) -> Result<(), String> {
+    let root = |rows: &[NameRow], id: &str| {
+        let mut id = id.to_string();
+        for _ in rows {
+            let next = rows.iter().find(|row| row.id == id);
+            let Some(next) = next.and_then(|row| row.merged_into.clone()) else {
+                break;
+            };
+            id = next;
+        }
+        id
+    };
+    let group = |rows: &[NameRow], id: &str| -> Vec<NameRow> {
+        let of = root(rows, id);
+        (rows.iter().filter(|row| root(rows, &row.id) == of))
+            .cloned()
+            .collect()
+    };
+    let people = |rows: &[NameRow]| -> BTreeSet<usize> { rows.iter().flat_map(names_in).collect() };
+    let brought = from.iter().find(|row| row.id == old.id);
+    let words = brought.map_or(&[][..], |row| &row.originals);
+    let own = group(from, &old.id);
+    let same = match &new.merged_into {
+        None => true,
+        Some(to) => {
+            own.iter().any(|row| row.id == *to)
+                || !people(&group(was, to)).is_disjoint(&people(&own))
+        }
+    };
+    if new.alias == old.alias && new.originals.iter().all(|word| words.contains(word)) && same {
+        return Ok(());
+    }
+    Err(format!(
+        "a move brought {} back as {} {:?}, linked to {:?}, from {brought:?}",
+        old.alias, new.alias, new.originals, new.merged_into
+    ))
+}
+
 /// What [`Run::check_held`] compares.
 struct Held {
     names: BTreeMap<String, Vec<NameRow>>,
@@ -1587,6 +1634,12 @@ impl Run<'_> {
                 // brings its links (names-moves.md, Admitting).
                 let held = (self.world.live).contains(&(project.clone(), old.id.clone()));
                 if old.originals.is_empty() && !new.originals.is_empty() && !held {
+                    let from = match before.places.get(document) {
+                        Some(Some(left)) => before.names.get(left),
+                        _ => before.unfiled.get(document),
+                    };
+                    let from = from.map_or(&[][..], Vec::as_slice);
+                    came_back(old, new, was, from)?;
                     continue;
                 }
                 // A name of the same id takes the wordings brought that it

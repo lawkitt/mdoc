@@ -434,9 +434,10 @@ impl DocumentSession {
     /// before its first save, the session keeps them for that save. Call it
     /// once the copy is made.
     pub fn record_copy(&self, vault: Arc<Vault>, text: String) -> Result<(), CoreError> {
-        let id = {
+        let (id, placed) = {
             let mut guard = self.lock_document();
             let document = guard.as_mut().ok_or_else(no_document)?;
+            let placed = document.review.review.placed_aliases();
             if document.review.keep_exit(&text) {
                 return Ok(());
             }
@@ -444,13 +445,13 @@ impl DocumentSession {
                 return Ok(());
             };
             match (&place.id, &place.project) {
-                (Some(id), _) => id.clone(),
+                (Some(id), _) => (id.clone(), placed),
                 // In a Project, not saved yet: read over its table, whose
                 // ids the first save keeps.
                 (None, Some(project)) => {
                     let owner = mdoc_vault::Owner::Project(project.clone());
                     let table = vault.store().names(&owner)?.table();
-                    let aliases = mdoc_vault::exits::carried(&table, &text, &[]);
+                    let aliases = mdoc_vault::exits::carried(&table, &text, &[], &placed);
                     document.review.keep_aliases(aliases);
                     return Ok(());
                 }
@@ -460,6 +461,7 @@ impl DocumentSession {
         let exit = mdoc_vault::Exit::AsIs {
             document: &id,
             text: &text,
+            placed: &placed,
         };
         vault.store().exit(exit)?;
         Ok(())

@@ -90,8 +90,10 @@ pub struct HandedAlias {
   and headings too; `Exit::Clipboard` the clipboard replace (Q3);
   `Exit::AsIs` a hand copy, Copy text or Export text, never refused. A
   document not saved yet keeps its records for its first save.
-- A record holds each alias the text shows with its name's id, never
-  text, a wording, a title or a time; one already kept is not added. One
+- A record holds each alias the document's review shows in the text, with
+  its name's id. Any other alias there is the document's own word and names
+  no one, whoever the table gave it to. It holds no text, wording, title
+  or time; one already kept is not added. One
   commit writes it to its owner's file (the document's own while
   Unfiled) and its document's.
 - Only a delete removes one: a document's delete its file, a Project's

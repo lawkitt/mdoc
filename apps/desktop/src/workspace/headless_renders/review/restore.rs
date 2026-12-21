@@ -183,6 +183,7 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
         let copy = mdoc_vault::Exit::AsIs {
             document: &document.id,
             text: sent,
+            placed: &mdoc_pii::restore::aliases_in(sent),
         };
         vault.exit(copy).map_err(|e| e.to_string())?;
         let reply = vault

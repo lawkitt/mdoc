@@ -336,7 +336,8 @@ impl DocumentView {
         text: &str,
     ) -> Option<Result<mdoc_vault::exits::Replaced, usize>> {
         let table = self.pii.memory_names()?.table();
-        let replaced = mdoc_vault::exits::clipboard(&table, text);
+        let replaced =
+            mdoc_vault::exits::clipboard(&table, text, &self.pii.review.placed_aliases());
         if let Ok(done) = &replaced {
             self.pii.keep_exit(done.aliases.clone());
         }
@@ -346,7 +347,12 @@ impl DocumentView {
     /// carried over its table in memory, kept for its first save.
     pub(crate) fn keep_left(&mut self, text: &str) {
         if let Some(names) = self.pii.memory_names() {
-            let aliases = mdoc_vault::exits::carried(&names.table(), text, &[]);
+            let aliases = mdoc_vault::exits::carried(
+                &names.table(),
+                text,
+                &[],
+                &self.pii.review.placed_aliases(),
+            );
             self.pii.keep_exit(aliases);
         }
     }

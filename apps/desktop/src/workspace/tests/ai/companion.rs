@@ -49,6 +49,7 @@ fn name_anna(fixture: &Fixture) {
         &["Anna Petrova"],
         "PERSON_1",
     );
+    mdoc_vault::test_support::ready_with_its_aliases(&vault, &fixture.lease_doc).unwrap();
     vault.flush().unwrap();
 }
 

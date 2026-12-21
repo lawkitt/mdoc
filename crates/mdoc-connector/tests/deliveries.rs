@@ -72,12 +72,7 @@ impl Fixture {
     /// A document saved as the review saves a Ready text.
     fn ready(&self, project: Option<&str>, title: &str, markdown: &str) -> String {
         let id = self.draft(project, title, markdown);
-        (self.vault)
-            .update_document(&id, |d| {
-                d.scanned = true;
-                d.set_ready(true);
-            })
-            .unwrap();
+        mdoc_vault::test_support::ready_with_its_aliases(&self.vault, &id).unwrap();
         id
     }
 
@@ -439,6 +434,7 @@ fn a_delivered_alias_no_read_carried_restores_no_one_until_it_is_named() {
     let copy = mdoc_vault::Exit::AsIs {
         document: &memo,
         text: "PERSON_2 wrote.",
+        placed: &["PERSON_2".to_string()].into(),
     };
     f.vault.exit(copy).unwrap();
     let delivered = f

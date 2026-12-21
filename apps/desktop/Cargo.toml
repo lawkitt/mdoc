@@ -222,6 +222,7 @@ gpui = { workspace = true, features = ["test-support"] }
 # Tests never ask the OS for the build's signature or the Vault key: those
 # calls panic (development.md, Tests and OS services; ADR 0095).
 mdoc-store = { path = "../../crates/mdoc-store", features = ["deny-os-services"] }
+mdoc-vault = { path = "../../crates/mdoc-vault", features = ["test-support"] }
 # Decodes the recovery key's QR as painted (approved, #1492 decision 10).
 rqrr = { version = "0.11", default-features = false }
 # Locks fixtures for the password card's tests.

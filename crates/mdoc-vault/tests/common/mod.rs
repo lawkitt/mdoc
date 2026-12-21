@@ -125,10 +125,29 @@ pub fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
     project
 }
 
+/// The aliases Document `document`'s review places in its text, for one that
+/// names everyone of its table.
+pub fn placed(vault: &Vault, document: &str) -> std::collections::HashSet<String> {
+    let owner = match vault.document(document).unwrap().project {
+        Some(project) => Owner::Project(project),
+        None => Owner::Document(document.into()),
+    };
+    let table = vault.names(&owner).unwrap().table();
+    (table.names.iter())
+        .flat_map(|name| std::iter::once(&name.alias).chain(&name.earlier))
+        .cloned()
+        .collect()
+}
+
 /// A hand copy of `text` from Document `document`, recorded as an exit: a
 /// reply restores only an alias an exit carried (#1955 decision 9).
 pub fn copied(vault: &Vault, document: &str, text: &str) {
-    let exit = mdoc_vault::Exit::AsIs { document, text };
+    let placed = placed(vault, document);
+    let exit = mdoc_vault::Exit::AsIs {
+        document,
+        text,
+        placed: &placed,
+    };
     vault.exit(exit).unwrap();
 }
 
