@@ -676,7 +676,8 @@ impl Workspace {
                 }
             }
             Err(error) => {
-                self.notices.post(text::could_not_promote(error));
+                self.notices
+                    .post(text::could_not_promote(crate::i18n::message(error)));
             }
         }
         cx.notify();

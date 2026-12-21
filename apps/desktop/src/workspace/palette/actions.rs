@@ -183,11 +183,14 @@ impl Workspace {
                     let grid = table::TABLE.iter().copied().flatten();
                     let grid = grid.filter(|_| editor.can_edit_table());
                     let commands = formats.chain([&&table::INSERT_TABLE]).chain(grid);
-                    rows.extend(commands.map(|command| Row {
-                        section: text::FORMAT,
-                        label: crate::i18n::t(command.label).into(),
-                        detail: (editor.is_on(&*command.action())).then(|| text::FORMAT_ON.into()),
-                        command: Command::Format(command),
+                    rows.extend(commands.map(|command| {
+                        Row {
+                            section: text::FORMAT,
+                            label: crate::i18n::t(command.label).into(),
+                            detail: (editor.is_on(&*command.action()))
+                                .then(|| crate::i18n::t(text::FORMAT_ON).into()),
+                            command: Command::Format(command),
+                        }
                     }));
                 }
             }

@@ -608,6 +608,7 @@ impl Workspace {
             Self::quit_cancelled(cx);
             crate::shelf::menu_bar::reveal_if_hidden(window, cx);
         }
+        let error = crate::i18n::message(error);
         if let Target::Project(id, _) = target {
             let name = (self.projects.project(id)).map_or_else(String::new, |p| p.name.clone());
             self.notices.post(text::project_not_saved(&name, &error));

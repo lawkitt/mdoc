@@ -82,7 +82,12 @@ pub(crate) const IMPORT_AGAIN: &str = "Import Again";
 pub(crate) fn could_not_import(failed: &[(String, String)]) -> String {
     let names: Vec<_> = failed
         .iter()
-        .map(|(name, error)| format!("{name} ({error})"))
+        .map(|(name, error)| {
+            format!(
+                "{name} ({})",
+                crate::i18n::translation(error).unwrap_or(error)
+            )
+        })
         .collect();
     crate::i18n::phrase("Could not import: {items}", &[("items", &names.join(", "))])
 }
