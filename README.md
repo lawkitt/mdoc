@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Prepare sensitive documents for AI.</strong><br>
-  Replace names and contact details with aliases on your device. Restore them in the reply.
+  Swap names for aliases on your device. Restore them in the reply.
 </p>
 
 <p align="center">
