@@ -149,6 +149,21 @@ final class SelectionCopyTests: XCTestCase {
         XCTAssertEqual(written.copies.last?.marked, true)
     }
 
+    /// Reader AA on #2027, AA1: a copy carries the names its text had, though
+    /// the document changed before the copy was recorded.
+    func testACopyCarriesTheNamesItsTextHadWhenItWasTaken() async throws {
+        let model = try model()
+        model.replaceAllPending()
+        let copied = "Write to EMAIL_1"
+        let line = try range(of: copied, in: model)
+        let copy = model.copySelection(copied, at: line, write: Written().write)
+        model.undo()
+        XCTAssertTrue(model.snapshot.markdown.contains(Self.email))
+        await copy.value
+        let reply = try model.session.restoreReply("EMAIL_1 bounced.")
+        XCTAssertEqual(reply.reply?.restored.text, "\(Self.email) bounced.")
+    }
+
     /// The check is about the bytes copied: text the core no longer holds
     /// there (edit mode's typing, an undo) copies marked.
     func testACopyOfOtherTextThanTheCoresIsMarked() async throws {

@@ -88,8 +88,9 @@ pub struct HandedAlias {
   the text carried. A refusal records nothing. `Exit::Copy` is Copy for
   AI, Share and the shelf; `Exit::Connector` a connected app's read, label
   and headings too; `Exit::Clipboard` the clipboard replace (Q3);
-  `Exit::AsIs` a hand copy, Copy text or Export text, never refused. A
-  document not saved yet keeps its records for its first save.
+  `Exit::AsIs` a hand copy, Copy text or Export text, read as it is
+  taken, never refused. Before its first save a document keeps its
+  records, each made where it then was.
 - A record holds each alias the document's review shows in the text, with
   its name's id. Any other alias there, in any spelling, is the document's
   own word: held as no one's, so a reply reads it as no one; not held where

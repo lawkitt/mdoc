@@ -105,7 +105,7 @@ pub(crate) struct ReviewText {
     rendered: u64,
     /// The aliases each exit carried before its first save, read over its
     /// stand-in: that save records them under the table it joins.
-    unsaved_exits: Vec<Vec<mdoc_vault::HandedAlias>>,
+    unsaved_exits: Vec<mdoc_vault::exits::Unsaved>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -170,7 +170,10 @@ impl ReviewText {
         // mark Undo took back left its name in the stand-in only.
         let mut used = referred(&saved);
         // A name an exit before this save carried comes: its record names it.
-        used.extend((self.unsaved_exits.iter().flatten()).filter_map(|h| h.name.clone()));
+        used.extend(
+            (self.unsaved_exits.iter().flat_map(|exit| &exit.aliases))
+                .filter_map(|handed| handed.name.clone()),
+        );
         let table = local.table();
         let all = &table.names;
         loop {
@@ -287,24 +290,38 @@ impl ReviewText {
             return false;
         };
         let table = local.table();
-        self.keep_exit_over(&table, text);
+        self.keep_exit_over(None, &table, text);
         true
     }
 
-    /// [`Self::keep_exit`] over `table`, its Project's, which it is not
-    /// saved in yet.
-    pub(crate) fn keep_exit_over(&mut self, table: &mdoc_vault::names::NamesTable, text: &str) {
+    /// [`Self::keep_exit`] over `table`: that of `project`, which it joined
+    /// and is not saved in yet, or its stand-in.
+    pub(crate) fn keep_exit_over(
+        &mut self,
+        project: Option<String>,
+        table: &mdoc_vault::names::NamesTable,
+        text: &str,
+    ) {
         let placed = self.review.placed_aliases();
-        let before = self.unsaved_exits.iter().flatten();
+        let before = self.unsaved_exits.iter().flat_map(|exit| &exit.aliases);
         let aliases = mdoc_vault::exits::carried(table, text, &[], &placed, before);
-        if !aliases.is_empty() && !self.unsaved_exits.contains(&aliases) {
-            self.unsaved_exits.push(aliases);
+        let exit = mdoc_vault::exits::Unsaved { project, aliases };
+        if !exit.aliases.is_empty() && !self.unsaved_exits.contains(&exit) {
+            self.unsaved_exits.push(exit);
         }
     }
 
-    /// The exits kept for the first save, taken to be recorded.
-    pub(crate) fn take_unsaved_exits(&mut self) -> Vec<Vec<mdoc_vault::HandedAlias>> {
-        std::mem::take(&mut self.unsaved_exits)
+    /// The exits kept for the first save recorded by `record`, which keeps
+    /// them for the next save when it fails.
+    pub(crate) fn record_unsaved_exits<E>(
+        &mut self,
+        record: impl FnOnce(&[mdoc_vault::exits::Unsaved]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if !self.unsaved_exits.is_empty() {
+            record(&self.unsaved_exits)?;
+            self.unsaved_exits.clear();
+        }
+        Ok(())
     }
 
     /// The review asks `door` for its names from now on.

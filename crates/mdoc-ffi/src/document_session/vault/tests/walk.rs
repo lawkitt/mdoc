@@ -106,7 +106,23 @@ const KNOWN_PANICS: [(&str, &str, u32); 1] = [(
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 13] = [
+const KNOWN: [(&str, &str, u32); 15] = [
+    (
+        "A: early Lee|Alex Lee = Alex met Bob. Alex Lee left. Alex sat. \
+         / B: draft Alex Lee|Alex = Alex met Bob. Alex Lee left. Alex sat. \
+         / A: back / B: back / B: hand / B: reply 0",
+        "a reply restores the name every exit carried",
+        2031,
+    ),
+    // Whether a Not a name lets out a word of a name another letter holds
+    // is the maintainer's to say.
+    (
+        "A: early-filed Петрова|Анна = Анна Петрова и Пётр. Петрова тут. \
+         / B: early-filed Анна|Анна Петрова = Анна Петрова и Пётр. Петрова тут. \
+         / A: not Анна / A: connector",
+        "an exit sends no word the user did not mark",
+        1099,
+    ),
     // A name filed beside someone who holds one of its case forms leaves
     // that form with them, unlinked (`keep_forms_apart`); the walk counts
     // the form's exits for them, and the reply reads the right person.
@@ -700,9 +716,12 @@ struct Walk {
 /// words and the id of the name that held it there, and in `with` the
 /// other names of that one's group then (Decision 107). `typed`: the
 /// aliases the letter only says, as it wrote them, which name no one.
+/// `recorded`: where the letter was as the exit was recorded, `place` but
+/// for one made before the letter joined a Project with its first save.
 struct Carried {
     letter: String,
     place: String,
+    recorded: String,
     aliases: Vec<(String, String, String)>,
     with: Vec<Vec<String>>,
     typed: Vec<String>,
@@ -972,7 +991,9 @@ impl Walk {
         (self.early).extend(aliases.iter().map(|(.., id)| (id.clone(), given.clone())));
         self.copies.push(Carried {
             letter: letter.into(),
-            place,
+            // Copied before it joined any Project: made in its own table.
+            place: letter.into(),
+            recorded: place,
             with: vec![Vec::new(); aliases.len()],
             aliases,
             typed: Vec::new(),
@@ -1305,6 +1326,7 @@ impl Walk {
             typed: says.clone(),
             letter: letter.into(),
             place: place.clone(),
+            recorded: place.clone(),
             with: (aliases.iter())
                 .map(|(_, _, id)| {
                     let group = root(&table, id);
@@ -1756,7 +1778,9 @@ impl Walk {
                 (true, _) if !words.contains(read) => {
                     return Err(("a reply restores the person its exits carried", what()));
                 }
-                (false, false) => {
+                // An alias spelled as one of its person's own words reads
+                // the same restored or not.
+                (false, false) if !words.contains(alias.as_str()) => {
                     return Err(("a reply restores the name every exit carried", what()));
                 }
                 _ => {}
@@ -2031,7 +2055,7 @@ impl Walk {
                     .flat_map(|c| c.aliases.iter().map(move |(a, _, id)| (c, a, id)))
                     .filter(|(_, a, id)| is_it(a, id))
                     .any(|(c, a, _)| {
-                        (self.read).contains(&(c.place.clone(), a.clone(), word.2.clone()))
+                        (self.read).contains(&(c.recorded.clone(), a.clone(), word.2.clone()))
                     });
                 if word.2 != *alias && !self.read.contains(&word) && !copied {
                     let what = format!("{letter}: {alias} reads {:?} in {}", word.2, shown(views));

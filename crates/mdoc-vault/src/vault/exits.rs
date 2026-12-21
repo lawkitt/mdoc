@@ -259,20 +259,26 @@ impl Vault {
     }
 
     /// The exits Document `document` made before its first save, each the
-    /// aliases [`exits::carried`] read then over its own table, whose ids
-    /// its first save kept: recorded now, under the table it joined.
+    /// aliases [`exits::carried`] read then, whose ids its first save kept:
+    /// recorded now, each as made where the document was as it left. One
+    /// from before it joined a Project is made under the document alone, as
+    /// one of an Unfiled document moved there later is.
     pub fn record_unsaved(
         &self,
         document: &str,
-        exits: Vec<Vec<HandedAlias>>,
+        exits: &[exits::Unsaved],
     ) -> Result<(), VaultError> {
         if !is_id(document) {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
-        let owner = owner_of(&self.document(document)?);
-        for aliases in exits {
-            self.record_exit(&lock, &owner, document, aliases, None)?;
+        let home = self.document(document)?.project;
+        for exit in exits {
+            let owner = match &exit.project {
+                Some(project) if home.as_ref() == Some(project) => Owner::Project(project.clone()),
+                _ => Owner::Document(document.to_string()),
+            };
+            self.record_exit(&lock, &owner, document, exit.aliases.clone(), None)?;
         }
         Ok(())
     }

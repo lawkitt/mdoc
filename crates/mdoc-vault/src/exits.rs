@@ -43,6 +43,16 @@ pub fn carried<'a>(
     handed
 }
 
+/// An exit of a document not saved yet, kept for its first save.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsaved {
+    /// The Project the document was in as the text left; `None` for none,
+    /// whichever it has joined since: an alias of its own table then is not
+    /// one of that Project's (reader AA on #2027, AA5).
+    pub project: Option<String>,
+    pub aliases: Vec<HandedAlias>,
+}
+
 /// What Replace Known Names in Clipboard gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Replaced {

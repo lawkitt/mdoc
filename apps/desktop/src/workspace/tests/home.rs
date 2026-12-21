@@ -5,7 +5,8 @@ use super::*;
 use std::time::SystemTime;
 
 /// What the Vault holds: its summaries, and every file under its root with
-/// its length and modified time, but its exit records.
+/// its length and modified time, but its exit records and `manifest.enc`, a
+/// cache any write brings up to date once two seconds have passed.
 #[derive(Debug, PartialEq)]
 struct VaultState {
     documents: Vec<mdoc_vault::DocumentSummary>,
@@ -44,7 +45,7 @@ fn vault_state(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> VaultSta
             let meta = entry.metadata().unwrap();
             if meta.is_dir() {
                 walk(&entry.path(), files);
-            } else if !is_records(&entry.path()) {
+            } else if !is_records(&entry.path()) && entry.file_name() != "manifest.enc" {
                 files.push((entry.path(), meta.len(), meta.modified().unwrap()));
             }
         }

@@ -44,13 +44,14 @@ extension DocumentViewModel {
         _ text: String, at range: SourceRange?, write: @escaping CopyWriter = { SelectionCopy.write($0, marked: $1) }
     ) -> Task<Void, Never> {
         let request = SelectionCopy.Request()
-        let session = session
+        // What leaves is recorded, as every exit is (#1955 decision 7): read
+        // now, with the text, as the document may change before it is written.
+        let record = session.readCopy(text)
         return Task { [weak self] in
             let check: SelectionCheck? = if let range, let self { await self.checkCopy(text, at: range) } else { nil }
             guard request.isLatest else { return }
             write(text, SelectionCopy.marked(check))
-            // What left is recorded, as every exit is (#1955 decision 7).
-            await Task.detached(priority: .utility) { session.recordCopy(text) }.value
+            if let record { await Task.detached(priority: .utility) { record() }.value }
         }
     }
 

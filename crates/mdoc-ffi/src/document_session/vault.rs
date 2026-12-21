@@ -436,40 +436,73 @@ impl DocumentSession {
     }
 
     /// `text` left the document as it is, a copy by hand (#1955 decision
-    /// 7): never refused. Saved, the Vault records the aliases it carried;
-    /// before its first save, the session keeps them for that save. Call it
-    /// once the copy is made.
-    pub fn record_copy(&self, vault: Arc<Vault>, text: String) -> Result<(), CoreError> {
+    /// 7): never refused. Reads the aliases it carries now: call it as the
+    /// text is taken, before anything can change the document, and write
+    /// what it gives ([`HandCopy::record`]) off the main thread. Before the
+    /// first save the session keeps them for that save, and nothing is left
+    /// to write.
+    pub fn read_copy(
+        &self,
+        vault: Arc<Vault>,
+        text: String,
+    ) -> Result<Option<Arc<HandCopy>>, CoreError> {
         let (id, placed) = {
             let mut guard = self.lock_document();
             let document = guard.as_mut().ok_or_else(no_document)?;
             let placed = document.review.review.placed_aliases();
             if document.review.keep_exit(&text) {
-                return Ok(());
+                return Ok(None);
             }
             let Some(place) = document.vault.as_ref() else {
-                return Ok(());
+                return Ok(None);
             };
             match (&place.id, &place.project) {
                 (Some(id), _) => (id.clone(), placed),
                 // In a Project, not saved yet: read over its table, whose
                 // ids the first save keeps.
                 (None, Some(project)) => {
+                    let project = project.clone();
                     let owner = mdoc_vault::Owner::Project(project.clone());
                     let table = vault.store().names(&owner)?.table();
-                    document.review.keep_exit_over(&table, &text);
-                    return Ok(());
+                    (document.review).keep_exit_over(Some(project), &table, &text);
+                    return Ok(None);
                 }
-                (None, None) => return Ok(()),
+                (None, None) => return Ok(None),
             }
         };
-        let exit = mdoc_vault::Exit::AsIs {
-            document: &id,
-            text: &text,
-            placed: &placed,
-        };
-        vault.store().exit(exit)?;
-        Ok(())
+        let (owner, aliases) = vault.store().read_exit(&id, &text, &placed)?;
+        Ok(Some(Arc::new(HandCopy {
+            vault,
+            document: id,
+            owner,
+            aliases,
+        })))
+    }
+}
+
+/// A hand copy of a saved document, read as its text was taken.
+#[derive(uniffi::Object)]
+pub struct HandCopy {
+    vault: Arc<Vault>,
+    document: String,
+    owner: Owner,
+    aliases: Vec<mdoc_vault::HandedAlias>,
+}
+
+#[uniffi::export]
+impl HandCopy {
+    /// Records what the copy carried, whatever changed since.
+    pub fn record(&self) -> Result<(), CoreError> {
+        let aliases = self.aliases.clone();
+        Ok((self.vault.store()).record_read(&self.document, &self.owner, aliases)?)
+    }
+}
+
+#[cfg(test)]
+impl DocumentSession {
+    /// A hand copy read and recorded at once.
+    pub(crate) fn record_copy(&self, vault: Arc<Vault>, text: String) -> Result<(), CoreError> {
+        (self.read_copy(vault, text)?).map_or(Ok(()), |copy| copy.record())
     }
 }
 
@@ -546,6 +579,10 @@ impl Document {
         // finding 3).
         if let Some(id) = place.id.clone() {
             if !self.review.stands_in() {
+                // Copies its first save could not record are tried again. One
+                // that still can't be keeps no text from being saved.
+                let _ = (self.review)
+                    .record_unsaved_exits(|exits| vault.store().record_unsaved(&id, exits));
                 return Ok(());
             }
             let owner = match &place.project {
@@ -555,8 +592,8 @@ impl Document {
             let door = vault.door_for(Some(&id), &owner)?;
             let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
             self.review.adopt(door, admit)?;
-            let exits = self.review.take_unsaved_exits();
-            return Ok(vault.store().record_unsaved(&id, exits)?);
+            let record = |exits: &_| vault.store().record_unsaved(&id, exits);
+            return Ok(self.review.record_unsaved_exits(record)?);
         }
         let store = vault.store();
         let new = NewDocument {
@@ -596,8 +633,8 @@ impl Document {
         let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
         self.review.adopt(door, admit)?;
         // The exits before this save, under the ids it kept.
-        let exits = self.review.take_unsaved_exits();
-        Ok(vault.store().record_unsaved(&created.id, exits)?)
+        let record = |exits: &_| vault.store().record_unsaved(&created.id, exits);
+        Ok(self.review.record_unsaved_exits(record)?)
     }
 
     /// The document is saved as it was when `pending` was taken.

@@ -1528,10 +1528,11 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try core { try ffi.checkSelection(vault: library.vault, range: range.textRange) }
     }
 
-    func recordCopy(_ text: String) {
-        // The text has left already: a record that can't be written
-        // leaves its aliases restoring no one.
-        try? core { try ffi.recordCopy(vault: library.vault, text: text) }
+    func readCopy(_ text: String) -> (@Sendable () -> Void)? {
+        // The text leaves all the same: a record that can't be read or
+        // written leaves its aliases restoring no one.
+        guard let copy = try? core({ try ffi.readCopy(vault: library.vault, text: text) }) else { return nil }
+        return { try? copy.record() }
     }
 
     func replaceSelection(_ range: SourceRange) throws -> SelectionReplacement {

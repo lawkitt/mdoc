@@ -1330,3 +1330,44 @@ fn a_hand_copy_records_its_aliases_as_they_were_copied(cx: &mut TestAppContext) 
         .collect();
     assert_eq!(client, [Some(anna)]);
 }
+
+/// Reader AA on #2027, AA3: Boris's alias, cut and pasted back in a document
+/// not saved yet, still means him there. A reply to the copies made on both
+/// sides of it reads him once the document is saved.
+#[gpui::test]
+fn an_alias_cut_and_pasted_before_the_first_save_still_names_its_person(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    tabs.update_in(cx, |tabs, window, cx| tabs.new_tab(window, cx));
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    let text = "Boris Ivanov paid. We agreed.";
+    let set = |cx: &mut VisualTestContext, range: std::ops::Range<usize>, with: &str| {
+        view.update(cx, |view, cx| {
+            (view.editor).update(cx, |editor, cx| editor.replace_range(range, with, cx))
+        });
+        cx.run_until_parked();
+    };
+    set(cx, 0..0, text);
+    view.update_in(cx, |view, window, cx| {
+        view.pii.set_reviewing(true);
+        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+        let review = view.pii.review_mut();
+        (review.add_manual(text, 0..12, mdoc_pii::Category::Person)).unwrap();
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    copy_text(&view, cx);
+    let cut = "PERSON_1 paid. ";
+    set(cx, 0..cut.len(), "");
+    let end = "We agreed.".len();
+    set(cx, end..end, " PERSON_1 paid.");
+    copy_text(&view, cx);
+    let vault = vault(&tabs, cx);
+    assert!(vault.documents().is_empty(), "not saved yet");
+    settle(cx);
+    let id = vault.documents()[0].id.clone();
+    let from = mdoc_vault::SharedFrom::Document(id);
+    let (read, _) = vault.restore_text(&from, "PERSON_1 came.").unwrap();
+    assert_eq!(read.text, "Boris Ivanov came.");
+}

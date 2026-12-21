@@ -288,13 +288,13 @@ fn an_alias_a_letter_only_said_is_no_one_whom_it_names_later() {
     }
 }
 
-/// Reader Z on #2027, Z1 and Z4: the desktop reads a hand copy's aliases as
-/// it is made and writes them later. One that only said `PERSON_1`, written
-/// after an exit that named Bob by it, a copy for AI or a hand copy, still
-/// names no one.
+/// Reader Z on #2027, Z1 and Z4, and reader AA, AA1: the apps read a hand
+/// copy's aliases as its text is taken and write them later. One that only
+/// said `PERSON_1`, written after the letter named Bob by it, still names no
+/// one: after a copy for AI, a hand copy, or his alias cut again.
 #[test]
 fn a_hand_copy_written_late_carries_what_it_read() {
-    for by_hand in [false, true] {
+    for then in ["copy for AI", "hand copy", "cut"] {
         let scratch = Scratch::new();
         let vault = vault(&scratch);
         let lease = vault.create_project("Lease".into()).unwrap().id;
@@ -302,31 +302,57 @@ fn a_hand_copy_written_late_carries_what_it_read() {
         let (_, paid) = saved(&vault, Some(&lease), "Bob Hart paid.", &bob, "Paid");
         let says = "PERSON_1 called. Ann Lee signed.";
         let (session, letter) = saved(&vault, Some(&lease), says, &["Ann Lee"], "Letter");
-        let id = letter.id.as_str();
-        let read = |session: &DocumentSession| {
-            let placed = (session.lock_document().as_ref().unwrap().review)
-                .review
-                .placed_aliases();
+        let read = || {
             let text = session.snapshot().unwrap().text;
-            vault.store().read_exit(id, &text, &placed).unwrap()
+            session.read_copy(vault.clone(), text).unwrap().unwrap()
         };
-        let (owner, aliases) = read(&session);
+        let first = read();
         typed(&session, " Bob Hart paid.");
         propose(&session, &bob);
         session.replace_all().unwrap();
         session.save_pending_into_vault(vault.clone()).unwrap();
-        if by_hand {
-            let (owner, aliases) = read(&session);
-            vault.store().record_read(id, &owner, aliases).unwrap();
+        if then == "hand copy" {
+            read().record().unwrap();
         } else {
-            vault.text_for_ai(id.into()).unwrap();
+            vault.text_for_ai(letter.id.clone()).unwrap();
         }
-        vault.store().record_read(id, &owner, aliases).unwrap();
+        if then == "cut" {
+            let shown = session.snapshot().unwrap().text;
+            (session.type_text(at(&shown, " PERSON_1 paid.", 0), String::new())).unwrap();
+            session.save_pending_into_vault(vault.clone()).unwrap();
+        }
+        first.record().unwrap();
         vault.text_for_ai(paid.id).unwrap();
-        let from = SharedFrom::Document { id: id.into() };
+        let from = SharedFrom::Document { id: letter.id };
         let read = vault.restore_text(from, "PERSON_1 called.".into()).unwrap();
-        assert_eq!(read.text, "PERSON_1 called.", "by hand {by_hand}");
+        assert_eq!(read.text, "PERSON_1 called.", "then {then}");
     }
+}
+
+/// Reader AA on #2027, AA5: a letter begun before the Vault names Bob as
+/// `PERSON_1`, who is Carl in Lease, is copied and joins Lease with its
+/// first save. A reply shared from Lease, where Carl's letter was never
+/// copied, does not read Bob for Carl's alias; one to the letter does.
+#[test]
+fn a_copy_before_a_letter_joined_a_project_names_no_one_there() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let carl = ["Carl Dunn"];
+    let (memo, _) = saved(&vault, Some(&lease), "Carl Dunn paid.", &carl, "Carl");
+    assert_eq!(memo.snapshot().unwrap().text, "PERSON_1 paid.");
+    let letter = session("Bob Hart called.", "Letter");
+    propose(&letter, &["Bob Hart"]);
+    let text = letter.replace_all().unwrap().text;
+    assert_eq!(text, "PERSON_1 called.");
+    letter.record_copy(vault.clone(), text).unwrap();
+    letter.join_project(vault.clone(), lease.clone()).unwrap();
+    let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    let read = |from, reply: &str| vault.restore_text(from, reply.into()).unwrap().text;
+    let in_lease = read(SharedFrom::Project { id: lease }, "PERSON_1 paid.");
+    assert_eq!(in_lease, "PERSON_1 paid.");
+    let to_letter = read(SharedFrom::Document { id }, "PERSON_1 came.");
+    assert_eq!(to_letter, "Bob Hart came.");
 }
 
 /// Reader Z on #2027, Z2b: a letter that carried Bob as `PERSON_1` is filed
@@ -382,6 +408,68 @@ fn an_alias_cut_and_pasted_in_its_letter_still_names_its_person() {
     let from = SharedFrom::Document { id: letter.id };
     let read = vault.restore_text(from, format!("{bob} agreed.")).unwrap();
     assert_eq!(read.text, "Bob Hart agreed.");
+}
+
+/// Reader AA on #2027, AA3: the same before the letter's first save, whether
+/// it is in its Project yet or joins it with that save.
+#[test]
+fn an_alias_cut_and_pasted_before_the_first_save_still_names_its_person() {
+    for joined in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let lease = vault.create_project("Lease".into()).unwrap().id;
+        let letter = session("Bob Hart paid. Ann Lee signed.", "Letter");
+        let join = || letter.join_project(vault.clone(), lease.clone()).unwrap();
+        if joined {
+            join();
+        }
+        propose(&letter, &["Bob Hart", "Ann Lee"]);
+        letter.replace_all().unwrap();
+        let copy = || {
+            let text = letter.snapshot().unwrap().text;
+            letter.record_copy(vault.clone(), text.clone()).unwrap();
+            text
+        };
+        let shown = copy();
+        let bob = shown.split(' ').next().unwrap().to_owned();
+        let cut = format!("{bob} paid. ");
+        (letter.type_text(at(&shown, &cut, 0), String::new())).unwrap();
+        typed(&letter, &format!(" {bob} paid."));
+        copy();
+        if !joined {
+            join();
+        }
+        let id = letter.save_into_vault(vault.clone()).unwrap().id;
+        let from = SharedFrom::Document { id };
+        let read = vault.restore_text(from, format!("{bob} agreed.")).unwrap();
+        assert_eq!(read.text, "Bob Hart agreed.", "joined {joined}");
+    }
+}
+
+/// Reader AA on #2027: a first save that can't record the copies made before
+/// it keeps them, and the next save records them, so a reply to one still
+/// reads its person.
+#[test]
+fn copies_a_first_save_could_not_record_are_recorded_by_the_next() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Bob Hart paid.", "Letter");
+    letter.join_project(vault.clone(), lease).unwrap();
+    propose(&letter, &["Bob Hart"]);
+    let text = letter.replace_all().unwrap().text;
+    letter.record_copy(vault.clone(), text.clone()).unwrap();
+    let records = scratch.path().join("vault/records");
+    // A file where the folder of Projects' records goes refuses the write.
+    std::fs::write(&records, "").unwrap();
+    let refused = letter.save_into_vault(vault.clone());
+    std::fs::remove_file(&records).unwrap();
+    assert!(refused.is_err());
+    let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    let read = vault
+        .restore_text(SharedFrom::Document { id }, text)
+        .unwrap();
+    assert_eq!(read.text, "Bob Hart paid.");
 }
 
 /// #2005: a surname filed as a form of a name another letter holds, which
