@@ -17,7 +17,7 @@ pub use deliveries::{Delivered, NewDelivery};
 pub use exits::{Exit, Exited};
 pub use export::{Exported, ORIGINALS};
 pub use moves::{Move, MoveUndo, Moved, ProjectDocuments};
-pub use readiness::{AiRead, AiText, ReadAt, Readiness};
+pub use readiness::{AiRead, AiText, ReadAt, Readiness, WrittenOut};
 pub use replies::{ReplyChoice, ReplyHandle};
 pub use staging::StagedImport;
 

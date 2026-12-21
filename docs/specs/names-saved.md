@@ -95,6 +95,14 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   a name (reader O on #2014). A bare category token ("BANK") is neither
   counted nor proposed. A lone word counts and is not proposed: as a find
   it would be a name of its own.
+- Where the review shows nothing to act on, the refusal names the step
+  that clears what the check counts first (`Vault::written_out`, #1961).
+  A wording replaced only in part: on the iPhone, Fix the words of the
+  alias inside it; on the desktop, Review again on that alias, then
+  replace all of it. A whole wording a review opened now would propose:
+  on the desktop, close and reopen the document; on the iPhone, Review
+  opens it again. A wording around the document's own Not a name or
+  Keep, and a lone word, name no step yet (#2018).
 - An Undo of a Replace leaves the mark: the occurrence is a proposal
   again. An Undo of a hand mark hands back the name the mark made: its
   wording is held taken back, nobody's, so the word is as it was, known

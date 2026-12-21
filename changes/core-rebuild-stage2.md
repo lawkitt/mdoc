@@ -19,6 +19,12 @@
   Replace Known Names in Clipboard no longer writes a partial result: while
   a known name would stay written out, it changes nothing and says how
   many (#1961).
+- **A refusal says what to do when the review shows nothing.** A copy
+  stopped by a known name that the review shows nothing of now says so.
+  For a name hidden only in part, it names the name and says to choose
+  Review again on its alias, then replace all of it. For a name written
+  out whole, it says to close and reopen the document, which proposes it
+  (#1961).
 - **A reply restores only what a copy carried.** An alias in an AI reply
   restores the person the copies that left gave it to, and no one when no
   copy carried it, the copies gave it to different people, or it was sent

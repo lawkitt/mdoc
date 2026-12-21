@@ -749,11 +749,25 @@ impl RestoreMap {
         self.leftover_aliases(text, excused, replaced).len()
     }
     /// The names a known wording in `text` names that a replaced occurrence
-    /// covers in part, the rest of it written out with a word that reads as
-    /// a name (#2001): "12 Harbour Street, ADDRESS_1" for "12 Harbour
-    /// Street, Leeds" where "Leeds" alone was replaced. A title, a short or
-    /// a lowercase word left is no name ("Mr PERSON_1").
+    /// covers in part ([`Self::partly_covered`]).
     fn partly_replaced<'a>(&'a self, text: &str, marks: &Marks<'_>) -> HashSet<&'a str> {
+        (self.partly_covered(text, marks).into_iter())
+            .map(|(index, ..)| self.identities[self.shown[index]].alias.as_str())
+            .collect()
+    }
+    /// Each known wording in `text` that a replaced occurrence covers in
+    /// part, by the wording it stands for, or by any part of the known one
+    /// where that is unknown (a forgotten name's), the rest of it written
+    /// out with a word that reads as a name (#2001): "12 Harbour Street,
+    /// ADDRESS_1" for "12 Harbour Street, Leeds" where "Leeds" alone was
+    /// replaced. A title, a short or a lowercase word left is no name ("Mr
+    /// PERSON_1"). Each with its identity's index, the wording, and the
+    /// replaced occurrence's range.
+    fn partly_covered<'a>(
+        &'a self,
+        text: &str,
+        marks: &Marks<'_>,
+    ) -> Vec<(usize, &'a str, Range<usize>)> {
         let covered = |at: usize| {
             (marks.replaced.iter()).any(|(range, _)| range.contains(&at))
                 || (marks.excused.iter()).any(|range| range.contains(&at))
@@ -763,18 +777,17 @@ impl RestoreMap {
                 && !word.starts_with(char::is_lowercase)
                 && !super::identities::TITLES.contains(&word.to_lowercase().as_str())
         };
-        let mut found = HashSet::new();
+        let mut found = Vec::new();
         for (index, identity) in self.identities.iter().enumerate() {
             if matches!(identity.category, Category::Url | Category::Email) {
                 continue;
             }
             for wording in &identity.originals {
                 for (range, original) in &marks.replaced {
-                    if wording.as_ref() == *original || original.is_empty() {
+                    if wording.as_ref() == *original {
                         continue;
                     }
-                    for (at, _) in wording.match_indices(original) {
-                        let (prefix, suffix) = (&wording[..at], &wording[at + original.len()..]);
+                    for (prefix, suffix) in around(wording, original) {
                         let fits = text[..range.start].ends_with(prefix)
                             && text[range.end..].starts_with(suffix);
                         if !fits {
@@ -790,7 +803,7 @@ impl RestoreMap {
                         let named = (rest.split(|c: char| !c.is_alphanumeric()))
                             .any(|word| !word.is_empty() && name_like(word));
                         if named {
-                            found.insert(self.identities[self.shown[index]].alias.as_str());
+                            found.push((index, wording.as_ref(), range.clone()));
                         }
                     }
                 }
@@ -1095,6 +1108,26 @@ fn word_end(text: &str, at: usize) -> bool {
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
 }
+/// Each way `wording` reads as a prefix, `original`, then a suffix: where
+/// `original` is empty, unknown, each split of it around a part of at
+/// least one character.
+fn around<'w>(wording: &'w str, original: &str) -> Vec<(&'w str, &'w str)> {
+    if !original.is_empty() {
+        return (wording.match_indices(original))
+            .map(|(at, _)| (&wording[..at], &wording[at + original.len()..]))
+            .collect();
+    }
+    let bounds: Vec<usize> = (wording.char_indices().map(|(at, _)| at))
+        .chain([wording.len()])
+        .collect();
+    let mut splits = Vec::new();
+    for (n, &start) in bounds.iter().enumerate() {
+        for &end in &bounds[n + 1..] {
+            splits.push((&wording[..start], &wording[end..]));
+        }
+    }
+    splits
+}
 
 /// What a document marked in a text as it leaves: each replaced occurrence
 /// (its range, holding an alias, and the wording it stands for), and each
@@ -1126,6 +1159,60 @@ pub fn unmarked(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> usize {
     let mut aliases = names.leftover_aliases(text, &marks.excused, &replaced);
     aliases.extend(names.partly_replaced(text, marks));
     aliases.len()
+}
+
+/// One thing [`unmarked`] counts in `text`, the first of its kind, by
+/// what lets the text leave (#1961).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WrittenOut {
+    /// A known wording a replaced occurrence covers only in part (#2001),
+    /// with that occurrence's range: Fix the words of it to cover the
+    /// wording.
+    PartlyHidden { wording: String, at: Range<usize> },
+    /// A whole known wording written out where no mark stands: a review
+    /// opened over the text proposes it.
+    Whole { wording: String },
+    /// A whole known wording around a word its Not a name or Keep excuses,
+    /// which no review proposes over that mark.
+    AroundMark { wording: String },
+    /// A lone word of a known name, which no review proposes.
+    Word { word: String },
+}
+
+/// What [`unmarked`] counts in `text`, as the step that clears it would
+/// read it: a known wording hidden in part first, then a whole one clear
+/// of the marks that excuse, then one around such a mark, then a lone
+/// word. `None` where it counts nothing, or reads the text
+/// otherwise than written.
+pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<WrittenOut> {
+    if matches!(super::view::decoded(text), Cow::Owned(_)) {
+        return None;
+    }
+    let mut partly = names.partly_covered(text, marks);
+    partly.sort_by_key(|(_, _, range)| range.start);
+    if let Some((_, wording, at)) = partly.into_iter().next() {
+        let wording = wording.to_string();
+        return Some(WrittenOut::PartlyHidden { wording, at });
+    }
+    let replaced: Vec<Range<usize>> = (marks.replaced.iter()).map(|(r, _)| r.clone()).collect();
+    let mut places = names.leftover_places(text, &marks.excused, &replaced);
+    places.sort_by_key(|(range, _)| range.start);
+    let whole = names.unmarked_places(text, &marks.excused);
+    let whole = |r: &Range<usize>| whole.iter().any(|(w, _)| w == r);
+    let marked =
+        |r: &Range<usize>| (marks.excused.iter()).any(|e| e.start < r.end && r.start < e.end);
+    if let Some((range, _)) = (places.iter()).find(|(r, _)| whole(r) && !marked(r)) {
+        let wording = text[range.clone()].to_string();
+        return Some(WrittenOut::Whole { wording });
+    }
+    if let Some((range, _)) = (places.iter()).find(|(r, _)| whole(r)) {
+        let wording = text[range.clone()].to_string();
+        return Some(WrittenOut::AroundMark { wording });
+    }
+    let (range, _) = places.into_iter().next()?;
+    Some(WrittenOut::Word {
+        word: text[range].to_string(),
+    })
 }
 
 /// Whether `text` is, or holds, a spelling the reply matcher reads as a

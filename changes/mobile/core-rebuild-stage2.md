@@ -15,6 +15,10 @@
   each keep a record in the Vault of the aliases they carried and whom
   each stood for, never the text. A record goes only when you delete its
   document or Project (#1961).
+- **A refusal names a name hidden only in part.** When Copy for AI or
+  Share stops for a known name that only part of an alias hides
+  (`12 Harbour Street, ADDRESS_1`), the refusal names it and says to Fix
+  the words of that alias to cover all of it (#1961).
 - **A reply restores only what a copy carried.** An alias in an AI reply
   restores the person the copies that left gave it to, and no one when no
   copy carried it, the copies gave it to different people, or it was sent

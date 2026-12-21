@@ -43,6 +43,17 @@ pub(super) struct FromVault {
 }
 
 /// Where `save_into_vault` put the document.
+/// What lets a document leave that its review shows nothing to act on
+/// for ([`DocumentSession::written_out_remedy`]).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum WrittenOutRemedy {
+    /// `wording`, a name its Project knows, leaves with only `alias`
+    /// replaced inside it: Fix the words of `alias` to cover it.
+    FixWords { wording: String, alias: String },
+    /// Close and reopen the document to review it.
+    Reopen,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SavedVaultDocument {
     /// Its id in the Vault.
@@ -385,6 +396,37 @@ impl DocumentSession {
     /// (`confirm_names_checked`); false with no document.
     pub fn names_checked(&self) -> bool {
         (self.lock_document().as_ref()).is_some_and(Document::names_checked)
+    }
+
+    /// Refused as `Readiness::NamesNotReplaced` while its review shows no
+    /// proposal and no Keep, the step that lets it leave (#1961): Fix the
+    /// words of the alias that covers a known wording only in part; else,
+    /// for a whole known wording written out, reopening it, which proposes
+    /// that wording. `None` for any other state, for a known wording
+    /// around a word its Not a name or Keep excuses, and for a lone word
+    /// of a known name: no step proposes those.
+    pub fn written_out_remedy(&self, vault: Arc<Vault>) -> Option<WrittenOutRemedy> {
+        let id = {
+            let guard = self.lock_document();
+            let document = guard.as_ref()?;
+            let counts = document.review.counts();
+            if counts.proposed > 0 || counts.kept > 0 {
+                return None;
+            }
+            document.vault.as_ref()?.id.clone()?
+        };
+        let store = vault.store();
+        let refused = store.readiness(&id).ok()?;
+        if !matches!(refused, mdoc_vault::Readiness::NamesNotReplaced(_)) {
+            return None;
+        }
+        match store.written_out(&id).ok()?? {
+            mdoc_vault::WrittenOut::PartlyHidden { wording, alias } => {
+                Some(WrittenOutRemedy::FixWords { wording, alias })
+            }
+            mdoc_vault::WrittenOut::Whole { .. } => Some(WrittenOutRemedy::Reopen),
+            mdoc_vault::WrittenOut::AroundMark { .. } | mdoc_vault::WrittenOut::Word { .. } => None,
+        }
     }
 
     /// `text` left the document as it is, a copy by hand (#1955 decision

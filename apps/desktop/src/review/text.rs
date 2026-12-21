@@ -606,6 +606,20 @@ pub(super) const EXCLUDED_FROM_AI: &str = "This document is excluded from AI.";
 pub(super) const HANDOFF_UNRECORDED: &str =
     "mdoc could not save a record of this copy, so nothing was copied. Try again.";
 pub(super) const NO_NAMES_REPLACED: &str = "No names in this document are replaced.";
+/// Copy for AI refused for a known name written out that the review shows
+/// nothing of: opened again, it proposes the name (#1961).
+pub(super) const REOPEN_TO_REVIEW: &str = "A name its Project knows is still written out. \
+     Close and reopen the document to review it.";
+
+/// Copy for AI refused for `wording`, a known name, left with only `alias`
+/// replaced inside it (#1961): Review again takes the replacement back,
+/// and a mark over the whole wording hides all of it.
+pub(super) fn partly_hidden(wording: &str, alias: &str) -> String {
+    format!(
+        "“{wording}” is only partly hidden. Choose Review again on {alias}, then select all \
+         of it and replace it."
+    )
+}
 
 /// A selection's copy that replaces its proposals first.
 pub(super) fn replace_and_copy_selection(proposals: usize) -> String {

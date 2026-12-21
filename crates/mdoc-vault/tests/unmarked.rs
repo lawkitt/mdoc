@@ -80,6 +80,18 @@ fn a_wording_replaced_in_part_is_not_marked() {
     assert!(vault.text_for_ai(&letter).is_err());
     let letter = mark(&format!("Mr {ann_alias} wrote."), &ann_alias, &ann);
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    // Leeds forgotten since keeps no wording, yet the rest of "12 Harbour
+    // Street, Leeds" still stands written out: it blocks (walk seed
+    // 600289 on #2014).
+    let letter = mark(
+        &format!("Dee paid 12 Harbour Street, {leeds_alias} today."),
+        &leeds_alias,
+        &leeds,
+    );
+    door.forget(&leeds.name).unwrap();
+    assert!(!vault.readiness(&letter).unwrap().is_ready());
+    assert!(vault.text_for_ai(&letter).is_err());
 }
 
 /// Saved Ready as the review saves it: `text`, each occurrence of a

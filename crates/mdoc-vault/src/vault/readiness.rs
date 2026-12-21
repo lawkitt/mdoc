@@ -106,30 +106,13 @@ impl Document {
         }
         // A saved review that does not open over its text and table says
         // nothing of how its names show now.
-        let Some(render) = &known.render else {
+        let Some((sent, replaced, exempt)) = self.as_it_leaves(known) else {
             return Readiness::NotReviewed;
         };
-        // The text as it leaves, each name as it shows now (Decision 54),
-        // less what its Not a name and Keep occurrences excuse: the
-        // document's own marks (Decision 49), by place, never by spelling.
-        // Each excuses its own text only, never a longer name around it.
-        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
-        // Its replaced occurrences, each an alias where it leaves with the
-        // wording it stands for: a lone word is never read inside one, nor
-        // anywhere else by an alias's spelling (#1958); a wording one
-        // covers in part counts (#2001). Decision 11 of #1955.
-        let wording = |r: &mdoc_pii::names::NameRef| {
-            let (name, _) = known.names.iter().find(|(name, _)| name.id == r.name)?;
-            let (_, wording) = name.wordings.iter().find(|(id, _)| *id == r.wording)?;
-            Some(wording.as_ref())
-        };
-        let applied = self.review.iter().flat_map(|review| &review.applied);
         let marks = mdoc_pii::restore::Marks {
-            replaced: (applied.map(|applied| {
-                let original = wording(&applied.name).unwrap_or_default();
-                (rendered_range(render, &applied.range), original)
-            }))
-            .collect(),
+            replaced: (replaced.iter())
+                .map(|(r, w)| (r.clone(), w.as_str()))
+                .collect(),
             excused: exempt,
         };
         let names = RestoreMap::from_names(known.views());
@@ -148,6 +131,84 @@ impl Document {
             missed => Readiness::NamesNotReplaced(missed),
         }
     }
+
+    /// Its text as it leaves against `known`, with what decision 11 reads
+    /// of it: each replaced occurrence's range there and the wording it
+    /// stands for, and the ranges its marks excuse. `None` where its saved
+    /// review does not open over its text and table.
+    fn as_it_leaves(&self, known: &Known) -> Option<(String, Replaced, Vec<Range<usize>>)> {
+        let render = known.render.as_ref()?;
+        // The text as it leaves, each name as it shows now (Decision 54),
+        // less what its Not a name and Keep occurrences excuse: the
+        // document's own marks (Decision 49), by place, never by spelling.
+        // Each excuses its own text only, never a longer name around it.
+        let (sent, exempt) = rendered(&self.markdown, render, &known.exempt);
+        // Its replaced occurrences, each an alias where it leaves with the
+        // wording it stands for: a lone word is never read inside one, nor
+        // anywhere else by an alias's spelling (#1958); a wording one
+        // covers in part counts (#2001). Decision 11 of #1955.
+        let wording = |r: &mdoc_pii::names::NameRef| {
+            let (name, _) = known.names.iter().find(|(name, _)| name.id == r.name)?;
+            let (_, wording) = name.wordings.iter().find(|(id, _)| *id == r.wording)?;
+            Some(wording.as_ref())
+        };
+        let applied = self.review.iter().flat_map(|review| &review.applied);
+        let replaced = (applied.map(|applied| {
+            let original = wording(&applied.name).unwrap_or_default();
+            (rendered_range(render, &applied.range), original.to_string())
+        }))
+        .collect();
+        Some((sent, replaced, exempt))
+    }
+
+    /// The first thing its readiness counts as written out, by the step
+    /// that clears it (#1961).
+    fn written_out(&self, known: &Known) -> Option<WrittenOut> {
+        let (sent, replaced, exempt) = self.as_it_leaves(known)?;
+        let marks = mdoc_pii::restore::Marks {
+            replaced: (replaced.iter())
+                .map(|(r, w)| (r.clone(), w.as_str()))
+                .collect(),
+            excused: exempt,
+        };
+        let names = RestoreMap::from_names(known.views());
+        Some(
+            match mdoc_pii::restore::written_out(&sent, &names, &marks)? {
+                mdoc_pii::restore::WrittenOut::PartlyHidden { wording, at } => {
+                    WrittenOut::PartlyHidden {
+                        wording,
+                        alias: sent.get(at)?.to_string(),
+                    }
+                }
+                mdoc_pii::restore::WrittenOut::Whole { wording } => WrittenOut::Whole { wording },
+                mdoc_pii::restore::WrittenOut::AroundMark { wording } => {
+                    WrittenOut::AroundMark { wording }
+                }
+                mdoc_pii::restore::WrittenOut::Word { word } => WrittenOut::Word { word },
+            },
+        )
+    }
+}
+
+/// Each replaced occurrence's range in a text as it leaves, with the
+/// wording it stands for.
+type Replaced = Vec<(Range<usize>, String)>;
+
+/// The first thing a document's readiness counts as written out, by the
+/// step that clears it ([`Vault::written_out`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WrittenOut {
+    /// `wording`, known, leaves with only `alias` replaced inside it: Fix
+    /// the words of `alias` to cover it.
+    PartlyHidden { wording: String, alias: String },
+    /// `wording`, known, is written out whole where no mark stands: the
+    /// document opened again proposes it.
+    Whole { wording: String },
+    /// `wording`, known, is written out whole around a word its own Not a
+    /// name or Keep excuses: nothing proposes it over that mark.
+    AroundMark { wording: String },
+    /// `word`, a lone word of a known name: no review proposes it.
+    Word { word: String },
 }
 
 /// The names a document is checked against, read with it under one lock.
@@ -299,6 +360,15 @@ impl Vault {
         let _lock = self.access.lock_unless_held()?;
         let document = self.document(id)?;
         Ok(document.readiness(&self.known_of(&document)?))
+    }
+
+    /// What the Document `id`'s text, refused as
+    /// [`Readiness::NamesNotReplaced`], leaves written out first, by the
+    /// step that clears it (#1961). `None` where it counts nothing.
+    pub fn written_out(&self, id: &str) -> Result<Option<WrittenOut>, VaultError> {
+        let _lock = self.access.lock_unless_held()?;
+        let document = self.document(id)?;
+        Ok(document.written_out(&self.known_of(&document)?))
     }
 
     /// What Copy for AI, Share, the shelf and MCP send for the Document

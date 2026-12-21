@@ -496,3 +496,99 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
         "{copied}"
     );
 }
+
+/// Done when: a copy refused for a known name the text hides only in part,
+/// while the review shows nothing to act on, says which name and how to
+/// hide all of it; done as it says, the copy goes, and Undo brings the
+/// shorter mark back as it was (#1961).
+#[gpui::test]
+fn a_copy_refused_for_a_name_hidden_in_part_says_how_to_hide_it(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Address;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Dee paid 12 Harbour Street, Leeds today.";
+    let id = open_applied(&tabs, cx, dir.path(), "a.md", text, &[("Leeds", Address)]);
+    let project = new_project(&tabs, cx, id);
+    // Another document of the Project knows the whole address.
+    seed_name(
+        &vault(&tabs, cx),
+        &project,
+        Address,
+        &["12 Harbour Street, Leeds"],
+        "",
+    );
+    written(cx);
+    let view = active(&tabs, cx);
+    let shown = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
+    };
+    let shorter = shown(&view, cx);
+    assert_eq!(shorter, "Dee paid 12 Harbour Street, ADDRESS_1 today.");
+    let refusal = copy_for_ai(&view, cx).expect("refused");
+    assert_eq!(
+        refusal.reason,
+        "“12 Harbour Street, Leeds” is only partly hidden. Choose Review again on ADDRESS_1, \
+         then select all of it and replace it."
+    );
+    // As it says.
+    view.update_in(cx, |view, window, cx| {
+        let id = view.pii.review().applied()[0].id;
+        view.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+    });
+    draw(cx);
+    cx.dispatch_action(crate::review::KeepThis);
+    draw(cx);
+    mark_by_hand(&view, cx, "12 Harbour Street, Leeds");
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    written(cx);
+    before(cx);
+    assert_eq!(copy_for_ai(&view, cx), None);
+    assert!(!clipboard(cx).contains("Harbour"), "{}", clipboard(cx));
+    // Each step undone: the shorter mark is back as it was.
+    for _ in 0..3 {
+        view.update_in(cx, |view, window, cx| {
+            (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+        });
+        written(cx);
+    }
+    assert_eq!(shown(&view, cx), shorter);
+}
+
+/// Done when: a copy refused for a known name written out whole, while the
+/// review shows nothing to act on, says to reopen the document; reopened,
+/// it proposes the name (#1961).
+#[gpui::test]
+fn a_copy_refused_for_a_name_the_review_does_not_show_says_to_reopen(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Bob met Ann Lee today.";
+    let tab = open_applied(&tabs, cx, dir.path(), "a.md", text, &[("Bob", Person)]);
+    let project = new_project(&tabs, cx, tab);
+    // Another document of the Project knows Ann Lee.
+    seed_name(&vault(&tabs, cx), &project, Person, &["Ann Lee"], "");
+    written(cx);
+    let view = active(&tabs, cx);
+    let refusal = copy_for_ai(&view, cx).expect("refused");
+    assert_eq!(
+        refusal.reason,
+        "A name its Project knows is still written out. Close and reopen the document to \
+         review it."
+    );
+    let id = document_of(&tabs, tab, cx);
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    cx.run_until_parked();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(id.try_into().unwrap(), window, cx)
+    });
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    let proposed = view.read_with(cx, |view, _| {
+        (view.pii.review().variants().iter()).any(|variant| variant.original.as_ref() == "Ann Lee")
+    });
+    assert!(proposed, "reopened, Ann Lee is proposed");
+}

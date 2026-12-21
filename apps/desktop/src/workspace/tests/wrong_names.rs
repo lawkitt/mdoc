@@ -566,6 +566,13 @@ struct Reached {
     reply_tokens: usize,
     /// and how many of those restore no one. No rule: a number to compare.
     no_one: usize,
+    /// Copies refused for a name written out that the tab shows nothing
+    /// of (#1961), by the step the refusal names: Fix the words,
+    fix_words: usize,
+    /// a reopen, which then showed a proposal or let the copy go,
+    reopens: usize,
+    /// or none.
+    unnamed: usize,
 }
 
 impl Reached {
@@ -591,6 +598,9 @@ impl Reached {
             came_apart: _,
             reply_tokens,
             no_one: _,
+            fix_words: _,
+            reopens: _,
+            unnamed: _,
         } = *self;
         let reached = [
             copies,
@@ -702,6 +712,8 @@ struct Run<'a> {
     /// Each document's place before an Undo of a move: one refused
     /// (#1527 Decision 20) moves nothing.
     undoing: Option<Vec<(String, Option<String>)>>,
+    /// A copy refused with nothing shown is tried again after a reopen.
+    reopening: bool,
 }
 
 impl Run<'_> {
@@ -2118,7 +2130,7 @@ impl Run<'_> {
         let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
         if copied == BEFORE {
             self.world.reached.refusals += 1;
-            return Ok(());
+            return self.refusal_names_its_remedy(document, &view);
         }
         self.world.reached.copies += 1;
         self.handed_out(document, &copied)?;
@@ -2126,6 +2138,55 @@ impl Run<'_> {
             view.read_with(self.cx, |view, _| view.pii.review().names().names()),
         );
         self.check_copy(document, "Copy for AI", &copied, &map)
+    }
+
+    /// A copy refused for a name written out while the tab shows nothing to
+    /// act on names the step that lets it leave (#1961): Fix the words, or
+    /// Close and reopen, after which the tab shows a proposal or copies.
+    fn refusal_names_its_remedy(
+        &mut self,
+        document: usize,
+        view: &Entity<DocumentView>,
+    ) -> Result<(), String> {
+        let (nothing, reason) = view.read_with(self.cx, |view, _| {
+            let reason = view.copy_refusal.as_ref().map(|r| r.reason.clone());
+            (view.shows_nothing(), reason)
+        });
+        let Some(reason) = reason.filter(|_| nothing && !self.reopening) else {
+            return Ok(());
+        };
+        if reason.contains("only partly hidden") {
+            self.world.reached.fix_words += 1;
+            return Ok(());
+        }
+        if !reason.contains("Close and reopen") {
+            if reason.contains("written out") {
+                self.world.reached.unnamed += 1;
+                eprintln!("UNNAMED {document}: {reason}");
+            }
+            return Ok(());
+        }
+        self.world.reached.reopens += 1;
+        if let Some(tab) = self.open(document) {
+            self.tabs
+                .update_in(self.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+        }
+        self.park();
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        if !view.read_with(self.cx, |view, _| view.shows_nothing()) {
+            return Ok(());
+        }
+        self.reopening = true;
+        let copied = self.copy(document, false);
+        self.reopening = false;
+        copied?;
+        let refused = view.read_with(self.cx, |view, _| view.copy_refusal.is_some());
+        match refused {
+            true => Err(format!("a reopen shows what stops a copy: {reason}")),
+            false => Ok(()),
+        }
     }
 
     /// Copy text: the text as it is leaves, never refused, and its aliases
@@ -2853,6 +2914,7 @@ fn run_in(
             settled: true,
             ended: false,
             undoing: None,
+            reopening: false,
         };
         this.park();
         this.follow_history();

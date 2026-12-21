@@ -320,7 +320,7 @@ impl Workspace {
                     match row.text_for_ai() {
                         Some(text) => Ok(text.to_owned()),
                         None if unrecorded => Err(Refusal::unrecorded()),
-                        None => Err(Refusal::of_row(&row, false)),
+                        None => Err(self.naming(Refusal::of_row(&row, false), &row, &view, cx)),
                     }
                 }
                 (None, shelf::Readiness::Checking)
@@ -329,7 +329,10 @@ impl Workspace {
                     self.shelf_source.copy_for_ai_waiting = Some((id, clipboard));
                     return;
                 }
-                (None, _) => Err(Refusal::of_row(&row, self.tabs.unsaved.contains(&id))),
+                (None, _) => {
+                    let refusal = Refusal::of_row(&row, self.tabs.unsaved.contains(&id));
+                    Err(self.naming(refusal, &row, &view, cx))
+                }
             },
             None => Err(self.no_row_refusal(&view, cx)),
         };
@@ -364,6 +367,28 @@ impl Workspace {
             return true;
         }
         view.update(cx, |view, cx| view.run_copy_step(step, window, cx))
+    }
+
+    /// `refusal` of `row`, for a name written out that tab `view`'s review
+    /// shows nothing of, naming the step that clears it (#1961).
+    fn naming(
+        &self,
+        refusal: Refusal,
+        row: &ShelfDocument,
+        view: &gpui::Entity<DocumentView>,
+        cx: &App,
+    ) -> Refusal {
+        if !matches!(row.readiness, shelf::Readiness::NamesNotReplaced(_))
+            || !view.read(cx).shows_nothing()
+        {
+            return refusal;
+        }
+        match (self.vault.vault(), view.read(cx).session.document.id()) {
+            (Some(vault), Some(DocumentId::Vault(document))) => {
+                refusal.naming(vault.written_out(document.as_str()).ok().flatten())
+            }
+            _ => refusal,
+        }
     }
 
     /// Whether tab `view`'s Vault document is kept from AI.

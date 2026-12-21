@@ -11,7 +11,10 @@ use super::{
     *,
 };
 use crate::document_session::snapshot::{Mention, MentionState};
-use crate::vault::{Readiness, SharedFrom};
+use crate::{
+    document_session::vault::WrittenOutRemedy,
+    vault::{Readiness, SharedFrom},
+};
 use mdoc_pii::names::{NameView, Names};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -93,7 +96,7 @@ const DECIDES: [&str; 14] = [
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 9] = [
+const KNOWN: [(&str, &str, u32); 14] = [
     (
         "B: doc Lee Kim ran. Lee sat. / B: scan Kim|Kim|Lee Kim / B: keep Lee Kim \
          / B: forget Lee Kim / B: replace-one Lee Kim",
@@ -154,11 +157,52 @@ const KNOWN: [(&str, &str, u32); 9] = [
         "the text stays",
         2016,
     ),
+    (
+        "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Alex|Bob Penrow|Bob \
+         / A: fix Bob Penrow|Bob / A: all / A: rename Bob#1|Alex",
+        "the text stays",
+        2016,
+    ),
+    (
+        "B: doc Bob Penrow met Alex. Penrow left. Bob sat. / B: scan Bob Penrow|Alex|Penrow \
+         / B: all / B: rename Bob Penrow|Alex",
+        "the text stays",
+        2016,
+    ),
+    (
+        "A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex|Lee|Alex Lee / A: all \
+         / A: rename Alex Lee|Alex",
+        "the text stays",
+        2016,
+    ),
+    // A lone word of a name another letter knows is counted, and no step
+    // proposes it.
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / B: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
+         / A: scan Ann|Mr Ann Lee|Mr Ann Lee / B: scan Lee|Lee / B: all / B: copy",
+        "a refusal names its remedy",
+        2018,
+    ),
+    // A Not a name inside a known wording excuses only itself; no review
+    // proposes the wording over it.
+    (
+        "A: doc Bob Penrow met Alex. Penrow left. Bob sat. / A: scan Penrow|Bob Penrow \
+         / A: fix Bob Penrow|Penrow / A: scan Bob Penrow|Bob / A: not Bob / A: copy",
+        "a refusal names its remedy",
+        2018,
+    ),
 ];
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 17] = [
+const FIXED: [(&str, u32); 18] = [
+    // A forgotten name's wording replaced in part blocks (#2001).
+    (
+        "A: doc Dee paid 12 Harbour Street, Leeds today. / B: doc Dee met 12 Harbour Street, Leeds. \
+         / A: scan Leeds / A: all / B: scan 12 Harbour Street, Leeds|Dee / B: forget Leeds \
+         / A: all / A: copy",
+        1961,
+    ),
     (
         "A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / B: doc Mr Ann Lee met Bob. Lee paid. \
          / B: move / B: scan Ann Lee|Bob / B: all / A: scan Ann Lee|Bob / A: all / A: copy \
@@ -509,6 +553,8 @@ fn split_reply(read: &str) -> Vec<String> {
 /// not mark (`NamesNotReplaced`), over a run.
 static COPIES: AtomicU64 = AtomicU64::new(0);
 static UNMARKED: AtomicU64 = AtomicU64::new(0);
+static FIX_WORDS: AtomicU64 = AtomicU64::new(0);
+static REOPENS: AtomicU64 = AtomicU64::new(0);
 
 /// The ways text leaves, and replies come back, that the walk plays.
 const EXITS: [&str; 7] = [
@@ -727,8 +773,16 @@ impl Walk {
                 let sent = match vault.text_for_ai(id.clone()) {
                     Ok(sent) => sent,
                     Err(_) => {
-                        if let Ok(Readiness::NamesNotReplaced { .. }) = vault.readiness(id) {
+                        if let Ok(Readiness::NamesNotReplaced { .. }) = vault.readiness(id.clone())
+                        {
                             UNMARKED.fetch_add(1, Ordering::Relaxed);
+                            // The letter shows what stops it: a proposal
+                            // or a Keep to change (#1961, the hub's p5).
+                            let shown =
+                                (views[letter].iter()).any(|p| p.state != MentionState::Replaced);
+                            if !shown {
+                                self.refusal_names_its_remedy(letter, &session, &id, &views)?;
+                            }
                         }
                         return Ok(false);
                     }
@@ -1345,6 +1399,57 @@ impl Walk {
         Ok(())
     }
 
+    /// A copy refused for a known word while `letter` shows nothing to act
+    /// on names the step that lets it leave (#1961): Fix the words where a
+    /// known wording is replaced only in part; else a reopen, which then
+    /// lets the copy go or shows a proposal.
+    fn refusal_names_its_remedy(
+        &self,
+        letter: &str,
+        session: &DocumentSession,
+        id: &str,
+        views: &Views,
+    ) -> Result<(), Broken> {
+        let what = || format!("{letter}: {}", shown_one(&views[letter]));
+        match session.written_out_remedy(self.letters.vault.clone()) {
+            None => {
+                let counted = self.letters.vault.store().written_out(id);
+                Err((
+                    "a refusal names its remedy",
+                    format!("{} counts {counted:?}", what()),
+                ))
+            }
+            Some(WrittenOutRemedy::FixWords { .. }) => {
+                FIX_WORDS.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }
+            Some(WrittenOutRemedy::Reopen) => {
+                REOPENS.fetch_add(1, Ordering::Relaxed);
+                let copy = Scratch::new();
+                copy_folder(self.letters.scratch.path(), copy.path());
+                let vault = vault(&copy);
+                let reopened = DocumentSession::new();
+                (reopened.open_from_vault(vault.clone(), id.to_string()))
+                    .map_err(|why| ("a letter opens", format!("{letter}: {why}")))?;
+                let shows = (reopened.snapshot().unwrap().mentions.iter())
+                    .any(|m| m.state != MentionState::Replaced);
+                let saved = reopened.save_into_vault(vault.clone());
+                let saved = saved.map_err(|why| ("a save is never refused", why.to_string()))?;
+                match shows || vault.text_for_ai(saved.id).is_ok() {
+                    true => Ok(()),
+                    false => {
+                        let counted = self.letters.vault.store().written_out(id);
+                        let text = vault.store().document(id).map(|d| d.markdown);
+                        Err((
+                            "a reopen shows what stops a copy",
+                            format!("{} counts {counted:?} in {text:?}", what()),
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
     /// Saved and opened again, a letter hides no less; and opened once more
     /// it is the same.
     fn opens_as_it_was(&self, views: &Views) -> Result<(), Broken> {
@@ -1657,6 +1762,11 @@ fn part(part: u64, parts: u64) {
             UNMARKED.load(Ordering::Relaxed),
         );
         println!("copies for AI {copies}, refused for a word the user did not mark {unmarked}");
+        println!(
+            "refused with nothing shown: Fix the words {}, reopen {}",
+            FIX_WORDS.load(Ordering::Relaxed),
+            REOPENS.load(Ordering::Relaxed)
+        );
     }
     let found = found.into_inner().unwrap();
     assert!(found.is_empty(), "{found:?}");

@@ -139,6 +139,10 @@ impl DocumentView {
         let names = RestoreMap::from_restorable(self.known_identities());
         mdoc_pii::restore::unmarked(self.editor.read(cx).text(), &names, &marks)
     }
+    /// Whether the review shows nothing to act on: no proposal and no Keep.
+    pub(crate) fn shows_nothing(&self) -> bool {
+        self.pii.review.remaining() == 0 && self.kept_entries().is_empty()
+    }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.
     #[cfg(test)]

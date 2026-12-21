@@ -115,4 +115,31 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual(model.snapshot.pendingCount, 1)
         XCTAssertEqual(model.review.reviewedCandidate?.original, "Zara Quinn")
     }
+
+    /// A known address the text hides only in part, the review showing
+    /// nothing: the refusal names it and Fix the words of the alias inside
+    /// it, the one step that hides all of it (#1961).
+    func testANameHiddenInPartNamesFixTheWords() async throws {
+        let (core, storage) = try Fixture.core()
+        let ellison = try Fixture.createProject(Letters.ellisonProject, in: core)
+        let note = try core.library.importDocument(.text("Dee paid 12 Harbour Street, Leeds today."), title: "Note", into: ellison)
+        _ = try note.recognize(observer: TestObserver())
+        _ = try note.propose([.init(wording: "Leeds", category: .address)])
+        _ = try note.replaceAllPending()
+        try note.saveChanges()
+        let jobs = LongJobRunner(background: NoBackgroundContinuation())
+        let model = DocumentViewModel(session: note, jobs: jobs, storage: storage, findsNames: true)
+
+        let other = try core.library.importDocument(.text("Dee met 12 Harbour Street, Leeds."), title: "Other", into: ellison)
+        _ = try other.recognize(observer: TestObserver())
+        _ = try other.propose([.init(wording: "12 Harbour Street, Leeds", category: .address)])
+        _ = try other.replaceAllPending()
+        try other.saveChanges()
+
+        await model.checkSaved().value
+        let refusal = try XCTUnwrap(model.handOffRefusal)
+        XCTAssertEqual(refusal, .partlyHidden(wording: "12 Harbour Street, Leeds", alias: "ADDRESS_1"))
+        XCTAssertEqual(refusal.detail, "“12 Harbour Street, Leeds” is only partly hidden. Fix the words of ADDRESS_1 to cover all of it.")
+        assertPlain(refusal.reason)
+    }
 }

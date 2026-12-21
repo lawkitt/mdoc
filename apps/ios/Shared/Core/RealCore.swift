@@ -1394,7 +1394,13 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         case .ready?: .ready
         case .notReviewed?: .notReviewed
         case .changedSinceReview?: .changedSinceReview
-        case .namesNotReplaced(let count)?: .namesNotReplaced(Int(count))
+        case .namesNotReplaced(let count)?: switch ffi.writtenOutRemedy(vault: library.vault) {
+            // A known name hidden in part that the review shows nothing
+            // of: Fix the words clears it (#1961). Review opens the
+            // document again, which proposes one written out whole.
+            case .fixWords(let wording, let alias)?: .partlyHidden(wording: wording, alias: alias)
+            case .reopen?, nil: .namesNotReplaced(Int(count))
+            }
         case nil: nil
         }
     }
