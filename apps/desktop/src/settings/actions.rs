@@ -243,13 +243,12 @@ impl Panel {
         let prefs = self.draft.clone();
         let reset_theme = self.reset_theme.take();
         let saved_updates = prefs.updates;
-        let check_updates = self
+        let updates_changed = self
             .shared
             .borrow()
             .current
             .as_ref()
-            .is_some_and(|old| old.updates != prefs.updates)
-            && prefs.updates.check_automatically;
+            .is_some_and(|old| old.updates != prefs.updates);
         let unticked: std::collections::HashSet<_> = self
             .shared
             .borrow()
@@ -311,8 +310,12 @@ impl Panel {
                         if reset_theme == Some(this.theme_revision) {
                             cx.emit(Event::ThemeSelected(ThemeChoice::System));
                         }
-                        if check_updates && this.draft.updates == saved_updates {
-                            updater::spawn_check(saved_updates.include_prereleases, true, cx);
+                        if updates_changed {
+                            // An overtaken save may revoke a pending automatic
+                            // check, but only the current choice can start one.
+                            let mut updates = saved_updates;
+                            updates.check_automatically &= this.draft.updates == saved_updates;
+                            updater::preferences_changed(updates, cx);
                         }
                         cx.emit(Event::Applied);
                         if !unticked.is_empty() {

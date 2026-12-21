@@ -254,7 +254,10 @@ impl Panel {
             .items_center()
             .gap_2()
             .when(
-                matches!(state.install, Install::Idle | Install::Failed { .. }),
+                !busy
+                    && (!matches!(state.install, Install::Ready { .. })
+                        || checking
+                        || check_failed),
                 |v| {
                     v.child(
                         self.scrolled_quiet(
