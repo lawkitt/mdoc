@@ -634,6 +634,20 @@ pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
     }
 }
 
+/// Pseudonymize Clipboard refused (#1955 Q3): `left` names mdoc knows from
+/// `source` would stay written out where no replacement covers them, as a
+/// lone part of a name.
+pub(super) fn clipboard_left_names(left: usize, source: &str) -> String {
+    format!(
+        "{left} {} from {source} would stay written out in the clipboard, as part of a \
+         name. Nothing was replaced; the clipboard is unchanged.",
+        if left == 1 { "name" } else { "names" }
+    )
+}
+/// Pseudonymize Clipboard could not record what it would send.
+pub(super) const CLIPBOARD_NOT_RECORDED: &str =
+    "mdoc couldn't record the names this would send, so the clipboard is unchanged. Try again.";
+
 /// Restore Clipboard's notice: names restored and aliases left unrecognized.
 pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &str) -> String {
     let plural =

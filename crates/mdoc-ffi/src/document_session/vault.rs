@@ -386,6 +386,30 @@ impl DocumentSession {
     pub fn names_checked(&self) -> bool {
         (self.lock_document().as_ref()).is_some_and(Document::names_checked)
     }
+
+    /// `text` left the document as it is, a copy by hand (#1955 decision
+    /// 7): never refused. Saved, the Vault records the aliases it carried;
+    /// before its first save, the session keeps them for that save. Call it
+    /// once the copy is made.
+    pub fn record_copy(&self, vault: Arc<Vault>, text: String) -> Result<(), CoreError> {
+        let id = {
+            let mut guard = self.lock_document();
+            let document = guard.as_mut().ok_or_else(no_document)?;
+            if document.review.keep_exit(&text) {
+                return Ok(());
+            }
+            match document.vault.as_ref().and_then(|place| place.id.clone()) {
+                Some(id) => id,
+                None => return Ok(()),
+            }
+        };
+        let exit = mdoc_vault::Exit::AsIs {
+            document: &id,
+            text: &text,
+        };
+        vault.store().exit(exit)?;
+        Ok(())
+    }
 }
 
 /// What a Vault save writes, taken from the document under its lock; then
@@ -469,7 +493,9 @@ impl Document {
             };
             let door = vault.door_for(Some(&id), &owner)?;
             let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
-            return self.review.adopt(door, admit);
+            self.review.adopt(door, admit)?;
+            let exits = self.review.take_unsaved_exits();
+            return Ok(vault.store().record_unsaved(&id, exits)?);
         }
         let store = vault.store();
         let new = NewDocument {
@@ -507,7 +533,10 @@ impl Document {
         };
         let door = vault.door_for(Some(&created.id), &owner)?;
         let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
-        self.review.adopt(door, admit)
+        self.review.adopt(door, admit)?;
+        // The exits before this save, under the ids it kept.
+        let exits = self.review.take_unsaved_exits();
+        Ok(vault.store().record_unsaved(&created.id, exits)?)
     }
 
     /// The document is saved as it was when `pending` was taken.

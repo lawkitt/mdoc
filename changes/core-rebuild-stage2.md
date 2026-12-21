@@ -12,3 +12,10 @@
   is Lee Kim's there, even when the Project already knows "Lee" as Ann
   Lee's, and Ann Lee keeps it everywhere else: in other letters, after a
   move out and back, and after an Undo (#2006, #2009).
+- **Every copy is recorded.** Copy for AI, Share, the shelf, a copy by
+  hand, Copy text, Export and the clipboard replace now each keep a record
+  in the Vault of the aliases they carried and whom each stood for, never
+  the text. A record goes only when you delete its document or Project.
+  Replace Known Names in Clipboard no longer writes a partial result: while
+  a known name would stay written out, it changes nothing and says how
+  many (#1961).

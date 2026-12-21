@@ -86,9 +86,9 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   replaced, sends the rest of the address. A title or a lowercase word
   left beside a person's alias is no name ("Mr PERSON_1"; #2001).
 - What may leave written out is an explicit choice (decision 11 of
-  #1955): every other known wording blocks every exit, Copy for AI,
-  Share, Copy text and the connector, whatever another document or a
-  reply does. Nothing is stored or read to excuse one; `left_off`,
+  #1955): every other known wording blocks every exit that checks, Copy
+  for AI, Share, the clipboard replace and the connector, whatever another
+  document or a reply does. Nothing is stored or read to excuse one; `left_off`,
   `DocumentSummary.hidden` and Decisions 55 and 77 are gone.
 - What the check counts as a whole wording, in capitals too, the review
   proposes, so a refusal always has a mention to act on, by Replace or Not

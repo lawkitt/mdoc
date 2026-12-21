@@ -321,15 +321,52 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
-        if count > 0 {
-            crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
+        // The window runs the exit: the Vault's for a saved document.
+        cx.emit(crate::workspace::TabEvent::ReplaceClipboard(text));
+    }
+    /// Replace Known Names in Clipboard for a document not saved yet: over
+    /// its own table, the record kept for its first save. `None` when it
+    /// has no table of its own.
+    pub(crate) fn replace_clipboard_unsaved(
+        &mut self,
+        text: &str,
+    ) -> Option<Result<mdoc_vault::exits::Replaced, usize>> {
+        let table = self.pii.memory_names()?.table();
+        let replaced = mdoc_vault::exits::clipboard(&table, text);
+        if let Ok(done) = &replaced {
+            self.pii.keep_exit(done.aliases.clone());
         }
+        Some(replaced)
+    }
+    /// `text` left a document not saved yet as it is: the aliases it
+    /// carried over its table in memory, kept for its first save.
+    pub(crate) fn keep_left(&mut self, text: &str) {
+        if let Some(names) = self.pii.memory_names() {
+            let aliases = mdoc_vault::exits::carried(&names.table(), text, &[]);
+            self.pii.keep_exit(aliases);
+        }
+    }
+    /// What came of Replace Known Names in Clipboard: the text written, or
+    /// why nothing was (#1955 Q3).
+    pub(crate) fn clipboard_replaced(
+        &mut self,
+        replaced: Result<(String, usize), ClipboardRefused>,
+        cx: &mut Context<Self>,
+    ) {
         let source = self.project.link().map_or_else(
             || text::THIS_DOCUMENT.to_string(),
             |l| format!("“{}”", l.name),
         );
-        let notice = text::pseudonymized_clipboard(count, &source);
+        let notice = match replaced {
+            Ok((replaced, count)) => {
+                if count > 0 {
+                    crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
+                }
+                text::pseudonymized_clipboard(count, &source)
+            }
+            Err(ClipboardRefused::Left(left)) => text::clipboard_left_names(left, &source),
+            Err(ClipboardRefused::Unrecorded) => text::CLIPBOARD_NOT_RECORDED.into(),
+        };
         self.show_clipboard_notice(notice, cx);
     }
     /// Edit › Restore Clipboard: the shelf's Restore with this
@@ -444,4 +481,13 @@ impl DocumentView {
 /// Some name of `names` holds a wording: one a restore map takes.
 pub(crate) fn knows_a_wording(names: &[mdoc_pii::names::NameView]) -> bool {
     names.iter().any(|name| !name.wordings.is_empty())
+}
+
+/// Why Replace Known Names in Clipboard wrote nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClipboardRefused {
+    /// This many known names would stay written out.
+    Left(usize),
+    /// Its record could not be written.
+    Unrecorded,
 }

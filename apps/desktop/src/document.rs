@@ -397,6 +397,10 @@ impl DocumentView {
                     let from = crate::review::CopyFrom::Editor;
                     this.copy_action(from, &editor, range.clone(), label, cx)
                 }
+                // A hand copy left as it is: the window records it.
+                EditorEvent::Copied(text) => {
+                    cx.emit(crate::workspace::TabEvent::Left(text.clone()));
+                }
                 // A hovered replacement shows its tooltip.
                 EditorEvent::HoverAnnotation(_) => cx.notify(),
                 EditorEvent::OpenLink(_) | EditorEvent::Link(_) | EditorEvent::EditLink => {

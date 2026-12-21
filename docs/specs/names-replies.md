@@ -70,7 +70,7 @@ pub struct ExitRecord {
     pub made_under: Owner,         // the table it was made under
     pub document: Option<String>,  // the document it left from
     pub aliases: Vec<HandedAlias>, // each once, in order
-    pub request: Option<String>,   // a connected app's request id (milestone 13)
+    pub request: Option<String>,   // a connected app's request id
     pub moved: bool,               // a move's entry, below
 }
 pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
@@ -79,16 +79,17 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
 - `Vault::exit(Exit)` is every exit (#1955 decision 7): under `.lock` it
   refuses a blocking exit as `text_for_ai` does, or records the aliases
   the text carried. A refusal records nothing. `Exit::Copy` is Copy for
-  AI, Share and the shelf; `Exit::Connector` a connected app's read, with
-  its activity line, reading the label and headings too.
+  AI, Share and the shelf; `Exit::Connector` a connected app's read, label
+  and headings too; `Exit::Clipboard` the clipboard replace (Q3);
+  `Exit::AsIs` a hand copy, Copy text or Export text, never refused. A
+  document not saved yet keeps its records for its first save.
 - A record holds each alias the text shows with its name's id, never
-  text, a wording, a title or a time. One equal to a record a file keeps
-  is not added there. It is written in one commit to its owner's file
-  (`records/<project id>.enc`; the document's own while Unfiled) and its
-  document's (`docs/<id>/records.enc`).
-- Only a delete removes one: a document's delete its own file, a
-  Project's delete the Project's; with Move to Unfiled, the documents'
-  copies still name the deleted Project.
+  text, a wording, a title or a time; one already kept is not added. One
+  commit writes it to its owner's file (the document's own while
+  Unfiled) and its document's.
+- Only a delete removes one: a document's delete its file, a Project's
+  delete the Project's; with Move to Unfiled, the documents' copies
+  still name the deleted Project.
 - A record is a use: Undo hands back no name an exit carried
   ([names-saved.md](names-saved.md)).
 - A move writes one `moved` entry to its document's file, bringing no
@@ -96,11 +97,10 @@ pub struct HandedAlias { pub alias: String, pub name: Option<NameId> }
   gives another name (#1826), and each alias (current, earlier, its
   group's) a name it brings shows no more (#1824, costs as #1809), with
   its id there (none if forgotten), made under the table it left.
-- `Vault::reply_origin` reads replies by the records of the owner's file
-  and its documents', each once; `Vault::reply_places` names
-  the places whose records (never move entries) carried most of a reply's
-  aliases: the Restore extension and its shortcut use that place only
-  when it is one, else ask; never the last copy (#1781).
+- `Vault::reply_origin` reads the owner's records and its documents',
+  each once; `Vault::reply_places` names the places whose records (never
+  move entries) carried most of a reply's aliases: the Restore extension
+  and its shortcut use that place only when it is one, else ask (#1781).
 
 ## Restoring
 

@@ -103,6 +103,9 @@ pub(crate) struct ReviewText {
     /// The `followed` its text was brought in line with: a state Undo or
     /// Redo reaches from before a follow is brought in line on arrival.
     rendered: u64,
+    /// The aliases each exit carried before its first save, read over its
+    /// stand-in: that save records them under the table it joins.
+    unsaved_exits: Vec<Vec<mdoc_vault::HandedAlias>>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -166,6 +169,8 @@ impl ReviewText {
         // What the review refers to comes, with the names on its links: a
         // mark Undo took back left its name in the stand-in only.
         let mut used = referred(&saved);
+        // A name an exit before this save carried comes: its record names it.
+        used.extend((self.unsaved_exits.iter().flatten()).filter_map(|h| h.name.clone()));
         let table = local.table();
         let all = &table.names;
         loop {
@@ -251,6 +256,7 @@ impl ReviewText {
             .map_err(|error| CoreError::review(error.to_string()))?;
         reopened.set_door(self.door.clone());
         reopened.dismissed = std::mem::take(&mut self.dismissed);
+        reopened.unsaved_exits = std::mem::take(&mut self.unsaved_exits);
         *self = reopened;
         self.sync_ids();
         Ok(())
@@ -259,6 +265,25 @@ impl ReviewText {
     /// Whether its names are still its stand-in's, not yet a table's.
     pub(crate) fn stands_in(&self) -> bool {
         matches!(self.door, ReviewDoor::StandIn(_))
+    }
+
+    /// `text` left before the first save: the aliases it carried over the
+    /// stand-in, kept for that save. False once it has a table: the Vault
+    /// records it then.
+    pub(crate) fn keep_exit(&mut self, text: &str) -> bool {
+        let ReviewDoor::StandIn(local) = &self.door else {
+            return false;
+        };
+        let aliases = mdoc_vault::exits::carried(&local.table(), text, &[]);
+        if !aliases.is_empty() && !self.unsaved_exits.contains(&aliases) {
+            self.unsaved_exits.push(aliases);
+        }
+        true
+    }
+
+    /// The exits kept for the first save, taken to be recorded.
+    pub(crate) fn take_unsaved_exits(&mut self) -> Vec<Vec<mdoc_vault::HandedAlias>> {
+        std::mem::take(&mut self.unsaved_exits)
     }
 
     /// The review asks `door` for its names from now on.

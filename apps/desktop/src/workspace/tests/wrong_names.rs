@@ -176,17 +176,23 @@ enum Kind {
     Restart,
     CopyOut,
     ReplaceAndCopy,
+    /// Copy text: the whole text as it is, never refused.
+    CopyText,
+    /// Replace Known Names in Clipboard over a copy of the letter as
+    /// written, its names spelled out.
+    ReplaceClipboard,
     Merge,
     Rename,
     Forget,
 }
 use Kind::{
-    Apply, Cancel, Close, CopyOut, DeleteProject, FillBox, Forget, Mark, Merge, Move, MoveNew,
-    PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, Restart, Save, Scan, Undo, UndoMove,
+    Apply, Cancel, Close, CopyOut, CopyText, DeleteProject, FillBox, Forget, Mark, Merge, Move,
+    MoveNew, PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, ReplaceClipboard, Restart, Save,
+    Scan, Undo, UndoMove,
 };
 
 /// How often each step comes.
-const WEIGHTS: [(Kind, u64); 21] = [
+const WEIGHTS: [(Kind, u64); 23] = [
     (Mark, 18),
     (Cancel, 6),
     (Undo, 10),
@@ -205,6 +211,8 @@ const WEIGHTS: [(Kind, u64); 21] = [
     (Restart, 1),
     (CopyOut, 10),
     (ReplaceAndCopy, 3),
+    (CopyText, 4),
+    (ReplaceClipboard, 3),
     (Merge, 8),
     (Rename, 6),
     (Forget, 6),
@@ -962,6 +970,8 @@ impl Run<'_> {
             }
             Restart => unreachable!("run by the sequence"),
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
+            CopyText => self.copy_text(document)?,
+            ReplaceClipboard => self.replace_clipboard(document)?,
             Merge => self.merge(document, op.b as usize)?,
             Rename => self.rename(document, op.b as usize),
             Forget => self.forget(document, op.b as usize),
@@ -2118,6 +2128,63 @@ impl Run<'_> {
         self.check_copy(document, "Copy for AI", &copied, &map)
     }
 
+    /// Copy text: the text as it is leaves, never refused, and its aliases
+    /// are recorded as Copy for AI's are (#1955 decision 7).
+    fn copy_text(&mut self, document: usize) -> Result<(), String> {
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        self.clipboard(BEFORE);
+        view.update_in(self.cx, |view, window, cx| {
+            view.copy_markdown(&crate::document::CopyMarkdown, window, cx)
+        });
+        self.settle();
+        self.follow_history();
+        self.follow_places();
+        let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        if copied == BEFORE {
+            return Ok(());
+        }
+        self.handed_out(document, &copied)
+    }
+
+    /// Replace Known Names in Clipboard over the letter as written: what it
+    /// writes holds no name its owner's table knows, and its aliases are
+    /// recorded; refused, the clipboard stays as it was (#1955 Q3).
+    fn replace_clipboard(&mut self, document: usize) -> Result<(), String> {
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        let names = self.world.documents[document].names;
+        let slots: Vec<String> = (names.iter()).map(|n| NAMES[*n].0.to_string()).collect();
+        let written = written_with("Clip", &slots);
+        self.clipboard(&written);
+        view.update_in(self.cx, |view, window, cx| {
+            view.pseudonymize_clipboard(&crate::workspace::PseudonymizeClipboard, window, cx)
+        });
+        // The names it replaced by: those known when it ran, before a scan
+        // the open started finds more.
+        let map = RestoreMap::from_names(
+            view.read_with(self.cx, |view, _| view.pii.review().names().names()),
+        );
+        self.settle();
+        self.follow_history();
+        self.follow_places();
+        let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        if copied == written {
+            self.world.reached.refusals += 1;
+            return Ok(());
+        }
+        self.world.reached.copies += 1;
+        self.handed_out(document, &copied)?;
+        if map.known_names(&copied) > 0 {
+            return Err(format!(
+                "Replace Known Names in Clipboard of document {document} left a known name: {copied}"
+            ));
+        }
+        Ok(())
+    }
+
     /// `copied` left `document` for an AI: whom each alias in it stood for
     /// is kept ([`holders`]) for the replies that answer it.
     fn handed_out(&mut self, document: usize, copied: &str) -> Result<(), String> {
@@ -3191,9 +3258,9 @@ fn a_search_without_the_outbound_check_reports_a_leak_and_goes_on() {
     let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
     let dir = tempfile::tempdir().unwrap();
     let report = dir.path().join("found.txt");
-    // Seeds 1 and 4 leak; two more run after them. No time to shrink: the
+    // Seeds 8 and 10 leak; two more run after them. No time to shrink: the
     // sequences stay as drawn.
-    let searched = search(1, 6, None, Duration::ZERO, Some(&report));
+    let searched = search(7, 6, None, Duration::ZERO, Some(&report));
     assert_eq!(searched.ran, 6);
     let leaks: Vec<&Find> = (searched.finds.iter())
         .filter(|find| find.why.contains("Copy for AI") && find.why.contains("leaked"))

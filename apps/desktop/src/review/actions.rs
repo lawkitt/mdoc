@@ -77,6 +77,7 @@ impl DocumentView {
         };
         let owner = mdoc_vault::Owner::Document(id.to_string());
         let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
+        let exits = self.pii.take_unsaved_exits();
         if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
             self.pii
                 .set_door(crate::review::ReviewDoor::Vault(names, None));
@@ -103,15 +104,22 @@ impl DocumentView {
             .chain(own)
             .cloned()
             .collect();
+        // A name an exit carried comes, as a reply's does: its record
+        // names it.
+        let carried: Vec<NameId> = (exits.iter().flatten())
+            .filter_map(|handed| handed.name.clone())
+            .collect();
         let uses = Uses {
             refs: &refs,
             assigned: &assigned,
-            replies: &[],
+            replies: &carried,
             lost: &[],
         };
         let table = (vault.names(&owner)).map_err(|e| e.to_string())?.table();
         let incoming = Incoming::of(&memory.table(), &uses, &table);
         (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
+        // The exits before this save, under the ids it kept.
+        (vault.record_unsaved(id, exits)).map_err(|e| e.to_string())?;
         let shown = |id: &str| names.shown(id).map(|name| name.alias);
         let (saved, moved) = saved.rendered(&text, &NameRef::clone, &shown);
         // A new document's table held nothing an alias could clash with.

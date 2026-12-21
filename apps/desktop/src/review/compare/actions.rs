@@ -56,6 +56,11 @@ impl DocumentView {
                             this.open_link(src, cx);
                             return;
                         }
+                        // A hand copy from either column: the window records it.
+                        mdoc_editor::EditorEvent::Copied(text) => {
+                            cx.emit(crate::workspace::TabEvent::Left(text.clone()));
+                            return;
+                        }
                         mdoc_editor::EditorEvent::ActivateAnnotation(id) => *id,
                         mdoc_editor::EditorEvent::ActivateAnnotations(ids) => match ids.first() {
                             Some(id) => *id,

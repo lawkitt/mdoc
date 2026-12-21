@@ -88,6 +88,8 @@ impl Exit<'_> {
 pub struct Exited {
     /// The text, a note before Copy for AI's.
     pub text: String,
+    /// Replace Known Names in Clipboard: how many wordings it replaced.
+    pub replaced: usize,
     /// A connected app's read: its line of the Project's AI activity.
     pub read: Option<AiActivity>,
 }
@@ -111,6 +113,7 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
+        let mut replaced = 0;
         let (owner, document, text, aliases, read, request) = match exit {
             Exit::Copy { document } => {
                 let document = self.document(document)?;
@@ -157,9 +160,17 @@ impl Vault {
             Exit::Clipboard { document, text } => {
                 let owner = owner_of(&self.document(document)?);
                 let table = names::read_table(&self.access, &owner)?;
-                let (text, aliases) = exits::clipboard(&table, text)
+                let done = exits::clipboard(&table, text)
                     .map_err(|count| VaultError::NotReady(Readiness::NamesNotReplaced(count)))?;
-                (owner, document.to_string(), text, aliases, None, None)
+                replaced = done.count;
+                (
+                    owner,
+                    document.to_string(),
+                    done.text,
+                    done.aliases,
+                    None,
+                    None,
+                )
             }
             Exit::AsIs { document, text } => {
                 let owner = owner_of(&self.document(document)?);
@@ -176,7 +187,30 @@ impl Vault {
             }
         };
         self.record_exit(&lock, &owner, &document, aliases, request)?;
-        Ok(Some(Exited { text, read }))
+        Ok(Some(Exited {
+            text,
+            replaced,
+            read,
+        }))
+    }
+
+    /// The exits Document `document` made before its first save, each the
+    /// aliases [`exits::carried`] read then over its own table, whose ids
+    /// its first save kept: recorded now, under the table it joined.
+    pub fn record_unsaved(
+        &self,
+        document: &str,
+        exits: Vec<Vec<HandedAlias>>,
+    ) -> Result<(), VaultError> {
+        if !is_id(document) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        let owner = owner_of(&self.document(document)?);
+        for aliases in exits {
+            self.record_exit(&lock, &owner, document, aliases, None)?;
+        }
+        Ok(())
     }
 
     /// The Document `id`'s exit records, oldest first: each alias with the

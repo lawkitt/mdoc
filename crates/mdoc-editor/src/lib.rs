@@ -547,6 +547,9 @@ pub enum EditorEvent {
     SelectionChanged,
     /// The host's [`SelectionAction`] was chosen from its pill or menu item.
     SelectionAction,
+    /// A copy or cut wrote this text to the clipboard: the host may record
+    /// what left.
+    Copied(String),
     /// The host's [`CopyCheck::action`] `label` was chosen from the
     /// right-click menu, for the copy `range` it was offered on. Sent only
     /// while that is still the selection and the text has not changed; the

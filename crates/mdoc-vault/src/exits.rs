@@ -26,11 +26,20 @@ pub fn carried(
     table.handed_aliases(text, shown)
 }
 
+/// What Replace Known Names in Clipboard gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub text: String,
+    /// How many wordings it replaced.
+    pub count: usize,
+    pub aliases: Vec<HandedAlias>,
+}
+
 /// Replace Known Names in Clipboard over `table` (#1955 Q3): `text` with
 /// each wording `table` knows replaced by its name's alias, and the aliases
 /// it carries; or, while a known word stays written out that no
 /// replacement covers, how many, and nothing leaves.
-pub fn clipboard(table: &NamesTable, text: &str) -> Result<(String, Vec<HandedAlias>), usize> {
+pub fn clipboard(table: &NamesTable, text: &str) -> Result<Replaced, usize> {
     let map = RestoreMap::from_names(table.views());
     let (replaced, at) = map.pseudonymized(text);
     let marks = Marks {
@@ -44,7 +53,11 @@ pub fn clipboard(table: &NamesTable, text: &str) -> Result<(String, Vec<HandedAl
             let shown: Vec<(Range<usize>, NameId)> =
                 (at.into_iter()).map(|(range, _, id)| (range, id)).collect();
             let aliases = carried(table, &replaced, &shown);
-            Ok((replaced, aliases))
+            Ok(Replaced {
+                count: shown.len(),
+                text: replaced,
+                aliases,
+            })
         }
         left => Err(left),
     }

@@ -266,6 +266,9 @@ impl DocumentView {
                             this.error = Some(text::could_not_export(error));
                         } else {
                             this.error = None;
+                            // Its aliases left: the window records them.
+                            let text = this.editor.read(cx).text().to_string();
+                            cx.emit(crate::workspace::TabEvent::Left(text));
                             LastFolder::note(&path, cx);
                         }
                     }

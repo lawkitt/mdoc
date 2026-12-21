@@ -1521,6 +1521,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try core { try ffi.checkSelection(vault: library.vault, range: range.textRange) }
     }
 
+    func recordCopy(_ text: String) {
+        // The text has left already: a record that can't be written
+        // leaves its aliases restoring no one.
+        try? core { try ffi.recordCopy(vault: library.vault, text: text) }
+    }
+
     func replaceSelection(_ range: SourceRange) throws -> SelectionReplacement {
         reopenIfPending()
         defer { scheduleSave() }

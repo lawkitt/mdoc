@@ -166,6 +166,9 @@ pub(crate) struct ReviewUi {
     /// the document's aliases stand for, so no save replaces it
     /// (names-saved.md, `restore`).
     pub(crate) unopened: bool,
+    /// The aliases each exit carried before the document's first save,
+    /// read over its table in memory: its first save records them.
+    unsaved_exits: Vec<Vec<mdoc_vault::HandedAlias>>,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
 }
@@ -236,7 +239,18 @@ impl ReviewUi {
             clock: decisions::local_time,
             door,
             unopened: false,
+            unsaved_exits: Vec::new(),
         }
+    }
+    /// An exit before the first save carried `aliases`: kept for it.
+    pub(crate) fn keep_exit(&mut self, aliases: Vec<mdoc_vault::HandedAlias>) {
+        if !aliases.is_empty() && !self.unsaved_exits.contains(&aliases) {
+            self.unsaved_exits.push(aliases);
+        }
+    }
+    /// The exits kept for the first save, taken to be recorded.
+    pub(crate) fn take_unsaved_exits(&mut self) -> Vec<Vec<mdoc_vault::HandedAlias>> {
+        std::mem::take(&mut self.unsaved_exits)
     }
     /// The review names through `door` from now on.
     pub(crate) fn set_door(&mut self, door: ReviewDoor) {
