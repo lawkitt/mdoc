@@ -117,6 +117,7 @@ impl Workspace {
         };
         ui::reveal_focus(
             ui::control("home-add", "", theme, true)
+                .whitespace_nowrap()
                 .when(cfg!(test), |v| v.debug_selector(|| "home-add".into()))
                 .aria_label(crate::i18n::t(text::ADD_MENU))
                 .aria_expanded(open)

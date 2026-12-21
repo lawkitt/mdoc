@@ -454,30 +454,33 @@ impl Workspace {
                     // Settings open: Back and ⌘, leave it; no second way here.
                     .when(self.settings.read(cx).open, |v| v.child(div().flex_1()))
                     .when(!self.settings.read(cx).open, |v| {
+                        // Leave room for Theme and Help even with a long translated label.
+                        let label = crate::i18n::t(text::SETTINGS);
+                        let settings = if self.sidebar.width() < 220. {
+                            ui::header_icon("Settings", label, ui::Icon::Settings, theme, false)
+                                .gap_1()
+                                .when(cfg!(test), |v| v.debug_selector(|| "Settings".into()))
+                        } else {
+                            nav_row("Settings", ui::Icon::Settings, label, theme, false)
+                        };
                         v.child(
-                            nav_row(
-                                "Settings",
-                                ui::Icon::Settings,
-                                crate::i18n::t(text::SETTINGS),
-                                theme,
-                                false,
-                            )
-                            .track_focus(&self.window.settings_focus)
-                            .flex_1()
-                            .when(dot, |v| {
-                                v.child(
-                                    div()
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "update-dot".into())
-                                        })
-                                        .size(px(crate::ui::tokens::NOTICE_DOT))
-                                        .rounded_full()
-                                        .bg(theme.sidebar_warning()),
-                                )
-                            })
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(Settings), cx)
-                            }),
+                            settings
+                                .track_focus(&self.window.settings_focus)
+                                .flex_1()
+                                .when(dot, |v| {
+                                    v.child(
+                                        div()
+                                            .when(cfg!(test), |v| {
+                                                v.debug_selector(|| "update-dot".into())
+                                            })
+                                            .size(px(crate::ui::tokens::NOTICE_DOT))
+                                            .rounded_full()
+                                            .bg(theme.sidebar_warning()),
+                                    )
+                                })
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(Box::new(Settings), cx)
+                                }),
                         )
                     })
                     .child(
