@@ -386,7 +386,7 @@ impl Workspace {
                     label: summary.title.clone(),
                     detail: Some(text::document_detail(
                         place,
-                        crate::workspace::sidebar::tree_ui::kind_label(summary),
+                        crate::i18n::t(crate::workspace::sidebar::tree_ui::kind_label(summary)),
                     )),
                     command: Command::Document(VaultId::parse(&summary.id)?),
                 })

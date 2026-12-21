@@ -23,8 +23,13 @@ pub(crate) fn visible(query: &str) -> Vec<(Group, Vec<Row>)> {
                     keys: row.key_labels(),
                 })
                 .filter(|row| {
-                    let text = format!("{} {} {}", row.label, group.title(), row.keys.join(" "))
-                        .to_lowercase();
+                    let text = format!(
+                        "{} {} {}",
+                        row.label,
+                        crate::i18n::t(group.title()),
+                        row.keys.join(" ")
+                    )
+                    .to_lowercase();
                     words.iter().all(|word| text.contains(word.as_str()))
                 })
                 .collect();

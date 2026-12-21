@@ -39,14 +39,14 @@ impl Workspace {
                     .id(("shortcuts-group", *group as usize))
                     .role(gpui::Role::Heading)
                     .aria_level(2)
-                    .aria_label(group.title())
+                    .aria_label(crate::i18n::t(group.title()))
                     .px_2()
                     .pt_3()
                     .pb_1()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_muted)
-                    .child(group.title()),
+                    .child(crate::i18n::t(group.title())),
             );
             for row in rows {
                 index += 1;

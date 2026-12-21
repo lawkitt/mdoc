@@ -1261,7 +1261,7 @@ impl Panel {
                     .filter(|_| {
                         matches!(self.category, Category::Detection | Category::Recognition)
                     }),
-                |v, work| v.child(ui::activity("model-work-activity", work, theme).pt_3()),
+                |v, work| v.child(ui::activity("model-work-activity", t(work), theme).pt_3()),
             );
         // The rows scroll under their fades and scrollbar; a failed save
         // stays in view below them, however far the page scrolled.

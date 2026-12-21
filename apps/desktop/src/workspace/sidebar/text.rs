@@ -52,17 +52,19 @@ pub(crate) fn document_tooltip(
     busy: bool,
     error: bool,
 ) -> String {
-    format!(
-        "{title}{}{}{}{}",
-        if recognized {
-            "\nRecognized with OCR"
-        } else {
-            ""
-        },
-        if pseudonymized { "\nPseudonymized" } else { "" },
-        if busy { "\nProcessing…" } else { "" },
-        if error { "\nNeeds attention" } else { "" }
-    )
+    let mut tip = title.to_owned();
+    for (show, label) in [
+        (recognized, "Recognized with OCR"),
+        (pseudonymized, "Pseudonymized"),
+        (busy, "Processing…"),
+        (error, "Needs attention"),
+    ] {
+        if show {
+            tip.push('\n');
+            tip.push_str(crate::i18n::t(label));
+        }
+    }
+    tip
 }
 
 /// A Project as a Back or Forward stop.

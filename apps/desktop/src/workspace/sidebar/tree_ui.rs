@@ -47,7 +47,7 @@ pub(in crate::workspace) fn kind_label(document: &DocumentSummary) -> &'static s
 pub(in crate::workspace) fn kind_word(document: &DocumentSummary) -> &'static str {
     match kind_label(document) {
         crate::workspace::projects::project_page::SCAN_LABEL => crate::i18n::t("Scan"),
-        name => name.strip_suffix(" document").unwrap_or(name),
+        name => crate::i18n::t(name.strip_suffix(" document").unwrap_or(name)),
     }
 }
 
@@ -80,8 +80,8 @@ pub(in crate::workspace) fn kind_icon(
         .flex()
         .items_center()
         .role(gpui::Role::Image)
-        .aria_label(name)
-        .tooltip(ui::style::tooltip(name.to_string(), theme))
+        .aria_label(crate::i18n::t(name))
+        .tooltip(ui::style::tooltip(crate::i18n::t(name).to_string(), theme))
         .child(
             gpui::svg()
                 .data(ui::Icon::Document.data())
