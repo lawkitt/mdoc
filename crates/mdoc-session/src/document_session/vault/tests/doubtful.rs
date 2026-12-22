@@ -407,3 +407,34 @@ fn an_answer_leaves_the_other_questions_open() {
         assert_eq!(asked(&letters, "A").len(), 1, "{answer}");
     }
 }
+
+/// #2090: made an organization in one letter, she is still asked about in a
+/// letter written after that, and half his name never goes out.
+#[test]
+fn a_new_letter_asks_about_a_person_made_an_organization() {
+    for steps in [["org Maya Bennett", "all"], ["all", "org Maya Bennett"]] {
+        let mut letters = Letters::new();
+        letters.write("A", TEXT);
+        letters.play("A", "scan Maya Bennett").unwrap();
+        for step in steps {
+            letters.play("A", step).unwrap();
+        }
+        letters.write(
+            "B",
+            "Maya Bennett came. Her husband, Daniel Bennett, objected.",
+        );
+        letters.play("B", "all").unwrap();
+        assert_eq!(
+            letters.open["B"].snapshot().unwrap().text,
+            "ORG_1 came. Her husband, Daniel Bennett, objected.",
+            "{steps:?}"
+        );
+        letters.play("B", "answer-other Bennett").unwrap();
+        let (text, reply) = sent(&mut letters, "B");
+        assert!(!text.contains("Daniel"), "{steps:?}: {text}");
+        assert_eq!(
+            reply,
+            "Maya Bennett came. Her husband, Daniel Bennett, objected."
+        );
+    }
+}

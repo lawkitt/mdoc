@@ -12,7 +12,7 @@
 
 use super::{
     Category, Recognizer, Review, Variant,
-    propagation::{People, name_around},
+    propagation::{People, name_around, parse_form},
 };
 use std::{collections::HashSet, ops::Range};
 
@@ -48,7 +48,8 @@ impl Review {
                 || !v.detected
                     && v.priority == 0
                     && (v.category == Category::Person
-                        || v.recognizer == Some(Recognizer::Propagation))
+                        || v.recognizer == Some(Recognizer::Propagation)
+                        || self.form_of_its_name(v))
         };
         let form = |id: u64| self.variant(id).is_some_and(known_form);
         let lone: Vec<_> = (self.candidates().iter())
@@ -110,6 +111,16 @@ impl Review {
                 })
             })
             .collect()
+    }
+    /// Whether `variant` is a form of a full name its own name holds: a
+    /// person's, whatever category another letter gave them.
+    fn form_of_its_name(&self, variant: &Variant) -> bool {
+        let own = self.own_identity(variant.id).unwrap_or(variant.identity);
+        let name = (self.identity(own)).and_then(|own| self.names.names.name(&own.key));
+        name.is_some_and(|name| {
+            let people = People::new(name.wordings.iter().map(|(_, w)| (own, w.as_ref())));
+            parse_form(&variant.original).is_some_and(|form| people.candidates(&form).proposed)
+        })
     }
     /// How many other people the uncertain mentions may be: their full
     /// names, each counted once however often it appears.
