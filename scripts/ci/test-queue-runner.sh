@@ -917,6 +917,8 @@ for c in "$hosted" "$mdocs" "$mfork"; do
   check "nothing is posted or built for one hosted CI decides (${c:0:7})" not grep -q "^$c" "$FAKE/statuses.tsv"
 done
 check "nor built" [ -z "$(ran hosted)$(ran docs)$(ran mfork)" ]
+# Do not let the simulated future wake spill into the independent pause case.
+rm -f "${FAKE:?}/woke"
 # Paused mid-job: it stops, without a result.
 pausing=$(prefix=mac/main/ qc 51 pausing src/lib.rs)
 echo "51 User false" >>"$FAKE/prs.tsv"
