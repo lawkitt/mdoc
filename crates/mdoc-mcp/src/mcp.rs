@@ -415,8 +415,10 @@ fn result(answer: Answer) -> Value {
             let mut out =
                 format!("Delivered to mdoc as {landed}. mdoc restored {restored} {values}.");
             if !unresolved.is_empty() {
+                // By what the app read, never by what the Project holds: a
+                // name it was not handed is not its to know (#2066).
                 out.push_str(&format!(
-                    " These aliases match no name in the shared Project and stay as written: {}.",
+                    " mdoc found no name for these aliases in what you read for this answer, so they stay as written: {}.",
                     unresolved.join(", ")
                 ));
             }

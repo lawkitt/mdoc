@@ -451,3 +451,89 @@ fn a_delivered_alias_no_read_carried_restores_no_one_until_it_is_named() {
     .unwrap();
     assert_eq!(restored(&f), "Anna Petrova and Tom Reed agree.");
 }
+
+/// A Project of twelve people, PERSON_1 to PERSON_12, the third renamed to
+/// the custom alias `BUYER`.
+fn twelve(f: &Fixture) -> String {
+    let project = f.project("Shared");
+    for n in 2..=12 {
+        name_in(&f.vault, &project, &format!("Tom Reed{n}"));
+    }
+    let door = f.vault.names(&Owner::Project(project.clone())).unwrap();
+    let third = door.alias_holder("PERSON_3").unwrap();
+    door.rename(&third, "BUYER").unwrap();
+    project
+}
+
+/// #2066: a heading with no space near its end, as in Japanese, was cut at
+/// 80 characters inside an alias, so a label and an outline's heading named
+/// someone else. The alias is left out whole, a custom one too, and so is a
+/// word whose start alone reads as an alias.
+#[test]
+fn a_cut_heading_never_names_someone_else() {
+    let f = fixture();
+    let shared = twelve(&f);
+    // Each cut would fall after `kept`, 79 characters in.
+    for (kept, rest) in [
+        ("PERSON_1", "2と契約"),
+        ("BUY", "ERと契約"),
+        ("BUYER", "S契約"),
+        ("BUYER", "É契約"),
+        ("PERSON_1", "２契約"),
+        ("PERSON_", "12と契約"),
+    ] {
+        let before = "約".repeat(79 - kept.chars().count());
+        let heading = format!("{before}{kept}{rest}");
+        let filler = "本文です。\n\n".repeat(9_000);
+        let id = f.ready(Some(&shared), "Lease", &format!("# {heading}\n\n{filler}"));
+        f.connector.share(&shared).unwrap();
+        let Read::Outline { label, parts, .. } =
+            f.connector.get_document(CLAUDE, &id, None).unwrap()
+        else {
+            panic!("not an outline");
+        };
+        let listed = f.connector.list_documents().unwrap();
+        for cut in [&label, &listed[0].label, &parts[0].headings[0].text] {
+            assert!(cut.starts_with("約約約"), "{heading}: {cut}");
+            assert!(
+                !cut.contains(|c: char| c.is_ascii_alphanumeric()),
+                "{heading}: {cut}"
+            );
+        }
+        f.vault.delete_document(&id).unwrap();
+    }
+}
+
+/// #2066: a part cut inside an alias, in a text with no line end, handed
+/// out someone else's, and a reply naming the person read about restored no
+/// one.
+#[test]
+fn a_part_cut_keeps_an_alias_whole() {
+    let f = fixture();
+    let shared = twelve(&f);
+    // The note before each part names the first two, never PERSON_12.
+    let first = "PERSON_1、PERSON_2、";
+    let text = format!(
+        "{first}{}、PERSON_12、{}",
+        "約".repeat(mdoc_connector::PART_MAX - (first.to_owned() + "、PERSON_1").chars().count()),
+        "約".repeat(100)
+    );
+    let id = f.ready(Some(&shared), "Lease", &text);
+    f.connector.share(&shared).unwrap();
+    let mut joined = String::new();
+    for part in [1, 2] {
+        let Read::Part { text, of, .. } =
+            (f.connector.get_document(CLAUDE, &id, Some(part))).unwrap()
+        else {
+            panic!("not a part");
+        };
+        assert_eq!(of, 2);
+        joined.push_str(text.rsplit("---\n\n").next().unwrap());
+    }
+    assert_eq!(joined, text);
+    let delivered = f.deliver(reply(&[&id], "PERSON_12 agrees.")).unwrap();
+    assert_eq!(
+        f.vault.restore_reply(&delivered.reply).unwrap().text,
+        "Tom Reed12 agrees."
+    );
+}
