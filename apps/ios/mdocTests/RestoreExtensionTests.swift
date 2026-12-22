@@ -38,7 +38,8 @@ final class RestoreExtensionTests: XCTestCase {
         let before = try Data(contentsOf: manifest)
 
         let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
-        XCTAssertEqual(sheet.selected, .project(seeded.ellison), "the Project the quotation was copied from")
+        XCTAssertEqual(sheet.suggested, .project(seeded.ellison), "the Project the quotation was copied from")
+        sheet.confirm()
         XCTAssertEqual(sheet.result?.text, "Maya Ellison agrees.")
         sheet.save()
         let saved = try XCTUnwrap(sheet.saved)
@@ -75,6 +76,68 @@ final class RestoreExtensionTests: XCTestCase {
         XCTAssertNotNil(sheet.result)
     }
 
+    /// #2032: one place left may be the wrong one, so it is only shown.
+    /// Until the user confirms it nothing restores, copies or saves.
+    func testAGuessedPlaceRestoresNothingUntilConfirmed() throws {
+        for lease in try [WrongGuess.leaseDeleted(), WrongGuess.plainWord()] {
+            let store = CountingReplyStore(try lease.store())
+            let sheet = RestoreViewModel(store: store, reply: lease.reply)
+            XCTAssertEqual(sheet.suggested, .project(lease.guessed), lease.reply)
+            XCTAssertNil(sheet.selected, lease.reply)
+            XCTAssertNil(sheet.result, lease.reply)
+            XCTAssertNil(sheet.errorMessage, lease.reply)
+            let pasteboard = UIPasteboard.withUniqueName()
+            defer { UIPasteboard.remove(withName: pasteboard.name) }
+            sheet.copy(to: pasteboard)
+            sheet.save()
+            XCTAssertNil(pasteboard.string)
+            XCTAssertNil(sheet.saved)
+            XCTAssertEqual(store.restores, 0, "the core is not asked before the tap")
+
+            sheet.confirm()
+            XCTAssertNil(sheet.suggested)
+            XCTAssertEqual(sheet.selected, .project(lease.guessed))
+            XCTAssertEqual(sheet.result?.text, lease.wrong, "what an unasked restore read")
+        }
+    }
+
+    /// Picking another place is the tap too: the guess never restores.
+    func testPickingAPlaceInsteadOfTheGuessRestoresWithItOnly() throws {
+        let (seeded, alias) = try seeded()
+        let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
+        XCTAssertNotNil(sheet.suggested)
+        sheet.select(.project(seeded.harbour))
+        XCTAssertNil(sheet.suggested)
+        XCTAssertEqual(sheet.result?.text, "\(alias) agrees.")
+    }
+
+    /// The Vault changed while the sheet waited for the tap: the place shown
+    /// restores by its id, renamed or not, and one deleted is refused,
+    /// never guessed again.
+    func testTheTapRestoresWithThePlaceShownOrRefuses() throws {
+        let (seeded, alias) = try seeded()
+        let renamed = try extensionModel(seeded, reply: "\(alias) agrees.")
+        let deleted = try extensionModel(seeded, reply: "\(alias) agrees.")
+        try seeded.library.renameProject(seeded.ellison, to: "Another name")
+        renamed.confirm()
+        XCTAssertEqual(renamed.result?.text, "Maya Ellison agrees.")
+
+        try seeded.library.deleteProject(seeded.ellison, documents: .deleteDocuments)
+        deleted.confirm()
+        XCTAssertNil(deleted.result)
+        XCTAssertEqual(deleted.errorMessage?.contains(seeded.ellison.rawValue), false, "said in words")
+        deleted.save()
+        XCTAssertNil(deleted.saved)
+    }
+
+    /// Two Projects of one name read apart by the line under the name.
+    func testPlacesOfOneNameReadApart() throws {
+        let (seeded, _) = try seeded()
+        let twin = try Fixture.createProject(Letters.ellisonProject, in: seeded.core)
+        let places = try seeded.replyStore().places()
+        XCTAssertNotEqual(places.detail(of: .project(seeded.ellison)), places.detail(of: .project(twin)))
+    }
+
     func testPickingAnotherPlaceRestoresWithItsNamesOnly() throws {
         let (seeded, alias) = try seeded()
         let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
@@ -91,6 +154,7 @@ final class RestoreExtensionTests: XCTestCase {
     func testCopiedAndSavedGoWhenThePlaceChanges() throws {
         let (seeded, alias) = try seeded()
         let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
+        sheet.confirm()
         let pasteboard = UIPasteboard.withUniqueName()
         defer { UIPasteboard.remove(withName: pasteboard.name) }
         sheet.copy(to: pasteboard)

@@ -24,7 +24,17 @@ protocol ReplyStore: AnyObject, Sendable {
 /// updated (#1091 Decision 28), then Unfiled documents, most recently
 /// updated first.
 struct RestorePlaces: Equatable, Sendable {
-    var projects: [ProjectSummary]
+    /// A Project with what tells it from another of the same name.
+    struct Project: Identifiable, Equatable, Sendable {
+        var summary: ProjectSummary
+        var documents: Int
+        var created: Date
+
+        var id: ProjectID { summary.id }
+        var name: String { summary.name }
+    }
+
+    var projects: [Project]
     var unfiled: [LibraryDocument]
 
     static let empty = RestorePlaces(projects: [], unfiled: [])
@@ -49,6 +59,25 @@ struct RestorePlaces: Equatable, Sendable {
         case .document(let id): unfiled.first { $0.id == id }?.title
         }
     }
+
+    /// The line under a place's name: names repeat, so it says what kind of
+    /// place it is and its date, to the minute.
+    func detail(of place: RestorePlace) -> String? {
+        switch place {
+        case .project(let id):
+            projects.first { $0.id == id }.map {
+                String(localized: "Project · \($0.documents) documents · created \(Self.date($0.created))")
+            }
+        case .document(let id):
+            unfiled.first { $0.id == id }.map {
+                String(localized: "Unfiled · changed \(Self.date($0.updated))")
+            }
+        }
+    }
+
+    static func date(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
+    }
 }
 
 /// The extension's store over the core's `ReplyVault`: the Vault folder the
@@ -66,7 +95,11 @@ final class VaultReplyStore: ReplyStore, @unchecked Sendable {
 
     func places() -> RestorePlaces {
         RestorePlaces(
-            projects: vault.projects().map(ProjectSummary.init),
+            projects: vault.projects().map {
+                RestorePlaces.Project(
+                    summary: ProjectSummary($0), documents: Int($0.documents),
+                    created: Date(timeIntervalSince1970: TimeInterval($0.created)))
+            },
             unfiled: vault.unfiled().map { LibraryDocument($0, id: DocumentID(rawValue: $0.id)) })
     }
 
@@ -75,7 +108,18 @@ final class VaultReplyStore: ReplyStore, @unchecked Sendable {
     }
 
     func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult {
-        RestoreResult(try vaultCall { try vault.restoreText(sharedFrom: place.sharedFrom, markdown: reply) })
+        do {
+            return RestoreResult(try vaultCall { try vault.restoreText(sharedFrom: place.sharedFrom, markdown: reply) })
+        } catch {
+            // The app may have deleted the place since it was listed: said
+            // in words, not by the core's id.
+            _ = try? vault.refresh()
+            guard !places().contains(place) else { throw error }
+            switch place {
+            case .project: throw CoreError.projectRefused(String(localized: "That Project is no longer in mdoc."))
+            case .document: throw CoreError.notFound
+            }
+        }
     }
 
     func save(_ reply: String, with place: RestorePlace, title: String) throws -> SavedReply {

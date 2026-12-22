@@ -3,7 +3,7 @@ import XCTest
 
 /// Pseudonymize text and Restore text as Shortcuts actions (#1164)
 /// on the real core over the seeded Vault: Restore text uses only the
-/// place asked for or the one its copy went to, and nothing comes back while the preview
+/// Project asked for or the one the user confirms, and nothing comes back while the preview
 /// is off or a document is not Ready.
 @MainActor
 final class ShortcutActionsTests: XCTestCase {
@@ -38,60 +38,122 @@ final class ShortcutActionsTests: XCTestCase {
 
     // MARK: Restore text
 
+    /// Restore text over `store`; `confirm` answers the question it asks,
+    /// and the default fails the test, as nothing is to be asked.
+    private func restore(
+        _ reply: String, project: ProjectID? = nil, _ store: any ReplyStore, preferences: Preferences? = nil,
+        confirm: (String) async throws -> Void = { XCTFail("asked: \($0)") }
+    ) async throws -> String {
+        try await ShortcutActions.restore(
+            reply, project: project, store: store, preferences: preferences ?? previewOn(), confirm: confirm)
+    }
+
+    /// `restore` refuses with `failure`.
+    private func assertRefused(
+        _ failure: ShortcutFailure, file: StaticString = #filePath, line: UInt = #line,
+        _ restore: () async throws -> String
+    ) async {
+        do {
+            let text = try await restore()
+            XCTFail("restored: \(text)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? ShortcutFailure, failure, "\(error)", file: file, line: line)
+        }
+    }
+
     /// Done-when: an alias the Project knows comes back as its original,
-    /// with the Project its copy went to by default and with it named,
-    /// and nothing is saved.
-    func testRestoreTextReturnsTheOriginalsOfKnownAliases() throws {
+    /// with the Project its copy went to once confirmed, by name, and with
+    /// it named unasked, and nothing is saved.
+    func testRestoreTextReturnsTheOriginalsOfKnownAliases() async throws {
         let (seeded, alias) = try seeded()
         let before = vaultFiles(seeded)
 
-        let restored = try ShortcutActions.restore(
-            "\(alias) agrees.", project: nil, store: try seeded.replyStore(),
-            preferences: previewOn())
+        var questions: [String] = []
+        let restored = try await restore("\(alias) agrees.", try seeded.replyStore()) { questions.append($0) }
         XCTAssertEqual(restored, "Maya Ellison agrees.")
-        let named = try ShortcutActions.restore(
-            "\(alias) agrees.", project: seeded.ellison, store: try seeded.replyStore(),
-            preferences: previewOn())
+        XCTAssertEqual(questions.count, 1)
+        XCTAssertTrue(questions.first?.contains(Letters.ellisonProject) == true, "\(questions)")
+        let named = try await restore("\(alias) agrees.", project: seeded.ellison, try seeded.replyStore())
         XCTAssertEqual(named, "Maya Ellison agrees.")
         XCTAssertEqual(vaultFiles(seeded), before, "Restore text saves nothing")
     }
 
-    /// Another Project's names leave the alias as it came.
-    func testRestoreTextWithAnotherProjectKeepsTheAlias() throws {
+    /// #2032: one Project left may be the wrong one. Cancelled, or with
+    /// nobody there to answer, nothing restores, and the core was not asked
+    /// to while the question was up.
+    func testRestoreTextRestoresNothingUnlessTheGuessIsConfirmed() async throws {
+        for lease in try [WrongGuess.leaseDeleted(), WrongGuess.plainWord()] {
+            let store = CountingReplyStore(try lease.store())
+            for refusal in [CancellationError(), CoreError.notFound] as [any Error] {
+                await assertRefused(.notConfirmed) {
+                    try await restore(lease.reply, store) { _ in
+                        XCTAssertEqual(store.restores, 0, "nothing restored while it asks")
+                        throw refusal
+                    }
+                }
+            }
+            XCTAssertEqual(store.restores, 0)
+        }
+    }
+
+    /// The Vault changed while the question was up: the Project asked about
+    /// restores by its id, renamed or not, and one deleted is refused,
+    /// never guessed again.
+    func testRestoreTextUsesTheProjectAskedAboutOrRefuses() async throws {
         let (seeded, alias) = try seeded()
-        let restored = try ShortcutActions.restore(
-            "\(alias) agrees.", project: seeded.harbour, store: try seeded.replyStore(),
-            preferences: previewOn())
+        let restored = try await restore("\(alias) agrees.", try seeded.replyStore()) { _ in
+            try seeded.library.renameProject(seeded.ellison, to: "Another name")
+        }
+        XCTAssertEqual(restored, "Maya Ellison agrees.")
+        await assertRefused(.projectGone) {
+            try await restore("\(alias) agrees.", try seeded.replyStore()) { _ in
+                try seeded.library.deleteProject(seeded.ellison, documents: .deleteDocuments)
+            }
+        }
+    }
+
+    /// A reply that seems to come from an Unfiled document is refused, and
+    /// nothing asked or said holds its title: titles hold names as written.
+    func testRestoreTextRefusesAnUnfiledDocumentWithoutItsTitle() async throws {
+        let (core, storage) = try Fixture.core()
+        try WrongGuess.copied(
+            "Bob Hart wrote.", ["Bob Hart": "Client"], into: nil, title: "Letter to Bob Hart", core)
+        let store = CountingReplyStore(try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore()))
+        await assertRefused(.fromUnfiled) { try await restore("Client wrote.", store) }
+        XCTAssertEqual(store.restores, 0)
+        XCTAssertFalse(ShortcutFailure.fromUnfiled.localizedDescription.contains("Bob"))
+    }
+
+    /// Another Project's names leave the alias as it came.
+    func testRestoreTextWithAnotherProjectKeepsTheAlias() async throws {
+        let (seeded, alias) = try seeded()
+        let restored = try await restore("\(alias) agrees.", project: seeded.harbour, try seeded.replyStore())
         XCTAssertEqual(restored, "\(alias) agrees.")
     }
 
-    func testRestoreTextRefusesAProjectNoLongerThere() throws {
+    func testRestoreTextRefusesAProjectNoLongerThere() async throws {
         let (seeded, alias) = try seeded()
-        XCTAssertThrowsError(try ShortcutActions.restore(
-            "\(alias) agrees.", project: ProjectID(rawValue: String(repeating: "0", count: 32)),
-            store: try seeded.replyStore(), preferences: previewOn())
-        ) { XCTAssertEqual($0 as? ShortcutFailure, .projectGone) }
+        let gone = ProjectID(rawValue: String(repeating: "0", count: 32))
+        await assertRefused(.projectGone) {
+            try await restore("\(alias) agrees.", project: gone, try seeded.replyStore())
+        }
     }
 
     /// With no Project and an alias no copy for AI carried, nothing
     /// restores: never the last place copied from or the first Project, whose
     /// aliases may name other people (#1781).
-    func testRestoreTextWithNoRecordedPlaceAsksForAProject() throws {
+    func testRestoreTextWithNoRecordedPlaceAsksForAProject() async throws {
         let (seeded, _) = try seeded()
-        XCTAssertThrowsError(try ShortcutActions.restore(
-            "PERSON_99 agrees.", project: nil, store: try seeded.replyStore(), preferences: previewOn())
-        ) { XCTAssertEqual($0 as? ShortcutFailure, .chooseProject) }
+        await assertRefused(.chooseProject) { try await restore("PERSON_99 agrees.", try seeded.replyStore()) }
     }
 
-    func testRestoreTextRefusesWhileThePreviewIsOff() throws {
+    func testRestoreTextRefusesWhileThePreviewIsOff() async throws {
         let (seeded, alias) = try seeded()
-        XCTAssertThrowsError(try ShortcutActions.restore(
-            "\(alias) agrees.", project: nil, store: try seeded.replyStore(),
-            preferences: Fixture.preferences())
-        ) { error in
-            XCTAssertEqual(error as? ShortcutFailure, .previewOff)
-            XCTAssertEqual(error.localizedDescription, "Turn on AI connector (preview) in Settings")
+        await assertRefused(.previewOff) {
+            try await restore("\(alias) agrees.", try seeded.replyStore(), preferences: Fixture.preferences())
         }
+        XCTAssertEqual(
+            ShortcutFailure.previewOff.localizedDescription, "Turn on AI connector (preview) in Settings")
     }
 
     // MARK: Pseudonymize text

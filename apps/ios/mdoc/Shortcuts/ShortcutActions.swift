@@ -9,10 +9,10 @@ import Foundation
 ///   in Unfiled, and opens it in mdoc for review. It returns no text: the
 ///   document it made is not reviewed yet, and no action hides names
 ///   without review.
-/// - Restore text restores an AI reply with a Project's names, or with the
-///   one place whose Copy for AI carried its aliases, as Restore with mdoc
-///   does (#1781). It
-///   saves nothing; the restored text goes wherever the shortcut sends it.
+/// - Restore text restores an AI reply with a Project's names, or, once the
+///   user confirms it, with the one Project whose Copy for AI carried its
+///   aliases (#1781, #2032). It saves nothing; the restored text goes
+///   wherever the shortcut sends it.
 enum ShortcutActions {
     /// Refused while Settings › AI connector (preview) is off.
     static func checkPreview(_ preferences: Preferences) throws {
@@ -20,32 +20,51 @@ enum ShortcutActions {
     }
 
     /// Restore text: `reply` restored with `project`'s names, or, with no
-    /// Project, with the one place whose copies for AI carried its aliases;
-    /// with none or several, it asks for a Project (#1781). Unlike the
-    /// Restore sheet, which shows the place it picked, nothing falls back
-    /// to another Project: two Projects can give one alias to different
-    /// people, and nobody sees which restored. Nothing is saved.
+    /// Project, with the one Project whose copies for AI carried its
+    /// aliases, once `confirm` returns from asking the user the question it
+    /// is given (#2032); with none or several, it asks for a Project
+    /// (#1781). The core restores nothing before that, then restores with
+    /// the Project asked about, by its id, or refuses: it never guesses
+    /// again. An Unfiled document is refused, not asked about: its title
+    /// can hold names as written. Nothing is saved.
     @MainActor
     static func restore(
         _ reply: String, project: ProjectID?, store: any ReplyStore,
-        preferences: Preferences
-    ) throws -> String {
+        preferences: Preferences, confirm: (String) async throws -> Void
+    ) async throws -> String {
         try checkPreview(preferences)
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ShortcutFailure.noReply }
         let places = store.places()
-        let place: RestorePlace
         if let project {
-            place = .project(project)
-            guard places.contains(place) else { throw ShortcutFailure.projectGone }
-        } else {
-            // Where it came from could not be read, or not to one place: no
-            // place is guessed.
-            guard let only = (try? store.sentFrom(reply)).flatMap(places.only) else {
-                throw ShortcutFailure.chooseProject
-            }
-            place = only
+            guard places.contains(.project(project)) else { throw ShortcutFailure.projectGone }
+            return try store.restore(reply, with: .project(project)).text
         }
-        return try store.restore(reply, with: place).text
+        // Where it came from could not be read, or not to one place: no
+        // place is offered.
+        guard let place = (try? store.sentFrom(reply)).flatMap(places.only) else {
+            throw ShortcutFailure.chooseProject
+        }
+        guard case .project(let id) = place, let guessed = places.projects.first(where: { $0.id == id }) else {
+            throw ShortcutFailure.fromUnfiled
+        }
+        do {
+            try await confirm(question(guessed))
+        } catch {
+            // Cancelled, or nobody there to answer.
+            throw ShortcutFailure.notConfirmed
+        }
+        do {
+            return try store.restore(reply, with: place).text
+        } catch where !store.places().contains(place) {
+            throw ShortcutFailure.projectGone
+        }
+    }
+
+    /// What the system asks before a guessed Project restores. Names
+    /// repeat, so it says how many documents the Project has and when it
+    /// was created.
+    private static func question(_ project: RestorePlaces.Project) -> String {
+        String(localized: "Restore with the names of the Project “\(project.name)”? It has \(project.documents) documents and was created \(RestorePlaces.date(project.created)).")
     }
 
     /// The Projects the Project parameter offers, pinned first, then most
@@ -55,7 +74,7 @@ enum ShortcutActions {
         preferences: Preferences, store: () throws -> any ReplyStore
     ) -> [ProjectEntity] {
         guard preferences.aiConnectorPreview else { return [] }
-        return ((try? store().places().projects) ?? []).map(ProjectEntity.init)
+        return ((try? store().places().projects) ?? []).map { ProjectEntity($0.summary) }
     }
 
     /// The Projects a saved shortcut names, one for each id: as the Vault
@@ -71,7 +90,7 @@ enum ShortcutActions {
         }
         let projects = (try? store().places().projects) ?? []
         return ids.map { id in
-            projects.first { $0.id.rawValue == id }.map(ProjectEntity.init)
+            projects.first { $0.id.rawValue == id }.map { ProjectEntity($0.summary) }
                 ?? ProjectEntity(id: id, name: String(localized: "Project no longer in mdoc"))
         }
     }
@@ -87,6 +106,12 @@ enum ShortcutFailure: Error, Equatable, LocalizedError {
     /// Restore text with no Project, and not one place its aliases' copies
     /// went to (#1781).
     case chooseProject
+    /// Restore text with no Project, for a reply that seems to come from an
+    /// Unfiled document. It suggests no Project: one picked to get past
+    /// this could restore someone else (#2032).
+    case fromUnfiled
+    /// The user did not confirm the guessed Project, or nobody was there.
+    case notConfirmed
     /// The new document is open in mdoc, not yet Ready.
     case needsReview
     /// The new document is in mdoc, not read yet: another job held the
@@ -105,6 +130,10 @@ enum ShortcutFailure: Error, Equatable, LocalizedError {
             String(localized: "That Project is no longer in mdoc.")
         case .chooseProject:
             String(localized: "Choose a Project: mdoc can't tell which document or Project this text came from.")
+        case .fromUnfiled:
+            String(localized: "This text seems to come from an Unfiled document. Share it to Restore with mdoc to see which one.")
+        case .notConfirmed:
+            String(localized: "Nothing was restored: mdoc needs you to confirm the Project this text seems to come from.")
         case .notReadYet:
             String(localized: "The text is in mdoc as a new document, not read yet while mdoc finishes another job. Open it in mdoc to read and review it.")
         case .needsReview:

@@ -162,9 +162,10 @@ final class DeviceRestoreUITests: XCTestCase {
 
     // MARK: Notes and the extension
 
-    /// A scratch note with `reply`, shared to "mdoc": the extension's
-    /// picker shows `place`, picked from its menu as `choice` when the
-    /// extension could not pick, then Save and Done.
+    /// A scratch note with `reply`, shared to "mdoc": the place the
+    /// extension suggests is confirmed, or `choice` picked from its menu
+    /// when it could not suggest one; the picker then shows `place`; then
+    /// Save and Done.
     @MainActor
     private func shareFromNotes(
         _ reply: String, notes: XCUIApplication, expecting place: String, picking choice: String? = nil
@@ -183,7 +184,12 @@ final class DeviceRestoreUITests: XCTestCase {
         mdoc.tap()
 
         let picker = notes.descendants(matching: .any)["restore-project-picker"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 30), dump(notes, "extension"))
+        if choice == nil {
+            let confirm = notes.buttons["restore-confirm"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 30), dump(notes, "extension"))
+            confirm.tap()
+        }
+        XCTAssertTrue(picker.waitForExistence(timeout: 30), dump(notes, "extension-place"))
         if let choice {
             XCTAssertNotEqual(picker.label, place, "a tie picks no place")
             picker.tap()

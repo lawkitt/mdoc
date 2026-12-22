@@ -41,13 +41,16 @@ struct PseudonymizeTextIntent: AppIntent {
 struct RestoreTextIntent: AppIntent {
     static let title: LocalizedStringResource = "Restore text"
     static let description = IntentDescription(
-        "Restores an AI reply with the real names, using a Project's names, or those of the document or Project the text came from. Nothing is saved; the restored text goes wherever the shortcut sends it next.")
+        "Restores an AI reply with the real names, using a Project's names. With no Project chosen, mdoc asks you to confirm the one the text seems to come from. Nothing is saved; the restored text goes wherever the shortcut sends it next.")
     static let supportedModes: IntentModes = .background
+    /// A locked phone is unlocked first: the confirmation names a Project,
+    /// and the Vault's key can't be read before that.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "AI reply", inputOptions: String.IntentInputOptions(multiline: true))
     var reply: String
 
-    @Parameter(title: "Project", description: "Leave empty for the document or Project the text came from.")
+    @Parameter(title: "Project", description: "Leave empty to confirm the Project the text seems to come from.")
     var project: ProjectEntity?
 
     static var parameterSummary: some ParameterSummary {
@@ -58,9 +61,15 @@ struct RestoreTextIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         try ShortcutActions.checkPreview(.shared)
         let store = try CoreFactory.restoreExtension()
-        let restored = try ShortcutActions.restore(
+        let restored = try await ShortcutActions.restore(
             reply, project: project.map { ProjectID(rawValue: $0.id) }, store: store,
-            preferences: .shared)
+            preferences: .shared
+        ) { question in
+            try await requestConfirmation(
+                actionName: .custom(
+                    acceptLabel: "Restore", acceptAlternatives: [], denyLabel: "Cancel", denyAlternatives: []),
+                dialog: "\(question)")
+        }
         return .result(value: restored)
     }
 }

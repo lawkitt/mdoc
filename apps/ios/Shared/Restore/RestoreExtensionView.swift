@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The Restore with mdoc sheet: the reply restored with one place, a
-/// picker of Projects and Unfiled documents, then Copy, Share and Save.
+/// The Restore with mdoc sheet: the place the reply seems to come from,
+/// for the user to confirm (#2032), then the reply restored with it, a
+/// picker of Projects and Unfiled documents, and Copy, Share and Save.
 struct RestoreExtensionView: View {
     let sheet: RestoreSheet
     let close: () -> Void
@@ -47,6 +48,8 @@ struct RestoreExtensionView: View {
                     "No documents yet",
                     systemImage: "folder",
                     description: Text(CoreError.noProject.errorDescription ?? ""))
+            } else if let place = model.suggested {
+                suggestion(model, place)
             } else {
                 placePicker(model)
                 Divider()
@@ -65,30 +68,89 @@ struct RestoreExtensionView: View {
         ContentUnavailableView("Not restored", systemImage: "exclamationmark.triangle", description: Text(message))
     }
 
-    /// Projects, then Unfiled documents (#1091, the maintainer's (a)).
-    private func placePicker(_ model: RestoreViewModel) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Menu {
-                Picker("Restore with", selection: Binding(
-                    get: { model.selected },
-                    set: { if let place = $0 { model.select(place) } })
-                ) {
-                    if !model.places.projects.isEmpty {
-                        Section("Projects") {
-                            ForEach(model.places.projects) { item in
-                                Label(item.name, systemImage: "folder").tag(Optional(RestorePlace.project(item.id)))
-                            }
-                        }
+    /// The guessed place, before the one tap that restores with it: no
+    /// name of the reply's shows yet, as nothing is restored.
+    private func suggestion(_ model: RestoreViewModel, _ place: RestorePlace) -> some View {
+        let isDocument = if case .document = place { true } else { false }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("This text seems to come from")
+                        .foregroundStyle(.secondary)
+                    Label(model.places.name(of: place) ?? "", systemImage: isDocument ? "doc.text" : "folder")
+                        .font(.title2.weight(.semibold))
+                    Text(model.places.detail(of: place) ?? "")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("restore-suggestion")
+                VStack(spacing: 12) {
+                    Button {
+                        model.confirm()
+                    } label: {
+                        Text(isDocument ? "Restore with this document" : "Restore with this Project")
+                            .frame(maxWidth: .infinity)
                     }
-                    if !model.places.unfiled.isEmpty {
-                        Section("Unfiled") {
-                            ForEach(model.places.unfiled) { item in
-                                Label(item.title, systemImage: "doc.text").tag(Optional(RestorePlace.document(item.id)))
-                            }
+                    .primaryAction()
+                    .accessibilityIdentifier("restore-confirm")
+                    placeMenu(model) {
+                        Text("Choose another place")
+                            .frame(maxWidth: .infinity)
+                            .bigButtonLabel(prominent: false)
+                    }
+                    .secondaryGlass()
+                    .accessibilityIdentifier("restore-choose-place")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+    }
+
+    /// Projects, then Unfiled documents (#1091, the maintainer's (a)), each
+    /// with the line that tells it from another of its name.
+    private func placeMenu(_ model: RestoreViewModel, @ViewBuilder label: () -> some View) -> some View {
+        Menu {
+            Picker("Restore with", selection: Binding(
+                get: { model.selected },
+                set: { if let place = $0 { model.select(place) } })
+            ) {
+                if !model.places.projects.isEmpty {
+                    Section("Projects") {
+                        ForEach(model.places.projects) { item in
+                            row(model, .project(item.id), name: item.name, systemImage: "folder")
                         }
                     }
                 }
-            } label: {
+                if !model.places.unfiled.isEmpty {
+                    Section("Unfiled") {
+                        ForEach(model.places.unfiled) { item in
+                            row(model, .document(item.id), name: item.title, systemImage: "doc.text")
+                        }
+                    }
+                }
+            }
+        } label: {
+            label()
+        }
+    }
+
+    private func row(
+        _ model: RestoreViewModel, _ place: RestorePlace, name: String, systemImage: String
+    ) -> some View {
+        Label {
+            Text(name)
+            Text(model.places.detail(of: place) ?? "")
+        } icon: {
+            Image(systemName: systemImage)
+        }
+        .tag(Optional(place))
+    }
+
+    private func placePicker(_ model: RestoreViewModel) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            placeMenu(model) {
                 HStack {
                     Text(placeKind(model.selected))
                         .foregroundStyle(.secondary)
