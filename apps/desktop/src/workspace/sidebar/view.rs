@@ -21,13 +21,13 @@ pub(in crate::workspace) struct SidebarControls {
     pub(super) reveal_return: Option<gpui::FocusHandle>,
     pub(in crate::workspace) back_focus: gpui::FocusHandle,
     pub(in crate::workspace) forward_focus: gpui::FocusHandle,
-    /// The sidebar toggle the title row shows while the sidebar is hidden.
-    pub(in crate::workspace) collapsed_toggle_focus: gpui::FocusHandle,
-    pub(in crate::workspace) panel_toggle_focus: gpui::FocusHandle,
+    pub(in crate::workspace) toggle_focus: gpui::FocusHandle,
     pub(in crate::workspace) panel_new_focus: gpui::FocusHandle,
     /// Home's row in the list: where F6 enters the sidebar on Home.
     pub(in crate::workspace) panel_home_focus: gpui::FocusHandle,
-    pub(in crate::workspace) sidebar_scroll: gpui::ScrollHandle,
+    pub(super) sidebar_scroll: gpui::ScrollHandle,
+    /// Drag destinations start at Projects without moving the Library.
+    pub(super) drag_scroll: gpui::ScrollHandle,
     /// Each tree row's focus handle, by row.
     pub(in crate::workspace) tree_row_focus:
         std::cell::RefCell<std::collections::HashMap<super::tree::RowKey, gpui::FocusHandle>>,
@@ -61,11 +61,11 @@ impl SidebarControls {
             reveal_return: None,
             back_focus: cx.focus_handle().tab_stop(true),
             forward_focus: cx.focus_handle().tab_stop(true),
-            collapsed_toggle_focus: cx.focus_handle().tab_stop(true),
-            panel_toggle_focus: cx.focus_handle().tab_stop(true),
+            toggle_focus: cx.focus_handle().tab_stop(true),
             panel_new_focus: cx.focus_handle().tab_stop(true),
             panel_home_focus: cx.focus_handle().tab_stop(true),
             sidebar_scroll: gpui::ScrollHandle::new(),
+            drag_scroll: gpui::ScrollHandle::new(),
             tree_row_focus: Default::default(),
             switcher_focus: cx.focus_handle(),
             switcher_return: None,
@@ -88,16 +88,7 @@ impl Render for SidebarResize {
     }
 }
 
-/// A small mark on a sidebar tab for work done in it (OCR, pseudonymization).
-pub(in crate::workspace) fn tab_badge(icon: ui::Icon, color: gpui::Hsla) -> gpui::Svg {
-    gpui::svg()
-        .data(icon.data())
-        .size(px(crate::ui::tokens::ICON_SMALL))
-        .flex_shrink_0()
-        .text_color(color)
-}
-
-pub(in crate::workspace) fn sidebar_toggle(
+fn sidebar_toggle(
     focus: &gpui::FocusHandle,
     expanded: bool,
     temporary: bool,
@@ -148,6 +139,14 @@ pub(in crate::workspace) fn can_drop_files(
 }
 
 impl Workspace {
+    pub(super) fn tree_scroll(&self) -> &gpui::ScrollHandle {
+        if self.sidebar.drag_reveal() {
+            &self.sidebar_controls.drag_scroll
+        } else {
+            &self.sidebar_controls.sidebar_scroll
+        }
+    }
+
     pub(in crate::workspace) fn sidebar(
         &self,
         window: &Window,
@@ -162,6 +161,7 @@ impl Workspace {
         let temporary = self.sidebar.temporary();
         let sliding = self.sidebar.sliding(std::time::Instant::now()) && !cx.reduce_motion();
         let collapsing = sliding && !expanded;
+        let resizing = self.sidebar.resizing();
         let outline = self.outline_shown(cx)
             || (collapsing
                 && self
@@ -171,11 +171,12 @@ impl Workspace {
             let rows = if outline || settings {
                 Vec::new()
             } else {
-                self.tree_view(cx)
+                self.tree_view(!collapsing && !cx.reduce_motion(), cx)
             };
             div()
                 .id("sidebar-panel")
                 .w(px(panel_width - 1.))
+                .flex_shrink_0()
                 .h_full()
                 .flex()
                 .flex_col()
@@ -187,7 +188,7 @@ impl Workspace {
                             return;
                         }
                         let refused = over && !openable_drag(event.drag(cx));
-                        let effect = this.sidebar.drag_over_list(over, refused);
+                        let effect = this.sidebar.set_drop_refused(refused);
                         this.carry_out_sidebar(effect, cx);
                     },
                 ))
@@ -195,19 +196,21 @@ impl Workspace {
                 .on_drop(
                     cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
                         cx.stop_propagation();
-                        if this.sidebar.drag_reveal() {
-                            // A drag that asked for Projects needs an actual Project row.
+                        if this.sidebar.temporary() {
+                            // Explicit destinations consume their drops first.
+                            // Only the expanded Library has an Unfiled fallback.
                             this.clear_file_drag(cx);
                         } else {
                             this.drop_files(paths, window, cx);
                         }
                     }),
                 )
-                .child(self.sidebar_top(if sliding {
-                    gpui::Empty.into_any_element()
-                } else {
-                    self.sidebar_buttons(settings, cx)
-                }))
+                .child(ui::title_drag(
+                    div()
+                        .flex_shrink_0()
+                        .h(px(style::CARD_MARGIN + style::HEADER_HEIGHT)),
+                    self.window.title.armed.clone(),
+                ))
                 .child({
                     let body = div()
                         .flex_1()
@@ -238,7 +241,7 @@ impl Workspace {
                                     .id("sidebar-tree")
                                     .role(gpui::Role::Tree)
                                     .aria_label(crate::i18n::t(text::PROJECTS_AND_DOCUMENTS))
-                                    .track_scroll(&self.sidebar_controls.sidebar_scroll)
+                                    .track_scroll(self.tree_scroll())
                                     .flex_1()
                                     .min_h_0()
                                     .overflow_y_scroll()
@@ -248,7 +251,7 @@ impl Workspace {
                             )
                         })
                         .child(self.sidebar_foot(cx));
-                    if cx.reduce_motion() || settings || self.sidebar.resizing() {
+                    if collapsing || cx.reduce_motion() || settings {
                         body.into_any_element()
                     } else {
                         // Keep the controls anchored. Only the body fades
@@ -258,7 +261,7 @@ impl Workspace {
                             Animation::new(std::time::Duration::from_millis(120))
                                 .with_max_fps(ui::tokens::MOTION_FPS)
                                 .with_easing(gpui::ease_out_quint()),
-                            |v, delta| v.opacity(delta),
+                            move |v, delta| v.when(!resizing, |v| v.opacity(delta)),
                         )
                         .into_any_element()
                     }
@@ -281,38 +284,36 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-            // Keep the collapsed title controls in the sidebar's focus region
-            // and before its list in Tab order. Deferred painting leaves them
-            // above the adjacent content card without clipping to the sidebar.
-            .when((!expanded && !temporary) || sliding, |v| {
-                v.child(
-                    gpui::deferred(
-                        div()
-                            .id("collapsed-title-controls")
-                            .tab_index(-1)
-                            .tab_group()
-                            .tab_stop(false)
-                            .absolute()
-                            .left(px(style::TRAFFIC_LIGHT_INSET))
-                            .top(px(style::CARD_MARGIN
-                                + (style::HEADER_HEIGHT - ui::tokens::RAIL_BUTTON) / 2.))
-                            .child(self.sidebar_buttons(settings, cx)),
-                    )
-                    .with_priority(1),
+            // One title group above both the clip and the resize grip.
+            // Neither mounting nor animating a panel moves these targets.
+            .child(
+                gpui::deferred(
+                    div()
+                        .id("sidebar-title-controls")
+                        .tab_index(-1)
+                        .tab_group()
+                        .tab_stop(false)
+                        .absolute()
+                        .left(px(style::TRAFFIC_LIGHT_INSET))
+                        .top(px(style::CARD_MARGIN
+                            + (style::HEADER_HEIGHT - ui::tokens::RAIL_BUTTON) / 2.))
+                        .child(self.sidebar_buttons(settings, cx)),
                 )
-            })
+                .with_priority(1),
+            )
             .when(compact && !temporary, |v| v.child(self.rail(window, cx)))
             .when(expanded, |v| {
                 let list = div().h_full().w(px(panel_width)).children(panel.take());
                 let clip = div().h_full().overflow_hidden().child(list);
+                // Keep the same element path when the slide finishes so
+                // child fades do not start a second time.
+                let id = ("sidebar-open", self.sidebar.generation());
                 if sliding {
-                    v.child(clip.with_animation(
-                        ("sidebar-open", self.sidebar.generation()),
-                        animation(),
-                        move |v, delta| v.w(px(RAIL + (panel_width - RAIL) * delta)),
-                    ))
+                    v.child(clip.with_animation(id, animation(), move |v, delta| {
+                        v.w(px(RAIL + (panel_width - RAIL) * delta))
+                    }))
                 } else {
-                    v.child(clip.w_full())
+                    v.child(clip.id(id).w_full())
                 }
             })
             // The expanded sidebar's edge drags its width; the
@@ -360,7 +361,7 @@ impl Workspace {
                 },
             );
         // This is a sibling of the card in paint order only. Its width
-        // never reaches the document, title inset or comparison layout.
+        // never changes the space reserved for the document or comparison.
         if let Some(list) = panel {
             let layer = div()
                 .id("sidebar-overlay")
@@ -392,6 +393,7 @@ impl Workspace {
                         move |v, delta| {
                             let progress = if collapsing { 1. - delta } else { delta };
                             v.w(px(width + (panel_width - width) * progress))
+                                .when(collapsing, |v| v.opacity(progress))
                         },
                     )
                     .into_any_element()
@@ -406,18 +408,13 @@ impl Workspace {
     // ---- Sidebar ------------------------------------------------------------
 
     fn sidebar_buttons(&self, settings: bool, cx: &mut Context<Self>) -> AnyElement {
-        let focus = if self.sidebar.visible() || self.sidebar.temporary() {
-            &self.sidebar_controls.panel_toggle_focus
-        } else {
-            &self.sidebar_controls.collapsed_toggle_focus
-        };
         ui::no_drag(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
                 .child(sidebar_toggle(
-                    focus,
+                    &self.sidebar_controls.toggle_focus,
                     self.sidebar.visible(),
                     self.sidebar.temporary(),
                     !self.sidebar.temporary() || self.sidebar.can_pin(),
@@ -428,23 +425,6 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The sidebar's first row: room for the traffic lights, then the toggle.
-    /// It moves the window like a title bar.
-    pub(in crate::workspace) fn sidebar_top(&self, toggle: AnyElement) -> AnyElement {
-        ui::title_drag(
-            div()
-                .flex()
-                .items_center()
-                .flex_shrink_0()
-                .h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
-                .pt(px(style::CARD_MARGIN))
-                .pl(px(style::TRAFFIC_LIGHT_INSET))
-                .pr_2(),
-            self.window.title.armed.clone(),
-        )
-        .child(toggle)
-        .into_any_element()
-    }
     /// Search ⌘K and Home under the top row.
     pub(in crate::workspace) fn sidebar_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();

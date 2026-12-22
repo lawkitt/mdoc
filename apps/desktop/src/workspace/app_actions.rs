@@ -78,18 +78,31 @@ pub(crate) fn bind(cx: &mut App) {
         this.show_live_view(show.0, window, cx)
     });
     app_action::<crate::workspace::RevealInLibrary>(cx, Workspace::reveal_in_library);
-    app_action::<ToggleFocus>(cx, |this, window, cx| {
-        if !this.modal_open(cx) {
-            if this.focus_regions.sidebar().contains_focused(window, cx) {
-                this.focus_active(window, cx);
-            }
-            this.toggle_focus(window, cx);
-        }
-    });
+    app_action::<ToggleFocus>(cx, Workspace::toggle_focus);
     app_action::<ToggleSidebar>(cx, Workspace::toggle_sidebar);
 }
 
 impl Workspace {
+    pub(super) fn toggle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_open(cx) {
+            return;
+        }
+        if self.focus_regions.sidebar().contains_focused(window, cx)
+            || self.active_view().is_some_and(|view| {
+                view.read(cx)
+                    .replacements_focus()
+                    .contains_focused(window, cx)
+            })
+        {
+            self.focus_active(window, cx);
+        }
+        self.sidebar.toggle_focus();
+        // Commands leaving Focus need the restored layout before they
+        // choose between a temporary reveal and the mounted sidebar.
+        self.fold_panes(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx).open;
         if !settings && self.modal_open(cx) {
@@ -97,6 +110,9 @@ impl Workspace {
         }
         if self.sidebar.focus() && !settings {
             self.toggle_focus(window, cx);
+            if self.sidebar.visible() {
+                return;
+            }
         }
         if self.sidebar.temporary() {
             if !self.sidebar.can_pin() || self.sidebar.drag_reveal() {
@@ -106,27 +122,19 @@ impl Workspace {
         } else if !self.sidebar.visible() && !self.sidebar.can_pin() && !settings {
             self.remember_sidebar_return(window, cx);
         }
-        let effect = self.sidebar.toggle(std::time::Instant::now());
+        let effect = self
+            .sidebar
+            .toggle(std::time::Instant::now(), !cx.reduce_motion());
         self.carry_out_sidebar(Some(effect), cx);
         self.close_object_menu(false, window, cx);
         if !settings && !self.sidebar.temporary() {
             self.apply_sidebar_choice(window, cx);
         }
-        if self
-            .sidebar_controls
-            .collapsed_toggle_focus
-            .is_focused(window)
-            || self.sidebar_controls.panel_toggle_focus.is_focused(window)
+        if self.sidebar.temporary()
             || (!self.sidebar.visible()
                 && self.focus_regions.sidebar().contains_focused(window, cx))
-            || self.sidebar.temporary()
         {
-            let focus = if self.sidebar.visible() || self.sidebar.temporary() {
-                &self.sidebar_controls.panel_toggle_focus
-            } else {
-                &self.sidebar_controls.collapsed_toggle_focus
-            };
-            window.focus(focus, cx);
+            window.focus(&self.sidebar_controls.toggle_focus, cx);
         }
         cx.notify();
     }

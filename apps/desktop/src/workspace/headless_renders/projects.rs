@@ -371,7 +371,9 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
     let sidebar = d.change(|w, window, cx| {
         let before = w.sidebar.width();
         // Expanded by hand in the narrow window, at its widest.
-        let _ = w.sidebar.toggle(std::time::Instant::now());
+        let _ = w
+            .sidebar
+            .toggle(std::time::Instant::now(), !cx.reduce_motion());
         w.sidebar.begin_resize();
         w.sidebar
             .resize_to(crate::workspace::sidebar::state::MAX_WIDTH);

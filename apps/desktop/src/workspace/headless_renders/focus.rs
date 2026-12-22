@@ -188,12 +188,19 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     // Or the panel takes the room.
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     d.capture_with("compare-waits-panel", json!({}))?;
-    // With room for the three once the Library folds, it does.
-    for (scene, width) in [("compare-names", 1440.), ("compare-names-least", 1160.)] {
-        d.resize(width, 860.)?;
-        d.capture_with(scene, json!({"viewport": [width, 860.]}))?;
-        restore(d)?;
-    }
+    // A wide Inspector yields to the pair as the window shrinks.
+    d.resize(1440., 860.)?;
+    d.change(|w, _, cx| {
+        w.sidebar.restore_panel_width(Some(480));
+        cx.notify();
+    })?;
+    d.capture_with("compare-names", json!({"viewport": [1440., 860.]}))?;
+    restore(d)?;
+    d.resize(1240., 860.)?;
+    d.resize(1200., 860.)?;
+    d.capture_with("compare-names-least", json!({"viewport": [1200., 860.]}))?;
+    restore(d)?;
+    d.change(|w, _, _| w.sidebar.restore_panel_width(None))?;
     d.resize(1100., 760.)?;
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     restore(d)?;
@@ -203,13 +210,14 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.show_reading_view(crate::document::ReadingView::Text, window, cx)
         });
     })?;
-    // Enter Outline from the text, move past Background to Terms, and
+    // Enter Outline from Focus, move past Background to Terms, and
     // follow it. The focused row and the caret have different marks.
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.editor.update(cx, |e, cx| e.set_selection(0..0, cx));
         });
         w.focus_active(window, cx);
+        w.toggle_focus(window, cx);
     })?;
     d.settle()?;
     d.key(if cfg!(target_os = "macos") {
@@ -235,6 +243,12 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     .map_err(|e| e.to_string())?;
     d.capture_with("focus-outline", json!({}))?;
     restore(d)?;
+    // Reveal from Focus with Outline remembered.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.reveal_in_library(window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.focus_active(window, cx))?;
     // A link's card, then its address being typed.
     let link = |d: &mut Driver| {
         on_view(d, |v, _, cx| {
@@ -274,13 +288,31 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     restore(d)?;
     table(d, &restore)?;
     restore(d)?;
-    small_window(d)?;
+    small_window(d, &restore)?;
     restore(d)?;
-    // Focus: the sidebar steps aside, the text stays where it was.
+    // Leave the Inspector open in this document, enter Focus in another.
+    on_view(d, |v, window, cx| {
+        if !v.replacements_open() {
+            v.toggle_replacements_panel(window, cx)
+        }
+    })?;
+    d.settle()?;
+    let switch = |d: &mut Driver| {
+        d.change(|w, window, cx| {
+            w.switch_document(false, window, cx);
+            w.confirm_switcher(window, cx);
+        })
+    };
+    switch(d)?;
+    d.settle()?;
+    // Return to a document with the Inspector open while in Focus.
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
+    switch(d)?;
     d.capture_with("focus-mode", json!({}))?;
     restore(d)?;
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     // The name card on a replaced name, in the body: what it became, where,
     // and the way back.
     d.change(|w, window, cx| {
@@ -584,7 +616,7 @@ fn original_keys(d: &mut Driver) -> Result<()> {
 
 /// The panes in a small window: one at a time beside the text, the one
 /// opened last, and what is being read stays where it was.
-fn small_window(d: &mut Driver) -> Result<()> {
+fn small_window(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result<()> {
     use gpui::{Pixels, px};
     // Where `words` stand in the text being read, from the view's top.
     let at = |d: &mut Driver, words: &str| {
@@ -719,6 +751,7 @@ fn small_window(d: &mut Driver) -> Result<()> {
         "small-names",
         json!({"viewport": [720., 480.], "sidebar_expanded": false}),
     )?;
+    restore(d)?;
     sidebar(d)?;
     off_the_text(d)?;
     d.capture_with("small-sidebar", json!({"viewport": [720., 480.]}))?;

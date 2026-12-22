@@ -352,21 +352,14 @@ impl Workspace {
                     command: Command::SettingsCategory(category),
                 }),
         );
-        // The active document's headings (from MiaoYan's table of contents).
-        if let Some(view) = self.active_view().filter(|_| has_document) {
-            let view = view.read(cx);
-            if !view.lifecycle.source_only()
-                && !view.lifecycle.loading()
-                && !view.lifecycle.unavailable()
-            {
-                for heading in mdoc_editor::headings(view.editor.read(cx).text()) {
-                    rows.push(Row {
-                        section: text::GO_TO_HEADING,
-                        label: heading.title,
-                        detail: Some(text::heading_level(heading.level)),
-                        command: Command::Heading(heading.offset),
-                    });
-                }
+        if let Some(view) = self.outline_view(cx) {
+            for heading in mdoc_editor::headings(view.read(cx).editor.read(cx).text()) {
+                rows.push(Row {
+                    section: text::GO_TO_HEADING,
+                    label: heading.title,
+                    detail: Some(text::heading_level(heading.level)),
+                    command: Command::Heading(heading.offset),
+                });
             }
         }
         if query.is_empty() {

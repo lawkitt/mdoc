@@ -191,12 +191,6 @@ pub fn header_icon_untipped(
 ) -> Control {
     let p = theme.pdf_style();
     control_base(id, label.into(), theme, true)
-        // The collapsed toggle floats over a native drag area, outside
-        // the expanded title group's no_drag wrapper.
-        .when(
-            cfg!(target_os = "windows") && matches!(icon, Icon::Sidebar),
-            |v| v.occlude(),
-        )
         .p_0()
         .size(px(super::tokens::TOOL_HEIGHT))
         .flex()

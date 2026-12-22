@@ -69,27 +69,6 @@ impl DocumentView {
         }
         cx.notify();
     }
-    /// Focus puts the panel away and brings it back without changing the
-    /// view: behind the Original it only stops, or goes on, waiting.
-    pub(crate) fn set_panel_open(
-        &mut self,
-        open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.replacements_open() == open {
-            return;
-        }
-        // Waiting for room, it goes on waiting when it opens again.
-        if self.reading_view() != crate::document::ReadingView::Original && !self.panel_aside() {
-            self.toggle_replacements_panel(window, cx);
-        } else if open {
-            self.pii.mapping.open_panel(None);
-        } else {
-            self.pii.mapping.close_panel();
-        }
-        cx.notify();
-    }
     /// Open the Inspector without starting a review: its Notes tab needs
     /// none, and Pseudonymize still scans on its first click.
     pub(crate) fn open_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {

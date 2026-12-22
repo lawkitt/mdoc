@@ -33,6 +33,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     })?;
     d.settle()?;
     d.resize(1000., 700.)?;
+    let release = super::hold_text(d)?;
     d.change(|w, window, cx| {
         w.sidebar.restore(true, Some(true));
         window.focus(&w.window.focus, cx);
@@ -77,6 +78,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     }
     super::super::languages::select(d, "de")?;
     d.capture_with("outline-narrow-de", json!({"viewport": [720., 480.]}))?;
+    release(d)?;
     d.change(|w, window, cx| {
         crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Default);
         w.sidebar.restore(true, Some(true));
@@ -94,24 +96,15 @@ pub(in crate::workspace::headless_renders) fn scenes(
     };
     d.change(|w, window, cx| w.open_vault_document(document, window, cx))?;
     d.settle()?;
-    // Each capture walks Tab into the editor. Keep that walk from
-    // indenting the agreement between the rail and overlay pictures.
-    let (editor, read_only) = d.change(|w, window, cx| {
+    let release = super::hold_text(d)?;
+    d.change(|w, window, cx| {
         let view = w.active_view().expect("the fixture document");
-        let editor = view.read(cx).editor.clone();
-        let read_only = editor.read(cx).is_read_only();
-        let (text, _) = super::super::fixture().expect("public fixture");
-        editor.update(cx, |e, cx| {
-            e.set_text(text, cx);
-            e.set_read_only(true, cx);
-        });
         view.update(cx, |v, cx| {
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
         });
         window.focus(&w.window.focus, cx);
-        (editor, read_only)
     })?;
     d.resize(720., 480.)?;
     d.capture_with(
@@ -174,8 +167,8 @@ pub(in crate::workspace::headless_renders) fn scenes(
     })
     .map_err(|e| e.to_string())?;
     d.capture_with("sidebar-projects-short", json!({"viewport":[720.,480.]}))?;
+    release(d)?;
     d.change(|w, window, cx| {
-        editor.update(cx, |e, cx| e.set_read_only(read_only, cx));
         w.sidebar.restore(true, Some(true));
         let view = w.active_view().expect("the fixture document");
         view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));

@@ -96,10 +96,8 @@ impl Workspace {
         else {
             return;
         };
-        if self.sidebar.temporary() || self.sidebar.visible() {
-            window.focus(&self.sidebar_controls.panel_toggle_focus, cx);
-        } else if !self.sidebar.compact() {
-            window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+        if self.sidebar.temporary() || !self.sidebar.compact() {
+            window.focus(&self.sidebar_controls.toggle_focus, cx);
         } else {
             let order = Button::order(window);
             if !order.iter().any(|b| *b as usize == index) {
@@ -355,7 +353,7 @@ impl Workspace {
         } else if unfiled && self.tree_has_vault() {
             self.sidebar_controls.panel_new_focus.clone()
         } else {
-            self.sidebar_controls.panel_toggle_focus.clone()
+            self.sidebar_controls.toggle_focus.clone()
         };
         window.focus(&focus, cx);
         cx.notify();
@@ -374,9 +372,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| {
                     if cx.has_active_drag() && this.sidebar.compact() && !this.modal_open(cx) {
                         this.sidebar.reveal(Reveal::FileDrag);
-                        this.sidebar_controls
-                            .sidebar_scroll
-                            .scroll_to_top_of_item(0);
+                        this.sidebar_controls.drag_scroll.scroll_to_top_of_item(0);
                         this.home.drop = None;
                         cx.notify();
                     }

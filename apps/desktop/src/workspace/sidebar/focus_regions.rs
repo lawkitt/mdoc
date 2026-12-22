@@ -185,7 +185,7 @@ impl Workspace {
             Some(sidebar::focus_regions::FocusEffect::Enter { region, last }) => {
                 if region == *self.focus_regions.sidebar() {
                     if self.sidebar.focus() {
-                        window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+                        window.focus(&self.sidebar_controls.toggle_focus, cx);
                     } else {
                         self.choose_sidebar(self.outline_shown(cx), window, cx);
                     }

@@ -3,6 +3,42 @@
 //! (`LiveViews`).
 use crate::workspace::saving::live_views::LIMIT;
 use crate::workspace::tests::*;
+use mdoc_store::document_id::VaultId;
+
+/// Switching away from a plain click must not include the old document
+/// when extending and deleting a range in Unfiled (#2060).
+#[gpui::test]
+fn deleting_a_range_after_switching_keeps_the_previous_document(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    open_notes(&tabs, cx, dir.path(), &["letter", "notes", "draft"]);
+    let vault = vault(&tabs, cx);
+    let mut docs = vault.documents_in(None);
+    docs.sort_by_key(|d| (std::cmp::Reverse(d.created), d.id.clone()));
+    let [previous, current, next] = &docs[..] else {
+        unreachable!()
+    };
+    tabs.update_in(cx, |w, window, cx| {
+        w.open_vault_document(VaultId::parse(&current.id).unwrap(), window, cx);
+        w.tree.choose(&previous.id);
+        w.open_from_tree(VaultId::parse(&previous.id).unwrap(), window, cx);
+        w.switch_document(false, window, cx);
+        w.confirm_switcher(window, cx);
+        window.focus(&w.tree_landing(cx).unwrap(), cx);
+        w.tree_extend(1, window, cx);
+        w.tree_delete_focused(window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Delete");
+    cx.run_until_parked();
+    assert!(vault.document(&previous.id).is_ok());
+    for deleted in [current, next] {
+        assert!(matches!(
+            vault.document(&deleted.id),
+            Err(mdoc_vault::VaultError::NotFound { .. })
+        ));
+    }
+}
 
 fn live(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> usize {
     cx.update(|_, cx| {

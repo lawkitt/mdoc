@@ -319,6 +319,7 @@ impl Workspace {
         if !unfiled(&from) {
             return self.tree_step(delta, window, cx);
         }
+        self.tree.rebase_implicit(&rows, &self.tree_shown(cx));
         if let RowKey::Document(id) = &from
             && self.tree.selection().is_empty()
         {
@@ -635,11 +636,6 @@ impl Workspace {
         self.sidebar.dismiss();
         self.tree.set_cursor(None);
         let stop = self.place(cx);
-        // Preserve a plain click's Shift-selection anchor, never a stale
-        // selection from a different document.
-        if !matches!(&stop, Stop::Document(id) if self.tree.is_chosen(id.as_str())) {
-            self.tree.clear_selection();
-        }
         self.note_ai_viewed(&stop);
         self.navigation.arrive(stop, arrival);
     }

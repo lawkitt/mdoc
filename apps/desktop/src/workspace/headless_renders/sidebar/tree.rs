@@ -17,6 +17,7 @@ const UNFILED: [&str; 9] = [
 
 /// Runs with the fixture Project `project` holding the fixture document.
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &str) -> Result<()> {
+    let release = super::hold_text(d)?;
     let shown = d.change(|w, _, _| w.tabs.active())?;
     d.change(|w, window, cx| {
         w.tree.set_expanded(project, false);
@@ -175,6 +176,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     d.change(|w, window, cx| w.switch_document(false, window, cx))?;
     d.capture("recency-switcher")?;
     d.change(|w, window, cx| w.cancel_switcher(window, cx))?;
+    release(d)?;
     // Close returns to Home; the document stays live behind it.
     d.change(|_, window, cx| window.dispatch_action(Box::new(crate::workspace::Close), cx))?;
     d.capture("home-after-close")?;

@@ -68,14 +68,14 @@ impl Workspace {
         if self.outline_view(cx).is_none() || self.modal_open(cx) || window.has_active_prompt() {
             return;
         }
+        let show = !self.outline_shown(cx);
         self.leave_focus_for_sidebar(window, cx);
-        self.choose_sidebar(!self.outline_shown(cx), window, cx);
+        self.choose_sidebar(show, window, cx);
     }
 
     pub(super) fn leave_focus_for_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar.focus() {
             self.toggle_focus(window, cx);
-            self.fold_panes(window, cx);
         }
     }
 
@@ -138,10 +138,7 @@ impl Workspace {
             .mb_1()
             .child(
                 gpui::svg()
-                    .data(ui::Icon::ChevronRight.data())
-                    .with_transformation(gpui::Transformation::rotate(gpui::radians(
-                        std::f32::consts::PI,
-                    )))
+                    .data(ui::Icon::ChevronLeft.data())
                     .size(px(ui::tokens::ICON))
                     .text_color(p.header_muted),
             )
@@ -255,41 +252,5 @@ impl Workspace {
             });
         }
         self.focus_active(window, cx);
-    }
-
-    /// Focus: the sidebar and the side panel step aside for the text, the
-    /// header and the reading position stay; again, they come back.
-    pub(in crate::workspace) fn toggle_focus(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let entering = !self.sidebar.focus();
-        if entering
-            && self.outline_shown(cx)
-            && self.focus_regions.sidebar().contains_focused(window, cx)
-        {
-            self.focus_active(window, cx);
-        }
-        let view = self.active_view();
-        let panel_open = view
-            .as_ref()
-            .is_some_and(|view| view.read(cx).replacements_open());
-        let closing = (entering && panel_open)
-            .then(|| view.as_ref().map(|v| v.downgrade()))
-            .flatten();
-        let closes = closing.is_some();
-        let reopen = self.sidebar.set_focus(entering, closing);
-        if let Some(view) = view.filter(|_| closes) {
-            view.update(cx, |view, cx| view.set_panel_open(false, window, cx));
-        }
-        // Ending Focus opens again only the panel it closed, unless a
-        // comparison opened meanwhile needs its room.
-        if let Some(view) = reopen.and_then(|v| v.upgrade())
-            && (view.read(cx).pair().is_none() || view.read(cx).panel_fits_pair(window))
-        {
-            view.update(cx, |view, cx| view.set_panel_open(true, window, cx));
-        }
-        cx.notify();
     }
 }

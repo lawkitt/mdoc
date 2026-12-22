@@ -75,9 +75,6 @@ pub(in crate::workspace) struct Sidebar {
     front: Option<gpui::EntityId>,
     /// Focus: hidden until it ends, the user's pick kept.
     focus: bool,
-    /// The document whose side panel Focus closed; ending Focus opens that
-    /// one again, not whichever document is in front then.
-    focus_closed_panel: Option<gpui::WeakEntity<crate::document::DocumentView>>,
     /// Expanded by the user while the window is narrow; the window widening
     /// ends it, so narrowing again collapses it by itself.
     held_open: bool,
@@ -94,8 +91,6 @@ pub(in crate::workspace) struct Sidebar {
     generation: u64,
     /// When the current toggle's slide ends.
     slide: Option<Instant>,
-    /// An OS file drag over the sidebar's list.
-    drop_list: bool,
     /// Files over the sidebar, none of which mdoc opens.
     drop_refused: bool,
 }
@@ -144,22 +139,12 @@ impl Sidebar {
     pub(in crate::workspace) fn focus(&self) -> bool {
         self.focus
     }
-    /// Start Focus, noting which document's side panel it closed, or end
-    /// it, returning that document; `settle` applies it on the next frame.
-    pub(in crate::workspace) fn set_focus(
-        &mut self,
-        focus: bool,
-        closed_panel: Option<gpui::WeakEntity<crate::document::DocumentView>>,
-    ) -> Option<gpui::WeakEntity<crate::document::DocumentView>> {
-        let reopen = (!focus && self.focus)
-            .then(|| self.focus_closed_panel.take())
-            .flatten();
+    /// Focus is a layout override. Each document keeps its Inspector choice.
+    pub(in crate::workspace) fn toggle_focus(&mut self) {
         self.dismiss();
         self.slide = None;
         self.held_open = false;
-        self.focus = focus;
-        self.focus_closed_panel = closed_panel.filter(|_| focus);
-        reopen
+        self.focus = !self.focus;
     }
     pub(in crate::workspace) fn choice(&self) -> Option<bool> {
         self.choice
@@ -196,11 +181,17 @@ impl Sidebar {
                     .as_ref()
                     .map_or(0., |panel| (panel.width)(width, self.panel_width))
         };
-        let least = if pair && beside(window_width) >= crate::document::SIDE_BY_SIDE_WIDTH {
-            2. * MIN_TEXT
-        } else {
-            MIN_TEXT
-        };
+        // Once the rail has folded, the Inspector can shrink below its
+        // preferred width to keep two readable pages side by side.
+        let pair_fits = panel.as_ref().is_none_or(|panel| {
+            window_width - (panel.width)(window_width, Some(0.)) >= 2. * MIN_TEXT
+        });
+        let least =
+            if pair && (pair_fits || beside(window_width) >= crate::document::SIDE_BY_SIDE_WIDTH) {
+                2. * MIN_TEXT
+            } else {
+                MIN_TEXT
+            };
         // One point for the expanded card's leading rule.
         self.most = Some(window_width - least - 1.);
         self.rail_fits = beside(window_width - RAIL) >= least;
@@ -249,7 +240,7 @@ impl Sidebar {
         Settled {
             panel_width,
             collapsed: was == Layout::Expanded && !self.visible(),
-            panel_aside: !settings && self.constrained && self.visible(),
+            panel_aside: self.focus || (self.constrained && self.visible()),
         }
     }
     pub(in crate::workspace) fn can_pin(&self) -> bool {
@@ -257,7 +248,7 @@ impl Sidebar {
     }
     /// An explicit pin may put the Inspector aside, never a comparison.
     /// In a comparison too narrow even for the rail, use a temporary panel.
-    pub(in crate::workspace) fn toggle(&mut self, now: Instant) -> SidebarEffect {
+    pub(in crate::workspace) fn toggle(&mut self, now: Instant, animate: bool) -> SidebarEffect {
         let expand = !self.visible();
         let temporary = self.temporary();
         if let Some(settings) = &mut self.settings {
@@ -277,7 +268,8 @@ impl Sidebar {
         }
         self.dismiss();
         self.pick(expand);
-        if temporary {
+        if temporary || !animate {
+            self.slide = None;
             return SidebarEffect::Repaint;
         }
         self.generation += 1;
@@ -374,22 +366,13 @@ impl Sidebar {
     pub(in crate::workspace) fn sliding(&self, now: Instant) -> bool {
         self.slide.is_some_and(|until| now < until)
     }
-    /// Whether a toggle's slide is running at `now`: the content beside the
-    /// sidebar does not change meanwhile, so the workspace reuses its last
-    /// frame.
-    pub(in crate::workspace) fn animating(&self, now: Instant) -> bool {
-        self.sliding(now)
-    }
-    /// OS files moved over the list, `refused` when mdoc opens none of them.
-    pub(in crate::workspace) fn drag_over_list(
+    pub(in crate::workspace) fn set_drop_refused(
         &mut self,
-        over: bool,
         refused: bool,
     ) -> Option<SidebarEffect> {
-        if self.drop_list == over && self.drop_refused == refused {
+        if self.drop_refused == refused {
             return None;
         }
-        self.drop_list = over;
         self.drop_refused = refused;
         Some(SidebarEffect::Repaint)
     }
@@ -398,14 +381,13 @@ impl Sidebar {
     }
     /// Whether an OS drag left a refusal.
     pub(in crate::workspace) fn dragging(&self) -> bool {
-        self.drop_list || self.drop_refused || self.drag_reveal()
+        self.drop_refused || self.drag_reveal()
     }
     /// The drag ended.
     pub(in crate::workspace) fn clear_drag(&mut self) {
         if self.drag_reveal() {
             self.dismiss();
         }
-        self.drop_list = false;
         self.drop_refused = false;
     }
 }

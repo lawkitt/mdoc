@@ -47,14 +47,16 @@ impl Workspace {
                     .justify_center()
                     .child(
                         gpui::svg()
-                            .data(ui::Icon::ChevronRight.data())
+                            .data(
+                                if backwards {
+                                    ui::Icon::ChevronLeft
+                                } else {
+                                    ui::Icon::ChevronRight
+                                }
+                                .data(),
+                            )
                             .size(px(ui::tokens::ICON))
-                            .text_color(p.header_muted)
-                            .when(backwards, |icon| {
-                                icon.with_transformation(gpui::Transformation::rotate(
-                                    gpui::radians(std::f32::consts::PI),
-                                ))
-                            }),
+                            .text_color(p.header_muted),
                     )
                     .when(cfg!(test), |v| v.debug_selector(move || id.into()))
                     .when(enabled, |v| {
@@ -64,19 +66,7 @@ impl Workspace {
                     }),
             );
         }
-        let buttons = ui::no_drag(buttons.flex_shrink_0());
-        // A saved narrow Mac sidebar can end under Forward. Paint above
-        // its clipping edge and resize grip, in the inset left by the title.
-        if (self.sidebar.visible() || self.sidebar.temporary())
-            && self.sidebar.width()
-                < style::TRAFFIC_LIGHT_INSET
-                    + style::WORKSPACE_NAV_WIDTH
-                    + crate::workspace::RESIZE_GRIP
-        {
-            gpui::deferred(buttons.occlude()).into_any_element()
-        } else {
-            buttons.into_any_element()
-        }
+        buttons.flex_shrink_0().into_any_element()
     }
     pub(in crate::workspace) fn navigation_mouse(&self, cx: &mut Context<Self>) -> AnyElement {
         let workspace = cx.entity().downgrade();

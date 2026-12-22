@@ -16,7 +16,9 @@ impl Workspace {
     pub(super) fn fold_panes(&mut self, window: &Window, cx: &Context<Self>) -> bool {
         let view = self.active_view().filter(|_| !self.showing_overview(cx));
         let view = view.as_ref().map(|view| (view.entity_id(), view.read(cx)));
-        let panel = view.as_ref().filter(|(_, view)| view.panel_wanted());
+        let panel = view
+            .as_ref()
+            .filter(|(_, view)| !self.sidebar.focus() && view.panel_wanted());
         let settled = self.sidebar.settle(
             window.viewport_size().width / px(1.),
             view.as_ref().map(|(id, _)| *id),
@@ -29,7 +31,7 @@ impl Workspace {
         );
         if let Some((_, view)) = view {
             view.set_panel_width(settled.panel_width);
-            if view.panel_wanted() && !self.settings.read(cx).open {
+            if !self.settings.read(cx).open {
                 view.set_panel_aside(settled.panel_aside);
             }
         }
@@ -43,26 +45,13 @@ impl Render for Workspace {
         // title row's toggle, as a collapse by the toggle does.
         let temporary = self.sidebar.temporary();
         let collapsed = self.fold_panes(window, cx);
-        if !self.settings.read(cx).open && self.focus_regions.sidebar().contains_focused(window, cx)
-        {
-            if collapsed {
-                window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
-            } else if temporary && self.sidebar.visible() {
-                // Widening the window restores the saved panel, which may
-                // have different controls from the one covering the text.
-                window.focus(&self.sidebar_controls.panel_toggle_focus, cx);
-            }
-        }
         if !self.settings.read(cx).open && !self.sidebar.drag_reveal() {
-            self.restore_rail_focus(window, cx);
-            if self.sidebar.visible()
-                && self
-                    .sidebar_controls
-                    .collapsed_toggle_focus
-                    .is_focused(window)
+            if (collapsed || (temporary && self.sidebar.visible()))
+                && self.focus_regions.sidebar().contains_focused(window, cx)
             {
-                window.focus(&self.sidebar_controls.panel_toggle_focus, cx);
+                window.focus(&self.sidebar_controls.toggle_focus, cx);
             }
+            self.restore_rail_focus(window, cx);
         }
         if !self.sidebar.compact() || self.sidebar.temporary() {
             self.sidebar_controls.hovered = None;
@@ -539,7 +528,7 @@ impl Workspace {
                 // notified on its own redraws, so this holds only for the
                 // slide, never as the document's steady state.
                 Some(active)
-                    if self.sidebar.animating(std::time::Instant::now()) && !cx.reduce_motion() =>
+                    if self.sidebar.sliding(std::time::Instant::now()) && !cx.reduce_motion() =>
                 {
                     active
                         .cached(gpui::StyleRefinement::default().size_full())

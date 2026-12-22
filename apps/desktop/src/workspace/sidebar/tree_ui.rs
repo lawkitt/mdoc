@@ -117,7 +117,7 @@ impl gpui::RenderOnce for TreeItem {
         ui::reveal_focus(
             self.row.track_focus(&focus).tab_index(0).tab_stop(stop),
             focus,
-            workspace.sidebar_controls.sidebar_scroll.clone(),
+            workspace.tree_scroll().clone(),
         )
     }
 }
@@ -179,7 +179,7 @@ impl Workspace {
     // ---- Drawing ----------------------------------------------------------------
 
     /// The tree's rows.
-    pub(in crate::workspace) fn tree_view(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn tree_view(&self, animate: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.window.theme.get();
         let palette = theme.sidebar_palette();
         if !self.tree_has_vault() {
@@ -244,7 +244,8 @@ impl Workspace {
                     let twin = shared.contains(summary.title.as_str());
                     let item =
                         self.tree_document_row(summary, project.is_some(), twin, &position, cx);
-                    if project.is_some() && !cx.reduce_motion() {
+                    if project.is_some() && animate {
+                        let resizing = self.sidebar.resizing();
                         div()
                             .child(item)
                             .with_animation(
@@ -252,7 +253,7 @@ impl Workspace {
                                 Animation::new(std::time::Duration::from_millis(120))
                                     .with_easing(gpui::ease_out_quint())
                                     .with_max_fps(ui::tokens::MOTION_FPS),
-                                |row, delta| row.opacity(delta),
+                                move |row, delta| row.when(!resizing, |row| row.opacity(delta)),
                             )
                             .into_any_element()
                     } else {
@@ -508,7 +509,11 @@ impl Workspace {
         .into_iter()
         .flatten()
         .collect();
-        let chosen = !member && self.tree.marked(&document.id);
+        let marked = if member {
+            None
+        } else {
+            self.tree.marked(&document.id)
+        };
         let title = document.title.clone();
         let tooltip = super::text::document_tooltip(
             &title,
@@ -526,9 +531,9 @@ impl Workspace {
         )
         .aria_level(if member { 2 } else { 1 })
         .when(member, |v| v.pl(px(8. + 16.)))
-        .when(chosen, |v| v.aria_selected(true))
+        .when_some(marked, |v, chosen| v.aria_selected(chosen))
         .child(ui::navigation_icon(
-            if chosen {
+            if marked == Some(true) {
                 ui::Icon::Check
             } else {
                 ui::Icon::Document
@@ -551,8 +556,10 @@ impl Workspace {
             )
         })
         .when_some(states.first(), |v, status| {
-            let icon = |icon, color| {
-                super::view::tab_badge(icon, color)
+            let icon = |icon: ui::Icon, color| {
+                gpui::svg()
+                    .data(icon.data())
+                    .text_color(color)
                     .size(px(ui::tokens::ICON))
                     .into_any_element()
             };
@@ -583,14 +590,14 @@ impl Workspace {
             let id = id.clone();
             move |this, event: &gpui::ClickEvent, window, cx| {
                 let modifiers = event.modifiers();
-                if unfiled && modifiers.secondary(cx) {
-                    this.tree.toggle_chosen(id.as_str());
-                    cx.notify();
-                    return;
-                }
-                if unfiled && modifiers.shift {
+                if unfiled && (modifiers.secondary(cx) || modifiers.shift) {
                     let rows = this.tree_now().rows;
-                    this.tree.extend_to(&rows, id.as_str());
+                    this.tree.rebase_implicit(&rows, &this.tree_shown(cx));
+                    if modifiers.secondary(cx) {
+                        this.tree.toggle_chosen(id.as_str());
+                    } else {
+                        this.tree.extend_to(&rows, id.as_str());
+                    }
                     cx.notify();
                     return;
                 }
@@ -719,6 +726,18 @@ impl Workspace {
             .on_drop(cx.listener(|this, drag: &DocumentDrag, window, cx| {
                 this.drop_document(drag.id.clone(), None, window, cx)
             }))
+            .when(
+                self.sidebar.temporary() && !self.sidebar.drag_reveal(),
+                |row| {
+                    row.drag_over::<gpui::ExternalPaths>(move |v, _, _, _| drop_target(v, theme))
+                        .can_drop(super::can_drop_files)
+                        .on_drop(
+                            cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                                this.drop_files(paths, window, cx);
+                            }),
+                        )
+                },
+            )
             .into_any_element()
     }
     fn tree_show_all(
