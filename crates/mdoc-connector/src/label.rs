@@ -59,14 +59,13 @@ pub(crate) fn place(text: &str, max: usize) -> usize {
 }
 
 /// Whether a cut of `text` at `at` could split an alias, or leave a part of
-/// a word that reads as one ("BUYERS" as `BUYER`). An alias, generated or
-/// custom, is ASCII letters, digits, `_` and `-`, and ends where no letter
-/// or digit of any script follows: so a cut inside a run of those, or
-/// between one and a letter or digit beside it, could, but deep in a word
-/// longer than any alias. Told by the characters alone, not by the
-/// Project's names.
+/// a word that reads as one ("BUYERS" as `BUYER`): a cut inside a run of
+/// the characters an alias is read by, or between one and a letter or digit
+/// of any script, as a loose spelling is read ("Person 1は"); but not deep
+/// in a word longer than any alias. Told by the characters alone, not by
+/// the Project's names.
 fn splits_alias(text: &str, at: usize) -> bool {
-    let in_alias = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c.is_numeric();
+    let in_alias = mdoc_pii::restore::part_of_alias;
     let in_word = |c: char| c.is_alphanumeric() || in_alias(c);
     let (before, after) = text.split_at(at);
     let (Some(a), Some(b)) = (before.chars().next_back(), after.chars().next()) else {

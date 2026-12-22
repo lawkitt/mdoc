@@ -1268,6 +1268,11 @@ fn continues_alias(c: char) -> bool {
     let latin = LATIN.get_or_init(|| regex::Regex::new(r"\p{Latin}").expect("one script"));
     c.is_numeric() || latin.is_match(c.encode_utf8(&mut [0; 4]))
 }
+/// Whether a cut of a text beside `c` could make or change an alias: `c` is
+/// part of one, or of the word that keeps it from being one.
+pub fn part_of_alias(c: char) -> bool {
+    c == '-' || continues_alias(c) || unicode_normalization::char::is_combining_mark(c)
+}
 /// What stands right before `at`: a combining mark is read by the letter it
 /// stands on.
 fn before(text: &str, at: usize) -> Option<char> {

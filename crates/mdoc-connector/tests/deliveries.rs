@@ -541,6 +541,31 @@ fn a_part_cut_keeps_an_alias_whole() {
     }
 }
 
+/// #2082: a part never starts with an alias the whole text does not hold:
+/// a letter with its accent apart keeps a word from being one, and stays
+/// beside it.
+#[test]
+fn a_part_starts_with_no_alias_the_text_does_not_hold() {
+    let f = fixture();
+    let shared = twelve(&f);
+    let accented = "e\u{301}";
+    let room = mdoc_connector::PART_MAX - accented.chars().count();
+    let text = format!("{}{accented}BUYER、{}", "約".repeat(room), "約".repeat(100));
+    let id = f.ready(Some(&shared), "Lease", &text);
+    f.connector.share(&shared).unwrap();
+    let mut joined = String::new();
+    for part in [1, 2] {
+        let Read::Part { text, .. } = (f.connector.get_document(CLAUDE, &id, Some(part))).unwrap()
+        else {
+            panic!("not a part");
+        };
+        let text = text.rsplit("---\n\n").next().unwrap();
+        assert!(!text.starts_with("BUYER"));
+        joined.push_str(text);
+    }
+    assert_eq!(joined, text);
+}
+
 /// #2066: an answer tells the app nothing of the names it was not handed:
 /// the same reply over the same read is answered alike whether or not the
 /// Project holds the aliases it guesses.
