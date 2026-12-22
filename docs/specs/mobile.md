@@ -20,8 +20,8 @@ implementation rules are in `apps/ios/README.md`.
 - Every rule about documents, Projects, review, aliases, file names and restore
   lives in `crates/mdoc-session`, the application core, or below;
   `crates/mdoc-ffi` holds only its bindings. The phones' import, OCR, scan
-  under heat and model setup are there too. Where a rule's outcome differs
-  from the desktop's, `App` in `src/app.rs` names both. The app lays out
+  under heat and model setup are there too. Where a rule both apps share
+  has two outcomes, `App` in `src/app.rs` names both. The app lays out
   what a snapshot says, never derives a review fact itself, and moves a rule
   it finds into the core.
 - View-model tests run the real core over temporary storage

@@ -57,9 +57,9 @@ in [CONTEXT.md](../../CONTEXT.md).
   does not stop it.
 - A saved AI reply restores by the identities its aliases meant when saved,
   whatever a later move or merge did to the aliases.
-- Each AI handoff keeps, sealed with its document, only the aliases sent, each
-  name's id and the Project it left from; a move translates them, deletion
-  removes them (#1776).
+- Each exit's record keeps, sealed, only the aliases sent, each name's id and
+  the place it left from; only a delete removes it
+  ([names-replies.md](names-replies.md#what-was-handed-out)).
 - Mobile decrypts an original for viewing into a cache wiped on close and at
   launch. On iOS, encryption at rest adds little beyond Data Protection and
   exists to keep one storage path; do not present it as extra security.

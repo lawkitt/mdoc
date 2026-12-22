@@ -1,7 +1,8 @@
-//! Which app the core works for. The two apps' rules differ in some
-//! outcomes today (the list on #1963, whose line numbers these are). Each
-//! difference is one method here, saying both outcomes; the rule itself is
-//! in the core once. Settling a line deletes its method.
+//! Which app the core works for. Where a rule both apps share has two
+//! outcomes, one method here says both, and the rule itself is in the core
+//! once; settling the difference deletes its method. The line numbers are
+//! #1963's list, which also has the differences in what the apps don't
+//! share: those have no method.
 
 /// The app a rule answers for. There are these two and no mix of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

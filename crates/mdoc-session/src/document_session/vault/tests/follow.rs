@@ -1,7 +1,7 @@
 //! #1696, part 1: an open document follows a names-table edit made
 //! elsewhere, through another handle, when its host calls
-//! `DocumentSession::follow_names`. Its edits, its Undo and its
-//! `left_off` stay; a Forget writes no wording back (names.md).
+//! `DocumentSession::follow_names`. Its edits and its Undo stay; a Forget
+//! writes no wording back (names.md).
 use super::*;
 use crate::vault::TableName;
 

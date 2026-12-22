@@ -1,13 +1,13 @@
 //! A property test for wrong names (#1493): random sequences of mark,
 //! cancel, undo, redo, scan, apply, save, move, undo of a move, delete of a
 //! Project, paste of a reply, reopen, restart, Copy for AI, merge (Same as),
-//! rename to a custom alias and Forget from the Project page on the real
-//! tab shell. After every step, settled or not, no alias may restore to
-//! another person (in a document, in the reply box, in a saved reply), no
-//! alias, current or earlier, may name two ids among the open members and
-//! their Project, an undone merge leaves every alias naming whom it named
-//! before, and no copy may hold a name the document or its Project knows,
-//! however an Undo there wrote it out again (#1955, decision 11).
+//! rename to a custom alias and Forget from the Project page. After every
+//! step, settled or not, no alias may restore to another person (in a
+//! document, in the reply box, in a saved reply), no alias, current or
+//! earlier, may name two ids among the open members and their Project, an
+//! undone merge leaves every alias naming whom it named before, and no copy
+//! may hold a name the document or its Project knows, however an Undo there
+//! wrote it out again (#1955, decision 11).
 //!
 //! What is right is known from outside the app: each document's text is a
 //! row of [`CUTS`] with one name between each two, so a text, a copy and a
@@ -15,19 +15,13 @@
 //! with, never against the app's own mapping.
 //!
 //! A copy is read the same way when it leaves: which alias stood for whom
-//! is the search's own record ([`Written::handed`]), never the Vault's
-//! handoffs.
+//! is the search's own record ([`Written::handed`]), never the Vault's.
 //!
-//! - **On a pull request** the same 20 seeds run each time, so the whole file
-//!   stays under 30 seconds. **The nightly** runs the ignored test (`just
-//!   wrong-names`) for `MDOC_WRONG_NAMES_SECONDS` from
-//!   `MDOC_WRONG_NAMES_SEED`. It goes on after a sequence that fails, and
-//!   opens an issue with each rule broken, once, under the first sequence
-//!   that broke it (`MDOC_WRONG_NAMES_FOUND` names its file).
+//! An app plays it through [`Driver`]; the desktop's tab shell is the only
+//! one until #2048, and its test file says what runs when.
+//!
 //! - **A failure** prints its seed and its shortest failing sequence, one
-//!   line ready to save as a file of its own in `search/sequences/`,
-//!   where every sequence found stays and runs
-//!   ([`every_sequence_found_stays_fixed`]).
+//!   line ready to save as a file of its own in `search/sequences/`.
 //! - **A rule an open issue breaks** has its file there, its line marked
 //!   `open`, while the issue is open.
 //! - A reply is always written from the aliases its document shows when it

@@ -96,8 +96,7 @@ impl Workspace {
     }
 
     /// [`Self::project_names_changed`] at a member's open: `opened` followed
-    /// the table as it opened, leaving off what its review left off (#1527
-    /// Decision 55), and isn't followed again.
+    /// the table as it opened, and isn't followed again.
     pub(in crate::workspace) fn project_names_changed_but(
         &mut self,
         id: &str,

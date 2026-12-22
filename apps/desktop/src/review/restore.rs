@@ -48,11 +48,6 @@ impl DocumentView {
         let review = &self.pii.review;
         (review.applied().iter()).any(|applied| review.identity(applied.step.identity).is_some())
     }
-    /// Every name the tab knows: its mapping, its Project's names and every
-    /// variant, pending and kept ones included, but not a mark taken back
-    /// (#1451), nor a wording an Undo left off here, by group and wording
-    /// (#1527 Decision 55). Any of them left in the text keeps the tab from
-    /// being ready.
     /// Its door's names, the tab's Project's or its own: what Restore and
     /// Pseudonymize Clipboard use.
     pub(crate) fn door_names(&self) -> Restorable {
@@ -61,6 +56,10 @@ impl DocumentView {
             pending: Vec::new(),
         }
     }
+    /// Every name the tab knows: its door's and every variant, pending and
+    /// kept ones included, but not a mark taken back (#1451), nor a wording
+    /// marked Not a name here. Any of them left in the text keeps the tab
+    /// from being ready.
     pub(crate) fn known_identities(&self) -> Restorable {
         let review = &self.pii.review;
         let off = self.not_names();
@@ -104,17 +103,15 @@ impl DocumentView {
             let door = door.clone();
             move |key: &str| door.shown(key).map(|root| root.id)
         };
-        let mut left_off: Vec<(String, Arc<str>)> = Vec::new();
         // Not a name is the document's own mark: its wording is not
         // counted, whatever other documents do (names-saved.md).
-        left_off.extend(
-            (review.not_a_name_pairs().into_iter())
-                .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(wording)))),
-        );
+        let marked: Vec<(String, Arc<str>)> = (review.not_a_name_pairs().into_iter())
+            .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(wording))))
+            .collect();
         move |key: &str, wording: &str| {
-            !left_off.is_empty()
+            !marked.is_empty()
                 && group(key).is_some_and(|shown| {
-                    (left_off.iter()).any(|(g, w)| *g == shown && **w == *wording)
+                    (marked.iter()).any(|(g, w)| *g == shown && **w == *wording)
                 })
         }
     }
