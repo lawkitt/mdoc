@@ -6,6 +6,7 @@
 //! worded here.
 use super::mapping::PanelFilter;
 use super::refusal::Step;
+use crate::i18n::{localized, phrase, t};
 use crate::shelf::Readiness;
 use mdoc_pii::Category;
 use mdoc_store::settings;
@@ -378,7 +379,10 @@ pub(super) const CANDIDATES_OVERLAP: &str = "Candidates overlap. Review them aga
 /// Decision 27: another name holds the alias, or held it before. No "Use
 /// it anyway": the user chooses another alias.
 pub(super) fn alias_held(alias: impl Display) -> String {
-    format!("{alias} is another name's alias, given to it or used before. Choose another alias.")
+    phrase(
+        "{alias} is another name's alias, given to it or used before. Choose another alias.",
+        &[("alias", &alias)],
+    )
 }
 /// The core's refusal of an alias another identity has, in Decision 27's
 /// words; any other refusal as it is.
@@ -538,7 +542,10 @@ pub(super) fn reply_summary(restored: usize, unresolved: usize) -> String {
 
 pub(super) const DOCUMENT_CHANGED_TRY_AGAIN: &str = "The document changed. Try again.";
 pub(super) fn could_not_follow(error: impl Display) -> String {
-    format!("Could not follow a change to the Project: {error}")
+    phrase(
+        "Could not follow a change to the Project: {error}",
+        &[("error", &error)],
+    )
 }
 /// The names section's toggle when the Project has no name to list.
 pub(super) fn add_a_name_to(chevron: &str, project: impl Display) -> String {
@@ -580,30 +587,36 @@ pub(super) fn reason(
     failed: bool,
     in_project: bool,
 ) -> String {
+    // Translated counts use a single label with a number, including for one.
+    let english = crate::i18n::Language::active() == Default::default();
     match readiness {
-        Readiness::LeftToReview(1) => "1 proposal is left to review.".into(),
-        Readiness::LeftToReview(n) => format!("{n} proposals are left to review."),
-        Readiness::NamesNotReplaced(1) if in_project => {
+        Readiness::LeftToReview(1) if english => "1 proposal is left to review.".into(),
+        Readiness::LeftToReview(n) => phrase("{n} proposals are left to review.", &[("n", &n)]),
+        Readiness::NamesNotReplaced(1) if english && in_project => {
             "1 known name is still written out in the text. \
              It may be a name another document added to the Project."
                 .into()
         }
-        Readiness::NamesNotReplaced(1) => "1 known name is still written out in the text.".into(),
-        Readiness::NamesNotReplaced(n) if in_project => format!(
+        Readiness::NamesNotReplaced(1) if english => {
+            "1 known name is still written out in the text.".into()
+        }
+        Readiness::NamesNotReplaced(n) if in_project => phrase(
             "{n} known names are still written out in the text. They may be names another \
-             document added to the Project."
+             document added to the Project.",
+            &[("n", &n)],
         ),
-        Readiness::NamesNotReplaced(n) => {
-            format!("{n} known names are still written out in the text.")
-        }
-        Readiness::ChangedSinceReview => "The text changed since its review.".into(),
-        Readiness::NotReviewed if scanned => "It hasn't been reviewed.".into(),
-        Readiness::NotReviewed => "Its names haven't been found yet.".into(),
+        Readiness::NamesNotReplaced(n) => phrase(
+            "{n} known names are still written out in the text.",
+            &[("n", &n)],
+        ),
+        Readiness::ChangedSinceReview => t("The text changed since its review.").into(),
+        Readiness::NotReviewed if scanned => t("It hasn't been reviewed.").into(),
+        Readiness::NotReviewed => t("Its names haven't been found yet.").into(),
         Readiness::Checking if failed => {
-            "Its last change could not be saved, so its names can't be checked.".into()
+            t("Its last change could not be saved, so its names can't be checked.").into()
         }
-        Readiness::Checking => "mdoc is still checking its names. Try again in a moment.".into(),
-        Readiness::Ready => "Try again in a moment.".into(),
+        Readiness::Checking => t("mdoc is still checking its names. Try again in a moment.").into(),
+        Readiness::Ready => t("Try again in a moment.").into(),
     }
 }
 
@@ -621,16 +634,20 @@ pub(super) const REOPEN_TO_REVIEW: &str = "A name its Project knows is still wri
 /// replaced inside it (#1961): Review again takes the replacement back,
 /// and a mark over the whole wording hides all of it.
 pub(super) fn partly_hidden(wording: &str, alias: &str) -> String {
-    format!(
+    phrase(
         "“{wording}” is only partly hidden. Choose Review again on {alias}, then select all \
-         of it and replace it."
+         of it and replace it.",
+        &[("wording", &wording), ("alias", &alias)],
     )
 }
 
 /// Copy for AI refused for an alias that spells a known name, which the text
 /// would send written out (#2016).
 pub(super) fn alias_is_a_name(alias: &str) -> String {
-    format!("The alias “{alias}” is also a name mdoc knows. Choose another alias for it.")
+    phrase(
+        "The alias “{alias}” is also a name mdoc knows. Choose another alias for it.",
+        &[("alias", &alias)],
+    )
 }
 
 /// A selection's copy that replaces its proposals first.
@@ -677,10 +694,16 @@ pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
 /// `source` would stay written out where no replacement covers them, as a
 /// lone part of a name.
 pub(super) fn clipboard_left_names(left: usize, source: &str) -> String {
-    format!(
-        "{left} {} from {source} would stay written out in the clipboard, as part of a \
-         name. Nothing was replaced; the clipboard is unchanged.",
-        if left == 1 { "name" } else { "names" }
+    localized(
+        "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced.",
+        &[("source", &source), ("left", &left)],
+        || {
+            format!(
+                "{left} {} from {source} would stay written out in the clipboard, as part of a \
+                 name. Nothing was replaced; the clipboard is unchanged.",
+                if left == 1 { "name" } else { "names" }
+            )
+        },
     )
 }
 /// Pseudonymize Clipboard could not record what it would send.

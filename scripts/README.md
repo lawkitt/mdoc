@@ -14,6 +14,10 @@ Run them from the repository root; most have a `just` recipe.
 | `android/` | The Android core build, SDK and NDK installs, the Android CI job, the emulator, device tests and surveys |
 | `dev/` | `scripts/dev/test.sh` (`just test`), lint helpers, tool installs, `doctor`, disk and worktree upkeep |
 
+Run `python3 scripts/dev/desktop-copy.py <base>` to review changed desktop
+wording and translation placeholders. Omit the base to check local edits.
+Inspect the candidates for intentional English fallbacks and diagnostics.
+
 A script sources the helpers with `source "$(dirname "$0")/../lib.sh"`
 (`# shellcheck source=../lib.sh`). A suite that copies scripts into a scratch
 repository keeps this layout there.
