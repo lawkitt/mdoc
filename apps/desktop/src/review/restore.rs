@@ -135,7 +135,11 @@ impl DocumentView {
             excused,
         };
         let names = RestoreMap::from_restorable(self.known_identities());
+        // A name mdoc put back counts until decided, as in the Vault.
+        let put_back = (review.restored_written_out().iter())
+            .any(|r| !(marks.excused.iter()).any(|e| e.start < r.end && r.start < e.end));
         mdoc_pii::restore::unmarked(self.editor.read(cx).text(), &names, &marks)
+            .max(usize::from(put_back))
     }
     /// Whether the review shows nothing to act on: no proposal and no Keep.
     pub(crate) fn shows_nothing(&self) -> bool {

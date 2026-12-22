@@ -17,10 +17,11 @@ use crate::{
 };
 use mdoc_pii::{
     Category,
-    names::NameId,
+    names::{NameId, NameRef},
     restore::{RestoredText, alias_key, parse_alias},
+    saved::{RestoredPlace, SavedReview},
 };
-use std::path::PathBuf;
+use std::{ops::Range, path::PathBuf};
 
 /// The Restore extension's handle (#1091 Decision 20): it reads the manifest,
 /// Projects and Documents, and writes nothing but new AI Reply files,
@@ -372,8 +373,11 @@ impl Vault {
     /// Promote to Document (#1091 Decision 3): a new Document in the AI
     /// Reply `id`'s place, its Project's or Unfiled, whose Markdown is the
     /// reply restored as [`Self::restore_reply`] restores it now, real
-    /// names back. It has no original, is not reviewed, and names the
-    /// reply in [`Document::from_reply`]; its kind is Markdown. Promoted
+    /// names back. Its review starts with each name put back as a proposal
+    /// of whose alias stood there (#2082): an alias is read right beside
+    /// letters where no scan would propose the name. It has no original, is
+    /// not scanned, and names the reply in [`Document::from_reply`]; its
+    /// kind is Markdown. Promoted
     /// into Unfiled, its own table starts with the names the reply's
     /// tokens name, admitted as a move admits them, so a review marks
     /// those names again under the same aliases; the two are one commit.
@@ -394,7 +398,14 @@ impl Vault {
     ) -> Result<Document, VaultError> {
         let owner = self.table_owner(&reply.owner)?;
         let from = names::read_table(&self.access, &owner)?;
-        let markdown = from.restore_reply(reply).text;
+        let (restored, places) = from.restore_places(reply);
+        let markdown = restored.text;
+        let places = |table: &NamesTable, text: &str| {
+            let places = (places.iter())
+                .filter_map(|(range, name)| restored_place(table, text, range, name))
+                .collect::<Vec<_>>();
+            (!places.is_empty()).then(|| SavedReview::of_restored(text, places))
+        };
         let project = match &owner {
             Owner::Project(project) => Some(project.clone()),
             Owner::Document(_) => None,
@@ -409,14 +420,20 @@ impl Vault {
         let mut document = super::new_document(new_id()?, new, None);
         document.from_reply = Some(reply.id.clone());
         if document.project.is_some() {
+            document.review = places(&from, &document.markdown);
             self.write_record(lock, &mut document)?;
             return Ok(document);
         }
         let named: Vec<_> = (reply.tokens.iter())
             .filter_map(|token| token.name.clone())
             .collect();
+        // The words the text shows come with their names.
+        let shown: Vec<NameRef> = (places(&from, &document.markdown).into_iter())
+            .flat_map(|review| review.wordings)
+            .filter_map(|wording| wording.name)
+            .collect();
         let uses = Uses {
-            refs: &[],
+            refs: &shown,
             assigned: &[],
             replies: &named,
             lost: &[],
@@ -429,6 +446,7 @@ impl Vault {
                 .map_err(|error| VaultError::Names(error.to_string()))
         })?;
         own.revision = 1;
+        document.review = places(&own, &document.markdown);
         let own = names::table_over(&self.access, &NamesTable::default(), &mut own)?;
         let plain = self.record_plain(&mut document)?;
         let put = |kind, plain: Vec<u8>| CommitEntry::Put {
@@ -605,6 +623,23 @@ pub struct ReplyChoice {
     /// The wording the alias restores as once given it.
     pub wording: String,
     pub category: Category,
+}
+
+/// Where `table` has the words `text` shows at `range`, put back for
+/// `name`'s alias. A wording's own last period, left to the one the text
+/// had ("Acme Inc." before a period), is the wording's again.
+fn restored_place(
+    table: &NamesTable,
+    text: &str,
+    range: &Range<usize>,
+    name: &str,
+) -> Option<RestoredPlace> {
+    let name = table.primary(name)?;
+    let words = table.name(&name.name)?.text(&name.wording)?;
+    let shown = text.get(range.clone())?;
+    let dotted = words.strip_suffix('.') == Some(shown) && text[range.end..].starts_with('.');
+    let range = range.start..range.end + usize::from(dotted);
+    Some(RestoredPlace { range, name })
 }
 
 /// [`Vault::reply_choices`] from the reply's owner table.

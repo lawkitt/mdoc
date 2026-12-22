@@ -125,6 +125,10 @@ impl Document {
             Some(_) if kept => missed.max(1),
             _ => missed,
         };
+        // A name mdoc put back itself counts until it is decided, also
+        // right beside other letters, where no wording reads (#2082).
+        let undecided = (self.review.iter()).any(|review| review.undecided().next().is_some());
+        let missed = if undecided { missed.max(1) } else { missed };
         match missed {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,

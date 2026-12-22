@@ -5,6 +5,7 @@
 //! Copy for AI starts it at once and waits for it.
 use crate::document::DocumentView;
 use gpui::{Context, Task};
+use mdoc_pii::saved::SavedReview;
 use mdoc_store::settings;
 use std::{
     sync::{
@@ -83,13 +84,23 @@ impl DocumentView {
     /// A Vault document just loaded, its review or names back: saved
     /// unscanned and not Ready, with a review or aliases (a move clears the
     /// review), it may have been left mid-edit, so it owes a scan of all of
-    /// it. One never reviewed waits for Find names as before.
+    /// it. One never reviewed waits for Find names as before, a promoted
+    /// reply with only the names put back in it too.
     pub(crate) fn owe_if_left_mid_edit(&mut self, cx: &mut Context<Self>) {
         let stored = &self.session.document;
-        let reviewed = stored.review.is_some() || !self.pii.review.applied().is_empty();
+        let reviewed = self.reviewed_before() || !self.pii.review.applied().is_empty();
         if stored.vault.is_some() && !stored.scanned && !stored.ready && reviewed {
             self.owe_whole_text(cx);
         }
+    }
+
+    /// Whether its document was saved with a review: one that holds only the
+    /// names a promoted reply put back (#2082) is none yet.
+    pub(crate) fn reviewed_before(&self) -> bool {
+        let stored = &self.session.document;
+        let only_restored =
+            |review: &Result<SavedReview, _>| review.as_ref().is_ok_and(|r| r.only_restored());
+        (stored.review.as_ref()).is_some_and(|review| stored.scanned || !only_restored(review))
     }
 
     /// None of the text counts as scanned, and its scan follows the pause.

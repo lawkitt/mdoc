@@ -355,7 +355,7 @@ impl Workspace {
                 (
                     view.session.document.vault.clone(),
                     view.project.link().map(|link| link.id.clone()),
-                    view.session.document.review.is_some(),
+                    view.reviewed_before(),
                 )
             };
             let Some(document) = document else {

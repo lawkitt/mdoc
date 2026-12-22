@@ -398,6 +398,11 @@ fn exact_boundary(source: &str, range: &Range<usize>, original: &str) -> bool {
     // card to its head too (#495).
     (!left && !right) || mrz::number_at(source, range)
 }
+/// Whether the name at `range` is joined to the letters beside it, where
+/// only mdoc's own word says that it is one ([`Assignment::restored`]).
+fn joined(source: &str, range: &Range<usize>) -> bool {
+    (source.get(range.clone())).is_some_and(|words| !exact_boundary(source, range, words))
+}
 fn interval_conflict(occupied: &BTreeMap<usize, usize>, range: &Range<usize>) -> bool {
     occupied
         .range(..=range.start)
@@ -721,7 +726,9 @@ impl Review {
         self.tracking.commit_restore(history, restored, true, true);
     }
     /// Record reversions committed as `history` that become proposals again.
-    /// A mention separated from its variant's identity stays pinned to it.
+    /// A mention separated from its variant's identity stays pinned to it,
+    /// as does one put back right against other letters, which nothing else
+    /// would propose (#2082).
     pub fn commit_unapply(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
         self.revision.advance();
         let restored = self.following_tables(restored);
@@ -740,12 +747,14 @@ impl Review {
                 false => (self.variant_identity(group))
                     .is_some_and(|id| id != self.shown_as(old.step.identity)),
             };
-            if separated {
+            let joined = old.step.predecessor.is_none() && joined(&self.source, range);
+            if separated || joined {
                 self.tracking.commit_assignment(
                     history,
                     range.clone(),
                     old.step.identity,
                     old.step.name.clone(),
+                    joined,
                 );
             }
         }
@@ -1132,7 +1141,7 @@ impl Review {
         self.revision.advance();
         let name = self.pin_name(&range, identity);
         self.tracking
-            .commit_assignment(history, range, identity, name);
+            .commit_assignment(history, range, identity, name, false);
     }
     /// The name the pin of `range` has, while it is in `identity`'s group.
     fn pin_kept(&self, range: &Range<usize>, identity: u64) -> Option<names::NameRef> {
@@ -1146,6 +1155,19 @@ impl Review {
             Some(applied) => self.own_words(applied),
             None => self.source.get(range.clone()).map(Arc::from),
         }
+    }
+    /// Where a name mdoc put back itself stands written out, whatever is
+    /// beside it (#2082): not replaced, nor Not a name. One kept is here.
+    pub fn restored_written_out(&self) -> Vec<Range<usize>> {
+        let covers =
+            |at: &Range<usize>, range: &Range<usize>| at.start < range.end && range.start < at.end;
+        let decided: Vec<Range<usize>> = (self.not_a_name_ranges().into_iter())
+            .chain(self.tracking.applied.iter().map(|a| a.range.clone()))
+            .collect();
+        (self.tracking.assignments.iter())
+            .filter(|pin| pin.restored && !decided.iter().any(|at| covers(at, &pin.range)))
+            .map(|pin| pin.range.clone())
+            .collect()
     }
     /// The name a pin of `range` to `identity` is saved under: the one it
     /// has, while in the identity's group, else the identity's own name,
@@ -1277,6 +1299,10 @@ impl Review {
                 .exclusions
                 .iter()
                 .map(|o| (o.range.start, o.range.end))
+                .collect(),
+            restored: (self.tracking.assignments.iter())
+                .filter(|pin| pin.restored)
+                .map(|pin| (pin.range.start, pin.range.end))
                 .collect(),
             matcher: self.candidates.matcher.clone(),
         }
@@ -1880,10 +1906,19 @@ impl Review {
             for owner in dropped {
                 self.identities.drop_wording(owner, Arc::from(original));
             }
+            let restored: Vec<Range<usize>> = (self.tracking.assignments.iter())
+                .filter(|pin| pin.restored && source.get(pin.range.clone()) == Some(original))
+                .map(|pin| pin.range.clone())
+                .collect();
             self.tracking
                 .unpin(|pin| source.get(pin.range.clone()) == Some(original));
             self.remember_normalized(original, category, fresh);
             self.assign_variant(id, fresh)?;
+            let step = self.tracking.current().unwrap_or(0);
+            for range in restored {
+                let name = self.pin_name(&range, fresh);
+                (self.tracking).commit_assignment(step, range, fresh, name, true);
+            }
         }
         // A name the mark made is the mark's: its Undo hands its wordings
         // back, and Redo brings them again under the same id (#1955,
@@ -2058,7 +2093,7 @@ impl Review {
         self.revision.advance();
         self.refresh(source);
         let ranges: HashSet<_> = ranges.iter().map(|r| (r.start, r.end)).collect();
-        let mentions = self.tracking.propose_kept(&ranges);
+        let mentions = (self.tracking).propose_kept(&ranges, |range| joined(source, range));
         // Each is pinned to the identity it was kept under, by the name
         // that holds its wording: a pin with none saves nothing.
         for mention in &mentions {

@@ -55,6 +55,9 @@ pub struct Assignment {
     /// The name its mention's wording took when it was pinned: what its
     /// occurrence is saved under once applied (#1653).
     pub name: Option<crate::names::NameRef>,
+    /// mdoc put the name here itself, for its alias: it is whole whatever
+    /// letters stand beside it ("契約Anna Petrovaと", #2082).
+    pub restored: bool,
 }
 /// One replacement in a source-sorted batch: `before` is the current text at
 /// `range`, `after` the alias recorded for `identity`.
@@ -442,7 +445,11 @@ impl Tracking {
     }
     /// Lift exactly these Keep decisions, retaining homonym assignments even
     /// when replacing/restoring their text invalidated the original assignment.
-    pub(crate) fn propose_kept(&mut self, ranges: &HashSet<(usize, usize)>) -> Vec<Exclusion> {
+    pub(crate) fn propose_kept(
+        &mut self,
+        ranges: &HashSet<(usize, usize)>,
+        joined: impl Fn(&Range<usize>) -> bool,
+    ) -> Vec<Exclusion> {
         let mut removed = Vec::new();
         self.exclusions.retain(|e| {
             if ranges.contains(&(e.range.start, e.range.end)) {
@@ -462,6 +469,7 @@ impl Tracking {
                     mention.range.clone(),
                     identity,
                     None,
+                    joined(&mention.range),
                 );
             }
         }
@@ -814,12 +822,15 @@ impl Tracking {
             .partition_point(|a| a.range.start < range.start);
         self.assignments.get(index).filter(|a| a.range == *range)
     }
+    /// Pin `range` to `identity`, in place of a pin there: one mdoc
+    /// `restored` stays so.
     pub fn commit_assignment(
         &mut self,
         history: u64,
         range: Range<usize>,
         identity: u64,
         name: Option<crate::names::NameRef>,
+        restored: bool,
     ) {
         let mut removed = Vec::new();
         self.assignments.retain(|a| {
@@ -835,6 +846,7 @@ impl Tracking {
             range,
             identity,
             name,
+            restored: restored || removed.iter().any(|pin: &Assignment| pin.restored),
         };
         if let Some(delta) = self.journal.get_mut(&history) {
             delta.removed_assignments.extend(removed);

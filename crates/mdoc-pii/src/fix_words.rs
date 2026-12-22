@@ -335,15 +335,29 @@ impl Review {
         {
             self.set_kept(old, true);
         }
-        // A mention of another name than the new words' is pinned to its own.
+        // A mention of another name than the new words' is pinned to its own;
+        // one mdoc put back stays one it did.
+        let restored: Vec<usize> = (open.iter())
+            .filter(|mention| {
+                (self.tracking.assignment(&mention.range)).is_some_and(|p| p.restored)
+            })
+            .map(|mention| mention.range.start)
+            .collect();
         self.tracking
             .unpin(|pin| open.iter().any(|m| m.range == pin.range));
         let step = self.tracking.current().unwrap_or(0);
         for mention in &open {
             let pin = (names.iter()).find(|(identity, _)| Some(*identity) == mention.identity);
-            if let Some((identity, name)) = pin {
+            let put_back = restored.contains(&mention.range.start);
+            let own = || {
+                let identity = mention.identity.filter(|_| put_back)?;
+                let key = self.key_of(identity)?;
+                let door = self.names.names.as_ref();
+                Some((identity, super::saved::number(door, &key, &change.new)))
+            };
+            if let Some((identity, name)) = pin.cloned().or_else(own) {
                 let words = change.range_at(&mention.range);
-                (self.tracking).commit_assignment(step, words, *identity, name.clone());
+                (self.tracking).commit_assignment(step, words, identity, name, put_back);
             }
         }
         self.refresh(source);

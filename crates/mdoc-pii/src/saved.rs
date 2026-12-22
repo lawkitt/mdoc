@@ -180,6 +180,111 @@ pub struct SavedAssignment {
     /// The wording it was given that name with; `None` when the table
     /// refused to take it.
     pub wording: Option<WordingId>,
+    /// mdoc put the name there itself ([`tracking::Assignment::restored`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restored: bool,
+}
+
+/// A place where a text made by restoring aliases has a name's wording:
+/// its range there, and whose it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoredPlace {
+    pub range: Range<usize>,
+    pub name: NameRef,
+}
+
+impl SavedReview {
+    /// The review `text` starts with when mdoc restored it: each of
+    /// `places`, in source order, is a proposal of its name, whatever
+    /// letters stand beside it (#2082). Nothing in it counts as scanned.
+    pub fn of_restored(text: &str, places: Vec<RestoredPlace>) -> Self {
+        let mut review = Self {
+            awaiting_discovery: true,
+            ..Self::default()
+        };
+        let mut wordings: HashMap<&str, usize> = HashMap::new();
+        for RestoredPlace { range, name } in places {
+            let Some(words) = text.get(range.clone()) else {
+                continue;
+            };
+            // One wording for its text, whoever has it: the pin says whose
+            // each place is.
+            let at = *wordings.entry(words).or_insert_with(|| {
+                review.next_id += 1;
+                review.wordings.push(SavedWording {
+                    id: review.next_id,
+                    name: Some(name.clone()),
+                    category: None,
+                    mentions: Vec::new(),
+                    source: None,
+                    keep: None,
+                    keep_default: false,
+                    priority: 0,
+                    detected: false,
+                    recognizer: None,
+                    mid_sentence: false,
+                    cues: None,
+                    managed: false,
+                    own: None,
+                    every_mention: false,
+                    surname: false,
+                    form_of: None,
+                });
+                review.wordings.len() - 1
+            });
+            review.wordings[at].mentions.push(range.clone());
+            review.next_id += 1;
+            review.pending.push(SavedMention {
+                id: review.next_id,
+                wording: review.wordings[at].id,
+                range: range.clone(),
+            });
+            review.provenance_id += 1;
+            review.assignments.push(SavedAssignment {
+                id: review.provenance_id,
+                range,
+                name: name.name,
+                wording: Some(name.wording),
+                restored: true,
+            });
+        }
+        review
+    }
+
+    /// Whether it holds only what [`Self::of_restored`] gave it and the
+    /// names its table proposes: no scan found, and nobody decided, anything
+    /// in it yet.
+    pub fn only_restored(&self) -> bool {
+        self.assignments.iter().any(|pin| pin.restored)
+            && self.assignments.iter().all(|pin| pin.restored)
+            && self.applied.is_empty()
+            && self.exclusions.is_empty()
+            && (self.wordings.iter())
+                .all(|wording| !wording.detected && wording.priority == 0 && wording.keep.is_none())
+    }
+
+    /// Its places mdoc put a name back at itself that nothing decides: not
+    /// replaced, kept, nor Not a name. Such a text is never Ready, also
+    /// where no proposal can stand (code, a link's address).
+    pub fn undecided(&self) -> impl Iterator<Item = &SavedAssignment> {
+        let covers =
+            |at: &Range<usize>, range: &Range<usize>| at.start < range.end && range.start < at.end;
+        let kept = |pin: &SavedAssignment| {
+            (self.wordings.iter()).any(|wording| {
+                let whose = wording.name.as_ref();
+                wording.keep == Some(true)
+                    && whose.is_some_and(|n| {
+                        n.name == pin.name && Some(&n.wording) == pin.wording.as_ref()
+                    })
+            })
+        };
+        (self.assignments.iter()).filter(move |pin| {
+            pin.restored
+                && !kept(pin)
+                && !(self.applied.iter()).any(|applied| covers(&applied.range, &pin.range))
+                && !(self.exclusions.iter()).any(|e| covers(&e.range, &pin.range))
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -397,6 +502,7 @@ fn by_name(
                         None => key(assignment.identity)?.to_owned(),
                     },
                     wording: own.map(|own| own.wording.clone()),
+                    restored: assignment.restored,
                 })
             })
             .collect(),
@@ -1093,6 +1199,7 @@ impl SavedReview {
                     name: a.name.clone(),
                     wording: wording.clone(),
                 }),
+                restored: a.restored,
             })
             .collect();
         let exclusions = (self.exclusions.iter())

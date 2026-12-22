@@ -45,6 +45,9 @@ pub struct DiscoveryInput {
     /// ([`Cue`]); `None` counts every mention.
     pub(super) cues: Vec<Option<Vec<Cue>>>,
     pub(super) excluded: HashSet<(usize, usize)>,
+    /// Where mdoc put a name back itself: a mention, whatever stands beside
+    /// it.
+    pub(super) restored: HashSet<(usize, usize)>,
     pub(super) matcher: Option<Arc<AhoCorasick>>,
 }
 pub struct DiscoveryResult {
@@ -220,17 +223,11 @@ impl DiscoveryInput {
                 .checked_sub(1)
                 .is_some_and(|i| held_reach[i] >= range.end)
         };
-        hits.retain(|(index, range)| {
-            self.enabled[*index]
-                && !crate::intersects(&self.applied, range)
-                && !self.excluded.contains(&(range.start, range.end))
-                && !inside_kept(range)
-                && exact_boundary(source, range, &self.originals[*index])
+        let stands = |index: &usize, range: &Range<usize>| {
+            exact_boundary(source, range, &self.originals[*index])
                 && (source[range.clone()] == *self.originals[*index] || !glued(source, range))
                 && (!self.url[*index] || manual(*index) || crate::web::whole(source, range))
                 && (manual(*index) || !shielded(range))
-                && !crosses_syntax(&protected, &view.markup, source, range)
-                && plain_text_span(source, &view.markup, range.clone())
                 && !(self.mid_sentence[*index] && sentence_start(source, range.start))
                 // Bare initials are glued by a hyphen or period too
                 // ("JB-104"), never by a reference line's slash ("IDP/ms").
@@ -245,6 +242,15 @@ impl DiscoveryInput {
                 && self.cues[*index]
                     .as_ref()
                     .is_none_or(|cues| cues.iter().any(|cue| cue.labels(source, range)))
+        };
+        hits.retain(|(index, range)| {
+            self.enabled[*index]
+                && !crate::intersects(&self.applied, range)
+                && !self.excluded.contains(&(range.start, range.end))
+                && !inside_kept(range)
+                && !crosses_syntax(&protected, &view.markup, source, range)
+                && plain_text_span(source, &view.markup, range.clone())
+                && (self.restored.contains(&(range.start, range.end)) || stands(index, range))
         });
         // A hit inside a longer one never splits it, whatever its priority: a
         // manual "Raman" leaves "Priya Raman" whole (Same as… may link them).

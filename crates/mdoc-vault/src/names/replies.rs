@@ -35,6 +35,9 @@ pub trait TableReplies {
     /// holds. A token of a forgotten or unknown name, or of a group with
     /// no wording, names no one.
     fn restore_reply(&self, reply: &Reply) -> RestoredText;
+    /// [`Self::restore_reply`], with each place it put a name back and the
+    /// name whose alias stood there.
+    fn restore_places(&self, reply: &Reply) -> (RestoredText, Vec<(Range<usize>, NameId)>);
     /// `markdown` restored as saving it read by `votes` would restore it
     /// now, for a reply not saved yet.
     fn restore_preview(&self, markdown: &str, votes: &Votes) -> RestoredText;
@@ -111,6 +114,15 @@ impl TableReplies for NamesTable {
 
     fn restore_reply(&self, reply: &Reply) -> RestoredText {
         restore_tokens(self, &reply.markdown, &reply.tokens)
+    }
+
+    fn restore_places(&self, reply: &Reply) -> (RestoredText, Vec<(Range<usize>, NameId)>) {
+        let map = RestoreMap::from_names(self.views());
+        let restored = self.restore_reply(reply);
+        let places = (restored.restored.iter())
+            .map(|(range, at)| (range.clone(), map.names()[*at].id.clone()))
+            .collect();
+        (restored, places)
     }
 
     fn restore_preview(&self, markdown: &str, votes: &Votes) -> RestoredText {

@@ -180,8 +180,9 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
     assert_eq!(promoted.source_kind, SourceKind::Markdown);
     assert_eq!(promoted.origin, DocumentOrigin::Ordinary);
     assert_eq!(promoted.from_reply.as_deref(), Some(id.as_str()));
-    assert!(promoted.original.is_none() && promoted.review.is_none());
-    assert!(!promoted.scanned);
+    assert!(promoted.original.is_none() && !promoted.scanned);
+    // Its review holds the names put back, each still to decide (#2082).
+    assert!(promoted.review.is_some_and(|review| review.only_restored()));
     assert_eq!(
         vault.readiness(&promoted.id).unwrap(),
         Readiness::NotReviewed

@@ -1419,6 +1419,7 @@ mod merged;
 mod numbers;
 mod play;
 mod refused;
+mod restored;
 mod same_as;
 mod session_keys;
 mod split;
