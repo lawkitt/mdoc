@@ -138,9 +138,7 @@ impl Workspace {
                 .items_center()
                 .flex_shrink_0()
                 .h(px(style::HEADER_HEIGHT))
-                .pl(px(16.
-                    + self.window.title.inset.get()
-                    + self.window.title.overlay.get()))
+                .pl(px(16. + self.window.title.inset.get()))
                 .pr_2()
                 .gap_2()
                 .when(detached, |v| {

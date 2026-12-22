@@ -23,8 +23,8 @@ pub const WORKSPACE_NAV_WIDTH: f32 = 3. * super::tokens::RAIL_BUTTON + super::to
 #[derive(Clone, Default)]
 pub struct TitleBar {
     pub outline: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Extra space before the title only while navigation covers the reader.
-    pub overlay: std::rc::Rc<std::cell::Cell<f32>>,
+    /// Keep toolbar wrapping stable when a temporary panel covers the reader.
+    pub toolbar_inset: std::rc::Rc<std::cell::Cell<f32>>,
     pub inset: std::rc::Rc<std::cell::Cell<f32>>,
     pub armed: std::rc::Rc<std::cell::Cell<bool>>,
     /// Sidebar collapsed: headers sit in the window's title row, beside the

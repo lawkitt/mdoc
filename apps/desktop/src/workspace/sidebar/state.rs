@@ -131,13 +131,11 @@ impl Sidebar {
     }
     pub(in crate::workspace) fn reveal(&mut self, source: Reveal) {
         if !self.visible() && !self.focus && self.settings.is_none() {
-            if self.temporary() {
-                self.reveal = Some(source);
-                return;
+            if !self.temporary() {
+                self.slide = None;
+                self.generation += 1;
             }
             self.reveal = Some(source);
-            self.slide = None;
-            self.generation += 1;
         }
     }
     pub(in crate::workspace) fn dismiss(&mut self) {

@@ -119,7 +119,8 @@ pub(in crate::workspace) fn sidebar_toggle(
         ))
         .size(px(crate::ui::tokens::RAIL_BUTTON))
         .tooltip_show_delay(std::time::Duration::from_millis(400))
-        .track_focus(focus)
+        .track_focus(&focus.clone().tab_stop(enabled))
+        .tab_stop(enabled)
         .when(!enabled, |v| {
             v.opacity(0.45)
                 .cursor_default()
@@ -159,9 +160,13 @@ impl Workspace {
         let settings = self.settings.read(cx).open;
         let panel_width = self.sidebar.width();
         let temporary = self.sidebar.temporary();
-        let outline = self.outline_shown(cx);
         let sliding = self.sidebar.sliding(std::time::Instant::now()) && !cx.reduce_motion();
         let collapsing = sliding && !expanded;
+        let outline = self.outline_shown(cx)
+            || (collapsing
+                && self
+                    .outline_view(cx)
+                    .is_some_and(|view| view.read(cx).outline));
         let mut panel = (expanded || collapsing || temporary).then(|| {
             let rows = if outline || settings {
                 Vec::new()
@@ -654,27 +659,13 @@ pub(super) fn nav_row(
     theme: Theme,
     selected: bool,
 ) -> ui::Control {
-    let p = theme.sidebar_palette();
-    let row = crate::ui::focus_ring(id, theme)
+    let row = ui::focus_ring(id, theme)
         .when(cfg!(test), |v| v.debug_selector(move || id.into()))
         .role(gpui::Role::Button)
         .aria_label(label)
         .key_context("UiControl")
         .tab_index(0);
-    crate::ui::list_row(row, selected, theme)
-        .min_h(px(34.))
-        .rounded(px(7.))
-        .gap_2()
-        .child(
-            gpui::svg()
-                .data(icon.data())
-                .size(px(crate::ui::tokens::ICON))
-                .flex_shrink_0()
-                .text_color(if selected {
-                    p.header_fg
-                } else {
-                    p.header_muted
-                }),
-        )
+    ui::navigation_row(row, selected, theme)
+        .child(ui::navigation_icon(icon, theme))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }

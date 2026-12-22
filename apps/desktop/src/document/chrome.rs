@@ -322,9 +322,9 @@ impl DocumentView {
         } else {
             0.
         };
-        let room = self.chrome_width(window) - self.title.inset.get() - captions;
+        let room = self.chrome_width(window) - self.title.toolbar_inset.get() - captions;
         let stacked = room < 500.;
-        let labeled = room - self.title.overlay.get() >= 720.;
+        let labeled = room >= 720.;
         // Right after Move to New Project the Project's name is ready to
         // edit here (#1313): Enter, Tab or a click away saves, Esc keeps it.
         let project =
@@ -457,7 +457,7 @@ impl DocumentView {
             .max_w(px(if stacked {
                 self.chrome_width(window) - 24.
             } else {
-                room - self.title.overlay.get() - if labeled { 224. } else { 140. }
+                room - if labeled { 224. } else { 140. }
             }))
             .map(|v| match self.pair_shown(window) {
                 Some(pair) => v.child(self.pair_control(pair, cx)),
@@ -509,7 +509,7 @@ impl DocumentView {
                 .gap_2()
                 .min_h(px(style::HEADER_HEIGHT))
                 .flex_shrink_0()
-                .pl(px(16. + self.title.inset.get() + self.title.overlay.get()))
+                .pl(px(16. + self.title.inset.get()))
                 .pr_2()
                 // In the title row (sidebar collapsed) it sits on the window
                 // ground, level with the traffic lights; in the card it has a rule.

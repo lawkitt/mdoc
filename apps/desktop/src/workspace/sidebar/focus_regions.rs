@@ -3,7 +3,6 @@
 //! it. Generic over the focus handle, so the order rules run without a
 //! window; the workspace view says which region holds focus and carries out
 //! the returned effect.
-use super::state::Reveal;
 use super::tree::{RowKey, Shown};
 use crate::ui;
 use crate::workspace::{Workspace, sidebar};
@@ -175,7 +174,7 @@ impl Workspace {
         }
         let regions = self.regions(cx);
         let current = self.note_region_focus(window, cx);
-        if self.sidebar.temporary() {
+        if self.sidebar.temporary() && current == Some(0) {
             self.sidebar.dismiss();
             cx.notify();
         }
@@ -187,12 +186,8 @@ impl Workspace {
                 if region == *self.focus_regions.sidebar() {
                     if self.sidebar.focus() {
                         window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
-                    } else if self.outline_shown(cx) {
-                        window.focus(&self.outline_focus.target, cx);
                     } else {
-                        self.remember_sidebar_return(window, cx);
-                        self.sidebar.reveal(Reveal::Navigation);
-                        self.focus_library(window, cx);
+                        self.choose_sidebar(self.outline_shown(cx), window, cx);
                     }
                 } else if let Some(last) =
                     last.filter(|focus| self.region_holds(&region, focus, window, cx))
@@ -225,15 +220,7 @@ impl Workspace {
         if self.modal_open(cx) || self.welcome.is_some() {
             return;
         }
-        if self.sidebar.focus() {
-            self.toggle_focus(window, cx);
-        }
-        if self.sidebar.visible() {
-            self.remember_outline(false, cx);
-        } else {
-            self.remember_sidebar_return(window, cx);
-            self.sidebar.reveal(Reveal::Navigation);
-        }
+        self.leave_focus_for_sidebar(window, cx);
         if let Shown::Document(id) = self.tree_shown(cx) {
             let now = self.tree_now();
             if let Some(row) = self
@@ -250,7 +237,7 @@ impl Workspace {
                 }
             }
         }
-        self.focus_library(window, cx);
+        self.choose_sidebar(false, window, cx);
     }
 
     pub(super) fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {

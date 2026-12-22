@@ -54,7 +54,7 @@ pub(super) enum DocumentStatus {
     Ocr,
 }
 
-fn active_document(title: &str) -> String {
+pub(super) fn active_document(title: &str) -> String {
     crate::i18n::phrase("Active document: {title}", &[("title", &title)])
 }
 

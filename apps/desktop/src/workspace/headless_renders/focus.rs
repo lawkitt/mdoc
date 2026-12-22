@@ -170,6 +170,16 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     on_view(d, |v, window, cx| v.show_pair(Pair::ForAi, window, cx))?;
     d.capture_with("compare-for-ai", json!({}))?;
     restore(d)?;
+    // A comparison can leave room for the rail but not a pinned sidebar.
+    d.resize(1000., 760.)?;
+    d.change(|w, window, cx| w.toggle_outline(window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.toggle_sidebar(window, cx))?;
+    d.capture_with(
+        "outline-over-comparison",
+        json!({"viewport": [1000., 760.]}),
+    )?;
+    restore(d)?;
     // No room for two: Text alone, and the header says the pair waits.
     d.resize(720., 480.)?;
     d.capture_with("compare-waits", json!({"viewport": [720., 480.]}))?;

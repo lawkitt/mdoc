@@ -254,6 +254,7 @@ focus-original
 compare-menu
 compare-original
 compare-for-ai
+outline-over-comparison
 compare-waits
 compare-waits-panel
 compare-names

@@ -56,8 +56,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
         cx.notify();
     })?;
     // A translated title row, a long file name and the focused heading
-    // after opening Outline from a hidden sidebar.
-    super::super::languages::select(d, "de")?;
+    // after opening Outline from the rail.
     d.resize(720., 480.)?;
     d.change(|w, window, cx| {
         crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Large);
@@ -71,6 +70,12 @@ pub(in crate::workspace::headless_renders) fn scenes(
     } else {
         "ctrl-shift-o"
     })?;
+    // Keep the panel mounted while changing language with Large text.
+    for language in crate::i18n::Language::all().filter(|language| language.tag() != "de") {
+        super::super::languages::select(d, language.tag())?;
+        d.settle()?;
+    }
+    super::super::languages::select(d, "de")?;
     d.capture_with("outline-narrow-de", json!({"viewport": [720., 480.]}))?;
     d.change(|w, window, cx| {
         crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Default);
@@ -95,7 +100,11 @@ pub(in crate::workspace::headless_renders) fn scenes(
         let view = w.active_view().expect("the fixture document");
         let editor = view.read(cx).editor.clone();
         let read_only = editor.read(cx).is_read_only();
-        editor.update(cx, |e, cx| e.set_read_only(true, cx));
+        let (text, _) = super::super::fixture().expect("public fixture");
+        editor.update(cx, |e, cx| {
+            e.set_text(text, cx);
+            e.set_read_only(true, cx);
+        });
         view.update(cx, |v, cx| {
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);

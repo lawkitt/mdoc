@@ -65,19 +65,32 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.outline_view(cx).is_none() {
-            return;
-        };
-        if self.modal_open(cx) || window.has_active_prompt() {
+        if self.outline_view(cx).is_none() || self.modal_open(cx) || window.has_active_prompt() {
             return;
         }
+        self.leave_focus_for_sidebar(window, cx);
+        self.choose_sidebar(!self.outline_shown(cx), window, cx);
+    }
+
+    pub(super) fn leave_focus_for_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar.focus() {
             self.toggle_focus(window, cx);
+            self.fold_panes(window, cx);
         }
-        let show = !self.outline_shown(cx);
+    }
+
+    /// Only a permanent panel changes the document's saved choice.
+    pub(super) fn choose_sidebar(
+        &mut self,
+        show: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.sidebar.visible() {
-            self.remember_outline(show, cx);
-            self.checkpoint(window, cx);
+            if self.outline_shown(cx) != show {
+                self.remember_outline(show, cx);
+                self.checkpoint(window, cx);
+            }
         } else {
             self.remember_sidebar_return(window, cx);
             self.sidebar.reveal(if show {
@@ -88,10 +101,10 @@ impl Workspace {
         }
         if show {
             window.focus(&self.outline_focus.target, cx);
+            cx.notify();
         } else {
             self.focus_library(window, cx);
         }
-        cx.notify();
     }
 
     /// The active document's headings, the one the caret is under marked.
@@ -177,11 +190,12 @@ impl Workspace {
             .child(
                 list.children(headings.into_iter().enumerate().map(|(i, heading)| {
                     let selected = current == Some(i);
-                    let depth = f32::from(heading.level.saturating_sub(top));
+                    let depth = heading.level - top;
                     let offset = heading.offset;
                     let row = ui::focus_ring(("outline-row", i), theme)
                         .role(gpui::Role::TreeItem)
                         .aria_selected(selected)
+                        .aria_level(usize::from(depth) + 1)
                         .aria_label(heading.title.clone())
                         .tooltip(crate::ui::style::tooltip(heading.title.clone(), theme))
                         .key_context("UiControl OutlineRow")
@@ -192,16 +206,17 @@ impl Workspace {
                                 focus.scroll.clone(),
                             )
                         });
-                    ui::list_row(row, selected, theme)
-                        .pl(px(8. + 12. * depth))
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                        .text_color(if selected || depth == 0. {
+                    ui::navigation_row(row, selected, theme)
+                        .pl(px(8. + 16. * f32::from(depth)))
+                        .text_color(if selected || depth == 0 {
                             p.header_fg
                         } else {
                             p.header_muted
                         })
-                        .when(selected, |v| v.font_weight(gpui::FontWeight::MEDIUM))
-                        .child(div().flex_1().min_w_0().truncate().child(heading.title))
+                        .child(ui::NavigationLabel(
+                            heading.title,
+                            (i == stop).then(|| focus.target.clone()),
+                        ))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.go_to_heading(offset, window, cx)
                         }))

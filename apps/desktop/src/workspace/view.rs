@@ -13,7 +13,7 @@ impl Workspace {
     /// The sidebar and the side panel fold where both would squeeze the
     /// text; in a small window the one opened last shows. Returns whether
     /// the sidebar folded now.
-    fn fold_panes(&mut self, window: &Window, cx: &Context<Self>) -> bool {
+    pub(super) fn fold_panes(&mut self, window: &Window, cx: &Context<Self>) -> bool {
         let view = self.active_view().filter(|_| !self.showing_overview(cx));
         let view = view.as_ref().map(|view| (view.entity_id(), view.read(cx)));
         let panel = view.as_ref().filter(|(_, view)| view.panel_wanted());
@@ -41,11 +41,17 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Collapsed by a narrowing window, the list's focus moves to the
         // title row's toggle, as a collapse by the toggle does.
-        if self.fold_panes(window, cx)
-            && !self.settings.read(cx).open
-            && self.focus_regions.sidebar().contains_focused(window, cx)
+        let temporary = self.sidebar.temporary();
+        let collapsed = self.fold_panes(window, cx);
+        if !self.settings.read(cx).open && self.focus_regions.sidebar().contains_focused(window, cx)
         {
-            window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+            if collapsed {
+                window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+            } else if temporary && self.sidebar.visible() {
+                // Widening the window restores the saved panel, which may
+                // have different controls from the one covering the text.
+                window.focus(&self.sidebar_controls.panel_toggle_focus, cx);
+            }
         }
         if !self.settings.read(cx).open && !self.sidebar.drag_reveal() {
             self.restore_rail_focus(window, cx);
@@ -147,12 +153,16 @@ impl Render for Workspace {
         // reader and the choice of toolbar rows at their original width.
         let left = style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12.;
         let inset = (left - self.sidebar.reserved() - 16.).max(0.);
-        self.window.title.inset.set(inset);
-        self.window.title.overlay.set(if self.sidebar.temporary() {
-            (self.sidebar.width() - self.sidebar.reserved() - inset).max(0.)
+        let clear = inset.max(self.sidebar.width() - self.sidebar.reserved());
+        self.window.title.inset.set(if self.sidebar.temporary() {
+            clear
         } else {
-            0.
+            inset
         });
+        self.window
+            .title
+            .toolbar_inset
+            .set(if self.sidebar.focus() { inset } else { clear });
         div()
             .track_focus(&self.window.focus)
             .key_context("Workspace")
@@ -469,9 +479,7 @@ impl Workspace {
                 .items_center()
                 .flex_shrink_0()
                 .h(px(style::HEADER_HEIGHT))
-                .pl(px(16.
-                    + self.window.title.inset.get()
-                    + self.window.title.overlay.get()))
+                .pl(px(16. + self.window.title.inset.get()))
                 .pr_2()
                 .gap_2()
                 .when(detached, |v| {

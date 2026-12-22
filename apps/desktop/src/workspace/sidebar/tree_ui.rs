@@ -199,7 +199,7 @@ impl Workspace {
         let selected = self.tree.selected(&now.rows, &shown, &now.documents);
         let stop = self.tree.stop(&now.rows, selected.as_ref());
         let hidden = match (&selected, &shown) {
-            (Some(RowKey::Project(_)), Shown::Document(id)) => {
+            (Some(RowKey::Project(_) | RowKey::ShowAll), Shown::Document(id)) => {
                 now.documents.iter().find(|d| &d.id == id)
             }
             _ => None,
@@ -733,15 +733,27 @@ impl Workspace {
         } else {
             crate::i18n::t(super::text::SHOW_FEWER).to_string()
         };
+        let active = position.hidden.filter(|d| d.project.is_none());
+        let description = match active {
+            Some(doc) => format!("{label}\n{}", super::text::active_document(&doc.title)),
+            None => label.clone(),
+        };
         self.tree_row(
             &RowKey::ShowAll,
             "tree-show-all".into(),
-            label.clone(),
+            description.clone(),
             position,
             cx,
         )
         .text_color(palette.header_muted)
-        .child(div().pl(px(24.)).min_w_0().truncate().child(label))
+        .when(!self.context_menu_open(), |row| {
+            row.tooltip(style::tooltip(description, self.window.theme.get()))
+        })
+        .pl(px(32.))
+        .child(ui::NavigationLabel(
+            label,
+            Some(self.tree_focus(&RowKey::ShowAll, cx)),
+        ))
         .on_click(cx.listener(|this, _, _, cx| {
             this.tree.set_cursor(Some(RowKey::ShowAll));
             this.tree.toggle_show_all();
