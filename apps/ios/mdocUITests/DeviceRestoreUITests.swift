@@ -3,9 +3,9 @@ import XCTest
 /// Restore with mdoc on a phone (#1091 Decisions 20 and 37, Vault &
 /// Projects item 10), as the maintainer checks it by hand: Copy for AI in
 /// mdoc, then a reply shared as text from Notes to the "mdoc" share
-/// extension, which restores with the one place whose Copy for AI carried
-/// the reply's aliases, or asks where both did (#1781), and saves the
-/// reply; back in mdoc, the Reply panes list the replies,
+/// extension, which suggests the one place whose Copy for AI carried the
+/// reply's aliases and restores once it is confirmed (#2032), or asks where
+/// both did (#1781), and saves the reply; back in mdoc, the Reply panes list the replies,
 /// restored. mdoc's own Share sends a file, which the text-only extension
 /// does not take, so the text comes from Notes. The scratch notes it makes
 /// carry this run's title and are deleted. Device only: the Simulator has
@@ -46,7 +46,7 @@ final class DeviceRestoreUITests: XCTestCase {
         let projectReply = "Project reply: write to \(projectAlias) today."
         shareFromNotes(projectReply, notes: notes, expecting: "Project: \(Self.project)")
 
-        // The Unfiled document: the extension defaults to it, unless the
+        // The Unfiled document: the extension suggests it, unless the
         // Project handed out the same alias, when it asks.
         app.activate()
         let unfiledAlias = try copyForAI(Self.unfiledDocument, in: app)
