@@ -6,3 +6,5 @@
   For a reply that seems to come from an Unfiled document it restores
   nothing and points you to Restore with mdoc
   (fixes [#2032](https://github.com/lawkitt/mdoc/issues/2032)).
+- **Shortcuts says why an mdoc action stopped.** It showed only "The
+  operation couldn't be completed", with an error number.

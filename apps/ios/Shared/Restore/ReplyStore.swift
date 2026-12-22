@@ -78,22 +78,22 @@ struct RestorePlaces: Equatable, Sendable {
         }
     }
 
-    /// The line under a place's name: names repeat, so it says what kind of
-    /// place it is and its date.
+    /// The line under a place's name, as names repeat. A menu cuts a long
+    /// line short, so the date comes before a document's kind.
     func detail(of place: RestorePlace) -> String? {
         let date = dates[place] ?? ""
         switch place {
         case .project(let id):
             return projects.first { $0.id == id }.map {
-                String(localized: "Project · \($0.documents) documents · created \(date)")
+                String(localized: "\($0.documents) documents · created \(date)")
             }
         case .document(let id):
             return unfiled.first { $0.id == id }.map {
                 switch $0.kind {
-                case .pdf: String(localized: "Unfiled · PDF · changed \(date)")
-                case .docx: String(localized: "Unfiled · Word · changed \(date)")
-                case .image: String(localized: "Unfiled · Photo · changed \(date)")
-                case .scan: String(localized: "Unfiled · Scan · changed \(date)")
+                case .pdf: String(localized: "Unfiled · changed \(date) · PDF")
+                case .docx: String(localized: "Unfiled · changed \(date) · Word")
+                case .image: String(localized: "Unfiled · changed \(date) · Photo")
+                case .scan: String(localized: "Unfiled · changed \(date) · Scan")
                 // Every other file too: no kind to name.
                 case .text: String(localized: "Unfiled · changed \(date)")
                 }

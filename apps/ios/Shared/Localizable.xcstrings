@@ -10,28 +10,6 @@
     "Nothing was restored: mdoc needs you to confirm the Project this text seems to come from." : {
 
     },
-    "Project · %lld documents · created %@" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Project · %1$lld document · created %2$@"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Project · %1$lld documents · created %2$@"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Restore with the names of the Project “%@”? It has %lld documents and was created %@." : {
       "localizations" : {
         "en" : {
@@ -75,16 +53,16 @@
     "Unfiled · changed %@" : {
 
     },
-    "Unfiled · PDF · changed %@" : {
+    "Unfiled · changed %@ · PDF" : {
 
     },
-    "Unfiled · Photo · changed %@" : {
+    "Unfiled · changed %@ · Photo" : {
 
     },
-    "Unfiled · Scan · changed %@" : {
+    "Unfiled · changed %@ · Scan" : {
 
     },
-    "Unfiled · Word · changed %@" : {
+    "Unfiled · changed %@ · Word" : {
 
     },
     "You forgot %@ in “%@”." : {
@@ -207,6 +185,28 @@
     },
     "%lld documents" : {
 
+    },
+    "%lld documents · created %@" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld document · created %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld documents · created %2$@"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld GB" : {
 
@@ -700,9 +700,6 @@
 
     },
     "Reply: %@" : {
-
-    },
-    "Restore with" : {
 
     },
     "Restores the reply with another Project's or document's names." : {

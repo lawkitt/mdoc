@@ -112,22 +112,17 @@ struct RestoreExtensionView: View {
     /// with the line that tells it from another of its name.
     private func placeMenu(_ model: RestoreViewModel, @ViewBuilder label: () -> some View) -> some View {
         Menu {
-            Picker("Restore with", selection: Binding(
-                get: { model.selected },
-                set: { if let place = $0 { model.select(place) } })
-            ) {
-                if !model.places.projects.isEmpty {
-                    Section("Projects") {
-                        ForEach(model.places.projects) { item in
-                            row(model, .project(item.id), name: item.name, systemImage: "folder")
-                        }
+            if !model.places.projects.isEmpty {
+                Section("Projects") {
+                    ForEach(model.places.projects) { item in
+                        row(model, .project(item.id), name: item.name, systemImage: "folder")
                     }
                 }
-                if !model.places.unfiled.isEmpty {
-                    Section("Unfiled") {
-                        ForEach(model.places.unfiled) { item in
-                            row(model, .document(item.id), name: item.title, systemImage: "doc.text")
-                        }
+            }
+            if !model.places.unfiled.isEmpty {
+                Section("Unfiled") {
+                    ForEach(model.places.unfiled) { item in
+                        row(model, .document(item.id), name: item.title, systemImage: "doc.text")
                     }
                 }
             }
@@ -136,16 +131,15 @@ struct RestoreExtensionView: View {
         }
     }
 
+    /// A toggle, not a `Picker`'s row, which drops the second line.
     private func row(
         _ model: RestoreViewModel, _ place: RestorePlace, name: String, systemImage: String
     ) -> some View {
-        Label {
+        Toggle(isOn: Binding(get: { model.selected == place }, set: { _ in model.select(place) })) {
             Text(name)
             Text(model.places.detail(of: place) ?? "")
-        } icon: {
             Image(systemName: systemImage)
         }
-        .tag(Optional(place))
     }
 
     private func placePicker(_ model: RestoreViewModel) -> some View {
