@@ -247,3 +247,63 @@ fn a_wording_set_aside_by_fix_the_words_is_proposed_again_after_a_reopen() {
         }
     }
 }
+
+/// #1998: a move brings no name along for a Keep. Asked again in the Project
+/// it comes to, the kept one is still what it was found as, and who it was
+/// where that Project knows it, its name forgotten since or not.
+#[test]
+fn a_keep_asked_again_is_found_as_what_it_was_kept_as() {
+    const HERE: Option<&str> = Some("Lease");
+    const OTHER: Option<&str> = Some("Other");
+    for (word, category, alias) in [
+        ("Ann Lee", Category::Person, "PERSON_"),
+        ("Leeds", Category::Address, "ADDRESS_"),
+    ] {
+        for (path, forgotten) in [
+            (&[HERE, None, HERE][..], false),
+            (&[None, HERE], false),
+            (&[HERE, OTHER], false),
+            (&[HERE, None, OTHER], false),
+            (&[HERE, OTHER], true),
+            (&[HERE, None, OTHER], true),
+        ] {
+            let case = format!("{word}, {path:?}, forgotten {forgotten}");
+            let scratch = Scratch::new();
+            let vault = vault(&scratch);
+            let lease = vault.create_project("Lease".into()).unwrap().id;
+            let other = vault.create_project("Other".into()).unwrap().id;
+            let place = |name: Option<&str>| {
+                name.map(|name| if name == "Lease" { &lease } else { &other }.clone())
+            };
+            let text = format!("{word} wrote. Bob left.");
+            let session = session(&text, "Letter");
+            if let Some(project) = place(path[0]) {
+                session.join_project(vault.clone(), project).unwrap();
+            }
+            let found = Candidate {
+                range: at(&text, word, 0),
+                category,
+                score: 0.9,
+            };
+            session.add_candidates(vec![found]).unwrap();
+            session.keep(at(&text, word, 0), Scope::This).unwrap();
+            let id = session.save_into_vault(vault.clone()).unwrap().id;
+            if forgotten {
+                let names = vault.project_names(lease.clone()).unwrap();
+                forget_group(&vault, &lease, &names[0].id).unwrap();
+            }
+            for stop in &path[1..] {
+                // Opened and saved on the way, it loses nothing either.
+                let (session, _) = reopened(&vault, &id);
+                session.save_into_vault(vault.clone()).unwrap();
+                (vault.move_document(id.clone(), place(*stop), vec![])).unwrap();
+            }
+            let (session, _) = reopened(&vault, &id);
+            let view = session.replace_all().unwrap();
+            let known = path.first() == path.last();
+            let shown = view.text.strip_suffix(" wrote. Bob left.").unwrap();
+            assert!(shown.starts_with(alias), "{case}: {shown}");
+            assert!(!known || shown == format!("{alias}1"), "{case}: {shown}");
+        }
+    }
+}

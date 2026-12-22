@@ -35,6 +35,7 @@ fn letter(vault: &Vault, project: Option<&str>, text: &str, excused: &[(&str, bo
                 range: start..start + marked.len(),
                 name: None,
                 silent: *silent,
+                category: None,
             }
         })
         .collect();
@@ -314,6 +315,7 @@ fn a_mark_excuses_its_own_words_in_a_text_with_formatting() {
         range: 12..text.len() - 1,
         name: None,
         silent: false,
+        category: None,
     };
     ready(&vault, &id, text, vec![kept]);
     assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready);
@@ -360,6 +362,7 @@ fn a_stale_mark_excuses_nothing() {
             range: range.clone(),
             name: None,
             silent: true,
+            category: None,
         };
         ready(&vault, &id, text, vec![stale]);
         assert!(!vault.readiness(&id).unwrap().is_ready(), "{range:?}");

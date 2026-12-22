@@ -88,6 +88,8 @@ pub(super) struct Exclusion {
     pub id: u64,
     /// Not a name: excluded like a Keep, but shown nowhere.
     pub silent: bool,
+    /// What it was when it was saved, for one with no identity since.
+    pub category: Option<Category>,
 }
 #[derive(Default)]
 struct Delta {
@@ -366,6 +368,7 @@ impl Tracking {
                 original,
                 identity,
                 silent,
+                category: None,
             })
             .collect();
         exclusions.sort_by_key(|e| e.range.start);
@@ -1005,6 +1008,7 @@ impl Tracking {
                     },
                     identity: (old.step.identity != 0).then_some(old.step.identity),
                     silent,
+                    category: None,
                 });
             }
             if silent {

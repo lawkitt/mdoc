@@ -190,6 +190,10 @@ pub struct SavedExclusion {
     pub name: Option<NameId>,
     /// Not a name; a Keep otherwise.
     pub silent: bool,
+    /// What a Keep with no name here was kept as: asked about again, it is
+    /// found as that (#1998).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<Category>,
 }
 
 /// A replaced occurrence whose wording its name's table does not hold: a
@@ -403,11 +407,16 @@ fn by_name(
         exclusions: (review.tracking.exclusions.iter())
             // One left behind by an Undo would excuse other words (#2030).
             .filter(|e| text.get(e.range.clone()) == Some(e.original.as_ref()))
-            .map(|exclusion| SavedExclusion {
-                id: exclusion.id,
-                range: exclusion.range.clone(),
-                name: exclusion.identity.and_then(key).map(str::to_owned),
-                silent: exclusion.silent,
+            .map(|exclusion| {
+                let name = exclusion.identity.and_then(key).map(str::to_owned);
+                let unnamed = name.is_none() && !exclusion.silent;
+                SavedExclusion {
+                    id: exclusion.id,
+                    range: exclusion.range.clone(),
+                    name,
+                    silent: exclusion.silent,
+                    category: (unnamed.then(|| review.kept_as(exclusion))).flatten(),
+                }
             })
             .collect(),
         owners,
@@ -1106,6 +1115,10 @@ impl SavedReview {
                     .filter(|name| live(name))
                     .map(|name| store.identity(name)),
                 silent: e.silent,
+                category: (e.name.as_ref())
+                    .and_then(|name| views.get(name))
+                    .map(|view| view.category)
+                    .or(e.category),
             })
             .collect();
         // An owner reads as the name it shows as, while the pair is one

@@ -331,6 +331,13 @@ pub fn carry(
         wording: (from.name(&r.name).and_then(|name| name.now(&r.wording)))
             .map_or_else(|| r.wording.clone(), |(now, _)| now.clone()),
     };
+    // A Keep brings no name along, so one whose name is not there keeps what
+    // it was: filed, it is asked about again (#1998).
+    for kept in review.exclusions.iter_mut().filter(|kept| !kept.silent) {
+        let name = kept.name.as_ref().filter(|name| alias(name).is_none());
+        let category = name.and_then(|name| from.name(name)).map(|n| n.category);
+        kept.category = category.or(kept.category);
+    }
     let (review, text) = review.rendered(carried.text, &now, &alias);
     Ok(Carry {
         text,
