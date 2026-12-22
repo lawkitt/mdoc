@@ -217,18 +217,18 @@ impl VaultTree {
 
     // ---- The keyboard -------------------------------------------------------
 
-    /// Re-enter at what the window shows. A cursor left behind by a click
-    /// must not take precedence after history or the switcher navigates.
+    /// Keep a single stop across the two sections, even while tabbing
+    /// through New. Navigation and F6 reset the cursor to the active row.
     pub(in crate::workspace) fn stop(
         &self,
         rows: &[Row],
         selected: Option<&RowKey>,
     ) -> Option<RowKey> {
         let keys: Vec<RowKey> = rows.iter().filter_map(Row::key).collect();
-        selected
+        self.cursor
+            .clone()
             .filter(|key| keys.contains(key))
-            .cloned()
-            .or_else(|| self.cursor.clone().filter(|key| keys.contains(key)))
+            .or_else(|| selected.filter(|key| keys.contains(key)).cloned())
             .or_else(|| keys.first().cloned())
     }
 

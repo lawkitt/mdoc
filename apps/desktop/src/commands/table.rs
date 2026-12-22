@@ -307,6 +307,10 @@ pub(crate) const COMMAND_PALETTE: Command =
         .menu(text::SEARCH_MENU);
 pub(crate) const OUTLINE: Command =
     Command::new(text::OUTLINE, || Box::new(workspace::ToggleOutline));
+pub(crate) const REVEAL_IN_LIBRARY: Command = Command::new(text::REVEAL_IN_LIBRARY, || {
+    Box::new(workspace::RevealInLibrary)
+});
+
 pub(crate) const TOGGLE_SIDEBAR: Command =
     Command::new(text::TOGGLE_SIDEBAR, || Box::new(workspace::ToggleSidebar))
         .menu(text::TOGGLE_SIDEBAR_MENU);

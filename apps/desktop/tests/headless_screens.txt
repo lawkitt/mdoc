@@ -158,7 +158,10 @@ sidebar-wide
 outline-narrow-de
 narrow-minimum
 narrow-minimum-sidebar
-sidebar-hidden
+sidebar-compact
+sidebar-temporary
+sidebar-compact-short
+sidebar-projects-short
 home-strip
 language-home-ru
 language-home-zh-Hans

@@ -67,7 +67,7 @@ impl Workspace {
         let buttons = ui::no_drag(buttons.flex_shrink_0());
         // A saved narrow Mac sidebar can end under Forward. Paint above
         // its clipping edge and resize grip, in the inset left by the title.
-        if self.sidebar.visible()
+        if (self.sidebar.visible() || self.sidebar.temporary())
             && self.sidebar.width()
                 < style::TRAFFIC_LIGHT_INSET
                     + style::WORKSPACE_NAV_WIDTH

@@ -138,7 +138,9 @@ impl Workspace {
                 .items_center()
                 .flex_shrink_0()
                 .h(px(style::HEADER_HEIGHT))
-                .pl(px(16. + self.window.title.inset.get()))
+                .pl(px(16.
+                    + self.window.title.inset.get()
+                    + self.window.title.overlay.get()))
                 .pr_2()
                 .gap_2()
                 .when(detached, |v| {
@@ -539,11 +541,7 @@ impl Workspace {
         let width = if measured > 0. {
             measured
         } else {
-            let sidebar = if self.sidebar.visible() {
-                self.sidebar.width()
-            } else {
-                0.
-            };
+            let sidebar = self.sidebar.reserved();
             (window.viewport_size().width / px(1.) - sidebar - 48.).min(PAGE_WIDTH)
         };
         let as_list = self.project_ui.as_list;

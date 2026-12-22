@@ -1,6 +1,7 @@
 //! The sidebar shows the Library or the active document's
 //! headings, chosen per document. The outline follows the caret and a row
 //! moves the text to its heading.
+use super::state::Reveal;
 use super::text;
 use crate::ui;
 use crate::workspace::Workspace;
@@ -43,8 +44,20 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn outline_shown(&self, cx: &gpui::App) -> bool {
-        self.outline_view(cx)
-            .is_some_and(|view| view.read(cx).outline)
+        self.outline_view(cx).is_some_and(|view| {
+            self.sidebar.temporary_outline() || (self.sidebar.visible() && view.read(cx).outline)
+        })
+    }
+
+    pub(in crate::workspace) fn remember_outline(&self, outline: bool, cx: &mut Context<Self>) {
+        if let Some(view) = self.outline_view(cx)
+            && view.read(cx).outline != outline
+        {
+            view.update(cx, |view, cx| {
+                view.outline = outline;
+                cx.notify();
+            });
+        }
     }
 
     pub(in crate::workspace) fn toggle_outline(
@@ -52,28 +65,31 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(view) = self.outline_view(cx) else {
+        if self.outline_view(cx).is_none() {
             return;
         };
         if self.modal_open(cx) || window.has_active_prompt() {
             return;
         }
-        // A hidden sidebar still remembers the choice. Open it even if
-        // the last thing it showed was this document's outline.
-        let show = !self.sidebar.visible() || !view.read(cx).outline;
-        if !self.sidebar.visible() {
-            self.toggle_sidebar(window, cx);
+        if self.sidebar.focus() {
+            self.toggle_focus(window, cx);
         }
-        view.update(cx, |view, cx| {
-            view.outline = show;
-            cx.notify();
-        });
+        let show = !self.outline_shown(cx);
+        if self.sidebar.visible() {
+            self.remember_outline(show, cx);
+            self.checkpoint(window, cx);
+        } else {
+            self.remember_sidebar_return(window, cx);
+            self.sidebar.reveal(if show {
+                Reveal::Outline
+            } else {
+                Reveal::Navigation
+            });
+        }
         if show {
             window.focus(&self.outline_focus.target, cx);
-        } else if let Some(row) = self.tree_landing(cx) {
-            window.focus(&row, cx);
         } else {
-            self.focus_active(window, cx);
+            self.focus_library(window, cx);
         }
         cx.notify();
     }
@@ -167,6 +183,7 @@ impl Workspace {
                         .role(gpui::Role::TreeItem)
                         .aria_selected(selected)
                         .aria_label(heading.title.clone())
+                        .tooltip(crate::ui::style::tooltip(heading.title.clone(), theme))
                         .key_context("UiControl OutlineRow")
                         .when(i == stop, |row| {
                             ui::reveal_focus(
@@ -200,6 +217,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.sidebar.dismiss();
         if let Some(view) = self.active_view() {
             view.update(cx, |view, cx| {
                 if view.compare.is_some() {

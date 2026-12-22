@@ -3,6 +3,8 @@
 //! it. Generic over the focus handle, so the order rules run without a
 //! window; the workspace view says which region holds focus and carries out
 //! the returned effect.
+use super::state::Reveal;
+use super::tree::{RowKey, Shown};
 use crate::ui;
 use crate::workspace::{Workspace, sidebar};
 use gpui::{App, Context, Window};
@@ -69,7 +71,7 @@ impl<H: Clone + PartialEq> FocusRegions<H> {
 
     /// F6 / Shift+F6 from region `current` (none: from outside every
     /// region): the next region, wrapping. The sidebar lands on
-    /// `sidebar_landing` (the active tab's row in the layout drawn now),
+    /// the active document in the Library,
     /// never on the control last focused there; other regions return to
     /// their remembered control.
     pub(in crate::workspace) fn cycle(
@@ -77,7 +79,6 @@ impl<H: Clone + PartialEq> FocusRegions<H> {
         regions: &[(H, bool)],
         current: Option<usize>,
         backwards: bool,
-        sidebar_landing: impl FnOnce() -> Option<H>,
     ) -> Option<FocusEffect<H>> {
         let n = regions.len();
         if n == 0 {
@@ -94,7 +95,7 @@ impl<H: Clone + PartialEq> FocusRegions<H> {
             return Some(FocusEffect::Focus(region));
         }
         let last = if region == self.sidebar {
-            sidebar_landing()
+            None
         } else {
             self.last
                 .iter()
@@ -162,34 +163,41 @@ impl Workspace {
     }
 
     /// F6 / Shift+F6: leave the focused region for the next one, landing on
-    /// the control last focused there, else its first control.
-    pub(crate) fn cycle_region(&mut self, backwards: bool, window: &mut Window, cx: &mut App) {
-        if self.modal_open(cx) {
+    /// the current document for the Library, the last control elsewhere.
+    pub(crate) fn cycle_region(
+        &mut self,
+        backwards: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_open(cx) || self.context_menu_open() {
             return;
         }
         let regions = self.regions(cx);
         let current = self.note_region_focus(window, cx);
-        let effect = self
-            .focus_regions
-            .cycle(&regions, current, backwards, || self.sidebar_landing(cx));
+        if self.sidebar.temporary() {
+            self.sidebar.dismiss();
+            cx.notify();
+        }
+        let effect = self.focus_regions.cycle(&regions, current, backwards);
         match effect {
             None => {}
             Some(sidebar::focus_regions::FocusEffect::Focus(target)) => window.focus(&target, cx),
             Some(sidebar::focus_regions::FocusEffect::Enter { region, last }) => {
-                if let Some(last) =
+                if region == *self.focus_regions.sidebar() {
+                    if self.sidebar.focus() {
+                        window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+                    } else if self.outline_shown(cx) {
+                        window.focus(&self.outline_focus.target, cx);
+                    } else {
+                        self.remember_sidebar_return(window, cx);
+                        self.sidebar.reveal(Reveal::Navigation);
+                        self.focus_library(window, cx);
+                    }
+                } else if let Some(last) =
                     last.filter(|focus| self.region_holds(&region, focus, window, cx))
                 {
-                    // The tree's one Tab stop follows the row it lands on,
-                    // so Tab leaves the tree from there.
-                    if region == *self.focus_regions.sidebar() {
-                        self.tree.set_cursor(None);
-                    }
                     window.focus(&last, cx);
-                } else if region == *self.focus_regions.sidebar() && !self.sidebar.visible() {
-                    // The deferred title group precedes the sidebar container
-                    // in window Tab order. Enter its first control
-                    // explicitly, so Shift+Tab leaves from the region's edge.
-                    window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
                 } else {
                     window.focus(&region, cx);
                     ui::cycle(window, cx, Some(&region), false);
@@ -201,20 +209,78 @@ impl Workspace {
         }
     }
 
-    /// Where F6 enters the sidebar, in the layout drawn now: hidden, the
-    /// title row's toggle; shown, the current heading or empty state,
-    /// Home's row on Home, else the tree's selected row.
-    pub(in crate::workspace) fn sidebar_landing(&self, cx: &mut App) -> Option<gpui::FocusHandle> {
-        if !self.sidebar.visible() {
-            return Some(self.sidebar_controls.collapsed_toggle_focus.clone());
+    pub(in crate::workspace) fn remember_sidebar_return(&mut self, window: &Window, cx: &App) {
+        if !self.sidebar.temporary() && !self.sidebar.visible() {
+            self.sidebar_controls.reveal_return = window.focused(cx);
         }
-        if self.outline_shown(cx) {
-            return Some(self.outline_focus.target.clone());
+    }
+
+    /// Resolve the current document before choosing the tree's single Tab
+    /// stop. A prior click or arrow step must not win over a newer open.
+    pub(in crate::workspace) fn reveal_in_library(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_open(cx) || self.welcome.is_some() {
+            return;
         }
-        if self.showing_home(cx) {
-            return Some(self.sidebar_controls.panel_home_focus.clone());
+        if self.sidebar.focus() {
+            self.toggle_focus(window, cx);
         }
-        self.tree_landing(cx)
+        if self.sidebar.visible() {
+            self.remember_outline(false, cx);
+        } else {
+            self.remember_sidebar_return(window, cx);
+            self.sidebar.reveal(Reveal::Navigation);
+        }
+        if let Shown::Document(id) = self.tree_shown(cx) {
+            let now = self.tree_now();
+            if let Some(row) = self
+                .tree
+                .selected(&now.rows, &Shown::Document(id), &now.documents)
+            {
+                match row {
+                    RowKey::Project(id) => {
+                        self.tree.set_expanded(&id, true);
+                        self.checkpoint(window, cx);
+                    }
+                    RowKey::ShowAll => self.tree.toggle_show_all(),
+                    RowKey::Document(_) => {}
+                }
+            }
+        }
+        self.focus_library(window, cx);
+    }
+
+    pub(super) fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tree.set_cursor(None);
+        let landing = if self.showing_home(cx) {
+            self.sidebar_controls.panel_home_focus.clone()
+        } else {
+            self.tree_landing(cx)
+                .unwrap_or_else(|| self.sidebar_controls.panel_home_focus.clone())
+        };
+        window.focus(&landing, cx);
+        cx.notify();
+    }
+
+    pub(in crate::workspace) fn dismiss_sidebar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sidebar.dismiss();
+        if let Some(handle) = self.sidebar_controls.reveal_return.take()
+            && (self.sidebar.compact() && self.sidebar_controls.rail.contains(&handle)
+                || !self.focus_regions.sidebar().contains(&handle, window)
+                    && self.window.focus.contains(&handle, window))
+        {
+            window.focus(&handle, cx);
+        } else {
+            self.focus_active(window, cx);
+        }
+        cx.notify();
     }
 
     /// The region holding focus. Comments sit inside the preview: the
@@ -291,6 +357,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.sidebar.temporary() {
+            self.dismiss_sidebar(window, cx);
+            return;
+        }
         // In the tree, Esc first clears Unfiled's selection.
         if self.focus_regions.sidebar().contains_focused(window, cx)
             && !self.outline_shown(cx)
@@ -299,9 +369,7 @@ impl Workspace {
             return;
         }
         self.note_region_focus(window, cx);
-        if !self.showing_overview(cx) {
-            self.focus_active(window, cx);
-        }
+        self.focus_active(window, cx);
     }
 
     /// Tab / Shift+Tab outside the editor, menus and dialogs.
@@ -313,7 +381,7 @@ impl Workspace {
         &mut self,
         backwards: bool,
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) {
         // Home is not mounted during first run. Cycle only the visible
         // controls instead of redirecting focus to its hidden region.
@@ -338,6 +406,10 @@ impl Workspace {
             sidebar::focus_regions::FocusRegions::tab_into_editor(&regions, from, to, backwards)
         {
             window.focus(&editor, cx);
+        }
+        if self.sidebar.temporary() && !self.focus_regions.sidebar().contains_focused(window, cx) {
+            self.sidebar.dismiss();
+            cx.notify();
         }
     }
 }

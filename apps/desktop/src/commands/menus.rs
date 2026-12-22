@@ -198,6 +198,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
         Menu::new(crate::i18n::t(text::MENU_FORMAT)).items(format_items()),
         Menu::new(crate::i18n::t(text::MENU_VIEW)).items([
             item(&table::HOME),
+            item(&table::REVEAL_IN_LIBRARY),
             item(&table::COMMAND_PALETTE),
             item(&table::TOGGLE_SIDEBAR),
             item(&table::OUTLINE),

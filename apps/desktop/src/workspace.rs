@@ -85,6 +85,7 @@ actions!(
         SwitchDocumentBack,
         ToggleSidebar,
         ToggleOutline,
+        RevealInLibrary,
         ToggleFocus,
         ToggleTheme,
         ToggleNotices,

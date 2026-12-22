@@ -98,8 +98,6 @@ pub(in crate::workspace::headless_renders) fn scenes(
     d.key("escape")?;
     d.settle()?;
     d.change(|w, window, cx| {
-        w.toggle_outline(window, cx);
-        w.toggle_sidebar(window, cx);
         w.navigate(true, window, cx);
         window.focus(&w.window.focus, cx);
     })?;

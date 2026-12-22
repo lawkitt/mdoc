@@ -325,6 +325,12 @@ impl Workspace {
             },
             Row {
                 section: text::GO_TO,
+                label: crate::i18n::t(table::REVEAL_IN_LIBRARY.label).into(),
+                detail: None,
+                command: Command::RevealInLibrary,
+            },
+            Row {
+                section: text::GO_TO,
                 label: crate::i18n::t(table::HOME.label).into(),
                 detail: None,
                 command: Command::Home,
@@ -535,15 +541,16 @@ impl Workspace {
                 }
             }
             Command::ToggleOutline => self.toggle_outline(window, cx),
+            Command::RevealInLibrary => dispatch(window, cx, table::REVEAL_IN_LIBRARY.action()),
             Command::ToggleSidebar => dispatch(window, cx, table::TOGGLE_SIDEBAR.action()),
             Command::OpenProject => dispatch(window, cx, table::OPEN_PROJECT.action()),
             Command::NewProject => dispatch(window, cx, table::NEW_PROJECT.action()),
             Command::Home => self.show_home(window, cx),
             // The palette opens Settings; only ⌘, and the menu also leave it.
-            Command::Settings => self.settings.update(cx, |panel, cx| panel.show(window, cx)),
-            Command::SettingsCategory(category) => self
-                .settings
-                .update(cx, |panel, cx| panel.show_category(category, window, cx)),
+            Command::Settings => self.show_settings(window, cx),
+            Command::SettingsCategory(category) => {
+                self.show_settings_category(category, window, cx)
+            }
             Command::Shortcuts => dispatch(window, cx, table::KEYBOARD_SHORTCUTS.action()),
             Command::Theme => self.cycle_theme(window, cx),
             // The Markdown editor must be the pane shown: not Before/After,
