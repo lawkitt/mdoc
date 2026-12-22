@@ -10,7 +10,7 @@ use mdoc_store::{session_store, session_store::Session};
 impl Workspace {
     pub(in crate::workspace) fn snapshot(&self, cx: &App) -> Session {
         let mut session = Session {
-            sidebar_visible: self.sidebar.visible(),
+            sidebar_visible: self.sidebar.choice().unwrap_or(true),
             sidebar_choice: self.sidebar.choice(),
             theme_choice: self.window.theme_choice,
             expanded_projects: self.tree.expanded_ids(),

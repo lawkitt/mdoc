@@ -539,11 +539,7 @@ impl Workspace {
         let width = if measured > 0. {
             measured
         } else {
-            let sidebar = if self.sidebar.visible() {
-                self.sidebar.width()
-            } else {
-                0.
-            };
+            let sidebar = self.sidebar.reserved();
             (window.viewport_size().width / px(1.) - sidebar - 48.).min(PAGE_WIDTH)
         };
         let as_list = self.project_ui.as_list;

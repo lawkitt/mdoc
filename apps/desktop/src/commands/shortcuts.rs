@@ -465,7 +465,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
     row(
         Everywhere,
         table::TOGGLE_SIDEBAR.sheet,
-        &[cmd!(App, None, &[], TOGGLE_SIDEBAR).mac(&["ctrl-cmd-s"])],
+        &[cmd!(App, None, &["ctrl-shift-l"], TOGGLE_SIDEBAR).mac(&["ctrl-cmd-s"])],
     ),
     row(
         Everywhere,

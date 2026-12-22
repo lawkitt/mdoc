@@ -47,6 +47,7 @@ impl Workspace {
         self.sidebar_controls.document_menu.is_some() || self.object_menu.is_some()
     }
     pub(in crate::workspace) fn clear_file_drag(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_controls.hover_reveal = None;
         self.sidebar.clear_drag();
         cx.notify();
     }
@@ -81,8 +82,25 @@ impl Workspace {
             self.open_paths_into(paths, Some(project.to_string()), window, cx);
         }
     }
+    pub(in crate::workspace) fn apply_sidebar_choice(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sidebar.narrow()
+            && let Some(view) = self.active_view()
+        {
+            view.update(cx, |view, cx| view.step_panel_aside(window, cx));
+        }
+        self.checkpoint(window, cx);
+    }
     /// The sidebar's edge drag ended: keep the width it left in settings.
-    pub(in crate::workspace) fn end_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn end_sidebar_resize(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_sidebar_choice(window, cx);
         if let Some(width) = self.sidebar.end_resize() {
             // Kept for this window when the save fails; the error is logged.
             let _ = self.update_general(move |general| general.sidebar_width = Some(width), cx);
@@ -146,8 +164,6 @@ impl Workspace {
         if self.quit_flow.quitting() {
             return;
         }
-        self.tree
-            .set_cursor(Some(RowKey::Document(document.as_str().to_string())));
         self.open_vault_document(document, window, cx);
     }
     /// How eviction weighs live view `tab`: Home's placeholder and a view
@@ -248,7 +264,7 @@ impl Workspace {
         let selected = self
             .tree
             .selected(&now.rows, &self.tree_shown(cx), &now.documents);
-        let stop = self.tree.stop(&now.rows, selected.as_ref())?;
+        let stop = selected.or_else(|| now.rows.iter().find_map(Row::key))?;
         Some(self.tree_focus(&stop, cx))
     }
     fn carry_out_tree(
@@ -616,7 +632,14 @@ impl Workspace {
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
         // The menu of names belongs to the reply it was opened over.
         self.reply_menu = None;
+        self.sidebar.dismiss();
+        self.tree.set_cursor(None);
         let stop = self.place(cx);
+        // Preserve a plain click's Shift-selection anchor, never a stale
+        // selection from a different document.
+        if !matches!(&stop, Stop::Document(id) if self.tree.is_chosen(id.as_str())) {
+            self.tree.clear_selection();
+        }
         self.note_ai_viewed(&stop);
         self.navigation.arrive(stop, arrival);
     }

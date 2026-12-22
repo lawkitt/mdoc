@@ -82,28 +82,44 @@ pub(crate) fn bind(cx: &mut App) {
     app_action_with::<crate::commands::menus::ShowLiveView>(cx, |this, show, window, cx| {
         this.show_live_view(show.0, window, cx)
     });
-    app_action::<ToggleFocus>(cx, |this, window, cx| this.toggle_focus(window, cx));
+    app_action::<crate::workspace::RevealInLibrary>(cx, Workspace::reveal_in_library);
+    app_action::<ToggleFocus>(cx, |this, window, cx| {
+        if !this.modal_open(cx) {
+            if this.focus_regions.sidebar().contains_focused(window, cx) {
+                this.focus_active(window, cx);
+            }
+            this.toggle_focus(window, cx);
+        }
+    });
     app_action::<ToggleSidebar>(cx, |this, window, cx| {
+        let settings = this.settings.read(cx).open;
+        if !settings && this.modal_open(cx) {
+            return;
+        }
+        if this.sidebar.focus() && !settings {
+            this.toggle_focus(window, cx);
+        }
         let effect = this.sidebar.toggle(std::time::Instant::now());
         this.carry_out_sidebar(Some(effect), cx);
-        // In a small window the side panel waits while the sidebar shows.
-        if this.sidebar.visible()
-            && this.sidebar.narrow()
-            && let Some(view) = this.active_view()
-        {
-            view.update(cx, |view, cx| view.step_panel_aside(window, cx));
+        this.close_object_menu(false, window, cx);
+        if !settings {
+            this.apply_sidebar_choice(window, cx);
         }
-        // Keep keyboard focus on the toggle that replaces the clicked one.
-        let visible = this.sidebar.visible();
-        if visible
-            && this
-                .sidebar_controls
-                .collapsed_toggle_focus
-                .is_focused(window)
+        if this
+            .sidebar_controls
+            .collapsed_toggle_focus
+            .is_focused(window)
+            || this.sidebar_controls.panel_toggle_focus.is_focused(window)
+            || (!this.sidebar.visible()
+                && this.focus_regions.sidebar().contains_focused(window, cx))
+            || this.sidebar.temporary()
         {
-            window.focus(&this.sidebar_controls.panel_toggle_focus, cx);
-        } else if !visible && this.sidebar_controls.panel_toggle_focus.is_focused(window) {
-            window.focus(&this.sidebar_controls.collapsed_toggle_focus, cx);
+            let focus = if this.sidebar.visible() || this.sidebar.temporary() {
+                &this.sidebar_controls.panel_toggle_focus
+            } else {
+                &this.sidebar_controls.collapsed_toggle_focus
+            };
+            window.focus(focus, cx);
         }
         cx.notify();
     });

@@ -317,6 +317,12 @@ impl Workspace {
             },
             Row {
                 section: text::GO_TO,
+                label: crate::i18n::t(table::REVEAL_IN_LIBRARY.label).into(),
+                detail: None,
+                command: Command::RevealInLibrary,
+            },
+            Row {
+                section: text::GO_TO,
                 label: crate::i18n::t(table::HOME.label).into(),
                 detail: None,
                 command: Command::Home,
@@ -526,6 +532,7 @@ impl Workspace {
                     });
                 }
             }
+            Command::RevealInLibrary => dispatch(window, cx, table::REVEAL_IN_LIBRARY.action()),
             Command::ToggleSidebar => dispatch(window, cx, table::TOGGLE_SIDEBAR.action()),
             Command::OpenProject => dispatch(window, cx, table::OPEN_PROJECT.action()),
             Command::NewProject => dispatch(window, cx, table::NEW_PROJECT.action()),

@@ -105,6 +105,9 @@ impl Workspace {
     /// The shelf, the tray and a comparison's Settings: open the page.
     pub(crate) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.activate_window();
+        if self.sidebar.temporary() {
+            self.dismiss_sidebar(window, cx);
+        }
         self.settings.update(cx, |panel, cx| panel.show(window, cx));
     }
 

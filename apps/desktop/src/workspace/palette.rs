@@ -77,6 +77,7 @@ enum Command {
     /// Stop the active tab's running conversion (#950); no key of its own.
     CancelConversion,
     ToggleSidebar,
+    RevealInLibrary,
     OpenProject,
     NewProject,
     Home,
@@ -123,6 +124,7 @@ impl Command {
             Command::Close => table::CLOSE.action(),
             Command::BeforeAfter => table::SIDE_BY_SIDE.action(),
             Command::CompareOriginal => table::COMPARE_ORIGINAL.action(),
+            Command::RevealInLibrary => table::REVEAL_IN_LIBRARY.action(),
             Command::ToggleSidebar => table::TOGGLE_SIDEBAR.action(),
             Command::OpenProject => table::OPEN_PROJECT.action(),
             Command::NewProject => table::NEW_PROJECT.action(),

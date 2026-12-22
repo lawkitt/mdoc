@@ -20,15 +20,16 @@ impl Workspace {
         let settled = self.sidebar.settle(
             window.viewport_size().width / px(1.),
             view.as_ref().map(|(id, _)| *id),
+            view.is_some_and(|(_, view)| view.pair().is_some()),
             panel.map(|(_, view)| crate::workspace::sidebar::state::SidePanel {
                 width: crate::document::DocumentView::panel_width_in,
                 aside: view.panel_aside(),
-                pair: view.pair().is_some(),
             }),
+            self.settings.read(cx).open,
         );
         if let Some((_, view)) = view {
-            view.set_panel_width(self.sidebar.panel_width());
-            if view.panel_wanted() {
+            view.set_panel_width(settled.panel_width);
+            if view.panel_wanted() && !self.settings.read(cx).open {
                 view.set_panel_aside(settled.panel_aside);
             }
         }
@@ -40,9 +41,36 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Collapsed by a narrowing window, the list's focus moves to the
         // title row's toggle, as a collapse by the toggle does.
-        if self.fold_panes(window, cx) && self.focus_regions.sidebar().contains_focused(window, cx)
+        if self.fold_panes(window, cx)
+            && !self.settings.read(cx).open
+            && self.focus_regions.sidebar().contains_focused(window, cx)
         {
             window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+        }
+        if self.sidebar.temporary()
+            && !self.sidebar.drag_reveal()
+            && self.outline_shown(cx)
+            && !self.showing_overview(cx)
+            && self
+                .active_view()
+                .is_some_and(|view| view.read(cx).text_focus(cx).contains_focused(window, cx))
+        {
+            // Outline activation moves focus to the heading in the editor.
+            self.sidebar.dismiss();
+        }
+        if !self.settings.read(cx).open && !self.sidebar.drag_reveal() {
+            self.restore_rail_focus(window, cx);
+            if self.sidebar.visible()
+                && self
+                    .sidebar_controls
+                    .collapsed_toggle_focus
+                    .is_focused(window)
+            {
+                window.focus(&self.sidebar_controls.panel_toggle_focus, cx);
+            }
+        }
+        if !self.sidebar.compact() || self.sidebar.temporary() {
+            self.sidebar_controls.hovered = None;
         }
         self.sync_more_pressed(cx);
         // The move menu goes with the document it was opened for.
@@ -54,7 +82,7 @@ impl Render for Workspace {
         }
         // A finished edge drag saves the width it left.
         if !cx.has_active_drag() && self.sidebar.resizing() {
-            self.end_sidebar_resize(cx);
+            self.end_sidebar_resize(window, cx);
         }
         if !cx.has_active_drag()
             && let Some(width) = self.sidebar.end_panel_resize()
@@ -63,7 +91,9 @@ impl Render for Workspace {
         }
         self.note_region_focus(window, cx);
         // A finished or abandoned OS drag leaves no insertion line.
-        if !cx.has_active_drag() && self.sidebar.dragging() {
+        if !cx.has_active_drag()
+            && (self.sidebar.dragging() || self.sidebar_controls.hover_reveal.is_some())
+        {
             self.clear_file_drag(cx);
         }
         let theme = self.window.theme.get();
@@ -126,7 +156,10 @@ impl Render for Workspace {
         self.window.title.inset.set(if self.sidebar.visible() {
             0.
         } else {
-            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - 16.).max(0.)
+            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12.
+                - 16.
+                - self.sidebar.reserved())
+            .max(0.)
         });
         div()
             .track_focus(&self.window.focus)
@@ -358,7 +391,7 @@ impl Render for Workspace {
                         .flex()
                         .flex_1()
                         .min_h_0()
-                        .child(self.sidebar(cx))
+                        .child(self.sidebar(window, cx))
                         .child(self.card(home, window, cx)),
                 ),
             })

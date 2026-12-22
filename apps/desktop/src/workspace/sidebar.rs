@@ -6,6 +6,7 @@ pub(super) mod focus_regions;
 pub(super) mod navigation;
 pub(super) mod navigation_ui;
 mod outline_ui;
+mod rail;
 pub(super) mod state;
 pub(super) mod switcher;
 pub(super) mod switcher_ui;

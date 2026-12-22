@@ -64,14 +64,20 @@ pub(in crate::workspace::headless_renders) fn scenes(
     };
     d.change(|w, window, cx| w.open_vault_document(document, window, cx))?;
     d.settle()?;
-    d.change(|w, window, cx| {
+    // Each capture walks Tab into the editor. Keep that walk from
+    // indenting the agreement between the rail and overlay pictures.
+    let (editor, read_only) = d.change(|w, window, cx| {
         let view = w.active_view().expect("the fixture document");
+        let editor = view.read(cx).editor.clone();
+        let read_only = editor.read(cx).is_read_only();
+        editor.update(cx, |e, cx| e.set_read_only(true, cx));
         view.update(cx, |v, cx| {
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
         });
         window.focus(&w.window.focus, cx);
+        (editor, read_only)
     })?;
     d.resize(720., 480.)?;
     d.capture_with(
@@ -87,17 +93,60 @@ pub(in crate::workspace::headless_renders) fn scenes(
         json!({"viewport": [720., 480.], "sidebar_expanded": true, "sidebar_width": 240.}),
     )?;
     d.resize(WIDTH, HEIGHT)?;
-    // Hidden by the user at full width: nothing stays at the window's edge,
-    // and the toggle and ‹ › keep their places in the title row (#1436).
-    d.change(|w, _, cx| {
+    // Explicit compact, then the active document's temporary Library.
+    // Both keep exactly the same space for the reader and Inspector.
+    d.change(|w, window, cx| {
         w.sidebar.restore(false, Some(false));
+        window.focus(&w.window.focus, cx);
         cx.notify();
+    })?;
+    d.capture_with("sidebar-compact", json!({"sidebar_expanded": false}))?;
+    // Settings returns to the editor. F6 through the Inspector enters
+    // the current document in its Project, even from compact (#1452).
+    d.change(|w, window, cx| {
+        w.focus_active(window, cx);
+        w.show_settings(window, cx);
     })?;
     d.settle()?;
-    d.capture_with("sidebar-hidden", json!({"sidebar_expanded": false}))?;
-    d.change(|w, _, cx| {
+    for key in ["escape", "f6", "f6"] {
+        d.key(key)?;
+        d.settle()?;
+    }
+    d.capture_with("sidebar-temporary", json!({"sidebar_expanded": false}))?;
+    // At minimum height, use the overflow and reach Projects by keyboard.
+    d.change(|w, window, cx| {
+        w.sidebar.dismiss();
+        let view = w.active_view().expect("the fixture document");
+        view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));
+        window.focus(&w.window.focus, cx);
+    })?;
+    d.resize(720., 480.)?;
+    d.capture_with("sidebar-compact-short", json!({"viewport":[720.,480.]}))?;
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
+    for key in ["tab", "down", "down"] {
+        d.key(key)?;
+        d.settle()?;
+    }
+    // GPUI activates a focused button on key-up. Driver::key sends only
+    // the key-down that dispatches an action.
+    d.cx.update_window(d.window, |_, window, cx| {
+        let keystroke =
+            gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).expect("Enter");
+        window.dispatch_keystroke(keystroke.clone(), cx);
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    d.capture_with("sidebar-projects-short", json!({"viewport":[720.,480.]}))?;
+    d.change(|w, window, cx| {
+        editor.update(cx, |e, cx| e.set_read_only(read_only, cx));
         w.sidebar.restore(true, Some(true));
+        let view = w.active_view().expect("the fixture document");
+        view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
-    d.settle()
+    d.resize(WIDTH, HEIGHT)
 }

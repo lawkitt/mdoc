@@ -4,6 +4,8 @@
 use std::fmt::Display;
 
 pub(crate) const COLLAPSE_SIDEBAR: &str = "Collapse sidebar";
+pub(crate) const PIN_SIDEBAR: &str = "Pin sidebar";
+pub(crate) const APPEARANCE_HELP: &str = "Appearance and Help";
 pub(crate) const EXPAND_SIDEBAR: &str = "Expand sidebar";
 pub(crate) const FILES_CANNOT_OPEN: &str = "These files can't be opened";
 pub(crate) const PROJECTS_AND_DOCUMENTS: &str = "Projects and documents";
