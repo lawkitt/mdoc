@@ -9,9 +9,11 @@ mod error;
 #[cfg(test)]
 mod exits;
 pub mod file_names;
+pub mod projects;
 pub mod setup;
 pub mod text;
 pub mod vault;
+pub mod writer;
 
 pub use document_session::{
     Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, DocumentSession,

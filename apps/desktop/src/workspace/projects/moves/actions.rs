@@ -6,9 +6,9 @@ use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
     saving::autosave::{Op, Ran, Write},
-    saving::document_writer::Target,
 };
 use gpui::{Context, PromptLevel, Window};
+use mdoc_session::writer::Target;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{
     Move, MoveUndo, Moved, NewProject, ProjectDocuments, VaultError, names::AskedName,

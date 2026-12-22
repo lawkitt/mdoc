@@ -4557,6 +4557,7 @@ dependencies = [
  "mdoc-markdown",
  "mdoc-mcp",
  "mdoc-pii",
+ "mdoc-session",
  "mdoc-spell",
  "mdoc-store",
  "mdoc-vault",

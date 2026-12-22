@@ -4,12 +4,12 @@ use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text, unrest
 use crate::workspace::{
     Workspace,
     saving::autosave::Write,
-    saving::document_writer::Target,
     sidebar::navigation::{Arrival, Stop},
 };
 use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
+use mdoc_session::writer::Target;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, TableReplies, Vault, VaultError};
 

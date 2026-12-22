@@ -24,6 +24,7 @@ pub use originals::OriginalFile;
 pub use replies::{ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault, SavedReply, SharedFrom};
 
 use crate::document_session::ReviewDoor;
+use crate::projects::ProjectChange;
 use crate::{
     CoreError,
     document_session::{Category, DocumentOrigin, DocumentPhase},
@@ -319,12 +320,9 @@ impl Vault {
         if !listed {
             return Ok(self.project_info(&project));
         }
+        let change = ProjectChange::Unlist { always, wording };
         let project = self.store.update_project(&project_id, |project| {
-            if always {
-                project.lists.remove_always(&wording);
-            } else {
-                project.lists.remove_never(&wording);
-            }
+            change.apply(project);
         })?;
         Ok(self.project_info(&project))
     }
@@ -343,9 +341,9 @@ impl Vault {
     pub fn rename_project(&self, id: String, name: String) -> Result<ProjectInfo, CoreError> {
         let name = project_name(&name)?;
         let _writes = self.lock_writes();
-        let project = self
-            .store
-            .update_project(&id, |project| project.name = name)?;
+        let project = self.store.update_project(&id, |project| {
+            ProjectChange::Name(name).apply(project);
+        })?;
         Ok(self.project_info(&project))
     }
 

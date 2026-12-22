@@ -6,6 +6,7 @@ use super::Vault;
 use crate::{
     CoreError,
     document_session::{Category, is_session_key},
+    projects::ProjectChange,
 };
 use mdoc_pii::names::{NameError, NameView, Names};
 use mdoc_vault::{Owner, VaultError, VaultNames};
@@ -204,10 +205,7 @@ impl Vault {
         // they are (#1743 item 7).
         let _writes = self.lock_writes();
         self.store.update_project(&project_id, |project| {
-            for wording in &wordings {
-                project.lists.remove_always(wording);
-                project.lists.remove_never(wording);
-            }
+            ProjectChange::Forget(wordings).apply(project);
         })?;
         Ok(())
     }

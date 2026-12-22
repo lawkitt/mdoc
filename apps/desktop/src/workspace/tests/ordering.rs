@@ -563,6 +563,10 @@ const WRITES: &[&str] = &[
     "export_project",
 ];
 
+/// The application core's job bodies, called by path
+/// (`mdoc_session::projects::change(…)`).
+const CORE_WRITES: &[&str] = &["change"];
+
 /// Receivers that are the window itself, whose methods of the same names
 /// queue jobs (`self.move_document(…, &[])`), and files' own `flush`.
 const NOT_THE_VAULT: &[&str] = &["self", "this", "tabs", "file", "pipe", "out", "stdout"];
@@ -602,19 +606,21 @@ const JOBS: &[(&str, &str)] = &[
 /// own: the function it is in, and the method.
 fn vault_writes(text: &str) -> Vec<(String, String)> {
     let call = regex::Regex::new(&format!(
-        r"\b(\w+)(?:\(\))?\??\s*\.\s*({})\s*\(",
-        WRITES.join("|")
+        r"\b(\w+)(?:\(\))?\??\s*\.\s*({})\s*\(|\b(mdoc_session::\w+)::({})\s*\(",
+        WRITES.join("|"),
+        CORE_WRITES.join("|")
     ))
     .unwrap();
     let function = regex::Regex::new(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)").unwrap();
     (call.captures_iter(text))
-        .filter(|at| !NOT_THE_VAULT.contains(&&at[1]))
+        .filter(|at| !(at.get(1)).is_some_and(|name| NOT_THE_VAULT.contains(&name.as_str())))
         .map(|at| {
             let start = at.get(0).unwrap().start();
             let within = (function.captures_iter(&text[..start]).last())
                 .map(|function| function[1].to_string())
                 .unwrap_or_default();
-            (within, at[2].to_string())
+            let method = at.get(2).or(at.get(4)).unwrap();
+            (within, method.as_str().to_string())
         })
         .collect()
 }
@@ -627,7 +633,8 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
                 fn sneaky(store: &Vault) {\n    store.update_document(id, |_| {});\n    \
                 store.update_document_at(id, None, |_| {});\n    \
                 self.vault.vault()?.set_notes(id, notes);\n    \
-                self.move_document(id, None, window, cx);\n    file.flush();\n}\n";
+                self.move_document(id, None, window, cx);\n    file.flush();\n    \
+                mdoc_session::projects::change(store, id, &change);\n}\n";
     assert_eq!(
         vault_writes(text),
         [
@@ -635,6 +642,7 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
             ("sneaky".to_string(), "update_document".to_string()),
             ("sneaky".to_string(), "update_document_at".to_string()),
             ("sneaky".to_string(), "set_notes".to_string()),
+            ("sneaky".to_string(), "change".to_string()),
         ]
     );
 }

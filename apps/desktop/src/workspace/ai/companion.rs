@@ -20,11 +20,11 @@ use crate::workspace::{
     Workspace,
     ai::project::{Arrived, Replace},
     saving::autosave::Write,
-    saving::document_writer::Target,
 };
 use crate::{document::DocumentView, shelf::ShelfDocument};
 use gpui::{App, Context, Window};
 use mdoc_pii::Review;
+use mdoc_session::writer::Target;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use std::time::Duration;
 

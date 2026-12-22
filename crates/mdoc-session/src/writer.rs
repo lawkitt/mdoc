@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 /// What a write saves into.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::workspace) enum Target {
+pub enum Target {
     /// The document tab `u64` is becoming: created by its first write.
     Tab(u64),
     Document(DocumentId),
@@ -28,15 +28,15 @@ pub(in crate::workspace) enum Target {
     Quit,
 }
 
-pub(in crate::workspace) struct DocumentWriter<W> {
+pub struct DocumentWriter<W> {
     writing: Option<Target>,
     /// At most one write per target, in the order they first queued.
     pending: VecDeque<(Target, W)>,
     /// Moves, deletes and Project changes in the writer's queue are
     /// numbered.
-    pub(in crate::workspace) next_op: u64,
+    pub next_op: u64,
     /// The running job started reloads and ends once they have (ADR 0130).
-    pub(in crate::workspace) reloads_hold_writer: bool,
+    pub reloads_hold_writer: bool,
 }
 
 impl<W> Default for DocumentWriter<W> {
@@ -54,7 +54,7 @@ impl<W> DocumentWriter<W> {
     /// Save `write` into `target`, replacing a write of it still waiting.
     /// A waiting quit stays the last job: what is queued while it waits
     /// goes before it. Returns the write to start now when none runs.
-    pub(in crate::workspace) fn queue(&mut self, target: Target, write: W) -> Option<(Target, W)> {
+    pub fn queue(&mut self, target: Target, write: W) -> Option<(Target, W)> {
         match self
             .pending
             .iter_mut()
@@ -79,28 +79,28 @@ impl<W> DocumentWriter<W> {
     }
 
     /// The running write ended, however it went; returns the next one.
-    pub(in crate::workspace) fn finished(&mut self) -> Option<(Target, W)> {
+    pub fn finished(&mut self) -> Option<(Target, W)> {
         self.writing = None;
         self.next()
     }
 
     /// A write runs or waits.
-    pub(in crate::workspace) fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         self.writing.is_some() || !self.pending.is_empty()
     }
 
     /// A write into `target` runs or waits.
-    pub(in crate::workspace) fn has(&self, target: &Target) -> bool {
+    pub fn has(&self, target: &Target) -> bool {
         self.writing.as_ref() == Some(target) || self.pending.iter().any(|(t, _)| t == target)
     }
 
     /// The writes still waiting, in the order they run.
-    pub(in crate::workspace) fn waiting(&self) -> impl Iterator<Item = &(Target, W)> {
+    pub fn waiting(&self) -> impl Iterator<Item = &(Target, W)> {
         self.pending.iter()
     }
 
     /// A change of Project `id` runs or waits.
-    pub(in crate::workspace) fn has_project(&self, id: &str) -> bool {
+    pub fn has_project(&self, id: &str) -> bool {
         let of = |target: &Target| matches!(target, Target::Project(project, _) if project == id);
         self.writing.as_ref().is_some_and(of) || self.pending.iter().any(|(t, _)| of(t))
     }

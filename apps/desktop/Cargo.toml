@@ -40,6 +40,8 @@ mdoc-editor = { path = "../../crates/mdoc-editor" }
 # Shelf previews hide Markdown syntax (src/shelf.rs, ADR 0084).
 mdoc-markdown = { path = "../../crates/mdoc-markdown" }
 mdoc-pii = { path = "../../crates/mdoc-pii" }
+# The application core: the writer and its jobs, the review, the exits.
+mdoc-session = { path = "../../crates/mdoc-session" }
 mdoc-spell = { path = "../../crates/mdoc-spell" }
 mdoc-store = { path = "../../crates/mdoc-store" }
 # Documents live in the Vault and save themselves (ADR 0125).

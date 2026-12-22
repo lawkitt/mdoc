@@ -5,9 +5,10 @@
 use super::state::{
     Captured, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
 };
+use crate::workspace::Workspace;
 use crate::workspace::saving::text;
-use crate::workspace::{Workspace, saving::document_writer::Target};
 use gpui::{AppContext as _, Context, Window};
+use mdoc_session::writer::Target;
 use mdoc_store::{
     document::Document,
     document_id::{DocumentId, VaultId},
@@ -469,21 +470,12 @@ impl Workspace {
                     let revision = write_captured(&vault, &captured)?;
                     Ok(Wrote::Saved(captured, revision))
                 }
-                // On the record read under the write lock: what another
-                // window changed meanwhile stays.
-                // The window takes the record back as written; a change that
-                // failed is left out of it, so it can be made again.
+                // The window takes the record back as written.
                 Job::Project(id, change) => {
-                    let (stored, failed) = match vault.update_project(&id, |stored| {
-                        change.apply(stored);
-                    }) {
-                        Ok(stored) => (Some(stored), None),
-                        Err(mdoc_vault::VaultError::NotFound { .. }) => (None, None),
-                        Err(error) => (vault.project(&id).ok(), Some(error.to_string())),
-                    };
+                    let (stored, failed) = mdoc_session::projects::change(&vault, &id, &change);
                     Ok(Wrote::Project {
                         stored: stored.map(Box::new),
-                        failed,
+                        failed: failed.map(|error| error.to_string()),
                     })
                 }
             }

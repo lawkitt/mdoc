@@ -97,7 +97,7 @@ impl Workspace {
     pub(in crate::workspace) fn queue_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.quit_flow.settle();
         self.queue_write(
-            saving::document_writer::Target::Quit,
+            mdoc_session::writer::Target::Quit,
             saving::autosave::Write::Quit,
             window,
             cx,

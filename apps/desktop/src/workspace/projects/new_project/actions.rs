@@ -6,11 +6,9 @@ use super::{NewProjectJob, NewProjectSheet};
 use crate::i18n::localized;
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::projects::text;
-use crate::workspace::{
-    Workspace, projects::project_page::Place, saving::autosave::Write,
-    saving::document_writer::Target,
-};
+use crate::workspace::{Workspace, projects::project_page::Place, saving::autosave::Write};
 use gpui::{Context, Focusable, Window, prelude::*};
+use mdoc_session::writer::Target;
 use std::collections::HashSet;
 
 impl Workspace {

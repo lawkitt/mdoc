@@ -7,7 +7,6 @@ use crate::workspace::sidebar::switcher::Switcher;
 use crate::workspace::{
     Tab,
     saving::autosave::{Op, Write},
-    saving::document_writer::Target,
     saving::live_views::{LIMIT, Weight},
     sidebar::navigation::{Arrival, Stop},
     sidebar::tree::{Row, RowKey, Shown, TreeEffect},
@@ -15,6 +14,7 @@ use crate::workspace::{
 use crate::workspace::{Workspace, activate_for_drop};
 use gpui::PromptLevel;
 use gpui::{App, Context, Window};
+use mdoc_session::writer::Target;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use std::time::Duration;
 

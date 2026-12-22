@@ -8,8 +8,9 @@
 use super::text;
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
-use crate::workspace::saving::{autosave::Write, document_writer::Target};
+use crate::workspace::saving::autosave::Write;
 use gpui::{AnyElement, Context, Pixels, Point, Window, div, prelude::*, px};
+use mdoc_session::writer::Target;
 use mdoc_vault::ReplyChoice;
 
 /// An alias clicked in tab `tab`'s box: its draft is saved first, where
