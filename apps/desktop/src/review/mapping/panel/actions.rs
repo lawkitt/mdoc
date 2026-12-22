@@ -236,18 +236,29 @@ impl DocumentView {
     pub(in crate::review::mapping) fn toggle_category_menu(
         &mut self,
         id: u64,
+        current: Category,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        let menu = &mut self.pii.mapping.panel_menu;
-        *menu = (*menu != Some(PanelMenu::Category(id))).then_some(PanelMenu::Category(id));
-        // Escape reaches the menu from the list; an open popup keeps
-        // its focus and closes the menu first (#92).
-        let popup = &self.pii.focus;
-        if !(popup.is_focused(window) || popup.contains_focused(window, cx)) {
-            window.focus(&self.pii.mapping.focus, cx);
+        if self.pii.mapping.panel_menu == Some(PanelMenu::Category(id)) {
+            self.close_panel_menu(window, cx);
+            return;
         }
+        // A second right-click can switch rows without closing the popup
+        // underneath. Remember its focused control only on the first open.
+        let mapping = &mut self.pii.mapping;
+        if !matches!(mapping.panel_menu, Some(PanelMenu::Category(_))) {
+            mapping.category_menu.menu_return = window
+                .focused(cx)
+                .filter(|_| self.pii.focus.contains_focused(window, cx));
+        }
+        mapping.panel_menu = Some(PanelMenu::Category(id));
+        mapping.category_scroll = gpui::ScrollHandle::new();
+        let row = self
+            .pii
+            .popup_control_focus(Self::panel_category_id(current), cx);
+        window.focus(&row, cx);
         cx.notify();
     }
 
@@ -297,10 +308,11 @@ impl DocumentView {
         id: u64,
         category: Category,
         current: Category,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        self.pii.mapping.panel_menu = None;
+        self.close_panel_menu(window, cx);
         if category != current {
             self.change_mapping(MappingAction::Category(id, category), cx);
         }

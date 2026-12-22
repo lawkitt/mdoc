@@ -16,7 +16,7 @@ use std::{
 /// The popover's view state: whether it is open, its button and its focus.
 pub(crate) struct HistoryPopover {
     pub(crate) open: bool,
-    /// The clock button, which closing gives focus back to.
+    /// The clock button, mounted only while history is open.
     pub(crate) button: FocusHandle,
     /// The open popover, which holds focus and Tab.
     pub(crate) menu: FocusHandle,
@@ -51,10 +51,10 @@ impl DocumentView {
         window.focus(&self.history.menu, cx);
         cx.notify();
     }
-    /// Close the popover, focus back on the clock button.
+    /// The clock disappears on close. The ⋯ button remains in the header.
     pub(crate) fn close_decision_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.history.open = false;
-        window.focus(&self.history.button, cx);
+        window.focus(&self.more_focus, cx);
         cx.notify();
     }
     pub(super) fn history_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -81,8 +81,7 @@ impl DocumentView {
                 .when(cfg!(test), |v| v.debug_selector(|| "header-history".into()))
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.history.open {
-                        this.history.open = false;
-                        cx.notify();
+                        this.close_decision_history(window, cx);
                     } else {
                         this.open_decision_history(window, cx);
                     }
@@ -209,10 +208,11 @@ impl DocumentView {
                     }
                     this.history.open = false;
                     let menu = this.history.menu.clone();
-                    let button = this.history.button.clone();
+                    let clock = this.history.button.clone();
+                    let more = this.more_focus.clone();
                     window.defer(cx, move |window, cx| {
-                        if menu.contains_focused(window, cx) {
-                            window.focus(&button, cx);
+                        if clock.is_focused(window) || menu.contains_focused(window, cx) {
+                            window.focus(&more, cx);
                         }
                     });
                     cx.notify();

@@ -599,10 +599,9 @@ impl DocumentView {
                             "replacement-list",
                             count,
                             cx.processor(move |this, indices: Range<usize>, window, cx| {
-                                let keys = this.pii.mapping.focus.is_focused(window);
                                 indices
                                     .map(|index| {
-                                        this.panel_row(index, entries[index].clone(), keys, cx)
+                                        this.panel_row(index, entries[index].clone(), window, cx)
                                     })
                                     .collect()
                             }),

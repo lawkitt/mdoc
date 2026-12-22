@@ -229,6 +229,9 @@ pub(super) struct MappingUi {
     /// The panel's filter button and its menu, likewise.
     pub(super) filter_focus: FocusHandle,
     pub(super) filter_menu_focus: FocusHandle,
+    /// A name's category menu can open over the mention popup.
+    category_menu: crate::ui::MenuFocus,
+    category_scroll: gpui::ScrollHandle,
     /// Merge hints dismissed in this tab or its Project, by their names'
     /// ids, the lesser first (names-actions.md).
     dismissed_hints: std::collections::HashSet<(NameId, NameId)>,
@@ -521,6 +524,8 @@ impl MappingUi {
             alias_menu_focus: cx.focus_handle(),
             filter_focus: cx.focus_handle().tab_stop(true),
             filter_menu_focus: cx.focus_handle(),
+            category_menu: crate::ui::MenuFocus::new(cx),
+            category_scroll: gpui::ScrollHandle::new(),
             dismissed_hints: Default::default(),
             merged: None,
             hint_focus: Default::default(),

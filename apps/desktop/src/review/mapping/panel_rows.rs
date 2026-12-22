@@ -138,7 +138,7 @@ impl DocumentView {
         &self,
         index: usize,
         (row, mention): PanelEntry,
-        keys: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id;
@@ -147,6 +147,7 @@ impl DocumentView {
         let selected = matches!(mention, PanelItem::Mention(annotation, _)
             if self.mention_selected(annotation));
         // The row the keys are on is ringed while the list has them.
+        let keys = self.pii.mapping.focus.is_focused(window);
         let at = Self::cursor_of(&(row.clone(), mention.clone()))
             .is_some_and(|at| keys && self.pii.mapping.cursor == Some(at));
         let ring = at.then(|| {
@@ -195,7 +196,7 @@ impl DocumentView {
             PanelItem::Mention(annotation, range) => {
                 self.mention_row(base, &row, annotation, range, cx)
             }
-            PanelItem::Header => self.header_row(base, &row, cx),
+            PanelItem::Header => self.header_row(base, &row, window, cx),
             PanelItem::Kept(range) => self.kept_row(base, &row, range, cx),
             PanelItem::Doubt(range, name) => self.doubt_row(base, range, &name, cx),
             PanelItem::Hint(hint) => self.hint_row(index, hint, cx),
@@ -299,6 +300,7 @@ impl DocumentView {
         &self,
         base: gpui::Stateful<gpui::Div>,
         row: &ReplacementRow,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id;
@@ -315,8 +317,9 @@ impl DocumentView {
                 .dragging
                 .as_ref()
                 .is_some_and(|d| d.identity() != id);
+        let current = row.category;
         let menu = (mapping.panel_menu == Some(PanelMenu::Category(id)))
-            .then(|| self.entity_category_menu(id, row.category, cx));
+            .then(|| self.entity_category_menu(id, current, window, cx));
         // Right-click changes the entity's category; the menu hangs here.
         let category = div()
             .id(SharedString::from(format!("header-category-{id}")))
@@ -510,7 +513,9 @@ impl DocumentView {
         .child(chevron)
         .on_mouse_down(
             gpui::MouseButton::Right,
-            cx.listener(move |this, _, window, cx| this.toggle_category_menu(id, window, cx)),
+            cx.listener(move |this, _, window, cx| {
+                this.toggle_category_menu(id, current, window, cx)
+            }),
         )
         // A click toggles the group: opening shows its mentions and the popup
         // on the first one; closing folds it away.
@@ -760,30 +765,56 @@ impl DocumentView {
         .into_any_element()
     }
 
+    pub(super) fn panel_category_id(category: Category) -> SharedString {
+        SharedString::from(format!("panel-category-{}", category.token()))
+    }
+
     fn entity_category_menu(
         &self,
         id: u64,
         current: Category,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let enabled = !self.pii.scanning();
+        let scroll = &self.pii.mapping.category_scroll;
         self.menu_surface("panel-category-menu")
-            .menu_dismiss(cx, |this, _, _, cx| {
-                this.pii.mapping.panel_menu = None;
-                cx.notify();
+            .role(gpui::Role::Menu)
+            .max_h((window.viewport_size().height - px(20.)).max(px(0.)))
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .menu_focus(
+                &self.pii.mapping.category_menu.menu_focus,
+                "UiPanel UiMenu MenuList",
+                cx,
+                |this, window, cx| {
+                    this.close_panel_menu(window, cx);
+                    cx.stop_propagation();
+                },
+            )
+            .menu_dismiss(cx, move |_, _, window, cx| {
+                // Let the press focus its destination or open a different row.
+                cx.defer_in(window, move |this, window, cx| {
+                    if this.pii.mapping.panel_menu == Some(PanelMenu::Category(id)) {
+                        this.close_panel_menu(window, cx);
+                    }
+                });
             })
             .children(Category::ALL.into_iter().map(|category| {
-                self.menu_row(
-                    SharedString::from(format!("panel-category-{}", category.token())),
-                    t(category.label()),
-                    "",
-                    Some(category == current),
-                    enabled,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pick_identity_category(id, category, current, cx)
-                }))
+                let key = Self::panel_category_id(category);
+                let row = self
+                    .menu_row(
+                        key.clone(),
+                        t(category.label()),
+                        "",
+                        Some(category == current),
+                        enabled,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.pick_identity_category(id, category, current, window, cx)
+                    }));
+                ui::reveal_focus(row, self.pii.popup_control_focus(key, cx), scroll.clone())
             }))
             // Not a name for the whole identity, last.
             .child(
@@ -792,7 +823,7 @@ impl DocumentView {
                     .my_1()
                     .bg(self.theme.get().pdf_style().border),
             )
-            .child(
+            .child(ui::reveal_focus(
                 self.menu_row(
                     "panel-not-a-name",
                     t(text::NOT_A_NAME),
@@ -802,12 +833,14 @@ impl DocumentView {
                     cx,
                 )
                 .aria_label(t(text::NOT_A_NAME))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.pii.mapping.panel_menu = None;
+                    this.close_panel_menu(window, cx);
                     this.not_a_name_identity(id, cx);
                 })),
-            )
+                self.pii.popup_control_focus("panel-not-a-name", cx),
+                scroll.clone(),
+            ))
             .into_any_element()
     }
 }

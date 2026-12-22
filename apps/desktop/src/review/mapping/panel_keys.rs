@@ -1,6 +1,6 @@
 //! The Replacements panel's keys: moving and selecting in it, and the
 //! decision keys it shares with the replacement popup.
-use super::{DropTarget, PanelCursor, PanelDrag, panel::PanelItem, popup::Scope};
+use super::{DropTarget, PanelCursor, PanelDrag, PanelMenu, panel::PanelItem, popup::Scope};
 use crate::{
     document::DocumentView,
     review::{APPLIED_ID, KEPT_ID},
@@ -239,11 +239,23 @@ impl DocumentView {
         }
     }
     /// Escape closes an open row or filter menu before anything else (#92).
-    /// Focus left on one of its items returns to the list; the search field
-    /// and the mention popup keep theirs.
+    /// Return a category menu to the popup or list. An outside click
+    /// that already focused another control keeps that focus.
     pub(super) fn close_panel_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.pii.mapping.panel_menu.take().is_none() {
+        let Some(menu) = self.pii.mapping.panel_menu.take() else {
             return false;
+        };
+        if let PanelMenu::Category(_) = menu {
+            let category = &mut self.pii.mapping.category_menu;
+            let back = category
+                .menu_return
+                .take()
+                .filter(|_| self.pii.popup.is_some());
+            if category.menu_focus.contains_focused(window, cx) {
+                window.focus(back.as_ref().unwrap_or(&self.pii.mapping.focus), cx);
+            }
+            cx.notify();
+            return true;
         }
         let search = self.pii.mapping.search.read(cx).focus_handle(cx);
         let popup = &self.pii.focus;
