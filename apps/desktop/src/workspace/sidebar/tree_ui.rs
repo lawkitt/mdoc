@@ -508,7 +508,11 @@ impl Workspace {
         .into_iter()
         .flatten()
         .collect();
-        let chosen = !member && self.tree.marked(&document.id);
+        let marked = if member {
+            None
+        } else {
+            self.tree.marked(&document.id)
+        };
         let title = document.title.clone();
         let tooltip = super::text::document_tooltip(
             &title,
@@ -526,9 +530,9 @@ impl Workspace {
         )
         .aria_level(if member { 2 } else { 1 })
         .when(member, |v| v.pl(px(8. + 16.)))
-        .when(chosen, |v| v.aria_selected(true))
+        .when_some(marked, |v, chosen| v.aria_selected(chosen))
         .child(ui::navigation_icon(
-            if chosen {
+            if marked == Some(true) {
                 ui::Icon::Check
             } else {
                 ui::Icon::Document
@@ -583,14 +587,14 @@ impl Workspace {
             let id = id.clone();
             move |this, event: &gpui::ClickEvent, window, cx| {
                 let modifiers = event.modifiers();
-                if unfiled && modifiers.secondary(cx) {
-                    this.tree.toggle_chosen(id.as_str());
-                    cx.notify();
-                    return;
-                }
-                if unfiled && modifiers.shift {
+                if unfiled && (modifiers.secondary(cx) || modifiers.shift) {
                     let rows = this.tree_now().rows;
-                    this.tree.extend_to(&rows, id.as_str());
+                    this.tree.rebase_implicit(&rows, &this.tree_shown(cx));
+                    if modifiers.secondary(cx) {
+                        this.tree.toggle_chosen(id.as_str());
+                    } else {
+                        this.tree.extend_to(&rows, id.as_str());
+                    }
                     cx.notify();
                     return;
                 }

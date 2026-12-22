@@ -303,6 +303,7 @@ impl Workspace {
         if !unfiled(&from) {
             return self.tree_step(delta, window, cx);
         }
+        self.tree.rebase_implicit(&rows, &self.tree_shown(cx));
         if let RowKey::Document(id) = &from
             && self.tree.selection().is_empty()
         {

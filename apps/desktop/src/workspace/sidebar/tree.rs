@@ -314,8 +314,27 @@ impl VaultTree {
         self.selection.iter().any(|id| id == document)
     }
 
-    pub(super) fn marked(&self, document: &str) -> bool {
-        self.explicit_selection && self.is_chosen(document)
+    /// An explicit choice includes unchecking the document still open.
+    /// Only without a modifier selection does the current page stand in.
+    pub(super) fn marked(&self, document: &str) -> Option<bool> {
+        self.explicit_selection.then(|| self.is_chosen(document))
+    }
+
+    /// A plain click follows navigation until a modifier makes the selection
+    /// independent. Only a visible Unfiled row can seed the next gesture.
+    pub(super) fn rebase_implicit(&mut self, rows: &[Row], shown: &Shown) {
+        if self.explicit_selection || self.selection.is_empty() {
+            return;
+        }
+        if let Shown::Document(current) = shown
+            && rows
+                .iter()
+                .any(|row| matches!(row, Row::Document { id, project: None } if id == current))
+        {
+            self.choose(current);
+        } else {
+            self.clear_selection();
+        }
     }
 
     /// A plain click on Unfiled row `document`: it alone is chosen.
@@ -363,7 +382,10 @@ impl VaultTree {
     /// Esc, or a click outside Unfiled.
     pub(in crate::workspace) fn clear_selection(&mut self) -> bool {
         self.anchor = None;
-        !std::mem::take(&mut self.selection).is_empty()
+        let changed = self.explicit_selection || !self.selection.is_empty();
+        self.explicit_selection = false;
+        self.selection.clear();
+        changed
     }
 
     /// Keep only chosen documents still in Unfiled.
@@ -374,6 +396,9 @@ impl VaultTree {
             .map(|d| d.id.as_str())
             .collect();
         self.selection.retain(|id| unfiled.contains(id.as_str()));
+        if self.selection.is_empty() {
+            self.clear_selection();
+        }
         if (self.anchor.as_deref()).is_some_and(|anchor| !unfiled.contains(anchor)) {
             self.anchor = None;
         }
