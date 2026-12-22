@@ -40,6 +40,9 @@ pub(super) struct Letters {
     pub(super) follows: bool,
     /// The last Project delete that was cut short, until it is judged.
     pub(super) cut: Option<Cut>,
+    /// The last one told where to stop got that far: `false` once it was
+    /// done with fewer writes, and nothing cut it.
+    pub(super) stopped: bool,
     /// Last: the Vault closes before its folder goes.
     pub(super) scratch: Scratch,
 }
@@ -95,6 +98,7 @@ impl Letters {
             projects: projects.into(),
             now: [0, 1],
             cut: None,
+            stopped: false,
             open: BTreeMap::new(),
             homes: BTreeMap::new(),
             follows: true,
@@ -187,11 +191,12 @@ impl Letters {
             None => (self.vault.delete_project(project.clone(), documents())).map_err(refused)?,
             Some(stop) => {
                 let root = self.scratch.path().join("vault");
-                let (armed, steps) = (Arc::new(AtomicUsize::new(0)), AtomicUsize::new(0));
-                let arm = armed.clone();
+                let armed = Arc::new(AtomicUsize::new(0));
+                let steps = Arc::new(AtomicUsize::new(0));
+                let (arm, step) = (armed.clone(), steps.clone());
                 let hook = Arc::new(move |_: &mdoc_vault::WriteStep<'_>| {
                     let on = arm.load(Ordering::SeqCst) == 1;
-                    match on && steps.fetch_add(1, Ordering::SeqCst) + 1 == stop {
+                    match on && step.fetch_add(1, Ordering::SeqCst) + 1 == stop {
                         true => mdoc_vault::Fault::Crash,
                         false => mdoc_vault::Fault::Continue,
                     }
@@ -203,6 +208,9 @@ impl Letters {
                 drop(self.vault.delete_project(project.clone(), documents()));
                 // Opening finishes a commit it left.
                 self.vault = vault(&self.scratch);
+                // Read once the handle that was cut is gone: its last writes
+                // are stops too.
+                self.stopped = steps.load(Ordering::SeqCst) >= stop;
                 self.cut = Some(Cut {
                     project: project.clone(),
                     goes,

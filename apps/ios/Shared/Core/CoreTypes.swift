@@ -202,6 +202,15 @@ enum OriginalSource: Equatable, Sendable {
 }
 
 extension OriginalSource {
+    /// An import's received files, which go once its first save lands.
+    var isReceived: Bool {
+        switch self {
+        case .pdf(let bytes), .docx(let bytes): bytes.fileURL != nil
+        case .images(let pages): pages.contains { $0.fileURL != nil }
+        case .none: false
+        }
+    }
+
     /// A Vault original's decrypted bytes go; received files stay.
     func close() {
         switch self {
