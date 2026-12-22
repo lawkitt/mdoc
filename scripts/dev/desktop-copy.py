@@ -59,7 +59,7 @@ for name in subprocess.check_output(
 
 # Skip comments and Rust literals that could throw off the next quote.
 tokens = re.compile(
-    r"""//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])'|\br(?P<hash>#*)"(?P<raw>.*?)"(?P=hash)|"""
+    r"""//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])'|\b[bc]?r(?P<hash>#*)"(?P<raw>.*?)"(?P=hash)|"""
     + rf"(?P<wording>{literal})",
     re.DOTALL,
 )
