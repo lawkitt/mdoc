@@ -45,7 +45,6 @@ final class HandOffRefusalTests: XCTestCase {
             (.namesNotReplaced(1), "1 known name is written out"),
             (.partlyHidden(wording: "Anna Petrova", alias: "PERSON_1"), "A known name is only partly hidden"),
             (.aliasIsAName(alias: "PERSON_1"), "An alias is also a known name"),
-            (.changeInText(wording: "Lee", cause: .footnoteLabel), "A known name needs a change in the text"),
             (.excludedFromAI, "Excluded from AI"),
         ]
         let open: [(HandOffRefusal, String)] = [

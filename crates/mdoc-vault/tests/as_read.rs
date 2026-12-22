@@ -8,7 +8,7 @@ use mdoc_pii::{
     Category, Review,
     names::Names,
     restore::InTextCause,
-    saved::{SavedExclusion, SavedReview},
+    saved::{SavedApplied, SavedExclusion, SavedReview},
 };
 use mdoc_vault::{Owner, Readiness, Vault, WrittenOut};
 
@@ -307,6 +307,9 @@ fn a_mark_excuses_nothing_it_passes_over() {
         "Elm <!-- Northwind --> Row",
         "Elm[^Northwind] Row",
         "Elm <span title=\"Northwind\">Row</span>",
+        // A decoded bracket ends no target, nor does one in its title.
+        "[Elm](https://x.invalid/a&#41;/Northwind) Row",
+        "[Elm](https://x.invalid 'a) Northwind') Row",
     ] {
         let project = matter(&vault, Category::Organization, "Northwind");
         let text = format!("Dee paid {marked} today.");
@@ -339,4 +342,68 @@ fn a_stale_mark_excuses_nothing() {
         assert!(!vault.readiness(&id).unwrap().is_ready(), "{range:?}");
         assert!(vault.text_for_ai(&id).is_err(), "{range:?}");
     }
+}
+
+/// The review of #2076: a name in a comment, a tag or a link's target counts
+/// with other spaces in it too; and words in brackets that are no link's
+/// target are the text's own, never part of a name around them.
+#[test]
+fn what_stands_beside_the_words_is_read_on_its_own() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = matter(&vault, Category::Organization, "Elm Row LLP");
+    for text in [
+        "Signed. <!-- Elm  Row LLP -->",
+        "Signed. <!-- **Elm** Row LLP -->",
+        "Signed. <!-- Elm\nRow LLP -->",
+        "See [it](https://x.invalid \"Elm  Row LLP\").",
+        "See <span title=\"Elm\u{a0}Row LLP\">it</span>.",
+        "Elm [Row][the lease] LLP\n\n[The  Lease]: https://x.invalid",
+    ] {
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert!(!vault.readiness(&id).unwrap().is_ready(), "{text:?}");
+        assert!(vault.text_for_ai(&id).is_err(), "{text:?}");
+    }
+    for text in [
+        "Elm [Row][disputed] LLP signed.",
+        "Elm [Row](disputed by Dee) LLP signed.",
+    ] {
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready, "{text:?}");
+        assert!(proposed(&vault, &project, text).is_empty(), "{text:?}");
+    }
+}
+
+/// The review of #2076: a wording kept with its formatting is hidden in part
+/// by an alias in a text that has none, and blocks.
+#[test]
+fn a_wording_kept_with_formatting_blocks_when_hidden_in_part() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = matter(&vault, Category::Address, "**12 Harbour Street**, Leeds");
+    let door = vault.names(&Owner::Project(project.clone())).unwrap();
+    let leeds = door.new_name(Category::Address, &["Leeds"], None).unwrap()[0].clone();
+    let alias = door.name(&leeds.name).unwrap().alias;
+    let text = format!("Dee met 12 Harbour Street, {alias}.");
+    let id = letter(&vault, Some(&project), "", &[]);
+    let start = text.find(&alias).unwrap();
+    let applied = SavedApplied {
+        form_of: None,
+        id: 1,
+        range: start..start + alias.len(),
+        name: leeds,
+    };
+    (vault.update_document(&id, |d| {
+        d.markdown = text.clone();
+        d.review = Some(SavedReview {
+            applied: vec![applied],
+            next_id: 100,
+            ..Default::default()
+        });
+        d.scanned = true;
+        d.set_ready(true);
+    }))
+    .unwrap();
+    assert!(!vault.readiness(&id).unwrap().is_ready());
+    assert!(vault.text_for_ai(&id).is_err());
 }

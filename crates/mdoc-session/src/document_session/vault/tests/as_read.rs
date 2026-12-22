@@ -2,7 +2,7 @@
 //! another space inside, or as a footnote label (#2024, #1912): proposed,
 //! replaced, taken back and opened again.
 use super::*;
-use crate::leaving::InTextCause;
+use crate::leaving::{self, ClipboardRefused, InTextCause};
 
 const TEXTS: [(&str, &str); 10] = [
     ("Dee met **Ann Lee** today.", "Dee met **PERSON_1** today."),
@@ -100,4 +100,31 @@ fn a_surname_in_part_bold_is_marked_by_hand() {
     letter.save_into_vault(vault.clone()).unwrap();
     let left = vault.text_for_ai(id).unwrap();
     assert!(!left.contains("ee**"), "{left}");
+}
+
+/// The clipboard's names are replaced with their formatting whole, or, where
+/// a link or bold holds other words too, not at all (review of #2076).
+#[test]
+fn the_clipboard_never_cuts_a_link_or_bold_in_two() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let first = "Ann Lee wrote.";
+    saved(&vault, Some(&project), first, &["Ann Lee"], "First");
+    let table = (vault.store())
+        .names(&mdoc_vault::Owner::Project(project))
+        .unwrap()
+        .table();
+    let replace = |text: &str| leaving::replace_clipboard_over(&table, text);
+    let (text, count) = replace("Dee met [Ann](https://x.invalid) Lee.").unwrap();
+    assert_eq!((text.as_str(), count), ("Dee met PERSON_1.", 1));
+    for text in [
+        "[Dee and Ann](https://x.invalid) Lee.",
+        "**Dee and Ann** Lee.",
+    ] {
+        assert!(
+            matches!(replace(text), Err(ClipboardRefused::Left(_))),
+            "{text}"
+        );
+    }
 }

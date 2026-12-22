@@ -547,11 +547,12 @@ impl RestoreMap {
         let mut replaced = Vec::new();
         let mut last = 0;
         for (found, owner) in self.originals_in(&reading, text, &[]) {
-            // No document tracks this text, so formatting that holds other
-            // words too keeps its half: it stays after the alias.
-            let (range, kept) = match reading.replaceable(text, &found) {
-                Some(range) => (range, String::new()),
-                None => (found.clone(), reading.unpaired(text, &found)),
+            // Where formatting holds other words too, no alias can stand: the
+            // name stays, and the check of what leaves refuses it (#2024).
+            let range = match reading.replaceable(text, &found) {
+                Some(range) => range,
+                None if reading.holds_markup(&found) => continue,
+                None => found,
             };
             if range.start < last {
                 continue;
@@ -562,7 +563,6 @@ impl RestoreMap {
             out.push_str(&identity.alias);
             let wording = text[range.clone()].to_string();
             replaced.push((start..out.len(), wording, identity.id.clone()));
-            out.push_str(&kept);
             last = range.end;
         }
         out.push_str(&text[last..]);
@@ -760,11 +760,20 @@ impl RestoreMap {
             .collect();
         let same = |range: Range<usize>| range;
         let mut found = self.partly_covered_in(text, marks, &as_written, &same);
-        for (part, read) in reading.parts() {
-            if part == Part::Labels || read == text {
+        // A wording kept with its formatting is read without it, whatever
+        // the text has (the review of #2076).
+        for (part, read) in [
+            (Part::Plain, reading.plain_text()),
+            (Part::Flow, reading.flow_text()),
+        ] {
+            let flow = part == Part::Flow;
+            if read == text
+                && (!flow
+                    || (as_written.iter()).all(|(_, w, _)| reading::flow(w) == w.as_ref())
+                        && (marks.replaced.iter()).all(|(_, w)| reading::flow(w) == *w))
+            {
                 continue;
             }
-            let flow = part == Part::Flow;
             let originals: Vec<Cow<'_, str>> = (marks.replaced.iter())
                 .map(|(_, original)| match flow {
                     true => reading::flow(original),

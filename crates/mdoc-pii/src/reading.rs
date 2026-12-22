@@ -1,6 +1,6 @@
 //! A text as an AI reads it when it leaves (#2024): the one reading in
 //! which known wordings are looked for, with a way back to the source's
-//! ranges. Three texts, each found in the same way:
+//! ranges. Four texts, each found in the same way:
 //!
 //! - `plain`: as detection reads it ([`View`]), link targets, tags and
 //!   comments in place;
@@ -8,7 +8,9 @@
 //!   over, an escape reads as its character, and any run of spaces or a line
 //!   break inside a paragraph is one space. A blank line, a list item, a
 //!   heading and a table's cells and rows stay apart;
-//! - `labels`: the footnote labels, which neither of the others reads.
+//! - `asides`: what the flow passes over that holds words of its own (a
+//!   link's target, a tag, a comment), each read as the flow reads;
+//! - `labels`: the footnote labels, which none of the others reads.
 //!
 //! It is read by characters, not parsed: a literal `*` is passed over too,
 //! in a wording and in a text alike. Only what a find would replace is
@@ -18,12 +20,14 @@ use crate::{
     syntax,
     view::{self, View},
 };
-use std::{borrow::Cow, cell::OnceCell, ops::Range};
+use std::{borrow::Cow, cell::OnceCell, collections::HashSet, ops::Range};
 
 pub(crate) struct Reading {
     plain: View,
     /// Over `plain`'s text; `None` where it reads the same.
     flow: Option<View>,
+    /// Over `plain`'s text; `None` where it reads nothing more.
+    beside: Option<View>,
     /// Over the source.
     labels: Option<View>,
     /// What the flow passes over in the source, in order.
@@ -40,13 +44,19 @@ pub(crate) struct Reading {
 pub(crate) enum Part {
     Plain,
     Flow,
+    Asides,
     Labels,
 }
 
 impl Reading {
     pub fn of(source: &str) -> Self {
         let plain = View::new(source);
-        let scan = Scan::of(&plain.text, &plain.line_break_tags(source));
+        let scan = Scan::of(
+            &plain.text,
+            &plain.line_break_tags(source),
+            &plain.rewritten(source),
+        );
+        let beside = scan.beside(&plain.text);
         let mut passed: Vec<Range<usize>> = (scan.passed.iter())
             .map(|r| plain.source_range(r.clone()))
             .chain(plain.dropped())
@@ -65,6 +75,7 @@ impl Reading {
         Self {
             plain,
             flow,
+            beside,
             labels,
             passed,
             asides,
@@ -77,6 +88,7 @@ impl Reading {
         [
             (Part::Plain, Some(&self.plain)),
             (Part::Flow, self.flow.as_ref()),
+            (Part::Asides, self.beside.as_ref()),
             (Part::Labels, self.labels.as_ref()),
         ]
         .into_iter()
@@ -84,14 +96,37 @@ impl Reading {
     }
 
     pub fn source_range(&self, part: Part, range: Range<usize>) -> Range<usize> {
-        match (part, &self.flow, &self.labels) {
-            (Part::Flow, Some(flow), _) => self.plain.source_range(flow.source_range(range)),
-            (Part::Labels, _, Some(labels)) => labels.source_range(range),
-            _ => self.plain.source_range(range),
-        }
+        let over = match part {
+            Part::Labels => {
+                return self
+                    .labels
+                    .as_ref()
+                    .map_or(range.clone(), |l| l.source_range(range));
+            }
+            Part::Plain => None,
+            Part::Flow => self.flow.as_ref(),
+            Part::Asides => self.beside.as_ref(),
+        };
+        let range = over.map_or(range.clone(), |view| view.source_range(range));
+        self.plain.source_range(range)
     }
 
-    /// The range of `part`'s text source `range` reads as; not the labels'.
+    pub fn plain_text(&self) -> &str {
+        &self.plain.text
+    }
+
+    /// Whether `range` of the source holds formatting or a link's mark.
+    pub fn holds_markup(&self, range: &Range<usize>) -> bool {
+        (self.passed.iter()).any(|p| range.start <= p.start && p.end <= range.end)
+    }
+
+    /// The flow's text; the plain one where it reads the same.
+    pub fn flow_text(&self) -> &str {
+        &self.flow.as_ref().unwrap_or(&self.plain).text
+    }
+
+    /// The range of `part`'s text source `range` reads as; of the plain and
+    /// the flow alone.
     pub fn read_range(&self, part: Part, range: Range<usize>) -> Range<usize> {
         let plain = self.plain.view_range(range);
         match (part, &self.flow) {
@@ -130,7 +165,7 @@ impl Reading {
             return as_label(&source[range.clone()]);
         }
         let read = self.read_range(Part::Flow, range.clone());
-        let text = self.flow.as_ref().unwrap_or(&self.plain).text.get(read);
+        let text = self.flow_text().get(read);
         text.unwrap_or(&source[range.clone()]).trim().to_string()
     }
 
@@ -150,7 +185,7 @@ impl Reading {
         };
         match (pieces().any(|p| marks(&p)), pieces().any(|p| link(&p))) {
             // A link alone, or one cut in two among whole pieces.
-            (_, true) if self.unpaired(source, range).is_empty() => InTextCause::Link,
+            (_, true) if !self.splits_marks(source, range) => InTextCause::Link,
             (true, _) => InTextCause::Formatting,
             _ => InTextCause::Other,
         }
@@ -189,22 +224,20 @@ impl Reading {
             })
     }
 
-    /// What of the formatting inside `range` has no other half there: what
-    /// must stay when a text no document tracks has it replaced.
-    pub fn unpaired(&self, source: &str, range: &Range<usize>) -> String {
+    /// Whether a mark of formatting inside `range` has no other half there.
+    fn splits_marks(&self, source: &str, range: &Range<usize>) -> bool {
         let mut open: Vec<&str> = Vec::new();
         for piece in (self.passed.iter()).filter(|p| range.start <= p.start && p.end <= range.end) {
             let mark = &source[piece.clone()];
-            let marks = mark.starts_with(['*', '_', '~', '`', '=']);
+            if !mark.starts_with(['*', '_', '~', '`', '=']) {
+                continue;
+            }
             match open.last() {
-                Some(last) if marks && *last == mark => {
-                    open.pop();
-                }
-                _ if marks => open.push(mark),
-                _ => {}
+                Some(last) if *last == mark => drop(open.pop()),
+                _ => open.push(mark),
             }
         }
-        open.concat()
+        !open.is_empty()
     }
 }
 
@@ -221,7 +254,7 @@ pub(crate) fn flow(wording: &str) -> Cow<'_, str> {
         return Cow::Borrowed(wording);
     }
     let reading = Reading::of(&view::unquoted(wording));
-    let text = reading.flow.map_or(reading.plain.text, |flow| flow.text);
+    let text = reading.flow_text();
     Cow::Owned(text.trim().to_string())
 }
 
@@ -274,8 +307,14 @@ struct Scan {
 }
 
 impl Scan {
-    /// `breaks`: the ", " that stand for a `<br>` in `text`.
-    fn of(text: &str, breaks: &[Range<usize>]) -> Self {
+    /// `breaks`: the ", " that stand for a `<br>` in `text`; `literal`: what
+    /// stands for a character reference or the like, never syntax.
+    fn of(text: &str, breaks: &[Range<usize>], literal: &[Range<usize>]) -> Self {
+        let is_literal = |at: usize| {
+            let next = literal.partition_point(|r| r.end <= at);
+            literal.get(next).is_some_and(|r| r.start <= at)
+        };
+        let definitions = OnceCell::new();
         let folds = syntax::folded_breaks(text);
         let mut folds = folds.iter().peekable();
         let mut breaks = breaks.iter().peekable();
@@ -299,6 +338,11 @@ impl Scan {
             let rest = &text[at..];
             let c = rest.chars().next().unwrap_or_default();
             let run = |of: char| rest.len() - rest.trim_start_matches(of).len();
+            if c.is_ascii_punctuation() && is_literal(at) {
+                spaced = false;
+                at += 1;
+                continue;
+            }
             match c {
                 '\n' | '\r' => {
                     while folds.next_if(|fold| fold.end <= at).is_some() {}
@@ -373,7 +417,14 @@ impl Scan {
                     at += 1;
                 }
                 ']' => {
-                    let end = target_end(text, at + 1);
+                    let end = target_end(text, at + 1, &is_literal).filter(|end| {
+                        let reference = &text[at + 1..*end];
+                        !reference.starts_with('[')
+                            || reference.starts_with("[^")
+                            || reference == "[]"
+                            || (definitions.get_or_init(|| definitions_in(text)))
+                                .contains(&label_key(reference))
+                    });
                     scan.pass(at..end.unwrap_or(at + 1), end.is_some());
                     at = end.unwrap_or(at + 1);
                 }
@@ -384,6 +435,36 @@ impl Scan {
             }
         }
         scan
+    }
+
+    /// What it passed over, each on a line of its own as [`Self::of`] reads
+    /// its words; `None` where that is as written.
+    fn beside(&self, text: &str) -> Option<View> {
+        let mut edits = Vec::new();
+        let mut last = 0;
+        let mut more = false;
+        for aside in &self.asides {
+            // Within its brackets, or a comment's marks.
+            let (open, close) = match text[aside.clone()].starts_with("<!--") {
+                true => (4, 3),
+                false => (1, 1),
+            };
+            let words = aside.start + open..aside.end.saturating_sub(close);
+            if words.start >= words.end || words.start < last {
+                continue;
+            }
+            let inner = Self::of(&text[words.clone()], &[], &[]);
+            more |= !inner.edits.is_empty();
+            edits.push((last..words.start, "\n".to_string()));
+            edits.extend(
+                (inner.edits.into_iter()).map(|(range, read)| {
+                    (words.start + range.start..words.start + range.end, read)
+                }),
+            );
+            last = words.end;
+        }
+        edits.push((last..text.len(), "\n".to_string()));
+        more.then(|| View::apply(text, Vec::new(), edits))
     }
 
     fn pass(&mut self, range: Range<usize>, aside: bool) {
@@ -428,38 +509,91 @@ fn tag(text: &str, at: usize) -> Option<(usize, Tag)> {
     Some((end, tag))
 }
 
-/// Where the target after a link's `]` ends, `at` right after it:
-/// `(https://…)` or `[ref]`, in its paragraph.
-fn target_end(text: &str, at: usize) -> Option<usize> {
-    let close = match text.as_bytes().get(at)? {
-        b'(' => b')',
-        b'[' => b']',
-        _ => return None,
-    };
-    let open = text.as_bytes()[at];
-    let mut depth = 0;
-    let mut bytes = text.as_bytes()[at..].iter().enumerate();
-    while let Some((i, byte)) = bytes.next() {
-        match *byte {
-            b'\\' => {
-                bytes.next();
-            }
-            b'\n'
-                if text[at + i + 1..]
-                    .trim_start_matches([' ', '\t', '\r'])
-                    .starts_with('\n') =>
-            {
-                return None;
-            }
-            b if b == open => depth += 1,
-            b if b == close => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(at + i + 1);
+/// A reference's label (`[Ref]`) as CommonMark matches it.
+fn label_key(label: &str) -> String {
+    let words = label.trim_matches(['[', ']']).split_whitespace();
+    words.collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// The labels `text` defines a link for (`[ref]: https://…`).
+fn definitions_in(text: &str) -> HashSet<String> {
+    (text.lines())
+        .filter_map(|line| {
+            let line = line.trim_start_matches([' ', '\t', '>']);
+            let (label, _) = line.strip_prefix('[')?.split_once("]:")?;
+            Some(label_key(label))
+        })
+        .collect()
+}
+
+/// Where the target after a link's `]` ends, `at` right after it: `[ref]`,
+/// or `(https://… "title")` as CommonMark has it. Other words in brackets
+/// there are the text's own. `literal`: whether a byte is no syntax.
+fn target_end(text: &str, at: usize, literal: &dyn Fn(usize) -> bool) -> Option<usize> {
+    let bytes = text.as_bytes();
+    // The next `close` from `from` on, no blank line between.
+    let closing = |from: usize, close: u8| {
+        let mut i = from;
+        while let Some(byte) = bytes.get(i) {
+            match byte {
+                _ if literal(i) => {}
+                b'\\' => i += 1,
+                b'\n'
+                    if text[i + 1..]
+                        .trim_start_matches([' ', '\t', '\r'])
+                        .starts_with('\n') =>
+                {
+                    return None;
                 }
+                b if *b == close => return Some(i),
+                _ => {}
             }
-            _ => {}
+            i += 1;
+        }
+        None
+    };
+    let skip = |from: usize| {
+        let space = |i: &usize| !literal(*i) && matches!(bytes[*i], b' ' | b'\t' | b'\r' | b'\n');
+        (from..bytes.len())
+            .find(|i| !space(i))
+            .unwrap_or(bytes.len())
+    };
+    match bytes.get(at)? {
+        _ if literal(at) => return None,
+        b'[' => return Some(closing(at + 1, b']')? + 1),
+        b'(' => {}
+        _ => return None,
+    }
+    let start = skip(at + 1);
+    let mut end = start;
+    if bytes.get(start) == Some(&b'<') && !literal(start) {
+        end = closing(start + 1, b'>')? + 1;
+    } else {
+        let mut depth = 0;
+        while let Some(byte) = bytes.get(end) {
+            match byte {
+                _ if literal(end) => {}
+                b'\\' if bytes.get(end + 1).is_some_and(u8::is_ascii_punctuation) => end += 1,
+                b' ' | b'\t' | b'\r' | b'\n' => break,
+                b'(' => depth += 1,
+                b')' if depth == 0 => break,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            end += 1;
         }
     }
-    None
+    let title = skip(end);
+    if title > end
+        && let Some(quote) = bytes.get(title).filter(|_| !literal(title))
+        && let Some(close) = match quote {
+            b'"' | b'\'' => Some(*quote),
+            b'(' => Some(b')'),
+            _ => None,
+        }
+    {
+        end = closing(title + 1, close)? + 1;
+    }
+    let end = skip(end);
+    (bytes.get(end) == Some(&b')') && !literal(end)).then_some(end + 1)
 }

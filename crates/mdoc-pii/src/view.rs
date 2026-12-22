@@ -119,6 +119,16 @@ impl View {
             .collect()
     }
 
+    /// What the view writes for something else in the source, a `<br>` aside:
+    /// a decoded character reference is a text's character, never syntax.
+    pub(super) fn rewritten(&self, source: &str) -> Vec<Range<usize>> {
+        (self.edits.iter())
+            .filter(|edit| !edit.view.is_empty())
+            .filter(|edit| line_break_tag(&source[edit.source.clone()]).is_none())
+            .map(|edit| edit.view.clone())
+            .collect()
+    }
+
     /// The parts of the source the view leaves out.
     pub(super) fn dropped(&self) -> impl Iterator<Item = Range<usize>> {
         (self.edits.iter())

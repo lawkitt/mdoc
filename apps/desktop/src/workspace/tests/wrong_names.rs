@@ -382,7 +382,7 @@ fn a_refusals_words_say_its_cause() {
         review::{refusal::Refusal, text::reason},
         shelf::Readiness,
     };
-    use mdoc_session::leaving::{InTextCause, WrittenOutRemedy as Remedy};
+    use mdoc_session::leaving::WrittenOutRemedy as Remedy;
     let (wording, alias) = ("Anna Petrova".to_string(), "PERSON_1".to_string());
     let refused = |readiness, scanned| Refusal::of(readiness, scanned, false).reason();
     let remedied = |remedy| {
@@ -410,32 +410,6 @@ fn a_refusals_words_say_its_cause() {
             Said::Other,
             remedied(Remedy::OtherAlias { alias }),
             "The alias “PERSON_1” is also a name mdoc knows. Choose another alias for it.",
-        ),
-        (
-            Said::Other,
-            remedied(Remedy::EditText {
-                wording: "12 Harbour Street, Leeds".into(),
-                cause: InTextCause::Formatting,
-            }),
-            "“12 Harbour Street, Leeds” can't be replaced, because bold or other formatting \
-             starts or ends inside it. Remove that formatting, or change the words.",
-        ),
-        (
-            Said::Other,
-            remedied(Remedy::EditText {
-                wording: "12 Harbour Street, Leeds".into(),
-                cause: InTextCause::Link,
-            }),
-            "“12 Harbour Street, Leeds” can't be replaced, because a link starts or ends \
-             inside it. Remove the link, or change the words.",
-        ),
-        (
-            Said::Other,
-            remedied(Remedy::EditText {
-                wording: "Lee".into(),
-                cause: InTextCause::FootnoteLabel,
-            }),
-            "“Lee” is in a footnote label, where mdoc can't replace it. Rename the footnote.",
         ),
         (
             Said::WrittenOut,
