@@ -278,7 +278,10 @@ impl Vault {
                 return Ok(false);
             }
         }
-        let (mut entries, mut to) = (Vec::new(), Vec::new());
+        // Handed on from what the retries just read, before planning the
+        // moves reads the folder again and a Project unreadable since then
+        // would drop out of it (Astra on #2035).
+        let (mut entries, mut to) = (self.hand_on_records(id)?, Vec::new());
         for document in self.documents_in(Some(id)) {
             match documents {
                 ProjectDocuments::MoveToUnfiled => {
@@ -291,7 +294,6 @@ impl Vault {
                 }
             }
         }
-        entries.extend(self.hand_on_records(id)?);
         entries.extend(super::reply_removals(
             &ReplyOwner::Project(id.to_string()),
             &replies,
