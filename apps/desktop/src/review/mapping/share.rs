@@ -459,7 +459,7 @@ impl DocumentView {
                                         ("restored", &self.reply.restored().values),
                                         ("unrecognized", &self.reply.unrecognised()),
                                     ],
-                                    || self.reply.summary(),
+                                    || crate::review::reply::summary(&self.reply),
                                 ))
                                 .when(unresolved > 0, |v| {
                                     v.text_color(

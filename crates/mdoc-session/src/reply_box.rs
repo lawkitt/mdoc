@@ -1,14 +1,16 @@
 //! The AI reply box's own state: the reply as pasted, its restoration
 //! from the tab's door, and what each edit asks the tab to do.
-use crate::review::text;
-use mdoc_pii::names::NameView;
+use mdoc_pii::names::{NameView, Names};
 use mdoc_pii::restore::{RestoreMap, RestoredText};
-use mdoc_vault::{Reply, ReplyChange, Votes, replies};
+use mdoc_vault::{
+    NamesTable, Owner, Reply, ReplyChange, ReplyOwner, SharedFrom, Vault, VaultError, Votes,
+    replies,
+};
 use std::ops::Range;
 
 /// What the document view carries out for a reply-box transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ReplyEffect {
+pub enum ReplyEffect {
     /// The reply changed: it is saved once it settles.
     Store,
     /// The box holds a changed reply: show the Reply view.
@@ -24,7 +26,7 @@ pub(crate) enum ReplyEffect {
 /// will; a new token reads by the exit records' votes (names-replies.md,
 /// Restoring). The text stays as pasted.
 #[derive(Default)]
-pub(crate) struct ReplyBox {
+pub struct ReplyBox {
     text: String,
     revision: u64,
     /// The reply revision, the names and the `stored` change `restored`
@@ -70,24 +72,24 @@ struct Stored {
 
 impl ReplyBox {
     /// The reply as pasted, aliases and all.
-    pub(crate) fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         &self.text
     }
 
     /// Whether there is a reply: the Reply segment shows only then.
-    pub(crate) fn exists(&self) -> bool {
+    pub fn exists(&self) -> bool {
         !self.text.trim().is_empty()
     }
 
     /// Bumped on every change of the restoration.
-    pub(crate) fn restorations(&self) -> u64 {
+    pub fn restorations(&self) -> u64 {
         self.restorations
     }
 
     /// The user typed, pasted or cleared the box. Any change that leaves a
     /// reply shows the Reply view unless it is already showing, a paste over
     /// an earlier reply included; clearing leaves it.
-    pub(crate) fn edited(&mut self, text: &str, showing_reply: bool) -> Vec<ReplyEffect> {
+    pub fn edited(&mut self, text: &str, showing_reply: bool) -> Vec<ReplyEffect> {
         if text == self.text {
             return Vec::new();
         }
@@ -115,13 +117,13 @@ impl ReplyBox {
     }
 
     /// The saved reply this box holds.
-    pub(crate) fn saved_id(&self) -> Option<String> {
+    pub fn saved_id(&self) -> Option<String> {
         self.saved.as_ref().and_then(|(id, _)| id.clone())
     }
 
     /// The text and revision to save, when the box holds a reply not
     /// saved as it is now.
-    pub(crate) fn unsaved(&self) -> Option<(String, u64)> {
+    pub fn unsaved(&self) -> Option<(String, u64)> {
         let current = self
             .saved
             .as_ref()
@@ -131,12 +133,12 @@ impl ReplyBox {
 
     /// A paste covered the whole reply: it is a new reply's text, keeping
     /// no binding.
-    pub(crate) fn pasted_over(&mut self) {
+    pub fn pasted_over(&mut self) {
         self.replaced = true;
     }
 
     /// How its text changed since its last save.
-    pub(crate) fn change(&self) -> ReplyChange {
+    pub fn change(&self) -> ReplyChange {
         if self.replaced {
             ReplyChange::Replaced
         } else {
@@ -146,7 +148,7 @@ impl ReplyBox {
 
     /// `reply` saved this box's text at `revision`, read against the
     /// door's table.
-    pub(crate) fn mark_saved(&mut self, reply: &Reply, revision: u64) {
+    pub fn mark_saved(&mut self, reply: &Reply, revision: u64) {
         if revision == self.revision {
             self.replaced = false;
         }
@@ -163,14 +165,34 @@ impl ReplyBox {
     /// The saved reply as the Vault holds it now, with its owner's table read at that moment (`None`: the
     /// door's) and whether an edit keeps it: kept only while it is the one
     /// this box saved.
-    pub(crate) fn reread(&mut self, reply: Reply, names: Option<Vec<NameView>>, kept: bool) {
+    pub fn reread(&mut self, reply: Reply, names: Option<Vec<NameView>>, kept: bool) {
         if self.saved_id().as_deref() == Some(reply.id.as_str()) {
             self.set_stored(Some(Stored { reply, names, kept }));
         }
     }
 
+    /// [`Self::reread`] with its owner's `table` as of one moment
+    /// (`Vault::reply_names`): restored from the document's `door` while that
+    /// is the same table as read, else from `table`; an edit keeps it while
+    /// its owner is where the document is, in `project`.
+    pub fn reread_with(
+        &mut self,
+        reply: Reply,
+        table: &NamesTable,
+        door: &dyn Names,
+        project: Option<&str>,
+    ) {
+        let names = table.views();
+        let own = (door.revision() != table.revision || door.names() != names).then_some(names);
+        let kept = match &reply.owner {
+            ReplyOwner::Project(id) => project == Some(id.as_str()),
+            ReplyOwner::Document(_) => true,
+        };
+        self.reread(reply, own, kept);
+    }
+
     /// The votes of its document's place as the Vault holds them now.
-    pub(crate) fn set_votes(&mut self, votes: Votes) {
+    pub fn set_votes(&mut self, votes: Votes) {
         if self.votes != votes {
             self.votes = votes;
             self.stored_at += 1;
@@ -186,7 +208,7 @@ impl ReplyBox {
 
     /// Reply `id` was deleted: the text as it is stays unsaved, and a
     /// change makes a new reply.
-    pub(crate) fn forget_saved(&mut self, id: &str) {
+    pub fn forget_saved(&mut self, id: &str) {
         if let Some((saved, _)) = self.saved.as_mut()
             && saved.as_deref() == Some(id)
         {
@@ -201,11 +223,11 @@ impl ReplyBox {
     /// there, a move undone since its save included (#2014, the search's
     /// 3305000064). Votes that could not be read name no place: not
     /// elsewhere (reader S on #2014).
-    pub(crate) fn read_elsewhere(&self, id: &str) -> bool {
+    pub fn read_elsewhere(&self, id: &str) -> bool {
         let left = |stored: &Stored| match &stored.reply.owner {
-            mdoc_vault::ReplyOwner::Project(project) => (self.votes.owner.as_ref())
-                .is_some_and(|owner| *owner != mdoc_vault::Owner::Project(project.clone())),
-            mdoc_vault::ReplyOwner::Document(_) => false,
+            ReplyOwner::Project(project) => (self.votes.owner.as_ref())
+                .is_some_and(|owner| *owner != Owner::Project(project.clone())),
+            ReplyOwner::Document(_) => false,
         };
         self.saved_id().as_deref() == Some(id)
             && self.unsaved().is_none()
@@ -213,13 +235,13 @@ impl ReplyBox {
     }
 
     /// Whether it holds the text of a reply deleted since.
-    pub(crate) fn deleted(&self) -> bool {
+    pub fn deleted(&self) -> bool {
         self.exists() && matches!(self.saved, Some((None, _)))
     }
 
     /// Its reply deleted, the text unsaved again: only an explicit save
     /// (Who is) makes it a new reply, never an autosave.
-    pub(crate) fn unsave_forgotten(&mut self) {
+    pub fn unsave_forgotten(&mut self) {
         if matches!(self.saved, Some((None, _))) {
             self.saved = None;
         }
@@ -230,7 +252,7 @@ impl ReplyBox {
     /// Each token restores to the primary wording of the group its name
     /// shows in; one of a forgotten or unknown name stays as written,
     /// unrecognized. Returns whether the restoration changed.
-    pub(crate) fn refresh(&mut self, names: Vec<NameView>) -> bool {
+    pub fn refresh(&mut self, names: Vec<NameView>) -> bool {
         if (self.made_from.as_ref()).is_some_and(|(at, made, stored)| {
             *at == self.revision && *made == names && *stored == self.stored_at
         }) {
@@ -293,26 +315,17 @@ impl ReplyBox {
 
     /// Whether Copy reply and Open as tab have anything to restore: a reply
     /// with a token its names restore (refresh first).
-    pub(crate) fn restorable(&self) -> bool {
+    pub fn restorable(&self) -> bool {
         self.exists() && self.restorable
     }
 
     /// The last restoration (refresh first).
-    pub(crate) fn restored(&self) -> &RestoredText {
+    pub fn restored(&self) -> &RestoredText {
         &self.restored
     }
 
-    /// "N values restored · M unrecognized": distinct identities restored
-    /// and distinct unknown tokens, as Anoni counts. Next
-    /// unrecognised still visits every occurrence.
-    pub(crate) fn summary(&self) -> String {
-        let restored = self.restored.values;
-        let unresolved = self.unrecognised();
-        text::reply_summary(restored, unresolved)
-    }
-
     /// Distinct unresolved tokens in the restored text.
-    pub(crate) fn unrecognised(&self) -> usize {
+    pub fn unrecognised(&self) -> usize {
         let text = &self.restored.text;
         let tokens: std::collections::HashSet<_> = self
             .restored
@@ -324,7 +337,7 @@ impl ReplyBox {
     }
 
     /// The next unresolved token, wrapping after the last.
-    pub(crate) fn next_unresolved(&mut self) -> Option<Range<usize>> {
+    pub fn next_unresolved(&mut self) -> Option<Range<usize>> {
         let tokens = &self.restored.unresolved;
         if tokens.is_empty() {
             return None;
@@ -333,6 +346,41 @@ impl ReplyBox {
         self.next = at + 1;
         Some(tokens[at].clone())
     }
+}
+
+/// Save `reply`'s text, unsaved, as a reply titled `title` to text shared
+/// from `from`. One fill of the box makes one reply, its id kept across
+/// edits: a document promoted from it still finds it. Deleted meanwhile, it
+/// is saved anew. The caller gives the reply back with
+/// [`ReplyBox::mark_saved`].
+pub fn save(
+    vault: &Vault,
+    reply: &ReplyBox,
+    from: &SharedFrom,
+    title: String,
+    markdown: String,
+) -> Result<Reply, VaultError> {
+    if let Some(old) = reply.saved_id() {
+        let (title, markdown) = (title.clone(), markdown.clone());
+        match vault.update_shared_reply(&old, from, title, markdown, reply.change()) {
+            Err(VaultError::NotFound { .. }) => {}
+            result => return result,
+        }
+    }
+    vault.save_shared_reply(from, title, None, markdown)
+}
+
+/// Whether document `document`'s box keeps its text once the document's
+/// Project is deleted: its draft goes as the Project's replies did, since
+/// read in Unfiled an alias it was pasted with could name someone else
+/// (#1892). Only its document's own reply, unedited, stays.
+pub fn stays_after_its_project(vault: &Vault, reply: &ReplyBox, document: &str) -> bool {
+    let own = ReplyOwner::Document(document.to_owned());
+    (reply.unsaved().is_none())
+        .then(|| reply.saved_id())
+        .flatten()
+        .and_then(|id| vault.reply(&id).ok())
+        .is_some_and(|saved| saved.owner == own)
 }
 
 #[cfg(test)]
@@ -367,7 +415,7 @@ mod tests {
         reply.edited("PERSON_1 wrote.", false);
         let stored = Reply {
             id: "r".into(),
-            owner: mdoc_vault::ReplyOwner::Document("d".into()),
+            owner: ReplyOwner::Document("d".into()),
             title: String::new(),
             source_app: None,
             markdown: "PERSON_1 wrote.".into(),

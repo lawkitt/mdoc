@@ -315,12 +315,7 @@ impl Workspace {
             return;
         };
         let reply = &view.read(cx).reply;
-        let own = mdoc_vault::ReplyOwner::Document(member.as_str().to_string());
-        let kept = (reply.unsaved().is_none())
-            .then(|| reply.saved_id())
-            .flatten()
-            .and_then(|id| vault.reply(&id).ok())
-            .is_some_and(|saved| saved.owner == own);
+        let kept = mdoc_session::reply_box::stays_after_its_project(vault, reply, member.as_str());
         if !kept {
             view.update(cx, |view, cx| view.empty_reply(window, cx));
         }

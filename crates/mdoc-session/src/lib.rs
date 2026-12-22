@@ -14,6 +14,7 @@ pub mod jobs;
 pub mod kept_exits;
 pub mod leaving;
 pub mod projects;
+pub mod reply_box;
 pub mod review;
 pub mod setup;
 pub mod text;
