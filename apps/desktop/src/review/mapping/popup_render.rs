@@ -1,8 +1,8 @@
 //! How the replacement popup draws, anchored at its word: its alias field,
 //! its menus and its scope control.
 use super::{
-    Applying, MappingAction,
-    popup::{self, Scope, Step},
+    Applying, MappingAction, Scope,
+    popup::{self, Step},
 };
 use crate::i18n::{phrase, t};
 use crate::review::text;

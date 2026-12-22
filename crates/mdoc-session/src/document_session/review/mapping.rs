@@ -1,44 +1,13 @@
-//! Identity changes (the identity tools). They mirror desktop's
-//! `src/pii/ui/mapping.rs` (`MappingAction`, `prepare_mapping_change`,
-//! `change_mapping`) and the popup that picks the action by scope
-//! (`src/pii/ui/mapping/popup.rs`: `confirm_alias`, `correct_category`,
-//! `link_to_entity`, `separate_with_new_alias`). Mobile's This one is the
-//! popup's This one, its All the popup's whole entity.
+//! Identity changes (the identity tools): which mapping action
+//! (`crate::review::MappingAction`) a tap is, by its mention and scope, and
+//! the step it makes. This one is one mention, All the whole identity.
 use super::{At, ReviewText, Scope};
-use crate::CoreError;
-use mdoc_pii::{Category, tracking::ReplacementPlan};
-use std::{
-    collections::{HashMap, HashSet},
-    ops::Range,
-    sync::Arc,
+use crate::{
+    App, CoreError,
+    review::{Applying, MappingAction, Reach, stage},
 };
-
-/// Desktop's `MappingAction`, without `Rename`: its popup renames through
-/// `Scoped`, which renames in place when the scope is the whole identity.
-#[derive(Clone, Debug)]
-pub(super) enum Mapping {
-    Category(u64, Category),
-    Owner(u64, Option<u64>),
-    Merge(u64, u64),
-    AssignCandidate(u64, Range<usize>, Option<u64>),
-    AssignApplied(u64, Option<u64>),
-    Scoped {
-        identity: u64,
-        ranges: Vec<Range<usize>>,
-        target: Option<u64>,
-        alias: Option<String>,
-        category: Option<Category>,
-        /// On one mention: it decides nothing for another, also when it is
-        /// the only one.
-        one: bool,
-    },
-}
-
-/// Text corrections and occurrence assignments staged by one change.
-struct MappingChange {
-    plans: Vec<ReplacementPlan>,
-    assignments: Vec<(Range<usize>, u64)>,
-}
+use mdoc_pii::Category;
+use std::ops::Range;
 
 impl ReviewText {
     // ---- What the popup selects ---------------------------------------------
@@ -99,12 +68,14 @@ impl ReviewText {
         at: &At,
         range: &Range<usize>,
         target: Option<u64>,
-    ) -> Option<Mapping> {
+    ) -> Option<MappingAction> {
         match at {
-            At::Proposed { variant, .. } => {
-                Some(Mapping::AssignCandidate(*variant, range.clone(), target))
-            }
-            At::Replaced { id, .. } => Some(Mapping::AssignApplied(*id, target)),
+            At::Proposed { variant, .. } => Some(MappingAction::AssignCandidate(
+                *variant,
+                range.clone(),
+                target,
+            )),
+            At::Replaced { id, .. } => Some(MappingAction::AssignApplied(*id, target)),
             At::Kept { .. } => None,
         }
     }
@@ -182,13 +153,13 @@ impl ReviewText {
                 "Choose the existing entity below to use its alias.",
             ));
         }
-        let action = Mapping::Scoped {
+        let action = MappingAction::Scoped {
             identity: id,
             ranges: self.scoped_ranges(&range, scope, id),
             target: None,
             alias: Some(value.clone()),
             category: None,
-            one: scope == Scope::This,
+            scope: reach(scope),
         };
         let step = self.mention_step(super::StepKind::Rename, value, &range, id);
         self.step(step, |document, _| document.change_mapping(action))
@@ -219,15 +190,15 @@ impl ReviewText {
     ) -> Result<(), CoreError> {
         let (_, id) = self.selected(&range)?;
         let action = if self.whole(&range, scope, id) {
-            Mapping::Category(id, category)
+            MappingAction::Category(id, category)
         } else {
-            Mapping::Scoped {
+            MappingAction::Scoped {
                 identity: id,
                 ranges: self.scoped_ranges(&range, scope, id),
                 target: None,
                 alias: None,
                 category: Some(category),
-                one: scope == Scope::This,
+                scope: reach(scope),
             }
         };
         let step = self.mention_step(super::StepKind::Category, category.label(), &range, id);
@@ -245,7 +216,7 @@ impl ReviewText {
     ) -> Result<(), CoreError> {
         let (at, id) = self.selected(&range)?;
         let action = match scope {
-            Scope::All => Mapping::Merge(id, target),
+            Scope::All => MappingAction::Merge(id, target),
             Scope::This => match self.assign_mention(&at, &range, Some(target)) {
                 Some(action) => action,
                 None => return Ok(()),
@@ -303,7 +274,7 @@ impl ReviewText {
         };
         let step = super::Step::new(super::StepKind::Owner, subject, focus);
         self.step(step, |document, _| {
-            document.change_mapping(Mapping::Owner(id, owner))
+            document.change_mapping(MappingAction::Owner(id, owner))
         })
     }
 
@@ -324,7 +295,7 @@ impl ReviewText {
             },
         };
         self.step(step, |document, _| {
-            document.change_mapping(Mapping::Merge(from, into))
+            document.change_mapping(MappingAction::Merge(from, into))
         })
     }
 
@@ -355,221 +326,31 @@ impl ReviewText {
         )
     }
 
-    // ---- Desktop's change_mapping -------------------------------------------
-
-    /// One mapping change as one history step (`change_mapping`, applying
-    /// nothing): the identity policy, applied aliases rewritten to match,
-    /// and pending mentions pinned to their new identity.
-    pub(super) fn change_mapping(&mut self, action: Mapping) -> Result<(), CoreError> {
-        let source = self.text.clone();
-        let old = self.review.identity_snapshot();
-        let prepared = self.prepare_mapping_change(&action, &source);
-        let MappingChange { plans, assignments } = match prepared.and_then(|change| {
-            self.review.give_moved(&change.plans, &change.assignments)?;
-            Ok(change)
-        }) {
-            Ok(change) => change,
-            Err(error) => {
-                // A refusal that changed nothing leaves the document
-                // as it was, its revision included.
-                if !Arc::ptr_eq(&old, &self.review.identity_snapshot()) {
-                    self.review.restore_identity_snapshot(old);
-                }
-                return Err(CoreError::review(error));
-            }
-        };
-        // Re-choosing what is already so changes nothing: no undo step. An
-        // applied mention always gets a plan, so a plan that rewrites it to
-        // its own alias, category and identity counts as nothing too.
-        let review = &self.review;
-        let unchanged = |p: &ReplacementPlan| {
-            review.applied().iter().any(|a| {
-                a.range == p.range
-                    && a.step.after == p.after
-                    && a.step.category == p.category
-                    && a.step.identity == p.identity
-            })
-        };
-        if plans.iter().all(unchanged)
-            && assignments.is_empty()
-            && Arc::ptr_eq(&old, &review.identity_snapshot())
-        {
-            return Ok(());
+    /// One mapping change as one history step, replacing nothing else.
+    pub(super) fn change_mapping(&mut self, action: MappingAction) -> Result<(), CoreError> {
+        let nothing = Applying::Nothing;
+        let staged = stage(
+            App::Phone,
+            &mut self.review,
+            &self.text,
+            &action,
+            &nothing,
+            &[],
+        )
+        .map_err(|error| CoreError::review(error.to_string()))?;
+        if let Some(staged) = staged {
+            self.commit_plans(&staged.plans, Some(staged.before.clone()))?;
+            staged.settle(&mut self.review, self.history);
+            self.refresh();
         }
-        let edits: Vec<_> = plans
-            .iter()
-            .map(|p| (p.range.clone(), p.after.to_string()))
-            .collect();
-        self.commit_plans(&plans, Some(old))?;
-        let mut assignments = assignments;
-        assignments.sort_by_key(|(range, _)| range.start);
-        assignments.dedup_by(|a, b| a.0 == b.0);
-        let (mut index, mut shift) = (0, 0isize);
-        for (range, identity) in assignments {
-            while index < edits.len() && edits[index].0.end <= range.start {
-                shift += edits[index].1.len() as isize - edits[index].0.len() as isize;
-                index += 1;
-            }
-            let range =
-                range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift);
-            self.review.commit_assignment(self.history, range, identity);
-        }
-        self.refresh();
         Ok(())
     }
+}
 
-    /// Desktop's `prepare_mapping_change`, line for line: applied mentions
-    /// are keyed apart from identities instead of by a flag bit.
-    fn prepare_mapping_change(
-        &mut self,
-        action: &Mapping,
-        source: &str,
-    ) -> Result<MappingChange, String> {
-        let review = &mut self.review;
-        let mut assignments = Vec::new();
-        let mut identities: HashMap<u64, u64> = HashMap::new();
-        let mut applied: HashMap<u64, u64> = HashMap::new();
-        match *action {
-            Mapping::Scoped {
-                identity,
-                ref ranges,
-                target,
-                ref alias,
-                category,
-                one,
-            } => {
-                let ranges: HashSet<_> = ranges.iter().map(|r| (r.start, r.end)).collect();
-                let current = review
-                    .identity(identity)
-                    .ok_or("Entity is no longer available.")?
-                    .clone();
-                let target = if let Some(target) = target {
-                    review
-                        .identity(target)
-                        .ok_or("Entity is no longer available.")?;
-                    target
-                } else if ranges.len() == review.identity_count(identity) && alias.is_some() {
-                    identity
-                } else {
-                    // Split off: a new name holding the mentions' wording.
-                    let wording = (ranges.iter())
-                        .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
-                        .ok_or("Entity is no longer available.")??;
-                    review.split_identity(
-                        category.unwrap_or(current.category),
-                        &wording,
-                        alias.as_deref(),
-                    )?
-                };
-                if let Some(category) = category {
-                    review.recategorize_identity(target, category)?;
-                }
-                if let Some(alias) = alias {
-                    review.rename_mentions(target, alias, one)?;
-                }
-                for c in review.candidates() {
-                    if ranges.contains(&(c.range.start, c.range.end))
-                        && review.occurrence_identity(c.variant, &c.range) == Some(identity)
-                    {
-                        if source.get(c.range.clone())
-                            != review.variant(c.variant).map(|g| g.original.as_ref())
-                        {
-                            return Err("Candidate changed. Review it again.".into());
-                        }
-                        // One that stays the name it shows as keeps its own
-                        // (#1980): a pin would give it the group's.
-                        if target != identity {
-                            assignments.push((c.range.clone(), target));
-                        }
-                    }
-                }
-                for a in review.applied() {
-                    if ranges.contains(&(a.range.start, a.range.end)) && a.step.identity == identity
-                    {
-                        applied.insert(a.id, target);
-                    }
-                }
-            }
-            // Each name of the group shows anew (round 2, finding 5).
-            Mapping::Category(id, category) => {
-                for moved in review.recategorize_identity(id, category)? {
-                    identities.insert(moved, moved);
-                }
-                identities.insert(id, id);
-            }
-            Mapping::Owner(id, owner) => {
-                review.set_owner(id, owner)?;
-            }
-            Mapping::Merge(from, target) => {
-                review.merge_identity(from, target)?;
-                identities.insert(from, target);
-            }
-            Mapping::AssignCandidate(group, ref range, target) => {
-                if !review.variant(group).is_some_and(|g| {
-                    g.mentions.contains(range)
-                        && source.get(range.clone()) == Some(g.original.as_ref())
-                }) {
-                    return Err("Candidate changed. Review it again.".into());
-                }
-                let target = match target {
-                    Some(target) => target,
-                    None => {
-                        let variant = review
-                            .variant(group)
-                            .ok_or("Variant is no longer available.")?;
-                        let (category, wording) = (variant.category, variant.original.clone());
-                        review.split_identity(category, &wording, None)?
-                    }
-                };
-                review
-                    .identity(target)
-                    .ok_or("Identity is no longer available.")?;
-                assignments.push((range.clone(), target));
-            }
-            Mapping::AssignApplied(id, target) => {
-                let selected = review
-                    .applied_occurrence(id)
-                    .ok_or("Replacement is no longer available.")?
-                    .clone();
-                let target = match target {
-                    Some(target) => target,
-                    None => {
-                        let wording = review.split_wording(&selected)?;
-                        review.split_identity(selected.step.category, &wording, None)?
-                    }
-                };
-                review
-                    .identity(target)
-                    .ok_or("Identity is no longer available.")?;
-                applied.insert(id, target);
-            }
-        }
-        let review = &self.review;
-        let mut plans = Vec::new();
-        for a in review.applied() {
-            let Some(target) = applied
-                .get(&a.id)
-                .or_else(|| identities.get(&a.step.identity))
-                .copied()
-            else {
-                continue;
-            };
-            if source.get(a.range.clone()) != Some(a.step.after.as_ref()) {
-                return Err("Replacement changed. Review it again.".into());
-            }
-            let identity = review
-                .identity(target)
-                .ok_or("Identity is no longer available.")?;
-            // An equal visible alias can still need a different identity/category.
-            plans.push(ReplacementPlan {
-                range: a.range.clone(),
-                before: a.step.after.clone(),
-                after: identity.alias.as_str().into(),
-                category: identity.category,
-                identity: target,
-            });
-        }
-        plans.sort_by_key(|p| p.range.start);
-        Ok(MappingChange { plans, assignments })
+/// How many mentions `scope` acts on.
+fn reach(scope: Scope) -> Reach {
+    match scope {
+        Scope::This => Reach::Mention,
+        Scope::All => Reach::Entity,
     }
 }

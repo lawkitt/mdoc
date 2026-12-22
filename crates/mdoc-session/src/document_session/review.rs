@@ -18,7 +18,13 @@ pub(crate) mod words;
 
 pub(crate) use door::ReviewDoor;
 
-use crate::CoreError;
+use crate::{
+    App, CoreError,
+    review::{
+        PlanError, Replacing, Reverted, Reverting, apply_all_plans, keep_shifted,
+        not_a_name_shifted, occurrences,
+    },
+};
 pub use history::StepKind;
 pub(crate) use history::{Focus, Step};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
@@ -45,17 +51,6 @@ pub enum Scope {
     This,
     /// Every mention of its identity.
     All,
-}
-
-/// What reverted replacements become.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reverted {
-    /// Proposals again.
-    Proposed,
-    /// Kept as their originals.
-    Kept,
-    /// Not a name: excluded, shown nowhere.
-    NotAName,
 }
 
 /// What sits at a mention's range.
@@ -543,33 +538,16 @@ impl ReviewText {
         policy_before: Option<IdentitySnapshot>,
     ) -> Result<(), CoreError> {
         let before = self.history;
-        let review = &mut self.review;
-        // Staged without asking the door again: it did the action once,
-        // and keeps it (round 2, finding 2).
-        let staged = policy_before.as_ref().map(|old| {
-            let next = review.identity_snapshot();
-            review.stage_identity_snapshot(old.clone());
-            next
-        });
-        let added = review.prepare_replacements(plans);
+        let replacing = Replacing::new(&mut self.review, plans, policy_before);
         let edits: Vec<_> = plans
             .iter()
             .map(|p| (p.range.clone(), p.after.to_string()))
             .collect();
         if let Err(error) = self.commit_edits(&edits) {
-            // Not committed: the door takes the action back.
-            if let (Some(old), Some(next)) = (policy_before, staged) {
-                self.review.stage_identity_snapshot(next);
-                self.review.restore_identity_snapshot(old);
-            }
+            replacing.abandon(&mut self.review);
             return Err(error);
         }
-        let review = &mut self.review;
-        if let (Some(old), Some(next)) = (policy_before, staged) {
-            review.stage_identity_snapshot(next);
-            review.commit_identity_snapshot(before, self.history, old);
-        }
-        review.commit_replacements(self.history, added);
+        replacing.settle(&mut self.review, before, self.history);
         Ok(())
     }
 
@@ -602,19 +580,10 @@ impl ReviewText {
                 "Document changed. Review the replacement again.",
             ));
         }
-        let edits = if reverted == Reverted::NotAName {
-            self.review.reversion_edits_to_originals(&self.text, ids)
-        } else {
-            self.review.reversion_edits(&self.text, ids)
-        }
-        .map_err(CoreError::review)?;
-        let restored = self.review.prepare_restore(&edits);
-        self.commit_edits(&edits)?;
-        match reverted {
-            Reverted::Kept => self.review.commit_restore(self.history, restored),
-            Reverted::NotAName => self.review.commit_not_a_name(self.history, restored),
-            Reverted::Proposed => self.review.commit_unapply(self.history, restored),
-        }
+        let reverting = Reverting::new(&mut self.review, &self.text, ids, reverted)
+            .map_err(CoreError::review)?;
+        self.commit_edits(reverting.edits())?;
+        let edits = reverting.settle(&mut self.review, self.history);
         self.refresh();
         Ok(edits)
     }
@@ -659,20 +628,7 @@ impl ReviewText {
 
     /// Pending mentions (variant, range) and applied ids of `identity`.
     fn occurrences(&self, identity: u64) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
-        let review = &self.review;
-        let pending = review
-            .candidates()
-            .iter()
-            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity))
-            .map(|c| (c.variant, c.range.clone()))
-            .collect();
-        let applied = review
-            .applied()
-            .iter()
-            .filter(|a| a.step.identity == identity)
-            .map(|a| a.id)
-            .collect();
-        (pending, applied)
+        occurrences(App::Phone, &self.review, identity)
     }
 
     fn mention(&self, range: &Range<usize>) -> Result<At, CoreError> {
@@ -900,19 +856,10 @@ impl ReviewText {
 
     fn replace_all_now(&mut self) -> Result<(), CoreError> {
         self.name_finds()?;
-        let mut plans = self
-            .review
-            .alias_corrections(&self.text)
-            .map_err(CoreError::review)?;
-        plans.extend(
-            self.review
-                .pending_plans(&self.text, &HashMap::new())
-                .map_err(CoreError::review)?,
-        );
-        plans.sort_by_key(|p| p.range.start);
-        if plans.windows(2).any(|p| p[0].range.end > p[1].range.start) {
-            return Err(CoreError::review("Candidates overlap. Review them again."));
-        }
+        let plans = apply_all_plans(&self.review, &self.text).map_err(|error| match error {
+            PlanError::Overlap => CoreError::review("Candidates overlap. Review them again."),
+            PlanError::Refused(why) => CoreError::review(why),
+        })?;
         if !plans.is_empty() {
             self.commit_plans(&plans, None)?;
         }
@@ -974,29 +921,7 @@ impl ReviewText {
             return Ok(());
         }
         let edits = self.revert_applied(&applied.into_iter().collect(), Reverted::NotAName)?;
-        let shift_of = |range: &Range<usize>| -> isize {
-            edits
-                .iter()
-                .filter(|(r, _)| r.end <= range.start)
-                .map(|(r, text)| text.len() as isize - r.len() as isize)
-                .sum()
-        };
-        let shifted = |range: Range<usize>| {
-            let shift = shift_of(&range);
-            range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
-        };
-        let pending: Vec<_> = pending
-            .into_iter()
-            .map(|(variant, range)| (variant, shifted(range)))
-            .collect();
-        let kept: HashSet<_> = kept
-            .into_iter()
-            .map(|(start, end)| {
-                let r = shifted(start..end);
-                (r.start, r.end)
-            })
-            .collect();
-        self.review.not_a_name_mentions(pending, &kept);
+        not_a_name_shifted(&mut self.review, pending, &kept, &edits);
         Ok(())
     }
 
@@ -1036,22 +961,7 @@ impl ReviewText {
             return Ok(());
         }
         let edits = self.revert_applied(&applied.into_iter().collect(), Reverted::Kept)?;
-        let shifted: Vec<_> = pending
-            .into_iter()
-            .map(|(variant, range)| {
-                let shift: isize = edits
-                    .iter()
-                    .filter(|(r, _)| r.end <= range.start)
-                    .map(|(r, text)| text.len() as isize - r.len() as isize)
-                    .sum();
-                (
-                    variant,
-                    range.start.saturating_add_signed(shift)
-                        ..range.end.saturating_add_signed(shift),
-                )
-            })
-            .collect();
-        self.review.keep_mentions(shifted);
+        keep_shifted(&mut self.review, pending, &edits);
         Ok(())
     }
 }

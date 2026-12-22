@@ -12,6 +12,7 @@ mod exits;
 pub mod file_names;
 pub mod jobs;
 pub mod projects;
+pub mod review;
 pub mod setup;
 pub mod text;
 pub mod vault;

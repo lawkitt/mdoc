@@ -4,7 +4,7 @@ use super::Popup;
 use crate::review::text;
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, px};
-use mdoc_pii::{Category, names::NameId, tracking::ReplacementPlan};
+use mdoc_pii::{Category, names::NameId};
 use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 mod actions;
@@ -17,7 +17,7 @@ mod panel_rows;
 mod popup;
 mod selection_menu;
 mod share;
-pub(super) use popup::Scope;
+pub(super) use mdoc_session::review::{Applying, MappingAction, Reach as Scope};
 mod popup_render;
 
 /// What the workspace popup edits: a whole entity after a mapping change, or
@@ -527,38 +527,6 @@ impl MappingUi {
         }
     }
 }
-#[derive(Clone)]
-pub(super) enum MappingAction {
-    Rename(u64, String),
-    Category(u64, Category),
-    Owner(u64, Option<u64>),
-    Merge(u64, u64),
-    AssignCandidate(u64, Range<usize>, Option<u64>),
-    AssignApplied(u64, Option<u64>),
-    Scoped {
-        identity: u64,
-        ranges: Vec<Range<usize>>,
-        target: Option<u64>,
-        alias: Option<String>,
-        category: Option<Category>,
-        /// How many mentions the user acts on: one decides nothing for
-        /// another, also when it is the only one.
-        scope: Scope,
-    },
-}
-/// Pending mentions a mapping change also applies, as source ranges.
-#[derive(Clone)]
-pub(super) enum Applying {
-    Nothing,
-    All,
-    Ranges(std::collections::HashSet<(usize, usize)>),
-}
-/// Text corrections and occurrence assignments staged by one mapping change.
-struct MappingChange {
-    plans: Vec<ReplacementPlan>,
-    assignments: Vec<(Range<usize>, u64)>,
-}
-
 /// The pair of ids `a` and `b`, the lesser first.
 fn ordered(a: &str, b: &str) -> (NameId, NameId) {
     if a <= b {

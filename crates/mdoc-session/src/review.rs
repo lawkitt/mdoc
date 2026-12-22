@@ -1,0 +1,13 @@
+//! What a review action does, whatever holds the text: the desktop's editor
+//! or the phones' own line of states. An action stages its change here and
+//! gets back the edits to make; the app makes them in its text as one Undo
+//! step, tells its review of them, and settles the change on the state that
+//! step made.
+mod mapping;
+mod replace;
+
+pub use mapping::{Applying, MappingAction, MappingError, Reach, Staged, stage};
+pub use replace::{
+    PlanError, Replacing, Reverted, Reverting, apply_all_plans, carried, keep_shifted,
+    not_a_name_shifted, occurrences,
+};

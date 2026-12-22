@@ -8,6 +8,7 @@ use super::{
 use crate::document::DocumentView;
 use gpui::{App, Context, FocusHandle, Focusable, Window, px};
 use mdoc_pii::{Category, IdentitySnapshot, Review, tracking::ReplacementPlan};
+use mdoc_session::review::Replacing;
 use mdoc_store::settings;
 use std::ops::Range;
 
@@ -909,16 +910,10 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         let before = self.editor.read(cx).history_id();
-        let review = &mut self.pii.review;
-        // Staged without asking the door again: it did the action once,
-        // and keeps it (#1632's review, round 2, finding 2).
-        let staged = policy_before.as_ref().map(|old| {
-            let next = review.identity_snapshot();
-            review.stage_identity_snapshot(old.clone());
-            next
-        });
-        let added = review.prepare_replacements(plans);
-        let flash: std::collections::HashSet<_> = added.iter().map(|a| APPLIED_ID | a.id).collect();
+        let replacing = Replacing::new(&mut self.pii.review, plans, policy_before);
+        let flash: std::collections::HashSet<_> = (replacing.added().iter())
+            .map(|a| APPLIED_ID | a.id)
+            .collect();
         let edits: Vec<_> = plans
             .iter()
             .map(|p| (p.range.clone(), p.after.to_string()))
@@ -932,22 +927,13 @@ impl DocumentView {
             }
         });
         if !committed {
-            // Not committed: the door takes the action back.
-            if let (Some(old), Some(next)) = (policy_before, staged) {
-                self.pii.review.stage_identity_snapshot(next);
-                self.pii.review.restore_identity_snapshot(old);
-            }
+            replacing.abandon(&mut self.pii.review);
             return None;
         }
         let transaction = self.editor.read(cx).last_transaction().cloned().unwrap();
         self.pii_transaction(&transaction, cx);
         let after = self.editor.read(cx).history_id();
-        let review = &mut self.pii.review;
-        if let (Some(old), Some(next)) = (policy_before, staged) {
-            review.stage_identity_snapshot(next);
-            review.commit_identity_snapshot(before, after, old);
-        }
-        review.commit_replacements(after, added);
+        replacing.settle(&mut self.pii.review, before, after);
         self.flash_applied(flash, cx);
         self.roll_replaced(&edits, &source, cx);
         Some(after)

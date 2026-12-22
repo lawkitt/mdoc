@@ -389,6 +389,21 @@ pub(super) fn held_or(error: String, alias: &str) -> String {
     }
 }
 
+/// Why a mapping change was refused.
+pub(super) fn mapping_refused(error: mdoc_session::review::MappingError) -> String {
+    use mdoc_session::review::MappingError as E;
+    match error {
+        E::EntityGone => ENTITY_NO_LONGER_AVAILABLE.into(),
+        E::IdentityGone => IDENTITY_NO_LONGER_AVAILABLE.into(),
+        E::CandidateChanged => CANDIDATE_CHANGED.into(),
+        E::ReplacementChanged => REPLACEMENT_CHANGED.into(),
+        E::ReplacementGone => REPLACEMENT_NO_LONGER_AVAILABLE.into(),
+        E::AliasHeld(alias) => alias_held(alias),
+        E::Alias { alias, why } => held_or(why, &alias),
+        E::Refused(why) => why,
+    }
+}
+
 // ---- The Inspector's tabs and Share ------------------------------------------------------------
 
 /// The Review tab's label: how many names still wait for a decision, none

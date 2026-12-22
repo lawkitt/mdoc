@@ -16,4 +16,12 @@ impl App {
     pub(crate) fn undo_deletes_the_new_project(self) -> bool {
         self == Self::Desktop
     }
+
+    /// Line 6, Keep, Not a name, Category or Rename for all of a name, with
+    /// a lone mention that may be another person's. Desktop: that mention is
+    /// left out, and waits for its own answer. Phone: it goes with the rest
+    /// (#2043).
+    pub(crate) fn leaves_a_doubtful_mention_out(self) -> bool {
+        self == Self::Desktop
+    }
 }
