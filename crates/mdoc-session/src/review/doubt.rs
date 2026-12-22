@@ -61,14 +61,20 @@ pub fn answer_doubt(
             review.merge_identity(separate, mention.identity)?;
         }
     }
-    for range in theirs {
-        let moved = (review.candidates().iter()).any(|c| {
-            c.range == range
-                && review.occurrence_identity(c.variant, &c.range) != Some(mention.identity)
-        });
-        if moved {
-            review.commit_assignment(at, range, mention.identity);
-        }
+    let pins: Vec<_> = (theirs.into_iter())
+        .filter(|range| {
+            (review.candidates().iter()).any(|c| {
+                c.range == *range
+                    && review.occurrence_identity(c.variant, &c.range) != Some(mention.identity)
+            })
+        })
+        .map(|range| (range, mention.identity))
+        .collect();
+    // The name takes the words it is pinned to, or the document could not
+    // be saved once they are replaced: another one may have corrected them.
+    review.give_moved(&[], &pins)?;
+    for (range, identity) in pins {
+        review.commit_assignment(at, range, identity);
     }
     Ok(variant)
 }

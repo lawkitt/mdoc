@@ -1,7 +1,7 @@
 //! #2043: a lone surname that may be another person's ("Bennett" in "Daniel
 //! Bennett" beside Maya Bennett) waits for its own answer, whatever is done
 //! to all of the known person.
-use super::*;
+use super::{play::Letters, *};
 use crate::document_session::review::Scope;
 use crate::document_session::snapshot::MentionState::Proposed;
 
@@ -102,4 +102,33 @@ fn a_rename_leaves_a_doubtful_surname_out() {
     session.review(rename).unwrap();
     let after = session.review(ReviewAction::ReplaceAll).unwrap();
     assert!(after.text.contains("Daniel Bennett,"), "{}", after.text);
+}
+
+/// A letter answered after another one corrected her name can still be
+/// saved, and opens with its aliases.
+#[test]
+fn an_answer_after_a_correction_elsewhere_is_saved() {
+    for same in [true, false] {
+        let mut letters = Letters::new();
+        letters.write("A", TEXT);
+        letters.play("A", "scan Maya Bennett").unwrap();
+        // Closed while the other letter corrects her.
+        let closed = letters.open.remove("A").unwrap();
+        let id = closed.save_into_vault(letters.vault.clone()).unwrap().id;
+        letters.write("B", "Maya Bennett met Ann Lee.");
+        letters.play("B", "scan Maya Bennett").unwrap();
+        letters.play("B", "fix Maya Bennett|Maya").unwrap();
+        let session = reopened(&letters.vault, &id).0;
+        letters.open.insert("A".into(), session.clone());
+        let view = session.snapshot().unwrap();
+        let mention = (view.mentions.iter()).find(|m| m.doubt.is_some());
+        let mention = mention.unwrap().id;
+        (session.review(ReviewAction::AnswerDoubt { mention, same })).unwrap();
+        letters.play("A", "all").unwrap();
+        let text = letters.open["A"].snapshot().unwrap().text;
+        assert!(!text.contains("Daniel"), "same {same}: {text}");
+        letters.play("A", "reopen").unwrap();
+        let again = letters.open["A"].snapshot().unwrap().text;
+        assert_eq!(again, text, "same {same}");
+    }
 }
