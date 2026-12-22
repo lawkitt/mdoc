@@ -229,7 +229,7 @@ const KNOWN: [(&str, &str, u32); 15] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 31] = [
+const FIXED: [(&str, u32); 33] = [
     // Undo put a mark its step had lifted where the step's own edits had
     // moved it: the letter no longer opened, or the next read panicked.
     (
@@ -410,6 +410,18 @@ const FIXED: [(&str, u32); 31] = [
         "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all / A: rename Lee|Bob \
          / A: copy",
         2016,
+    ),
+    // The walk's own: an edited reply was held to the words of its save,
+    // which Fix the words or an Undo had changed since.
+    (
+        "A: draft Leeds|Dee = Dee met 12 Harbour Street, Leeds. / A: copy / A: reply 1 \
+         / A: fix Leeds|12 Harbour Street, Leeds / A: edit 0",
+        2007,
+    ),
+    (
+        "A: draft Kim|Lee Kim = Lee Kim ran. Lee sat. / A: copy / A: hand / A: new Lee Kim \
+         / A: reply 3 / A: undo / A: edit 0",
+        2007,
     ),
 ];
 
@@ -1475,6 +1487,7 @@ impl Walk {
                 };
                 let markdown = format!("{} Then {added} paid.", saved.markdown);
                 let from = mdoc_vault::SharedFrom::from(&saved.from);
+                let before = vault.store().restore_reply(&saved.id);
                 let edited = (vault.store()).update_shared_reply(
                     &saved.id,
                     &from,
@@ -1492,21 +1505,30 @@ impl Walk {
                 if read.len() != aliases.len() {
                     return Err(("the text stays", format!("{aliases:?} read {read:?}")));
                 }
-                // Each token the edit left alone keeps what it read, but a
-                // forgotten person; the new one reads as a new reply would.
+                // Each token the edit left alone keeps what it read just
+                // before, but a forgotten person: the words it was saved
+                // with, or others its own name has since (names-replies.md,
+                // Restoring). The new one reads as a new reply would.
+                let before = split_reply(&before.unwrap().text);
                 let (by, reply_place) = self.reply_place(saved, letter);
+                let table = self.table(&reply_place);
                 for (i, alias) in saved.aliases.iter().enumerate() {
-                    let dead = (saved.bound[i].as_ref()).is_some_and(|id| {
-                        self.dead_in(&reply_place, &table_of(self, &reply_place), id)
-                    });
+                    let id = saved.bound[i].as_ref();
+                    let dead = id.is_some_and(|id| self.dead_in(&reply_place, &table, id));
                     let want = match dead {
                         true => alias.as_str(),
-                        false => saved.read[i].as_str(),
+                        false => before[i].as_str(),
                     };
-                    if read[i] != want {
+                    let whose = id.and_then(|id| root(&table, id));
+                    let its_words = whose.is_some()
+                        && (table.iter())
+                            .filter(|name| root(&table, &name.id) == whose)
+                            .flat_map(|name| &name.wordings)
+                            .any(|(_, words)| **words == *want);
+                    if read[i] != want || !dead && want != saved.read[i] && !its_words {
                         let what = format!(
-                            "{alias} read {:?}, now {:?} after an edit",
-                            saved.read[i], read[i]
+                            "{alias} read {:?}, then {:?}, now {:?} after an edit",
+                            saved.read[i], before[i], read[i]
                         );
                         return Err(("an edit keeps what its reply read", what));
                     }
@@ -2361,11 +2383,6 @@ fn root(table: &[NameView], id: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// The table `place` reads now, for a closure that holds the walk.
-fn table_of(walk: &Walk, place: &str) -> Vec<NameView> {
-    walk.table(place)
 }
 
 /// The words an exit may not send of `words`: all of it, and each lone
