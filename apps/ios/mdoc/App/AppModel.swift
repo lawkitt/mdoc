@@ -276,6 +276,9 @@ final class AppModel {
             documents.model(for: id)?.showStoredOriginal()
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
+        case .joined(let id):
+            // The core's text changed under the one shown (#2040).
+            documents.model(for: id)?.refresh()
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription

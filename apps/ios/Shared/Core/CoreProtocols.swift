@@ -104,6 +104,9 @@ enum SaveEvent: Sendable {
     case saved(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
+    /// A save joined the import to its Project after an earlier try could
+    /// not: its names may show the Project's aliases now.
+    case joined(DocumentID)
 }
 
 extension Library {

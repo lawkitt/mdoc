@@ -665,6 +665,11 @@ final class RealLibrary: Library, @unchecked Sendable {
         }
     }
 
+    /// Whether a save of `id` waits for the phone to unlock.
+    fileprivate func holdsSave(of id: DocumentID) -> Bool {
+        lock.withLock { unsaved[id] != nil }
+    }
+
     /// Every document's taps saved now; the first failure is thrown once
     /// all were tried.
     func saveChanges() throws {
@@ -856,6 +861,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// An import whose text no save has written yet: its received files
     /// stay until one does.
     private var firstSaveOwed: Bool
+    /// The import could not join its Project: the save that joins it tells
+    /// the app.
+    private var joinFailed = false
     /// OCR began on this import and has not finished: the core keeps its
     /// finished pages, so recognition resumes with the rest.
     private var ocrStarted: Bool
@@ -1378,10 +1386,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     /// Saves, then opens the document again from the Vault: its names
     /// lined up with its Project's as they are now, so a name another
-    /// document added since is proposed. Undo starts afresh.
+    /// document added since is proposed. Undo starts afresh. Not while a
+    /// save waits for the phone to unlock: the Vault's text is the older
+    /// one, or none yet (#2040).
     func lineUpWithProject() throws -> DocumentSnapshot {
         try saveChanges()
-        guard let vaultID else { return snapshot() }
+        guard let vaultID, !library.holdsSave(of: id) else { return snapshot() }
         try holdingSave { try reopen(vaultID: vaultID, kind: nil) }
         return snapshot()
     }
@@ -1742,7 +1752,17 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     private func writing<T>(_ save: () throws -> T) throws -> T {
         let joining = lock.withLock { source == nil && savedID == nil ? chosenPlace.projectID : nil }
         if let joining {
-            _ = try core { try ffi.joinProject(vault: library.vault, projectId: joining) }
+            do {
+                _ = try core { try ffi.joinProject(vault: library.vault, projectId: joining) }
+            } catch {
+                lock.withLock { joinFailed = true }
+                throw error
+            }
+            let late = lock.withLock {
+                defer { joinFailed = false }
+                return joinFailed
+            }
+            if late { library.report(.joined(id)) }
         }
         ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
         do {

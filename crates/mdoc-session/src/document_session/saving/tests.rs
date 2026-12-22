@@ -585,3 +585,20 @@ fn a_first_save_tried_again_keeps_every_alias() {
     };
     assert_eq!(aliases(true), aliases(false));
 }
+
+/// A document no first save was tried of, and in no Project, is not an
+/// autosave's to make: its job saves it once it ends (#2040).
+#[test]
+fn an_autosave_makes_no_document_nobody_saved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = DocumentSession::in_vault(vault.clone());
+    session.import_text(LETTER.into(), "Letter".into()).unwrap();
+    let start = crate::TextRange { start: 0, end: 0 };
+    session.type_text(start, "Dear ".into()).unwrap();
+    assert_eq!(
+        session.save_pending_into_vault(vault.clone()).unwrap(),
+        None
+    );
+    assert!(vault.documents().is_empty());
+}
