@@ -66,6 +66,26 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// mdoc patch: localize the registered Window menu without replacing
+/// the object AppKit uses for its list of open windows.
+pub fn set_window_menu_title(title: &str) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let (Some(bar), Some(menu)) = (app.mainMenu(), app.windowsMenu()) else {
+        return;
+    };
+    let index = bar.indexOfItemWithSubmenu(Some(&menu));
+    if index != objc2_foundation::NSNotFound
+        && let Some(item) = bar.itemAtIndex(index)
+    {
+        let title = NSString::from_str(title);
+        menu.setTitle(&title);
+        item.setTitle(&title);
+    }
+}
+
 /// mdoc patch: the answer to `applicationShouldTerminate:`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminateReply {

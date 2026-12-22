@@ -269,6 +269,9 @@ impl Workspace {
         });
         let width = self.sidebar.reserved();
         let compact = self.sidebar.compact();
+        // The 48 pt rail ends inside the Mac traffic lights. Keep one
+        // uninterrupted surface behind the lights and the reader.
+        let seamless = cfg!(target_os = "macos") && compact;
         let duration = if temporary { REVEAL } else { SLIDE };
         let animation = || {
             Animation::new(duration)
@@ -284,6 +287,7 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+            .when(seamless, |v| v.bg(theme.palette().page))
             // One title group above both the clip and the resize grip.
             // Neither mounting nor animating a panel moves these targets.
             .child(
@@ -326,7 +330,11 @@ impl Workspace {
                             .id("sidebar-resize")
                             .when(cfg!(test), |v| v.debug_selector(|| "sidebar-resize".into()))
                             .absolute()
-                            .top_0()
+                            .top(px(if seamless {
+                                style::CARD_MARGIN + style::HEADER_HEIGHT
+                            } else {
+                                0.
+                            }))
                             .bottom_0()
                             .right(px(-RESIZE_GRIP))
                             .w(px(2. * RESIZE_GRIP))
@@ -363,6 +371,13 @@ impl Workspace {
         // This is a sibling of the card in paint order only. Its width
         // never changes the space reserved for the document or comparison.
         if let Some(list) = panel {
+            // Fade the Mac title group together. Only slide the edge in
+            // the space beyond it, including when there is no rail.
+            let start = if cfg!(target_os = "macos") {
+                style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH
+            } else {
+                width
+            };
             let layer = div()
                 .id("sidebar-overlay")
                 .absolute()
@@ -392,8 +407,10 @@ impl Workspace {
                         animation(),
                         move |v, delta| {
                             let progress = if collapsing { 1. - delta } else { delta };
-                            v.w(px(width + (panel_width - width) * progress))
-                                .when(collapsing, |v| v.opacity(progress))
+                            v.w(px(start + (panel_width - start) * progress))
+                                .when(collapsing || cfg!(target_os = "macos"), |v| {
+                                    v.opacity(progress)
+                                })
                         },
                     )
                     .into_any_element()

@@ -48,6 +48,7 @@ pub(crate) use window::*;
 
 pub use platform::{
     MacPlatform, TerminateReply, reply_to_should_terminate, set_should_terminate_handler,
+    set_window_menu_title,
 };
 // mdoc patch: concealed clipboard text (see pasteboard.rs).
 pub use pasteboard::CONCEALED_CLIPBOARD_METADATA;

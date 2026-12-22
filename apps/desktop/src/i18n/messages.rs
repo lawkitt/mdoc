@@ -763,6 +763,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "देखें",
             "보기",
         ],
+        "Window" => &[
+            "Окно",
+            "Ventana",
+            "Janela",
+            "Fenêtre",
+            "Fenster",
+            "窗口",
+            "ウインドウ",
+            "विंडो",
+            "윈도우",
+        ],
         "About mdoc" => &[
             "О программе mdoc",
             "Acerca de mdoc",
