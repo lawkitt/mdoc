@@ -4,6 +4,7 @@ Status: Accepted, 2026-11-24. Amended 2026-12-06 by Decision 50 (#1527):
 a names door action writes under the Vault's lock when issued, outside the
 window's writer, and its check is rule 3. The desktop's queued Project write
 of names goes; a Project's own fields change by one `update_project` job each.
+The writer and the bodies its jobs share are in `mdoc-session` (#1963).
 
 ## Why
 
