@@ -292,9 +292,16 @@ final class LibraryModel {
         return try library.createProject(named: Self.unusedName(name, among: projects.map(\.name)))
     }
 
-    func deleteProject(_ id: ProjectID, documents: ProjectDeletion) throws {
+    /// False, with nothing deleted, when it changed since `asked`.
+    func deleteProject(_ id: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
         defer { refresh() }
-        try library.deleteProject(id, documents: documents)
+        return try library.deleteProject(id, documents: documents, asked: asked)
+    }
+
+    /// What the lists show Project `id` holds now.
+    func contents(of id: ProjectID) -> ProjectContents {
+        ProjectContents(
+            documents: Set(documents(in: id).map(\.id)), replies: library.ownReplies(of: id))
     }
 
     /// Takes a wording off the Project's Always or Never list.

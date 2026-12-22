@@ -44,7 +44,7 @@ final class ProjectPageTests: XCTestCase {
         let letter = try XCTUnwrap(app.openModel)
         let text = letter.snapshot.markdown
         app.askToDeleteProject(seeded.ellison)
-        guard case .deleteProject(seeded.ellison) = app.navigator.presentation else {
+        guard case .deleteProject(seeded.ellison, _, _) = app.navigator.presentation else {
             return XCTFail("no question: \(String(describing: app.navigator.presentation))")
         }
 
@@ -76,11 +76,43 @@ final class ProjectPageTests: XCTestCase {
         XCTAssertEqual(app.library.documents(in: seeded.harbour).map(\.id), [seeded.tenancy])
     }
 
+    /// A reply or a document that came while the question was up: nothing is
+    /// deleted, whichever answer, and the question comes again for the
+    /// Project as it is now, each time (#2041).
+    func testDeleteProjectAsksAgainWhenItsContentsChanged() throws {
+        for documents in [ProjectDeletion.moveToUnfiled, .deleteDocuments] {
+            for reply in [true, false] {
+                let app = try app()
+                let before = try vault.documents().count
+                app.askToDeleteProject(seeded.ellison)
+                for _ in 0..<2 {
+                    let answered = try XCTUnwrap(app.navigator.presentation)
+                    if reply {
+                        _ = try projectReply(seeded.ellison)
+                    } else {
+                        _ = try seeded.library.importDocument(.text("Ann Lee"), title: "Late", into: seeded.ellison)
+                    }
+                    app.deleteProject(seeded.ellison, documents: documents)
+                    XCTAssertNotNil(app.library.project(seeded.ellison), "\(documents), reply \(reply)")
+                    XCTAssertEqual(try vault.documents().filter { $0.projectId == seeded.ellison.rawValue }.count, before)
+                    XCTAssertNotEqual(try XCTUnwrap(app.navigator.presentation, "it asks again").id, answered.id)
+                }
+
+                app.deleteProject(seeded.ellison, documents: documents)
+                XCTAssertNil(app.library.project(seeded.ellison))
+                XCTAssertNil(app.navigator.presentation)
+                XCTAssertTrue(app.library.documents(in: seeded.ellison).isEmpty)
+            }
+        }
+    }
+
     /// An import not read yet that was to join the deleted Project lands in
     /// Unfiled once it is read; with "Delete them" it goes too.
     func testAnImportNotReadYetFollowsItsProject() throws {
         let app = try app()
         let moved = try seeded.library.importDocument(.text(Letters.quotation), title: "Second quotation", into: seeded.ellison)
+        // The lists don't show it yet: the question takes it in first.
+        app.askToDeleteProject(seeded.ellison)
         app.deleteProject(seeded.ellison, documents: .moveToUnfiled)
         _ = try moved.recognize(observer: TestObserver())
         app.library.refresh()

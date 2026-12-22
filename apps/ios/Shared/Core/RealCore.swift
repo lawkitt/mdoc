@@ -421,18 +421,22 @@ final class RealLibrary: Library, @unchecked Sendable {
         let vaultID = try session.delete { [self] vaultID in
             if let vaultID {
                 try core { try vault.deleteDocument(id: vaultID) }
-            } else if let input = session.pendingInput {
-                // An import not yet read: OCR's kept pages go first, found by
-                // the source files' digests, then the files.
-                let kept = storage.url(.ocr).path
-                switch input {
-                case .file(let url, _): try core { try discardKeptImport(kept: kept, source: url.path) }
-                case .images(let urls): try core { try discardKeptImages(kept: kept, images: urls.map(\.path)) }
-                case .text: break
-                }
+            } else {
+                try discardKept(session)
             }
         }
         forget(document, vaultID: vaultID)
+    }
+
+    /// An import not yet read: OCR's kept pages go before its files do,
+    /// found by the source files' digests.
+    private func discardKept(_ session: RealSession) throws {
+        let kept = storage.url(.ocr).path
+        switch session.pendingInput {
+        case .file(let url, _): try core { try discardKeptImport(kept: kept, source: url.path) }
+        case .images(let urls): try core { try discardKeptImages(kept: kept, images: urls.map(\.path)) }
+        case .text, nil: break
+        }
     }
 
     /// A deleted or discarded document's session goes, with the save that
@@ -539,12 +543,20 @@ final class RealLibrary: Library, @unchecked Sendable {
         return lock.withLock { found.map { ids[$0.id] ?? DocumentID(rawValue: $0.id) } }
     }
 
+    func ownReplies(of projectID: ProjectID) -> Set<ReplyID> {
+        Set(vault.repliesOfProject(id: projectID.rawValue).map(ReplyID.init))
+    }
+
     /// Delete Project. Its documents' sessions follow as a move's and a
     /// delete's do: a moved one saves what its taps changed first and opens
-    /// again in Unfiled; a deleted one goes through `deleteDocument`, so
-    /// nothing saves it again. An import not read yet that was to join the
-    /// Project lands in Unfiled, or is deleted with the rest.
-    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws {
+    /// again in Unfiled; a deleted one ends, so nothing saves it again. An
+    /// import not read yet that was to join the Project lands in Unfiled,
+    /// or is deleted with the rest.
+    ///
+    /// Only what was `asked` about goes (#2041): the lists are compared
+    /// first, and the Vault compares its own again under its write lock,
+    /// where the Restore extension's replies land too.
+    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
         let id = projectID.rawValue
         // Even a delete that fails may have moved or deleted some.
         defer {
@@ -552,12 +564,38 @@ final class RealLibrary: Library, @unchecked Sendable {
             noteChange()
         }
         let (members, imports) = contents(of: id)
+        guard Set(members.map(\.1) + imports.map(\.id)) == asked.documents else { return false }
+        do {
+            try delete(id, documents, members: members, imports: imports, replies: asked.replies.map(\.rawValue))
+            return true
+        } catch is ProjectChanged {
+            return false
+        }
+    }
+
+    /// The Project holds other documents or replies than were asked about.
+    private struct ProjectChanged: Error {}
+
+    private func deleteAsked(_ id: String, _ documents: ProjectDocuments, members: [String], replies: [String]) throws {
+        guard try core({ try vault.deleteProjectWith(id: id, documents: documents, members: members, replies: replies) })
+        else { throw ProjectChanged() }
+    }
+
+    private func delete(
+        _ id: String, _ documents: ProjectDeletion, members: [(String, DocumentID)], imports: [RealSession],
+        replies: [String]
+    ) throws {
         switch documents {
         case .deleteDocuments:
-            for document in imports.map(\.id) + members.map(\.1) {
-                try deleteDocument(document)
+            // Every session ends with the one delete, or none does.
+            let open = lock.withLock { members.compactMap { sessions[$0.1] } }
+            try ending((open + imports)[...]) {
+                for session in imports where session.vaultID == nil { try discardKept(session) }
+                try deleteAsked(
+                    id, .delete, members: members.map(\.0) + imports.compactMap(\.vaultID), replies: replies)
             }
-            try core { try vault.deleteProject(id: id, documents: .delete) }
+            for (vaultID, document) in members { forget(document, vaultID: vaultID) }
+            for session in imports { forget(session.id, vaultID: session.vaultID) }
         case .moveToUnfiled:
             var open = lock.withLock { members.compactMap { vaultID, document in sessions[document].map { (vaultID, $0) } } }
             for (_, session) in open {
@@ -581,7 +619,8 @@ final class RealLibrary: Library, @unchecked Sendable {
                         // Their records land in Unfiled first: a stop before
                         // the Project goes leaves none naming it once gone.
                         try pending.place(leaving.map(\.id), in: nil)
-                        try core { try vault.deleteProject(id: id, documents: .moveToUnfiled) }
+                        let saved = imports.compactMap { session in leaving.contains { $0 === session } ? nil : session.vaultID }
+                        try deleteAsked(id, .moveToUnfiled, members: members.map(\.0) + saved, replies: replies)
                     } catch {
                         leaving.forEach { $0.rejoin(id) }
                         try? pending.place(leaving.map(\.id), in: id)
@@ -627,6 +666,13 @@ final class RealLibrary: Library, @unchecked Sendable {
                 session.reopenLater()
             }
         }
+    }
+
+    /// Runs `body`, a delete of all of `sessions`' documents, while none of
+    /// them saves; they end once it succeeds.
+    private func ending(_ sessions: ArraySlice<RealSession>, _ body: () throws -> Void) throws {
+        guard let first = sessions.first else { return try body() }
+        _ = try first.delete { _ in try ending(sessions.dropFirst(), body) }
     }
 
     /// Runs `body` while none of `sessions` saves.

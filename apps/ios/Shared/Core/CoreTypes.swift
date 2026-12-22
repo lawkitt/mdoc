@@ -126,6 +126,13 @@ struct ProjectDetails: Equatable, Sendable {
     static let empty = ProjectDetails(always: [], never: [])
 }
 
+/// What a Project held when its delete was asked about: its documents,
+/// imports waiting to join it included, and its own AI replies.
+struct ProjectContents: Hashable, Sendable {
+    var documents: Set<DocumentID> = []
+    var replies: Set<ReplyID> = []
+}
+
 /// What deleting a Project that has documents does with them (#1091
 /// Decision 9): the app asks.
 enum ProjectDeletion: Hashable, Sendable {

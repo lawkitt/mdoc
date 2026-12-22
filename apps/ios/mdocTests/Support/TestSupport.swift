@@ -228,3 +228,15 @@ func XCTAssertNeutralShareName(_ name: String, asFile: Bool = false, file: Stati
     let pattern = "^Document [0-9]+ – [0-9]{4}-[0-9]{2}-[0-9]{2}" + (asFile ? "\\.md$" : "$")
     XCTAssertNotNil(name.range(of: pattern, options: .regularExpression), "not a neutral share name: \(name)", file: file, line: line)
 }
+
+extension Library {
+    /// Delete Project answered with nothing changed since it was asked.
+    func deleteProject(_ project: ProjectID, documents: ProjectDeletion) throws {
+        let shown = snapshot()
+        let asked = ProjectContents(
+            documents: Set(shown.documents.filter { $0.projectID == project }.map(\.id)),
+            replies: ownReplies(of: project))
+        let deleted = try deleteProject(project, documents: documents, asked: asked)
+        XCTAssertTrue(deleted)
+    }
+}

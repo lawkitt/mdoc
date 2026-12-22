@@ -220,17 +220,33 @@ private struct ProjectDialogs: ViewModifier {
 
     /// The Project Delete Project… asks about, while it is there.
     private var deleting: ProjectSummary? {
-        guard case .deleteProject(let id) = navigator.presentation else { return nil }
+        guard case .deleteProject(let id, _, _) = navigator.presentation else { return nil }
         return app.library.project(id)
     }
 
-    private var isDeleting: Binding<Bool> {
-        navigator.isPresenting { if case .deleteProject = $0 { true } else { false } }
+    /// What it asks about, so what its counts show is what is deleted.
+    private var asked: ProjectContents {
+        guard case .deleteProject(_, let asked, _) = navigator.presentation else { return ProjectContents() }
+        return asked
+    }
+
+    /// The question's alerts, which take turns each time the Project changed
+    /// before the answer: one just answered can't show again, and its own
+    /// dismissal would take a question it matched.
+    private func isDeleting(turn: Int) -> Binding<Bool> {
+        navigator.isPresenting { if case .deleteProject(_, _, let round) = $0 { round % 2 == turn } else { false } }
+    }
+
+    /// What comes before the question's words when it asks again.
+    private var lead: String {
+        guard case .deleteProject(_, _, let round) = navigator.presentation, round > 0 else { return "" }
+        return String(
+            localized: "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now.")
+            + "\n\n"
     }
 
     func body(content: Content) -> some View {
         let deleting = deleting
-        let count = deleting.map { app.library.documents(in: $0.id).count } ?? 0
         content
             .alert("New Project", isPresented: navigator.isPresenting { if case .newProject = $0 { true } else { false } }) {
                 TextField("Name", text: $draft)
@@ -245,32 +261,66 @@ private struct ProjectDialogs: ViewModifier {
             .onChange(of: navigator.presentation?.id == Presentation.newProject.id) { _, shown in
                 if shown { draft = "" }
             }
+            .modifier(DeleteQuestion(app: app, project: deleting, asked: asked, lead: lead, isPresented: isDeleting(turn: 0)))
+            .modifier(DeleteQuestion(app: app, project: deleting, asked: asked, lead: lead, isPresented: isDeleting(turn: 1)))
+    }
+}
+
+/// "Delete “Smith v Jones”?": what becomes of its documents; `lead` comes
+/// before the question's words.
+private struct DeleteQuestion: ViewModifier {
+    let app: AppModel
+    let project: ProjectSummary?
+    let asked: ProjectContents
+    let lead: String
+    let isPresented: Binding<Bool>
+
+    private var count: Int { asked.documents.count }
+
+    /// " 2 saved AI replies will be permanently deleted…", as desktop says.
+    private var replies: String {
+        let n = asked.replies.count
+        guard n > 0 else { return "" }
+        let words = switch (n, count) {
+        case (1, 0): String(localized: "1 saved AI reply will be permanently deleted.")
+        case (_, 0): String(localized: "\(n) saved AI replies will be permanently deleted.")
+        case (1, 1): String(localized: "1 saved AI reply will be permanently deleted, even if you move the document to Unfiled.")
+        case (_, 1): String(localized: "\(n) saved AI replies will be permanently deleted, even if you move the document to Unfiled.")
+        case (1, _): String(localized: "1 saved AI reply will be permanently deleted, even if you move the documents to Unfiled.")
+        case (_, _): String(localized: "\(n) saved AI replies will be permanently deleted, even if you move the documents to Unfiled.")
+        }
+        return " " + words
+    }
+
+    func body(content: Content) -> some View {
+        content
             // A Project with documents: move them to Unfiled or delete
             // them; its own AI replies go either way (the maintainer's
             // answer on #1091).
             .alert(
-                Text("Delete “\(deleting?.name ?? "")”?"),
-                isPresented: count > 0 ? isDeleting : .constant(false),
-                presenting: deleting
+                Text("Delete “\(project?.name ?? "")”?"),
+                isPresented: count > 0 ? isPresented : .constant(false),
+                presenting: project
             ) { project in
                 Button("Move its documents to Unfiled") { app.deleteProject(project.id, documents: .moveToUnfiled) }
                 Button("Delete them", role: .destructive) { app.deleteProject(project.id, documents: .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text(count == 1
-                    ? "Its document can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way."
-                    : "Its \(count) documents can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way.")
+                Text(verbatim: lead + (count == 1
+                    ? String(localized: "Its document can move to Unfiled, or be deleted with it.")
+                    : String(localized: "Its \(count) documents can move to Unfiled, or be deleted with it.")) + replies)
             }
             // An empty Project asks plainly, as desktop does.
             .alert(
                 "Delete Project?",
-                isPresented: deleting != nil && count == 0 ? isDeleting : .constant(false),
-                presenting: deleting
+                isPresented: project != nil && count == 0 ? isPresented : .constant(false),
+                presenting: project
             ) { project in
                 Button("Delete", role: .destructive) { app.deleteProject(project.id, documents: .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}
             } message: { project in
-                Text("“\(project.name)” has no documents. Its names and its AI replies are deleted with it.")
+                Text(verbatim: lead + String(
+                    localized: "“\(project.name)” has no documents. Its names are deleted with it.") + replies)
             }
     }
 }

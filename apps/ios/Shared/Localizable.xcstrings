@@ -615,12 +615,6 @@
     "Import Again" : {
 
     },
-    "Its %lld documents can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way." : {
-
-    },
-    "Its document can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way." : {
-
-    },
     "Keeps the reply in mdoc with %@." : {
 
     },
@@ -1949,9 +1943,6 @@
     "Your edits to it will be lost." : {
 
     },
-    "“%@” has no documents. Its names and its AI replies are deleted with it." : {
-
-    },
     "“%@” is already in mdoc" : {
 
     },
@@ -1979,7 +1970,31 @@
     "%lld possible matches" : {
 
     },
+    "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now." : {
+
+    },
     "“%@” gets an alias of its own." : {
+
+    },
+    "1 saved AI reply will be permanently deleted." : {
+
+    },
+    "%lld saved AI replies will be permanently deleted." : {
+
+    },
+    "1 saved AI reply will be permanently deleted, even if you move the documents to Unfiled." : {
+
+    },
+    "%lld saved AI replies will be permanently deleted, even if you move the documents to Unfiled." : {
+
+    },
+    "Its document can move to Unfiled, or be deleted with it." : {
+
+    },
+    "Its %lld documents can move to Unfiled, or be deleted with it." : {
+
+    },
+    "“%@” has no documents. Its names are deleted with it." : {
 
     },
     "Is %@ the same person as %@?" : {
@@ -2001,6 +2016,12 @@
           }
         }
       }
+    },
+    "1 saved AI reply will be permanently deleted, even if you move the document to Unfiled." : {
+
+    },
+    "%lld saved AI replies will be permanently deleted, even if you move the document to Unfiled." : {
+
     }
   },
   "version" : "1.0"
