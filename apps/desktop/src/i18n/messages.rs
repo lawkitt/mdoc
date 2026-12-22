@@ -7580,7 +7580,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
         ],
         "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced." => {
             &[
-                "Имена из «{source}», которые остались бы видны полностью или частично в буфере обмена ({left}). Ничего не заменено, содержимое буфера не изменено.",
+                "Буфер обмена · {source} · Имена, которые остались бы видны полностью или частично ({left}). Ничего не заменено, содержимое буфера не изменено.",
                 "Nombres de {source} que seguirían visibles total o parcialmente en el portapapeles ({left}). No se ha sustituido nada y el portapapeles sigue igual.",
                 "Nomes de {source} que continuariam visíveis por inteiro ou em parte na área de transferência ({left}). Nada foi substituído e o conteúdo não foi alterado.",
                 "Noms de {source} qui resteraient visibles en tout ou en partie dans le presse-papiers ({left}). Aucun remplacement effectué. Contenu inchangé.",

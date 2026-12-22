@@ -1,7 +1,7 @@
 """Usage: python3 scripts/dev/desktop-copy.py [base] (Python 3 and Git).
 
-From the repo root, flag desktop copy added since base (default HEAD) and
-inconsistent catalog fields. Includes staged and unstaged edits.
+From the repo root, flag desktop copy added since the branch point and
+inconsistent catalog fields. With no base, check local edits only.
 Advisory only: dynamic keys need human review, and English fallbacks
 and diagnostic text may be intentional.
 """
@@ -36,7 +36,7 @@ for names, translations in re.findall(row, catalog):
 base = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
 diff = subprocess.check_output(
     ["git", "diff", "--no-ext-diff", "--no-color", "--dst-prefix=b/", "--diff-filter=d", "-U0",
-     "--end-of-options", base, "--", str(root)],
+     "--merge-base", "--end-of-options", base, "--", str(root)],
     encoding="utf-8",
 )
 changed = {}
@@ -56,20 +56,28 @@ for name in subprocess.check_output(
     if name.endswith(".rs"):
         changed[Path(name)] = None
 
+# Skip comments and Rust literals that could throw off the next quote.
+tokens = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])'|r(?P<hash>#+)".*?"(?P=hash)|"""
+    + rf"(?P<wording>{literal})",
+    re.DOTALL,
+)
 for path, lines in changed.items():
     if path.suffix != ".rs" or not path.is_file():
         continue
     if re.search(r"/(tests|headless_renders|i18n)[/.]|_tests\.rs$", path.as_posix()):
         continue
     source = path.read_text(encoding="utf-8")
-    for match in re.finditer(literal, source, re.DOTALL):
+    for match in tokens.finditer(source):
+        if match["wording"] is None:
+            continue
         number = source.count("\n", 0, match.start()) + 1
         span = range(number, number + match[0].count("\n") + 1)
         if lines is not None and lines.isdisjoint(span):
             continue
         text = re.sub(r"\\\n\s*", "", match[0])
         prefix = source[max(0, match.start() - 100):match.start()].rstrip()
-        if "//" in prefix.split("\n")[-1] or not re.search("[a-zA-Z]", text):
+        if not re.search("[a-zA-Z]", text):
             continue
         direct = re.search(
             r"\b(t|translate|phrase|localized|child|tooltip|placeholder|label|title)\($", prefix
