@@ -29,12 +29,8 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   open makes of it is in [names-wordings.md](names-wordings.md).
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
-- `restore` checks that every range and cue position lies on character
-  boundaries, that each list is in source order, that applied ranges do
-  not overlap and each holds a `valid_replacement`, and that every id is a
-  name of the table.
-- `UnknownName` and `Mismatch` open no review, and no save replaces a
-  review that did not open, because it is the only record of what the
+- `restore` opens no review that does not fit its text or names what the
+  table lacks, and no save replaces a review that did not open, because it is the only record of what the
   document's aliases stand for.
 - `render` gives, for each applied occurrence whose text is not the alias
   of the name it shows as, the edit that makes it so. A forgotten name
@@ -57,7 +53,7 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - So text that leaves a closed document carries the aliases its names
   show as now, and its stored text stays as it is (Decision 54).
 - An `owners` pair is read while its first name is no Person or
-  Organization and its second is one, as `set_owner` asks today; a merged
+  Organization and its second is one, as `set_owner` asks; a merged
   owner reads as the name it shows as.
 
 ## What a document may send written out
@@ -68,7 +64,7 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   `NamesNotReplaced`, with three exceptions.
 - Not a name is the document's own mark: a wording inside one of its
   Not a name exclusions is not counted, also when another document
-  replaces it, as today (`not_names_of`). It is the only wording of its
+  replaces it. It is the only wording of its
   table a document sends written out whatever other documents do.
 - An Unfiled document's Keep lets its text leave as written, whatever a
   reply names (#1429). In a Project a Keep is `NamesNotReplaced`.
@@ -88,8 +84,7 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - What may leave written out is an explicit choice (decision 11 of
   #1955): every other known wording blocks every exit that checks, Copy
   for AI, Share, the clipboard replace and the connector, whatever another
-  document or a reply does. Nothing is stored or read to excuse one; `left_off`,
-  `DocumentSummary.hidden` and Decisions 55 and 77 are gone.
+  document or a reply does. Nothing is stored or read to excuse one.
 - What the check counts as a whole wording, in capitals too, the review
   proposes, so a refusal always has a mention to act on, by Replace or Not
   a name (reader O on #2014). Inside a replaced occurrence it proposes

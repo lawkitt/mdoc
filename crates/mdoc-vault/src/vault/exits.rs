@@ -300,7 +300,7 @@ impl Vault {
     }
 
     /// What a reply to text shared from `from` is read by (#1955 decision
-    /// 9; docs/specs/names-replies.md, Where an alias came from), read with
+    /// 9; docs/specs/names-replies.md, Reading its tokens), read with
     /// the table it restores from now, under `.lock`: the records of that
     /// table's owner and of the documents it holds now, each once, with
     /// the document `from` names.

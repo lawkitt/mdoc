@@ -1,5 +1,5 @@
 //! One reader of a reply's aliases (#1955 decision 9 with corrections
-//! 2–8; docs/specs/names-replies.md, Where an alias came from). A reply's
+//! 2–8; docs/specs/names-replies.md, Reading its tokens). A reply's
 //! alias names whom the exit records that carried it agree on, read over
 //! the table T its place reads now, and no one where no record carried it
 //! or they disagree. Pure: the Vault, the desktop's reply box and the

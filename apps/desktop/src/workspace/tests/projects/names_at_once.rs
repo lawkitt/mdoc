@@ -599,7 +599,7 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
 /// there too (#1527 Decision 39).
 #[gpui::test]
 fn a_merge_into_a_name_another_member_lacks_comes_apart_on_undo(cx: &mut TestAppContext) {
-    // One category: the door links no two (names-actions.md, Merge).
+    // One category: the door links no two (names.md, The door).
     let names = [("Anna Petrova", Person)];
     let mut m = members(
         cx,
