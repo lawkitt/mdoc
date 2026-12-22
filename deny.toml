@@ -27,9 +27,6 @@ ignore = [
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained (merged into zbus 6). Linux only; clears with RUSTSEC-2026-0370." },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained (no safe upgrade). Transitive via gpui, its wgpu renderer, fontdb, docxide-pdf and pdf-inspector. Clears when upstreams move to skrifa; revisit at each gpui pull." },
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (no safe upgrade; jiff or time recommended). Transitive via lopdf and craft-doc-binary, and a direct dependency of mdoc; dropping ours alone does not clear it. Revisit at each lopdf pull." },
-    { id = "RUSTSEC-2026-0650", reason = "serde_json 1.0.154 stack-overflow DoS: crafted input skips the nesting limit when parsing Value. Reachable through the mdoc-mcp shim's JSON-RPC parse (raw_value unified from gpui in the packaging build); a crash of the shim, no data exposure. The fix (serde_json 1.0.157) was published 2026-12-07, inside the 14-day publish-age rule. Remove this and bump on 2026-12-21 (#1734); a release before then takes the bump first." },
-    { id = "RUSTSEC-2026-0649", reason = "serde_json 1.0.154: deserializing RawValue from a Map skips JSON validation. Not reachable: mdoc never deserializes RawValue. The fix (serde_json 1.0.157) was published 2026-12-07, inside the 14-day publish-age rule. Remove this and bump on 2026-12-21 (#1734)." },
-    { id = "RUSTSEC-2026-0659", reason = "serde_json 1.0.154: deserializing a map with `bool` keys from text can build a non-UTF-8 error message. Not reachable: mdoc deserializes no bool-keyed map. The fix (serde_json 1.0.156) was published 2026-12-06, inside the 14-day publish-age rule. Remove this and bump on 2026-12-21 (#1734)." },
 ]
 
 [licenses]
