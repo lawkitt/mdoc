@@ -18,7 +18,7 @@ use mdoc_vault::{NamesTable, Reply, ReplySummary, TableReplies, VaultError};
 use std::sync::Arc;
 
 /// Where the text a reply answers was shared from.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SharedFrom {
     /// A Project as a whole: its page.
     Project { id: String },
@@ -27,7 +27,7 @@ pub enum SharedFrom {
 }
 
 /// Whose a saved reply is: what it restores with.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReplyOwner {
     /// It restores with the Project's names.
     Project { id: String },
@@ -37,7 +37,7 @@ pub enum ReplyOwner {
 }
 
 /// A saved reply as lists show it; no text.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReplyInfo {
     pub id: String,
     pub owner: ReplyOwner,
@@ -49,7 +49,7 @@ pub struct ReplyInfo {
 }
 
 /// A saved reply with its text as received: aliases, not restored text.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SavedReply {
     pub info: ReplyInfo,
     pub markdown: String,
@@ -57,7 +57,7 @@ pub struct SavedReply {
 
 /// A name an alias may be given in one saved reply (#1785): a live group of
 /// the reply's table, under the wording it restores as.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplyChoice {
     pub name: String,
     pub wording: String,
@@ -67,12 +67,10 @@ pub struct ReplyChoice {
 /// documents and saves new replies, and writes nothing else. It never
 /// writes the manifest, not even one it finds stale or missing; the app
 /// takes a reply in through `Vault::refresh`.
-#[derive(uniffi::Object)]
 pub struct ReplyVault {
     store: mdoc_vault::ReplyHandle,
 }
 
-#[uniffi::export]
 impl Vault {
     /// Save `markdown`, an AI reply as received, for the place its text was
     /// shared from: a Project's, or an Unfiled document's. Each alias in it
@@ -176,12 +174,10 @@ impl Vault {
     }
 }
 
-#[uniffi::export]
 impl ReplyVault {
     /// The Vault in folder `root`, which the app made, sealed with `key`
     /// (32 bytes), for the Restore extension. A missing folder or another
     /// key is refused, and nothing is written.
-    #[uniffi::constructor]
     pub fn open(root: String, key: Vec<u8>) -> Result<Arc<Self>, CoreError> {
         let key = vault_key(&key)?;
         Ok(Arc::new(Self {

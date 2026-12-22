@@ -7,7 +7,7 @@ use crate::text::TextRange;
 use std::collections::HashMap;
 
 /// `mdoc_pii::Category`, as the platforms see it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Category {
     Person,
     Organization,
@@ -62,7 +62,7 @@ impl From<Category> for mdoc_pii::Category {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MentionState {
     /// A candidate waiting for Replace or Keep.
     Proposed,
@@ -73,7 +73,7 @@ pub enum MentionState {
 }
 
 /// One mention in the text, in source order.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mention {
     /// Byte range in `ReviewSnapshot::text`; transitions name mentions by it.
     pub range: TextRange,
@@ -90,7 +90,7 @@ pub struct Mention {
 }
 
 /// Where a document's review stands, as lists and the review bar show it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentPhase {
     /// Never scanned, nor proposed names some other way.
     Unscanned,
@@ -113,7 +113,7 @@ impl DocumentPhase {
 }
 
 /// One identity: an alias and the wordings it stands for.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IdentityRow {
     pub id: u64,
     pub alias: String,
@@ -136,7 +136,7 @@ pub struct IdentityRow {
 
 /// One row of the category menu: choosing `category` gives `alias`, or
 /// keeps the alias as it is when `None` (desktop's #179).
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CategoryChoice {
     pub category: Category,
     pub alias: Option<String>,
@@ -146,7 +146,7 @@ pub struct CategoryChoice {
 
 /// An undo step Undo or Redo reaches: the toast names it, and
 /// the bar moves to where it acted.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HistoryStep {
     pub kind: StepKind,
     /// "Replace · Riverside Holdings", "Same as · Maya Bennett".
@@ -163,7 +163,7 @@ pub struct HistoryStep {
 
 /// Two identities that look like one subject; linking them is
 /// the user's explicit choice.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LinkHint {
     pub from: u64,
     pub into: u64,
@@ -171,7 +171,7 @@ pub struct LinkHint {
     pub wording: String,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReviewSnapshot {
     pub title: String,
     /// An import's note as one line: the notice, then the counts. The apps

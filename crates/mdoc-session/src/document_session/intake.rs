@@ -20,7 +20,6 @@ use std::{
 /// doesn't rewrite (HEIC, TIFF) or a file it can't parse, which the phone's
 /// operating system then draws as an upright JPEG without metadata, or the
 /// phone refuses.
-#[uniffi::export]
 pub fn image_without_metadata(image: Vec<u8>) -> Option<Vec<u8>> {
     mdoc_import::image_pdf::without_metadata(&image)
 }

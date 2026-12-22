@@ -45,7 +45,7 @@ pub(super) struct FromVault {
 /// Where `save_into_vault` put the document.
 /// What lets a document leave that its review shows nothing to act on
 /// for ([`DocumentSession::written_out_remedy`]).
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WrittenOutRemedy {
     /// `wording`, a name its Project knows, leaves with only `alias`
     /// replaced inside it: Fix the words of `alias` to cover it.
@@ -56,7 +56,7 @@ pub enum WrittenOutRemedy {
     OtherAlias { alias: String },
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SavedVaultDocument {
     /// Its id in the Vault.
     pub id: String,
@@ -67,7 +67,7 @@ pub struct SavedVaultDocument {
 }
 
 /// What `save_pending_into_vault` saved.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SavedVaultChange {
     pub id: String,
     /// `None`: Unfiled.
@@ -78,7 +78,6 @@ fn changed_elsewhere() -> CoreError {
     CoreError::project("The document changed elsewhere. Open it again.")
 }
 
-#[uniffi::export]
 impl DocumentSession {
     /// Open the Vault document `id`: its review as it was saved, with no
     /// rescan, its names lined up with its Project's as they are now (a
@@ -498,7 +497,6 @@ impl DocumentSession {
 }
 
 /// A hand copy as its text was taken: the aliases it carried.
-#[derive(uniffi::Object)]
 pub enum HandCopy {
     Saved {
         document: String,

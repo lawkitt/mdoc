@@ -23,7 +23,7 @@ const SHOWN_AFTER_SECONDS: f64 = 60.;
 const FILE: &str = "detector-speed.json";
 
 /// The timed run's result on this device.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DetectorSpeed {
     /// Building the detector's sessions, which every scan does.
     pub load_seconds: f64,

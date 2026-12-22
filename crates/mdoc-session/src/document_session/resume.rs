@@ -8,7 +8,6 @@ use crate::CoreError;
 use mdoc_import::resume::KeptPages;
 use std::path::{Path, PathBuf};
 
-#[uniffi::export]
 impl DocumentSession {
     /// `import_file`, with a PDF's OCR keeping its finished pages in
     /// `kept`, a folder of the app's: after a cancel, or mdoc stopping,
@@ -67,14 +66,12 @@ impl DocumentSession {
 /// not completed (`DocumentSession::import_file_resuming`), when the user
 /// drops it. Call it before removing `source`: kept pages are found by the
 /// file's digest.
-#[uniffi::export]
 pub fn discard_kept_import(kept: String, source: String) -> Result<(), CoreError> {
     Ok(KeptPages::new(kept.into()).discard(Path::new(&source))?)
 }
 
 /// `discard_kept_import` for images imported together
 /// (`DocumentSession::import_images_resuming`), in the same order.
-#[uniffi::export]
 pub fn discard_kept_images(kept: String, images: Vec<String>) -> Result<(), CoreError> {
     let images: Vec<PathBuf> = images.into_iter().map(PathBuf::from).collect();
     Ok(KeptPages::new(kept.into()).discard_images(&images)?)

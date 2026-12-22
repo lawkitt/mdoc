@@ -178,7 +178,7 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
   one branch and lands as a few large PRs, reviewed by area; other lanes
   take only independent work.
 - Random walks: `just wrong-names`,
-  `MDOC_WALK_COUNT=10000 cargo test -p mdoc-ffi walk`.
+  `MDOC_WALK_COUNT=10000 cargo test -p mdoc-session walk`.
 - The [quarantine](specs/ci.md#quarantine) list is capped at 16: adding a
   test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).

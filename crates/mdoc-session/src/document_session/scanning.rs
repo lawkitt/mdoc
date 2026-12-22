@@ -16,7 +16,7 @@ use std::{
 /// The device's thermal state, in iOS's four steps. Android maps its
 /// statuses onto them: none nominal, light fair, moderate and severe
 /// serious, critical and worse critical.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Thermal {
     Nominal,
     Fair,

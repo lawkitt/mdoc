@@ -7,7 +7,7 @@
 //! `discard_if_empty_in_vault`).
 
 /// How a document began, when it began in mdoc.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DocumentOrigin {
     /// Imported, pasted or scanned, or a new document the user renamed.
     #[default]
@@ -29,7 +29,6 @@ const MAX_TITLE_CHARS: usize = 60;
 /// characters, cut at a word when it can be. Blank lines, fences and rules
 /// are passed over; a table row gives its cells. `None` when no line has
 /// words.
-#[uniffi::export]
 pub fn first_line_title(text: String) -> Option<String> {
     title_from(&text)
 }

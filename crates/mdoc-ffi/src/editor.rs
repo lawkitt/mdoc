@@ -25,16 +25,7 @@ use mdoc_editor_core::{Edit, EditResult};
 use mdoc_markdown::tables::Align;
 
 use crate::markdown::{MarkdownAlign, MarkdownTableStyle};
-use crate::text::TextRange;
-
-/// One replacement: the byte range it replaces and the new text. A change's
-/// edits are sorted, don't overlap, and are in the offsets of the text
-/// before any of them applies.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct EditorEdit {
-    pub range: TextRange,
-    pub text: String,
-}
+use crate::text::{EditorEdit, TextRange};
 
 /// What a command does: its edits (none for a caret move) and the selection
 /// after them, in the offsets of the edited text.
@@ -552,6 +543,81 @@ pub fn editor_visible_markers(text: String, selection: TextRange) -> Vec<TextRan
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document_session::{
+        Category, DocumentSession, MentionState, ReviewAction, ReviewSnapshot,
+    };
+
+    fn at(text: &str, needle: &str) -> TextRange {
+        let start = text.find(needle).unwrap() as u64;
+        TextRange {
+            start,
+            end: start + needle.len() as u64,
+        }
+    }
+
+    /// A column added to or taken from a table leaves the other cells' names
+    /// as they are: replaced mentions, not bare aliases, through Undo and
+    /// Redo.
+    #[test]
+    fn column_commands_keep_the_tables_names() {
+        use crate::editor::{EditorTableCommand, editor_table_command};
+        let text = "| Who | For | When |\n| --- | --- | --- |\n| Ann Lee | Northwind Ltd | May |\n\nAnn Lee signed.\n";
+        // Each replaced mention's text and its real name.
+        let names = |snapshot: &ReviewSnapshot| -> Vec<(String, String)> {
+            (snapshot.mentions.iter())
+                .filter(|m| m.state == MentionState::Replaced)
+                .map(|m| {
+                    let range = m.range.start as usize..m.range.end as usize;
+                    (snapshot.text[range].to_owned(), m.original.clone())
+                })
+                .collect()
+        };
+        let pair = |alias: &str, name: &str| (alias.to_owned(), name.to_owned());
+        let (ann, org) = (pair("PERSON_1", "Ann Lee"), pair("ORG_1", "Northwind Ltd"));
+        let all = [ann.clone(), org, ann.clone()];
+        for (command, row, left) in [
+            (
+                EditorTableCommand::InsertColumnLeft,
+                "| PERSON_1 |  | ORG_1 | May |",
+                &all[..],
+            ),
+            (
+                EditorTableCommand::InsertColumnRight,
+                "| PERSON_1 | ORG_1 |  | May |",
+                &all[..],
+            ),
+            (
+                EditorTableCommand::DeleteColumn,
+                "| PERSON_1 | May |",
+                &[ann.clone(), ann.clone()][..],
+            ),
+        ] {
+            let session = DocumentSession::new();
+            session.import_text(text.into(), "Deal".into()).unwrap();
+            for (name, category) in [
+                ("Ann Lee", Category::Person),
+                ("Northwind Ltd", Category::Organization),
+            ] {
+                session
+                    .add_selection(at(text, name), Some(category))
+                    .unwrap();
+            }
+            let replaced = session.replace_all().unwrap();
+            assert_eq!(names(&replaced), all);
+            let caret = at(&replaced.text, "ORG_1");
+            let change = editor_table_command(replaced.text.clone(), caret, command).unwrap();
+            session.format_text(change.edits).unwrap();
+            let edited = session.discover().unwrap();
+            assert!(edited.text.contains(row), "{command:?}: {}", edited.text);
+            assert_eq!(names(&edited), left, "{command:?}");
+            let undone = session.review(ReviewAction::Undo).unwrap();
+            assert_eq!(undone.text, replaced.text);
+            assert_eq!(names(&undone), all, "{command:?} undone");
+            let redone = session.review(ReviewAction::Redo).unwrap();
+            assert_eq!(redone.text, edited.text);
+            assert_eq!(names(&redone), left, "{command:?} redone");
+        }
+    }
 
     fn caret(offset: u64) -> TextRange {
         TextRange {

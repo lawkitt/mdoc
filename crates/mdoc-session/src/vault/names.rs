@@ -9,7 +9,7 @@ use mdoc_vault::{Owner, VaultError, VaultNames};
 use std::sync::Arc;
 
 /// One name of a Project's table.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableName {
     pub id: String,
     pub alias: String,
@@ -45,7 +45,7 @@ impl From<NameView> for TableName {
 
 /// Why the names refused an action: it changed nothing. Named apart from
 /// the app's own `NameRefusal`, which Swift's tests would find ambiguous.
-#[derive(Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TableRefusal {
     /// Another name holds the alias, or held it (Decision 27).
     #[error("{alias} is another name's alias, given to it or used before.")]
@@ -98,7 +98,6 @@ impl From<VaultError> for TableRefusal {
     }
 }
 
-#[uniffi::export]
 impl Vault {
     /// Project `project_id`'s names, forgotten ones too, in the order they
     /// were made.

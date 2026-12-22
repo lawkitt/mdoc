@@ -4641,17 +4641,14 @@ name = "mdoc-ffi"
 version = "0.1.0"
 dependencies = [
  "craft-offcrypto",
- "mdoc-detect",
  "mdoc-editor-core",
  "mdoc-history",
  "mdoc-import",
  "mdoc-markdown",
  "mdoc-pii",
- "mdoc-store",
+ "mdoc-session",
  "mdoc-vault",
- "serde",
  "serde_json",
- "thiserror 2.0.21",
  "uniffi",
 ]
 
@@ -4730,6 +4727,22 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "mdoc-session"
+version = "0.1.0"
+dependencies = [
+ "mdoc-detect",
+ "mdoc-history",
+ "mdoc-import",
+ "mdoc-markdown",
+ "mdoc-pii",
+ "mdoc-store",
+ "mdoc-vault",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -29,7 +29,7 @@ pub(super) enum Run {
 
 /// What one typed edit did, for the edit view: small, since it comes back
 /// on every keystroke (the full snapshot follows the typing pause).
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Typed {
     /// The text's revision after the edit (`ReviewSnapshot::text_revision`).
     pub text_revision: u64,

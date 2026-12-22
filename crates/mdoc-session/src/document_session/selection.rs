@@ -8,7 +8,7 @@ use mdoc_pii::{restore::RestoreMap, selection};
 use std::sync::{Arc, atomic::Ordering};
 
 /// What a selection holds: its copy menu, and whether its copy is marked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionCheck {
     /// Scanned and unchanged since, no proposal in it, no name its Project
     /// knows written out: Copy, unmarked.
@@ -44,7 +44,7 @@ impl From<selection::SelectionCheck> for SelectionCheck {
 }
 
 /// What `replace_selection` did.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SelectionReplaced {
     pub snapshot: ReviewSnapshot,
     /// The selection in the snapshot's text, widened over a proposal
@@ -55,7 +55,6 @@ pub struct SelectionReplaced {
     pub replaced: u64,
 }
 
-#[uniffi::export]
 impl DocumentSession {
     /// What `range` (UTF-8 offsets in the snapshot's text) holds. Clean
     /// when the document was scanned (below the floor, names decided by

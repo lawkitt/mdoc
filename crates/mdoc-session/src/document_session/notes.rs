@@ -8,7 +8,6 @@
 use super::{DocumentSession, no_document};
 use crate::CoreError;
 
-#[uniffi::export]
 impl DocumentSession {
     /// The document's notes as typed; empty when it has none or no
     /// document is read.

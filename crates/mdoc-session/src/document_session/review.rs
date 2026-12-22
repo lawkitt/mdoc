@@ -37,7 +37,7 @@ pub use typing::Typed;
 
 /// Where a decision or an identity change reaches (the review sheet's
 /// scope chip).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// Just this mention.
     This,

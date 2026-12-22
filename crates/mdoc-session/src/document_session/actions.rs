@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 /// One review action. Mentions are named by `Mention::id`, identities by
 /// `IdentityRow::id`.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ReviewAction {
     Replace {
         mention: u64,
@@ -99,7 +99,7 @@ pub enum ReviewAction {
 }
 
 /// A wording to propose, and its category.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProposedName {
     pub wording: String,
     pub category: Category,
@@ -108,7 +108,7 @@ pub struct ProposedName {
 /// What Copy for AI and Share need from the session: its refusal while
 /// proposals are pending, and the shared file's name. The text the apps
 /// send is the Vault's checked text (`Vault::text_for_ai`), never `text`.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HandOff {
     /// The alias-only note, then the session's text (`copy_for_ai`),
     /// unchecked against the Project's names: not what leaves.
@@ -119,7 +119,7 @@ pub struct HandOff {
 }
 
 /// What the session holds, without a snapshot.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SessionInfo {
     pub title: String,
     pub project_id: Option<String>,
@@ -133,7 +133,7 @@ pub struct SessionInfo {
 
 /// What Hide name's callout or Fix the words' Hide «…» would hide: the
 /// selection snapped to whole words and trimmed.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WordsTarget {
     pub range: TextRange,
     pub wording: String,
@@ -144,7 +144,7 @@ pub struct WordsTarget {
 }
 
 /// What Fix the words shows while a name's words are fixed.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FixWordsDraft {
     /// The review as it shows meanwhile: a replaced name has its original
     /// back in place of its alias, as a proposal; ranges index its text.
@@ -159,7 +159,6 @@ pub struct FixWordsDraft {
 /// Every occurrence of `wording` in `text` as UTF-8 byte ranges, left to
 /// right without overlaps; NFC and NFD spellings match each other
 /// (`mdoc_pii::view::occurrences`).
-#[uniffi::export]
 pub fn occurrences(text: String, wording: String) -> Vec<TextRange> {
     mdoc_pii::view::occurrences(&text, &wording)
         .iter()
@@ -167,7 +166,6 @@ pub fn occurrences(text: String, wording: String) -> Vec<TextRange> {
         .collect()
 }
 
-#[uniffi::export]
 impl DocumentSession {
     /// Apply `action`; the snapshot after. The change waits for
     /// `save_pending_into_vault`, which saves every action since the last

@@ -20,7 +20,7 @@ pub(crate) const REFUSED: &str =
     "Another document changed this name since. Its names stay as they are now.";
 
 /// What one undo step did, for the toast that names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepKind {
     /// Replace, of one mention or of an identity's.
     Replace,

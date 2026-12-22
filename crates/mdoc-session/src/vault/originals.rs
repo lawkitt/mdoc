@@ -8,7 +8,7 @@ use crate::{CoreError, document_session::Source};
 use std::{io::Read, path::Path};
 
 /// What a document keeps of its Source Original beside its bytes.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OriginalFile {
     /// The file name it was imported from, without its folder.
     pub file_name: String,
@@ -27,7 +27,6 @@ pub struct OriginalFile {
 /// one is viewed from `copy_original` (Decision 24).
 const IN_MEMORY: u64 = 16 * 1024 * 1024;
 
-#[uniffi::export]
 impl Vault {
     /// The documents already made from the file at `path`, most recently
     /// updated first: a repeated import offers to open one instead
