@@ -245,6 +245,9 @@ impl DocumentView {
             self.close_panel_menu(window, cx);
             return;
         }
+        if self.pii.scanning() {
+            return;
+        }
         // A second right-click can switch rows without closing the popup
         // underneath. Remember its focused control only on the first open.
         let mapping = &mut self.pii.mapping;
@@ -312,8 +315,10 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        self.close_panel_menu(window, cx);
-        if category != current {
+        if category == current {
+            self.close_panel_menu(window, cx);
+        } else {
+            self.close_category_for_change(window, cx);
             self.change_mapping(MappingAction::Category(id, category), cx);
         }
         cx.notify();

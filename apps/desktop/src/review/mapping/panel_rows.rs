@@ -835,7 +835,7 @@ impl DocumentView {
                 .aria_label(t(text::NOT_A_NAME))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.close_panel_menu(window, cx);
+                    this.close_category_for_change(window, cx);
                     this.not_a_name_identity(id, cx);
                 })),
                 self.pii.popup_control_focus("panel-not-a-name", cx),
