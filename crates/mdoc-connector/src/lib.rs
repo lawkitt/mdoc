@@ -352,13 +352,13 @@ impl Connector {
     }
 
     /// `deliver_reply` for AI app `app` (Decision 8): `delivery` saved as an
-    /// AI Reply of the AI project, bound to the identities its aliases mean
-    /// there now, and as a Document promoted from it for
-    /// [`DeliveryKind::Document`] (`Vault::deliver_in`). Refused unless each
-    /// document it names was read by `app` since the Project was shared
-    /// ([`ConnectorError::NotRead`]) and is still in it
-    /// ([`ConnectorError::NotShared`]). The answer holds ids and counts,
-    /// and the aliases no identity answers: nothing restored.
+    /// AI Reply of the AI project, each alias read by what `app` and other AI
+    /// apps were handed of the documents it names, and as a Document promoted
+    /// from it for [`DeliveryKind::Document`] (`Vault::deliver_in`). Refused
+    /// unless each document it names was read by `app` since the Project was
+    /// shared ([`ConnectorError::NotRead`]) and is still in it
+    /// ([`ConnectorError::NotShared`]). The answer holds ids and counts, and
+    /// the aliases no identity answers: nothing restored.
     pub fn deliver(&self, app: &str, delivery: Delivery) -> Result<Delivered, ConnectorError> {
         let Delivery {
             kind,

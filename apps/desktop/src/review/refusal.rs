@@ -105,7 +105,7 @@ impl Refusal {
         }
     }
 
-    /// A ready document whose handoff could not be recorded (#1776): a
+    /// A ready document whose exit could not be recorded (#1776): a
     /// storage failure, which no review step resolves.
     pub(crate) fn unrecorded() -> Self {
         Self {

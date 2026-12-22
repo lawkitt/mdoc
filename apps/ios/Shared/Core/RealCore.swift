@@ -1294,8 +1294,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// session refuses while proposals are pending, the Vault gives the
     /// file a neutral name, nothing of the title (#1205),
     /// and the text comes from the Vault, which checks the document is Ready
-    /// against its Project's names as they are now. The Vault also notes
-    /// the share, so a move's Undo keeps the names a reply may use.
+    /// against its Project's names as they are now. The Vault also records
+    /// the aliases it carried: what a reply reads by, and why no Undo hands
+    /// their names back.
     /// A refusal is thrown as `CoreError.handOffRefused`, in the app's own
     /// words: never the core's (#1209).
     func copyForAI() throws -> HandOff {

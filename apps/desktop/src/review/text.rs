@@ -636,7 +636,7 @@ pub(crate) fn reason(
 }
 
 pub(super) const EXCLUDED_FROM_AI: &str = "This document is excluded from AI.";
-/// Copy for AI withheld because its handoff could not be recorded (#1776).
+/// Copy for AI withheld because its exit could not be recorded (#1776).
 pub(super) const HANDOFF_UNRECORDED: &str =
     "mdoc could not save a record of this copy, so nothing was copied. Try again.";
 pub(super) const NO_NAMES_REPLACED: &str = "No names in this document are replaced.";

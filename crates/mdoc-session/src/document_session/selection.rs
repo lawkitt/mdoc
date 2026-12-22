@@ -1,5 +1,5 @@
 //! A selection the user copies by hand (#1209, ADR 0109 as amended): the
-//! user's own copy, never blocked, so not an exit (`crate::exits`). The
+//! user's own copy, never blocked, but recorded as an exit. The
 //! core says what it holds, for the copy menu and the clipboard's marking,
 //! and "Replace N and copy" replaces its proposals as one undo step.
 use super::{DocumentSession, ReviewSnapshot, no_document, span};

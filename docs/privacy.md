@@ -24,11 +24,18 @@ and Share never include them. mdoc goes online only for:
 
 Text reaches an AI tool only when you paste it there yourself, or when an AI
 app reads it through the [AI connector](#ai-connector-preview), and that tool's
-own data terms then apply. Each time text leaves, mdoc keeps a record in the
-Vault of the aliases it carried and whom each stood for, so a reply restores
-those names and no others: an alias no record carried names no one. It
-never keeps the text, a title or a time. A record goes only
-when you delete its document or Project.
+own data terms then apply. When a document's text leaves, mdoc keeps a record
+in the Vault of the aliases it carried and whom each stood for, never the text,
+a title or a time. A reply restores those names and no others: an alias no
+record carried names no one. These leave no record, so a reply to them alone
+restores no name: **Replace names** in the menu bar shelf with a Project's
+names, Export Project, the document's label in a link **Ask** opens, the list
+of documents a connected AI app reads, and a copy by hand whose record could
+not be saved.
+
+Deleting a document deletes its records. A Project keeps its own copy of those
+made in it until you delete the Project; the copies for documents that are in
+another Project by then go on to that one.
 
 When mdoc stops on an error it can record (a panic in its own code), it offers
 a masked crash report at the next launch and sends it only if you choose to. On Windows, mdoc keeps itself

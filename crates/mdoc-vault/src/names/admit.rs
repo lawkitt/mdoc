@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// What a document uses of the table it leaves: its references (wordings,
 /// applied occurrences and pins), the names alone it names, and the names
-/// its replies' tokens and its handoffs name.
+/// its replies' tokens and its exit records name.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Uses<'a> {
     pub refs: &'a [NameRef],

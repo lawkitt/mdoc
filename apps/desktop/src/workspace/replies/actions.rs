@@ -35,7 +35,7 @@ impl Workspace {
             }
             return;
         }
-        // What it shows until then reads by the document's latest handoffs.
+        // What it shows until then reads by the document's latest exit records.
         if let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) {
             self.read_box_votes(&view, &vault, cx);
         }

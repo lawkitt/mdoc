@@ -69,7 +69,7 @@ pub(crate) type Outbound = Result<String, mdoc_vault::Readiness>;
 pub(crate) enum Withheld {
     /// The check refused it now.
     Refused(mdoc_vault::Readiness),
-    /// The handoff could not be recorded: a storage failure, not its
+    /// The exit could not be recorded: a storage failure, not its
     /// review. Nothing leaves, and it stays listed ready.
     Unrecorded,
 }

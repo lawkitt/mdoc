@@ -51,7 +51,9 @@ The types are `ExitRecord` and `HandedAlias` in
 `crates/mdoc-vault/src/records.rs`, kept in `records/<project id>.enc` and
 `docs/<id>/records.enc`.
 
-- `Vault::exit(Exit)` is every exit (#1955 decision 7): under `.lock` it
+- `Vault::exit(Exit)` is every exit that records (#1955 decision 7; the
+  shelf's clipboard with a Project's names, Export Project, and the
+  connector's list and Ask's labels don't, #2065): under `.lock` it
   refuses a blocking exit as `text_for_ai` does, or records the aliases
   the text carried. A refusal records nothing. `Exit::Copy` is Copy for
   AI, Share and the shelf; `Exit::Connector` a connected app's read, label

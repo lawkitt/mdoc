@@ -684,7 +684,7 @@ impl ReplyVault {
     }
 
     /// `Vault::reply_places`: where `markdown` was most likely shared
-    /// from, by its handoffs; more than one is a tie for the user to pick.
+    /// from, by the exit records; more than one is a tie for the user to pick.
     pub fn reply_places(&self, markdown: String) -> Result<Vec<SharedFrom>, CoreError> {
         self.0.reply_places(markdown)
     }

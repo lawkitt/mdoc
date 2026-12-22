@@ -54,9 +54,9 @@ pub struct Delivered {
 
 impl Vault {
     /// Save `delivery` for Project `project`, all under the write lock: an
-    /// AI Reply of the Project, each alias token naming the name that holds
-    /// it in the Project's table now (so it restores by name, as a pasted
-    /// reply does), its app as the reply's `source_app`; then, when
+    /// AI Reply of the Project, each alias token naming whom the
+    /// connector's records of the documents it names carried it for, or no
+    /// one, its app as the reply's `source_app`; then, when
     /// it asks, a Document promoted from it ([`Self::promote_reply`]); then
     /// its line in the Project's AI activity. When the Document or the line
     /// can't be written, the reply and Document are taken back, so a retry

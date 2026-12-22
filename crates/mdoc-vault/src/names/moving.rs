@@ -61,12 +61,11 @@ pub enum Refused {
     Review(RestoreError),
 }
 
-/// The names its replies' tokens name, and those its handoffs carried, so
-/// a late reply to that text still restores; a forgotten one never comes
-/// for a handoff's sake (#1776). Never one a carried alias was only one
-/// with (`with`): a move brings no one its document does not use
-/// (#1781), and a reply reads a `with` name the destination never held as
-/// apart (Decision 107; reader T on #2014).
+/// The names its replies' tokens name, and those its exit records carried, so
+/// a late reply still restores; a forgotten one never comes for a record's
+/// sake (#1776). Never one a carried alias was only one with (`with`): a move
+/// brings no one its document does not use (#1781), and a reply reads a `with`
+/// name the destination never held as apart (Decision 107; reader T on #2014).
 fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
     let mut named: Vec<NameId> = Vec::new();
     let tokens = (carried.replies.iter()).flat_map(|reply| &reply.tokens);

@@ -96,7 +96,7 @@ implementation rules are in `apps/ios/README.md`.
   it holds: **Copy** for a clean selection; **Replace N and copy**, then
   **Copy with names**, when names in it are not replaced; **Copy with names**
   alone in a document never scanned. A hardware Copy key copies as written,
-  and edit mode uses the system clipboard. As every exit does, it records
+  and edit mode uses the system clipboard. It records
   the aliases it carried ([names-replies.md](names-replies.md)).
 - A selection is clean when the document was scanned and that text has not
   changed since, no proposal is pending inside it, and no name its Project

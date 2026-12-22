@@ -22,14 +22,14 @@ use mdoc_pii::{
 };
 use std::path::PathBuf;
 
-/// The Restore extension's handle (#1091 Decision 20): it reads the
-/// manifest, Projects and Documents, and writes nothing but new AI Reply
-/// files. The manifest is checked against the object files at open and on
-/// [`Self::refresh`] as [`Vault`]'s is, but only in memory: it is never
-/// written, not even when found stale or missing, so the app's cache is
-/// left alone and the app picks the reply up through its own
-/// [`Vault::refresh`]. The folder must exist already, and no temp file is
-/// swept.
+/// The Restore extension's handle (#1091 Decision 20): it reads the manifest,
+/// Projects and Documents, and writes nothing but new AI Reply files,
+/// `device.enc` when none opens and a pending commit it finds. The manifest is
+/// checked against the object files at open and on [`Self::refresh`] as
+/// [`Vault`]'s is, but only in memory: it is never written, not even when
+/// found stale or missing, so the app's cache is left alone and the app picks
+/// the reply up through its own [`Vault::refresh`]. The folder must exist
+/// already, and no temp file is swept.
 pub struct ReplyHandle {
     vault: Vault,
 }
@@ -149,12 +149,11 @@ impl ReplyHandle {
 }
 
 impl Vault {
-    /// Save an AI Reply for a Project or a Document, each alias token
-    /// naming the name that holds the alias in the owner's table now: a
-    /// Document's own while Unfiled, its Project's once in one. Only the
-    /// reply's file is written, never the manifest, so the Restore
-    /// extension's handle leaves the app's cache alone; other handles pick
-    /// it up through [`Self::refresh`].
+    /// Save an AI Reply for a Project or a Document, each alias token naming
+    /// whom the exit records its owner's table reads by carried it for, or no
+    /// one (docs/specs/names-replies.md). Only the reply's file is written,
+    /// never the manifest, so the Restore extension's handle leaves the app's
+    /// cache alone; other handles pick it up through [`Self::refresh`].
     pub fn save_reply(&self, new: NewReply) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let from = match &new.owner {
@@ -294,7 +293,7 @@ impl Vault {
     /// Gives `alias` the name `name` in reply `id` alone (#1785): each of
     /// its tokens there that restores no one reads `name` from now on, as
     /// a binding the reply was saved with does, so an edit and a move keep
-    /// it. The table, handoffs and other replies are left
+    /// it. The table, exit records and other replies are left
     /// as they were. [`VaultError::NotAChoice`] for a name
     /// [`Self::reply_choices`] does not offer, or when no token of `alias`
     /// restores no one; nothing is written then.
