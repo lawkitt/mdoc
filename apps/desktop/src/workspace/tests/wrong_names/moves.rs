@@ -129,9 +129,8 @@ fn undoing_a_move_that_took_a_merge_apart_links_nothing(cx: &mut TestAppContext)
 }
 
 /// A Project forgot a name; a document then moves in with that same name,
-/// under the same id (#1569, property test seed 1772). The move adds the
-/// name it brings (#1527 Decision 21): the Project restores the alias the
-/// document shows.
+/// under the same id (#1569). The move adds the name it brings (#1527
+/// Decision 21): the Project restores the alias the document shows.
 #[gpui::test]
 fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

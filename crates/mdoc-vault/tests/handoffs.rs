@@ -352,7 +352,7 @@ fn an_unrecorded_alias_a_move_gave_another_name_restores_no_one() {
 
 /// Codex on #1799, P2 7: a recorded Copy for AI says `PERSON_1` was Anna,
 /// so after the move into Bob's `PERSON_1` Project a late reply restores
-/// her; the move's own entry speaks only for text nobody recorded.
+/// her.
 #[test]
 fn a_recorded_copy_still_restores_after_a_colliding_move() {
     let folder = Folder::new();
