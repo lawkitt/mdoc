@@ -1,0 +1,4 @@
+# #2059, a false alarm of the search: the reopen empties document 2's box,
+# but its record kept the reply filled in before, so the next one passed for
+# that Unfiled document's own and not for its Project's.
+(5417000163, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(CopyText, 2, 0, true), op(FillBox, 2, 0, true), op(MoveNew, 2, 0, true), op(Reopen, 2, 0, true), op(FillBox, 2, 0, true), op(MoveNew, 2, 0, true), op(Forget, 2, 0, true), ])

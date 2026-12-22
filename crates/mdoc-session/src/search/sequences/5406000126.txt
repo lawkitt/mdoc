@@ -1,0 +1,4 @@
+# #2058, a false alarm of the search, as 4708000074: the move back into the
+# Project that forgot Northwind Ltd asks about it, rightly, for document 2's
+# own table holds it since the relaunch.
+(5406000126, &[op(Mark, 2, 0, true), op(CutDelete, 0, 0, true), op(CopyText, 2, 0, true), op(ReplaceClipboard, 2, 0, true), op(MoveNew, 2, 0, true), op(Forget, 2, 0, true), op(Move, 2, 0, true), op(Move, 2, 3, true), ])

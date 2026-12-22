@@ -134,7 +134,7 @@ impl Places {
     /// `people` may be named in `place`: each has a name mdoc made there
     /// perhaps, but one with a name surely live there, which it finds. One
     /// that only may have come leaves mdoc to make its own (4206000043).
-    pub fn perhaps(&mut self, place: &str, people: &[usize; 6]) {
+    pub fn perhaps(&mut self, place: &str, people: &[usize]) {
         let held = self.held.entry(place.to_string()).or_default();
         for person in people {
             let found = held.iter().any(|((of, name), state)| {

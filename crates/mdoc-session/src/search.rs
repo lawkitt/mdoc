@@ -856,6 +856,15 @@ impl<D: Driver> Run<'_, D> {
         self.app.is_open(&self.world.documents[document].id)
     }
 
+    /// `document`'s tab closes, if one holds it, and its reply box with it:
+    /// opened again, the box is empty, and what fills it is a new reply.
+    pub fn close(&mut self, document: usize) {
+        if self.open(document) {
+            self.app.close(&self.world.documents[document].id);
+            self.world.boxes.remove(&document);
+        }
+    }
+
     /// The view of `document`, opened and shown.
     pub fn show(&mut self, document: usize) -> Option<D::View> {
         self.app.show(&self.world.documents[document].id)
@@ -996,9 +1005,7 @@ impl<D: Driver> Run<'_, D> {
                 }
             }
             Close | Reopen => {
-                if self.open(document) {
-                    self.app.close(&self.world.documents[document].id);
-                }
+                self.close(document);
                 if op.kind == Reopen {
                     self.park();
                     self.show(document);
@@ -1871,6 +1878,30 @@ impl<D: Driver> Run<'_, D> {
         }
     }
 
+    /// Opened after a start, an Unfiled document that holds a mark or an
+    /// alias and was left unscanned is scanned whole by mdoc itself, and its
+    /// own table keeps what that finds in its text (#2033, #2058): each may
+    /// be live there, marked or not.
+    pub fn started(&mut self) {
+        self.follow_shown();
+        let places = self.places();
+        let vault = self.app.vault();
+        for document in &self.world.documents {
+            let id = document.id.to_string();
+            let reviewed =
+                !document.marked.is_empty() || document.shown.iter().any(Shown::is_alias);
+            if !reviewed || !places.contains(&(id.clone(), None)) {
+                continue;
+            }
+            let text = vault.document(&id).map(|stored| stored.markdown);
+            let text = text.unwrap_or_default();
+            let found: Vec<usize> = ((self.world.finder)(&text).iter())
+                .filter_map(|detection| name_in(&text[detection.range.clone()]).ok()?)
+                .collect();
+            self.world.places.perhaps(&id, &found);
+        }
+    }
+
     /// Each open document's marks follow its editor's history.
     pub fn follow_history(&mut self) {
         for document in 0..DOCUMENTS.len() {
@@ -2145,9 +2176,7 @@ impl<D: Driver> Run<'_, D> {
             Said::Other => return Ok(()),
         }
         self.world.reached.reopens += 1;
-        if self.open(document) {
-            self.app.close(&self.world.documents[document].id);
-        }
+        self.close(document);
         self.park();
         let Some(view) = self.show(document) else {
             return Ok(());
@@ -2796,6 +2825,7 @@ pub fn run_in<L: Launcher>(
     }
     launches.push((rest, None));
     for (ops, last) in launches {
+        let first = world.documents.is_empty();
         let mut app = app.launch(&root);
         if world.documents.is_empty() {
             for (at, names) in DOCUMENTS.into_iter().enumerate() {
@@ -2829,6 +2859,9 @@ pub fn run_in<L: Launcher>(
             reopening: false,
         };
         this.park();
+        if !first {
+            this.started();
+        }
         this.follow_history();
         this.check()?;
         for op in ops {
@@ -2841,6 +2874,8 @@ pub fn run_in<L: Launcher>(
         this.end()?;
         if let Some(last) = last {
             let projects = this.projects();
+            // Every tab closes, and its box with it.
+            this.world.boxes.clear();
             app.quit();
             if last.kind == CutDelete && !projects.is_empty() {
                 let project = &projects[last.b as usize % projects.len()];
