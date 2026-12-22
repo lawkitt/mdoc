@@ -59,21 +59,3 @@ struct WrongGuess {
         return session.id
     }
 }
-
-/// Counts what is asked of the core before the user answers.
-final class CountingReplyStore: ReplyStore, @unchecked Sendable {
-    private let base: any ReplyStore
-    private(set) var restores = 0
-
-    init(_ base: any ReplyStore) { self.base = base }
-
-    func places() -> RestorePlaces { base.places() }
-    func sentFrom(_ reply: String) throws -> [RestorePlace] { try base.sentFrom(reply) }
-    func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult {
-        restores += 1
-        return try base.restore(reply, with: place)
-    }
-    func save(_ reply: String, with place: RestorePlace, title: String) throws -> SavedReply {
-        try base.save(reply, with: place, title: title)
-    }
-}

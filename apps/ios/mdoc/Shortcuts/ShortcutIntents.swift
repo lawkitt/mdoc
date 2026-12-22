@@ -43,9 +43,10 @@ struct RestoreTextIntent: AppIntent {
     static let description = IntentDescription(
         "Restores an AI reply with the real names, using a Project's names. With no Project chosen, mdoc asks you to confirm the one the text seems to come from. Nothing is saved; the restored text goes wherever the shortcut sends it next.")
     static let supportedModes: IntentModes = .background
-    /// A locked phone is unlocked first: the confirmation names a Project,
-    /// and the Vault's key can't be read before that.
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    /// A locked phone is unlocked first, not only the watch that asked: the
+    /// confirmation names a Project, and the Vault's key can't be read
+    /// before that.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "AI reply", inputOptions: String.IntentInputOptions(multiline: true))
     var reply: String

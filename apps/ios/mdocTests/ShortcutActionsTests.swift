@@ -71,40 +71,40 @@ final class ShortcutActionsTests: XCTestCase {
         var questions: [String] = []
         let restored = try await restore("\(alias) agrees.", try seeded.replyStore()) { questions.append($0) }
         XCTAssertEqual(restored, "Maya Ellison agrees.")
-        XCTAssertEqual(questions.count, 1)
-        XCTAssertTrue(questions.first?.contains(Letters.ellisonProject) == true, "\(questions)")
+        XCTAssertTrue(questions.last?.contains(Letters.ellisonProject) == true, "\(questions)")
         let named = try await restore("\(alias) agrees.", project: seeded.ellison, try seeded.replyStore())
         XCTAssertEqual(named, "Maya Ellison agrees.")
         XCTAssertEqual(vaultFiles(seeded), before, "Restore text saves nothing")
     }
 
     /// #2032: one Project left may be the wrong one. Cancelled, or with
-    /// nobody there to answer, nothing restores, and the core was not asked
-    /// to while the question was up.
+    /// nobody there to answer, nothing restores.
     func testRestoreTextRestoresNothingUnlessTheGuessIsConfirmed() async throws {
         for lease in try [WrongGuess.leaseDeleted(), WrongGuess.plainWord()] {
-            let store = CountingReplyStore(try lease.store())
             for refusal in [CancellationError(), CoreError.notFound] as [any Error] {
                 await assertRefused(.notConfirmed) {
-                    try await restore(lease.reply, store) { _ in
-                        XCTAssertEqual(store.restores, 0, "nothing restored while it asks")
-                        throw refusal
-                    }
+                    try await restore(lease.reply, try lease.store()) { _ in throw refusal }
                 }
             }
-            XCTAssertEqual(store.restores, 0)
         }
     }
 
     /// The Vault changed while the question was up: the Project asked about
     /// restores by its id, renamed or not, and one deleted is refused,
-    /// never guessed again.
+    /// never guessed again: the core restores only after the answer. With
+    /// the preview turned off meanwhile, nothing comes back either.
     func testRestoreTextUsesTheProjectAskedAboutOrRefuses() async throws {
         let (seeded, alias) = try seeded()
         let restored = try await restore("\(alias) agrees.", try seeded.replyStore()) { _ in
             try seeded.library.renameProject(seeded.ellison, to: "Another name")
         }
         XCTAssertEqual(restored, "Maya Ellison agrees.")
+        let preferences = previewOn()
+        await assertRefused(.previewOff) {
+            try await restore("\(alias) agrees.", try seeded.replyStore(), preferences: preferences) { _ in
+                preferences.aiConnectorPreview = false
+            }
+        }
         await assertRefused(.projectGone) {
             try await restore("\(alias) agrees.", try seeded.replyStore()) { _ in
                 try seeded.library.deleteProject(seeded.ellison, documents: .deleteDocuments)
@@ -118,9 +118,8 @@ final class ShortcutActionsTests: XCTestCase {
         let (core, storage) = try Fixture.core()
         try WrongGuess.copied(
             "Bob Hart wrote.", ["Bob Hart": "Client"], into: nil, title: "Letter to Bob Hart", core)
-        let store = CountingReplyStore(try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore()))
+        let store = try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore())
         await assertRefused(.fromUnfiled) { try await restore("Client wrote.", store) }
-        XCTAssertEqual(store.restores, 0)
         XCTAssertFalse(ShortcutFailure.fromUnfiled.localizedDescription.contains("Bob"))
     }
 

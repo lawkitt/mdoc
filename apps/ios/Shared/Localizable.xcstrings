@@ -63,6 +63,9 @@
     "Restores an AI reply with the real names, using a Project's names. With no Project chosen, mdoc asks you to confirm the one the text seems to come from. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
 
     },
+    "That document is no longer in Unfiled." : {
+
+    },
     "This text seems to come from" : {
 
     },
@@ -70,6 +73,18 @@
 
     },
     "Unfiled · changed %@" : {
+
+    },
+    "Unfiled · PDF · changed %@" : {
+
+    },
+    "Unfiled · Photo · changed %@" : {
+
+    },
+    "Unfiled · Scan · changed %@" : {
+
+    },
+    "Unfiled · Word · changed %@" : {
 
     },
     "You forgot %@ in “%@”." : {

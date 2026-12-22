@@ -106,6 +106,10 @@ final class RestoreViewModel {
         } catch {
             result = nil
             errorMessage = error.localizedDescription
+            // A place that is gone, or a document filed since, is not
+            // offered again: the user picks from what is there now.
+            places = store.places()
+            if !places.contains(selected) { self.selected = nil }
         }
     }
 

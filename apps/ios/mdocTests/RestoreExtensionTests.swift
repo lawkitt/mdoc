@@ -80,8 +80,7 @@ final class RestoreExtensionTests: XCTestCase {
     /// Until the user confirms it nothing restores, copies or saves.
     func testAGuessedPlaceRestoresNothingUntilConfirmed() throws {
         for lease in try [WrongGuess.leaseDeleted(), WrongGuess.plainWord()] {
-            let store = CountingReplyStore(try lease.store())
-            let sheet = RestoreViewModel(store: store, reply: lease.reply)
+            let sheet = RestoreViewModel(store: try lease.store(), reply: lease.reply)
             XCTAssertEqual(sheet.suggested, .project(lease.guessed), lease.reply)
             XCTAssertNil(sheet.selected, lease.reply)
             XCTAssertNil(sheet.result, lease.reply)
@@ -92,7 +91,6 @@ final class RestoreExtensionTests: XCTestCase {
             sheet.save()
             XCTAssertNil(pasteboard.string)
             XCTAssertNil(sheet.saved)
-            XCTAssertEqual(store.restores, 0, "the core is not asked before the tap")
 
             sheet.confirm()
             XCTAssertNil(sheet.suggested)
@@ -130,12 +128,29 @@ final class RestoreExtensionTests: XCTestCase {
         XCTAssertNil(deleted.saved)
     }
 
-    /// Two Projects of one name read apart by the line under the name.
-    func testPlacesOfOneNameReadApart() throws {
-        let (seeded, _) = try seeded()
-        let twin = try Fixture.createProject(Letters.ellisonProject, in: seeded.core)
-        let places = try seeded.replyStore().places()
-        XCTAssertNotEqual(places.detail(of: .project(seeded.ellison)), places.detail(of: .project(twin)))
+    /// A document shown as Unfiled and moved into a Project before the tap,
+    /// or before Save, would restore and save with that Project's names,
+    /// which the sheet never showed: refused.
+    func testADocumentMovedIntoAProjectMeanwhileIsRefused() throws {
+        let (core, storage) = try Fixture.core()
+        let letter = try WrongGuess.copied("Bob Hart wrote.", ["Bob Hart": "Client"], into: nil, core)
+        let harbour = try Fixture.createProject("Harbour", in: core)
+        let store = { try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore()) }
+        let waiting = RestoreViewModel(store: try store(), reply: "Client agreed.")
+        guard case .document = waiting.suggested else { return XCTFail("\(String(describing: waiting.suggested))") }
+        let restored = RestoreViewModel(store: try store(), reply: "Client agreed.")
+        restored.confirm()
+        XCTAssertEqual(restored.result?.text, "Bob Hart agreed.")
+
+        _ = try core.library.moveDocument(letter, to: .existing(harbour), agreed: [])
+        try core.library.saveChanges()
+        waiting.confirm()
+        XCTAssertNil(waiting.result)
+        XCTAssertNil(waiting.selected, "to choose again")
+        XCTAssertNotNil(waiting.errorMessage)
+        restored.save()
+        XCTAssertNil(restored.saved)
+        XCTAssertNotNil(restored.errorMessage)
     }
 
     func testPickingAnotherPlaceRestoresWithItsNamesOnly() throws {

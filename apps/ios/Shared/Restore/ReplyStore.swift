@@ -34,8 +34,26 @@ struct RestorePlaces: Equatable, Sendable {
         var name: String { summary.name }
     }
 
-    var projects: [Project]
-    var unfiled: [LibraryDocument]
+    let projects: [Project]
+    let unfiled: [LibraryDocument]
+    /// When each Project was created and each document last changed: to the
+    /// minute, or to the second where two of one name would read the same.
+    let dates: [RestorePlace: String]
+
+    init(projects: [Project], unfiled: [LibraryDocument]) {
+        self.projects = projects
+        self.unfiled = unfiled
+        let entries =
+            projects.map { (RestorePlace.project($0.id), $0.name, $0.created) }
+            + unfiled.map { (RestorePlace.document($0.id), $0.title, $0.updated) }
+        let short = entries.map { $0.2.formatted(date: .abbreviated, time: .shortened) }
+        let seen = Dictionary(zip(entries, short).map { ([$0.1, $1], 1) }, uniquingKeysWith: +)
+        dates = Dictionary(
+            zip(entries, short).map { entry, short in
+                let alone = seen[[entry.1, short]] == 1
+                return (entry.0, alone ? short : entry.2.formatted(date: .abbreviated, time: .standard))
+            }, uniquingKeysWith: { first, _ in first })
+    }
 
     static let empty = RestorePlaces(projects: [], unfiled: [])
 
@@ -61,22 +79,26 @@ struct RestorePlaces: Equatable, Sendable {
     }
 
     /// The line under a place's name: names repeat, so it says what kind of
-    /// place it is and its date, to the minute.
+    /// place it is and its date.
     func detail(of place: RestorePlace) -> String? {
+        let date = dates[place] ?? ""
         switch place {
         case .project(let id):
-            projects.first { $0.id == id }.map {
-                String(localized: "Project · \($0.documents) documents · created \(Self.date($0.created))")
+            return projects.first { $0.id == id }.map {
+                String(localized: "Project · \($0.documents) documents · created \(date)")
             }
         case .document(let id):
-            unfiled.first { $0.id == id }.map {
-                String(localized: "Unfiled · changed \(Self.date($0.updated))")
+            return unfiled.first { $0.id == id }.map {
+                switch $0.kind {
+                case .pdf: String(localized: "Unfiled · PDF · changed \(date)")
+                case .docx: String(localized: "Unfiled · Word · changed \(date)")
+                case .image: String(localized: "Unfiled · Photo · changed \(date)")
+                case .scan: String(localized: "Unfiled · Scan · changed \(date)")
+                // Every other file too: no kind to name.
+                case .text: String(localized: "Unfiled · changed \(date)")
+                }
             }
         }
-    }
-
-    static func date(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .shortened)
     }
 }
 
@@ -108,24 +130,32 @@ final class VaultReplyStore: ReplyStore, @unchecked Sendable {
     }
 
     func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult {
-        do {
-            return RestoreResult(try vaultCall { try vault.restoreText(sharedFrom: place.sharedFrom, markdown: reply) })
-        } catch {
-            // The app may have deleted the place since it was listed: said
-            // in words, not by the core's id.
-            _ = try? vault.refresh()
-            guard !places().contains(place) else { throw error }
-            switch place {
-            case .project: throw CoreError.projectRefused(String(localized: "That Project is no longer in mdoc."))
-            case .document: throw CoreError.notFound
-            }
+        let restored = Result {
+            RestoreResult(try vaultCall { try vault.restoreText(sharedFrom: place.sharedFrom, markdown: reply) })
         }
+        // Asked after the restore, so no change before it is missed.
+        try requireThere(place)
+        return try restored.get()
     }
 
     func save(_ reply: String, with place: RestorePlace, title: String) throws -> SavedReply {
-        SavedReply(try vaultCall {
+        try requireThere(place)
+        return SavedReply(try vaultCall {
             try vault.saveReply(sharedFrom: place.sharedFrom, title: title, sourceApp: nil, markdown: reply)
         })
+    }
+
+    /// The place is still what the user was shown, as the app may have
+    /// changed the Vault since: a Project deleted, or a document deleted or
+    /// moved into a Project, whose names it would then restore with, is
+    /// refused.
+    private func requireThere(_ place: RestorePlace) throws {
+        _ = try vaultCall { try vault.refresh() }
+        guard !places().contains(place) else { return }
+        switch place {
+        case .project: throw CoreError.projectRefused(String(localized: "That Project is no longer in mdoc."))
+        case .document: throw CoreError.projectRefused(String(localized: "That document is no longer in Unfiled."))
+        }
     }
 }
 

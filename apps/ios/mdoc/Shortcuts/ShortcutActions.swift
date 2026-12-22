@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 
 /// Pseudonymize text and Restore text as Shortcuts actions (#1164 decision
@@ -34,11 +35,10 @@ enum ShortcutActions {
     ) async throws -> String {
         try checkPreview(preferences)
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ShortcutFailure.noReply }
-        let places = store.places()
         if let project {
-            guard places.contains(.project(project)) else { throw ShortcutFailure.projectGone }
-            return try store.restore(reply, with: .project(project)).text
+            return try restore(reply, with: project, store: store)
         }
+        let places = store.places()
         // Where it came from could not be read, or not to one place: no
         // place is offered.
         guard let place = (try? store.sentFrom(reply)).flatMap(places.only) else {
@@ -48,14 +48,20 @@ enum ShortcutActions {
             throw ShortcutFailure.fromUnfiled
         }
         do {
-            try await confirm(question(guessed))
+            try await confirm(question(guessed, created: places.dates[place] ?? ""))
         } catch {
             // Cancelled, or nobody there to answer.
             throw ShortcutFailure.notConfirmed
         }
+        // Turned off while the question was up.
+        try checkPreview(preferences)
+        return try restore(reply, with: id, store: store)
+    }
+
+    private static func restore(_ reply: String, with project: ProjectID, store: any ReplyStore) throws -> String {
         do {
-            return try store.restore(reply, with: place).text
-        } catch where !store.places().contains(place) {
+            return try store.restore(reply, with: .project(project)).text
+        } catch where !store.places().contains(.project(project)) {
             throw ShortcutFailure.projectGone
         }
     }
@@ -63,8 +69,8 @@ enum ShortcutActions {
     /// What the system asks before a guessed Project restores. Names
     /// repeat, so it says how many documents the Project has and when it
     /// was created.
-    private static func question(_ project: RestorePlaces.Project) -> String {
-        String(localized: "Restore with the names of the Project “\(project.name)”? It has \(project.documents) documents and was created \(RestorePlaces.date(project.created)).")
+    private static func question(_ project: RestorePlaces.Project, created: String) -> String {
+        String(localized: "Restore with the names of the Project “\(project.name)”? It has \(project.documents) documents and was created \(created).")
     }
 
     /// The Projects the Project parameter offers, pinned first, then most
@@ -97,8 +103,9 @@ enum ShortcutActions {
 }
 
 /// Why a Shortcuts action returned nothing, in words the Shortcuts app
-/// shows. None names a document: titles hold names as written.
-enum ShortcutFailure: Error, Equatable, LocalizedError {
+/// shows: it reads `localizedStringResource` only, and says "error 4" for
+/// an error with none. None names a document: titles hold names as written.
+enum ShortcutFailure: Error, Equatable, LocalizedError, CustomLocalizedStringResourceConvertible {
     case previewOff
     case noText
     case noReply
@@ -118,26 +125,28 @@ enum ShortcutFailure: Error, Equatable, LocalizedError {
     /// one job slot.
     case notReadYet
 
-    var errorDescription: String? {
+    var errorDescription: String? { String(localized: localizedStringResource) }
+
+    var localizedStringResource: LocalizedStringResource {
         switch self {
         case .previewOff:
-            String(localized: "Turn on AI connector (preview) in Settings")
+            "Turn on AI connector (preview) in Settings"
         case .noText:
-            String(localized: "There is no text to pseudonymize.")
+            "There is no text to pseudonymize."
         case .noReply:
-            String(localized: "There is no reply to restore.")
+            "There is no reply to restore."
         case .projectGone:
-            String(localized: "That Project is no longer in mdoc.")
+            "That Project is no longer in mdoc."
         case .chooseProject:
-            String(localized: "Choose a Project: mdoc can't tell which document or Project this text came from.")
+            "Choose a Project: mdoc can't tell which document or Project this text came from."
         case .fromUnfiled:
-            String(localized: "This text seems to come from an Unfiled document. Share it to Restore with mdoc to see which one.")
+            "This text seems to come from an Unfiled document. Share it to Restore with mdoc to see which one."
         case .notConfirmed:
-            String(localized: "Nothing was restored: mdoc needs you to confirm the Project this text seems to come from.")
+            "Nothing was restored: mdoc needs you to confirm the Project this text seems to come from."
         case .notReadYet:
-            String(localized: "The text is in mdoc as a new document, not read yet while mdoc finishes another job. Open it in mdoc to read and review it.")
+            "The text is in mdoc as a new document, not read yet while mdoc finishes another job. Open it in mdoc to read and review it."
         case .needsReview:
-            String(localized: "The text is in mdoc for review, open as a new document. Once it is reviewed, Copy for AI gives its text with names replaced.")
+            "The text is in mdoc for review, open as a new document. Once it is reviewed, Copy for AI gives its text with names replaced."
         }
     }
 }
