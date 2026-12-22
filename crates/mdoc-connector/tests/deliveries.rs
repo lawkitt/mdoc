@@ -513,27 +513,56 @@ fn a_part_cut_keeps_an_alias_whole() {
     let shared = twelve(&f);
     // The note before each part names the first two, never PERSON_12.
     let first = "PERSON_1、PERSON_2、";
-    let text = format!(
-        "{first}{}、PERSON_12、{}",
-        "約".repeat(mdoc_connector::PART_MAX - (first.to_owned() + "、PERSON_1").chars().count()),
-        "約".repeat(100)
-    );
-    let id = f.ready(Some(&shared), "Lease", &text);
-    f.connector.share(&shared).unwrap();
-    let mut joined = String::new();
-    for part in [1, 2] {
-        let Read::Part { text, of, .. } =
-            (f.connector.get_document(CLAUDE, &id, Some(part))).unwrap()
-        else {
-            panic!("not a part");
-        };
-        assert_eq!(of, 2);
-        joined.push_str(text.rsplit("---\n\n").next().unwrap());
+    let room = mdoc_connector::PART_MAX - (first.to_owned() + "、PERSON_1").chars().count();
+    for before in [
+        "約".repeat(room) + "、",
+        "x".repeat(room) + "-",
+        "x-".repeat(room / 2) + "-",
+    ] {
+        let text = format!("{first}{before}PERSON_12、{}", "約".repeat(100));
+        let id = f.ready(Some(&shared), "Lease", &text);
+        f.connector.share(&shared).unwrap();
+        let mut joined = String::new();
+        for part in [1, 2] {
+            let Read::Part { text, of, .. } =
+                (f.connector.get_document(CLAUDE, &id, Some(part))).unwrap()
+            else {
+                panic!("not a part");
+            };
+            assert_eq!(of, 2);
+            joined.push_str(text.rsplit("---\n\n").next().unwrap());
+        }
+        assert_eq!(joined, text);
+        let delivered = f.deliver(reply(&[&id], "PERSON_12 agrees.")).unwrap();
+        assert_eq!(
+            f.vault.restore_reply(&delivered.reply).unwrap().text,
+            "Tom Reed12 agrees."
+        );
     }
-    assert_eq!(joined, text);
-    let delivered = f.deliver(reply(&[&id], "PERSON_12 agrees.")).unwrap();
-    assert_eq!(
-        f.vault.restore_reply(&delivered.reply).unwrap().text,
-        "Tom Reed12 agrees."
-    );
+}
+
+/// #2066: an answer tells the app nothing of the names it was not handed:
+/// the same reply over the same read is answered alike whether or not the
+/// Project holds the aliases it guesses.
+#[test]
+fn a_delivery_tells_nothing_of_names_not_read() {
+    let guess = "PERSON_1, BUYER, person 4 and PERSON_5 agree.";
+    let answers: Vec<_> = [false, true]
+        .into_iter()
+        .map(|held| {
+            let f = fixture();
+            let shared = if held {
+                twelve(&f)
+            } else {
+                f.project("Shared")
+            };
+            let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
+            f.connector.share(&shared).unwrap();
+            f.read(CLAUDE, &letter);
+            let delivered = f.deliver(reply(&[&letter], guess)).unwrap();
+            (delivered.restored, delivered.unresolved)
+        })
+        .collect();
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(answers[0], (1, vec!["PERSON_5".to_string()]));
 }

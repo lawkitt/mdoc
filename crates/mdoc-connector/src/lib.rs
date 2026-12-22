@@ -258,6 +258,13 @@ impl Share {
     }
 }
 
+/// Whether `token` has a generated alias's look (`PERSON_1`, `PERSON-1`),
+/// whatever names there are.
+fn looks_generated(token: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_' || b == b'-';
+    token.bytes().all(plain) && mdoc_pii::restore::generated_alias(token).is_some()
+}
+
 /// How many times a read starts when the share keeps changing under it.
 const ATTEMPTS: usize = 3;
 
@@ -358,7 +365,9 @@ impl Connector {
     /// unless each document it names was read by `app` since the Project was
     /// shared ([`ConnectorError::NotRead`]) and is still in it
     /// ([`ConnectorError::NotShared`]). The answer holds ids and counts, and
-    /// the aliases no identity answers: nothing restored.
+    /// the aliases no identity answers that look like generated ones:
+    /// nothing restored, and no word told to be a custom alias of the
+    /// Project (#2066).
     pub fn deliver(&self, app: &str, delivery: Delivery) -> Result<Delivered, ConnectorError> {
         let Delivery {
             kind,
@@ -400,7 +409,12 @@ impl Connector {
             as_document: kind == DeliveryKind::Document,
         };
         match self.vault.deliver_in(&project, new) {
-            Ok(delivered) => Ok(delivered),
+            Ok(mut delivered) => {
+                // Any other spelling ("BUYER", "person 2") is a token only
+                // because the Project has that alias.
+                delivered.unresolved.retain(|token| looks_generated(token));
+                Ok(delivered)
+            }
             Err(VaultError::NotFound {
                 kind: ObjectKind::Project,
                 ..

@@ -190,9 +190,13 @@ fn pieces(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
         let cut = (window.rfind("\n\n").map(|at| at + 2))
             .or_else(|| window.rfind('\n').map(|at| at + 1))
             .unwrap_or_else(|| label::place(rest, PART_MAX));
-        // One run of letters and digits as long as a part holds no alias of
-        // its own: cut anywhere.
-        let cut = if cut == 0 { limit } else { cut };
+        // Short words joined by hyphens, a part long: before the last
+        // hyphen, where no generated alias is cut into another.
+        let cut = if cut > 0 {
+            cut
+        } else {
+            (window.rfind('-').filter(|&at| at > 0)).unwrap_or(limit)
+        };
         pieces.push(start..start + cut);
         start += cut;
     }
