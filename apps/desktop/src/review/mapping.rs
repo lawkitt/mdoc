@@ -52,13 +52,13 @@ pub(super) struct KeepAsk {
 pub(super) struct Pickers {
     pub alias: bool,
     pub owner: bool,
-    pub category: bool,
+    pub category: Option<gpui::ScrollHandle>,
     /// The alias menu shows every category's names, not only its own.
     pub others: bool,
 }
 impl Pickers {
     fn any(&self) -> bool {
-        self.alias || self.owner || self.category
+        self.alias || self.owner || self.category.is_some()
     }
 }
 
@@ -272,7 +272,7 @@ impl MappingUi {
     pub(super) fn clear_selection(&mut self) {
         self.selected = None;
         self.pickers.owner = false;
-        self.pickers.category = false;
+        self.pickers.category = None;
     }
     /// Forget a selection whose occurrence no longer exists.
     pub(super) fn deselect(&mut self) {
@@ -292,9 +292,9 @@ impl MappingUi {
     }
     // Pickers float over the popup, so only one is open at a time.
     pub(super) fn toggle_category_picker(&mut self) {
-        let open = !self.pickers.category;
+        let open = self.pickers.category.is_none();
         self.pickers = Pickers::default();
-        self.pickers.category = open;
+        self.pickers.category = open.then(gpui::ScrollHandle::new);
     }
     pub(super) fn toggle_owner_picker(&mut self) {
         let open = !self.pickers.owner;

@@ -263,7 +263,12 @@ impl DocumentView {
                 .menu_return
                 .take()
                 .filter(|_| self.pii.popup.is_some());
-            if category.menu_focus.contains_focused(window, cx) {
+            if category.menu_focus.contains_focused(window, cx)
+                || (!category.menu_focus.is_rendered(window)
+                    && window
+                        .focused(cx)
+                        .is_some_and(|focus| !focus.is_rendered(window)))
+            {
                 // A focus-only alias dropdown can disappear when we open.
                 let target = match &back {
                     Some(row) if row.is_rendered(window) => row,

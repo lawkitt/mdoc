@@ -333,9 +333,8 @@ impl Icon {
     }
 }
 
-/// Reveal a control inside a scrolling panel when it gains focus, without
-/// moving document state. Revealing only on arrival leaves the wheel free to
-/// move a focused control away.
+/// Reveal a newly focused control or one a shrinking panel would hide.
+/// Ordinary wheel scrolling stays free to move the focused control away.
 pub fn reveal_focus<E: ParentElement + Styled>(
     control: E,
     focus: FocusHandle,
@@ -358,20 +357,21 @@ pub fn reveal_focus_with_margin<E: ParentElement + Styled>(
             move |bounds, window, cx| {
                 let focused = focus.contains_focused(window, cx);
                 let viewport = scroll.bounds();
-                let ready = viewport.size.height > px(0.);
-                // Whether the control was focused when it last drew. The state
-                // lives only while the control draws in consecutive frames, so a
-                // control that was unmounted counts focus on return as new.
-                let arrived = window.with_global_id(
+                // A fixed-height list can stay put while its window shrinks.
+                // Remember only this scroll viewport while the row has focus.
+                let height = viewport.size.height;
+                let reveal = window.with_global_id(
                     gpui::ElementId::Name(format!("reveal-{focus:?}").into()),
                     |id, window| {
-                        window.with_element_state(id, |was: Option<bool>, _| {
-                            let was = was.unwrap_or(false);
-                            (focused && !was && ready, focused && (was || ready))
+                        window.with_element_state(id, |last: Option<gpui::Pixels>, _| {
+                            let last = last.unwrap_or_default();
+                            let active = focused && height > px(0.);
+                            let reveal = active && (last == px(0.) || height < last);
+                            (reveal, if active { height } else { px(0.) })
                         })
                     },
                 );
-                if !arrived {
+                if !reveal {
                     return;
                 }
                 // Reveal the outside outline too, rather than scrolling its

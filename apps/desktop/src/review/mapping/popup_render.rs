@@ -764,7 +764,7 @@ impl DocumentView {
                                     v.on_click(cx.listener(|this, _, window, cx| {
                                         this.pii.mapping.toggle_category_picker();
                                         // The menu takes focus.
-                                        if this.pii.mapping.pickers.category {
+                                        if this.pii.mapping.pickers.category.is_some() {
                                             this.focus_category_menu(window, cx);
                                         }
                                         cx.notify();
@@ -785,9 +785,12 @@ impl DocumentView {
                                     }
                                     _ => v.into_any_element(),
                                 }),
-                                (mapping.pickers.category && (identity.is_some() || kept))
-                                    .then(|| {
+                                mapping.pickers.category.as_ref()
+                                    .filter(|_| identity.is_some() || kept)
+                                    .map(|scroll| {
                                         self.category_menu(
+                                            window,
+                                            scroll,
                                             identity,
                                             ownable.then(|| owner.clone()),
                                             enabled,
@@ -799,6 +802,7 @@ impl DocumentView {
                                             self.owner_menu(identity, id, enabled, cx)
                                         })
                                     }),
+                                mapping.pickers.category.as_ref().map(|_| px(8.)),
                                 cx,
                             ),
                         )
@@ -922,6 +926,7 @@ impl DocumentView {
                                                 cx,
                                             )
                                         }),
+                                        None,
                                         cx,
                                     ),
                                 )
@@ -1307,6 +1312,7 @@ impl DocumentView {
         &self,
         anchor: impl IntoElement,
         menu: Option<AnyElement>,
+        margin: Option<gpui::Pixels>,
         cx: &gpui::App,
     ) -> gpui::Div {
         div()
@@ -1315,6 +1321,12 @@ impl DocumentView {
             .child(anchor)
             // A zero-size point at the anchor's bottom-left places the menu.
             .children(menu.map(|menu| {
+                // Track the stationary viewport, not a child that scrolls with
+                // the rows. A press on the overhang is still inside the card.
+                let menu_bounds = self.pii.mapping.menu_bounds.clone();
+                let bounds = gpui::canvas(move |b, _, _| menu_bounds.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0();
                 div()
                     .absolute()
                     .top_full()
@@ -1323,10 +1335,12 @@ impl DocumentView {
                         crate::ui::Placement {
                             corner: None,
                             position: None,
-                            margin: None,
+                            margin,
                         },
                         3,
-                        div().pt_1().child(menu),
+                        div()
+                            .pt_1()
+                            .child(div().relative().child(menu).child(bounds)),
                         cx,
                     ))
             }))
@@ -1341,14 +1355,6 @@ impl DocumentView {
             .flex()
             .flex_col()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            // Records where the menu floats, so a press on a part hanging
-            // below the card is not an outside click.
-            .child({
-                let menu_bounds = self.pii.mapping.menu_bounds.clone();
-                gpui::canvas(move |b, _, _| menu_bounds.set(Some(b)), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0()
-            })
     }
     /// A menu that holds focus while open: Tab, ⇧Tab, ↑ and ↓
     /// stay in its rows, and Esc closes it and hands focus back to `back`.
@@ -1523,6 +1529,8 @@ impl DocumentView {
     /// alone for a kept mention.
     fn category_menu(
         &self,
+        window: &Window,
+        scroll: &gpui::ScrollHandle,
         identity: Option<&mdoc_pii::Identity>,
         owner: Option<Option<String>>,
         enabled: bool,
@@ -1530,7 +1538,12 @@ impl DocumentView {
     ) -> AnyElement {
         let palette = self.theme.get().pdf_style();
         let back = self.pii.popup_control_focus("direct-category", cx);
-        let menu = self.menu_surface("direct-category-menu");
+        // Leave the dropdown gap and the window inset on both sides.
+        let menu = self
+            .menu_surface("direct-category-menu")
+            .max_h((window.viewport_size().height - px(20.)).max(px(0.)))
+            .overflow_y_scroll()
+            .track_scroll(scroll);
         self.focus_menu(
             menu,
             &self.pii.mapping.popup_menu_focus,
@@ -1548,23 +1561,28 @@ impl DocumentView {
                 })
                 .flat_map(|(identity, category)| {
                     let current = identity.category == category;
+                    let id = SharedString::from(format!("direct-category-{}", category.token()));
                     let row = self
-                        .category_choice_row(
-                            SharedString::from(format!("direct-category-{}", category.token())),
-                            category,
-                            current,
-                            enabled,
-                            cx,
-                        )
+                        .category_choice_row(id.clone(), category, current, enabled, cx)
                         // A choice hands focus back to the popup, where its keys work.
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.correct_category(category, cx);
                             window.focus(&this.pii.focus, cx);
                         }));
                     [
-                        starts_group(category)
-                            .then(|| crate::ui::menu_divider(self.theme.get()).into_any_element()),
-                        Some(row.into_any_element()),
+                        starts_group(category).then(|| {
+                            crate::ui::menu_divider(self.theme.get())
+                                .flex_shrink_0()
+                                .into_any_element()
+                        }),
+                        Some(
+                            crate::ui::reveal_focus(
+                                row,
+                                self.pii.popup_control_focus(id, cx),
+                                scroll.clone(),
+                            )
+                            .into_any_element(),
+                        ),
                     ]
                     .into_iter()
                     .flatten()
@@ -1572,31 +1590,34 @@ impl DocumentView {
         )
         // Ownership opens in the menu's place.
         .when_some(owner, |v, owner| {
-            v.child(div().h(px(1.)).my_1().bg(palette.border)).child(
-                self.menu_row(
-                    "direct-owner",
-                    t(text::BELONGS_TO_MENU),
-                    owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into()),
-                    None,
-                    enabled,
-                    cx,
-                )
-                .aria_label(t(text::BELONGS_TO))
-                // The owner menu opens with focus in its search.
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pii.mapping.toggle_owner_picker();
-                    let search = this.pii.mapping.target.read(cx).focus_handle(cx);
-                    window.focus(&search, cx);
-                    cx.notify();
-                })),
-            )
+            v.child(div().h(px(1.)).flex_shrink_0().my_1().bg(palette.border))
+                .child(crate::ui::reveal_focus(
+                    self.menu_row(
+                        "direct-owner",
+                        t(text::BELONGS_TO_MENU),
+                        owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into()),
+                        None,
+                        enabled,
+                        cx,
+                    )
+                    .aria_label(t(text::BELONGS_TO))
+                    // The owner menu opens with focus in its search.
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.pii.mapping.toggle_owner_picker();
+                        let search = this.pii.mapping.target.read(cx).focus_handle(cx);
+                        window.focus(&search, cx);
+                        cx.notify();
+                    })),
+                    self.pii.popup_control_focus("direct-owner", cx),
+                    scroll.clone(),
+                ))
         })
         // No category at all: ends the menu. Undo takes it back, so it
         // isn't styled as destructive.
         .when(identity.is_some(), |v| {
-            v.child(div().h(px(1.)).my_1().bg(palette.border))
+            v.child(div().h(px(1.)).flex_shrink_0().my_1().bg(palette.border))
         })
-        .child(
+        .child(crate::ui::reveal_focus(
             self.menu_row(
                 "direct-not-a-name",
                 t(text::NOT_A_NAME),
@@ -1610,7 +1631,9 @@ impl DocumentView {
                 this.pii.mapping.close_pickers();
                 this.not_a_name(window, cx);
             })),
-        )
+            self.pii.popup_control_focus("direct-not-a-name", cx),
+            scroll.clone(),
+        ))
         .into_any_element()
     }
     /// The alias in its mention's colour (the category's while proposed, the
