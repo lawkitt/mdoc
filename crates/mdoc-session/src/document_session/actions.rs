@@ -120,6 +120,9 @@ pub struct HandOff {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionInfo {
     pub title: String,
+    /// Its record in the Vault, also when the first save made one and
+    /// failed before its text was in it (#2040).
+    pub vault_id: Option<String>,
     pub project_id: Option<String>,
     pub scanned: bool,
     pub phase: DocumentPhase,
@@ -230,6 +233,7 @@ impl DocumentSession {
         let proposed = document.proposed();
         Some(SessionInfo {
             title: document.title.clone(),
+            vault_id: (document.vault.as_ref()).and_then(|place| place.id.clone()),
             project_id: document.project().map(str::to_owned),
             scanned: document.scanned,
             phase: DocumentPhase::of(document.scanned, proposed),

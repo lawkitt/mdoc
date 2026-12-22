@@ -164,6 +164,88 @@ final class SaveAfterTapTests: XCTestCase {
         XCTAssertEqual(library.snapshot().documents.first { $0.id == session.id }?.projectID, seeded.harbour)
     }
 
+    // MARK: A first save that failed (#2040)
+
+    /// A text imported into Harbour whose first save fails, typed into: the
+    /// Vault stays unwritable.
+    private func importedUnsaved() throws -> RealSession {
+        library.savePause = .milliseconds(50)
+        library.typingPause = .milliseconds(50)
+        let session = try XCTUnwrap(
+            try library.importDocument(.text("Write to Ann Lee."), title: "Note", into: seeded.harbour) as? RealSession)
+        try makeDocumentsUnwritable()
+        XCTAssertThrowsError(try session.recognize(observer: TestObserver()))
+        _ = try session.type(SourceRange(start: 0, end: 0), "Dear reader. ")
+        return session
+    }
+
+    /// The save after typing tries it again and says so while it fails, and
+    /// nothing leaves meanwhile; then it lands once, in its Project.
+    func testAFailedFirstSaveIsTriedAgain() throws {
+        let failed = expectation(description: "told")
+        failed.assertForOverFulfill = false
+        library.observeSaves { if case .failed = $0 { failed.fulfill() } }
+        let session = try importedUnsaved()
+        wait(for: [failed], timeout: 10)
+        XCTAssertThrowsError(try session.saveChanges())
+        XCTAssertThrowsError(try session.copyForAI()) { error in
+            guard case CoreError.handOffRefused(.failed) = error else { return XCTFail("\(error)") }
+        }
+        try makeDocumentsWritable()
+        try session.saveChanges()
+        let vaultID = try XCTUnwrap(session.vaultID)
+        XCTAssertEqual(try Fixture.savedText(vaultID, in: library), "Dear reader. Write to Ann Lee.")
+        let rows = library.snapshot().documents.filter { $0.title == "Note" }
+        XCTAssertEqual(rows.map(\.id), [session.id])
+        XCTAssertEqual(rows.first?.projectID, seeded.harbour)
+    }
+
+    /// Its Project deleted before the next try: it is saved, then moves to
+    /// Unfiled with the Project's other documents.
+    func testAFailedFirstSaveOutlivesItsProject() throws {
+        let session = try importedUnsaved()
+        try makeDocumentsWritable()
+        library.typingPause = .seconds(60)
+        try library.deleteProject(seeded.harbour, documents: .moveToUnfiled)
+        _ = try session.type(SourceRange(start: 0, end: 0), "Now. ")
+        try session.saveChanges()
+        let vaultID = try XCTUnwrap(session.vaultID)
+        XCTAssertEqual(try Fixture.savedText(vaultID, in: library), "Now. Dear reader. Write to Ann Lee.")
+        XCTAssertNil(session.snapshot().projectID)
+    }
+
+    /// Storage that ran out between the record and its text: the lists show
+    /// the document once, and Delete removes its record and its original.
+    func testDeletingADocumentItsFirstSaveHalfMadeRemovesItsRecord() throws {
+        // Twice as long in its record, where each quote is escaped, as in
+        // the original: a file size limit between the two is the full disk.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Half \(UUID().uuidString).txt")
+        try String(repeating: "\"", count: 200_000).write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let session = try XCTUnwrap(
+            try library.importDocument(.file(file, .text), title: "Half", into: nil) as? RealSession)
+        var limit = rlimit()
+        getrlimit(RLIMIT_FSIZE, &limit)
+        let ignored = signal(SIGXFSZ, SIG_IGN)
+        defer { signal(SIGXFSZ, ignored) }
+        var full = limit
+        full.rlim_cur = 300_000
+        setrlimit(RLIMIT_FSIZE, &full)
+        let refused = Result { try session.recognize(observer: TestObserver()) }
+        setrlimit(RLIMIT_FSIZE, &limit)
+        XCTAssertThrowsError(try refused.get())
+        let vaultID = try XCTUnwrap(session.vaultID, "made, its text not written")
+        XCTAssertNotNil(try library.vault.original(id: vaultID))
+        let title = session.snapshot().title
+        XCTAssertEqual(library.snapshot().documents.filter { $0.title == title }.map(\.id), [session.id])
+
+        try library.deleteDocument(session.id)
+        XCTAssertFalse(library.snapshot().documents.contains { $0.title == title })
+        XCTAssertThrowsError(try library.vault.document(id: vaultID))
+        let folder = seeded.storage.vault.appendingPathComponent("docs/\(vaultID)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "its original is gone")
+    }
+
     /// A deleted document's scheduled save never runs: it neither writes
     /// the file again nor reports a save that failed.
     func testADeletedDocumentIsNotSavedAgain() throws {

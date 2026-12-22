@@ -167,6 +167,9 @@ pub struct HandOff {
 #[uniffi::remote(Record)]
 pub struct SessionInfo {
     pub title: String,
+    /// Its record in the Vault, also when the first save made one and
+    /// failed before its text was in it (#2040).
+    pub vault_id: Option<String>,
     pub project_id: Option<String>,
     pub scanned: bool,
     pub phase: DocumentPhase,
@@ -1064,8 +1067,10 @@ impl DocumentSession {
     }
 
     /// Save what changed since the last save, as `save_into_vault` does;
-    /// none when nothing did, no document is read, or the document was
-    /// never saved into the Vault (its first save is `save_into_vault`).
+    /// none when nothing did, no document is read, or no first save was
+    /// tried yet (`save_into_vault`). A first save that failed is tried
+    /// again here (#2040), in the Project it joined: into the record it
+    /// made, if it got that far, never a second one.
     /// Several review actions before it make one save. Safe to call from
     /// any thread while review actions go on: an action during the save is
     /// not in it and stays unsaved. A save that fails keeps the change
