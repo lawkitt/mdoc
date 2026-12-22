@@ -12,6 +12,8 @@ repository = "https://github.com/lawkitt/mdoc"
 # tests only. The desktop never turns it on, so it can't send text the Vault
 # has not checked.
 bindings = []
+# The search for wrong names (src/search.rs), for the desktop's tests.
+test-support = []
 
 [dependencies]
 mdoc-detect = { path = "../mdoc-detect" }

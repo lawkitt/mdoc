@@ -25,7 +25,7 @@ enum State {
 
 /// What each place, a Project or an Unfiled document's own table, holds.
 #[derive(Default)]
-pub(super) struct Places {
+pub struct Places {
     made: Name,
     /// The names mdoc may have made by itself: none may be, so none says
     /// whether a question is due.
@@ -37,7 +37,7 @@ pub(super) struct Places {
 
 /// The names one slot of a text may show.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Shown {
+pub struct Shown {
     names: BTreeSet<Name>,
     /// The alias is of a name live where the text is.
     live: bool,
@@ -49,12 +49,12 @@ pub(super) struct Shown {
 }
 
 impl Shown {
-    pub(super) fn is_alias(&self) -> bool {
+    pub fn is_alias(&self) -> bool {
         self.alias
     }
 
     /// Whether it ever showed an alias.
-    pub(super) fn named(&self) -> bool {
+    pub fn named(&self) -> bool {
         !self.names.is_empty()
     }
 }
@@ -62,14 +62,14 @@ impl Shown {
 /// A move's question agreed to: whom it named, and each landing it may be
 /// about, a document and the Project it goes to. Two Projects of one name
 /// are both, where each could ask.
-pub(super) struct Agreed {
-    pub(super) people: BTreeSet<usize>,
-    pub(super) landings: BTreeSet<(usize, String)>,
+pub struct Agreed {
+    pub people: BTreeSet<usize>,
+    pub landings: BTreeSet<(usize, String)>,
 }
 
 /// Whom the questions about `document` going to `to` named. They are about
 /// that landing only: none is left for a later one of it.
-pub(super) fn landed(agreed: &mut Vec<Agreed>, document: usize, to: &str) -> BTreeSet<usize> {
+pub fn landed(agreed: &mut Vec<Agreed>, document: usize, to: &str) -> BTreeSet<usize> {
     let mut named = BTreeSet::new();
     for one in agreed.iter_mut() {
         if one.landings.contains(&(document, to.to_string())) {
@@ -82,11 +82,11 @@ pub(super) fn landed(agreed: &mut Vec<Agreed>, document: usize, to: &str) -> BTr
 }
 
 /// What a text's slots must restore to.
-pub(super) struct Due {
+pub struct Due {
     /// Slot by slot: its own person, or one merged with them.
-    pub(super) someone: [bool; 6],
+    pub someone: [bool; 6],
     /// Slot by slot: no one.
-    pub(super) no_one: [bool; 6],
+    pub no_one: [bool; 6],
 }
 
 impl Places {
@@ -103,7 +103,7 @@ impl Places {
     /// `person`'s slot, seen in `place`: one that shows an alias now and
     /// did not is of a name live there, made there if none was; or, by a
     /// Redo, of the one it showed before.
-    pub(super) fn see(&mut self, place: &str, person: usize, shown: &mut Shown, alias: bool) {
+    pub fn see(&mut self, place: &str, person: usize, shown: &mut Shown, alias: bool) {
         if alias && !shown.alias {
             let before = (self.states(place, person, shown).iter())
                 .all(|state| matches!(state, Some(State::Live | State::Maybe)));
@@ -134,7 +134,7 @@ impl Places {
     /// `people` may be named in `place`: each has a name mdoc made there
     /// perhaps, but one with a name surely live there, which it finds. One
     /// that only may have come leaves mdoc to make its own (4206000043).
-    pub(super) fn perhaps(&mut self, place: &str, people: &[usize; 6]) {
+    pub fn perhaps(&mut self, place: &str, people: &[usize; 6]) {
         let held = self.held.entry(place.to_string()).or_default();
         for person in people {
             let found = held.iter().any(|((of, name), state)| {
@@ -152,20 +152,20 @@ impl Places {
 
     /// `person`, forgotten in `place`, is still proposed by a document there:
     /// its next action names them anew, so one named there since may be live.
-    pub(super) fn anew(&mut self, place: &str, person: usize) {
+    pub fn anew(&mut self, place: &str, person: usize) {
         self.made += 1;
         (self.held.entry(place.to_string()).or_default()).insert((person, self.made), State::Maybe);
     }
 
     /// `person` is marked or found in `place`: named there.
-    pub(super) fn mark(&mut self, place: &str, person: usize) {
+    pub fn mark(&mut self, place: &str, person: usize) {
         self.name(place, person);
     }
 
     /// `place` forgot `all`, each name of theirs there; of `some`, perhaps
     /// not every one. A name a link alone may have brought may go with
     /// them.
-    pub(super) fn forget(&mut self, place: &str, all: &BTreeSet<usize>, some: &BTreeSet<usize>) {
+    pub fn forget(&mut self, place: &str, all: &BTreeSet<usize>, some: &BTreeSet<usize>) {
         for ((person, _), state) in self.held.entry(place.to_string()).or_default() {
             *state = match *state {
                 State::Forgotten => State::Forgotten,
@@ -182,7 +182,7 @@ impl Places {
     /// `to`. Who is due a question: each person shown by a name live in
     /// `from` and forgotten in `to`. Those `told` of, a question's, the text
     /// restores no more there.
-    pub(super) fn moved(
+    pub fn moved(
         &mut self,
         from: &str,
         to: &str,
@@ -250,13 +250,13 @@ impl Places {
     }
 
     /// Only `places` are left.
-    pub(super) fn keep(&mut self, places: impl Fn(&str) -> bool) {
+    pub fn keep(&mut self, places: impl Fn(&str) -> bool) {
         self.held.retain(|place, _| places(place));
     }
 
     /// Whether the alias `person`'s slot shows in `place` must restore:
     /// it is of a name live there.
-    pub(super) fn restores(&self, place: &str, person: usize, shown: &Shown) -> bool {
+    pub fn restores(&self, place: &str, person: usize, shown: &Shown) -> bool {
         let states = self.states(place, person, shown);
         self.live(place, person, shown)
             || !states.is_empty() && states.iter().all(|state| *state == Some(State::Live))
@@ -270,14 +270,14 @@ impl Places {
 
     /// Whether it must restore no one: every name it may be of is
     /// forgotten in `place`, or never came there live.
-    pub(super) fn dead(&self, place: &str, person: usize, shown: &Shown) -> bool {
+    pub fn dead(&self, place: &str, person: usize, shown: &Shown) -> bool {
         !shown.names.is_empty()
             && (self.states(place, person, shown).iter())
                 .all(|state| matches!(state, None | Some(State::Forgotten | State::Dead)))
     }
 
     /// Whether `person` may be forgotten in `place`.
-    pub(super) fn forgot(&self, place: &str, person: usize) -> bool {
+    pub fn forgot(&self, place: &str, person: usize) -> bool {
         (self.held.get(place).into_iter().flatten())
             .any(|((of, _), state)| *of == person && !matches!(state, State::Live | State::Maybe))
     }
@@ -287,18 +287,14 @@ impl Places {
     /// What a question that named `asked` gives up at `place`: each of them
     /// forgotten there. One merged with them keeps their own words, so a
     /// question that names them asks wrongly: the first such person, if any.
-    pub(super) fn told(
-        &self,
-        place: &str,
-        asked: &BTreeSet<usize>,
-    ) -> (BTreeSet<usize>, Option<usize>) {
+    pub fn told(&self, place: &str, asked: &BTreeSet<usize>) -> (BTreeSet<usize>, Option<usize>) {
         let told: BTreeSet<usize> = (asked.iter().copied())
             .filter(|p| self.forgot(place, *p))
             .collect();
         let wrong = asked.iter().find(|p| !told.contains(*p)).copied();
         (told, wrong)
     }
-    pub(super) fn may_ask(&self, from: &str, to: &str, person: usize) -> bool {
+    pub fn may_ask(&self, from: &str, to: &str, person: usize) -> bool {
         (self.held.get(from).into_iter().flatten())
             .filter(|((of, _), _)| *of == person)
             .filter(|(_, state)| !matches!(state, State::Forgotten | State::Dead))

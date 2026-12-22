@@ -16,6 +16,8 @@ pub mod leaving;
 pub mod projects;
 pub mod reply_box;
 pub mod review;
+#[cfg(any(test, feature = "test-support"))]
+pub mod search;
 pub mod setup;
 pub mod text;
 pub mod vault;

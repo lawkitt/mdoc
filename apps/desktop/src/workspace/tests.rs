@@ -330,34 +330,7 @@ fn project(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> md
     cx.update(|_, cx| tabs.read(cx).projects.project(id).cloned().unwrap())
 }
 
-/// A name of a table as the tests read it: the earlier aliases as
-/// `previous`, the wordings not erased as `originals`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct NameRow {
-    id: String,
-    alias: String,
-    previous: Vec<String>,
-    category: String,
-    custom: bool,
-    originals: Vec<String>,
-    merged_into: Option<String>,
-}
-
-/// The names `owner`'s table holds, as rows.
-fn table_identities(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<NameRow> {
-    let table = vault.names(&owner).unwrap().table();
-    (table.names.iter())
-        .map(|name| NameRow {
-            id: name.id.to_string(),
-            alias: name.alias.clone(),
-            previous: name.earlier.clone(),
-            category: name.category.token().to_string(),
-            custom: name.custom,
-            originals: name.texts().map(|(_, text)| text.to_string()).collect(),
-            merged_into: name.merged_into.as_ref().map(ToString::to_string),
-        })
-        .collect()
-}
+use mdoc_session::search::driver::{NameRow, table_rows as table_identities};
 
 /// The names Project `id`'s table holds, as identity rows.
 fn project_rows(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> Vec<NameRow> {
