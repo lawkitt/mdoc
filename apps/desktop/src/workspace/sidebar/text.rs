@@ -82,14 +82,15 @@ pub(crate) fn delete_many(count: impl Display) -> String {
     crate::i18n::phrase("Delete {count} documents?", &[("count", &count)])
 }
 
-/// What the delete question says goes, for `count` documents.
+/// What the delete question says goes and what stays, for `count` Unfiled
+/// documents: the names and replies a Project they were in holds are its own.
 pub(crate) fn delete_detail(count: usize) -> &'static str {
     crate::i18n::t(if count == 1 {
-        "Its text, original, names and AI replies are deleted from this computer. This \
-         cannot be undone."
+        "Its text, original, names and AI replies are deleted. Any Project it was in keeps \
+         the names and AI replies saved there. This cannot be undone."
     } else {
-        "Their text, originals, names and AI replies are deleted from this computer. This \
-         cannot be undone."
+        "Their text, originals, names and AI replies are deleted. Any Project they were in \
+         keeps the names and AI replies saved there. This cannot be undone."
     })
 }
 
