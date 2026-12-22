@@ -15548,30 +15548,30 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "दस्तावेज़ मिटाएँ ({count})?",
             "문서 {count}개를 삭제할까요?",
         ],
-        "Its text, original, names and AI replies are deleted. Any Project it was in keeps the names and AI replies saved there. This cannot be undone." => {
+        "Its text, original, names and AI replies are deleted. Any Project it was in keeps its own names and AI replies. This cannot be undone." => {
             &[
                 "Текст и оригинал документа, связанные с ним имена и ответы ИИ будут удалены. Проекты, в которых он был, сохранят свои имена и ответы ИИ. Это действие нельзя отменить.",
-                "Se eliminarán el texto y el original del documento, así como los nombres y las respuestas de la IA asociados a él. Los proyectos en los que haya estado conservarán los nombres y las respuestas de la IA guardados en ellos. Esta acción no se puede deshacer.",
-                "O texto, o arquivo original, os nomes e as respostas da IA deste documento serão excluídos. Os projetos em que ele esteve manterão os nomes e as respostas da IA salvos neles. Não é possível desfazer essa ação.",
-                "Le texte et l’original du document, les noms et les réponses de l’IA associés à ce document seront supprimés. Les projets où il s’est trouvé conserveront les noms et les réponses de l’IA qui y sont enregistrés. Cette action est irréversible.",
-                "Text, Original, Namen und KI-Antworten dieses Dokuments werden gelöscht. Projekte, in denen es war, behalten die dort gespeicherten Namen und KI-Antworten. Das lässt sich nicht rückgängig machen.",
-                "此文档的文本、原文、敏感信息和 AI 回复都将被删除。它曾所属的项目会保留其中保存的敏感信息和 AI 回复。此操作无法撤销。",
-                "この文書のテキスト、原本、名前、AI の回答が削除されます。以前に入っていたプロジェクトには、そこに保存された名前と AI の回答が残ります。この操作は取り消せません。",
-                "इस दस्तावेज़ का टेक्स्ट, मूल फ़ाइल, नाम और AI के जवाब मिटा दिए जाएँगे। यह जिन प्रोजेक्ट में रहा है, उनमें सेव किए गए नाम और AI के जवाब बने रहेंगे। यह कार्रवाई वापस नहीं ली जा सकती।",
-                "이 문서의 텍스트, 원본, 이름, AI 답변이 삭제됩니다. 문서가 속했던 프로젝트에 저장된 이름과 AI 답변은 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
+                "Se eliminarán el texto y el original del documento, así como los nombres y las respuestas de la IA asociados a él. Los proyectos en los que haya estado conservarán sus propios nombres y respuestas de la IA. Esta acción no se puede deshacer.",
+                "O texto, o arquivo original, os nomes e as respostas da IA deste documento serão excluídos. Os projetos em que ele esteve manterão seus próprios nomes e respostas da IA. Não é possível desfazer essa ação.",
+                "Le texte et l’original du document, les noms et les réponses de l’IA associés à ce document seront supprimés. Les projets où il s’est trouvé conserveront leurs propres noms et réponses de l’IA. Cette action est irréversible.",
+                "Text, Original, Namen und KI-Antworten dieses Dokuments werden gelöscht. Projekte, in denen es war, behalten ihre eigenen Namen und KI-Antworten. Das lässt sich nicht rückgängig machen.",
+                "此文档的文本、原文、敏感信息和 AI 回复都将被删除。它曾所属的项目会保留项目自己的敏感信息和 AI 回复。此操作无法撤销。",
+                "この文書のテキスト、原本、名前、AI の回答が削除されます。以前に入っていたプロジェクトには、そのプロジェクトの名前と AI の回答が残ります。この操作は取り消せません。",
+                "इस दस्तावेज़ का टेक्स्ट, मूल फ़ाइल, नाम और AI के जवाब मिटा दिए जाएँगे। यह जिन प्रोजेक्ट में रहा है, उनके अपने नाम और AI के जवाब बने रहेंगे। यह कार्रवाई वापस नहीं ली जा सकती।",
+                "이 문서의 텍스트, 원본, 이름, AI 답변이 삭제됩니다. 문서가 속했던 프로젝트의 이름과 AI 답변은 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
             ]
         }
-        "Their text, originals, names and AI replies are deleted. Any Project they were in keeps the names and AI replies saved there. This cannot be undone." => {
+        "Their text, originals, names and AI replies are deleted. Any Project they were in keeps its own names and AI replies. This cannot be undone." => {
             &[
                 "Тексты и оригиналы документов, связанные с ними имена и ответы ИИ будут удалены. Проекты, в которых они были, сохранят свои имена и ответы ИИ. Это действие нельзя отменить.",
-                "Se eliminarán los textos y originales de los documentos, así como los nombres y las respuestas de la IA asociados a ellos. Los proyectos en los que hayan estado conservarán los nombres y las respuestas de la IA guardados en ellos. Esta acción no se puede deshacer.",
-                "Os textos, os arquivos originais, os nomes e as respostas da IA desses documentos serão excluídos. Os projetos em que eles estiveram manterão os nomes e as respostas da IA salvos neles. Não é possível desfazer essa ação.",
-                "Les textes et les originaux des documents, les noms et les réponses de l’IA associés à ces documents seront supprimés. Les projets où ils se sont trouvés conserveront les noms et les réponses de l’IA qui y sont enregistrés. Cette action est irréversible.",
-                "Texte, Originale, Namen und KI-Antworten dieser Dokumente werden gelöscht. Projekte, in denen sie waren, behalten die dort gespeicherten Namen und KI-Antworten. Das lässt sich nicht rückgängig machen.",
-                "所选文档的文本、原文、敏感信息和 AI 回复都将被删除。它们曾所属的项目会保留其中保存的敏感信息和 AI 回复。此操作无法撤销。",
-                "選択した文書のテキスト、原本、名前、AI の回答が削除されます。以前に入っていたプロジェクトには、そこに保存された名前と AI の回答が残ります。この操作は取り消せません。",
-                "इन दस्तावेज़ों के टेक्स्ट, मूल फ़ाइलें, नाम और AI के जवाब मिटा दिए जाएँगे। ये जिन प्रोजेक्ट में रहे हैं, उनमें सेव किए गए नाम और AI के जवाब बने रहेंगे। यह कार्रवाई वापस नहीं ली जा सकती।",
-                "선택한 문서의 텍스트, 원본, 이름, AI 답변이 삭제됩니다. 문서가 속했던 프로젝트에 저장된 이름과 AI 답변은 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
+                "Se eliminarán los textos y originales de los documentos, así como los nombres y las respuestas de la IA asociados a ellos. Los proyectos en los que hayan estado conservarán sus propios nombres y respuestas de la IA. Esta acción no se puede deshacer.",
+                "Os textos, os arquivos originais, os nomes e as respostas da IA desses documentos serão excluídos. Os projetos em que eles estiveram manterão seus próprios nomes e respostas da IA. Não é possível desfazer essa ação.",
+                "Les textes et les originaux des documents, les noms et les réponses de l’IA associés à ces documents seront supprimés. Les projets où ils se sont trouvés conserveront leurs propres noms et réponses de l’IA. Cette action est irréversible.",
+                "Texte, Originale, Namen und KI-Antworten dieser Dokumente werden gelöscht. Projekte, in denen sie waren, behalten ihre eigenen Namen und KI-Antworten. Das lässt sich nicht rückgängig machen.",
+                "所选文档的文本、原文、敏感信息和 AI 回复都将被删除。它们曾所属的项目会保留项目自己的敏感信息和 AI 回复。此操作无法撤销。",
+                "選択した文書のテキスト、原本、名前、AI の回答が削除されます。以前に入っていたプロジェクトには、そのプロジェクトの名前と AI の回答が残ります。この操作は取り消せません。",
+                "इन दस्तावेज़ों के टेक्स्ट, मूल फ़ाइलें, नाम और AI के जवाब मिटा दिए जाएँगे। ये जिन प्रोजेक्ट में रहे हैं, उनके अपने नाम और AI के जवाब बने रहेंगे। यह कार्रवाई वापस नहीं ली जा सकती।",
+                "선택한 문서의 텍스트, 원본, 이름, AI 답변이 삭제됩니다. 문서가 속했던 프로젝트의 이름과 AI 답변은 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
             ]
         }
         "Delete this reply?" => &[

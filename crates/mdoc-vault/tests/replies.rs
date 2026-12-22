@@ -365,7 +365,7 @@ fn deleting_an_owner_deletes_its_replies() {
 }
 
 /// What the delete question says (#2069): an Unfiled letter goes with its own
-/// replies, and a Project it was in keeps the names and replies saved there.
+/// replies, and a Project it was in keeps its own names and replies.
 #[test]
 fn a_project_keeps_its_names_and_replies_after_a_letter_that_left_it_is_deleted() {
     let folder = Folder::new();

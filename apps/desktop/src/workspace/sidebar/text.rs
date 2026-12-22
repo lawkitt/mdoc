@@ -87,10 +87,10 @@ pub(crate) fn delete_many(count: impl Display) -> String {
 pub(crate) fn delete_detail(count: usize) -> &'static str {
     crate::i18n::t(if count == 1 {
         "Its text, original, names and AI replies are deleted. Any Project it was in keeps \
-         the names and AI replies saved there. This cannot be undone."
+         its own names and AI replies. This cannot be undone."
     } else {
         "Their text, originals, names and AI replies are deleted. Any Project they were in \
-         keeps the names and AI replies saved there. This cannot be undone."
+         keeps its own names and AI replies. This cannot be undone."
     })
 }
 
