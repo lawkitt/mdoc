@@ -368,7 +368,13 @@ settle() { # branch sha
   local targets=''
   if [ "$job" = macos ]; then
     if affects desktop "$areas" && ! is_done "$sha/macos"; then targets=macos; fi
-    if affects ios "$areas" && ! is_done "$sha/ios"; then targets="${targets:+$targets }ios"; fi
+    if affects ios "$areas" && ! is_done "$sha/ios"; then
+      targets="${targets:+$targets }ios"
+      # Keep this decision across desktop work, restarts and advances of main.
+      if ! is_done "$sha/ios-unit" && ! is_done "$sha/ios-full"; then
+        if needs_ios_ui "$branch" "$sha" "$mb"; then mark_done "$sha/ios-full"; else mark_done "$sha/ios-unit"; fi
+      fi
+    fi
     if [ -z "$targets" ]; then
       mark_done "$sha"
       return 0
@@ -515,6 +521,22 @@ mac_env() {
   mkdir -p "$GH_CONFIG_DIR" "$MDOC_DEV_PROFILE"
 }
 
+# A killed xcodebuild can outlast the job shell's EXIT trap. Only remove
+# the recorded device when CoreSimulator confirms both its ID and name.
+cleanup_mac_device() {
+  local id name actual
+  [ "$job" = macos ] && [ -s "$state/ios-device" ] || return 0
+  read -r id name <"$state/ios-device" || return 0
+  [[ $name == mdoc-ci-mdoc-ios.* && $id =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]] || return 0
+  actual=$(bounded xcrun simctl list devices -j |
+    jq -r --arg id "$id" '.devices[][] | select(.udid == $id) | .name') || return 0
+  if [ "$name" = "$actual" ]; then
+    bounded xcrun simctl shutdown "$id" >/dev/null 2>&1 || true
+    bounded xcrun simctl delete "$id" || return 0
+  fi
+  rm -f "$state/ios-device"
+}
+
 # Ends the running job without a result: merge-gate goes by hosted CI.
 stop_mac() { # why
   log "${run_sha:0:7}: stopping its job: $1"
@@ -523,27 +545,18 @@ stop_mac() { # why
   finish error "Stopped: $1"
 }
 
-# A queue branch names its original base. Later merges can narrow
-# merge-base(main, sha), but must never remove UI from a queued run.
-queue_ios_parts() { # branch sha hosted-parts
-  local base table
-  if [[ $1 == gh-readonly-queue/main/* ]]; then
-    base=${1##*-}
-    if ! [[ $base =~ ^[a-f0-9]{40}$ ]] || ! g merge-base --is-ancestor "$base" "$2"; then
-      echo all
-      return
-    fi
-  else
-    base=$(g merge-base refs/queue-ci/main "$2") || base=''
-  fi
-  if [[ $3 != *" ios-ui"* && -n $base && $base != "$2" ]] &&
+# The queue branch can name the previous entry in a stack. Only narrow
+# to unit when both bases agree and the whole diff rules out iOS changes.
+needs_ios_ui() { # branch sha merge-base
+  local table
+  if [[ $1 == gh-readonly-queue/main/* && ${1##*-} != "$3" ]]; then return 0; fi
+  if [ -n "$3" ] && [ "$3" != "$2" ] &&
     table=$(g show "$2:scripts/ci/ci-areas.txt") && [ -n "$table" ] &&
-    g diff --no-renames --name-only -z "$base" "$2" >"$state/ios-paths" &&
+    g diff --no-renames --name-only -z "$3" "$2" >"$state/ios-paths" &&
     [ -s "$state/ios-paths" ] && ! own_area ios "$table" <"$state/ios-paths"; then
-    echo unit
-  else
-    echo all
+    return 1
   fi
+  return 0
 }
 
 # Starts the oldest queued commit hosted CI has no runner for. One hosted CI
@@ -568,8 +581,9 @@ start_next_mac() {
           fi
           context="ci/$mac_kind (Mac)"
           if [ "$mac_kind" = ios ]; then
-            ios_parts=$(queue_ios_parts "$branch" "$sha" "$parts")
-            steps=ios
+            ios_parts=all
+            if is_done "$sha/ios-unit" && [[ $parts != *" ios-ui"* ]]; then ios_parts=unit; fi
+            steps='setup ios'
           else
             steps='setup lint scripts ffi test'
           fi
@@ -950,7 +964,7 @@ job() { # sha dir clean-reason
         ;;
       ios)
         [ -f scripts/ci/ci-mac-ios.sh ] || exit 5
-        MDOC_XCODE="" bash scripts/ci/ci-mac-ios.sh "$ios_parts" || rc=$?
+        MDOC_CI_DEVICE_FILE="$state/ios-device" MDOC_XCODE="" bash scripts/ci/ci-mac-ios.sh "$ios_parts" || rc=$?
         [ "$rc" != 75 ] || exit 5
         ;;
       android) MDOC_ANDROID_JOB=always just android || rc=$? ;;
@@ -1099,6 +1113,7 @@ kill_job() {
   done
   kill -KILL -- "-$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
+  cleanup_mac_device
 }
 
 finish() { # state description
@@ -1110,6 +1125,7 @@ finish() { # state description
   # Never run again, even when GitHub did not take the result: the heartbeat
   # stops, so merge-gate runs it hosted.
   if [ "$job" = macos ]; then
+    cleanup_mac_device
     exec 9>&-
     mark_done "$run_sha/$mac_kind"
   else
@@ -1418,6 +1434,7 @@ cmd_run() { # run|once
   log "runner started: $context for $repo ($prefixes), checkout $checkout, copy in $runner_dir"
   read_done
   kill_stale_job
+  cleanup_mac_device
   queued='' listed='' polled=false run_pid='' run_sha='' run_branch='' run_step='' run_dir='' run_url=''
   waiting='' disk_noted='' next_poll=0 post_ok=true update_failed='' offline_since='' offline_at='' offline_why='' unsettled=''
   tailnet='' tailnet_at=0 checkout_failed=''

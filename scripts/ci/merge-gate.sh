@@ -640,11 +640,12 @@ mac_progress() { # area status-line now jobs-json
     return
   fi
   left=$(jq -r --arg area "$1" --argjson t "$3" --argjson delay "$mac_fallback_delay" '
-    [.jobs[]? | select(.status == "queued" and (.runner_name // "") == "")
+    [.jobs[]? | select((.runner_name // "") == "" and (.status == "queued" or .conclusion == "cancelled"))
      | (.name | split(" / ") | last) as $n
      | select(if $area == "macos" then ($n == "ci/macos (checks)" or $n == "ci/macos (tests)")
               else ($n == "ci/ios (core)" or $n == "ci/ios (unit)" or $n == "ci/ios (ui)") end)
-     | .created_at | fromdateiso8601] | if length > 0 then min + $delay - $t else empty end' <<<"$4" 2>/dev/null) || left=''
+     | if .conclusion == "cancelled" then 0 else (.created_at | fromdateiso8601) + $delay - $t end]
+    | min // empty' <<<"$4" 2>/dev/null) || left=''
   if [ -z "$left" ]; then
     echo -
   elif [ "$left" -gt 0 ]; then
@@ -1005,7 +1006,7 @@ heads_pass() {
 
 queue_pass() {
   local t main branch sha cmp areas jobs checks status made age third prs pr kind cross job hv line state desc url v where u
-  local macstatus macjobs runid
+  local macstatus macjobs macrun runid
   local queue why ready no_hosted='' info disp pcline rc=0 lines wf extra hinfra qrun via mline table own
   t=$(now)
   main=$(fetch_main) || main=''
@@ -1142,7 +1143,8 @@ queue_pass() {
             # iOS failure, even while the aggregate job is still pending.
             if [ "$job" = ios ] && [[ $v = failure || $v = missed ]]; then mline=''; fi
             if [ "$job" = ios ] && [ "$v" = pending ] && [[ $mline = success* ]] &&
-              jq -e 'any(.check_runs[]; (.name | contains("ci/ios (")) and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled"))' <<<"$checks" >/dev/null; then
+              ! jq -e '[.check_runs[] | select(.name | contains("ci/ios ("))] | group_by(.name) | map(max_by(.id))
+                | all(.[]; .conclusion != "failure" and .conclusion != "timed_out" and .conclusion != "cancelled")' <<<"$checks" >/dev/null; then
               mline=''
             fi
             if [ -n "$mline" ]; then
@@ -1161,8 +1163,10 @@ queue_pass() {
               if [ -n "$macstatus" ] && [ "$v" = pending ]; then
                 if [ -z "$macjobs" ]; then
                   macjobs='{}'
-                  [ -n "$qrun" ] || qrun=$(fetch_queue_run "$sha") || qrun=''
-                  read -r _ runid _ <<<"$qrun"
+                  # Progress must not consume the missing-check refresh above.
+                  macrun=$qrun
+                  [ -n "$macrun" ] || macrun=$(fetch_queue_run "$sha") || macrun=''
+                  read -r _ runid _ <<<"$macrun"
                   if [[ $runid =~ ^[0-9]+$ ]]; then macjobs=$(fetch_run_jobs "$runid") || macjobs='{}'; fi
                 fi
                 where=$(mac_progress "$job" "$macstatus" "$t" "$macjobs")

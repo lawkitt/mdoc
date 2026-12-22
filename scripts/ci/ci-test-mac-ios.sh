@@ -23,6 +23,7 @@ echo "$*" >>"$TRACE"
 [ "$*" != "$FAIL" ]
 STUB
 cp bin/just scripts/ios/ios-core-cache.sh
+cp bin/just scripts/ios/build-ios-core.sh
 cat >bin/xcrun <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$TRACE"
@@ -49,6 +50,9 @@ cat >bin/xcodebuild <<'STUB'
 #!/usr/bin/env bash
 echo "$IOS_SIM_RUNTIME|${TEST_RUNNER_MDOC_TIMING_TESTS:-}|$*" >>"$TRACE"
 [[ $* = *"id=$ID "* && $* = *"-skip-testing:mdocTests/Case/testName"* ]] || exit 65
+if [ "$FAIL" = hang ] && [[ $* = *-only-testing:mdocUITests* ]]; then
+  exec sleep 15
+fi
 [[ $* != *"-only-testing:$FAIL "* ]]
 STUB
 chmod +x bin/* scripts/ios/*.sh
@@ -71,6 +75,10 @@ grep -q '|1|.*only-testing:mdocUITests.*-retry-tests-on-failure' "$TRACE"
 run all mdocUITests 1
 [ "$(grep -cx "simctl delete $ID" "$TRACE")" = 2 ]
 run unit '--no-deps ios-release' 1
+run unit --fetch 75
+run unit ios-core 1
+MDOC_IOS_FIRST_TEST_LIMIT=0 run all hang 75
+[ "$(grep -cx "simctl delete $ID" "$TRACE")" = 3 ]
 run unit empty 75
 run unit stale 75
 run unit invalid 75

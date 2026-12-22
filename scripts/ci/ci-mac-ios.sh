@@ -33,22 +33,50 @@ export DEVELOPER_DIR=${developer#DEVELOPER_DIR=}
 runtime=$(ios_sim_runtime) || unavailable "cannot list Simulator runtimes"
 [ -n "$runtime" ] || unavailable "need installed iOS $IOS_SIM_RUNTIME ($IOS_SIM_RUNTIME_BUILD)"
 skip=$(bash scripts/ci/quarantine.sh ios)
-just ios-core
+if ! scripts/ios/build-ios-core.sh --fetch; then
+  echo "mac-ios: retrying dependency fetch"
+  scripts/ios/build-ios-core.sh --fetch || unavailable "could not fetch the pinned dependencies"
+fi
+CARGO_NET_OFFLINE=true just ios-core
 scripts/ios/ios-core-cache.sh check
 just --no-deps ios-app
+
+# Same first-test deadline as ios-test-part.sh. Only watch this run's
+# bundle and direct child. The queue runner owns the entire process group.
+started() {
+  grep -qs "^Test Case '.*' started" "$1"/run.xcresult/Staging/*/Diagnostics/*/*/StandardOutputAndStandardError*.txt
+}
+
+watch_start() {
+  local start=$SECONDS
+  while ! started "$2"; do
+    if [ $((SECONDS - start)) -ge "${MDOC_IOS_FIRST_TEST_LIMIT:-300}" ]; then
+      : >"$2/hung"
+      kill -TERM "$1" 2>/dev/null || return 0
+      sleep 10
+      kill -KILL "$1" 2>/dev/null || true
+      return
+    fi
+    sleep 1
+  done
+}
 
 # Each part owns one disposable device. Passing its UDID also prevents a
 # same-named personal device from matching the destination. Keep its result
 # outside DerivedData so a previous checkout can never satisfy the gate.
 part() (
-  local target=$1 dir id='' created
+  local target=$1 dir id='' created pid watcher='' rc=0
   shift
   dir=$(mktemp -d "${TMPDIR:-/tmp}/mdoc-ios.XXXXXXXX") || unavailable "no temporary directory"
   # shellcheck disable=SC2317,SC2329 # called by the EXIT trap
   cleanup() {
     if [ -n "$id" ]; then
       xcrun simctl shutdown "$id" >/dev/null 2>&1 || true
-      xcrun simctl delete "$id" || echo "mac-ios: failed to remove Simulator $id" >&2
+      if xcrun simctl delete "$id"; then
+        [ -z "${MDOC_CI_DEVICE_FILE:-}" ] || rm -f "$MDOC_CI_DEVICE_FILE"
+      else
+        echo "mac-ios: failed to remove Simulator $id" >&2
+      fi
     fi
     rm -rf "${dir:?}"
   }
@@ -58,7 +86,10 @@ part() (
     unavailable "cannot create iPhone 17"
   [[ $created =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]] || unavailable "no Simulator UDID"
   id=$created
-  xcrun simctl bootstatus "$id" -b >/dev/null || unavailable "cannot boot $id"
+  if [ -n "${MDOC_CI_DEVICE_FILE:-}" ]; then
+    printf '%s %s\n' "$id" "mdoc-ci-${dir##*/}" >"$MDOC_CI_DEVICE_FILE"
+  fi
+  perl -e 'alarm 300; exec @ARGV or exit 127' xcrun simctl bootstatus "$id" -b >/dev/null || unavailable "cannot boot $id"
 
   echo "mac-ios: $target on $id, iOS $IOS_SIM_RUNTIME"
   # The validated quarantine list contains one -skip-testing:... per line.
@@ -66,10 +97,30 @@ part() (
   xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -quiet \
     -derivedDataPath target/ios/DerivedData -destination "platform=iOS Simulator,id=$id" \
     -parallel-testing-enabled NO -resultBundlePath "$dir/run.xcresult" \
-    test-without-building "-only-testing:$target" $skip "$@" || {
+    test-without-building "-only-testing:$target" $skip "$@" &
+  pid=$!
+  if [ "$target" = mdocUITests ]; then
+    watch_start "$pid" "$dir" &
+    watcher=$!
+  fi
+  wait "$pid" || rc=$?
+  if [ -n "$watcher" ]; then
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+  fi
+  if [ "$rc" -ne 0 ]; then
+    if [ "$target" = mdocUITests ] &&
+      { { [ -f "$dir/hung" ] && ! started "$dir"; } || python3 scripts/ios/ios-failed-tests.py runner "$dir"; }; then
+      [ "${retried:-no}" = no ] || unavailable "UI test runner failed to start twice"
+      echo "mac-ios: retrying UI startup on a fresh simulator"
+      cleanup
+      trap - EXIT
+      retried=yes part "$target" "$@"
+      exit 0
+    fi
     python3 scripts/ios/ios-failed-tests.py part "$target" failure "$dir"
     die "$target failed"
-  }
+  fi
   xcrun xcresulttool get test-results summary --path "$dir/run.xcresult" |
     python3 -c '
 import json, sys

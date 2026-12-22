@@ -605,8 +605,14 @@ cat >"$tmp/work/scripts/ci/ci-mac-ios.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "$1" >>"$FAKE/ios"
 case "$(cat apps/ios/ci-behavior 2>/dev/null)" in
-  ired) exit 1 ;;
-  inoruntime) exit 75 ;;
+  ired)
+    echo "03000000-1111-2222-3333-000000000001 mdoc-ci-mdoc-ios.test" >"$MDOC_CI_DEVICE_FILE"
+    exit 1
+    ;;
+  inoruntime)
+    echo "03000000-1111-2222-3333-000000000002 mdoc-ci-mdoc-ios.test" >"$MDOC_CI_DEVICE_FILE"
+    exit 75
+    ;;
 esac
 EOF
 git_ add -A
@@ -874,14 +880,23 @@ case "$2" in
   kern.waketime) echo "{ sec = $(cat "$FAKE/woke" 2>/dev/null || echo 0), usec = 1 } Thu Jan  1 00:00:00 2026" ;;
 esac
 EOF
-chmod +x "$tmp/bin/pmset" "$tmp/bin/sysctl"
+cat >"$tmp/bin/xcrun" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  'simctl list devices -j')
+    echo '{"devices":{"runtime":[{"udid":"03000000-1111-2222-3333-000000000001","name":"mdoc-ci-mdoc-ios.test"},{"udid":"03000000-1111-2222-3333-000000000002","name":"Other"}]}}'
+    ;;
+  'simctl delete '*) echo "$3" >>"$FAKE/deleted" ;;
+esac
+EOF
+chmod +x "$tmp/bin/pmset" "$tmp/bin/sysctl" "$tmp/bin/xcrun"
 # One whose hosted job was dropped without a runner, one hosted CI passed,
 # one the Mac sleeps through, one no desktop job needs, a fork's.
 mhome=$LOCAL_CI_HOME/queue-macos
 lost=$(prefix=mac/main/ qc 41 lost src/lib.rs)
 hosted=$(prefix=mac/main/ qc 42 hosted src/lib.rs)
 sleeper=$(prefix=mac/main/ qc 50 sleeper src/lib.rs)
-badsetup=$(prefix=mac/main/ qc 40 badsetup src/lib.rs)
+badsetup=$(prefix=mac/main/ qc 40 badsetup Cargo.lock)
 mdocs=$(prefix=mac/main/ qc 44 docs docs/a.md)
 mfork=$(prefix=mac/main/ qc 45 mfork src/lib.rs)
 for n in 40 41 42 50 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
@@ -897,14 +912,17 @@ for h in "$imix" "$ired" "$inoruntime" "$ipass"; do
   echo "completed cancelled none 0 ios" >"$FAKE/hosted-$h"
 done
 echo "queued - none 0 macos" >>"$FAKE/hosted-$imix"
+echo "queued - none 0 ios" >>"$FAKE/hosted-$badsetup"
 git clone --quiet "$FAKE_ORIGIN" "$mhome/mdoc"
 GH_TOKEN=secret QUEUE_CI_PREFIXES=mac/main/ run_once macos "$tmp/mac.log"
 I='ci/ios (Mac)'
+check "iOS setup failure is no result" has "$badsetup" "$I" "error	Runner error*"
 check "core change gets two independent results" has "$imix" "$M" "success	Passed in *"
 check "core change runs the iOS unit part" has "$imix" "$I" "success	Passed in *"
 check "iOS failure cannot turn green" has "$ired" "$I" "failure	Failed in iOS simulator (all)*"
 check "missing runtime is no result" has "$inoruntime" "$I" "error	Runner error*"
 check "iOS changes run both parts" has "$ipass" "$I" "success	Passed in *"
+check "only the recorded matching simulator is removed" [ "$(cat "$FAKE/deleted")" = 03000000-1111-2222-3333-000000000001 ]
 check "exactly the queue's parts" [ "$(tr '\n' ' ' <"$FAKE/ios")" = "unit all all all " ]
 check "the Mac tests a commit hosted CI had no runner for" has "$lost" "$M" "success	Passed in *"
 check "with what hosted ci/macos runs" [ "$(ran lost)" = "setup lint test-tier-scripts mobile---ffi test-tier-rust " ]
@@ -917,8 +935,18 @@ for c in "$hosted" "$mdocs" "$mfork"; do
   check "nothing is posted or built for one hosted CI decides (${c:0:7})" not grep -q "^$c" "$FAKE/statuses.tsv"
 done
 check "nor built" [ -z "$(ran hosted)$(ran docs)$(ran mfork)" ]
-# Do not let the simulated future wake spill into the independent pause case.
+# Do not let the simulated future wake spill into the remaining cases.
 rm -f "${FAKE:?}/woke"
+# The stack's latest change alone is core. Its predecessor changed iOS.
+# Hosted core has not finished, so there is no UI worker to give it away.
+stack=$(from=$ipass prefix=stack/ qc 53 stacked-ios Cargo.lock)
+git_ push --quiet "$FAKE_ORIGIN" "$stack:refs/heads/gh-readonly-queue/main/pr-53-$ipass"
+echo "53 User false" >>"$FAKE/prs.tsv"
+echo "completed cancelled none 0 ios" >"$FAKE/hosted-$stack"
+printf '%s\n' "completed success runner 0 macos" "completed success runner 0 macos" >>"$FAKE/hosted-$stack"
+QUEUE_CI_PREFIXES=gh-readonly-queue/main/pr-53-$ipass run_once macos "$tmp/mac-stack.log"
+check "stack includes its predecessor's UI change" has "$stack" "$I" "success	Passed in *"
+check "stack covers UI" [ "$(tail -1 "$FAKE/ios")" = all ]
 # Paused mid-job: it stops, without a result.
 pausing=$(prefix=mac/main/ qc 51 pausing src/lib.rs)
 echo "51 User false" >>"$FAKE/prs.tsv"
