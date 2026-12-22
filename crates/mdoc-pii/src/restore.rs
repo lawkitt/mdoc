@@ -1483,7 +1483,8 @@ pub enum InTextCause {
     /// It is a word in a footnote label.
     FootnoteLabel,
     /// Anything else: an alias could stand there, but none is proposed
-    /// around a word the document marks Not a name, nor for a lone word.
+    /// around a word the document marks Not a name, nor for a lone word:
+    /// the user marks it by hand.
     Other,
 }
 

@@ -166,7 +166,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .changeInText(let wording, .footnoteLabel):
             String(localized: "“\(wording)” is in a footnote label, where mdoc can't replace it. Rename the footnote.")
         case .changeInText(let wording, .other):
-            String(localized: "“\(wording)” is a name mdoc knows and can't replace there. Change it in the text.")
+            String(localized: "“\(wording)” is a name mdoc knows. Mark it by hand, or change it in the text.")
         case .excludedFromAI:
             String(localized: "This document is set to stay out of AI apps. Only mdoc on a computer changes that.")
         case .failed:

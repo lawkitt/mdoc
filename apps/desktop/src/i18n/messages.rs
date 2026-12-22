@@ -7672,19 +7672,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
                 "‘{wording}’은(는) 각주 레이블에 있어 mdoc에서 바꿀 수 없습니다. 각주 이름을 변경하세요.",
             ]
         }
-        "“{wording}” is a name mdoc knows and can't replace there. Change it in the text." => {
-            &[
-                "«{wording}» — известное mdoc имя, которое нельзя заменить на этом месте. Измените его в тексте.",
-                "«{wording}» es un nombre que mdoc conoce y no puede sustituir ahí. Cámbialo en el texto.",
-                "“{wording}” é um nome que o mdoc conhece e não consegue substituir ali. Altere-o no texto.",
-                "« {wording} » est un nom que mdoc connaît et ne peut pas remplacer à cet endroit. Modifiez-le dans le texte.",
-                "„{wording}“ ist ein mdoc bekannter Name, der dort nicht ersetzt werden kann. Ändern Sie ihn im Text.",
-                "“{wording}”是 mdoc 已知的名称，但无法在此处替换。请在文本中修改。",
-                "「{wording}」は mdoc が把握している名前ですが、その場所では置換できません。本文で変更してください。",
-                "“{wording}” वह नाम है जिसे mdoc जानता है, पर वहाँ बदल नहीं सकता। उसे टेक्स्ट में बदलें।",
-                "‘{wording}’은(는) mdoc에 알려진 이름이지만 그 자리에서는 바꿀 수 없습니다. 본문에서 직접 수정하세요.",
-            ]
-        }
+        "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text." => &[
+            "«{wording}» — известное mdoc имя. Отметьте его вручную или измените в тексте.",
+            "«{wording}» es un nombre que mdoc conoce. Márcalo a mano o cámbialo en el texto.",
+            "“{wording}” é um nome que o mdoc conhece. Marque-o à mão ou altere-o no texto.",
+            "« {wording} » est un nom que mdoc connaît. Marquez-le à la main ou modifiez-le dans le texte.",
+            "„{wording}“ ist ein mdoc bekannter Name. Markieren Sie ihn von Hand oder ändern Sie ihn im Text.",
+            "“{wording}”是 mdoc 已知的名称。请手动标记，或在文本中修改。",
+            "「{wording}」は mdoc が把握している名前です。手動でマークするか、本文で変更してください。",
+            "“{wording}” वह नाम है जिसे mdoc जानता है। उसे हाथ से चिह्नित करें या टेक्स्ट में बदलें।",
+            "‘{wording}’은(는) mdoc에 알려진 이름입니다. 직접 표시하거나 본문에서 수정하세요.",
+        ],
         "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced." => {
             &[
                 "Буфер обмена · {source} · Имена, которые остались бы видны полностью или частично ({left}). Ничего не заменено, содержимое буфера не изменено.",

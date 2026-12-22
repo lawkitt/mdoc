@@ -244,6 +244,23 @@ pub fn whole_words_at(source: &str, range: &Range<usize>) -> bool {
         .is_some_and(|text| !text.is_empty() && crate::exact_boundary(source, range, text))
 }
 
+/// `text`, a wording, without a quote's marks at its wrapped lines' starts:
+/// a wording is of one block, so they are never its own.
+pub(crate) fn unquoted(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\n') || !text.contains('>') {
+        return text.into();
+    }
+    let mut lines = text.split('\n');
+    let mut joined = lines.next().unwrap_or_default().to_string();
+    for line in lines {
+        let rest = line.trim_start_matches([' ', '\t', '>']);
+        let quoted = line[..line.len() - rest.len()].contains('>');
+        joined.push('\n');
+        joined.push_str(if quoted { rest } else { line });
+    }
+    joined.into()
+}
+
 /// The words of `text`, one paragraph, without its formatting; `None` where
 /// it has none. A literal mark ("Fennel*Orbit Ltd") is its text.
 fn unformatted(text: &str) -> Option<String> {
@@ -251,17 +268,8 @@ fn unformatted(text: &str) -> Option<String> {
     if !text.contains(['*', '_', '~', '`', '<', '[', '>']) || is_address(text) {
         return None;
     }
-    // A quote's marks at a wrapped line's start.
-    let mut lines = text.split('\n');
-    let mut joined = lines.next()?.to_string();
-    let mut found = false;
-    for line in lines {
-        let rest = line.trim_start_matches([' ', '\t', '>']);
-        let quoted = line[..line.len() - rest.len()].contains('>');
-        found |= quoted;
-        joined.push('\n');
-        joined.push_str(if quoted { rest } else { line });
-    }
+    let joined = unquoted(text);
+    let mut found = joined != text;
     let root = markdown::to_mdast(&joined, &markdown::ParseOptions::gfm()).ok()?;
     let [Node::Paragraph(_)] = root.children()?.as_slice() else {
         return None;

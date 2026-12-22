@@ -682,7 +682,7 @@ pub(super) fn change_in_text(wording: &str, cause: InTextCause) -> String {
             "“{wording}” is in a footnote label, where mdoc can't replace it. Rename the footnote."
         }
         InTextCause::Other => {
-            "“{wording}” is a name mdoc knows and can't replace there. Change it in the text."
+            "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text."
         }
     };
     phrase(key, &[("wording", &wording)])

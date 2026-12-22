@@ -220,7 +220,7 @@ pub(crate) fn flow(wording: &str) -> Cow<'_, str> {
     {
         return Cow::Borrowed(wording);
     }
-    let reading = Reading::of(wording);
+    let reading = Reading::of(&view::unquoted(wording));
     let text = reading.flow.map_or(reading.plain.text, |flow| flow.text);
     Cow::Owned(text.trim().to_string())
 }
