@@ -14,6 +14,7 @@
 //! in a wording and in a text alike. Only what a find would replace is
 //! checked against the parsed Markdown ([`Reading::replaceable`]).
 use crate::{
+    restore::InTextCause,
     syntax,
     view::{self, View},
 };
@@ -121,6 +122,38 @@ impl Reading {
     pub fn label<'s>(&self, source: &'s str, range: &Range<usize>) -> Option<&'s str> {
         let aside = self.aside(range)?;
         source.get(aside.clone()).filter(|a| a.starts_with("[^"))
+    }
+
+    /// The words of `source` at `range`, as they read.
+    pub fn words(&self, source: &str, range: &Range<usize>) -> String {
+        if self.label(source, range).is_some() {
+            return as_label(&source[range.clone()]);
+        }
+        let read = self.read_range(Part::Flow, range.clone());
+        let text = self.flow.as_ref().unwrap_or(&self.plain).text.get(read);
+        text.unwrap_or(&source[range.clone()]).trim().to_string()
+    }
+
+    /// Why no alias can stand at `range` of `source`.
+    pub fn why_in_text(&self, source: &str, range: &Range<usize>) -> InTextCause {
+        if self.label(source, range).is_some() {
+            return InTextCause::FootnoteLabel;
+        }
+        if self.replaceable(source, range).is_some() {
+            return InTextCause::Other;
+        }
+        let inside = |p: &&Range<usize>| range.start <= p.start && p.end <= range.end;
+        let pieces = || (self.passed.iter().filter(inside)).map(|p| &source[p.clone()]);
+        let link = |p: &&str| p.starts_with(['[', ']']) && !p.starts_with("[^");
+        let marks = |p: &&str| {
+            p.starts_with(['*', '_', '~', '`', '=']) || p.starts_with('<') && !p.starts_with("<!--")
+        };
+        match (pieces().any(|p| marks(&p)), pieces().any(|p| link(&p))) {
+            // A link alone, or one cut in two among whole pieces.
+            (_, true) if self.unpaired(source, range).is_empty() => InTextCause::Link,
+            (true, _) => InTextCause::Formatting,
+            _ => InTextCause::Other,
+        }
     }
 
     /// `found` of `source` widened over the formatting at its edges until

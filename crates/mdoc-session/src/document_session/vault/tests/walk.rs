@@ -115,7 +115,21 @@ const KNOWN_PANICS: [(&str, &str, u32); 0] = [];
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 14] = [
+const KNOWN: [(&str, &str, u32); 16] = [
+    // One person's two wordings, and only one follows the rename.
+    (
+        "A: early-filed Ann Lee|Lee = Ann Lee wrote. Lee paid Bob. Ann Lee left. \
+         / B: doc Lee Kim ran. Lee sat. / B: scan Lee|Kim|Lee Kim / B: type person 1 \
+         / B: rename Lee|C1",
+        "nobody joins or splits unasked",
+        2078,
+    ),
+    (
+        "A: early Bob|Bob = Alex met Bob. Alex Lee left. Alex sat. / A: back / A: keep Bob \
+         / A: forget Bob / A: undo / A: redo",
+        "Undo then Redo changes nothing",
+        2079,
+    ),
     (
         "A: early Lee|Alex Lee = Alex met Bob. Alex Lee left. Alex sat. \
          / B: draft Alex Lee|Alex = Alex met Bob. Alex Lee left. Alex sat. \
@@ -225,8 +239,8 @@ const KNOWN: [(&str, &str, u32); 14] = [
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
 const FIXED: [(&str, u32); 29] = [
-    // An Undo left a Not a name on words that were gone: the letter's review
-    // no longer opened, or the next step panicked.
+    // Undo put a mark its step had lifted where the step's own edits had
+    // moved it: the letter no longer opened, or the next read panicked.
     (
         "A: doc Elm Row LLP paid Dee. Elm sat. / A: scan Elm Row LLP|Dee / A: all / A: scan Elm \
          / A: not Elm / A: fix Elm Row LLP|Elm / A: undo",
@@ -2178,14 +2192,18 @@ impl Walk {
                 FIX_WORDS.fetch_add(1, Ordering::Relaxed);
                 Ok(())
             }
-            // The place it quotes is in the text, for the user to change.
-            Some(WrittenOutRemedy::EditText { place }) => {
+            // The words it quotes are in the text, for the user to change.
+            Some(WrittenOutRemedy::EditText { wording, .. }) => {
                 let text = self.letters.vault.store().document(id);
                 let text = text.map(|d| d.markdown).unwrap_or_default();
-                let spaced = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-                match spaced(&text).contains(&place) {
+                match mdoc_pii::view::as_read(&text).contains(&wording)
+                    || text.contains(&format!("[^{wording}"))
+                {
                     true => Ok(()),
-                    false => Err(("a refusal names its remedy", format!("{}: {place}", what()))),
+                    false => Err((
+                        "a refusal names its remedy",
+                        format!("{}: {wording}", what()),
+                    )),
                 }
             }
             // Renamed, the alias counts no more.

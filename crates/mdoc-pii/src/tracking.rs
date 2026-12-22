@@ -388,6 +388,7 @@ impl Tracking {
             }
         });
         if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
+            rebase(&mut removed, &inverse_edits(&delta.edits), |a| &mut a.range);
             delta.removed_assignments.extend(removed);
         }
     }
@@ -401,9 +402,21 @@ impl Tracking {
                 true
             }
         });
-        if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
-            delta.removed_keeps.extend(removed);
-        }
+        self.note_lifted(removed);
+    }
+    /// `removed`, lifted by the current step, as Undo puts them back: where
+    /// they stood before the step's own edits moved them (#2028, #2030).
+    /// One the step itself put there is only gone.
+    fn note_lifted(&mut self, mut removed: Vec<Exclusion>) {
+        let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) else {
+            return;
+        };
+        let lifted: HashSet<u64> = removed.iter().map(|e| e.id).collect();
+        let added: HashSet<u64> = delta.added_keeps.iter().map(|e| e.id).collect();
+        delta.added_keeps.retain(|e| !lifted.contains(&e.id));
+        removed.retain(|e| !added.contains(&e.id));
+        rebase(&mut removed, &inverse_edits(&delta.edits), |e| &mut e.range);
+        delta.removed_keeps.extend(removed);
     }
     /// Turn these Keep decisions into Not a name, as part of the current
     /// step: each is lifted and excluded again, silently.
@@ -436,9 +449,7 @@ impl Tracking {
                 true
             }
         });
-        if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
-            delta.removed_keeps.extend(removed);
-        }
+        self.note_lifted(removed);
     }
     /// Lift exactly these Keep decisions, retaining homonym assignments even
     /// when replacing/restoring their text invalidated the original assignment.
@@ -452,9 +463,7 @@ impl Tracking {
                 true
             }
         });
-        if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
-            delta.removed_keeps.extend(removed.iter().cloned());
-        }
+        self.note_lifted(removed.clone());
         for mention in &removed {
             if let Some(identity) = mention.identity {
                 self.commit_assignment(

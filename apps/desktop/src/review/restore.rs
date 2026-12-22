@@ -11,7 +11,10 @@ use crate::{
     workspace::{PasteAiResponse, PseudonymizeClipboard, RestoreClipboard},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
+use mdoc_pii::{
+    restore::{Pending, Restorable, RestoreMap},
+    view::as_read,
+};
 use mdoc_session::leaving::ClipboardRefused;
 use std::sync::Arc;
 
@@ -106,12 +109,12 @@ impl DocumentView {
         // Not a name is the document's own mark: its wording is not
         // counted, whatever other documents do (names-saved.md).
         let marked: Vec<(String, Arc<str>)> = (review.not_a_name_pairs().into_iter())
-            .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(wording))))
+            .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(as_read(&wording)))))
             .collect();
         move |key: &str, wording: &str| {
             !marked.is_empty()
                 && group(key).is_some_and(|shown| {
-                    (marked.iter()).any(|(g, w)| *g == shown && **w == *wording)
+                    (marked.iter()).any(|(g, w)| *g == shown && **w == *as_read(wording))
                 })
         }
     }

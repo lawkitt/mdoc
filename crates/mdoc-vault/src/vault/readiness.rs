@@ -14,7 +14,10 @@ use crate::{
     names::{self, NamesTable, Owner},
     records::Document,
 };
-use mdoc_pii::{names::NameView, restore::RestoreMap};
+use mdoc_pii::{
+    names::NameView,
+    restore::{InTextCause, RestoreMap},
+};
 use sha2::Digest;
 use std::ops::Range;
 
@@ -185,7 +188,9 @@ impl Document {
                 mdoc_pii::restore::WrittenOut::AroundMark { wording } => {
                     WrittenOut::AroundMark { wording }
                 }
-                mdoc_pii::restore::WrittenOut::InText { place } => WrittenOut::InText { place },
+                mdoc_pii::restore::WrittenOut::InText { wording, cause } => {
+                    WrittenOut::InText { wording, cause }
+                }
                 mdoc_pii::restore::WrittenOut::Word { word } => WrittenOut::Word { word },
             },
         )
@@ -211,10 +216,9 @@ pub enum WrittenOut {
     /// `wording`, known, is written out whole around a word its own Not a
     /// name or Keep excuses: nothing proposes it over that mark.
     AroundMark { wording: String },
-    /// `place` holds a known name that no alias can take the place of there
-    /// (formatting that holds other text too, a word in a footnote label):
-    /// the user changes it in the text.
-    InText { place: String },
+    /// `wording`, known, stands where no alias can take its place, for
+    /// `cause`: the user changes the text.
+    InText { wording: String, cause: InTextCause },
     /// `word`, a lone word of a known name: no review proposes it.
     Word { word: String },
 }

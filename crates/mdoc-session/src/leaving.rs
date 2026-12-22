@@ -2,6 +2,7 @@
 //! Share, a copy by hand, and Replace Known Names in Clipboard. Each goes
 //! through the Vault's one exit, which checks what it must and records the
 //! aliases that left, never the text (#1955 decision 7).
+pub use mdoc_pii::restore::InTextCause;
 use mdoc_vault::{
     Exit, HandedAlias, Owner, Readiness, Vault, VaultError, WrittenOut, exits::Unsaved,
     names::NamesTable,
@@ -27,9 +28,9 @@ pub enum WrittenOutRemedy {
     Reopen,
     /// `alias` spells a name the Vault knows: rename it.
     OtherAlias { alias: String },
-    /// `place` holds a known name no alias can replace there: change it in
-    /// the text.
-    EditText { place: String },
+    /// `wording`, a known name, stands where no alias can take its place:
+    /// change the text, as `cause` says.
+    EditText { wording: String, cause: InTextCause },
 }
 
 /// The remedy for document `id`, refused as `Readiness::NamesNotReplaced`.
@@ -42,7 +43,9 @@ pub fn written_out_remedy(vault: &Vault, id: &str) -> Option<WrittenOutRemedy> {
         }
         WrittenOut::Whole { .. } => Some(WrittenOutRemedy::Reopen),
         WrittenOut::AsAlias { alias } => Some(WrittenOutRemedy::OtherAlias { alias }),
-        WrittenOut::InText { place } => Some(WrittenOutRemedy::EditText { place }),
+        WrittenOut::InText { wording, cause } => {
+            Some(WrittenOutRemedy::EditText { wording, cause })
+        }
         WrittenOut::AroundMark { .. } | WrittenOut::Word { .. } => None,
     }
 }

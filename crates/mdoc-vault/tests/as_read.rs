@@ -7,6 +7,7 @@ use common::Folder;
 use mdoc_pii::{
     Category, Review,
     names::Names,
+    restore::InTextCause,
     saved::{SavedExclusion, SavedReview},
 };
 use mdoc_vault::{Owner, Readiness, Vault, WrittenOut};
@@ -170,32 +171,54 @@ fn a_wording_is_never_read_across_blocks() {
     }
 }
 
-/// Where an alias can't stand, the refusal quotes the place to change.
+/// Where an alias can't stand, the refusal says which words and why.
 #[test]
-fn a_place_no_alias_can_take_is_quoted() {
+fn a_place_no_alias_can_take_is_named() {
     let folder = Folder::new();
     let vault = folder.open();
-    for (category, known, text, place) in [
+    for (category, known, text, wording, cause) in [
         (
             Category::Address,
             ADDRESS,
             "**Dee of 12 Harbour Street**, Leeds",
-            "12 Harbour Street**, Leeds",
+            ADDRESS,
+            InTextCause::Formatting,
+        ),
+        (
+            Category::Address,
+            ADDRESS,
+            "<b>Dee of 12 Harbour</b> Street, Leeds",
+            ADDRESS,
+            InTextCause::Formatting,
         ),
         (
             Category::Address,
             ADDRESS,
             "[Dee at 12 Harbour](https://x.invalid) Street, Leeds",
-            "12 Harbour](https://x.invalid) Street, Leeds",
+            ADDRESS,
+            InTextCause::Link,
         ),
-        (Category::Person, "Ann Lee", "It is signed.[^Lee]", "[^Lee]"),
+        (
+            Category::Person,
+            "Ann Lee",
+            "It is signed.[^Lee]",
+            "Lee",
+            InTextCause::FootnoteLabel,
+        ),
         (
             Category::Person,
             "Ann Lee",
             "It is signed.[^Lee-2024]",
-            "[^Lee-2024]",
+            "Lee",
+            InTextCause::FootnoteLabel,
         ),
-        (Category::Person, "Ann Lee", "M L**ee** paid.", "L**ee"),
+        (
+            Category::Person,
+            "Ann Lee",
+            "M L**ee** paid.",
+            "Lee",
+            InTextCause::Other,
+        ),
     ] {
         let project = matter(&vault, category, known);
         let id = letter(&vault, Some(&project), text, &[]);
@@ -207,7 +230,8 @@ fn a_place_no_alias_can_take_is_quoted() {
         assert_eq!(
             vault.written_out(&id).unwrap(),
             Some(WrittenOut::InText {
-                place: place.into()
+                wording: wording.into(),
+                cause
             }),
             "{text:?}"
         );

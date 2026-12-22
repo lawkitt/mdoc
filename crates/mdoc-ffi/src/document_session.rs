@@ -7,6 +7,7 @@ use crate::{
     vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
 use mdoc_session::DocumentSession as CoreDocumentSession;
+pub use mdoc_session::leaving::InTextCause;
 pub use mdoc_session::{
     Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, FixWordsDraft, HandCopy,
     HandOff, HistoryStep, IdentityRow, ImportOptions, JobStage, LinkHint, Mention, MentionState,
@@ -503,9 +504,22 @@ pub enum WrittenOutRemedy {
     Reopen,
     /// `alias` spells a name the Vault knows: rename it.
     OtherAlias { alias: String },
-    /// `place` holds a known name no alias can replace there: change it in
-    /// the text.
-    EditText { place: String },
+    /// `wording`, a known name, stands where no alias can take its place:
+    /// change the text, as `cause` says.
+    EditText { wording: String, cause: InTextCause },
+}
+
+/// Why no alias can take a known name's place.
+#[uniffi::remote(Enum)]
+pub enum InTextCause {
+    /// Bold, a tag or other formatting starts or ends inside it.
+    Formatting,
+    /// A link starts or ends inside it.
+    Link,
+    /// It is a word in a footnote label.
+    FootnoteLabel,
+    /// Anything else.
+    Other,
 }
 
 #[uniffi::remote(Record)]

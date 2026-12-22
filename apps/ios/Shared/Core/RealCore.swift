@@ -1402,7 +1402,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             // document again, which proposes one written out whole.
             case .fixWords(let wording, let alias)?: .partlyHidden(wording: wording, alias: alias)
             case .otherAlias(let alias)?: .aliasIsAName(alias: alias)
-            case .editText(let place)?: .changeInText(place: place)
+            case .editText(let wording, let cause)?: .changeInText(wording: wording, cause: switch cause {
+                case .formatting: .formatting
+                case .link: .link
+                case .footnoteLabel: .footnoteLabel
+                case .other: .other
+                })
             case .reopen?, nil: .namesNotReplaced(Int(count))
             }
         case nil: nil

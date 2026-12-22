@@ -1468,9 +1468,23 @@ pub enum WrittenOut {
     /// the place of there: formatting inside it holds other text too, or it
     /// is a lone word in a footnote label or under formatting (#2024). Only
     /// a change of the text clears it.
-    InText { place: String },
+    InText { wording: String, cause: InTextCause },
     /// A lone word of a known name, which no review proposes.
     Word { word: String },
+}
+
+/// Why no alias can take a known name's place ([`WrittenOut::InText`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InTextCause {
+    /// Bold, a tag or other formatting starts or ends inside it.
+    Formatting,
+    /// A link starts or ends inside it.
+    Link,
+    /// It is a word in a footnote label.
+    FootnoteLabel,
+    /// Anything else: an alias could stand there, but none is proposed
+    /// around a word the document marks Not a name, nor for a lone word.
+    Other,
 }
 
 /// What [`unmarked`] counts in `text`, as the step that clears it would
@@ -1481,10 +1495,8 @@ pub enum WrittenOut {
 pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<WrittenOut> {
     let reading = Reading::of(text);
     let in_text = |range: &Range<usize>| WrittenOut::InText {
-        place: (reading.label(text, range).unwrap_or(&text[range.clone()]))
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" "),
+        wording: reading.words(text, range),
+        cause: reading.why_in_text(text, range),
     };
     let mut partly = names.partly_covered(&reading, text, marks);
     partly.sort_by_key(|part| part.alias.start);

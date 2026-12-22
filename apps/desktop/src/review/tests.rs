@@ -729,7 +729,7 @@ fn a_source_copy_of_a_known_name_over_two_lines_is_marked(cx: &mut gpui::TestApp
     cx.run_until_parked();
     app.read_with(cx, |app, cx| {
         let text = app.editor.read(cx).text();
-        assert!(text.contains("Northwind\nTraders paid"), "{text}");
+        assert_eq!(text, "ORG_1 signed. Later ORG_1 paid.");
         assert!(source_copy_marked(
             app,
             "Northwind\nTraders paid",

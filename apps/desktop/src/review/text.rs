@@ -9,6 +9,7 @@ use super::refusal::Step;
 use crate::i18n::{localized, phrase, t};
 use crate::shelf::Readiness;
 use mdoc_pii::Category;
+use mdoc_session::leaving::InTextCause;
 use mdoc_store::settings;
 use std::fmt::Display;
 
@@ -665,13 +666,26 @@ pub(super) fn alias_is_a_name(alias: &str) -> String {
     )
 }
 
-/// Copy for AI refused for a known name where no alias can stand: inside
-/// formatting that holds other text too, or in a footnote label (#2024).
-pub(super) fn change_in_text(place: &str) -> String {
-    phrase(
-        "“{place}” holds a name mdoc knows and can't replace there. Change it in the text.",
-        &[("place", &place)],
-    )
+/// Copy for AI refused for `wording`, a known name where no alias can stand,
+/// and what to change in the text (#2024).
+pub(super) fn change_in_text(wording: &str, cause: InTextCause) -> String {
+    let key = match cause {
+        InTextCause::Formatting => {
+            "“{wording}” can't be replaced, because bold or other formatting starts or ends \
+             inside it. Remove that formatting, or change the words."
+        }
+        InTextCause::Link => {
+            "“{wording}” can't be replaced, because a link starts or ends inside it. Remove \
+             the link, or change the words."
+        }
+        InTextCause::FootnoteLabel => {
+            "“{wording}” is in a footnote label, where mdoc can't replace it. Rename the footnote."
+        }
+        InTextCause::Other => {
+            "“{wording}” is a name mdoc knows and can't replace there. Change it in the text."
+        }
+    };
+    phrase(key, &[("wording", &wording)])
 }
 
 /// A selection's copy that replaces its proposals first.

@@ -570,7 +570,7 @@ pub(super) fn whole_formatting(source: &str, range: Range<usize>) -> bool {
     open.is_empty()
         && depth == 0
         && !target
-        && value.matches("==").count() % 2 == 0
+        && value.matches("==").count().is_multiple_of(2)
         && same_structure(source, &[], range, true)
 }
 /// Whether an alias can take the place of a known wording at `range`: as

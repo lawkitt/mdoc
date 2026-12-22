@@ -9,7 +9,7 @@
 
 use super::text;
 use crate::shelf::{Readiness, ShelfDocument};
-use mdoc_session::leaving::WrittenOutRemedy;
+use mdoc_session::leaving::{InTextCause, WrittenOutRemedy};
 
 /// The one step that resolves a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +63,10 @@ enum Reason {
         alias: String,
     },
     AliasIsName(String),
-    ChangeInText(String),
+    ChangeInText {
+        wording: String,
+        cause: InTextCause,
+    },
 }
 
 impl Refusal {
@@ -78,7 +81,7 @@ impl Refusal {
             } => text::reason(*readiness, *scanned, *failed, *in_project),
             Reason::PartlyHidden { wording, alias } => text::partly_hidden(wording, alias),
             Reason::AliasIsName(alias) => text::alias_is_a_name(alias),
-            Reason::ChangeInText(place) => text::change_in_text(place),
+            Reason::ChangeInText { wording, cause } => text::change_in_text(wording, *cause),
         }
     }
 
@@ -137,8 +140,8 @@ impl Refusal {
                 reason: Reason::AliasIsName(alias),
                 step: None,
             },
-            Some(WrittenOutRemedy::EditText { place }) => Self {
-                reason: Reason::ChangeInText(place),
+            Some(WrittenOutRemedy::EditText { wording, cause }) => Self {
+                reason: Reason::ChangeInText { wording, cause },
                 step: None,
             },
             Some(WrittenOutRemedy::Reopen) => Self {
