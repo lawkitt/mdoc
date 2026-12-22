@@ -122,3 +122,41 @@ fn undo_and_redo_across_a_follow_keep_what_is_replaced() {
     assert_eq!(opened.text, "CLIENT met PERSON_2. Noted.");
     assert_eq!(states(&again), replaced);
 }
+
+/// A category changed here, then changed back elsewhere: once followed, the
+/// surname of someone else with the name's is left to decide again, as
+/// where nothing was changed (#2047).
+#[test]
+fn a_category_changed_elsewhere_leaves_a_doubtful_surname_to_decide() {
+    let text = "Maya Bennett met Daniel Bennett. Acme paid.";
+    let replaced = |changed: bool| {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap();
+        let session = session(text, "Letter");
+        (session.join_project(vault.clone(), project.id.clone())).unwrap();
+        let found = [
+            ("Maya Bennett", Category::Person),
+            ("Acme", Category::Organization),
+        ];
+        let found = found.map(|(name, category)| Candidate {
+            range: at(text, name, 0),
+            category,
+            score: 0.9,
+        });
+        session.add_candidates(found.to_vec()).unwrap();
+        session.save_into_vault(vault.clone()).unwrap();
+        if changed {
+            let maya = at(text, "Maya Bennett", 0);
+            let all = crate::document_session::review::Scope::All;
+            (session.set_category(maya, all, Category::Organization)).unwrap();
+            let other = self::vault(&scratch);
+            let maya = id_of(&other, &project.id, "Maya Bennett");
+            (other.set_name_category(project.id.clone(), maya, Category::Person)).unwrap();
+            session.follow_names().unwrap().expect("the table changed");
+        }
+        session.replace_all().unwrap().text
+    };
+    assert_eq!(replaced(false), "PERSON_1 met Daniel Bennett. ORG_1 paid.");
+    assert_eq!(replaced(true), "PERSON_1 met Daniel Bennett. ORG_1 paid.");
+}

@@ -337,8 +337,7 @@ impl ReviewText {
         }
         self.followed = revision;
         let text = self.text.clone();
-        self.review.refresh(&text);
-        self.review.regroup();
+        self.review.follow_table(&text);
         self.render_followed();
         self.sync_ids();
         Ok(true)
