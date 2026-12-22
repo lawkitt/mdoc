@@ -466,22 +466,6 @@ impl NameToken {
     }
 }
 
-impl Reply {
-    /// Each id it is bound to, once, in order: its tokens' names.
-    pub fn bound_ids(&self) -> Vec<&str> {
-        let ids: Vec<&str> = (self.tokens.iter())
-            .filter_map(|token| token.name.as_deref())
-            .collect();
-        let mut once: Vec<&str> = Vec::with_capacity(ids.len());
-        for id in ids {
-            if !once.contains(&id) {
-                once.push(id);
-            }
-        }
-        once
-    }
-}
-
 /// What a new AI Reply starts with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewReply {

@@ -299,20 +299,6 @@ impl Vault {
         Ok(self.access.records_file(ObjectKind::Records, id)?.records)
     }
 
-    /// The exit records made under Project `id`, oldest first, those of
-    /// documents gone from it since too.
-    pub fn project_records(&self, id: &str) -> Result<Vec<ExitRecord>, VaultError> {
-        if !is_id(id) {
-            return Err(VaultError::InvalidId);
-        }
-        let _lock = self.access.lock_unless_held()?;
-        self.project(id)?;
-        Ok(self
-            .access
-            .records_file(ObjectKind::ProjectRecords, id)?
-            .records)
-    }
-
     /// What a reply to text shared from `from` is read by (#1955 decision
     /// 9; docs/specs/names-replies.md, Where an alias came from), read with
     /// the table it restores from now, under `.lock`: the records of that

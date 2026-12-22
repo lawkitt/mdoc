@@ -307,18 +307,10 @@ fn a_viewing_copy_goes_to_the_folder_the_caller_names() {
 }
 
 #[test]
-fn a_save_or_update_keeps_the_stored_original() {
+fn an_update_keeps_the_stored_original() {
     let folder = Folder::new();
     let vault = folder.open();
     let document = import(&vault, &bytes(100, 12));
-    let mut copy = document.clone();
-    copy.original = None;
-    copy.revision += 1;
-    vault.save_document(&copy).unwrap();
-    assert_eq!(
-        vault.document(&document.id).unwrap().original,
-        document.original
-    );
     let updated = vault
         .update_document(&document.id, |d| d.original = None)
         .unwrap();
@@ -381,9 +373,7 @@ fn an_unconverted_import_stays_so_until_its_text_is_saved() {
         })
         .unwrap();
     assert!(!saved.unconverted);
-    let mut copy = stale;
-    copy.revision = saved.revision + 1;
-    vault.save_document(&copy).unwrap();
+    vault.update_document(&document.id, |d| *d = stale).unwrap();
     assert!(!vault.document(&document.id).unwrap().unconverted);
 }
 

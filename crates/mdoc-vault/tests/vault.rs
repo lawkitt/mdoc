@@ -9,7 +9,7 @@ use mdoc_pii::{Category, names::Names};
 use mdoc_vault::ProjectDocuments;
 use mdoc_vault::{
     Colour, Document, DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject,
-    ObjectKind, Owner, Project, ProjectSummary, Saved, SourceKind, Vault, VaultError,
+    ObjectKind, Owner, Project, ProjectSummary, SourceKind, Vault, VaultError,
 };
 use std::{
     path::PathBuf,
@@ -483,9 +483,10 @@ fn a_stale_copy_from_another_handle_is_not_saved() {
     first
         .update_document(&d.id, |d| d.markdown = "two".into())
         .unwrap();
-    let mut edited = stale.clone();
-    edited.markdown = "stale".into();
-    assert_eq!(second.save_document(&edited).unwrap(), Saved::Skipped);
+    let late = second.update_document_at(&d.id, None, stale.content_revision, |d| {
+        d.markdown = "stale".into();
+    });
+    assert!(matches!(late, Err(VaultError::Changed)));
     let stored = second.document(&d.id).unwrap();
     assert_eq!((stored.markdown.as_str(), stored.revision), ("two", 2));
 }
@@ -514,14 +515,11 @@ fn a_folder_that_cannot_be_listed_fails_the_open_and_keeps_the_manifest() {
 }
 
 #[test]
-fn a_save_or_update_keeps_the_stored_project() {
+fn an_update_keeps_the_stored_project() {
     let folder = Folder::new();
     let vault = folder.open();
     let p = project(&vault, "Alpha");
     let d = document(&vault, None, "Brief", "one");
-    let mut moved = d.clone();
-    moved.project = Some(p.id.clone());
-    assert_eq!(vault.save_document(&moved).unwrap(), Saved::Written);
     let updated = vault
         .update_document(&d.id, |d| d.project = Some(p.id.clone()))
         .unwrap();
@@ -544,9 +542,8 @@ fn a_deleted_document_stays_deleted() {
                 ..
             })
         ));
-        assert_eq!(vault.save_document(&d).unwrap(), Saved::Skipped);
         assert!(matches!(
-            vault.update_document(&d.id, |_| {}),
+            vault.update_document_at(&d.id, None, d.content_revision, |_| {}),
             Err(VaultError::NotFound { .. })
         ));
         assert_eq!(vault.documents(), vec![]);
@@ -832,7 +829,7 @@ fn a_change_shows_in_the_version_of_what_it_changed_alone() {
         .version;
     let mut copy = vault.document(&first.id).unwrap();
     copy.version = first.version.clone();
-    assert_eq!(vault.save_document(&copy).unwrap(), Saved::Written);
+    vault.update_document(&first.id, |d| *d = copy).unwrap();
     drop((door, vault));
     let vault = folder.open();
     let saved = vault.document(&first.id).unwrap().version;

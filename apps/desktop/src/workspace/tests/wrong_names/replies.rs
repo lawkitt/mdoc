@@ -228,7 +228,8 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
     // Saved anew: one alias per person again, each bound to its own.
     let saved = vault(&tabs, cx).reply(&id).unwrap();
     assert_eq!(saved.markdown, "PERSON_1 owes PERSON_2. Today.");
-    assert_eq!(saved.bound_ids().len(), 2);
+    let [anna, boris] = [0, 1].map(|at| saved.tokens[at].name.clone().unwrap());
+    assert_ne!(anna, boris);
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), restored, "the saved reply's page");
@@ -1004,7 +1005,8 @@ fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut
     let page_id = id.clone();
     let saved = vault(&tabs, cx).reply(&page_id).unwrap();
     assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
-    assert_eq!(saved.bound_ids().len(), 1, "one alias names one name");
+    let [one, other] = [0, 1].map(|at| saved.tokens[at].name.clone().unwrap());
+    assert_eq!(one, other, "one alias names one name");
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(
