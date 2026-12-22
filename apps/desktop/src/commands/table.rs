@@ -305,6 +305,8 @@ pub(crate) const HOME: Command = Command::new(text::HOME, || Box::new(workspace:
 pub(crate) const COMMAND_PALETTE: Command =
     Command::new(text::COMMAND_PALETTE, || Box::new(workspace::OpenPalette))
         .menu(text::SEARCH_MENU);
+pub(crate) const OUTLINE: Command =
+    Command::new(text::OUTLINE, || Box::new(workspace::ToggleOutline));
 pub(crate) const TOGGLE_SIDEBAR: Command =
     Command::new(text::TOGGLE_SIDEBAR, || Box::new(workspace::ToggleSidebar))
         .menu(text::TOGGLE_SIDEBAR_MENU);

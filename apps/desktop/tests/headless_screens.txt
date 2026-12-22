@@ -4,6 +4,7 @@ home-local-note
 document
 navigation-disabled
 navigation-enabled
+outline-empty
 navigation-middle
 document-menu
 more-menu
@@ -154,6 +155,7 @@ shelf-empty
 shelf-locked
 narrow-sidebar-names
 sidebar-wide
+outline-narrow-de
 narrow-minimum
 narrow-minimum-sidebar
 sidebar-hidden

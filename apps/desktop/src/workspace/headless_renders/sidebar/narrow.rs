@@ -8,9 +8,9 @@ use serde_json::json;
 use std::path::Path;
 
 const NAMES: [&str; 3] = [
-    "Settlement agreement Smith v Jones draft 2.md",
-    "Settlement agreement Smith v Jones draft 3.md",
-    "Settlement agreement Smith v Jones final.md",
+    "Vergleichsvereinbarung zwischen Smith und Jones zur Aufteilung des Nachlasses – Entwurf 2.md",
+    "Vergleichsvereinbarung zwischen Smith und Jones zur Aufteilung des Nachlasses – Entwurf 3.md",
+    "Vergleichsvereinbarung zwischen Smith und Jones zur Aufteilung des Nachlasses – Endfassung.md",
 ];
 
 pub(in crate::workspace::headless_renders) fn scenes(
@@ -23,7 +23,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
         let path = folder.join(name);
         std::fs::write(
             &path,
-            "# Settlement agreement\n\nThe parties agree as follows.\n",
+            "# Vergleichsvereinbarung\n\nDie Parteien vereinbaren Folgendes.\n",
         )
         .map_err(|e| e.to_string())?;
         paths.push(path);
@@ -55,6 +55,24 @@ pub(in crate::workspace::headless_renders) fn scenes(
         w.sidebar.restore_width(None);
         cx.notify();
     })?;
+    // A translated title row, a long file name and the focused heading
+    // after opening Outline from a hidden sidebar.
+    super::super::languages::select(d, "de")?;
+    d.resize(720., 480.)?;
+    d.change(|w, window, cx| w.focus_active(window, cx))?;
+    d.settle()?;
+    d.key(if cfg!(target_os = "macos") {
+        "cmd-shift-o"
+    } else {
+        "ctrl-shift-o"
+    })?;
+    d.capture_with("outline-narrow-de", json!({"viewport": [720., 480.]}))?;
+    d.change(|w, window, cx| {
+        w.toggle_outline(window, cx);
+        w.toggle_sidebar(window, cx);
+    })?;
+    super::super::languages::select(d, "en")?;
+    d.resize(1000., 700.)?;
     // The minimum window with Replacements open: the sidebar collapses by
     // itself and gives the editor its width.
     // The fixture document, live still or opened again from the tree.

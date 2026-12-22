@@ -14,5 +14,6 @@ pub(super) mod tree;
 pub(super) mod tree_ui;
 pub(super) mod view;
 
+pub(in crate::workspace) use outline_ui::OutlineFocus;
 pub(in crate::workspace) use state::Sidebar;
 pub(in crate::workspace) use view::{SidebarControls, can_drop_files};

@@ -202,11 +202,14 @@ impl Workspace {
     }
 
     /// Where F6 enters the sidebar, in the layout drawn now: hidden, the
-    /// title row's toggle; shown, Home's row on Home, else the tree's
-    /// selected row.
+    /// title row's toggle; shown, the current heading or empty state,
+    /// Home's row on Home, else the tree's selected row.
     pub(in crate::workspace) fn sidebar_landing(&self, cx: &mut App) -> Option<gpui::FocusHandle> {
         if !self.sidebar.visible() {
             return Some(self.sidebar_controls.collapsed_toggle_focus.clone());
+        }
+        if self.outline_shown(cx) {
+            return Some(self.outline_focus.target.clone());
         }
         if self.showing_home(cx) {
             return Some(self.sidebar_controls.panel_home_focus.clone());
@@ -290,6 +293,7 @@ impl Workspace {
         }
         // In the tree, Esc first clears Unfiled's selection.
         if self.focus_regions.sidebar().contains_focused(window, cx)
+            && !self.outline_shown(cx)
             && self.clear_tree_selection(cx)
         {
             return;

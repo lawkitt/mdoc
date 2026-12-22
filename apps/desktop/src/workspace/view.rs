@@ -120,14 +120,17 @@ impl Render for Workspace {
             theme,
             self.palette.palette.is_some(),
         ));
-        // Collapsed, headers join the title row: they leave room for the
-        // traffic lights and the expand toggle that sit in it.
+        // Leave 12 pt after navigation, even when a narrow Mac sidebar
+        // doesn't cover the whole group. Headers already have 16 pt padding.
         self.window.title.detached.set(!self.sidebar.visible());
-        self.window.title.inset.set(if self.sidebar.visible() {
-            0.
+        let covered = if self.sidebar.visible() {
+            self.sidebar.width()
         } else {
-            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - 16.).max(0.)
-        });
+            0.
+        };
+        self.window.title.inset.set(
+            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - covered - 16.).max(0.),
+        );
         div()
             .track_focus(&self.window.focus)
             .key_context("Workspace")
@@ -138,6 +141,14 @@ impl Render for Workspace {
             .bg(theme.window_ground())
             .map(|root| super::welcome::guard(root, cx))
             .child(self.navigation_mouse(cx))
+            .when(
+                self.outline_view(cx).is_some() && !self.modal_open(cx),
+                |root| {
+                    root.on_action(cx.listener(|this, _: &super::ToggleOutline, window, cx| {
+                        this.toggle_outline(window, cx);
+                    }))
+                },
+            )
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.navigate(true, window, cx);
             }))

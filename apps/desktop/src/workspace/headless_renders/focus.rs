@@ -193,20 +193,36 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.show_reading_view(crate::document::ReadingView::Text, window, cx)
         });
     })?;
-    // The outline in the sidebar, the caret moved to Terms from it.
+    // Enter Outline from the text, move past Background to Terms, and
+    // follow it. The focused row and the caret have different marks.
     d.change(|w, window, cx| {
-        let view = w.active_view().unwrap();
-        let terms = view.update(cx, |v, cx| {
-            v.outline = true;
-            let text = v.editor.read(cx).text().to_string();
-            mdoc_editor::headings(&text)
-                .into_iter()
-                .find(|h| h.title == "Terms")
-                .expect("the agreement has Terms")
-                .offset
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_selection(0..0, cx));
         });
-        w.go_to_heading(terms, window, cx);
+        w.focus_active(window, cx);
     })?;
+    d.settle()?;
+    d.key(if cfg!(target_os = "macos") {
+        "cmd-shift-o"
+    } else {
+        "ctrl-shift-o"
+    })?;
+    d.settle()?;
+    d.key("down")?;
+    d.settle()?;
+    d.key("down")?;
+    d.settle()?;
+    // GPUI activates a focused click target on key release. Driver::key
+    // sends just the down event.
+    d.key("enter")?;
+    d.cx.update_window(d.window, |_, window, cx| {
+        let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
     d.capture_with("focus-outline", json!({}))?;
     restore(d)?;
     // A link's card, then its address being typed.

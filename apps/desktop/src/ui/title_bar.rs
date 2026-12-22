@@ -79,6 +79,13 @@ pub fn title_drag(area: gpui::Div, armed: std::rc::Rc<std::cell::Cell<bool>>) ->
 
 /// Keep a press on `control` from reaching an enclosing [`title_drag`].
 pub fn no_drag<E: InteractiveElement>(control: E) -> E {
+    // Windows decides whether this is a caption before delivering the
+    // press. Exclude the enclosing drag hitbox from that native hit test.
+    let control = if cfg!(target_os = "windows") {
+        control.occlude()
+    } else {
+        control
+    };
     control.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 

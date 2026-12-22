@@ -183,7 +183,6 @@ impl Workspace {
                 .when(settings, |v| {
                     v.child(self.settings.update(cx, |panel, cx| panel.sidebar_list(cx)))
                 })
-                .when(!settings, |v| v.children(self.outline_switch(cx)))
                 .when(!outline && !settings, |v| v.child(self.sidebar_nav(cx)))
                 // Above the scrolling list, so it shows however long it is.
                 .when(self.sidebar.drop_refused(), |v| {
