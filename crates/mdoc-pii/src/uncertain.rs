@@ -5,10 +5,12 @@
 //! the user says whose it is: a separate person
 //! ([`Review::separate_uncertain`]) or the known one, by an explicit
 //! identity for its range. Pending, it still counts in
-//! [`Review::remaining`], so the document still needs attention.
+//! [`Review::remaining`], so the document still needs attention. The
+//! question is read from the text and that proposal alone, so nothing done
+//! to the known person ends it (#2083).
 
 use super::{
-    Category, Recognizer, Review,
+    Category, Review, Variant,
     propagation::{People, name_around},
 };
 use std::{collections::HashSet, ops::Range};
@@ -30,19 +32,21 @@ pub struct UncertainMention {
 
 impl Review {
     /// Pending mentions that may be a known person or the other full name
-    /// they stand in, in source order. A mark by hand, a pin to an
-    /// identity, or a name proposed for the whole wording settles one. A
-    /// form that propagation or a Project proposes is in doubt alike. One
-    /// found as a person's form stays in doubt whatever category that name
-    /// is given: "Daniel Bennett" is no more Maya Bennett for her being
-    /// made an organization.
+    /// they stand in, in source order. A mark by hand, a pinned identity, or
+    /// a name proposed for the whole wording settles one. A form that
+    /// propagation or a Project proposes is in doubt alike, and stays so
+    /// whatever becomes of the name it was found for (#2083): of another
+    /// category, taken off as Not a name, reworded, deleted from the text or
+    /// forgotten.
     pub fn uncertain_mentions(&self) -> Vec<UncertainMention> {
+        // Proposed for a name mdoc knows: neither a scan's own find nor the
+        // user's.
+        let known_form = |v: &Variant| v.managed || !v.detected && v.priority == 0;
+        let form = |id: u64| self.variant(id).is_some_and(known_form);
         let lone: Vec<_> = (self.candidates().iter())
             .filter(|c| {
                 self.variant(c.variant).is_some_and(|v| {
-                    (v.category == Category::Person
-                        || v.recognizer == Some(Recognizer::Propagation))
-                        && (v.managed || v.priority == 0)
+                    (known_form(v) || v.category == Category::Person && v.priority == 0)
                         && !v.original.contains(char::is_whitespace)
                 }) && self.tracking.assignment(&c.range).is_none()
             })
@@ -50,25 +54,18 @@ impl Review {
         if lone.is_empty() {
             return Vec::new();
         }
-        let theirs: HashSet<u64> = (lone.iter())
-            .filter_map(|c| self.occurrence_identity(c.variant, &c.range))
-            .collect();
         // The known people, with those whose mentions an edit left pending
-        // until discovery runs again, and the full names of the lone forms'
-        // own names, in any category.
+        // until discovery runs again.
         let mut names = self.known_people();
         names.extend((self.candidates().iter()).filter_map(|c| {
             let v = self.variant(c.variant)?;
-            let id = self.occurrence_identity(c.variant, &c.range)?;
-            (v.original.contains(char::is_whitespace)
-                && (v.category == Category::Person || theirs.contains(&id)))
-            .then(|| (id, v.original.clone()))
-        }));
-        names.extend((self.applied().iter()).filter_map(|a| {
-            let id = self.shown_as(a.step.identity);
-            let wording = a.step.original_shared();
-            (wording.contains(char::is_whitespace) && theirs.contains(&id))
-                .then(|| (id, wording.clone()))
+            if v.category != Category::Person || !v.original.contains(char::is_whitespace) {
+                return None;
+            }
+            Some((
+                self.occurrence_identity(c.variant, &c.range)?,
+                v.original.clone(),
+            ))
         }));
         // Someone whose every mention is kept is still who a lone surname
         // may be: Keep for all of them answers nothing about it (#2043).
@@ -92,10 +89,10 @@ impl Review {
         covered.sort_by_key(|r| (r.start, r.end));
         lone.into_iter()
             .filter_map(|c| {
-                let identity = self
-                    .occurrence_identity(c.variant, &c.range)
-                    .filter(|id| known.contains(id))?;
-                let name = name_around(&self.source, &people, &covered, &c.range)?;
+                let identity = (self.occurrence_identity(c.variant, &c.range))
+                    .filter(|id| form(c.variant) || known.contains(id))?;
+                let known = !form(c.variant);
+                let name = name_around(&self.source, &people, &covered, &c.range, known)?;
                 Some(UncertainMention {
                     range: c.range.clone(),
                     variant: c.variant,
@@ -115,19 +112,20 @@ impl Review {
             .collect();
         names.len()
     }
-    /// Settle `mention` as a separate person: its full name is marked as
-    /// a person of its own, as a mark by hand, one undo step with the
-    /// forms that follow from it. Its variant. A mention no longer in
+    /// Settle `mention` apart: its full name is marked as a name of its
+    /// own of `category`, as a mark by hand, one undo step with the forms
+    /// that follow from it. Its variant. A mention no longer in
     /// doubt as given, after an edit or another choice, is refused.
     pub fn separate_uncertain(
         &mut self,
         source: &str,
         mention: &UncertainMention,
+        category: Category,
     ) -> Result<u64, String> {
         if source != &*self.source || !self.uncertain_mentions().contains(mention) {
             return Err("This mention is no longer in doubt.".into());
         }
-        self.add_manual(source, mention.name.clone(), Category::Person)
+        self.add_manual(source, mention.name.clone(), category)
     }
 }
 

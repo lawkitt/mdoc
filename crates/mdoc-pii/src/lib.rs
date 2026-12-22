@@ -2078,6 +2078,16 @@ impl Review {
                 continue;
             };
             self.set_kept(variant, false);
+            // One its wording gives the same name needs no pin, as one put
+            // back to its original: a pin says the user chose it, and a
+            // surname in doubt would count as answered (#2083).
+            let same = |id: u64| {
+                self.own_identity(variant) == Some(id)
+                    && self.variant_identity(variant) == Some(self.shown_as(id))
+            };
+            if mention.identity.is_some_and(same) {
+                self.tracking.take_back_pin(&mention.range);
+            }
         }
         self.refresh(source);
         mentions.len()

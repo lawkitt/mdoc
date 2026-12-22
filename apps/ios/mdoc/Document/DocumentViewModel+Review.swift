@@ -347,8 +347,13 @@ extension DocumentViewModel {
         guard let now = snapshot.candidates.first(where: { $0.range.start <= range.start && $0.range.end >= range.end })
         else { return }
         updateReview { $0.select(now.id, counts: false) }
+        // With no one left to join, he got an alias of his own (#2083).
+        let joined =
+            same
+            && (now.identityID == candidate.identityID
+                || snapshot.candidates.contains { $0.identityID == now.identityID && $0.original != doubt.name })
         toast = undoToast(
-            same ? String(localized: "Same as \(doubt.known)") : String(localized: "Split off as \(now.alias)"))
+            joined ? String(localized: "Same as \(doubt.known)") : String(localized: "Split off as \(now.alias)"))
     }
 
     /// The review bar on `identity`'s first mention in doubt, or the

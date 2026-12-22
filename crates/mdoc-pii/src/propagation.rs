@@ -1863,15 +1863,18 @@ fn find_forms_with(
 /// outside `covered`, and no title, particle, patronymic or known person's
 /// form; the document never writes it in lower case ("When Bennett", "Maya
 /// brought" are no names), and the two do not start a sentence. Nobody
-/// known is called by the two words.
+/// known is called by the two words. `known`: the lone name itself must be
+/// a form of someone in `people`; one found as such may outlive them.
 pub(crate) fn name_around(
     source: &str,
     people: &People,
     covered: &[Range<usize>],
     range: &Range<usize>,
+    known: bool,
 ) -> Option<Range<usize>> {
     let form = parse_form(source.get(range.clone())?)?;
-    if !matches!(form, Form::Word { titled: false, .. }) || !people.candidates(&form).proposed {
+    let lone = matches!(form, Form::Word { titled: false, .. });
+    if !lone || known && !people.candidates(&form).proposed {
         return None;
     }
     let (before, after) = line_around(source, range);

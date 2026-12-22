@@ -4,6 +4,7 @@
 use super::{play::Letters, *};
 use crate::document_session::review::Scope;
 use crate::document_session::snapshot::MentionState::Proposed;
+use crate::vault::SharedFrom;
 
 const TEXT: &str = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
 
@@ -104,11 +105,253 @@ fn a_rename_leaves_a_doubtful_surname_out() {
     assert!(after.text.contains("Daniel Bennett,"), "{}", after.text);
 }
 
+/// The questions `letter` asks, each as whose name it is and whom it may be.
+fn asked(letters: &Letters, letter: &str) -> Vec<(String, String)> {
+    let view = letters.open[letter].snapshot().unwrap();
+    (view.mentions.into_iter().filter_map(|m| m.doubt))
+        .map(|doubt| (doubt.name, doubt.known))
+        .collect()
+}
+
+/// `letter`'s text once all is replaced and copied, and what it restores to.
+fn sent(letters: &mut Letters, letter: &str) -> (String, String) {
+    letters.play(letter, "all").unwrap();
+    let session = &letters.open[letter];
+    let text = session.snapshot().unwrap().text;
+    let id = session.save_into_vault(letters.vault.clone()).unwrap().id;
+    (session.record_copy(letters.vault.clone(), text.clone())).unwrap();
+    let reply = (letters.vault).restore_text(SharedFrom::Document { id }, text.clone());
+    (text, reply.unwrap().text)
+}
+
+/// #2083, #2090: whatever becomes of Maya, here or from another letter, the
+/// question stays, Replace all leaves "Daniel Bennett" as written, and both
+/// answers take his whole name. His own alias restores his own name, and so
+/// does hers once she is no one here to be the same as.
+#[test]
+fn a_question_outlives_the_name_it_asks_about() {
+    let doubt = "Bennett#1";
+    let cases: [(&[&str], &str, bool); 15] = [
+        (&["A: org Maya Bennett"], "Maya Bennett", false),
+        (&["A: org-one Maya Bennett"], "Bennett", false),
+        (&["A: not Maya Bennett"], "Maya Bennett", true),
+        (&["A: not-one Maya Bennett"], "Maya Bennett", false),
+        (&["A: keep Maya Bennett"], "Maya Bennett", false),
+        (&["A: fix Maya Bennett|Maya"], "Bennett", false),
+        (&["A: org Maya Bennett", "A: undo"], "Maya Bennett", false),
+        (&["B: org Maya Bennett"], "Maya Bennett", false),
+        (&["B: not Maya Bennett"], "Maya Bennett", false),
+        (
+            &["B: list-merge Maya Bennett|Ann Lee"],
+            "Maya Bennett",
+            false,
+        ),
+        (&["A: move"], "Maya Bennett", false),
+        (&["A: unfile", "A: not Maya Bennett"], "Maya Bennett", true),
+        // Kept, the question waits; Replace asks it again.
+        (
+            &["A: keep-one DOUBT", "A: replace-one DOUBT"],
+            "Maya Bennett",
+            false,
+        ),
+        (
+            &["A: keep-one DOUBT", "A: unfile", "A: replace-one DOUBT"],
+            "Maya Bennett",
+            false,
+        ),
+        (
+            &[
+                "A: keep-one DOUBT",
+                "A: replace-one DOUBT",
+                "A: not Maya Bennett",
+                "A: mark Maya Bennett",
+            ],
+            "Maya Bennett",
+            false,
+        ),
+    ];
+    for (steps, known, alone) in cases {
+        for replaced in [false, true] {
+            for (reopen, same) in [(false, true), (true, true), (true, false)] {
+                let case = format!("{steps:?}, replaced {replaced}, reopen {reopen}, same {same}");
+                let mut letters = Letters::new();
+                letters.write("A", TEXT);
+                letters.write("B", "Maya Bennett met Ann Lee.");
+                letters.play("A", "scan Maya Bennett").unwrap();
+                letters.play("B", "scan Maya Bennett|Ann Lee").unwrap();
+                if replaced {
+                    letters.play("A", "all").unwrap();
+                }
+                for step in steps {
+                    let (letter, step) = step.split_once(": ").unwrap();
+                    (letters.play(letter, &step.replace("DOUBT", doubt)))
+                        .unwrap_or_else(|why| panic!("{case}: {why:?}"));
+                }
+                if reopen {
+                    letters.play("A", "reopen").unwrap();
+                }
+                let question = [("Daniel Bennett".to_string(), known.to_string())];
+                assert_eq!(asked(&letters, "A"), question, "{case}");
+                letters.play("A", "all").unwrap();
+                assert_eq!(asked(&letters, "A"), question, "{case}");
+                let view = letters.open["A"].snapshot().unwrap();
+                assert!(
+                    view.text.contains("Daniel Bennett,"),
+                    "{case}: {}",
+                    view.text
+                );
+                assert_ne!(view.phase, crate::DocumentPhase::Ready, "{case}");
+
+                let mention = (view.mentions.iter()).find(|m| m.doubt.is_some());
+                let mention = mention.unwrap().id;
+                (letters.open["A"].review(ReviewAction::AnswerDoubt { mention, same })).unwrap();
+                let (text, reply) = sent(&mut letters, "A");
+                assert!(!text.contains("Daniel"), "{case}: {text}");
+                if !same || alone {
+                    assert!(
+                        reply.contains("husband, Daniel Bennett,"),
+                        "{case}: {reply}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Forgotten, Maya's name is never asked about: the letter has it no more.
+#[test]
+fn a_question_never_shows_a_forgotten_name() {
+    for steps in [
+        &["forget Maya Bennett"][..],
+        &["forget Maya Bennett", "reopen"],
+        &["forget Maya Bennett", "all"],
+    ] {
+        for same in [true, false] {
+            let mut letters = Letters::new();
+            letters.write("A", TEXT);
+            for step in ["scan Maya Bennett", "all"].iter().chain(steps) {
+                letters.play("A", step).unwrap();
+            }
+            let view = letters.open["A"].snapshot().unwrap();
+            assert!(!format!("{view:?}").contains("Maya"), "{steps:?}: {view:?}");
+            let question = ("Daniel Bennett".to_string(), "Bennett".to_string());
+            assert_eq!(asked(&letters, "A"), [question], "{steps:?}");
+            let mention = (view.mentions.iter()).find(|m| m.doubt.is_some());
+            let mention = mention.unwrap().id;
+            let answered = letters.open["A"].review(ReviewAction::AnswerDoubt { mention, same });
+            assert!(!format!("{:?}", answered.unwrap()).contains("Maya"));
+            let (_, reply) = sent(&mut letters, "A");
+            assert!(
+                reply.ends_with("Her husband, Daniel Bennett, objected."),
+                "{reply}"
+            );
+        }
+    }
+}
+
+/// Neither an action that once ended a question nor an answer moves anyone
+/// else: "Ms Bennett" stays whose she was beside a second known Bennett, and
+/// so does "Госпожа Петрова" beside Даниил Петров.
+#[test]
+fn a_question_moves_nobody_else() {
+    let english = "Maya Bennett signed. Robert Bennett came. Ms Bennett agreed. Her cousin, Daniel Bennett, objected.";
+    let russian = "Мария Петрова подписала. Госпожа Петрова согласилась. Её муж, Даниил Петров, возражал. Мы вернули Марии Петровой и Даниилу Петрову копию.";
+    let cases = [
+        (
+            english,
+            "scan Maya Bennett|Robert Bennett",
+            "Maya Bennett",
+            "Ms ",
+            "Bennett#1",
+        ),
+        (
+            russian,
+            "scan Мария Петрова",
+            "Мария Петрова",
+            "Госпожа ",
+            "Петров",
+        ),
+    ];
+    for (text, scan, first, title, doubt) in cases {
+        for step in ["org-one", "not-one", "answer-other", "answer-same"] {
+            let mut letters = Letters::new();
+            letters.write("A", text);
+            letters.play("A", scan).unwrap();
+            let lady = |letters: &Letters| {
+                let view = letters.open["A"].snapshot().unwrap();
+                let at = (view.text.find(title).unwrap() + title.len()) as u64;
+                let mention = view.mentions.into_iter().find(|m| m.range.start == at);
+                mention.unwrap().alias
+            };
+            let was = lady(&letters);
+            let named = if step.starts_with("answer") {
+                doubt
+            } else {
+                first
+            };
+            letters.play("A", &format!("{step} {named}")).unwrap();
+            assert_eq!(lady(&letters), was, "{step} {named}");
+            for step in ["undo", "reopen"] {
+                letters.play("A", step).unwrap();
+                assert_eq!(lady(&letters), was, "{step} after {named}");
+            }
+            // Undone and opened again, each question is there once more.
+            let names: Vec<_> = asked(&letters, "A")
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            let expected: &[&str] = match text == english {
+                true => &["Daniel Bennett"],
+                false => &["Даниил Петров", "Даниилу Петрову"],
+            };
+            assert_eq!(names, expected, "{step} {named}");
+        }
+    }
+}
+
+/// #2090: her name typed over, before Replace all or after it, the question
+/// stays, and neither answer leaves "Daniel" as written.
+#[test]
+fn a_question_outlives_her_name_typed_over() {
+    for replaced in [false, true] {
+        for same in [true, false] {
+            let mut letters = Letters::new();
+            letters.write("A", TEXT);
+            letters.play("A", "scan Maya Bennett").unwrap();
+            if replaced {
+                letters.play("A", "all").unwrap();
+            }
+            let session = letters.open["A"].clone();
+            let text = session.snapshot().unwrap().text;
+            let end = text.find(" signed").unwrap() as u64;
+            (session.type_text(TextRange { start: 0, end }, "She".into())).unwrap();
+            session.end_typing();
+            session.discover().unwrap();
+            let view = session.review(ReviewAction::ReplaceAll).unwrap();
+            assert_eq!(
+                view.text,
+                "She signed. Ms PERSON_1 agreed. Her husband, Daniel Bennett, objected."
+            );
+            let mention = (view.mentions.iter()).find(|m| m.doubt.is_some());
+            let mention = mention.unwrap().id;
+            session
+                .review(ReviewAction::AnswerDoubt { mention, same })
+                .unwrap();
+            let (text, _) = sent(&mut letters, "A");
+            let daniel = if same { "PERSON_1" } else { "PERSON_2" };
+            assert!(
+                text.ends_with(&format!("husband, {daniel}, objected.")),
+                "{text}"
+            );
+        }
+    }
+}
+
 /// A letter answered after another one corrected her name can still be
 /// saved, and opens with its aliases.
 #[test]
 fn an_answer_after_a_correction_elsewhere_is_saved() {
-    for same in [true, false] {
+    for same in ["answer-same", "answer-other"] {
         let mut letters = Letters::new();
         letters.write("A", TEXT);
         letters.play("A", "scan Maya Bennett").unwrap();
@@ -118,17 +361,33 @@ fn an_answer_after_a_correction_elsewhere_is_saved() {
         letters.write("B", "Maya Bennett met Ann Lee.");
         letters.play("B", "scan Maya Bennett").unwrap();
         letters.play("B", "fix Maya Bennett|Maya").unwrap();
-        let session = reopened(&letters.vault, &id).0;
-        letters.open.insert("A".into(), session.clone());
-        let view = session.snapshot().unwrap();
-        let mention = (view.mentions.iter()).find(|m| m.doubt.is_some());
-        let mention = mention.unwrap().id;
-        (session.review(ReviewAction::AnswerDoubt { mention, same })).unwrap();
-        letters.play("A", "all").unwrap();
-        let text = letters.open["A"].snapshot().unwrap().text;
-        assert!(!text.contains("Daniel"), "same {same}: {text}");
+        letters
+            .open
+            .insert("A".into(), reopened(&letters.vault, &id).0);
+        letters.play("A", &format!("{same} Bennett#1")).unwrap();
+        let (text, _) = sent(&mut letters, "A");
+        assert!(!text.contains("Daniel"), "{same}: {text}");
         letters.play("A", "reopen").unwrap();
-        let again = letters.open["A"].snapshot().unwrap().text;
-        assert_eq!(again, text, "same {same}");
+        assert_eq!(letters.open["A"].snapshot().unwrap().text, text, "{same}");
+    }
+}
+
+/// An answer about Daniel leaves the question about Clara open, to the end.
+#[test]
+fn an_answer_leaves_the_other_questions_open() {
+    let text = "Maya Bennett signed. Her husband, Daniel Bennett, objected. Her sister, Clara Bennett, came.";
+    for (answer, daniel) in [("answer-same", "PERSON_1"), ("answer-other", "PERSON_2")] {
+        let mut letters = Letters::new();
+        letters.write("A", text);
+        letters.play("A", "scan Maya Bennett").unwrap();
+        letters.play("A", &format!("{answer} Bennett")).unwrap();
+        letters.play("A", "reopen").unwrap();
+        letters.play("A", "all").unwrap();
+        let view = letters.open["A"].snapshot().unwrap();
+        let expected = format!(
+            "PERSON_1 signed. Her husband, {daniel}, objected. Her sister, Clara Bennett, came."
+        );
+        assert_eq!(view.text, expected);
+        assert_eq!(asked(&letters, "A").len(), 1, "{answer}");
     }
 }

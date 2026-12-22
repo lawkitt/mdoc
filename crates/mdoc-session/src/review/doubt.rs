@@ -1,7 +1,10 @@
 //! A mention that may be a known person or someone else ("Bennett" in
 //! "Daniel Bennett" beside Maya Bennett): its question, and the answer. No
 //! action on all of the known person's mentions decides it.
-use mdoc_pii::{Review, UncertainMention};
+use mdoc_pii::{
+    Category, Review, UncertainMention,
+    names::{Held, primary_of},
+};
 use std::ops::Range;
 
 /// Where the mentions with a question of their own are.
@@ -30,6 +33,63 @@ pub fn known_person_name(review: &Review, identity: u64) -> String {
         .unwrap_or_default()
 }
 
+/// Whom the question about a mention of `identity` asks: their full name
+/// where a mention here has it, else the one their name's table holds, for
+/// their mention was taken off, typed over, or is in another letter; else the
+/// longest wording left. A forgotten name's words are never among them.
+pub fn asked_name(review: &Review, identity: u64) -> String {
+    let full = |name: &String| name.contains(char::is_whitespace);
+    // An alias replaced for a forgotten name says no one.
+    let erased = review.forgotten_here(identity)
+        && (review.applied().iter()).any(|a| a.step.identity == identity);
+    let here = (!erased).then(|| known_person_name(review, identity));
+    match here {
+        Some(name) if full(&name) => name,
+        here => (table_name(review, identity).or(here)).unwrap_or_else(|| {
+            (review.candidates().iter())
+                .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity))
+                .filter_map(|c| review.variant(c.variant).map(|v| v.original.to_string()))
+                .max_by_key(|wording| wording.chars().count())
+                .unwrap_or_default()
+        }),
+    }
+}
+
+/// The full name `identity`'s name goes by in its table, of its own words
+/// and none corrected since.
+fn table_name(review: &Review, identity: u64) -> Option<String> {
+    let key = &review.identity(identity)?.key;
+    let name = review.names().shown(key).filter(|name| !name.forgotten)?;
+    let words = (name.wordings.iter())
+        .filter(|(id, words)| {
+            words.contains(char::is_whitespace)
+                && Held::own(name.held(id))
+                && !name.corrected.iter().any(|(was, _)| was == id)
+        })
+        .map(|(_, words)| (true, true, words.as_ref(), words.to_string()));
+    primary_of(words)
+}
+
+/// Whether `identity` is still someone a mention in doubt may join:
+/// mentioned here besides the questions, or by a full name in the table that
+/// was not taken off here as Not a name.
+pub fn stands(review: &Review, source: &str, identity: u64) -> bool {
+    let open = doubtful(review);
+    let pending = (review.candidates().iter())
+        .filter(|c| !open.contains(&c.range))
+        .any(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity));
+    let applied = !review.forgotten_here(identity)
+        && (review.applied().iter()).any(|a| a.step.identity == identity);
+    let kept = (review.kept_mentions().iter()).any(|(_, _, of)| *of == Some(identity));
+    pending
+        || applied
+        || kept
+        || table_name(review, identity).is_some_and(|name| {
+            !(review.not_a_name_ranges().into_iter())
+                .any(|range| source.get(range) == Some(name.as_str()))
+        })
+}
+
 /// Answer `mention`'s question in the step that made the state `at`: the
 /// whole full name it stands in is the known person's (`same`), or a person's
 /// of its own, so no part of it ("Daniel") stays as written. The variant it
@@ -41,17 +101,28 @@ pub fn answer_doubt(
     same: bool,
     at: u64,
 ) -> Result<u64, String> {
-    // The known person's other places stay theirs: marking the other full
-    // name makes a shared form ("Ms Bennett") ambiguous, and discovery would
-    // move it to a person of its own. Another open question ("Clara
-    // Bennett") is not theirs to keep: it stays a question of its own.
+    // Every other place stays whose it was: marking the other full name
+    // makes a shared form ("Ms Bennett") ambiguous, and discovery would move
+    // it to a person of its own. Another open question ("Clara Bennett") is
+    // nobody's to keep: it stays a question of its own.
     let open = doubtful(review);
-    let theirs: Vec<_> = (review.candidates().iter())
+    // With nobody left to be, he is someone of his own whatever the answer:
+    // joined to a name taken off or forgotten, a reply would give him that
+    // name's words, or only the surname (#2083).
+    let same = same && stands(review, source, mention.identity);
+    let settled: Vec<_> = (review.candidates().iter())
         .filter(|c| c.range != mention.range && !open.contains(&c.range))
-        .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(mention.identity))
-        .map(|c| c.range.clone())
+        .filter_map(|c| {
+            let identity = review.occurrence_identity(c.variant, &c.range)?;
+            Some((c.range.clone(), identity))
+        })
         .collect();
-    let variant = review.separate_uncertain(source, mention)?;
+    // Two categories are never one name, and the known one's may no longer
+    // be a person's (#2083).
+    let category = (review.identity(mention.identity))
+        .filter(|_| same)
+        .map_or(Category::Person, |known| known.category);
+    let variant = review.separate_uncertain(source, mention, category)?;
     if same {
         // The whole new person joins the known one, with any form its mark
         // took over ("Ms Bennett" before Replace).
@@ -61,16 +132,15 @@ pub fn answer_doubt(
             review.merge_identity(separate, mention.identity)?;
         }
     }
-    let pins: Vec<_> = (theirs.into_iter())
-        .filter(|range| {
+    let pins: Vec<_> = (settled.into_iter())
+        .filter(|(range, identity)| {
             (review.candidates().iter()).any(|c| {
                 c.range == *range
-                    && review.occurrence_identity(c.variant, &c.range) != Some(mention.identity)
+                    && review.occurrence_identity(c.variant, &c.range) != Some(*identity)
             })
         })
-        .map(|range| (range, mention.identity))
         .collect();
-    // The name takes the words it is pinned to, or the document could not
+    // Each name takes the words it is pinned to, or the document could not
     // be saved once they are replaced: another one may have corrected them.
     review.give_moved(&[], &pins)?;
     for (range, identity) in pins {

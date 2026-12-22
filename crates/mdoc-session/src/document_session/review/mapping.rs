@@ -4,7 +4,7 @@
 use super::{At, ReviewText, Scope};
 use crate::{
     App, CoreError,
-    review::{Applying, MappingAction, Reach, answer_doubt, known_person_name, stage},
+    review::{Applying, MappingAction, Reach, answer_doubt, asked_name, stage, stands},
 };
 use mdoc_pii::Category;
 use std::ops::Range;
@@ -261,10 +261,12 @@ impl ReviewText {
         let doubt = (self.review.uncertain_mentions().into_iter())
             .find(|mention| mention.range == range)
             .ok_or_else(|| CoreError::review("This place changed. Open it again to decide."))?;
+        // With no one left to join, he is split off by either answer.
+        let same = same && stands(&self.review, &self.text, doubt.identity);
         let (kind, subject) = match same {
             true => (
                 super::StepKind::SameAs,
-                known_person_name(&self.review, doubt.identity),
+                asked_name(&self.review, doubt.identity),
             ),
             false => (super::StepKind::NewAlias, String::new()),
         };

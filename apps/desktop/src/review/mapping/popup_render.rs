@@ -18,7 +18,7 @@ use gpui::{
     anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use mdoc_pii::Category;
-use mdoc_session::review::known_person_name;
+use mdoc_session::review::{asked_name, known_person_name, stands};
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// The name card's padding above its rows and under its decision.
@@ -64,7 +64,7 @@ impl DocumentView {
         let palette = theme.pdf_style();
         let source = self.editor.read(cx).text();
         let drawn = self.editor.read(cx).revision();
-        let known = known_person_name(&self.pii.review, doubt.identity);
+        let known = asked_name(&self.pii.review, doubt.identity);
         let name = source
             .get(doubt.name.clone())
             .unwrap_or_default()
@@ -95,11 +95,19 @@ impl DocumentView {
                 theme,
             )
             .tooltip(crate::ui::style::tooltip(
-                localized(
-                    "“{name}” becomes {alias} too",
-                    &[("name", &name), ("alias", &alias)],
-                    || text::becomes_alias(&name, alias),
-                ),
+                match stands(&self.pii.review, source, doubt.identity) {
+                    true => localized(
+                        "“{name}” becomes {alias} too",
+                        &[("name", &name), ("alias", &alias)],
+                        || text::becomes_alias(&name, alias),
+                    ),
+                    // No one is left to join.
+                    false => localized(
+                        "“{name}” gets an alias of its own",
+                        &[("name", &name)],
+                        || text::gets_own_alias(&name),
+                    ),
+                },
                 theme,
             ))
             .on_click(cx.listener(move |this, _, window, cx| {

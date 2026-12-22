@@ -3,7 +3,7 @@
 //! hints and the undo history's ends. Swift and Kotlin keep only view state
 //! beside it.
 use super::review::{Focus, ReviewText, Step, StepKind};
-use crate::{review::known_person_name, text::TextRange};
+use crate::{review::asked_name, text::TextRange};
 use std::collections::HashMap;
 
 /// `mdoc_pii::Category`, as the platforms see it.
@@ -263,7 +263,7 @@ pub(super) fn of(
         .map(|m| {
             let doubt = Doubt {
                 name: document.text.get(m.name).unwrap_or_default().to_owned(),
-                known: known_person_name(review, m.identity),
+                known: asked_name(review, m.identity),
             };
             ((m.range.start, m.range.end), doubt)
         })

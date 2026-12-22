@@ -822,8 +822,10 @@ impl ReviewText {
             .filter(|p| ranges.contains(&(p.range.start, p.range.end)))
             .collect();
         if plans.is_empty() {
-            // One in doubt is replaced once the user said whose it is.
+            // One in doubt is replaced once the user said whose it is: kept
+            // until now, it asks that again.
             return match doubtful(&self.review).contains(&range) {
+                true if matches!(at, At::Kept { .. }) => Ok(()),
                 true => Err(CoreError::review(
                     "This may be another person. Say whose name it is first.",
                 )),
