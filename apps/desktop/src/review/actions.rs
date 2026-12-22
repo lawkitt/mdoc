@@ -1,6 +1,7 @@
 //! What the review does on a tab: its lifecycle with the document, the
 //! model's setup, opening and stepping through mentions, adding a name by
 //! hand, Apply all and committing replacements as one undo step.
+use super::project_names::Following;
 use super::{
     APPLIED_ID, KEPT_ID, PiiAddCandidate, PiiApplyAll, PiiClosePopup, Popup, Pseudonymize, mapping,
     text,
@@ -8,7 +9,10 @@ use super::{
 use crate::document::DocumentView;
 use gpui::{App, Context, FocusHandle, Focusable, Window, px};
 use mdoc_pii::{Category, IdentitySnapshot, Review, tracking::ReplacementPlan};
-use mdoc_session::review::Replacing;
+use mdoc_session::review::{
+    Replacing,
+    follow::{Travel, after_travel},
+};
 use mdoc_store::settings;
 use std::ops::Range;
 
@@ -76,12 +80,10 @@ impl DocumentView {
         }
         // The exits before this save stay kept until they are recorded: a
         // join that fails keeps them for the next (reader R on #2014, R1).
-        let exits = self.pii.take_unsaved_exits();
+        let exits = std::mem::take(&mut self.pii.unsaved_exits);
         let joined = self.join_names(vault, id, &exits, cx);
         if joined.is_err() {
-            for exit in exits {
-                self.pii.keep_exit(exit.aliases);
-            }
+            self.pii.unsaved_exits = exits;
         }
         joined
     }
@@ -90,7 +92,7 @@ impl DocumentView {
         &mut self,
         vault: &mdoc_vault::Vault,
         id: &str,
-        exits: &[mdoc_vault::exits::Unsaved],
+        exits: &mdoc_session::kept_exits::KeptExits,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         use mdoc_pii::names::{NameId, NameRef};
@@ -101,7 +103,7 @@ impl DocumentView {
         let owner = mdoc_vault::Owner::Document(id.to_string());
         let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
         if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
-            (vault.record_unsaved(id, exits)).map_err(|e| e.to_string())?;
+            (vault.record_unsaved(id, exits.all())).map_err(|e| e.to_string())?;
             self.pii
                 .set_door(crate::review::ReviewDoor::Vault(names, None));
             return Ok(());
@@ -129,9 +131,7 @@ impl DocumentView {
             .collect();
         // A name an exit carried comes, as a reply's does: its record
         // names it.
-        let carried: Vec<NameId> = (exits.iter().flat_map(|exit| &exit.aliases))
-            .filter_map(|handed| handed.name.clone())
-            .collect();
+        let carried: Vec<NameId> = exits.names().cloned().collect();
         let uses = Uses {
             refs: &refs,
             assigned: &assigned,
@@ -143,7 +143,7 @@ impl DocumentView {
         let incoming = Incoming::of(&memory.table(), &uses, &table);
         (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
         // The exits before this save, under the ids it kept.
-        (vault.record_unsaved(id, exits)).map_err(|e| e.to_string())?;
+        (vault.record_unsaved(id, exits.all())).map_err(|e| e.to_string())?;
         let shown = |id: &str| names.shown(id).map(|name| name.alias);
         let (saved, moved) = saved.rendered(&text, &NameRef::clone, &shown);
         // A new document's table held nothing an alias could clash with.
@@ -951,11 +951,8 @@ impl DocumentView {
         let undone = (transaction.changes.iter()).any(|change| {
             change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
         });
-        let marks = undone.then(|| self.pii.review.marks());
-        // Before the review follows the travel: the occurrences of names
-        // forgotten since that it takes back are replaced again (#1698).
-        let travel = (transaction.changes.iter()).any(|change| change.edits.is_empty());
-        let forgotten = travel.then(|| self.pii.review.forgotten());
+        let travels = (transaction.changes.iter()).any(|change| change.edits.is_empty());
+        let mut travel = Travel::starts(&self.pii.review, travels, undone);
         self.pii
             .review
             .on_transaction(transaction, self.editor.read(cx).text());
@@ -973,15 +970,12 @@ impl DocumentView {
             }
             self.sync_identity_selection_after_history(cx);
         }
-        if let Some(marks) = marks {
-            let text = self.editor.read(cx).text().to_owned();
-            self.pii.review.propose_taken_back(&text, marks);
-        }
+        travel.lands(&mut self.pii.review, self.editor.read(cx).text());
         self.sync_annotations(cx);
         // The text a travel brings back shows its names as the table does
         // now: rendered outside Undo (names-saved.md).
-        if let Some(forgotten) = forgotten {
-            self.render_after_travel(forgotten, cx);
+        if let Some(forgotten) = travel.forgotten {
+            after_travel(&mut Following { view: self, cx }, forgotten);
         }
         // Text changes emit Changed next and get its one debounced request.
         if transaction.changes.iter().all(|change| {

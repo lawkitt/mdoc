@@ -20,6 +20,7 @@ pub(crate) use door::ReviewDoor;
 
 use crate::{
     App, CoreError,
+    kept_exits::KeptExits,
     review::{
         PlanError, Replacing, Reverted, Reverting, apply_all_plans, keep_shifted,
         not_a_name_shifted, occurrences,
@@ -102,7 +103,7 @@ pub(crate) struct ReviewText {
     rendered: u64,
     /// The aliases each exit carried before its first save, read over its
     /// stand-in: that save records them under the table it joins.
-    unsaved_exits: Vec<mdoc_vault::exits::Unsaved>,
+    unsaved_exits: KeptExits,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -167,10 +168,7 @@ impl ReviewText {
         // mark Undo took back left its name in the stand-in only.
         let mut used = referred(&saved);
         // A name an exit before this save carried comes: its record names it.
-        used.extend(
-            (self.unsaved_exits.iter().flat_map(|exit| &exit.aliases))
-                .filter_map(|handed| handed.name.clone()),
-        );
+        used.extend(self.unsaved_exits.names().cloned());
         let table = local.table();
         let all = &table.names;
         loop {
@@ -297,16 +295,12 @@ impl ReviewText {
         text: &str,
     ) -> mdoc_vault::exits::Unsaved {
         let placed = self.review.placed_aliases();
-        let before = self.unsaved_exits.iter().flat_map(|exit| &exit.aliases);
-        let aliases = mdoc_vault::exits::carried(table, text, &[], &placed, before);
-        mdoc_vault::exits::Unsaved { project, aliases }
+        self.unsaved_exits.read(project, table, text, &placed)
     }
 
     /// `exit` left: kept for the first save.
     pub(crate) fn keep_exit(&mut self, exit: mdoc_vault::exits::Unsaved) {
-        if !exit.aliases.is_empty() && !self.unsaved_exits.contains(&exit) {
-            self.unsaved_exits.push(exit);
-        }
+        self.unsaved_exits.keep(exit);
     }
 
     /// The exits kept for the first save recorded by `record`, which keeps
@@ -315,11 +309,7 @@ impl ReviewText {
         &mut self,
         record: impl FnOnce(&[mdoc_vault::exits::Unsaved]) -> Result<(), E>,
     ) -> Result<(), E> {
-        if !self.unsaved_exits.is_empty() {
-            record(&self.unsaved_exits)?;
-            self.unsaved_exits.clear();
-        }
-        Ok(())
+        self.unsaved_exits.record(record)
     }
 
     /// The review asks `door` for its names from now on.

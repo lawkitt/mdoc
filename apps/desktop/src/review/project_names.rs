@@ -7,7 +7,29 @@ mod view;
 use super::text;
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Focusable, Window};
-use mdoc_pii::render::{Forgotten, Rendering};
+use mdoc_pii::{Review, render::Rendering};
+use mdoc_session::review::follow;
+
+/// A tab as the core keeps it in step with its names.
+pub(super) struct Following<'a, 'b> {
+    pub view: &'a mut DocumentView,
+    pub cx: &'a mut Context<'b, DocumentView>,
+}
+
+impl follow::Shown for Following<'_, '_> {
+    fn text(&self) -> String {
+        self.view.editor.read(self.cx).text().to_owned()
+    }
+    fn review(&mut self) -> &mut Review {
+        &mut self.view.pii.review
+    }
+    fn render(&mut self, rendering: Rendering) -> bool {
+        self.view.apply_rendering(rendering, self.cx)
+    }
+    fn unread(&mut self, why: String) {
+        self.view.pii.error = Some(text::could_not_follow(why));
+    }
+}
 
 impl DocumentView {
     /// Forget here the names its table forgot (one and those merged into
@@ -18,11 +40,10 @@ impl DocumentView {
         self.pii.review.follow_forgotten();
         self.pii.mapping.forget_project_originals(originals);
         self.review_changed(cx);
-        // A name merged into a forgotten one shows as itself again: its
-        // occurrences take their own alias at once (#1743 item 8).
-        let forgotten = self.pii.review.forgotten();
-        self.render_after_travel(forgotten, cx);
-        self.follow_names(cx);
+        if follow::after_forget(&mut Following { view: self, cx }) {
+            self.review_changed(cx);
+        }
+        cx.notify();
     }
     /// Its table forgets the name called `alias`, whose wordings were
     /// `originals`, and this tab follows (tests).
@@ -52,9 +73,7 @@ impl DocumentView {
     /// the text, and propose the names it holds that this tab lacks where
     /// the text has their wordings (#1955, decision 11).
     pub(crate) fn follow_names(&mut self, cx: &mut Context<Self>) {
-        self.render_names(cx);
-        let text = self.editor.read(cx).text().to_owned();
-        if self.pii.review.propose_known(&text) > 0 {
+        if follow::follow_names(&mut Following { view: self, cx }) {
             self.review_changed(cx);
         }
         cx.notify();
@@ -101,22 +120,7 @@ impl DocumentView {
     }
     /// Render the text as the table shows its names now. Whether it changed.
     pub(crate) fn render_names(&mut self, cx: &mut Context<Self>) -> bool {
-        let text = self.editor.read(cx).text().to_owned();
-        match self.pii.review.rendering(&text) {
-            Ok(rendering) => self.apply_rendering(rendering, cx),
-            Err(error) => {
-                self.pii.error = Some(text::could_not_follow(error));
-                false
-            }
-        }
-    }
-    /// After an Undo or Redo: replace again the occurrences of names
-    /// forgotten since that it took back, then render.
-    pub(crate) fn render_after_travel(&mut self, forgotten: Forgotten, cx: &mut Context<Self>) {
-        let text = self.editor.read(cx).text().to_owned();
-        let rendering = self.pii.review.rendering_forgotten(forgotten, &text);
-        self.apply_rendering(rendering, cx);
-        self.render_names(cx);
+        follow::render_names(&mut Following { view: self, cx })
     }
     /// Make `rendering`'s edits as one edit outside Undo, which the review
     /// follows. Whether it changed the text.

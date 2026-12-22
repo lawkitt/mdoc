@@ -3,6 +3,7 @@
 //! gets back the edits to make; the app makes them in its text as one Undo
 //! step, tells its review of them, and settles the change on the state that
 //! step made.
+pub mod follow;
 mod mapping;
 mod replace;
 
