@@ -84,6 +84,7 @@ actions!(
         SwitchDocument,
         SwitchDocumentBack,
         ToggleSidebar,
+        ToggleOutline,
         ToggleFocus,
         ToggleTheme,
         ToggleNotices,
@@ -299,6 +300,7 @@ pub(super) struct Workspace {
     sidebar: sidebar::Sidebar,
     /// The sidebar's focus handles, scrolls and open menus.
     sidebar_controls: sidebar::SidebarControls,
+    outline_focus: sidebar::OutlineFocus,
     /// The anchored menus' shared focus group, and where focus returns.
     menus: crate::ui::MenuFocus,
     /// The open menu of a document, a Project or a reply (#1431).
@@ -592,6 +594,7 @@ impl Workspace {
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
+            outline_focus: sidebar::OutlineFocus::new(window, cx),
             menus: crate::ui::MenuFocus::new(cx),
             object_menu: None,
             tree: Default::default(),

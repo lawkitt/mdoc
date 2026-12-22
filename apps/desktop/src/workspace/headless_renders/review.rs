@@ -46,10 +46,11 @@ pub(super) fn scenes(
         let region = view.read(cx).toolbar_region.clone();
         window.focus(&region, cx);
     })?;
-    d.key("tab")?;
+    d.key("tab")?; // Outline beside the title
+    d.key("tab")?; // the open panel's toggle
     let toggle = d.change(|_, window, cx| {
         assert!(view.read(cx).replacements_open());
-        window.focused(cx).expect("first toolbar control")
+        window.focused(cx).expect("panel toggle")
     })?;
     d.focus_pair("toggle-on", toggle)?;
     let sidebar = d.change(|w, _, cx| {

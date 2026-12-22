@@ -465,7 +465,12 @@ pub static SHORTCUTS: &[Shortcut] = &[
     row(
         Everywhere,
         table::TOGGLE_SIDEBAR.sheet,
-        &[cmd!(App, None, &[], TOGGLE_SIDEBAR).mac(&["ctrl-cmd-s"])],
+        &[cmd!(App, None, &["ctrl-shift-l"], TOGGLE_SIDEBAR).mac(&["ctrl-cmd-s"])],
+    ),
+    row(
+        Everywhere,
+        table::OUTLINE.sheet,
+        &[cmd!(Shell, Some("Workspace"), &["mod-shift-o"], OUTLINE)],
     ),
     row(
         Everywhere,
@@ -1062,7 +1067,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
         text::SIDEBAR_PREVIOUS_ROW,
         &[on!(
             Ui,
-            Some("SidebarRow"),
+            Some("SidebarRow || OutlineRow"),
             &["up"],
             crate::ui::SidebarPrevious
         )],
@@ -1072,7 +1077,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
         text::SIDEBAR_NEXT_ROW,
         &[on!(
             Ui,
-            Some("SidebarRow"),
+            Some("SidebarRow || OutlineRow"),
             &["down"],
             crate::ui::SidebarNext
         )],

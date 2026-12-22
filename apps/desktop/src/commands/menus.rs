@@ -200,6 +200,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::HOME),
             item(&table::COMMAND_PALETTE),
             item(&table::TOGGLE_SIDEBAR),
+            item(&table::OUTLINE),
             item(&table::FOCUS),
             MenuItem::separator(),
             item(&table::SHOW_EDIT_VIEW),

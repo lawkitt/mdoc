@@ -83,30 +83,38 @@ pub(crate) fn bind(cx: &mut App) {
         this.show_live_view(show.0, window, cx)
     });
     app_action::<ToggleFocus>(cx, |this, window, cx| this.toggle_focus(window, cx));
-    app_action::<ToggleSidebar>(cx, |this, window, cx| {
-        let effect = this.sidebar.toggle(std::time::Instant::now());
-        this.carry_out_sidebar(Some(effect), cx);
+    app_action::<ToggleSidebar>(cx, Workspace::toggle_sidebar);
+}
+
+impl Workspace {
+    pub(super) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let effect = self.sidebar.toggle(std::time::Instant::now());
+        self.carry_out_sidebar(Some(effect), cx);
         // In a small window the side panel waits while the sidebar shows.
-        if this.sidebar.visible()
-            && this.sidebar.narrow()
-            && let Some(view) = this.active_view()
+        if self.sidebar.visible()
+            && self.sidebar.narrow()
+            && let Some(view) = self.active_view()
         {
             view.update(cx, |view, cx| view.step_panel_aside(window, cx));
         }
         // Keep keyboard focus on the toggle that replaces the clicked one.
-        let visible = this.sidebar.visible();
+        let visible = self.sidebar.visible();
         if visible
-            && this
+            && self
                 .sidebar_controls
                 .collapsed_toggle_focus
                 .is_focused(window)
         {
-            window.focus(&this.sidebar_controls.panel_toggle_focus, cx);
-        } else if !visible && this.sidebar_controls.panel_toggle_focus.is_focused(window) {
-            window.focus(&this.sidebar_controls.collapsed_toggle_focus, cx);
+            window.focus(&self.sidebar_controls.panel_toggle_focus, cx);
+        } else if !visible
+            && (self.sidebar_controls.panel_toggle_focus.is_focused(window)
+                || (self.outline_shown(cx)
+                    && self.focus_regions.sidebar().contains_focused(window, cx)))
+        {
+            window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
         }
         cx.notify();
-    });
+    }
 }
 
 fn app_action<A: gpui::Action + Clone>(

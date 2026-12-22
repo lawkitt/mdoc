@@ -96,6 +96,14 @@ impl Workspace {
                 command: Command::PasteText,
             },
         ]);
+        if self.outline_view(cx).is_some() {
+            rows.push(Row {
+                section: text::ACTIONS,
+                label: crate::i18n::t(table::OUTLINE.label).into(),
+                detail: None,
+                command: Command::ToggleOutline,
+            });
+        }
         if has_document {
             rows.extend([
                 Row {
@@ -526,6 +534,7 @@ impl Workspace {
                     });
                 }
             }
+            Command::ToggleOutline => self.toggle_outline(window, cx),
             Command::ToggleSidebar => dispatch(window, cx, table::TOGGLE_SIDEBAR.action()),
             Command::OpenProject => dispatch(window, cx, table::OPEN_PROJECT.action()),
             Command::NewProject => dispatch(window, cx, table::NEW_PROJECT.action()),
