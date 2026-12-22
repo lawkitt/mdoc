@@ -54,9 +54,15 @@ impl Review {
     /// The render of `text`, this review's text now: each replaced
     /// occurrence takes the alias its name shows as in its door's table,
     /// which the review reads first, a rename, merge, Unmerge or Forget
-    /// made elsewhere included (#1696). An error when an occurrence no
-    /// longer holds the alias it was given.
+    /// made elsewhere included (#1696). Each proposal takes its name's
+    /// category and alias too, also when no text changes: what reads it, a
+    /// doubtful surname's question first, reads the name as the table has
+    /// it (#2047). An error when an occurrence no longer holds the alias it
+    /// was given.
     pub fn rendering(&mut self, text: &str) -> Result<Rendering, String> {
+        // Before the refresh, which finds a proposal's places by its
+        // category.
+        self.sync_identity_variants();
         self.refresh(text);
         self.regroup();
         Ok(Rendering {

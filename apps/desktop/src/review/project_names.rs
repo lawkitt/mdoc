@@ -75,6 +75,15 @@ impl DocumentView {
     pub(crate) fn follow_names(&mut self, cx: &mut Context<Self>) {
         if follow::follow_names(&mut Following { view: self, cx }) {
             self.review_changed(cx);
+        } else {
+            self.sync_annotations(cx);
+        }
+        // The card's alias field too, unless the user typed in it: left as
+        // it was, the next Replace would take the old alias for a rename.
+        if let Some((alias, _)) = self.selected_name()
+            && self.pii.mapping.alias_outdated(&alias, cx)
+        {
+            self.pii.mapping.give_alias(alias, cx);
         }
         cx.notify();
     }

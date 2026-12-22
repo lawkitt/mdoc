@@ -54,12 +54,4 @@ impl App {
     pub(crate) fn hands_words_over_before_it_looks(self) -> bool {
         self == Self::Phone
     }
-
-    /// Line 39, a change of whose a mention is that is refused, such as a
-    /// merge across categories, after a follow that rewrote no text (#2047).
-    /// Desktop: the refusal brings the proposals' aliases and categories up
-    /// to date. Phone: they stay as they were.
-    pub(crate) fn refreshes_after_a_refusal(self) -> bool {
-        self == Self::Desktop
-    }
 }

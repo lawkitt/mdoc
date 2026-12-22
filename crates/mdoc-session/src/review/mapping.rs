@@ -143,8 +143,7 @@ fn stage_from(
     let Prepared {
         mut plans,
         assignments,
-    } = prepare(app, review, text, action, held)
-        .map_err(|refused| refuse(app, review, before, refused))?;
+    } = prepare(app, review, text, action, held)?;
     let now = left_with(review, action, &plans, &assignments);
     let applies = !matches!(applying, Applying::Nothing);
     let mut applied = Vec::new();
@@ -152,8 +151,7 @@ fn stage_from(
         let assigned: HashMap<_, _> = (assignments.iter())
             .map(|(range, id)| ((range.start, range.end), *id))
             .collect();
-        let mut pending = (review.pending_plans(text, &assigned))
-            .map_err(|refused| refuse(app, review, before, refused.into()))?;
+        let mut pending = review.pending_plans(text, &assigned)?;
         pending.retain(|plan| match applying {
             Applying::Ranges(ranges) => ranges.contains(&(plan.range.start, plan.range.end)),
             _ => true,
@@ -205,22 +203,6 @@ fn stage_from(
         assignments,
         applies,
     }))
-}
-
-/// `refused` before any mention's words were handed over: the desktop goes
-/// back to `before` even where nothing changed, which brings the proposals up
-/// to date. A refusal after that goes back only where something did
-/// ([`stage`]).
-fn refuse(
-    app: App,
-    review: &mut Review,
-    before: &IdentitySnapshot,
-    refused: MappingError,
-) -> MappingError {
-    if app.refreshes_after_a_refusal() {
-        review.restore_identity_snapshot(before.clone());
-    }
-    refused
 }
 
 /// The identity `action` leaves its mentions with.

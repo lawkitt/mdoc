@@ -148,10 +148,7 @@ impl DocumentView {
             self.pii.mapping.set_scope(Scope::Entity);
         }
         if let Some((alias, _)) = self.selected_name() {
-            self.pii
-                .mapping
-                .alias
-                .update(cx, |input, cx| input.set_value(alias, cx));
+            self.pii.mapping.give_alias(alias, cx);
         }
         cx.notify();
     }
