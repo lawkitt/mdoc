@@ -311,6 +311,27 @@ impl DocumentView {
             .contains(alias)
     }
 
+    /// A point on the first visible name header for a headless right-click.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn render_name_point(&self, cx: &App) -> Option<gpui::Point<gpui::Pixels>> {
+        let list = self.pii.mapping.list_scroll.0.borrow();
+        let bounds = list.base_handle.bounds();
+        self.replacement_entries(cx)
+            .iter()
+            .enumerate()
+            .find_map(|(i, (_, item))| {
+                let y = bounds.top()
+                    + list.base_handle.offset().y
+                    + gpui::px(ROW_HEIGHT * (i as f32 + 0.5));
+                let point = gpui::point(bounds.center().x, y);
+                (matches!(item, PanelItem::Header) && bounds.contains(&point)).then_some(point)
+            })
+    }
+
     /// Cached flat presentation over the immutable grouped projection. The
     /// virtual list and keyboard navigation use the exact same row ordering.
     pub(super) fn replacement_entries(&self, cx: &App) -> Arc<[PanelEntry]> {

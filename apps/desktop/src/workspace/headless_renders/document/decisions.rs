@@ -55,10 +55,18 @@ pub(in crate::workspace::headless_renders) fn scenes(
     d.key("tab")?;
     let row = d.change(|_, window, cx| window.focused(cx).expect("first decision"))?;
     d.focus_pair("decision-row", row)?;
+    d.key("escape")?;
+    d.settle()?;
+    d.change(|_, window, cx| {
+        let more = &view.read(cx).more_focus;
+        assert!(
+            more.is_rendered(window) && more.is_focused(window),
+            "Escape returns to More"
+        );
+    })?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.travel_to_decision(last, window, cx);
-            v.close_decision_history(window, cx);
         })
     })?;
     d.settle()?;

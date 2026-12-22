@@ -536,10 +536,12 @@ impl DocumentView {
                 cx.listener(|this, _: &ui::CloseMenu, window, cx| this.panel_escape(window, cx)),
             )
             .on_action(cx.listener(|this, _: &mdoc_editor::Undo, window, cx| {
+                this.close_panel_menu(window, cx);
                 this.undo_last_step(window, cx);
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|this, _: &mdoc_editor::Redo, window, cx| {
+                this.close_panel_menu(window, cx);
                 this.redo_last_step(window, cx);
                 cx.stop_propagation();
             }))

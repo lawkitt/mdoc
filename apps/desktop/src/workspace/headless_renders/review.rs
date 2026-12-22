@@ -190,6 +190,23 @@ fn selection_pill(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     Ok(())
 }
 
+fn right_click(d: &mut Driver, at: gpui::Point<gpui::Pixels>) -> Result<()> {
+    d.cx.update_window(d.window, |_, window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                button: gpui::MouseButton::Right,
+                position: at,
+                modifiers: gpui::Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// The right-click menu on a selection holding proposals: "Replace N and
 /// Copy" under Copy (#1209). Right-clicked as a pointer would, at the
 /// selection's end; Esc closes it.
@@ -214,19 +231,7 @@ fn copy_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     d.settle()?;
     let at = d.change(|_, _, cx| view.read(cx).editor.read(cx).caret_bounds())?;
     let at = at.ok_or("the selection is painted")?.center();
-    d.cx.update_window(d.window, |_, window, cx| {
-        window.dispatch_event(
-            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
-                button: gpui::MouseButton::Right,
-                position: at,
-                modifiers: gpui::Modifiers::default(),
-                click_count: 1,
-                first_mouse: false,
-            }),
-            cx,
-        );
-    })
-    .map_err(|e| e.to_string())?;
+    right_click(d, at)?;
     let label = d.change(|_, _, cx| {
         let editor = view.read(cx).editor.read(cx);
         editor.menu_copy_action().map(|label| label.to_string())
@@ -273,6 +278,39 @@ fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         d.capture(scene)?;
         undo_to(d, view, before)?;
     }
+    // The menu takes the keys from the list and gives them back on Escape.
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
+    d.settle()?;
+    let at = d.change(|_, _, cx| view.read(cx).render_name_point(cx))?;
+    right_click(d, at.ok_or("no visible name header")?)?;
+    d.settle()?;
+    let choice = d.change(|_, window, cx| window.focused(cx).expect("current category"))?;
+    d.key("down")?;
+    d.settle()?;
+    d.change(|_, window, cx| {
+        assert!(!choice.is_focused(window), "Down moves to another category");
+        assert!(
+            !view.read(cx).replacements_focus().is_focused(window),
+            "menu keeps focus"
+        );
+    })?;
+    d.key("shift-tab")?;
+    d.settle()?;
+    d.change(|_, window, _| {
+        assert!(
+            choice.is_focused(window),
+            "Shift-Tab returns to the category"
+        )
+    })?;
+    d.capture("names-category-menu")?;
+    d.key("escape")?;
+    d.settle()?;
+    d.change(|_, window, cx| {
+        assert!(
+            view.read(cx).replacements_focus().is_focused(window),
+            "Escape returns to Names"
+        )
+    })?;
     // ⌫ on a name in two places asks under it.
     d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
     d.settle()?;
