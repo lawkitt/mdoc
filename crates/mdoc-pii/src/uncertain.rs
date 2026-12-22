@@ -70,6 +70,15 @@ impl Review {
             (wording.contains(char::is_whitespace) && theirs.contains(&id))
                 .then(|| (id, wording.clone()))
         }));
+        // Someone whose every mention is kept is still who a lone surname
+        // may be: Keep for all of them answers nothing about it (#2043).
+        names.extend(
+            (self.kept_mentions().into_iter()).filter_map(|(_, wording, id)| {
+                let id = id?;
+                let person = self.identity(id)?.category == Category::Person;
+                (person && wording.contains(char::is_whitespace)).then(|| (id, wording.clone()))
+            }),
+        );
         for (id, _) in &mut names {
             *id = self.shown_as(*id);
         }

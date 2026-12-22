@@ -1,6 +1,6 @@
 //! Changing whose the mentions are: a rename, a category, an owner, a merge,
 //! and mentions given to another name or split off.
-use super::replace::doubtful;
+use super::doubt::doubtful;
 use crate::app::App;
 use mdoc_pii::{Category, IdentitySnapshot, Review, names::NameView, tracking::ReplacementPlan};
 use std::{
@@ -143,7 +143,7 @@ fn stage_from(
     let Prepared {
         mut plans,
         assignments,
-    } = prepare(app, review, text, action, held)?;
+    } = prepare(review, text, action, held)?;
     let now = left_with(review, action, &plans, &assignments);
     let applies = !matches!(applying, Applying::Nothing);
     let mut applied = Vec::new();
@@ -261,7 +261,6 @@ impl Staged {
 
 /// The policy change `action` makes, and what it rewrites and moves.
 fn prepare(
-    app: App,
     review: &mut Review,
     text: &str,
     action: &MappingAction,
@@ -308,10 +307,10 @@ fn prepare(
             }
             // An uncertain mention waits for its own Same or Different
             // person, which a change made for the name doesn't give it
-            // (#1891 item 1).
-            let doubtful = match app.leaves_a_doubtful_mention_out() {
-                true => doubtful(review),
-                false => Vec::new(),
+            // (#1891 item 1); one made for that mention alone does.
+            let doubtful = match scope {
+                Reach::Mention => Vec::new(),
+                Reach::Entity | Reach::Wording => doubtful(review),
             };
             for c in review.candidates() {
                 if ranges.contains(&(c.range.start, c.range.end))

@@ -12,7 +12,6 @@ use mdoc_pii::{
     Category,
     decisions::{Decision, Mentions},
 };
-use mdoc_session::App as Core;
 use mdoc_session::review::{
     Reverted, Reverting, carried, keep_shifted, not_a_name_shifted, occurrences,
 };
@@ -963,7 +962,7 @@ impl DocumentView {
     /// Replacements panel's row menu.
     pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
         // Its possible matches stay questions of their own.
-        let (candidates, applied) = occurrences(Core::Desktop, &self.pii.review, id);
+        let (candidates, applied) = occurrences(&self.pii.review, id);
         let kept = self
             .kept_of(id)
             .into_iter()

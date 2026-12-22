@@ -22,8 +22,8 @@ use crate::{
     App, CoreError,
     kept_exits::KeptExits,
     review::{
-        PlanError, Replacing, Reverted, Reverting, apply_all_plans, keep_shifted, mark_target,
-        marked_category, not_a_name_shifted, occurrences,
+        PlanError, Replacing, Reverted, Reverting, apply_all_plans, doubtful, keep_shifted,
+        mark_target, marked_category, not_a_name_shifted, occurrences,
     },
 };
 pub use history::StepKind;
@@ -516,10 +516,18 @@ impl ReviewText {
 
     /// A metadata-only review change as its own step (`checkpoint_review`).
     fn checkpoint<R>(&mut self, change: impl FnOnce(&mut Review) -> R) -> Result<R, CoreError> {
+        self.checkpoint_at(|review, _| change(review))
+    }
+
+    /// `checkpoint`, told the state it makes.
+    fn checkpoint_at<R>(
+        &mut self,
+        change: impl FnOnce(&mut Review, u64) -> R,
+    ) -> Result<R, CoreError> {
         let old = self.review.identity_snapshot();
         let before = self.history;
         self.commit_edits(&[])?;
-        let result = change(&mut self.review);
+        let result = change(&mut self.review, self.history);
         self.review
             .commit_identity_snapshot(before, self.history, old);
         Ok(result)
@@ -625,7 +633,7 @@ impl ReviewText {
 
     /// Pending mentions (variant, range) and applied ids of `identity`.
     fn occurrences(&self, identity: u64) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
-        occurrences(App::Phone, &self.review, identity)
+        occurrences(&self.review, identity)
     }
 
     fn mention(&self, range: &Range<usize>) -> Result<At, CoreError> {
@@ -814,7 +822,13 @@ impl ReviewText {
             .filter(|p| ranges.contains(&(p.range.start, p.range.end)))
             .collect();
         if plans.is_empty() {
-            return Ok(());
+            // One in doubt is replaced once the user said whose it is.
+            return match doubtful(&self.review).contains(&range) {
+                true => Err(CoreError::review(
+                    "This may be another person. Say whose name it is first.",
+                )),
+                false => Ok(()),
+            };
         }
         self.commit_plans(&plans, None)?;
         self.refresh();

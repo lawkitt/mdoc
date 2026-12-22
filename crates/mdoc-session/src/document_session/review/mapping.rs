@@ -4,7 +4,7 @@
 use super::{At, ReviewText, Scope};
 use crate::{
     App, CoreError,
-    review::{Applying, MappingAction, Reach, stage},
+    review::{Applying, MappingAction, Reach, answer_doubt, known_person_name, stage},
 };
 use mdoc_pii::Category;
 use std::ops::Range;
@@ -251,6 +251,40 @@ impl ReviewText {
                 .map(|i| i.alias.clone())
                 .unwrap_or_default();
             step.after = super::Focus { range, identity };
+            Ok(())
+        })
+    }
+
+    /// The question of the mention in doubt at `range`, answered: its whole
+    /// full name is the known person's (`same`), or a person's of its own.
+    pub fn answer_doubt(&mut self, range: Range<usize>, same: bool) -> Result<(), CoreError> {
+        let doubt = (self.review.uncertain_mentions().into_iter())
+            .find(|mention| mention.range == range)
+            .ok_or_else(|| CoreError::review("This place changed. Open it again to decide."))?;
+        let (kind, subject) = match same {
+            true => (
+                super::StepKind::SameAs,
+                known_person_name(&self.review, doubt.identity),
+            ),
+            false => (super::StepKind::NewAlias, String::new()),
+        };
+        let step = self.mention_step(kind, subject, &range, doubt.identity);
+        self.step(step, |document, step| {
+            let source = document.text.clone();
+            let variant = document
+                .checkpoint_at(|review, at| answer_doubt(review, &source, &doubt, same, at))?
+                .map_err(CoreError::review)?;
+            document.refresh();
+            let identity = document.review.variant_identity(variant);
+            if !same {
+                step.subject = (identity.and_then(|id| document.review.identity(id)))
+                    .map(|i| i.alias.clone())
+                    .unwrap_or_default();
+            }
+            step.after = super::Focus {
+                range: Some(doubt.name.clone()),
+                identity,
+            };
             Ok(())
         })
     }

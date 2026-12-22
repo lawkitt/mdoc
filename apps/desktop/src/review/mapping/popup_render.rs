@@ -18,6 +18,7 @@ use gpui::{
     anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use mdoc_pii::Category;
+use mdoc_session::review::known_person_name;
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// The name card's padding above its rows and under its decision.
@@ -63,7 +64,7 @@ impl DocumentView {
         let palette = theme.pdf_style();
         let source = self.editor.read(cx).text();
         let drawn = self.editor.read(cx).revision();
-        let known = self.known_person_name(doubt.identity);
+        let known = known_person_name(&self.pii.review, doubt.identity);
         let name = source
             .get(doubt.name.clone())
             .unwrap_or_default()
@@ -148,24 +149,6 @@ impl DocumentView {
                     .child(same),
             )
             .into_any_element()
-    }
-    /// A known person's full name as written: the longest wording any of
-    /// their mentions has, else their alias.
-    fn known_person_name(&self, identity: u64) -> String {
-        let review = &self.pii.review;
-        // Live wording only: a narrowed or erased earlier wording never
-        // comes back as the name (#1432 review).
-        let proposed = (review.candidates().iter())
-            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity))
-            .filter_map(|c| review.variant(c.variant).map(|v| v.original.to_string()));
-        let applied = (review.applied().iter())
-            .filter(|a| a.step.identity == identity)
-            .map(|a| review.applied_wording(a).to_string());
-        proposed
-            .chain(applied)
-            .max_by_key(|w| w.chars().count())
-            .or_else(|| review.identity(identity).map(|i| i.alias.clone()))
-            .unwrap_or_default()
     }
 }
 
@@ -434,7 +417,7 @@ impl DocumentView {
         // The alias stands for another wording too: say whose, by its
         // fullest wording.
         let same_as = identity
-            .map(|_| self.known_person_name(id))
+            .map(|_| known_person_name(&self.pii.review, id))
             .filter(|name| *name != original.as_ref() && *name != alias);
 
         // Geometry, in the editor's own coordinates. The card leaves its
@@ -1760,7 +1743,7 @@ impl DocumentView {
         .children(self.selected_entity().map(|current| {
             self.menu_row(
                 "direct-current-alias",
-                self.known_person_name(current),
+                known_person_name(&self.pii.review, current),
                 identity.alias.clone(),
                 Some(true),
                 enabled,

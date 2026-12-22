@@ -3,7 +3,7 @@
 //! hints and the undo history's ends. Swift and Kotlin keep only view state
 //! beside it.
 use super::review::{Focus, ReviewText, Step, StepKind};
-use crate::text::TextRange;
+use crate::{review::known_person_name, text::TextRange};
 use std::collections::HashMap;
 
 /// `mdoc_pii::Category`, as the platforms see it.
@@ -72,6 +72,18 @@ pub enum MentionState {
     Kept,
 }
 
+/// A mention that may be a known person or someone else ("Bennett" in
+/// "Daniel Bennett" beside Maya Bennett): the question the user answers
+/// (`ReviewAction::AnswerDoubt`). Until then no action on all of the known
+/// person's mentions decides it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Doubt {
+    /// The other full name it stands in: "Daniel Bennett".
+    pub name: String,
+    /// The known person's name: "Maya Bennett".
+    pub known: String,
+}
+
 /// One mention in the text, in source order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mention {
@@ -88,6 +100,8 @@ pub struct Mention {
     /// Stays the same while the mention does, across Replace, Keep, edits
     /// elsewhere, Undo and Redo; transitions by id take it.
     pub id: u64,
+    /// Its question, while it is proposed and in doubt.
+    pub doubt: Option<Doubt>,
 }
 
 /// Where a document's review stands, as lists and the review bar show it.
@@ -132,9 +146,11 @@ pub struct IdentityRow {
     /// Proposed while any mention is; kept when every mention is kept;
     /// replaced otherwise.
     pub state: MentionState,
-    /// What the identity list counts: `mentions`, or every mention of it in
-    /// the text when more (kept ones included).
+    /// What the identity list counts, and All reaches: every mention of it
+    /// in the text (kept ones included) but those in doubt.
     pub mention_count: u64,
+    /// Its proposed mentions in doubt (`Mention::doubt`).
+    pub doubts: u64,
 }
 
 /// One row of the category menu: choosing `category` gives `alias`, or
@@ -243,6 +259,15 @@ pub(super) fn of(
             .and_then(|id| review.identity(id))
             .map(|i| i.alias.clone())
     };
+    let doubts: HashMap<_, _> = (review.uncertain_mentions().into_iter())
+        .map(|m| {
+            let doubt = Doubt {
+                name: document.text.get(m.name).unwrap_or_default().to_owned(),
+                known: known_person_name(review, m.identity),
+            };
+            ((m.range.start, m.range.end), doubt)
+        })
+        .collect();
     let mut mentions = Vec::new();
     for candidate in review.candidates() {
         let Some(variant) = review.variant(candidate.variant) else {
@@ -260,6 +285,7 @@ pub(super) fn of(
                 .into(),
             identity: identity.map(|id| ids.id(id)),
             id: id(&candidate.range),
+            doubt: (doubts.get(&(candidate.range.start, candidate.range.end))).cloned(),
         });
     }
     for applied in review.applied() {
@@ -273,6 +299,7 @@ pub(super) fn of(
                 .filter(|id| *id != 0)
                 .map(|id| ids.id(id)),
             id: id(&applied.range),
+            doubt: None,
         });
     }
     let kept = review.kept_mentions();
@@ -288,6 +315,7 @@ pub(super) fn of(
                 .into(),
             identity: identity.map(|id| ids.id(id)),
             id: id(range),
+            doubt: None,
         });
     }
     mentions.sort_by_key(|m| (m.range.start, m.range.end));
@@ -297,6 +325,7 @@ pub(super) fn of(
         count: u64,
         proposed: u64,
         kept: u64,
+        doubts: u64,
     }
     let mut tallies: HashMap<&str, Tally> = HashMap::new();
     for m in &mentions {
@@ -305,6 +334,7 @@ pub(super) fn of(
             tally.count += 1;
             tally.proposed += u64::from(m.state == MentionState::Proposed);
             tally.kept += u64::from(m.state == MentionState::Kept);
+            tally.doubts += u64::from(m.doubt.is_some());
         }
     }
     let state = |tally: Option<&Tally>| match tally {
@@ -372,7 +402,8 @@ pub(super) fn of(
                 proposed: tally.map_or(0, |t| t.proposed),
                 owner: identity.owner.map(|id| ids.id(id)),
                 state: state(tally),
-                mention_count: mentions.max(tally.map_or(0, |t| t.count)),
+                mention_count: tally.map_or(0, |t| t.count - t.doubts),
+                doubts: tally.map_or(0, |t| t.doubts),
             })
         })
         .collect();
@@ -435,6 +466,7 @@ pub(super) fn of(
                 owner: None,
                 state: MentionState::Kept,
                 mention_count: 1,
+                doubts: 0,
             }),
         }
     }

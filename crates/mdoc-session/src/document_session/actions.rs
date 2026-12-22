@@ -73,6 +73,12 @@ pub enum ReviewAction {
     NewAlias {
         mention: u64,
     },
+    /// The answer to `Mention::doubt`: its full name is the known person's
+    /// (`same`), or a person's of its own.
+    AnswerDoubt {
+        mention: u64,
+        same: bool,
+    },
     SetOwner {
         identity: String,
         owner: Option<String>,
@@ -430,6 +436,10 @@ impl Document {
             A::NewAlias { mention } => {
                 let range = self.mention(mention)?;
                 self.review.new_alias(range)?;
+            }
+            A::AnswerDoubt { mention, same } => {
+                let range = self.mention(mention)?;
+                self.review.answer_doubt(range, same)?;
             }
             A::SetOwner { identity, owner } => {
                 let identity = self.identity(&identity)?;
