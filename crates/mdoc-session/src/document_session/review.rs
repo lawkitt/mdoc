@@ -336,20 +336,23 @@ impl ReviewText {
             return Ok(false);
         }
         self.followed = revision;
-        let text = self.text.clone();
-        self.review.refresh(&text);
-        self.review.regroup();
+        self.follow_table();
         self.render_followed();
         self.sync_ids();
         Ok(true)
     }
 
-    /// Its door's table read as stored; the review follows it in
-    /// [`Self::follow`].
-    pub(crate) fn read_names(&self) -> Result<(), CoreError> {
-        (self.door.names().reload())
-            .map(drop)
-            .map_err(|error| CoreError::review(error.to_string()))
+    /// The review as the table last read is, before what reads its names:
+    /// its text follows in [`Self::follow`].
+    pub(crate) fn follow_table(&mut self) {
+        let text = self.text.clone();
+        self.review.follow_table(&text);
+    }
+
+    /// Its door's table read as stored, and whether that changed it; the
+    /// review follows it in [`Self::follow`].
+    pub(crate) fn read_names(&self) -> Result<bool, CoreError> {
+        (self.door.names().reload()).map_err(|error| CoreError::review(error.to_string()))
     }
 
     /// This state's text in line with the table it last followed, if it
@@ -835,7 +838,7 @@ impl ReviewText {
     /// Its proposals under the names as last read, before they are
     /// replaced.
     fn name_finds(&mut self) -> Result<(), CoreError> {
-        self.refresh();
+        self.follow_table();
         (self.review.bring_up()).map_err(CoreError::review)?;
         Ok(())
     }

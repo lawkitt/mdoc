@@ -1079,14 +1079,12 @@ fn a_linked_name_goes_by_the_alias_its_text_shows_alone(cx: &mut TestAppContext)
     assert_eq!(places(&mut m, &second, "PERSON_1"), 2);
 }
 
-/// A name's category changed in its letter, then back in the Project, and a
-/// merge across categories refused: the refusal still brings the letter's
-/// proposals up to date, so a lone surname that may be another person's
-/// waits for its answer, and Replace all leaves it as written.
-#[gpui::test]
-fn a_refused_merge_leaves_a_doubtful_surname_to_decide(cx: &mut TestAppContext) {
+/// "Maya Bennett met Daniel Bennett. Acme paid.", nothing replaced: Maya is
+/// made an organization in the letter, then a person again elsewhere in the
+/// Project, which the letter follows with no text to rewrite.
+fn maya_a_person_again(cx: &mut TestAppContext) -> Members<'_> {
     let text = "Maya Bennett met Daniel Bennett. Acme paid.";
-    let mut m = members(cx, [text, "Nothing here."], &[]);
+    let m = members(cx, [text, "Nothing here."], &[]);
     let first = m.first.clone();
     let found = [("Maya Bennett", Person), ("Acme", Organization)].map(|(name, category)| {
         let start = text.find(name).unwrap();
@@ -1099,19 +1097,8 @@ fn a_refused_merge_leaves_a_doubtful_surname_to_decide(cx: &mut TestAppContext) 
     });
     first.update(m.cx, |view, cx| view.scan_finding(found.to_vec(), cx));
     m.cx.run_until_parked();
-    let named = |view: &DocumentView, wording: &str| {
-        let review = view.pii.review();
-        let held = crate::names::held(review).into_iter();
-        let name = (held.into_iter())
-            .find(|name| name.originals.iter().any(|o| **o == *wording))
-            .unwrap();
-        (
-            crate::names::identity_of(review, &name.id).unwrap(),
-            name.id,
-        )
-    };
     let maya = first.update(m.cx, |view, cx| {
-        let (maya, key) = named(view, "Maya Bennett");
+        let (maya, key) = identity_with(view, "Maya Bennett");
         view.categorize_identity(maya, Organization, cx);
         key
     });
@@ -1123,11 +1110,44 @@ fn a_refused_merge_leaves_a_doubtful_surname_to_decide(cx: &mut TestAppContext) 
     m.tabs
         .update(m.cx, |tabs, cx| tabs.project_names_changed(&project, cx));
     m.cx.run_until_parked();
+    m
+}
 
+/// The identity of the name holding `wording` in `view`, and that name's id.
+fn identity_with(view: &DocumentView, wording: &str) -> (u64, String) {
+    let review = view.pii.review();
+    let name = (crate::names::held(review).into_iter())
+        .find(|name| name.originals.iter().any(|o| **o == *wording))
+        .unwrap();
+    (
+        crate::names::identity_of(review, &name.id).unwrap(),
+        name.id,
+    )
+}
+
+/// A letter that follows a category changed elsewhere has its proposals as
+/// the table has the name, though no text changed: a lone surname that may
+/// be another person's waits for its answer, and Replace all leaves it as
+/// written, never under the name's alias (#2047).
+#[gpui::test]
+fn a_category_changed_elsewhere_leaves_a_doubtful_surname_to_decide(cx: &mut TestAppContext) {
+    let mut m = maya_a_person_again(cx);
+    let first = m.first.clone();
+    m.apply(&first);
+    assert_eq!(m.text(&first), "PERSON_1 met Daniel Bennett. ORG_1 paid.");
+}
+
+/// A merge across categories refused after that leaves the surname to
+/// decide too.
+#[gpui::test]
+fn a_refused_merge_leaves_a_doubtful_surname_to_decide(cx: &mut TestAppContext) {
+    let mut m = maya_a_person_again(cx);
+    let first = m.first.clone();
     first.update(m.cx, |view, cx| {
-        let (maya, acme) = (named(view, "Maya Bennett").0, named(view, "Acme").0);
+        let maya = identity_with(view, "Maya Bennett").0;
+        let acme = identity_with(view, "Acme").0;
         view.merge_identities(maya, acme, cx);
-        let apart = named(view, "Maya Bennett").0 != named(view, "Acme").0;
+        let apart = identity_with(view, "Maya Bennett").0 != identity_with(view, "Acme").0;
         assert!(apart, "a merge across categories is refused");
         let doubtful = view.pii.review().uncertain_mentions();
         assert_eq!(doubtful.len(), 1, "{doubtful:?}");

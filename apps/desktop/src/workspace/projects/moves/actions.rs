@@ -594,28 +594,18 @@ impl Workspace {
     /// The other open members of the Projects a move wrote show their names
     /// as the Project's table holds them now, through the door: a name the
     /// move brought is known. A move links no two names a table held
-    /// (names-moves.md, Admitting), so there is no merge to follow.
+    /// (names-moves.md, Admitting), so there is no merge to follow. The
+    /// document itself loads again.
     pub(in crate::workspace::projects) fn sync_members(
         &mut self,
         moved: &Moved,
         document: &VaultId,
         cx: &mut Context<Self>,
     ) {
+        let itself = (self.find_document(&DocumentId::Vault(document.clone()), None, cx))
+            .and_then(|tab| self.tab_view(tab));
         for project in moved.project.iter().chain(&moved.left) {
-            for tab in self.tabs.iter() {
-                let Some(view) = tab.view() else {
-                    continue;
-                };
-                let member = view.read(cx).project.is(&project.id)
-                    && !view
-                        .read(cx)
-                        .session
-                        .document
-                        .is(&DocumentId::Vault(document.clone()));
-                if member {
-                    view.update(cx, |view, cx| view.follow_names(cx));
-                }
-            }
+            self.project_names_changed_but(&project.id, itself.as_ref(), cx);
         }
     }
 

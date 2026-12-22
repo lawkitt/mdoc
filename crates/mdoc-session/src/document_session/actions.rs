@@ -323,7 +323,7 @@ impl Document {
         // As the names are stored now: another handle may have forgotten,
         // merged or renamed one since this document last read them. Its text
         // follows later: the action's places are in the text as shown.
-        self.review.read_names()?;
+        let changed = self.review.read_names()?;
         // Refused before anything waiting is named: it changes no name.
         if let A::Rename {
             mention,
@@ -335,7 +335,11 @@ impl Document {
             self.rename_refused(&range, *scope, alias.trim())?;
         }
         // What is still to decide is as the table has it before an action on
-        // it; Undo and Redo reach a state already there.
+        // it; Undo and Redo reach a state already there. Followed only when
+        // another handle changed it: an action refused changes nothing.
+        if changed && !matches!(action, A::Undo | A::Redo) {
+            self.review.follow_table();
+        }
         let review = &mut self.review.review;
         match action {
             A::Undo | A::Redo => Ok(false),

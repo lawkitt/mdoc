@@ -1254,10 +1254,7 @@ impl DocumentView {
                 .unwrap()
                 .alias
                 .clone();
-            self.pii
-                .mapping
-                .alias
-                .update(cx, |input, cx| input.set_value(alias, cx));
+            self.pii.mapping.give_alias(alias, cx);
             self.pii.mapping.set_field_error(None);
             window.focus(&self.pii.focus, cx);
         } else if alias_field.is_focused(window)

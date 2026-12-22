@@ -315,3 +315,24 @@ fn a_member_opens_and_leaves_from_its_card(cx: &mut TestAppContext) {
 fn a_member_opens_and_leaves_from_its_row(cx: &mut TestAppContext) {
     a_member_opens_and_leaves(cx, true);
 }
+
+/// Save in a name's Rename with nothing typed leaves the name the alias it
+/// was given elsewhere since the field opened.
+#[gpui::test]
+fn a_rename_left_as_it_was_renames_nothing(cx: &mut TestAppContext) {
+    use mdoc_pii::names::Names;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    let (key, alias) = (project_rows(&tabs, cx, &id).first())
+        .map(|row| (row.id.clone(), row.alias.clone()))
+        .unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_project(&id, window, cx);
+        tabs.start_name_rename(&id, &key, &alias, window, cx);
+        let names = tabs.project_names(&id).unwrap();
+        names.rename(&key, "BUYER").unwrap();
+        tabs.project_names_changed(&id, cx);
+        tabs.commit_name_rename(&id, window, cx);
+        assert_eq!(names.name(&key).unwrap().alias, "BUYER");
+    });
+}

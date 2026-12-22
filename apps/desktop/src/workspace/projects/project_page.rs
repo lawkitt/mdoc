@@ -35,6 +35,8 @@ pub(in crate::workspace) struct ProjectPage {
     grid_width: std::rc::Rc<std::cell::Cell<f32>>,
     /// The names list's Rename, while its field shows.
     renaming: Option<(crate::names::NameId, Entity<SearchInput>)>,
+    /// The alias that field was opened with.
+    renaming_from: String,
     /// What the last action on a names row refused, under that row.
     refusal: Option<(crate::names::NameId, names::Refusal)>,
     _filter_changes: Subscription,

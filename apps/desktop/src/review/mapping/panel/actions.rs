@@ -186,13 +186,15 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         let input = self.pii.mapping.header_alias.clone();
-        input.update(cx, |input, cx| input.set_value(alias, cx));
-        self.pii.mapping.header_edit = Some(id);
+        input.update(cx, |input, cx| input.set_value(alias.clone(), cx));
+        self.pii.mapping.header_edit = Some((id, alias));
         window.focus(&input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
-    /// Rename the whole entity from its header; a rejected alias keeps editing.
+    /// Rename the whole entity from its header; a rejected alias keeps
+    /// editing. Nothing typed renames nothing: the name may have another
+    /// alias since the field opened.
     pub(in crate::review::mapping) fn commit_header_alias(
         &mut self,
         id: u64,
@@ -207,12 +209,9 @@ impl DocumentView {
             .value()
             .trim()
             .to_owned();
-        if self
-            .pii
-            .review
-            .identity(id)
-            .is_some_and(|i| i.alias != value)
-        {
+        let typed =
+            (self.pii.mapping.header_edit.as_ref()).is_none_or(|(_, given)| *given != value);
+        if typed && (self.pii.review.identity(id)).is_some_and(|i| i.alias != value) {
             self.change_mapping(MappingAction::Rename(id, value), cx);
             if self.pii.error.is_some() {
                 cx.notify();
