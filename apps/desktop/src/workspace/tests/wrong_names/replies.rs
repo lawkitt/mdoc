@@ -379,9 +379,9 @@ fn the_box_of_a_letter_that_left_follows_its_replys_project(cx: &mut TestAppCont
 
 /// A letter's box keeps the reply of the Project it left, which has no
 /// open document now: a name forgotten on that Project's page restores no
-/// more in the box (#2010).
+/// more in the box (#2010), also while the saved reply can't be read again.
 #[gpui::test]
-fn the_box_of_a_letter_that_left_forgets_with_its_replys_project(cx: &mut TestAppContext) {
+fn a_box_whose_reply_cant_be_read_again_restores_no_forgotten_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -398,6 +398,10 @@ fn the_box_of_a_letter_that_left_forgets_with_its_replys_project(cx: &mut TestAp
     settle(cx);
     let view = active(&tabs, cx);
     assert_eq!(boxed(&view, cx).1, "Clara Moss replied.");
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    let file = dir.path().join("vault/replies").join(format!("{id}.enc"));
+    assert!(file.exists());
+    std::fs::write(file, b"damaged").unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         let names = tabs.project_names(&project).unwrap();
         let clara = crate::names::Names::alias_holder(&*names, "PERSON_1").unwrap();
