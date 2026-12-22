@@ -294,15 +294,17 @@ impl ReplyBox {
         if self.replaced {
             return self.read_new(names, &[]);
         }
-        // An edit keeps the names of the tokens it left alone, under
-        // another owner too (correction 3).
-        let bound = replies::kept(&reply.markdown, &reply.tokens, &self.text);
         // As its save reads it: from the owner's table as reread, or where
         // the document is now once the edit is a new reply's.
-        match kept {
-            true => self.read_new(own.as_deref().unwrap_or(names), &bound),
-            false => self.read_new(names, &bound),
-        }
+        let names = match kept {
+            true => own.as_deref().unwrap_or(names),
+            false => names,
+        };
+        // An edit keeps the names of the tokens it left alone, under
+        // another owner too (correction 3).
+        let (stored, bound) = (&reply.markdown, &reply.tokens);
+        let bound = replies::kept(names, &self.votes, stored, bound, &self.text);
+        self.read_new(names, &bound)
     }
 
     /// The box's text restored as its save reads it: `kept` binds the

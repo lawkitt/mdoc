@@ -27,7 +27,7 @@ use crate::{
 };
 use mdoc_pii::{
     names::NameView,
-    restore::{alias_ends, alias_key, alias_starts},
+    restore::{alias_key, alias_stands},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -660,8 +660,5 @@ fn shown_aliases(names: &[NameView], records: &[ExitRecord], markdown: &str) -> 
 
 /// Whether `markdown` shows `alias` as written, no part of a longer word.
 fn shows(markdown: &str, alias: &str) -> bool {
-    (markdown.match_indices(alias)).any(|(at, _)| {
-        let range = at..at + alias.len();
-        alias_starts(markdown, &range) && alias_ends(markdown, &range)
-    })
+    (markdown.match_indices(alias)).any(|(at, _)| alias_stands(markdown, &(at..at + alias.len())))
 }

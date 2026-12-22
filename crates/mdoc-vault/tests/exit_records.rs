@@ -1163,19 +1163,23 @@ fn a_late_record_for_what_was_deleted_writes_nothing() {
 
 /// #2082: a hand copy and a connected app's read record an alias that
 /// stands right against Japanese text, as Copy for AI does, and the note
-/// before the text names it: a reply restores whichever way the text left.
+/// before the text gives it: a reply restores whichever way the text left.
 #[test]
 fn an_alias_right_against_japanese_text_is_recorded_at_every_exit() {
-    let text = "契約PERSON_1と締結。";
+    let text = "契約PERSON_7と締結。";
     for exit in ["copy", "hand copy", "connector"] {
         let folder = Folder::new();
         let vault = folder.open();
-        let project = new_project(&vault, "Sale", &[person("PERSON_1", &["Anna Petrova"])]).id;
-        let anna = holder(&vault, &Owner::Project(project.clone()), "PERSON_1");
-        let at = text.find("PERSON_1").unwrap();
+        let project = new_project(&vault, "Sale", &[person("PERSON_7", &["Anna Petrova"])]).id;
+        let anna = holder(&vault, &Owner::Project(project.clone()), "PERSON_7");
+        let at = text.find("PERSON_7").unwrap();
         let letter = ready(&vault, &project, text, &[(at..at + 8, &anna)]);
         match exit {
-            "copy" => assert!(vault.hand_out(&letter).unwrap().starts_with("Note:")),
+            "copy" => {
+                let sent = vault.hand_out(&letter).unwrap();
+                let (note, _) = sent.split_once(text).unwrap();
+                assert!(note.contains("PERSON_7"), "{note}");
+            }
             "hand copy" => common::copied_now(&vault, &letter),
             _ => {
                 let read = vault.text_for_ai_in(&project, &letter).unwrap();
@@ -1193,12 +1197,49 @@ fn an_alias_right_against_japanese_text_is_recorded_at_every_exit() {
                 assert!(vault.exit(connector).unwrap().is_some());
             }
         }
-        assert_eq!(handed(&vault, &letter, "PERSON_1"), Some(anna), "{exit}");
+        assert_eq!(handed(&vault, &letter, "PERSON_7"), Some(anna), "{exit}");
         let from = mdoc_vault::SharedFrom::Document(letter);
         assert_eq!(
-            restores_from(&vault, from, "PERSON_1は同意した。"),
+            restores_from(&vault, from, "PERSON_7は同意した。"),
             "Anna Petrovaは同意した。",
             "{exit}"
         );
+    }
+}
+
+/// #2082: an edit that makes a bound alias part of a longer one, or of a
+/// word, drops its name, though the edit is not right beside it: the
+/// longer alias's holder was carried nowhere, so it restores no one.
+#[test]
+fn an_edit_that_makes_an_alias_part_of_more_drops_its_name() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let custom = |alias: &str, name: &str| common::Person {
+        custom: true,
+        ..person(alias, &[name])
+    };
+    let people = [
+        custom("BUYER", "Boris Ivanov"),
+        custom("BUYER-2", "Clara Moss"),
+    ];
+    let project = new_project(&vault, "Sale", &people).id;
+    let letter = common::handed(&vault, &project, "BUYER signed.");
+    let from = mdoc_vault::SharedFrom::Document(letter);
+    for (saved, edit) in [
+        ("契約BUYER-", "契約BUYER-2は"),
+        ("BUYER-2é signed", "BUYER-2は signed"),
+        ("α\u{301}BUYERは", "e\u{301}BUYERは"),
+    ] {
+        let reply = vault.save_shared_reply(&from, "Reply".into(), None, saved.into());
+        let reply = reply.unwrap().id;
+        let edited = vault.update_shared_reply(
+            &reply,
+            &from,
+            "Reply".into(),
+            edit.into(),
+            mdoc_vault::ReplyChange::Edit,
+        );
+        let edited = edited.unwrap().id;
+        assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
     }
 }

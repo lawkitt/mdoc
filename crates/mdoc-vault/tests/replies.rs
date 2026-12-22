@@ -1216,3 +1216,24 @@ fn a_word_like_an_alias_beside_another_script_restores_no_one() {
         assert_eq!(restored.text, written);
     }
 }
+
+/// A custom alias that looks like a loose spelling (`Person--1`) is its own
+/// holder's beside another script too, never the shorter one's (#2082).
+#[test]
+fn a_custom_alias_like_a_loose_spelling_is_its_own() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let custom = |alias: &str, name: &str| Person {
+        custom: true,
+        ..person(alias, &[name])
+    };
+    let people = [
+        custom("Person", "Boris Ivanov"),
+        custom("Person--1", "Clara Moss"),
+    ];
+    let project = new_project(&vault, "Sale", &people).id;
+    let letter = SharedFrom::Document(handed(&vault, &project, "Person signed."));
+    let restore = |written: &str| vault.restore_text(&letter, written).unwrap().0.text;
+    assert_eq!(restore("契約Personは"), "契約Boris Ivanovは");
+    assert_eq!(restore("契約Person--1は"), "契約Person--1は");
+}

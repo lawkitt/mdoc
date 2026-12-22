@@ -221,18 +221,25 @@ impl Vault {
         let stored: Reply = self.load_record(id)?;
         let owner = self.shared_owner(from)?;
         let votes = self.votes_locked(from)?;
-        let kept = match change {
-            ReplyChange::Edit => replies::kept(&stored.markdown, &stored.tokens, &markdown),
-            ReplyChange::Replaced => Vec::new(),
+        let read = |table: &NamesTable| {
+            let kept = match change {
+                ReplyChange::Edit => replies::kept(
+                    &table.views(),
+                    &votes,
+                    &stored.markdown,
+                    &stored.tokens,
+                    &markdown,
+                ),
+                ReplyChange::Replaced => Vec::new(),
+            };
+            table.name_tokens(&markdown, &votes, &kept)
         };
         // A reply a Project owns stays there: once its document has left
         // that Project, the edit is a new reply's. A token the edit left
         // alone keeps its name there too (correction 3): the same person,
         // or no one where that table lacks the name.
         if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
-            let tokens = self
-                .owner_table(&owner)?
-                .name_tokens(&markdown, &votes, &kept);
+            let tokens = read(&self.owner_table(&owner)?);
             let new = NewReply {
                 owner,
                 title,
@@ -241,7 +248,7 @@ impl Vault {
             };
             return self.save_bound_locked(&lock, new, tokens);
         }
-        let tokens = (self.owner_table(&stored.owner)?).name_tokens(&markdown, &votes, &kept);
+        let tokens = read(&self.owner_table(&stored.owner)?);
         let mut reply = Reply {
             id: stored.id,
             tokens,

@@ -10,7 +10,7 @@ use crate::records::{ExitRecord, NameToken};
 use mdoc_pii::{
     Category,
     names::{NameId, NameView},
-    restore::{Spelling, alias_ends, alias_key, alias_starts, parse_alias, read_spellings},
+    restore::{Spelling, alias_key, parse_alias, read_spellings},
 };
 use std::{ops::Range, sync::Arc};
 
@@ -47,15 +47,7 @@ pub type Read = (Range<usize>, Option<NameId>);
 /// `kept` binds keeps its name; every other alias-shaped token, of T's
 /// aliases or of one a record carried, names whom its votes agree on.
 pub fn read(names: &[NameView], votes: &Votes, text: &str, kept: &[Read]) -> Vec<Read> {
-    let recorded: Vec<&str> = {
-        let mut seen: Vec<&str> = Vec::new();
-        for alias in (votes.records.iter()).flat_map(|record| &record.aliases) {
-            if !seen.contains(&alias.alias.as_str()) {
-                seen.push(&alias.alias);
-            }
-        }
-        seen
-    };
+    let recorded = recorded(votes);
     let kept: Vec<&Read> = (kept.iter())
         .filter(|(range, _)| text.get(range.clone()).is_some_and(|t| !t.is_empty()))
         .collect();
@@ -89,11 +81,19 @@ pub fn read(names: &[NameView], votes: &Votes, text: &str, kept: &[Read]) -> Vec
     read
 }
 
-/// The places of `stored`, a saved reply's text and tokens, that `text`
-/// leaves alone: the tokens in its unchanged start and end, the latter
-/// shifted (decision 9.5). A token the edit touches, or runs into, votes
-/// afresh.
-pub fn kept(stored: &str, tokens: &[NameToken], text: &str) -> Vec<Read> {
+/// The places of `stored`, a saved reply's text and `bound` tokens, that
+/// `text` leaves alone: the tokens in its unchanged start and end, the
+/// latter shifted (decision 9.5). A token the edit touches, joins with a
+/// hyphen or makes part of a longer one or of a word votes afresh: it
+/// keeps its name only where both texts are read alike over `names` and
+/// `votes`, T's.
+pub fn kept(
+    names: &[NameView],
+    votes: &Votes,
+    stored: &str,
+    bound: &[NameToken],
+    text: &str,
+) -> Vec<Read> {
     let prefix = common(stored.char_indices(), text.char_indices());
     let room = stored.len().min(text.len()) - prefix;
     let suffix = {
@@ -107,25 +107,55 @@ pub fn kept(stored: &str, tokens: &[NameToken], text: &str) -> Vec<Read> {
         }
         len
     };
+    let start = stored.len() - suffix;
     let shift = |at: usize| at + text.len() - stored.len();
-    (tokens.iter())
+    // The bound aliases too: T may hold one no more.
+    let written: Vec<String> = (bound.iter())
+        .filter_map(|token| stored.get(token.start..token.end))
+        .map(|written| alias_key(names, written))
+        .collect();
+    let mut aliases = recorded(votes);
+    aliases.extend(written.iter().map(String::as_str));
+    let was = tokens(names, &aliases, stored);
+    let now = tokens(names, &aliases, text);
+    let alike =
+        |range: &Range<usize>, moved: &Range<usize>| over(&was, range).eq(over(&now, moved));
+    (bound.iter())
         .filter_map(|token| {
             let range = token.start..token.end;
             let before = (range.end < prefix
-                || (range.end == prefix
-                    && !text[prefix..].starts_with('-')
-                    && alias_ends(text, &range)))
+                || (range.end == prefix && !text[prefix..].starts_with('-')))
             .then(|| range.clone());
-            let start = stored.len() - suffix;
-            let after = (range.start >= start)
-                .then(|| shift(range.start)..shift(range.end))
-                .filter(|moved| {
-                    range.start > start
-                        || (!text[..moved.start].ends_with('-') && alias_starts(text, moved))
-                });
-            Some((before.or(after)?, token.name.clone()))
+            let after = (range.start > start
+                || (range.start == start && !text[..shift(start)].ends_with('-')))
+            .then(|| shift(range.start)..shift(range.end));
+            let place = (before.into_iter().chain(after)).find(|moved| alike(&range, moved))?;
+            Some((place, token.name.clone()))
         })
         .collect()
+}
+
+/// The `tokens` over `place`, each by how far it starts before it and ends
+/// after its start.
+fn over<'a>(
+    tokens: &'a [Range<usize>],
+    place: &'a Range<usize>,
+) -> impl Iterator<Item = (isize, isize)> + 'a {
+    let from = |at: usize| at.cast_signed() - place.start.cast_signed();
+    (tokens.iter())
+        .filter(|token| token.start < place.end && place.start < token.end)
+        .map(move |token| (from(token.start), from(token.end)))
+}
+
+/// Every alias the records carried, once.
+fn recorded(votes: &Votes) -> Vec<&str> {
+    let mut seen: Vec<&str> = Vec::new();
+    for alias in (votes.records.iter()).flat_map(|record| &record.aliases) {
+        if !seen.contains(&alias.alias.as_str()) {
+            seen.push(&alias.alias);
+        }
+    }
+    seen
 }
 
 /// The length of the common start of two strings, in bytes.

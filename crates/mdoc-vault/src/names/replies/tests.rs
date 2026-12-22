@@ -151,9 +151,16 @@ fn a_kept_token_wins_over_a_longer_alias_over_it() {
     let table = table(vec![boris]);
     let text = "PERSON_1-staff agreed.";
     let stored = reply(text, vec![NameToken::new(0, 8, Some("anna".into()))]);
-    let kept = replies::kept(&stored.markdown, &stored.tokens, text);
+    let votes = carried(&table);
+    let kept = replies::kept(
+        &table.views(),
+        &votes,
+        &stored.markdown,
+        &stored.tokens,
+        text,
+    );
     assert_eq!(
-        table.name_tokens(text, &carried(&table), &kept),
+        table.name_tokens(text, &votes, &kept),
         [NameToken::new(0, 8, Some("anna".into()))]
     );
 }

@@ -450,8 +450,8 @@ impl RestoreMap {
         for (alias, index) in &self.custom {
             for (start, _) in text.match_indices(alias.as_str()) {
                 let range = start..start + alias.len();
-                if ((alias_starts(text, &range) || zone_surname(text, &range))
-                    && alias_ends(text, &range))
+                if ((alias_start(text, start) || zone_surname(text, &range))
+                    && alias_end(text, range.end))
                     || crate::mrz::number_at(text, &range)
                 {
                     tokens.push(Token {
@@ -1279,34 +1279,27 @@ fn alias_start(text: &str, at: usize) -> bool {
 fn alias_end(text: &str, at: usize) -> bool {
     !text[at..].chars().next().is_some_and(continues_alias)
 }
+/// Whether the alias written at `range` stands there as one, no part of a
+/// longer word.
+pub fn alias_stands(text: &str, range: &Range<usize>) -> bool {
+    alias_start(text, range.start) && alias_end(text, range.end)
+}
 /// Whether `range` is a token glued to a machine-readable zone's document
 /// head, as a surname's alias stands there, a filler after it
 /// ("P<RUSPERSON_1<<PERSON_2", #495).
 fn zone_surname(text: &str, range: &Range<usize>) -> bool {
     crate::mrz::filler_at(text, range.end) && crate::mrz::head_before(text, range.start)
 }
-/// Whether `token`, as written, spells a generated alias loosely (`Person
-/// 1`). One stands apart from the letters of every script, but for a
-/// Cyrillic ending: beside others it may be a word and its counter
-/// ("Date 1月5日").
-fn loose(token: &str) -> bool {
-    token.contains(|c: char| c.is_lowercase() || c.is_whitespace())
-        && generated_alias(token).is_some()
-}
-/// Whether the alias written at `range` starts there, no part of a longer
-/// word.
-pub fn alias_starts(text: &str, range: &Range<usize>) -> bool {
-    let before = text[..range.start].chars().next_back();
-    alias_start(text, range.start)
-        && !(before.is_some_and(char::is_alphanumeric) && loose(&text[range.clone()]))
-}
-/// Whether the alias written at `range` ends there, no part of a longer
-/// word.
-pub fn alias_ends(text: &str, range: &Range<usize>) -> bool {
-    let after = text[range.end..].chars().next();
-    alias_end(text, range.end)
-        && !(after.is_some_and(|c| c.is_alphanumeric() && !is_cyrillic(c))
-            && loose(&text[range.clone()]))
+/// Whether a loose spelling (`Person 1`) at `range` stands apart from the
+/// letters of every script, but for a Cyrillic ending: beside others it may
+/// be a word and its counter ("Date 1月5日").
+fn stands_apart(text: &str, range: &Range<usize>) -> bool {
+    let (before, after) = (&text[..range.start], &text[range.end..]);
+    !before
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+        && (after.chars().next()).is_none_or(|c| !c.is_alphanumeric() || is_cyrillic(c))
 }
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
@@ -1537,8 +1530,9 @@ fn generated_tokens<'w>(
             let end = digits_start + digits;
             if digits == 0
                 || digits > 9
-                || !alias_ends(text, &(at..end))
-                || !alias_starts(text, &(at..end)) && !zone_surname(text, &(at..end))
+                || !alias_end(text, end)
+                || (glued || !strict && !stands_apart(text, &(at..end)))
+                    && !zone_surname(text, &(at..end))
             {
                 continue;
             }
