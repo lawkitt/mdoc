@@ -56,6 +56,30 @@ You should see **Alice Morgan represents Northbridge Legal Ltd.**
 > **Review the entire copy before sharing it with an AI tool.** Detection can
 > miss names. Dates, amounts and context can still identify someone.
 
+<details>
+<summary>What stays in the AI copy? Russian and Japanese interfaces · 0.5.0 preview</summary>
+
+Switching the interface language leaves the document in English. In this
+shorter example, compare the original on the left with the copy on the right.
+Alice Morgan becomes `PERSON_1`. The **USD 12,500** fee and the deadline of
+**12 October 2026** remain. Could those details identify your client?
+
+**Русский · Russian**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-ru-dark.webp">
+  <img src="docs/images/compare-ru-light.webp" width="100%" alt="Russian interface. Northbridge Legal Ltd appoints Alice Morgan in the original. In the AI copy, ORG_1 appoints PERSON_1.">
+</picture>
+
+**日本語 · Japanese**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-ja-dark.webp">
+  <img src="docs/images/compare-ja-light.webp" width="100%" alt="Japanese interface. The same English agreement shows EMAIL_1, PHONE_1 and ADDRESS_1 in place of Alice Morgan’s contact details.">
+</picture>
+
+</details>
+
 ## What stays on your computer?
 
 mdoc keeps your files, notes and the names behind each alias in an encrypted
