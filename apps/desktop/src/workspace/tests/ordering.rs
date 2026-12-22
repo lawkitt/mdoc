@@ -565,7 +565,7 @@ const WRITES: &[&str] = &[
 
 /// The application core's job bodies, called by path
 /// (`mdoc_session::projects::change(…)`).
-const CORE_WRITES: &[&str] = &["change"];
+const CORE_WRITES: &[&str] = &["change", "save_text", "move_to_new_project", "undo_move"];
 
 /// Receivers that are the window itself, whose methods of the same names
 /// queue jobs (`self.move_document(…, &[])`), and files' own `flush`.

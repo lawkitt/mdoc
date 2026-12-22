@@ -24,7 +24,7 @@ pub use originals::OriginalFile;
 pub use replies::{ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault, SavedReply, SharedFrom};
 
 use crate::document_session::ReviewDoor;
-use crate::projects::ProjectChange;
+use crate::{App, jobs, projects::ProjectChange};
 use crate::{
     CoreError,
     document_session::{Category, DocumentOrigin, DocumentPhase},
@@ -75,7 +75,8 @@ impl Vault {
 #[derive(Default)]
 struct Undo {
     count: u64,
-    moves: HashMap<u64, MoveUndo>,
+    /// How to move back, and the Project the move created.
+    moves: HashMap<u64, (MoveUndo, Option<String>)>,
 }
 
 /// The file family a Document was made from (#1091, source kind); named
@@ -454,7 +455,9 @@ impl Vault {
         let _writes = self.lock_writes();
         let back = (self.lock_undo().moves.remove(&undo))
             .ok_or_else(|| CoreError::invalid("That move can no longer be undone."))?;
-        let answer = self.store.undo_move(&back, &agreed)?;
+        let (undo_of, made) = &back;
+        let (answer, _) =
+            jobs::undo_move(App::Phone, &self.store, undo_of, made.as_deref(), &agreed)?;
         if matches!(answer, mdoc_vault::Move::Asks(_)) {
             self.lock_undo().moves.insert(undo, back);
         }
@@ -575,18 +578,16 @@ impl Vault {
             name,
             ..NewProject::default()
         };
-        let moved = self
-            .store
-            .move_document_to_new_project_with(id, new, |project| {
-                project.dismissed_hint_ids = dismissed;
-            })?;
-        self.moved(moved)
+        // No category is off in it: the phones have no such setting.
+        let moved = jobs::move_to_new_project(&self.store, id, new, Vec::new(), dismissed)?;
+        let made = moved.project.as_ref().map(|project| project.id.clone());
+        self.moved(moved, made)
     }
 
     fn answer(&self, answer: mdoc_vault::Move) -> Result<MoveAnswer, CoreError> {
         Ok(match answer {
             mdoc_vault::Move::Done(moved) => MoveAnswer::Done {
-                moved: self.moved(*moved)?,
+                moved: self.moved(*moved, None)?,
             },
             mdoc_vault::Move::Asks(names) => MoveAnswer::Asks {
                 names: (names.into_iter())
@@ -599,12 +600,12 @@ impl Vault {
         })
     }
 
-    fn moved(&self, moved: Moved) -> Result<DocumentMove, CoreError> {
+    fn moved(&self, moved: Moved, made: Option<String>) -> Result<DocumentMove, CoreError> {
         let document = moved.document;
         let mut undo = self.lock_undo();
         undo.count += 1;
         let handle = undo.count;
-        undo.moves.insert(handle, moved.undo);
+        undo.moves.insert(handle, (moved.undo, made));
         drop(undo);
         Ok(DocumentMove {
             document: self.info(mdoc_vault::DocumentSummary::of(&document)),

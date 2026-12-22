@@ -8,6 +8,7 @@
 use super::{Document, DocumentOrigin, DocumentSession, ReviewSnapshot, no_document};
 use crate::{
     CoreError, ReviewError,
+    jobs::{TextSave, save_text},
     vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
 use mdoc_pii::{names::NameId, saved::SavedReview};
@@ -888,36 +889,36 @@ impl Pending {
         let ready = self.ready();
         // Checked again under the Vault's own lock: another handle's move
         // or write since writes nothing (#1706).
-        let (revision, place) = (self.place.revision, self.place.project.clone());
-        let saved = store
-            .update_document_at(&id, place.as_deref(), revision, |record| {
-                // A rename here is written as it is made: a title written
-                // since by another handle is the newer one (#1732).
-                if record.revision == revision {
-                    record.title.clone_from(&self.title);
-                }
-                record.origin = self.origin.into();
-                record.markdown.clone_from(&self.text);
-                record.notes.clone_from(&self.notes);
-                // An import's first save holds its converted text, even when
-                // that is empty. A record opened before its import finished
-                // stays waiting for its conversion.
-                if self.imported {
-                    record.unconverted = false;
-                }
-                // `scanned`: all of its text was scanned.
-                record.scanned = self.scanned && !self.edits_unscanned;
-                record.review = Some(self.review.clone());
-                record.counts = Some(self.counts.into());
-                record.names_checked_by_hand = self.checked;
-                record.set_ready(ready);
-            })
-            .map_err(|error| match error {
-                mdoc_vault::VaultError::Moved | mdoc_vault::VaultError::Changed => {
-                    changed_elsewhere()
-                }
-                error => error.into(),
-            })?;
+        let text = TextSave {
+            markdown: self.text.clone(),
+            review: Some(self.review.clone()),
+            counts: Some(self.counts.into()),
+            scanned: self.scanned,
+            edits_unscanned: self.edits_unscanned,
+            ready,
+            place: self.place.project.clone(),
+            revision: self.place.revision,
+        };
+        let saved = save_text(store, &id, &text, |record| {
+            // A rename here is written as it is made: a title written
+            // since by another handle is the newer one (#1732).
+            if record.revision == text.revision {
+                record.title.clone_from(&self.title);
+            }
+            record.origin = self.origin.into();
+            record.notes.clone_from(&self.notes);
+            // An import's first save holds its converted text, even when
+            // that is empty. A record opened before its import finished
+            // stays waiting for its conversion.
+            if self.imported {
+                record.unconverted = false;
+            }
+            record.names_checked_by_hand = self.checked;
+        })
+        .map_err(|error| match error {
+            mdoc_vault::VaultError::Moved | mdoc_vault::VaultError::Changed => changed_elsewhere(),
+            error => error.into(),
+        })?;
         self.place.revision = saved.revision;
         self.title.clone_from(&saved.title);
         Ok(Written {
