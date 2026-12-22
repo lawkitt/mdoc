@@ -41,6 +41,23 @@ struct WrongGuess {
             wrong: "The Frank Lowe agreed.")
     }
 
+    /// Lease is guessed for `reply`. `changeBeforeTheTap` deletes it and
+    /// copies Harbour's Carl under the same alias, so guessing again after
+    /// the tap would restore Carl from Harbour, which the user never saw.
+    static func anotherPlaceBeforeTheTap() throws -> (guess: WrongGuess, changeBeforeTheTap: () throws -> Void) {
+        let (core, storage) = try Fixture.core()
+        let lease = try Fixture.createProject("Lease", in: core)
+        let harbour = try Fixture.createProject("Harbour", in: core)
+        try copied("Bob Hart wrote.", ["Bob Hart": "Client"], into: lease, core)
+        let guess = WrongGuess(
+            core: core, storage: storage, guessed: lease, reply: "Client agreed.", wrong: "Carl Dunn agreed.")
+        return (guess, {
+            try core.library.deleteProject(lease, documents: .deleteDocuments)
+            try copied("Carl Dunn paid.", ["Carl Dunn": "Client"], into: harbour, core)
+            XCTAssertEqual(try guess.store().sentFrom(guess.reply), [.project(harbour)], "another guess now")
+        })
+    }
+
     /// A letter whose `names` are replaced with their aliases, copied for AI.
     @discardableResult
     static func copied(
@@ -57,5 +74,27 @@ struct WrongGuess {
         _ = try session.copyForAI()
         try core.library.saveChanges()
         return session.id
+    }
+}
+
+/// The Vault's own store, whose next restore fails once, as one does while
+/// the phone is locked.
+final class LockedOnceReplyStore: ReplyStore, @unchecked Sendable {
+    private let base: any ReplyStore
+    private var locked = true
+
+    init(_ base: any ReplyStore) { self.base = base }
+
+    func places() -> RestorePlaces { base.places() }
+    func sentFrom(_ reply: String) throws -> [RestorePlace] { try base.sentFrom(reply) }
+    func restore(_ reply: String, with place: RestorePlace) throws -> RestoreResult {
+        if locked {
+            locked = false
+            throw CoreError.refused("locked")
+        }
+        return try base.restore(reply, with: place)
+    }
+    func save(_ reply: String, with place: RestorePlace, title: String) throws -> SavedReply {
+        try base.save(reply, with: place, title: title)
     }
 }

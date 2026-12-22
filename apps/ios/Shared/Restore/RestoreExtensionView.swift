@@ -135,11 +135,14 @@ struct RestoreExtensionView: View {
     private func row(
         _ model: RestoreViewModel, _ place: RestorePlace, name: String, systemImage: String
     ) -> some View {
-        Toggle(isOn: Binding(get: { model.selected == place }, set: { _ in model.select(place) })) {
+        let detail = model.places.detail(of: place) ?? ""
+        return Toggle(isOn: Binding(get: { model.selected == place }, set: { _ in model.select(place) })) {
             Text(name)
-            Text(model.places.detail(of: place) ?? "")
+            Text(detail)
             Image(systemName: systemImage)
         }
+        // Without it a menu's row reads as its name alone.
+        .accessibilityLabel(Text(verbatim: "\(name), \(detail)"))
     }
 
     private func placePicker(_ model: RestoreViewModel) -> some View {

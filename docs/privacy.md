@@ -114,9 +114,10 @@ Not Collected", and this section is its privacy policy.
   review; it returns no text, so nothing leaves that you have not
   reviewed. Restore text saves nothing; its output, with the real names,
   goes wherever the shortcut sends it next. With no Project chosen, it
-  first asks you to confirm the one the text seems to come from: the
-  question, in Shortcuts or Siri, shows that Project's name, its number of
-  documents and when it was created. It never shows a document's title.
+  asks only when the text seems to come from one Project, and restores once
+  you confirm it; otherwise it restores nothing. The question, in Shortcuts
+  or Siri, shows that Project's name, its number of documents and when it
+  was created, never a document's title.
 - **Crash reports** stay on the phone and show at the next launch. Beta
   testers may also send crash reports and feedback through Apple's
   TestFlight, under TestFlight's terms; never attach client documents.

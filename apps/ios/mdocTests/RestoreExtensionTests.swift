@@ -151,6 +151,31 @@ final class RestoreExtensionTests: XCTestCase {
         restored.save()
         XCTAssertNil(restored.saved)
         XCTAssertNotNil(restored.errorMessage)
+        XCTAssertFalse(restored.places.contains(.document(letter)), "no longer offered as Unfiled")
+        XCTAssertNil(restored.selected, "to choose again")
+    }
+
+    /// The place shown is gone at the tap and another would be guessed now:
+    /// refused, as the user never saw that one.
+    func testTheTapNeverRestoresWithANewGuess() throws {
+        let (guess, changeBeforeTheTap) = try WrongGuess.anotherPlaceBeforeTheTap()
+        let sheet = RestoreViewModel(store: try guess.store(), reply: guess.reply)
+        XCTAssertEqual(sheet.suggested, .project(guess.guessed))
+        try changeBeforeTheTap()
+        sheet.confirm()
+        XCTAssertNil(sheet.result, "restored: \(sheet.result?.text ?? "")")
+    }
+
+    /// A restore that failed for a moment, as while the phone is locked,
+    /// works when the same place is picked again.
+    func testPickingTheSamePlaceAgainRetriesAFailedRestore() throws {
+        let (seeded, alias) = try seeded()
+        let sheet = RestoreViewModel(
+            store: LockedOnceReplyStore(try seeded.replyStore()), reply: "\(alias) agrees.")
+        sheet.confirm()
+        XCTAssertNil(sheet.result)
+        sheet.select(.project(seeded.ellison))
+        XCTAssertEqual(sheet.result?.text, "Maya Ellison agrees.")
     }
 
     func testPickingAnotherPlaceRestoresWithItsNamesOnly() throws {

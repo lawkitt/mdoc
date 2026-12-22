@@ -112,6 +112,15 @@ final class ShortcutActionsTests: XCTestCase {
         }
     }
 
+    /// The Project asked about is gone at the answer and another would be
+    /// guessed now: refused, as the question never named that one.
+    func testRestoreTextNeverRestoresWithANewGuess() async throws {
+        let (guess, changeBeforeTheTap) = try WrongGuess.anotherPlaceBeforeTheTap()
+        await assertRefused(.projectGone) {
+            try await restore(guess.reply, try guess.store()) { _ in try changeBeforeTheTap() }
+        }
+    }
+
     /// A reply that seems to come from an Unfiled document is refused, and
     /// nothing asked or said holds its title: titles hold names as written.
     func testRestoreTextRefusesAnUnfiledDocumentWithoutItsTitle() async throws {

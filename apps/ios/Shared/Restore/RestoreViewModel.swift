@@ -76,8 +76,10 @@ final class RestoreViewModel {
         select(suggested)
     }
 
+    /// Restores with `place`; the one selected already only when it has not
+    /// restored, to try again.
     func select(_ place: RestorePlace) {
-        guard place != selected else { return }
+        guard place != selected || result == nil else { return }
         suggested = nil
         selected = place
         saved = nil
@@ -105,12 +107,20 @@ final class RestoreViewModel {
             errorMessage = nil
         } catch {
             result = nil
-            errorMessage = error.localizedDescription
-            // A place that is gone, or a document filed since, is not
-            // offered again: the user picks from what is there now.
-            places = store.places()
-            if !places.contains(selected) { self.selected = nil }
+            refused(error)
         }
+    }
+
+    /// Says why, and lists the places there are now. A place that is gone,
+    /// or a document filed since, is not offered again, and what it restored
+    /// goes with it: the user picks another.
+    private func refused(_ error: any Error) {
+        errorMessage = error.localizedDescription
+        places = store.places()
+        guard let selected, !places.contains(selected) else { return }
+        self.selected = nil
+        result = nil
+        copied = false
     }
 
     /// Saves the reply, as received, with the selected place: the app lists
@@ -122,7 +132,7 @@ final class RestoreViewModel {
             saved = try store.save(reply, with: selected, title: title)
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            refused(error)
         }
     }
 

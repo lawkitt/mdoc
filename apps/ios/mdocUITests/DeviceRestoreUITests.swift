@@ -193,7 +193,8 @@ final class DeviceRestoreUITests: XCTestCase {
         if let choice {
             XCTAssertNotEqual(picker.label, place, "a tie picks no place")
             picker.tap()
-            let item = notes.buttons[choice].firstMatch
+            // A row reads its name, then the line under it.
+            let item = notes.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(choice), ")).firstMatch
             XCTAssertTrue(item.waitForExistence(timeout: MdocUITest.timeout), dump(notes, "place-menu"))
             item.tap()
         }
