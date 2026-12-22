@@ -242,7 +242,7 @@ impl Workspace {
 
     pub(super) fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tree.set_cursor(None);
-        let landing = if self.showing_home(cx) {
+        let landing = if self.showing_home(cx) || self.reply_page.is_some() {
             self.sidebar_controls.panel_home_focus.clone()
         } else {
             self.tree_landing(cx)

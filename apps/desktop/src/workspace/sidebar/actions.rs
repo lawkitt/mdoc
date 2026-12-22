@@ -140,7 +140,8 @@ impl Workspace {
         if let Some(page) = &self.project_ui.page {
             return Shown::ProjectPage(page.id().to_string());
         }
-        if self.showing_home(cx) {
+        // A reply can sit above an unrelated live document.
+        if self.showing_overview(cx) {
             return Shown::Nothing;
         }
         match self

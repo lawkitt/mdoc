@@ -352,8 +352,7 @@ impl Render for DocumentView {
             .text()
             .map(str::to_owned)
             .map(|detail| self.notice("clipboard-notice", t(text::CLIPBOARD), detail, false, cx));
-        let width = self.chrome_width(window);
-        let content_width = (width - f32::from(self.replacements_panel_width(window))).max(1.);
+        let content_width = self.reader_width(window);
         // Original replaces the text unless Compare asked for both side by
         // side and there is room for them.
         // 40 pt above the text; 24 where height is scarce, and in For AI,
