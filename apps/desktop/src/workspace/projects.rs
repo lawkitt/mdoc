@@ -19,9 +19,10 @@ mod view;
 
 use crate::ui::text_field;
 use gpui::{App, Entity};
+pub(super) use mdoc_session::projects::ProjectChange;
 use mdoc_store::document_id::VaultId;
 pub(crate) use state::ProjectLink;
-pub(super) use state::{ProjectChange, Projects};
+pub(super) use state::Projects;
 pub(in crate::workspace) use text::MOVE_TO_UNFILED;
 
 gpui::actions!(

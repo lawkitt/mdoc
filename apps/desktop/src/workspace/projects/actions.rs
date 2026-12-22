@@ -2,14 +2,13 @@
 //! members' names, the writes, rename, categories and lists, and the Open
 //! Project list's.
 
-use super::state::ProjectChange;
+use super::ProjectChange;
 use super::text;
-use crate::workspace::{
-    Workspace, projects::ProjectLink, saving::autosave::Write, saving::document_writer::Target,
-};
+use crate::workspace::{Workspace, projects::ProjectLink, saving::autosave::Write};
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
 use mdoc_pii::names::{NameView, Names};
+use mdoc_session::writer::Target;
 use mdoc_store::{document_id::VaultId, lists::Lists};
 use mdoc_vault::{NamesTable, Owner};
 use std::sync::Arc;

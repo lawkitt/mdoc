@@ -5,9 +5,10 @@
 use super::state::{
     Captured, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
 };
+use crate::workspace::Workspace;
 use crate::workspace::saving::text;
-use crate::workspace::{Workspace, saving::document_writer::Target};
 use gpui::{AppContext as _, Context, Window};
+use mdoc_session::{jobs::TextSave, writer::Target};
 use mdoc_store::{
     document::Document,
     document_id::{DocumentId, VaultId},
@@ -90,19 +91,24 @@ pub(super) fn save_vault(
     id: &VaultId,
     save: &Save,
 ) -> Result<u64, String> {
-    let stored = save.stored.clone()?;
-    let change = |document: &mut mdoc_vault::Document| {
+    let text = TextSave {
+        markdown: save.markdown.clone(),
+        review: save.stored.clone()?,
+        counts: save.counts,
+        scanned: save.scanned,
+        edits_unscanned: save.edits_unscanned,
+        ready: save.ready,
+        place: save.place.clone(),
+        revision: save.revision,
+    };
+    let also = |document: &mut mdoc_vault::Document| {
         // A phone's "I checked the names myself" was of the text as it
         // was (item 48): new text was never checked.
         if document.markdown != save.markdown {
             document.names_checked_by_hand = false;
         }
-        document.markdown.clone_from(&save.markdown);
         // Its text is written: it opens as text from now on.
         document.unconverted = false;
-        document.review.clone_from(&stored);
-        // Counted from the review it saves; none without one.
-        document.counts = save.counts;
         if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {
             original.info.import_warning.clone_from(&notes.warning);
             original.info.left_out.clone_from(&notes.left_out);
@@ -111,15 +117,10 @@ pub(super) fn save_vault(
         if let Some(title) = &save.title {
             document.title.clone_from(title);
         }
-        // `scanned`: all of its text was scanned. Only a scan sets it: a
-        // Ready save was scanned already (#1821).
-        document.scanned = !save.edits_unscanned && (document.scanned || save.scanned);
-        document.set_ready(save.ready);
     };
     // Its review's names are its owner's: another handle's move or write
     // since refuses the write, and the edit stays in its tab (#1706).
-    vault
-        .update_document_at(id.as_str(), save.place.as_deref(), save.revision, change)
+    mdoc_session::jobs::save_text(mdoc_session::App::Desktop, vault, id.as_str(), &text, also)
         .map(|written| written.revision)
         .map_err(|e| e.to_string())
 }
@@ -469,21 +470,12 @@ impl Workspace {
                     let revision = write_captured(&vault, &captured)?;
                     Ok(Wrote::Saved(captured, revision))
                 }
-                // On the record read under the write lock: what another
-                // window changed meanwhile stays.
-                // The window takes the record back as written; a change that
-                // failed is left out of it, so it can be made again.
+                // The window takes the record back as written.
                 Job::Project(id, change) => {
-                    let (stored, failed) = match vault.update_project(&id, |stored| {
-                        change.apply(stored);
-                    }) {
-                        Ok(stored) => (Some(stored), None),
-                        Err(mdoc_vault::VaultError::NotFound { .. }) => (None, None),
-                        Err(error) => (vault.project(&id).ok(), Some(error.to_string())),
-                    };
+                    let (stored, failed) = mdoc_session::projects::change(&vault, &id, &change);
                     Ok(Wrote::Project {
                         stored: stored.map(Box::new),
-                        failed,
+                        failed: failed.map(|error| error.to_string()),
                     })
                 }
             }

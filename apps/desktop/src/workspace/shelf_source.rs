@@ -16,6 +16,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::Restorable;
+use mdoc_session::leaving::written_out_remedy;
 use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
@@ -183,10 +184,7 @@ impl Workspace {
     /// ready.
     pub(crate) fn hand_out(&self, key: &ShelfKey, cx: &App) -> Option<Result<String, Withheld>> {
         let vault = self.vault.vault()?;
-        let copy = |document: &str| {
-            let exited = vault.exit(mdoc_vault::Exit::Copy { document });
-            exited.map(|exited| exited.map(|exited| exited.text).unwrap_or_default())
-        };
+        let copy = |document: &str| mdoc_session::leaving::copy_for_ai(vault, document);
         let handed = match key {
             ShelfKey::Tab(id) => match self.tabs.get(*id)?.view()?.read(cx).session.document.id() {
                 Some(DocumentId::Vault(document)) => copy(document.as_str()),
@@ -385,7 +383,7 @@ impl Workspace {
         }
         match (self.vault.vault(), view.read(cx).session.document.id()) {
             (Some(vault), Some(DocumentId::Vault(document))) => {
-                refusal.naming(vault.written_out(document.as_str()).ok().flatten())
+                refusal.naming(written_out_remedy(vault, document.as_str()))
             }
             _ => refusal,
         }

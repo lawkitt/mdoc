@@ -2,10 +2,10 @@
 //! picker offers (open tabs outside a Project, then every Project), the one
 //! used last, and the names each holds, as the window has them.
 use super::{Workspace, open_tab};
-use crate::review::restore::ClipboardRefused;
 use crate::shelf::ShelfDocument;
 use gpui::{App, Context};
 use mdoc_pii::restore::{RestoreMap, RestoredText};
+use mdoc_session::leaving::ClipboardRefused;
 use mdoc_vault::SharedFrom;
 
 /// Whose names the shelf's clipboard rows use: a Project, or an open tab

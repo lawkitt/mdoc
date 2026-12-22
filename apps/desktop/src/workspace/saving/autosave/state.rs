@@ -2,8 +2,8 @@
 //! Project, the user lists, a move), what a job ran to and what it wrote,
 //! and a new document's title from its first line. No GPUI.
 
-use crate::workspace::saving::document_writer::DocumentWriter;
 use crate::workspace::saving::text;
+use mdoc_session::writer::DocumentWriter;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{MoveUndo, NewDocument, ProjectDocuments, ReviewCounts};
 

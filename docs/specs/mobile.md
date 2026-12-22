@@ -18,8 +18,12 @@ implementation rules are in `apps/ios/README.md`.
 ## The core and the app
 
 - Every rule about documents, Projects, review, aliases, file names and restore
-  lives in `crates/mdoc-ffi` or below: the app lays out what a snapshot says,
-  never derives a review fact itself, and moves a rule it finds into the core.
+  lives in `crates/mdoc-session`, the application core, or below;
+  `crates/mdoc-ffi` holds only its bindings. The phones' import, OCR, scan
+  under heat and model setup are there too. Where a rule's outcome differs
+  from the desktop's, `App` in `src/app.rs` names both. The app lays out
+  what a snapshot says, never derives a review fact itself, and moves a rule
+  it finds into the core.
 - View-model tests run the real core over temporary storage
   with a fixed Vault key; there is no fake library or document session.
 - Test fakes and the fixed Vault key are never compiled into the app or the

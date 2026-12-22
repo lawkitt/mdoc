@@ -12,6 +12,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
+use mdoc_session::leaving::ClipboardRefused;
 use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
@@ -337,25 +338,18 @@ impl DocumentView {
     ) -> Option<Result<mdoc_vault::exits::Replaced, usize>> {
         let table = self.pii.memory_names()?.table();
         let placed = self.pii.review.placed_aliases();
-        let before = self.pii.handed_before();
-        let replaced = mdoc_vault::exits::clipboard(&table, text, &placed, before);
-        if let Ok(done) = &replaced {
-            self.pii.keep_exit(done.aliases.clone());
-        }
-        Some(replaced)
+        let exits = &mut self.pii.unsaved_exits;
+        Some(exits.replace_clipboard(&table, text, &placed))
     }
     /// `text` left a document not saved yet as it is: the aliases it
     /// carried over its table in memory, kept for its first save.
     pub(crate) fn keep_left(&mut self, text: &str) {
         if let Some(names) = self.pii.memory_names() {
-            let aliases = mdoc_vault::exits::carried(
-                &names.table(),
-                text,
-                &[],
-                &self.pii.review.placed_aliases(),
-                self.pii.handed_before(),
-            );
-            self.pii.keep_exit(aliases);
+            let placed = self.pii.review.placed_aliases();
+            let exits = &mut self.pii.unsaved_exits;
+            // In no Project: a document is filed once it is saved.
+            let left = exits.read(None, &names.table(), text, &placed);
+            exits.keep(left);
         }
     }
     /// What came of Replace Known Names in Clipboard: the text written, or
@@ -503,13 +497,4 @@ impl DocumentView {
 /// Some name of `names` holds a wording: one a restore map takes.
 pub(crate) fn knows_a_wording(names: &[mdoc_pii::names::NameView]) -> bool {
     names.iter().any(|name| !name.wordings.is_empty())
-}
-
-/// Why Replace Known Names in Clipboard wrote nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ClipboardRefused {
-    /// This many known names would stay written out.
-    Left(usize),
-    /// Its record could not be written.
-    Unrecorded,
 }

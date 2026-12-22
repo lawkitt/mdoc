@@ -3,10 +3,9 @@
 //! in the one picked, off the main thread
 //! ([`mdoc_vault::Vault::export_project`]), with nothing else writing
 //! meanwhile. A notice says what was written, and what could not be.
-use crate::workspace::{
-    Workspace, saving::autosave::Ran, saving::autosave::Write, saving::document_writer::Target,
-};
+use crate::workspace::{Workspace, saving::autosave::Ran, saving::autosave::Write};
 use gpui::{Context, PathPromptOptions, Window};
+use mdoc_session::writer::Target;
 use std::path::PathBuf;
 
 use super::text;

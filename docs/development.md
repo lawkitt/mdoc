@@ -112,8 +112,8 @@ module's header says what it owns.
 - A state machine is a plain struct whose transitions are synchronous,
   GPUI-free and return that owner's effect enum; the view carries effects
   out. No trait hierarchy or service container.
-- Logic that needs no GPUI goes into a GUI-free crate (`mdoc-store`,
-  `mdoc-import`, `mdoc-detect`, `mdoc-pii`, …), with typed errors.
+- Logic without GPUI goes into a GUI-free crate, with typed errors.
+  Rules both apps share go in `mdoc-session`.
 - A document reaches the window only through `TabEvent`. Actions live with
   the feature that handles them. Boundary easements were declined
   ([#895](https://github.com/lawkitt/mdoc/issues/895)).
@@ -178,7 +178,7 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
   one branch and lands as a few large PRs, reviewed by area; other lanes
   take only independent work.
 - Random walks: `just wrong-names`,
-  `MDOC_WALK_COUNT=10000 cargo test -p mdoc-ffi walk`.
+  `MDOC_WALK_COUNT=10000 cargo test -p mdoc-session walk`.
 - The [quarantine](specs/ci.md#quarantine) list is capped at 16: adding a
   test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).

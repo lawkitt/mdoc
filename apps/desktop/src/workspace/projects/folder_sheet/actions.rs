@@ -325,9 +325,7 @@ impl Workspace {
                     .map(|p| p.categories.skip.clone())
                     .unwrap_or_default();
                 self.document_writer.next_op += 1;
-                let target = crate::workspace::saving::document_writer::Target::Op(
-                    self.document_writer.next_op,
-                );
+                let target = mdoc_session::writer::Target::Op(self.document_writer.next_op);
                 let write =
                     crate::workspace::saving::autosave::Write::FolderProject(FolderProject {
                         sheet,

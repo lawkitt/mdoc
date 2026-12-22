@@ -418,7 +418,7 @@ impl Render for DocumentView {
             .filter(|_| !card_shows_error && !setup_says_error && !self.conversion_cancelled())
             .map(|detail| self.notice("error-notice", t(text::NEEDS_ATTENTION), detail, true, cx));
         let refusal_notice = (self.copy_refusal.as_ref())
-            .map(|refusal| refusal.reason.clone())
+            .map(|refusal| refusal.reason())
             .map(|detail| {
                 self.notice(
                     "copy-refusal-notice",

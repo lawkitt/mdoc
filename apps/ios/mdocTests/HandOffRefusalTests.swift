@@ -33,6 +33,37 @@ final class HandOffRefusalTests: XCTestCase {
         return (model, seeded)
     }
 
+    /// Each cause a copy is refused for has its own words, these, as on the
+    /// desktop (`a_refusals_words_say_its_cause`): the Vault's causes, then
+    /// the open review's. A known name written out where the review shows
+    /// nothing of it has no cause of its own here: `namesNotReplaced` is
+    /// both, and Review resolves both.
+    func testEachCauseOfARefusalHasItsOwnWords() {
+        let saved: [(SavedReadiness, String)] = [
+            (.notReviewed, "The new text isn't checked yet"),
+            (.changedSinceReview, "Changed since its review"),
+            (.namesNotReplaced(1), "1 known name is written out"),
+            (.partlyHidden(wording: "Anna Petrova", alias: "PERSON_1"), "A known name is only partly hidden"),
+            (.aliasIsAName(alias: "PERSON_1"), "An alias is also a known name"),
+            (.excludedFromAI, "Excluded from AI"),
+        ]
+        let open: [(HandOffRefusal, String)] = [
+            (.namesToDecide(names: 2, proposals: 3), "2 names left to decide"),
+            (.notScanned, "Names not looked for yet"),
+            (.notRead, "The document isn't ready yet"),
+            (.namesNotChecked, "Check the names yourself"),
+        ]
+        for (cause, words) in saved {
+            XCTAssertEqual(HandOffRefusal(cause)?.reason, words)
+        }
+        for (cause, words) in open {
+            XCTAssertEqual(cause.reason, words)
+        }
+        let refusals = saved.compactMap { HandOffRefusal($0.0) } + open.map(\.0)
+        XCTAssertEqual(Set(refusals.map(\.reason)).count, saved.count + open.count)
+        XCTAssertEqual(Set(refusals.map(\.detail)).count, saved.count + open.count)
+    }
+
     /// A known name written out: the tap refuses in the app's words, and
     /// once saved the bar and the menu say so before any tap, with Review,
     /// which opens the bar on the kept name.

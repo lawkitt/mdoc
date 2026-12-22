@@ -139,15 +139,8 @@ impl DocumentView {
         table: &mdoc_vault::NamesTable,
     ) {
         let door = self.pii.review.names();
-        let names = table.views();
-        let own = (door.revision() != table.revision || door.names() != names).then_some(names);
-        let kept = match &reply.owner {
-            mdoc_vault::ReplyOwner::Project(id) => {
-                (self.project.link()).is_some_and(|link| &link.id == id)
-            }
-            mdoc_vault::ReplyOwner::Document(_) => true,
-        };
-        self.reply.reread(reply, own, kept);
+        let project = self.project.link().map(|link| link.id.as_str());
+        (self.reply).reread_with(reply, table, door.as_ref(), project);
     }
 
     /// Copy reply: the restored text.

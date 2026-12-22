@@ -113,7 +113,7 @@ impl Workspace {
         }
         // The Vault's writer keeps it: an empty Vault only (ADR 0130).
         self.document_writer.next_op += 1;
-        let target = super::saving::document_writer::Target::Op(self.document_writer.next_op);
+        let target = mdoc_session::writer::Target::Op(self.document_writer.next_op);
         self.queue_write(target, super::saving::autosave::Write::Sample, window, cx);
         // The model already here: nothing to offer, so Home.
         if self

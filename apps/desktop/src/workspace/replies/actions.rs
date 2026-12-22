@@ -4,12 +4,12 @@ use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text, unrest
 use crate::workspace::{
     Workspace,
     saving::autosave::Write,
-    saving::document_writer::Target,
     sidebar::navigation::{Arrival, Stop},
 };
 use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
+use mdoc_session::writer::Target;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, TableReplies, Vault, VaultError};
 
@@ -226,22 +226,10 @@ impl Workspace {
             }
             Some((markdown, revision)) => {
                 let from = SharedFrom::Document(document.as_str().to_string());
-                // One fill of the box makes one reply, its id kept
-                // across edits: a document promoted from it still
-                // finds it. Deleted meanwhile, it is saved anew.
-                let change = view.read_with(cx, |view, _| view.reply.change());
-                let updated = match &saved {
-                    Some(old) => {
-                        let (title, markdown) = (title.clone(), markdown.clone());
-                        match vault.update_shared_reply(old, &from, title, markdown, change) {
-                            Err(VaultError::NotFound { .. }) => None,
-                            result => Some(result),
-                        }
-                    }
-                    None => None,
+                let result = {
+                    let reply = &view.read(cx).reply;
+                    mdoc_session::reply_box::save(vault, reply, &from, title, markdown)
                 };
-                let result = updated
-                    .unwrap_or_else(|| vault.save_shared_reply(&from, title, None, markdown));
                 match result {
                     Ok(reply) => {
                         view.update(cx, |view, _| view.reply.mark_saved(&reply, revision));

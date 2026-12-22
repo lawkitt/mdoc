@@ -812,6 +812,18 @@ impl Review {
     pub fn identity(&self, id: u64) -> Option<&Identity> {
         self.identities.get(id)
     }
+    /// The name each identity stands for, by the identity's id: where two
+    /// stand for one name, the first of them, so no name is here twice.
+    /// None for an identity with no name.
+    pub fn name_ids(&self) -> HashMap<u64, super::names::NameId> {
+        let mut ids: Vec<u64> = self.identities.ids().collect();
+        ids.sort_unstable();
+        let mut taken = HashSet::new();
+        (ids.into_iter())
+            .filter_map(|id| Some((id, self.identities.definitions.get(&id)?.key.clone())))
+            .filter(|(_, key)| !key.is_empty() && taken.insert(key.clone()))
+            .collect()
+    }
     pub fn variant_identity(&self, group: u64) -> Option<u64> {
         self.own_identity(group).map(|id| self.shown_as(id))
     }

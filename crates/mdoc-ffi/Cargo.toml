@@ -2,7 +2,7 @@
 name = "mdoc-ffi"
 version = "0.1.0"
 edition = "2024"
-description = "UniFFI bindings of the GUI-free core for the mobile apps."
+description = "UniFFI bindings of the application core (mdoc-session) for the mobile apps."
 license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"
@@ -21,24 +21,21 @@ name = "uniffi-bindgen"
 required-features = ["bindgen"]
 
 [dependencies]
-mdoc-detect = { path = "../mdoc-detect" }
 # The editing rules edit mode calls (src/editor.rs).
 mdoc-editor-core = { path = "../mdoc-editor-core" }
-mdoc-history = { path = "../mdoc-history" }
 mdoc-import = { path = "../mdoc-import" }
 mdoc-markdown = { path = "../mdoc-markdown" }
-mdoc-pii = { path = "../mdoc-pii" }
-mdoc-store = { path = "../mdoc-store" }
-# Projects and Documents in the encrypted Vault (src/vault.rs, ADR 0125).
-mdoc-vault = { path = "../mdoc-vault" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
+# The application core these bindings expose.
+mdoc-session = { path = "../mdoc-session", features = ["bindings"] }
 uniffi = "0.33"
 
 [dev-dependencies]
-mdoc-vault = { path = "../mdoc-vault", features = ["test-support"] }
 craft-offcrypto = { workspace = true }
+# The parity test's GUI-free desktop path (tests/parity.rs).
+mdoc-history = { path = "../mdoc-history" }
+mdoc-pii = { path = "../mdoc-pii" }
+mdoc-vault = { path = "../mdoc-vault", features = ["test-support"] }
+serde_json = "1"
 
 [lints]
 workspace = true

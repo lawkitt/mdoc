@@ -1076,3 +1076,61 @@ fn a_linked_name_goes_by_the_alias_its_text_shows_alone(cx: &mut TestAppContext)
     assert_eq!(places(&mut m, &first, &maya), 1);
     assert_eq!(places(&mut m, &second, "PERSON_1"), 2);
 }
+
+/// A name's category changed in its letter, then back in the Project, and a
+/// merge across categories refused: the refusal still brings the letter's
+/// proposals up to date, so a lone surname that may be another person's
+/// waits for its answer, and Replace all leaves it as written.
+#[gpui::test]
+fn a_refused_merge_leaves_a_doubtful_surname_to_decide(cx: &mut TestAppContext) {
+    let text = "Maya Bennett met Daniel Bennett. Acme paid.";
+    let mut m = members(cx, [text, "Nothing here."], &[]);
+    let first = m.first.clone();
+    let found = [("Maya Bennett", Person), ("Acme", Organization)].map(|(name, category)| {
+        let start = text.find(name).unwrap();
+        mdoc_pii::Detection {
+            range: start..start + name.len(),
+            category,
+            score: 0.9,
+            recognizer: mdoc_pii::Recognizer::Model,
+        }
+    });
+    first.update(m.cx, |view, cx| view.scan_finding(found.to_vec(), cx));
+    m.cx.run_until_parked();
+    let named = |view: &DocumentView, wording: &str| {
+        let review = view.pii.review();
+        let held = crate::names::held(review).into_iter();
+        let name = (held.into_iter())
+            .find(|name| name.originals.iter().any(|o| **o == *wording))
+            .unwrap();
+        (
+            crate::names::identity_of(review, &name.id).unwrap(),
+            name.id,
+        )
+    };
+    let maya = first.update(m.cx, |view, cx| {
+        let (maya, key) = named(view, "Maya Bennett");
+        view.categorize_identity(maya, Organization, cx);
+        key
+    });
+    m.cx.run_until_parked();
+    let owner = mdoc_vault::Owner::Project(m.project.clone());
+    let names = vault(&m.tabs, m.cx).names(&owner).unwrap();
+    mdoc_pii::names::Names::set_category(names.as_ref(), &maya, Person).unwrap();
+    let project = m.project.clone();
+    m.tabs
+        .update(m.cx, |tabs, cx| tabs.project_names_changed(&project, cx));
+    m.cx.run_until_parked();
+
+    first.update(m.cx, |view, cx| {
+        let (maya, acme) = (named(view, "Maya Bennett").0, named(view, "Acme").0);
+        view.merge_identities(maya, acme, cx);
+        let apart = named(view, "Maya Bennett").0 != named(view, "Acme").0;
+        assert!(apart, "a merge across categories is refused");
+        let doubtful = view.pii.review().uncertain_mentions();
+        assert_eq!(doubtful.len(), 1, "{doubtful:?}");
+    });
+    m.apply(&first);
+    let replaced = m.text(&first);
+    assert!(replaced.contains("met Daniel Bennett."), "{replaced}");
+}

@@ -1,7 +1,7 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{Applying, KeepAsk, MappingAction, Selection};
+use super::{Applying, KeepAsk, MappingAction, Scope, Selection};
 use crate::review::text;
 use crate::{
     document::DocumentView,
@@ -12,14 +12,12 @@ use mdoc_pii::{
     Category,
     decisions::{Decision, Mentions},
 };
+use mdoc_session::App as Core;
+use mdoc_session::review::{
+    Reverted, Reverting, carried, keep_shifted, not_a_name_shifted, occurrences,
+};
 use std::{ops::Range, sync::Arc};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::review) enum Scope {
-    Mention,
-    Wording,
-    Entity,
-}
 /// Where ‹ › and ← → move the popup among an entity's mentions.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::review) enum Step {
@@ -763,38 +761,27 @@ impl DocumentView {
             cx.notify();
             return None;
         }
-        let edits = match if reverted == Reverted::NotAName {
-            self.pii
-                .review
-                .reversion_edits_to_originals(editor.text(), ids)
-        } else {
-            self.pii.review.reversion_edits(editor.text(), ids)
-        } {
-            Ok(edits) => edits,
+        let review = &mut self.pii.review;
+        let reverting = match Reverting::new(review, editor.text(), ids, reverted) {
+            Ok(reverting) => reverting,
             Err(error) => {
                 self.pii.error = Some(error);
                 cx.notify();
                 return None;
             }
         };
-        let restored = self.pii.review.prepare_restore(&edits);
         let before = editor.text().to_owned();
-        if !self
-            .editor
-            .update(cx, |e, cx| e.replace_ranges(revision, &edits, cx))
-        {
+        if !self.editor.update(cx, |e, cx| {
+            e.replace_ranges(revision, reverting.edits(), cx)
+        }) {
             return None;
         }
         let transaction = self.editor.read(cx).last_transaction().cloned().unwrap();
         self.pii_transaction(&transaction, cx);
-        self.roll_replaced(&edits, &before, cx);
+        self.roll_replaced(reverting.edits(), &before, cx);
         let history = self.editor.read(cx).history_id();
         let review = &mut self.pii.review;
-        match reverted {
-            Reverted::Kept => review.commit_restore(history, restored),
-            Reverted::NotAName => review.commit_not_a_name(history, restored),
-            Reverted::Proposed => review.commit_unapply(history, restored),
-        }
+        let edits = reverting.settle(review, history);
         review.refresh(self.editor.read(cx).text());
         self.pii.error = None;
         Some(edits)
@@ -918,23 +905,8 @@ impl DocumentView {
             };
             faded.extend(Self::edited_ranges(&edits).into_iter().map(|r| (r, true)));
             moved = edits.clone();
-            let shifted: Vec<_> = candidates
-                .into_iter()
-                .map(|(group, range)| {
-                    let shift: isize = edits
-                        .iter()
-                        .filter(|(r, _)| r.end <= range.start)
-                        .map(|(r, text)| text.len() as isize - r.len() as isize)
-                        .sum();
-                    (
-                        group,
-                        range.start.saturating_add_signed(shift)
-                            ..range.end.saturating_add_signed(shift),
-                    )
-                })
-                .collect();
-            faded.extend(shifted.iter().map(|(_, r)| (r.clone(), false)));
-            self.pii.review.keep_mentions(shifted);
+            faded.extend((candidates.iter()).map(|(_, r)| (carried(&edits, r), false)));
+            keep_shifted(&mut self.pii.review, candidates, &edits);
         }
         self.record_decision(before, Decision::Keep(kept), cx);
         let history = self.editor.read(cx).history_id();
@@ -990,24 +962,8 @@ impl DocumentView {
     /// Not a name for every mention of identity `id`: the
     /// Replacements panel's row menu.
     pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
-        let review = &self.pii.review;
         // Its possible matches stay questions of their own.
-        let open: Vec<_> = (review.uncertain_mentions().into_iter())
-            .map(|m| m.range)
-            .collect();
-        let candidates = review
-            .candidates()
-            .iter()
-            .filter(|c| !open.contains(&c.range))
-            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(id))
-            .map(|c| (c.variant, c.range.clone()))
-            .collect();
-        let applied = review
-            .applied()
-            .iter()
-            .filter(|a| a.step.identity == id)
-            .map(|a| a.id)
-            .collect();
+        let (candidates, applied) = occurrences(Core::Desktop, &self.pii.review, id);
         let kept = self
             .kept_of(id)
             .into_iter()
@@ -1070,20 +1026,7 @@ impl DocumentView {
             else {
                 return false;
             };
-            let shift = |range: &Range<usize>| -> Range<usize> {
-                let shift: isize = edits
-                    .iter()
-                    .filter(|(r, _)| r.end <= range.start)
-                    .map(|(r, text)| text.len() as isize - r.len() as isize)
-                    .sum();
-                range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
-            };
-            let shifted: Vec<_> = candidates
-                .into_iter()
-                .map(|(group, range)| (group, shift(&range)))
-                .collect();
-            let kept: Vec<_> = kept.iter().map(shift).collect();
-            self.pii.review.not_a_name_mentions(shifted, &ranges(&kept));
+            not_a_name_shifted(&mut self.pii.review, candidates, &ranges(&kept), &edits);
         }
         self.record_decision(before, Decision::NotAName(mentions), cx);
         self.review_changed(cx);
@@ -1362,15 +1305,4 @@ impl DocumentView {
         }
         cx.stop_propagation();
     }
-}
-
-/// What reverted replacements become.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reverted {
-    /// Proposals again.
-    Proposed,
-    /// Kept as their originals.
-    Kept,
-    /// Not a name: excluded, shown nowhere.
-    NotAName,
 }

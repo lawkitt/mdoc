@@ -543,7 +543,7 @@ impl Workspace {
                 } else if view.lifecycle.loading() || view.lifecycle.unavailable() {
                     window.focus(&self.window.focus, cx);
                 } else {
-                    window.focus(&view.editor.read(cx).focus_handle(cx), cx);
+                    window.focus(&view.text_focus(cx), cx);
                 }
             });
         }

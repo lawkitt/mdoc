@@ -1,0 +1,38 @@
+[package]
+name = "mdoc-session"
+version = "0.1.0"
+edition = "2024"
+description = "The application core: an open document's review, its saves into the Vault, its exits and its replies, without a GUI."
+license = "GPL-3.0-or-later"
+publish = false
+repository = "https://github.com/lawkitt/mdoc"
+
+[features]
+# Text a session gives unchecked: `hand_off`, which the iOS app asks whether
+# its text may leave, and what the bindings' parity tests compare. Only
+# mdoc-ffi turns it on, so the desktop can't send text the Vault has not
+# checked. A build of the whole workspace turns it on for all: what holds the
+# desktop to it is `just check-bin` and the packaging build, which build the
+# desktop alone.
+bindings = []
+# The search for wrong names (src/search.rs), for the desktop's tests.
+test-support = []
+
+[dependencies]
+mdoc-detect = { path = "../mdoc-detect" }
+mdoc-history = { path = "../mdoc-history" }
+mdoc-import = { path = "../mdoc-import" }
+mdoc-markdown = { path = "../mdoc-markdown" }
+mdoc-pii = { path = "../mdoc-pii" }
+mdoc-store = { path = "../mdoc-store" }
+# Projects and Documents in the encrypted Vault (src/vault.rs, ADR 0125).
+mdoc-vault = { path = "../mdoc-vault" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+mdoc-vault = { path = "../mdoc-vault", features = ["test-support"] }
+
+[lints]
+workspace = true

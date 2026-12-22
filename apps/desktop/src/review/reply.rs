@@ -5,10 +5,9 @@
 //! (the workspace saves it); edits while the box holds it replace that
 //! saved reply, and clearing the box keeps it.
 mod actions;
-mod state;
 use super::restore::UNRESOLVED_ID;
 use mdoc_pii::restore::RestoredText;
-pub(crate) use state::{ReplyBox, ReplyEffect};
+pub(crate) use mdoc_session::reply_box::{ReplyBox, ReplyEffect};
 
 /// A saved reply as Share lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,4 +65,11 @@ pub(crate) fn unresolved_alias(restored: &RestoredText, id: u64) -> Option<Strin
     let start = (id & !UNRESOLVED_ID) as usize;
     let range = (restored.unresolved.iter()).find(|range| range.start == start)?;
     restored.text.get(range.clone()).map(str::to_string)
+}
+
+/// "N values restored · M unrecognized": distinct identities restored and
+/// distinct unknown tokens, as Anoni counts. Next unrecognised still visits
+/// every occurrence.
+pub(super) fn summary(reply: &ReplyBox) -> String {
+    super::text::reply_summary(reply.restored().values, reply.unrecognised())
 }

@@ -223,3 +223,166 @@ fn render_error(error: PreviewError, source: &Source) -> CoreError {
     }
     CoreError::Import { message }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document_session::{DocumentSession, ImportOptions};
+    use std::path::{Path, PathBuf};
+
+    /// A new, empty folder under the system temporary folder, removed when
+    /// dropped. Tests never touch the app's real data.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "mdoc-ffi-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fixture(name: &str) -> String {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures")
+            .join(name)
+            .display()
+            .to_string()
+    }
+
+    const PASSWORD: &str = "Petrov-2026";
+
+    /// The session hands its unlock to the open document. Both that path
+    /// and reopening with a password render without writing to TMPDIR.
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_locked_docx_original_leaves_the_temp_folder_empty() {
+        const CHILD: &str = "MDOC_FFI_LOCKED_ORIGINAL_TEST";
+        const FIXTURE: &str = "MDOC_FFI_LOCKED_ORIGINAL_FIXTURE";
+        if std::env::var_os(CHILD).is_some() {
+            struct Marks;
+            impl CommentMarkReader for Marks {
+                fn comment_marks(&self, pdf: Vec<u8>) -> Vec<CommentMark> {
+                    assert!(pdf.starts_with(b"%PDF-"));
+                    vec![CommentMark {
+                        page: 0,
+                        rect: PageRect {
+                            x: 0.1,
+                            y: 0.1,
+                            w: 0.2,
+                            h: 0.02,
+                        },
+                        target: "0".into(),
+                    }]
+                }
+            }
+
+            assert_eq!(
+                std::env::temp_dir(),
+                Path::new(&std::env::var_os("TMPDIR").unwrap())
+            );
+            let fixture = std::env::var(FIXTURE).unwrap();
+            let check_original = |original: &DocxOriginal| {
+                assert!(original.pdf_bytes().starts_with(b"%PDF-"));
+                let anchor = &original.anchors()[0];
+                assert_eq!(anchor.id, "0");
+                assert_eq!(anchor.page, 0);
+                assert_eq!(anchor.rects[0].x, 0.1);
+                assert!(
+                    std::fs::read_dir(std::env::temp_dir())
+                        .unwrap()
+                        .next()
+                        .is_none()
+                );
+            };
+            let session = DocumentSession::new();
+            session
+                .import_file(
+                    fixture.clone(),
+                    ImportOptions {
+                        password: Some(PASSWORD.into()),
+                        ..ImportOptions::default()
+                    },
+                    None,
+                )
+                .unwrap();
+            let source = session
+                .take_unlocked_docx()
+                .expect("the import hands over the unlock");
+            assert!(session.take_unlocked_docx().is_none());
+            let original =
+                DocxOriginal::render(DocxInput::Unlocked { source }, Box::new(Marks)).unwrap();
+            check_original(&original);
+            assert!(original.unlocked_source().is_none());
+
+            let render_reopened = |password: Option<String>| {
+                DocxOriginal::render(
+                    DocxInput::File {
+                        bytes: std::fs::read(&fixture).unwrap(),
+                        password,
+                    },
+                    Box::new(Marks),
+                )
+            };
+            assert!(matches!(
+                render_reopened(None),
+                Err(CoreError::NeedsPassword)
+            ));
+            assert!(matches!(
+                render_reopened(Some("wrong".into())),
+                Err(CoreError::WrongPassword)
+            ));
+            let original = render_reopened(Some(PASSWORD.into())).unwrap();
+            check_original(&original);
+            assert!(original.unlocked_source().is_some());
+            return;
+        }
+
+        let input = Scratch::new();
+        let encrypted = input.path().join("comments.docx");
+        let plain = std::fs::read(fixture("docx-preview/comments.docx")).unwrap();
+        std::fs::write(
+            &encrypted,
+            craft_offcrypto::encrypt_with_spin_count(&plain, PASSWORD, 1000).unwrap(),
+        )
+        .unwrap();
+        let empty = Scratch::new();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "original::tests::a_locked_docx_original_leaves_the_temp_folder_empty",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env(FIXTURE, encrypted)
+            .env("TMPDIR", empty.path())
+            .env("TEMP", empty.path())
+            .env("TMP", empty.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{stderr}"
+        );
+        assert!(std::fs::read_dir(empty.path()).unwrap().next().is_none());
+    }
+}

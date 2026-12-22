@@ -6,13 +6,11 @@ use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
     saving::autosave::{Op, Ran, Write},
-    saving::document_writer::Target,
 };
 use gpui::{Context, PromptLevel, Window};
+use mdoc_session::{App, writer::Target};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{
-    Move, MoveUndo, Moved, NewProject, ProjectDocuments, VaultError, names::AskedName,
-};
+use mdoc_vault::{Move, MoveUndo, Moved, NewProject, VaultError, names::AskedName};
 
 /// What a move shows in its toast, and whether it can be undone.
 pub(in crate::workspace::projects) enum Moving {
@@ -308,26 +306,25 @@ impl Workspace {
                     pinned: false,
                 };
                 // Its categories start from Settings › Detection, and the
-                // hints it dismissed stay dismissed: written with the move,
-                // so nothing can fail once it is in.
-                let result = vault.move_document_to_new_project_with(id, new, |project| {
-                    project.skip = skip;
-                    project.dismissed_hint_ids = dismissed;
-                });
+                // hints it dismissed stay dismissed.
+                let result =
+                    mdoc_session::jobs::move_to_new_project(&vault, id, new, skip, dismissed);
                 let made = (result.as_ref().ok())
                     .and_then(|moved| moved.project.as_ref().map(|p| p.id.clone()));
                 (Some(result), Moving::New, made)
             }
             Op::Undo { undo, made, agreed } => {
-                let answer = vault.undo_move(&undo, &agreed);
-                // A Project the move made goes with the undo, once empty:
-                // from the window too (#1337). A delete that failed after
-                // its record went counts as done.
-                if matches!(answer, Ok(Move::Done(_)))
+                let answer = mdoc_session::jobs::undo_move(
+                    App::Desktop,
+                    &vault,
+                    &undo,
+                    made.as_deref(),
+                    &agreed,
+                );
+                // A Project that went with the undo goes from the window
+                // too (#1337).
+                if matches!(answer, Ok((_, true)))
                     && let Some(made) = &made
-                    && vault.documents_in(Some(made)).is_empty()
-                    && (vault.delete_project(made, ProjectDocuments::Delete).is_ok()
-                        || matches!(vault.project(made), Err(VaultError::NotFound { .. })))
                 {
                     leave_page =
                         (self.project_ui.page.as_ref()).is_some_and(|page| page.id() == made);
@@ -335,7 +332,10 @@ impl Workspace {
                     gone = Some(made.clone());
                 }
                 (
-                    done(answer, Op::Undo { undo, made, agreed }),
+                    done(
+                        answer.map(|(answer, _)| answer),
+                        Op::Undo { undo, made, agreed },
+                    ),
                     Moving::Undo,
                     None,
                 )

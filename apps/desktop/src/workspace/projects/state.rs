@@ -3,7 +3,6 @@
 //! names. GPUI-free.
 
 use crate::app::clock;
-use mdoc_store::lists::ListChanges;
 use mdoc_vault::{Project, ProjectSummary};
 use std::collections::HashSet;
 
@@ -122,68 +121,5 @@ impl Projects {
         self.projects.retain(|project| project.id != id);
         self.counted();
         self.projects.len() != before
-    }
-}
-
-/// One change this window makes to a Project. Each is its own write, made
-/// to the record as the Vault holds it under its write lock: a change
-/// another window wrote meanwhile stays, though the record is written whole
-/// (names-actions.md, Ordering).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::workspace) enum ProjectChange {
-    Name(String),
-    /// A member's Keeps and marks since its last save.
-    Lists(ListChanges),
-    /// The Project page's Remove on an Always (`always`) or Never entry.
-    Unlist {
-        always: bool,
-        wording: String,
-    },
-    /// Forget's wordings leave the Always and Never lists too (#1743
-    /// item 7).
-    Forget(Vec<String>),
-    /// A category switched off (`skipped`), or back on.
-    Skip {
-        token: String,
-        skipped: bool,
-    },
-    /// A merge hint a member dismissed, by its two names' ids.
-    DismissHint(String, String),
-}
-
-impl ProjectChange {
-    /// Make the change to `project`. Returns whether it changed.
-    pub(in crate::workspace) fn apply(&self, project: &mut Project) -> bool {
-        match self {
-            Self::Name(name) => {
-                let changed = project.name != *name;
-                project.name.clone_from(name);
-                changed
-            }
-            Self::Lists(changes) => project.lists.apply(changes),
-            Self::Unlist {
-                always: true,
-                wording,
-            } => project.lists.remove_always(wording),
-            Self::Unlist {
-                always: false,
-                wording,
-            } => project.lists.remove_never(wording),
-            Self::Forget(wordings) => wordings.iter().fold(false, |changed, wording| {
-                let always = project.lists.remove_always(wording);
-                project.lists.remove_never(wording) | always | changed
-            }),
-            Self::Skip { token, skipped } => {
-                if project.skip.contains(token) == *skipped {
-                    return false;
-                }
-                match skipped {
-                    true => project.skip.push(token.clone()),
-                    false => project.skip.retain(|s| s != token),
-                }
-                true
-            }
-            Self::DismissHint(from, into) => project.dismiss_hint(from, into),
-        }
     }
 }
