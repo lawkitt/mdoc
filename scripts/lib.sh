@@ -10,6 +10,7 @@ die() {
 }
 
 # Eligibility is measured per unclaimed hosted job, not from enqueue time.
+# shellcheck disable=SC2034 # shared by the runner and merge gate
 mac_fallback_delay=120
 
 # A checkout-local target directory doesn't isolate CPU contention. Local
