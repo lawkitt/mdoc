@@ -87,8 +87,10 @@ document is still the owner's ([names-commit.md](names-commit.md)).
 
 - A review keeps no list of names: every alias, category, wording and link
   it shows is read through the door.
-- A review refuses a merge of two categories too (Decision 48); Same as
-  for one mention stays allowed.
+- The door refuses a merge of two names of different categories, and so
+  does a review (Decision 48); Same as for one mention stays allowed.
+- Two names that show apart and hold one wording are a duplicate
+  (Decision 25): the names list marks each, and only the user merges them.
 - `name_wordings` makes no name for a wording that two names showing apart
   hold (`Several`, Decision 46), unless the user chose one of them for it
   ([names-wordings.md](names-wordings.md)): the mention stays a proposal
