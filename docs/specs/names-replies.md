@@ -77,7 +77,8 @@ The types are `ExitRecord` and `HandedAlias` in
 - `Vault::reply_places`: the owners records were made under that carried
   most of a reply's aliases, as read there. None if a deleted Project or
   a since-filed document ties, or the one misses a record of an alias it
-  reads, custom too. Restore and its shortcut use one place, else ask (#1781).
+  reads, custom too. One place is still a guess, which a delete or a role word
+  can make wrong: the user confirms it (iOS #2032), else picks (#1781).
 
 ## Restoring
 
