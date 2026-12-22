@@ -7,10 +7,11 @@
 //! identity for its range. Pending, it still counts in
 //! [`Review::remaining`], so the document still needs attention. The
 //! question is read from the text and that proposal alone, so nothing done
-//! to the known person ends it (#2083).
+//! to the known person ends it (#2083). The text can: [`name_around`] sees
+//! no other name at a sentence start, for one (#1891).
 
 use super::{
-    Category, Review, Variant,
+    Category, Recognizer, Review, Variant,
     propagation::{People, name_around},
 };
 use std::{collections::HashSet, ops::Range};
@@ -40,8 +41,15 @@ impl Review {
     /// forgotten.
     pub fn uncertain_mentions(&self) -> Vec<UncertainMention> {
         // Proposed for a name mdoc knows: neither a scan's own find nor the
-        // user's.
-        let known_form = |v: &Variant| v.managed || !v.detected && v.priority == 0;
+        // user's. A Project's firm or town is no person's form, whatever
+        // word stands beside it ("Leeds Station").
+        let known_form = |v: &Variant| {
+            v.managed
+                || !v.detected
+                    && v.priority == 0
+                    && (v.category == Category::Person
+                        || v.recognizer == Some(Recognizer::Propagation))
+        };
         let form = |id: u64| self.variant(id).is_some_and(known_form);
         let lone: Vec<_> = (self.candidates().iter())
             .filter(|c| {

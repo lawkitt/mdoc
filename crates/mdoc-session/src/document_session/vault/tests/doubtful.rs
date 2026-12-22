@@ -347,6 +347,22 @@ fn a_question_outlives_her_name_typed_over() {
     }
 }
 
+/// A Project's firm or town is no person's name in the next letter,
+/// whatever word stands beside it.
+#[test]
+fn no_question_asks_about_a_firm_or_a_town() {
+    let mut letters = Letters::new();
+    letters.write("A", "Elm signed the lease in Leeds.");
+    letters.play("A", "scan Elm|Leeds").unwrap();
+    letters.play("A", "all").unwrap();
+    letters.write("B", "We will be at Leeds Station. Then the Elm Board met.");
+    letters.play("B", "all").unwrap();
+    assert_eq!(
+        letters.open["B"].snapshot().unwrap().text,
+        "We will be at ADDRESS_1 Station. Then the ORG_1 Board met."
+    );
+}
+
 /// A letter answered after another one corrected her name can still be
 /// saved, and opens with its aliases.
 #[test]

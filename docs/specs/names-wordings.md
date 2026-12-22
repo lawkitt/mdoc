@@ -92,11 +92,12 @@ agree.
   reads as a forgotten name's: it keeps its own alias and restores no
   words (#2005).
 - A lone surname inside someone else's full name ("Bennett" in "Daniel
-  Bennett" beside Maya Bennett) is a question until the user answers it,
-  whatever becomes of Maya: another category, Not a name, other words,
-  typed over or forgotten, here or from another letter (#2083). No
-  action on her decides it, and Replace all leaves "Daniel Bennett" as
-  written. A Keep taken back asks it again.
+  Bennett" beside Maya Bennett) is a question. No change to Maya ends it,
+  here or from another letter: Category, Not a name, other words, typing
+  over, Forget (#2083). Replace all leaves "Daniel Bennett" alone. A
+  Keep taken back asks again.
+  - Some are missed, as at a sentence start, and half the name goes out
+    ([#1891](https://github.com/lawkitt/mdoc/issues/1891)).
   - It asks about her full name as written here, else as her table has it,
     else the surname alone. It never asks by a forgotten name.
   - Same person gives his whole name her alias and category. If she is
