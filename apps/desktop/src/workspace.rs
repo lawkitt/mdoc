@@ -7,9 +7,7 @@ use crate::{
     document::{DocumentView, OcrState, known_ocr_state},
     ui::style::{self, Theme},
 };
-use gpui::{
-    App, Context, Entity, EventEmitter, Focusable, Subscription, Window, actions, prelude::*,
-};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, actions, prelude::*};
 use mdoc_import::ocr;
 use mdoc_store::session_store::ThemeChoice;
 use mdoc_store::{
@@ -754,7 +752,7 @@ impl Workspace {
         } else if view.lifecycle.loading() || view.lifecycle.unavailable() {
             self.window.focus.clone()
         } else {
-            view.editor.read(cx).focus_handle(cx)
+            view.text_focus(cx)
         };
         window.focus(&focus, cx);
     }

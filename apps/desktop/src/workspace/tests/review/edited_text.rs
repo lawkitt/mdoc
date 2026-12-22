@@ -54,7 +54,7 @@ fn copy(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> (String, Opt
     paused(cx);
     let clipboard = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
     let why = view.read_with(cx, |view, _| {
-        (view.copy_refusal.as_ref()).map(|why| why.reason.clone())
+        (view.copy_refusal.as_ref()).map(|why| why.reason())
     });
     (clipboard, why)
 }

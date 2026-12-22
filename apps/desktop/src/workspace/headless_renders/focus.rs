@@ -2,7 +2,7 @@
 //! replaced and drawn in their real wording in Text, as they leave in For
 //! AI. Detections are the agreement's people, firm and contacts, by hand:
 //! no model runs.
-use super::{Driver, Result};
+use super::{Driver, Result, expect::ensure};
 use crate::review::PiiApplyAll;
 use mdoc_pii::{Category, Detection, Recognizer};
 use serde_json::json;
@@ -146,6 +146,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     })?;
     d.capture_with("focus-original", json!({}))?;
     restore(d)?;
+    original_keys(d)?;
     // Compare's menu, then both pairs.
     let on_view =
         |d: &mut Driver, f: fn(&mut DocumentView, &mut Window, &mut Context<DocumentView>)| {
@@ -513,6 +514,46 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
     }
     d.resize(1100., 760.)?;
     restore(d)
+}
+
+/// The agreement opened again while its Original shows alone, as Search
+/// opens it: keys still work, though the hidden text takes none.
+fn original_keys(d: &mut Driver) -> Result<()> {
+    let agreement = d.change(|w, _, _| w.tabs.active())?;
+    let open = |d: &mut Driver| {
+        d.change(|w, window, cx| w.activate(agreement, window, cx))?;
+        d.settle()
+    };
+    let press = |d: &mut Driver, key: &str| {
+        d.key(key)?;
+        d.settle()
+    };
+    let shows = |d: &mut Driver, what: &str| Ok::<_, String>(d.state()?.0[what] == json!(true));
+    let mut dead = Vec::new();
+    for key in ["tab", "f6"] {
+        open(d)?;
+        let before = d.change(|_, window, cx| window.focused(cx))?;
+        press(d, key)?;
+        if d.change(|_, window, cx| window.focused(cx))? == before {
+            dead.push(key);
+        }
+    }
+    // Home's key after Search closes, too: closing gives the focus back.
+    open(d)?;
+    for (key, what) in [("secondary-k", "palette"), ("secondary-shift-h", "home")] {
+        press(d, key)?;
+        if !shows(d, what)? {
+            dead.push(key);
+        }
+        if what == "palette" {
+            press(d, "escape")?;
+        }
+    }
+    open(d)?;
+    ensure(
+        dead.is_empty(),
+        format!("dead in the Original: {}", dead.join(", ")),
+    )
 }
 
 /// The panes in a small window: one at a time beside the text, the one

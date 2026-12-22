@@ -20,6 +20,24 @@ two organizations, two addresses, two phone numbers and two email addresses.
 Leave the dates and fee as written. Capture the top of the document in both
 themes before replacing the 11 entries in 27 places.
 
+### Comparing the original and the AI copy
+
+The 0.5.0 preview uses the shorter fictional agreement in the macOS
+[`before-after` scene](https://github.com/lawkitt/mdoc/blob/17a3745d039b604904c80fd15989353da8363123/apps/desktop/src/workspace/headless_renders/review.rs#L283-L297).
+It shares the opening sentence with the walkthrough. The scene uses five
+distinct aliases in six places, leaving the fee and deadline visible. The document
+and the note to the AI stay in English as the interface language changes.
+
+| Interface | Light | Dark |
+| --- | --- | --- |
+| Русский | [Russian](../images/compare-ru-light.webp) | [Russian](../images/compare-ru-dark.webp) |
+| 日本語 | [Japanese](../images/compare-ja-light.webp) | [Japanese](../images/compare-ja-dark.webp) |
+
+For each theme, the headless preview selected `ru` and `ja` in turn and
+captured the comparison at 2200 × 1520 pixels. Each lossless WebP keeps
+the top 960 pixels from x = 482 to the right edge, excluding the sidebar
+and empty space below the text.
+
 ## Earlier gallery and films
 
 The [films](https://lawkitt.com/mdoc/#demo-title) and these captures show

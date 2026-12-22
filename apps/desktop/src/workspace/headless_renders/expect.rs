@@ -168,7 +168,7 @@ impl Driver {
                 });
                 // The "Not copied" notice and its step (#1209).
                 state["copy_refusal"] = json!(w.active_view().and_then(|v| v.read(cx).copy_refusal.clone()).map(|refusal| json!({
-                    "reason": refusal.reason,
+                    "reason": refusal.reason(),
                     "step": refusal.step.map(crate::review::refusal::Step::label),
                 })));
                 (state, resting())

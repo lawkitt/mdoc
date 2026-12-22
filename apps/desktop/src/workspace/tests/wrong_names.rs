@@ -199,7 +199,7 @@ impl Driver for Launched<'_> {
     }
     fn refusal(&mut self, view: &Entity<DocumentView>) -> Option<(Said, String)> {
         let reason = view.read_with(self.cx, |view, _| {
-            view.copy_refusal.as_ref().map(|r| r.reason.clone())
+            view.copy_refusal.as_ref().map(|r| r.reason())
         })?;
         Some((said(&reason), reason))
     }
@@ -386,7 +386,7 @@ fn a_refusals_words_say_its_cause() {
     let (wording, alias) = ("Anna Petrova".to_string(), "PERSON_1".to_string());
     let refused = |readiness, scanned| Refusal::of(readiness, scanned, false);
     let remedied =
-        |remedy| (refused(Readiness::NamesNotReplaced(1), true).naming(Some(remedy))).reason;
+        |remedy| (refused(Readiness::NamesNotReplaced(1), true).naming(Some(remedy))).reason();
     let causes = [
         (
             Said::PartlyHidden,
@@ -399,7 +399,7 @@ fn a_refusals_words_say_its_cause() {
         (Said::Other, remedied(Remedy::OtherAlias { alias })),
         (
             Said::WrittenOut,
-            refused(Readiness::NamesNotReplaced(1), true).reason,
+            refused(Readiness::NamesNotReplaced(1), true).reason(),
         ),
         (
             Said::WrittenOut,
@@ -407,16 +407,16 @@ fn a_refusals_words_say_its_cause() {
         ),
         (
             Said::Other,
-            refused(Readiness::LeftToReview(2), true).reason,
+            refused(Readiness::LeftToReview(2), true).reason(),
         ),
         (
             Said::Other,
-            refused(Readiness::ChangedSinceReview, true).reason,
+            refused(Readiness::ChangedSinceReview, true).reason(),
         ),
-        (Said::Other, refused(Readiness::NotReviewed, true).reason),
-        (Said::Other, refused(Readiness::NotReviewed, false).reason),
-        (Said::Other, Refusal::unrecorded().reason),
-        (Said::Other, Refusal::excluded().reason),
+        (Said::Other, refused(Readiness::NotReviewed, true).reason()),
+        (Said::Other, refused(Readiness::NotReviewed, false).reason()),
+        (Said::Other, Refusal::unrecorded().reason()),
+        (Said::Other, Refusal::excluded().reason()),
     ];
     for (at, (cause, words)) in causes.iter().enumerate() {
         assert_eq!(said(words), *cause, "{words}");
