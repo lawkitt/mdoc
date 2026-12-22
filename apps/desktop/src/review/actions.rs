@@ -451,6 +451,12 @@ impl DocumentView {
                 let separate = (review.variant_identity(variant))
                     .ok_or_else(|| text::NO_LONGER_IN_DOUBT.to_string())?;
                 if separate != mention.identity {
+                    // Marked as a person; the known name may be none now,
+                    // and only names of one category merge.
+                    if let Some(known) = review.identity(mention.identity) {
+                        let category = known.category;
+                        review.recategorize_identity(separate, category)?;
+                    }
                     review.merge_identity(separate, mention.identity)?;
                 }
             }

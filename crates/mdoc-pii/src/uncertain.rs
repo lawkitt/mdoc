@@ -8,7 +8,7 @@
 //! [`Review::remaining`], so the document still needs attention.
 
 use super::{
-    Category, Review,
+    Category, Recognizer, Review,
     propagation::{People, name_around},
 };
 use std::{collections::HashSet, ops::Range};
@@ -32,12 +32,16 @@ impl Review {
     /// Pending mentions that may be a known person or the other full name
     /// they stand in, in source order. A mark by hand, a pin to an
     /// identity, or a name proposed for the whole wording settles one. A
-    /// form that propagation or a Project proposes is in doubt alike.
+    /// form that propagation or a Project proposes is in doubt alike. One
+    /// found as a person's form stays in doubt whatever category that name
+    /// is given: "Daniel Bennett" is no more Maya Bennett for her being
+    /// made an organization.
     pub fn uncertain_mentions(&self) -> Vec<UncertainMention> {
         let lone: Vec<_> = (self.candidates().iter())
             .filter(|c| {
                 self.variant(c.variant).is_some_and(|v| {
-                    v.category == Category::Person
+                    (v.category == Category::Person
+                        || v.recognizer == Some(Recognizer::Propagation))
                         && (v.managed || v.priority == 0)
                         && !v.original.contains(char::is_whitespace)
                 }) && self.tracking.assignment(&c.range).is_none()
@@ -46,18 +50,25 @@ impl Review {
         if lone.is_empty() {
             return Vec::new();
         }
+        let theirs: HashSet<u64> = (lone.iter())
+            .filter_map(|c| self.occurrence_identity(c.variant, &c.range))
+            .collect();
         // The known people, with those whose mentions an edit left pending
-        // until discovery runs again.
+        // until discovery runs again, and the full names of the lone forms'
+        // own names, in any category.
         let mut names = self.known_people();
         names.extend((self.candidates().iter()).filter_map(|c| {
             let v = self.variant(c.variant)?;
-            if v.category != Category::Person || !v.original.contains(char::is_whitespace) {
-                return None;
-            }
-            Some((
-                self.occurrence_identity(c.variant, &c.range)?,
-                v.original.clone(),
-            ))
+            let id = self.occurrence_identity(c.variant, &c.range)?;
+            (v.original.contains(char::is_whitespace)
+                && (v.category == Category::Person || theirs.contains(&id)))
+            .then(|| (id, v.original.clone()))
+        }));
+        names.extend((self.applied().iter()).filter_map(|a| {
+            let id = self.shown_as(a.step.identity);
+            let wording = a.step.original_shared();
+            (wording.contains(char::is_whitespace) && theirs.contains(&id))
+                .then(|| (id, wording.clone()))
         }));
         for (id, _) in &mut names {
             *id = self.shown_as(*id);

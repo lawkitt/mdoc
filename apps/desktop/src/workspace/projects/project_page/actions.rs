@@ -285,6 +285,7 @@ impl Workspace {
             controls: RefCell::new(HashMap::new()),
             grid_width: Default::default(),
             renaming: None,
+            renaming_from: String::new(),
             refusal: None,
             _filter_changes: changes,
         };

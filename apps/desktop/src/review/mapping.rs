@@ -212,8 +212,9 @@ pub(super) struct MappingUi {
     /// The selection came from the panel: no popup.
     pub(super) panel_selected: bool,
     pub(super) panel_menu: Option<PanelMenu>,
-    /// The group whose alias is being renamed in place, and its draft.
-    pub(super) header_edit: Option<u64>,
+    /// The group whose alias is being renamed in place, with the alias its
+    /// field was opened with, and its draft.
+    pub(super) header_edit: Option<(u64, String)>,
     pub(super) header_alias: Entity<text_field::SearchInput>,
     /// Hides the footer's after-action notice once it times out.
     notice: Option<gpui::Task<()>>,

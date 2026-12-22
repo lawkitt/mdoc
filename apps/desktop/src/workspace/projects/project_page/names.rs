@@ -557,20 +557,26 @@ impl Workspace {
         });
         window.focus(&input.read(cx).focus_handle(cx), cx);
         page.renaming = Some((id.to_string(), input));
+        page.renaming_from = alias.to_string();
         page.refusal = None;
         cx.notify();
     }
 
     /// Save the alias typed; a refusal stays under the row, with the field.
+    /// Nothing typed saves nothing: the name may have another alias since
+    /// the field opened.
     pub(in crate::workspace) fn commit_name_rename(
         &mut self,
         project: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((id, input)) = (self.project_ui.page.as_ref())
+        let Some((id, input, from)) = (self.project_ui.page.as_ref())
             .filter(|page| page.id == project)
-            .and_then(|page| page.renaming.clone())
+            .and_then(|page| {
+                let (id, input) = page.renaming.clone()?;
+                Some((id, input, page.renaming_from.clone()))
+            })
         else {
             return;
         };
@@ -578,6 +584,9 @@ impl Workspace {
             return;
         };
         let alias = input.read(cx).value().trim().to_string();
+        if alias == from {
+            return self.cancel_name_rename(window, cx);
+        }
         let result = names.rename(&id, &alias);
         let Some(page) = self.project_ui.page.as_mut() else {
             return;
