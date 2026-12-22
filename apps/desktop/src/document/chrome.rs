@@ -742,12 +742,22 @@ impl DocumentView {
         items
     }
 
+    /// Where keys go in an open document: its text, or the Original while it
+    /// shows alone, because a hidden editor takes no key.
+    pub(crate) fn text_focus(&self, cx: &App) -> gpui::FocusHandle {
+        if self.reading_view() == crate::document::ReadingView::Original {
+            self.preview_region.clone()
+        } else {
+            self.editor.read(cx).focus_handle(cx)
+        }
+    }
+
     /// Focus on the text, or on the document while only its source shows.
     fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.lifecycle.source_only() {
             window.focus(&self.focus, cx);
         } else {
-            window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+            window.focus(&self.text_focus(cx), cx);
         }
     }
 
