@@ -363,6 +363,56 @@ fn no_question_asks_about_a_firm_or_a_town() {
     );
 }
 
+/// Nor is a firm or a town whose short form the user joined to its full
+/// name, even one that reads like a person's.
+#[test]
+fn no_question_asks_about_a_short_form_of_a_firm_or_a_town() {
+    let firm = (
+        "Hughes paid. Then Baker Hughes signed.",
+        "Hughes",
+        "Baker Hughes",
+    );
+    let town = (
+        "Leeds is far. We met at 12 Harbour Street, Leeds.",
+        "Leeds",
+        "12 Harbour Street, Leeds",
+    );
+    let cases = [
+        (
+            firm,
+            Category::Organization,
+            "Then the Hughes Board met.",
+            "Then the ORG_2 Board met.",
+        ),
+        (
+            town,
+            Category::Address,
+            "We met at Leeds Station.",
+            "We met at ADDRESS_2 Station.",
+        ),
+    ];
+    for ((text, short, full), category, next, expected) in cases {
+        for join in ["same-all", "merge"] {
+            let mut letters = Letters::new();
+            letters.write("A", text);
+            let found = [short, full].map(|words| Candidate {
+                range: at(text, words, 0),
+                category,
+                score: 0.9,
+            });
+            letters.open["A"].add_candidates(found.into()).unwrap();
+            letters
+                .play("A", &format!("{join} {short}|{full}"))
+                .unwrap();
+            letters.play("A", "all").unwrap();
+            letters.write("B", next);
+            letters.play("B", "all").unwrap();
+            let text = letters.open["B"].snapshot().unwrap().text;
+            assert_eq!(text, expected, "{join}");
+        }
+    }
+}
+
 /// A letter answered after another one corrected her name can still be
 /// saved, and opens with its aliases.
 #[test]
