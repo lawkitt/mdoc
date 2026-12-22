@@ -39,7 +39,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         id
     })?;
     d.capture("tree-projects-collapsed")?;
-    // Open the other member for the switcher below. Keep the agreement active.
+    // Open the other member for its processing state. Keep the agreement active.
     d.change(|w, window, cx| {
         let vault = w.vault.vault().cloned().expect("the fixture Vault");
         let other = (vault.documents_in(Some(project)).into_iter())
@@ -56,9 +56,9 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     })?;
     d.settle()?;
 
-    let (notes, copies, width) = d.change(|w, _, cx| {
+    let (notes_tab, notes, copies, width) = d.change(|w, _, cx| {
         let vault = w.vault.vault().expect("fixture Vault");
-        let notes = vault
+        let notes_tab = vault
             .documents_in(None)
             .into_iter()
             .find(|d| d.title == "Meeting notes")
@@ -66,8 +66,8 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
             .and_then(|id| {
                 w.find_document(&mdoc_store::document_id::DocumentId::Vault(id), None, cx)
             })
-            .and_then(|tab| w.tab_view(tab))
             .expect("live meeting notes");
+        let notes = w.tab_view(notes_tab).expect("live meeting notes");
         notes.update(cx, |v, _| {
             v.error = Some("Could not load the preview".into())
         });
@@ -95,7 +95,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
                     .expect("saved replacements");
                 copy.id
             });
-        (notes, copies, w.sidebar.width())
+        (notes_tab, notes, copies, w.sidebar.width())
     })?;
     d.change(|w, window, cx| {
         // Start the Tab walk outside the editor so it reaches the active child.
@@ -123,7 +123,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         w.projects.remove(&empty);
         cx.notify();
     })?;
-    // Unfiled with more than its newest seven, all shown.
+    // The active Meeting notes falls outside the seven newest Unfiled documents.
     let added = d.change(|w, _, cx| {
         let vault = w.vault.vault().cloned().expect("the fixture Vault");
         let added: Vec<String> = UNFILED
@@ -146,8 +146,18 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         cx.notify();
         added
     })?;
-    d.capture("tree-unfiled-show-all")?;
+    d.change(|w, window, cx| w.activate(notes_tab, window, cx))?;
+    d.settle()?;
+    let release_notes = super::hold_text(d)?;
     d.change(|w, _, cx| {
+        w.tree.toggle_show_all(); // Show fewer
+        cx.notify();
+    })?;
+    d.capture("tree-unfiled-show-all")?;
+    release_notes(d)?;
+    d.change(|w, window, cx| {
+        w.activate(shown, window, cx);
+        w.tree.toggle_show_all();
         w.tree.choose(&added[1]);
         w.tree.toggle_chosen(&added[3]);
         w.tree.toggle_chosen(&added[4]);
@@ -171,8 +181,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         }
         cx.notify();
     })?;
-    // The switcher over the live views, held open as ⌃ is: the Project's
-    // other document was viewed just before this one.
+    // The switcher over the live views, with Meeting notes just visited.
     d.change(|w, window, cx| w.switch_document(false, window, cx))?;
     d.capture("recency-switcher")?;
     d.change(|w, window, cx| w.cancel_switcher(window, cx))?;

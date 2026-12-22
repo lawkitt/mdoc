@@ -302,7 +302,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let theme = self.window.theme.get();
-        let is_selected = position.selected.as_ref() == Some(key) && position.hidden.is_none();
+        let active = position.selected.as_ref() == Some(key);
+        let is_selected = active && position.hidden.is_none();
         let menu_key = key.clone();
         let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
         let drawn = bounds.clone();
@@ -322,6 +323,18 @@ impl Workspace {
                     .absolute()
                     .inset_0(),
             )
+            // A collapsed Project or Show all stands in for the active
+            // document. Mark it without selecting the container.
+            .when(active && position.hidden.is_some(), |v| {
+                v.child(
+                    div()
+                        .absolute()
+                        .left(px(1.))
+                        .size(px(ui::tokens::NOTICE_DOT))
+                        .rounded_full()
+                        .bg(theme.sidebar_dot()),
+                )
+            })
             // The row a menu acts on stays ringed while it is open (#1431).
             .when(self.menu_target(key), |v| {
                 v.child(
@@ -377,16 +390,6 @@ impl Workspace {
             },
             theme,
         ))
-        .when(hidden.is_some(), |v| {
-            v.child(
-                div()
-                    .absolute()
-                    .left(px(1.))
-                    .size(px(ui::tokens::NOTICE_DOT))
-                    .rounded_full()
-                    .bg(theme.sidebar_dot()),
-            )
-        })
         .child(ui::NavigationLabel(
             project.name.clone(),
             Some(self.tree_focus(&key, cx)),

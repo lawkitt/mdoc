@@ -148,6 +148,8 @@ pub(super) enum TabEvent {
     /// A refused Copy for AI's step, from its notice or the Share tab: the
     /// window runs it unless the document is kept from AI.
     CopyStep(crate::review::refusal::Step),
+    /// The user asked to see this document's Inspector.
+    ShowInspector,
     ToggleTheme,
     /// "💬 N" or "Hidden text (N)" was switched: app-wide, so every tab's
     /// Source follows and Settings keeps it.

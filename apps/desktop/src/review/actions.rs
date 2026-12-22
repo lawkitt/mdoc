@@ -288,10 +288,7 @@ impl DocumentView {
         if self.inspector == crate::document::Inspector::Notes {
             self.inspector = crate::document::Inspector::Review;
         }
-        self.set_panel_aside(false);
-        if !self.replacements_open() {
-            self.toggle_replacements_panel(window, cx);
-        }
+        self.show_replacements_panel(window, cx);
     }
     pub(crate) fn replacements_open(&self) -> bool {
         self.pii.mapping.open

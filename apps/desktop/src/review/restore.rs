@@ -302,9 +302,7 @@ impl DocumentView {
     /// The Inspector open on Review.
     fn show_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inspector = Inspector::Review;
-        if !self.replacements_open() {
-            self.toggle_replacements_panel(window, cx);
-        }
+        self.show_replacements_panel(window, cx);
     }
     /// Replace the clipboard text with this tab's aliases:
     /// the Project's names, or the tab's own mapping. Exact known names only.

@@ -183,15 +183,17 @@ impl Sidebar {
         };
         // Once the rail has folded, the Inspector can shrink below its
         // preferred width to keep two readable pages side by side.
-        let pair_fits = panel.as_ref().is_none_or(|panel| {
+        let fits_with_narrow_inspector = panel.as_ref().is_some_and(|panel| {
             window_width - (panel.width)(window_width, Some(0.)) >= 2. * MIN_TEXT
         });
-        let least =
-            if pair && (pair_fits || beside(window_width) >= crate::document::SIDE_BY_SIDE_WIDTH) {
-                2. * MIN_TEXT
-            } else {
-                MIN_TEXT
-            };
+        let least = if pair
+            && (fits_with_narrow_inspector
+                || beside(window_width) >= crate::document::SIDE_BY_SIDE_WIDTH)
+        {
+            2. * MIN_TEXT
+        } else {
+            MIN_TEXT
+        };
         // One point for the expanded card's leading rule.
         self.most = Some(window_width - least - 1.);
         self.rail_fits = beside(window_width - RAIL) >= least;

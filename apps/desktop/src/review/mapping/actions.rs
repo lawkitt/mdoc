@@ -24,15 +24,11 @@ impl DocumentView {
     /// View › Go to Names: the Names list, opened if needed, takes the keys
     /// on the row it was on, else its first; wherever they were.
     pub(crate) fn go_to_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_original(window, cx);
-        self.set_panel_aside(false);
         if !self.can_show_replacements() {
             return;
         }
         self.inspector = crate::document::Inspector::Review;
-        if !self.replacements_open() {
-            self.toggle_replacements_panel(window, cx);
-        }
+        self.show_replacements_panel(window, cx);
         self.pii.dismiss_popup();
         self.pii.mapping.landing.get_or_insert(0);
         window.focus(&self.pii.mapping.focus, cx);
@@ -43,18 +39,20 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Hidden behind the Original or the sidebar, an open panel only
-        // needs the text.
-        let hidden = self.replacements_open() && !self.panel_drawn();
-        self.set_panel_aside(false);
-        self.leave_original(window, cx);
-        if hidden && self.panel_drawn() {
-            return;
-        }
-        if self.pii.mapping.open {
+        if self.panel_drawn() {
             self.close_replacements(window, cx);
         } else {
-            self.pii.mapping.open_panel(window.focused(cx));
+            self.show_replacements_panel(window, cx);
+        }
+    }
+    pub(in crate::review) fn show_replacements_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = !self.replacements_open();
+        self.open_inspector(window, cx);
+        if opening {
             self.pii.reviewing = true;
             self.sync_annotations(cx);
             // The search is drawn on Names alone; on Share or Notes the
@@ -67,16 +65,16 @@ impl DocumentView {
             };
             window.focus(&focus, cx);
         }
-        cx.notify();
     }
-    /// Open the Inspector without starting a review: its Notes tab needs
-    /// none, and Pseudonymize still scans on its first click.
+    /// An explicit request, including Notes, which needs no review. Passive
+    /// scans and tab switches leave the window's Focus mode alone.
     pub(crate) fn open_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_original(window, cx);
         self.set_panel_aside(false);
         if !self.pii.mapping.open {
             self.pii.mapping.open_panel(window.focused(cx));
         }
+        cx.emit(crate::workspace::TabEvent::ShowInspector);
         cx.notify();
     }
     /// Stop the running scan. With nothing found or applied yet, also leave

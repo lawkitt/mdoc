@@ -341,6 +341,14 @@ impl Workspace {
             TabEvent::CopyStep(step) => {
                 self.run_tab_step(id, *step, window, cx);
             }
+            TabEvent::ShowInspector
+                if id == self.tabs.active()
+                    && !self.showing_overview(cx)
+                    && self.sidebar.focus() =>
+            {
+                // Keep the focus the document just assigned to its Inspector.
+                self.sidebar.toggle_focus();
+            }
             TabEvent::ToggleTheme => self.cycle_theme(window, cx),
             TabEvent::SourceDisplay(display) => {
                 let display = *display;

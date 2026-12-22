@@ -185,7 +185,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.capture_with("compare-waits", json!({"viewport": [720., 480.]}))?;
     d.resize(1100., 760.)?;
     restore(d)?;
-    // Or the panel takes the room.
+    // Explicitly show the Inspector from Focus while comparing.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     d.capture_with("compare-waits-panel", json!({}))?;
     // A wide Inspector yields to the pair as the window shrinks.

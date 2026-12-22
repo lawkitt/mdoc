@@ -267,6 +267,9 @@ fn undo_to(d: &mut Driver, view: &Entity<DocumentView>, before: u64) -> Result<(
 /// The keys in the Names list: on a place, then on the first name.
 fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     let before = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    // Go to Names from Focus, with the Inspector already wanted.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     for (scene, key) in [
         ("names-keys-place", None),
         ("names-keys", Some("secondary-up")),
