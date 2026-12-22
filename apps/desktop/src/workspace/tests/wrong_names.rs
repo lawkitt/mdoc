@@ -2264,7 +2264,7 @@ impl Run<'_> {
         view: &Entity<DocumentView>,
     ) -> Result<(), String> {
         let (nothing, reason) = view.read_with(self.cx, |view, _| {
-            let reason = view.copy_refusal.as_ref().map(|r| r.reason.clone());
+            let reason = view.copy_refusal.as_ref().map(|r| r.reason());
             (view.shows_nothing(), reason)
         });
         let Some(reason) = reason.filter(|_| nothing && !self.reopening) else {

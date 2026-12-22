@@ -7580,15 +7580,15 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
         ],
         "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced." => {
             &[
-                "Буфер обмена · {source} · Имена, которые остались бы видны в составе других имён ({left}). Ничего не заменено, содержимое буфера не изменено.",
-                "Nombres de {source} que seguirían visibles en el portapapeles como parte de otros nombres ({left}). No se ha sustituido nada y el portapapeles sigue igual.",
-                "Nomes de {source} que continuariam visíveis como parte de outros nomes na área de transferência ({left}). Nada foi substituído e o conteúdo não foi alterado.",
-                "Noms de {source} qui resteraient visibles dans le presse-papiers comme parties d’autres noms ({left}). Aucun remplacement effectué. Contenu inchangé.",
-                "Namen aus {source}, die als Teil anderer Namen in der Zwischenablage sichtbar blieben ({left}). Nichts wurde ersetzt. Die Zwischenablage ist unverändert.",
-                "剪贴板中来自{source}的 {left} 个名称仍会作为其他名称的一部分显示。未进行任何替换，剪贴板内容未更改。",
-                "クリップボードで {source} の名前 {left} 件がほかの名前の一部として見えてしまいます。置換は行われず、クリップボードの内容は変更されていません。",
-                "क्लिपबोर्ड में {source} के ऐसे नाम जो दूसरे नामों के हिस्से के रूप में दिखाई देते रहते ({left})। कोई नाम नहीं बदला गया। क्लिपबोर्ड की सामग्री पहले जैसी है।",
-                "클립보드에서 {source}의 이름 {left}개가 다른 이름의 일부로 남아 그대로 보일 수 있습니다. 아무것도 바꾸지 않았으며 클립보드 내용은 그대로입니다.",
+                "Имена из «{source}», которые остались бы видны полностью или частично в буфере обмена ({left}). Ничего не заменено, содержимое буфера не изменено.",
+                "Nombres de {source} que seguirían visibles total o parcialmente en el portapapeles ({left}). No se ha sustituido nada y el portapapeles sigue igual.",
+                "Nomes de {source} que continuariam visíveis por inteiro ou em parte na área de transferência ({left}). Nada foi substituído e o conteúdo não foi alterado.",
+                "Noms de {source} qui resteraient visibles en tout ou en partie dans le presse-papiers ({left}). Aucun remplacement effectué. Contenu inchangé.",
+                "Namen aus {source}, die in der Zwischenablage ganz oder teilweise sichtbar blieben ({left}). Nichts wurde ersetzt. Die Zwischenablage ist unverändert.",
+                "剪贴板中来自{source}的 {left} 个名称仍会全部或部分可见。未进行任何替换，剪贴板内容未更改。",
+                "クリップボードで {source} の名前 {left} 件の全体または一部が見えてしまいます。置換は行われず、クリップボードの内容は変更されていません。",
+                "क्लिपबोर्ड में {source} के ये नाम पूरे या आंशिक रूप से दिखाई देते रहते ({left})। कोई नाम नहीं बदला गया। क्लिपबोर्ड की सामग्री पहले जैसी है।",
+                "클립보드에서 {source}의 이름 {left}개가 전부 또는 일부 보일 수 있습니다. 아무것도 바꾸지 않았으며 클립보드 내용은 그대로입니다.",
             ]
         }
         "mdoc couldn't record the names this would send, so the clipboard is unchanged. Try again." => {

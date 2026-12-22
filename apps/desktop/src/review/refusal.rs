@@ -7,7 +7,7 @@
 //! pending names as Apply does and then asks Copy for AI, whose readiness
 //! check (`Vault::text_for_ai`) decides what leaves.
 
-use super::text::{self, reason};
+use super::text;
 use crate::shelf::{Readiness, ShelfDocument};
 
 /// The one step that resolves a refusal.
@@ -42,11 +42,43 @@ impl Step {
 /// A refused Copy for AI: why, and what resolves it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Refusal {
-    pub reason: String,
+    reason: Reason,
     pub step: Option<Step>,
 }
 
+// Keep the inputs while the notice is visible. Changing language must
+// redraw its explanation along with its title and action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Reason {
+    Message(&'static str),
+    Document {
+        readiness: Readiness,
+        scanned: bool,
+        failed: bool,
+        in_project: bool,
+    },
+    PartlyHidden {
+        wording: String,
+        alias: String,
+    },
+    AliasIsName(String),
+}
+
 impl Refusal {
+    pub(crate) fn reason(&self) -> String {
+        match &self.reason {
+            Reason::Message(key) => crate::i18n::t(key).into(),
+            Reason::Document {
+                readiness,
+                scanned,
+                failed,
+                in_project,
+            } => text::reason(*readiness, *scanned, *failed, *in_project),
+            Reason::PartlyHidden { wording, alias } => text::partly_hidden(wording, alias),
+            Reason::AliasIsName(alias) => text::alias_is_a_name(alias),
+        }
+    }
+
     /// The refusal of a document in `readiness`, as one outside a Project
     /// ([`Self::of_row`] tells). `failed`: its last write failed, so the
     /// check can't see its text.
@@ -62,7 +94,12 @@ impl Refusal {
 
     fn of_document(readiness: Readiness, scanned: bool, failed: bool, in_project: bool) -> Self {
         Self {
-            reason: reason(readiness, scanned, failed, in_project),
+            reason: Reason::Document {
+                readiness,
+                scanned,
+                failed,
+                in_project,
+            },
             step: Step::of(readiness, scanned),
         }
     }
@@ -71,7 +108,7 @@ impl Refusal {
     /// storage failure, which no review step resolves.
     pub(crate) fn unrecorded() -> Self {
         Self {
-            reason: text::HANDOFF_UNRECORDED.into(),
+            reason: Reason::Message(text::HANDOFF_UNRECORDED),
             step: None,
         }
     }
@@ -79,7 +116,7 @@ impl Refusal {
     /// A document kept from AI: no step on desktop changes that.
     pub(crate) fn excluded() -> Self {
         Self {
-            reason: text::EXCLUDED_FROM_AI.into(),
+            reason: Reason::Message(text::EXCLUDED_FROM_AI),
             step: None,
         }
     }
@@ -90,15 +127,15 @@ impl Refusal {
     pub(crate) fn naming(self, written_out: Option<mdoc_vault::WrittenOut>) -> Self {
         match written_out {
             Some(mdoc_vault::WrittenOut::PartlyHidden { wording, alias }) => Self {
-                reason: text::partly_hidden(&wording, &alias),
+                reason: Reason::PartlyHidden { wording, alias },
                 step: None,
             },
             Some(mdoc_vault::WrittenOut::AsAlias { alias }) => Self {
-                reason: text::alias_is_a_name(&alias),
+                reason: Reason::AliasIsName(alias),
                 step: None,
             },
             Some(mdoc_vault::WrittenOut::Whole { .. }) => Self {
-                reason: text::REOPEN_TO_REVIEW.into(),
+                reason: Reason::Message(text::REOPEN_TO_REVIEW),
                 step: None,
             },
             _ => self,
@@ -115,7 +152,7 @@ impl Refusal {
             return Self::of(Readiness::NotReviewed, false, false);
         }
         Self {
-            reason: text::NO_NAMES_REPLACED.into(),
+            reason: Reason::Message(text::NO_NAMES_REPLACED),
             step: None,
         }
     }

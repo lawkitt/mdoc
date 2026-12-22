@@ -35,15 +35,16 @@ for names, translations in re.findall(row, catalog):
 
 base = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
 diff = subprocess.check_output(
-    ["git", "diff", "--no-ext-diff", "--no-color", "--dst-prefix=b/", "-U0",
+    ["git", "diff", "--no-ext-diff", "--no-color", "--dst-prefix=b/", "--diff-filter=d", "-U0",
      "--end-of-options", base, "--", str(root)],
     encoding="utf-8",
 )
 changed = {}
+path = None
 for line in diff.splitlines():
-    if line.startswith("+++ b/"):
-        path = Path(line[6:])
-    elif line.startswith("@@ "):
+    if line.startswith("+++ "):
+        path = Path(line[6:]) if line.startswith("+++ b/") else None
+    elif path is not None and line.startswith("@@ "):
         start, length = re.search(r"\+(\d+)(?:,(\d+))?", line).groups()
         lines = range(int(start), int(start) + int(length or 1))
         changed.setdefault(path, set()).update(lines)

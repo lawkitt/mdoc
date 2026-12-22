@@ -144,7 +144,7 @@ fn leaves(
 ) -> (usize, Option<String>, String) {
     written(cx);
     before(cx);
-    let refused = copy_for_ai(view, cx).map(|refusal| refusal.reason);
+    let refused = copy_for_ai(view, cx).map(|refusal| refusal.reason());
     let left = view.read_with(cx, |view, cx| view.names_not_replaced(cx));
     (left, refused, clipboard(cx))
 }
@@ -527,7 +527,7 @@ fn a_copy_refused_for_a_name_hidden_in_part_says_how_to_hide_it(cx: &mut TestApp
     assert_eq!(shorter, "Dee paid 12 Harbour Street, ADDRESS_1 today.");
     let refusal = copy_for_ai(&view, cx).expect("refused");
     assert_eq!(
-        refusal.reason,
+        refusal.reason(),
         "“12 Harbour Street, Leeds” is only partly hidden. Choose Review again on ADDRESS_1, \
          then select all of it and replace it."
     );
@@ -575,7 +575,7 @@ fn a_copy_refused_for_a_name_the_review_does_not_show_says_to_reopen(cx: &mut Te
     let view = active(&tabs, cx);
     let refusal = copy_for_ai(&view, cx).expect("refused");
     assert_eq!(
-        refusal.reason,
+        refusal.reason(),
         "A name its Project knows is still written out. Close and reopen the document to \
          review it."
     );
