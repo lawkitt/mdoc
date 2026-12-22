@@ -24,4 +24,18 @@ impl App {
     pub(crate) fn leaves_a_doubtful_mention_out(self) -> bool {
         self == Self::Desktop
     }
+
+    /// Lines 9 and 10, a mark on a selection. Desktop: refused when it cuts
+    /// a word or part of a proposal, or covers a replaced name. Phone: its
+    /// ends go to whole words where that leaves a name to hide; otherwise it
+    /// is marked as selected.
+    pub(crate) fn marks_loosely(self) -> bool {
+        self == Self::Phone
+    }
+
+    /// Line 11, a mark on a wording taken off as Not a name. Desktop: in the
+    /// category mdoc guesses. Phone: in the one the wording had.
+    pub(crate) fn marks_again_in_the_old_category(self) -> bool {
+        self == Self::Phone
+    }
 }

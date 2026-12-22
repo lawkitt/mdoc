@@ -22,8 +22,8 @@ use crate::{
     App, CoreError,
     kept_exits::KeptExits,
     review::{
-        PlanError, Replacing, Reverted, Reverting, apply_all_plans, keep_shifted,
-        not_a_name_shifted, occurrences,
+        PlanError, Replacing, Reverted, Reverting, apply_all_plans, keep_shifted, mark_target,
+        marked_category, not_a_name_shifted, occurrences,
     },
 };
 pub use history::StepKind;
@@ -723,23 +723,15 @@ impl ReviewText {
         range: Range<usize>,
         picked: Option<Category>,
     ) -> Result<Range<usize>, CoreError> {
-        let range = match self.text.get(range.clone()) {
-            Some(_) => self
-                .review
-                .selection_target(&self.text, range.clone())
-                .unwrap_or(range),
-            None => range,
-        };
         let source = self.text.clone();
-        let wording = source
-            .get(range.clone())
-            .ok_or_else(|| CoreError::invalid("The selection is not in the text."))?;
-        let category = match self.review.proposed_wording_category(wording) {
-            Some(category) => category,
-            None => picked.unwrap_or_else(|| mdoc_detect::guess_category(&source, range.clone())),
-        };
+        if source.get(range.clone()).is_none() {
+            return Err(CoreError::invalid("The selection is not in the text."));
+        }
         // Checked first, so a refused selection makes no step.
-        Review::validate_manual(&source, range.clone()).map_err(CoreError::review)?;
+        let range =
+            mark_target(App::Phone, &self.review, &source, range).map_err(CoreError::review)?;
+        let wording = &source[range.clone()];
+        let category = marked_category(App::Phone, &self.review, &source, range.clone(), picked);
         let step = Step::new(
             StepKind::Mark,
             wording,

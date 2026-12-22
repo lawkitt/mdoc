@@ -5,9 +5,11 @@
 //! step made.
 pub mod follow;
 mod mapping;
+mod marks;
 mod replace;
 
 pub use mapping::{Applying, MappingAction, MappingError, Reach, Staged, stage};
+pub use marks::{mark_category, mark_target, marked_category};
 pub use replace::{
     PlanError, Replacing, Reverted, Reverting, apply_all_plans, carried, keep_shifted,
     not_a_name_shifted, occurrences,

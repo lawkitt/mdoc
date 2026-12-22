@@ -9,9 +9,11 @@ use super::{
 use crate::document::DocumentView;
 use gpui::{App, Context, FocusHandle, Focusable, Window, px};
 use mdoc_pii::{Category, IdentitySnapshot, Review, tracking::ReplacementPlan};
+use mdoc_session::App as Core;
 use mdoc_session::review::{
     Replacing,
     follow::{Travel, after_travel},
+    mark_category, mark_target, marked_category,
 };
 use mdoc_store::settings;
 use std::ops::Range;
@@ -570,20 +572,13 @@ impl DocumentView {
             && self.has_pii_review()
             && !self.pii.scanning()
             && self.can_copy_markdown())
-        .then(|| self.pii.review.manual_target(editor.text(), selection))
+        .then(|| mark_target(Core::Desktop, &self.pii.review, editor.text(), selection))
     }
     /// The category Replace gives `range`, and whether another can be
     /// picked: a proposed wording keeps its own (the popup corrects it),
     /// new wording takes a guess.
     pub(super) fn manual_category(&self, source: &str, range: Range<usize>) -> (Category, bool) {
-        match self
-            .pii
-            .review
-            .proposed_wording_category(&source[range.clone()])
-        {
-            Some(category) => (category, false),
-            None => (mdoc_detect::guess_category(source, range), true),
-        }
+        mark_category(&self.pii.review, source, range)
     }
     /// Offer "Replace · Person ▾" beside the settled editor selection.
     pub(crate) fn sync_selection_action(&mut self, cx: &mut Context<Self>) {
@@ -672,10 +667,8 @@ impl DocumentView {
         };
         self.pii.selection_menu = None;
         let source = self.editor.read(cx).text().to_owned();
-        let guess = mdoc_detect::guess_category(&source, range.clone());
-        let (_, pickable) = self.manual_category(&source, range.clone());
-        let picked = picked.filter(|_| pickable);
-        let category = picked.unwrap_or(guess);
+        let review = &self.pii.review;
+        let category = marked_category(Core::Desktop, review, &source, range.clone(), picked);
         let before = self.editor.read(cx).history_id();
         let overlaps = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
         // The proposals outside the place, each where it stands and whose
