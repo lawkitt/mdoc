@@ -106,8 +106,11 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   move.
 - A new name is linked to the one group there that holds a wording it
   brings (Decisions 3, 21, 63), to the holder itself, so an Unmerge takes
-  both. Where that would join people who stood apart at either end, it is
-  not linked (`matched` and `links` in `admit.rs`).
+  both. It matches none where groups apart there hold its wordings, or
+  where another incoming name, apart from it at the source, brings that
+  same wording. A name with no holder of its own goes with its group from
+  the source, unless that group's names match several there (`matched` and
+  `links` in `admit.rs`).
 - No new name is linked into a group of another category (Decision 73):
   it arrives unlinked and keeps its category, and `name_wordings`
   answers a wording it shares with that group with the holder of the

@@ -90,8 +90,9 @@ document is still the owner's ([names-commit.md](names-commit.md)).
 - A review refuses a merge of two categories too (Decision 48); Same as
   for one mention stays allowed.
 - `name_wordings` makes no name for a wording that two names showing apart
-  hold (`Several`, Decision 46): the mention stays a proposal under no
-  name until the user picks one or New alias.
+  hold (`Several`, Decision 46), unless the user chose one of them for it
+  ([names-wordings.md](names-wordings.md)): the mention stays a proposal
+  under no name until the user picks one or New alias.
 - An occurrence whose mark Undo took back is not asked: its name comes
   back ([names-actions.md](names-actions.md), Undo; Decision 71).
 - The review, not the table, decides that a wording is a form of a known

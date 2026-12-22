@@ -434,6 +434,7 @@ fn a_finished_removal_refuses_a_late_save() {
     drop(crashing);
     let late = reader.update_document_at(&old.id, None, old.content_revision, |_| {});
     assert!(matches!(late, Err(VaultError::NotFound { .. })));
+    assert!(reader.documents().iter().all(|d| d.id != old.id));
     assert!(!crate::manifest::document_path(&root, &ids.document).exists());
 }
 
