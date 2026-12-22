@@ -632,6 +632,12 @@ fn vault_writes(text: &str) -> Vec<(String, String)> {
         CORE_WRITES.join("|")
     ))
     .unwrap();
+    // A job body with a common name, imported, would be called by that name
+    // alone: the import counts as a write, so it is called by its module.
+    let import =
+        regex::Regex::new(r"\buse\s[^;]*\b(?:projects|reply_box)::[^;]*\b(change|save)\b[^;]*;")
+            .unwrap();
+    let imported = (import.captures_iter(text)).map(|at| ("use".to_string(), at[1].to_string()));
     let function = regex::Regex::new(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)").unwrap();
     (call.captures_iter(text))
         .filter(|at| !(at.get(1)).is_some_and(|name| NOT_THE_VAULT.contains(&name.as_str())))
@@ -646,6 +652,7 @@ fn vault_writes(text: &str) -> Vec<(String, String)> {
             let method = at.get(2).or(at.get(4)).or(at.get(5)).unwrap();
             (within, method.as_str().to_string())
         })
+        .chain(imported)
         .collect()
 }
 
@@ -661,7 +668,9 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
                 mdoc_session::projects::change(store, id, &change);\n    \
                 save_text(App::Desktop, store, id, &text, also);\n    \
                 jobs::undo_move(App::Desktop, store, &undo, None, &[]);\n    \
-                session.save_into_vault(vault);\n}\n";
+                session.save_into_vault(vault);\n}\n\
+                use mdoc_session::projects::change;\n\
+                use mdoc_session::{App, reply_box::{ReplyBox, save}};\n";
     assert_eq!(
         vault_writes(text),
         [
@@ -673,6 +682,8 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
             ("sneaky".to_string(), "save_text".to_string()),
             ("sneaky".to_string(), "undo_move".to_string()),
             ("sneaky".to_string(), "save_into_vault".to_string()),
+            ("use".to_string(), "change".to_string()),
+            ("use".to_string(), "save".to_string()),
         ]
     );
 }

@@ -269,6 +269,16 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Give `id` the category `category` as the mapping panel does (tests).
+    #[cfg(test)]
+    pub(crate) fn categorize_identity(
+        &mut self,
+        id: u64,
+        category: Category,
+        cx: &mut Context<Self>,
+    ) {
+        self.change_mapping(MappingAction::Category(id, category), cx);
+    }
     /// Same as `target` on every proposed mention of `wording`, as the card
     /// does (tests).
     #[cfg(test)]

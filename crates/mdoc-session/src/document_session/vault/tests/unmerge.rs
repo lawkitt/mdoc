@@ -328,3 +328,38 @@ fn a_document_that_knows_one_of_two_merged_names_follows_their_unmerge() {
     session.save_into_vault(vault.clone()).unwrap();
     each_shows(&reopened(&vault, &id).1, &own, "reopened");
 }
+
+/// Ann was merged into Bob here and unmerged in the names list, and the
+/// letter has not followed yet: it still shows her as Bob. Picking the
+/// category he has already is a step on the phones all the same, since the
+/// mention's words leave Ann's name for his; once nothing was unmerged, it is
+/// none (line 38 of #1963's list).
+#[test]
+fn a_category_picked_again_is_a_step_only_after_an_unmerge_elsewhere() {
+    for unmerged in [true, false] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let letter = session("Ann met Bob. Ann left.", "Letter");
+        (letter.join_project(vault.clone(), project.clone())).unwrap();
+        let view = propose(&letter, &["Ann", "Bob"]);
+        letter.save_into_vault(vault.clone()).unwrap();
+        let (from, into) = (nth(&view, "Ann", 0).1, nth(&view, "Bob", 0).1);
+        letter.review(ReviewAction::Link { from, into }).unwrap();
+        letter.review(ReviewAction::ReplaceAll).unwrap();
+        letter.save_into_vault(vault.clone()).unwrap();
+        if unmerged {
+            let ann = name_id(&vault, &project, "Ann");
+            vault.unmerge_name(project, ann).unwrap();
+        }
+        let shown = in_order(&letter.snapshot().unwrap()).swap_remove(0);
+        let again = ReviewAction::SetCategory {
+            mention: shown.id,
+            scope: Scope::All,
+            category: shown.category,
+        };
+        let undo = letter.review(again).unwrap().undo_step.unwrap().kind;
+        let step = undo == crate::document_session::StepKind::Category;
+        assert_eq!(step, unmerged, "{undo:?}");
+    }
+}
