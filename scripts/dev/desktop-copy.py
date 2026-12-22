@@ -5,6 +5,7 @@ inconsistent catalog fields. With no base, check local edits only.
 Advisory only: dynamic keys need human review, and English fallbacks
 and diagnostic text may be intentional.
 """
+import json
 import re
 import subprocess
 import sys
@@ -58,7 +59,7 @@ for name in subprocess.check_output(
 
 # Skip comments and Rust literals that could throw off the next quote.
 tokens = re.compile(
-    r"""//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])'|r(?P<hash>#+)".*?"(?P=hash)|"""
+    r"""//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])'|\br(?P<hash>#*)"(?P<raw>.*?)"(?P=hash)|"""
     + rf"(?P<wording>{literal})",
     re.DOTALL,
 )
@@ -69,13 +70,15 @@ for path, lines in changed.items():
         continue
     source = path.read_text(encoding="utf-8")
     for match in tokens.finditer(source):
-        if match["wording"] is None:
+        if match["wording"] is None and match["raw"] is None:
             continue
         number = source.count("\n", 0, match.start()) + 1
         span = range(number, number + match[0].count("\n") + 1)
         if lines is not None and lines.isdisjoint(span):
             continue
         text = re.sub(r"\\\n\s*", "", match[0])
+        if match["raw"] is not None:
+            text = json.dumps(match["raw"], ensure_ascii=False)
         prefix = source[max(0, match.start() - 100):match.start()].rstrip()
         if not re.search("[a-zA-Z]", text):
             continue
