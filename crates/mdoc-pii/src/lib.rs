@@ -23,6 +23,7 @@ pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials
 pub mod restore;
 pub mod saved;
 pub mod selection;
+mod structure;
 mod syntax;
 pub mod tracking;
 mod uncertain;
@@ -43,6 +44,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+use structure::Structure;
 use syntax::{plain_text_span, protected_syntax};
 use tracking::{Applied, Assignment, ReplacementPlan, Step, Tracking};
 
@@ -330,7 +332,12 @@ fn safe_span(value: &str) -> bool {
 /// a link's own bracket. An email address may start with `_`
 /// ("_roman@…", #412) where that `_` is no emphasis delimiter, or with
 /// the `\` of an escaped one ("\_roman@…", #746).
-fn detected_span(source: &str, markup: &[view::InlineMarkup], detection: &Detection) -> bool {
+fn detected_span(
+    structure: &Structure<'_>,
+    markup: &[view::InlineMarkup],
+    detection: &Detection,
+) -> bool {
+    let source = structure.source();
     let range = &detection.range;
     // Found whole by its parts or its label, so text may follow its last line.
     let whole = (detection.recognizer == Recognizer::Span
@@ -351,7 +358,7 @@ fn detected_span(source: &str, markup: &[view::InlineMarkup], detection: &Detect
         && !(url && (value.contains("](") || value.contains("][")))
         && !outside_value_syntax(source, markup, range).contains(['<', '>'])
         && view::wrapped_value(source, range, whole)
-        && plain_text_span(source, markup, range.clone())
+        && plain_text_span(structure, markup, range.clone())
 }
 /// `range` of `source` without the formatting detection reads as text.
 fn outside_value_syntax(
@@ -1439,6 +1446,7 @@ impl Review {
         });
         let protected = protected_syntax(source);
         let markup = view::inline_markup(source);
+        let structure = Structure::new(source);
         // Applied replacements and alias text (generated or custom) are this
         // review's own output; a rescan must not alias them again.
         let mut applied: Vec<_> = self
@@ -1472,18 +1480,14 @@ impl Review {
             // one whose emphasis ends inside it ("__init__@…", "___a_@…__"
             // keeps "_a_@…"; #746).
             if detection.category == Category::Email && text.starts_with('_') {
-                let outer = syntax::emphasis_delimiters_at(
-                    source,
-                    detection.range.start,
-                    detection.range.end,
-                );
+                let outer = structure.emphasis_at(detection.range.start, detection.range.end);
                 detection.range.start += outer.min(text.len());
             }
             // A known wording the exit's check found holds formatting of its
             // own; a scan's find never does.
-            let taken = detected_span(source, &markup, &detection)
+            let taken = detected_span(&structure, &markup, &detection)
                 && !syntax::crosses_syntax(&protected, &markup, source, &detection.range)
-                || !scan && syntax::whole_formatting(source, detection.range.clone());
+                || !scan && syntax::whole_formatting(&structure, detection.range.clone());
             if !taken || interval_conflict(&accepted, &detection.range) {
                 continue;
             }
@@ -1808,14 +1812,15 @@ impl Review {
     pub fn validate_manual(source: &str, range: Range<usize>) -> Result<&str, String> {
         let protected = protected_syntax(source);
         let markup = view::inline_markup(source);
+        let structure = Structure::new(source);
         source
             .get(range.clone())
             .filter(|value| {
                 manual_span(value)
                     && !protected.iter().any(|syntax| overlaps(&range, syntax))
-                    && plain_text_span(source, &markup, range.clone())
+                    && plain_text_span(&structure, &markup, range.clone())
                     || !value.contains(['|', '$'])
-                        && syntax::whole_formatting(source, range.clone())
+                        && syntax::whole_formatting(&structure, range.clone())
             })
             .ok_or_else(|| "Selection crosses Markdown formatting.".into())
     }

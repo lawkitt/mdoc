@@ -73,8 +73,8 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   (#1912), but never across two blocks; so does the review.
 - A Keep or Not a name excuses only matches wholly inside it, never
   `Northwind Medical` around a kept `Northwind`, nor what it passes over
-  (a link's target, a comment, a footnote label). One no longer on its own
-  words excuses nothing.
+  (link targets, comments, footnote labels). One off its own words isn't
+  saved; one off whole words excuses nothing.
 - A wording counts as written and in capitals (`ANNA PETROVA`), and so
   does a lone word of a person's wording of two or more words (`Anna`,
   `ANNA`). A lone word inside one of the document's replaced occurrences

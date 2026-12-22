@@ -108,6 +108,14 @@ fn a_known_wording_blocks_and_is_proposed_as_an_ai_reads_it() {
         "12  Harbour\tStreet, Leeds",
         "12 Har\u{ad}bour Street, Leeds",
         "12 Har\u{200b}bour Street, Leeds",
+        "12 Har\u{200e}bour Street, Leeds",
+        "12 Har\u{202a}bour Street, Leeds",
+        "12 Har\u{2067}bour Street, Leeds",
+        "12 Har\u{34f}bour Street, Leeds",
+        "12 Har\u{fe0f}bour Street, Leeds",
+        "12 Har&shy;bour Street, Leeds",
+        "12 Har&#8203;&zwnj;bour Street, Leeds",
+        "12 Har&#x200E;bour Street, Leeds",
         "12 Harbour[^1] Street, Leeds",
         "**12 HARBOUR STREET**, LEEDS",
     ] {
@@ -169,6 +177,10 @@ fn a_wording_is_never_read_across_blocks() {
         let id = letter(&vault, Some(&project), text, &[]);
         assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready, "{text:?}");
     }
+    // Nor is a list's marker a name's own dash.
+    let project = matter(&vault, Category::Organization, "Elm - Row Ltd");
+    let id = letter(&vault, Some(&project), "Dee met Elm\n- Row Ltd paid.", &[]);
+    assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready);
 }
 
 /// Where an alias can't stand, the refusal says which words and why.
@@ -197,6 +209,13 @@ fn a_place_no_alias_can_take_is_named() {
             "[Dee at 12 Harbour](https://x.invalid) Street, Leeds",
             ADDRESS,
             InTextCause::Link,
+        ),
+        (
+            Category::Organization,
+            "Elm Row LLP",
+            "Pay Elm Row ![LLP](x.png) now.",
+            "Elm Row LLP",
+            InTextCause::Formatting,
         ),
         (
             Category::Person,
@@ -281,6 +300,10 @@ fn a_mark_excuses_its_own_words_in_a_text_with_formatting() {
     ] {
         let id = letter(&vault, Some(&project), text, &[(marked, true)]);
         assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready, "{text:?}");
+        // A selection copied by hand is held to the names left.
+        let left = vault.known_identities(&id).unwrap();
+        let wordings = left.iter().flat_map(|name| &name.wordings).count();
+        assert_eq!(wordings, usize::from(marked == "Northwind"), "{text:?}");
     }
     let id = letter(&vault, None, "", &[]);
     let door = vault.names(&Owner::Document(id.clone())).unwrap();

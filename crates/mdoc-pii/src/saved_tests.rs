@@ -184,6 +184,18 @@ fn a_saved_review_holds_no_alias_and_no_wording() {
 /// names.md, forget (#1580's first scenario): a name forgotten after its review
 /// was saved comes back with no wording, and its replaced occurrence keeps
 /// its alias, which nothing takes off it.
+/// #2030: a Keep or Not a name whose range holds other words now would
+/// excuse those.
+#[test]
+fn a_mark_off_its_own_words_is_not_saved() {
+    let review = decided();
+    let saved = |text: &str| review.save_names(text).unwrap().exclusions;
+    assert_eq!(saved(SOURCE).len(), 2);
+    let kept = saved(&SOURCE.replace("Carl", "Emma"));
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].range, at("Dana", 0));
+}
+
 #[test]
 fn a_forgotten_name_comes_back_with_no_wording() {
     let review = decided();

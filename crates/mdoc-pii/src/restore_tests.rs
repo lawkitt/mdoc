@@ -1295,3 +1295,53 @@ fn a_forgotten_word_alias_hides_no_live_name() {
     let map = RestoreMap::from_names(vec![anna, carl]);
     assert_eq!(map.known_names("Anna signed."), 1);
 }
+
+/// The review of #2076: an accent is its letter's however it is written, and
+/// a web or email address is found by every spelling of it, never by one
+/// without a mark of its own.
+#[test]
+fn a_known_name_is_found_however_its_characters_are_written() {
+    use Category::{Email, Person, Url};
+    let page = "https://x.invalid/profile/ann_";
+    for (category, known, text, found) in [
+        (Person, "José García", "Jose&#769; García paid.", 1),
+        (Person, "José García", "Jos&#101;\u{301} García paid.", 1),
+        (Url, page, "See https://x.invalid/profile/&#97;nn_ now.", 1),
+        (
+            Url,
+            page,
+            "See https://x.invalid/pro\u{ad}file/ann_ now.",
+            1,
+        ),
+        (Url, page, "See https://x.invalid/profile/ann now.", 0),
+        (
+            Url,
+            "https://x.invalid/?a=1&b=2",
+            "https://x.invalid/?a=1&amp;b=2",
+            1,
+        ),
+        (
+            Email,
+            "ann.lee@\nx.invalid",
+            "Write ann.lee@x.invalid now.",
+            1,
+        ),
+        (
+            Email,
+            "ann.lee@x.invalid",
+            "Write ann.lee@\nx.invalid now.",
+            1,
+        ),
+        (
+            Email,
+            "ann\u{200b}.lee@x.invalid",
+            "To ann.lee@x.invalid.",
+            1,
+        ),
+    ] {
+        let name = crate::tests::view("N_1", category, &[known]);
+        let map = RestoreMap::from_names(vec![name]);
+        assert_eq!(map.known_names(text), found, "{known:?} in {text:?}");
+        assert_eq!(map.unmarked_places(text, &[]).len(), found, "{text:?}");
+    }
+}

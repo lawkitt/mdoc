@@ -84,13 +84,15 @@ pub fn words_target(
 pub fn words_bounds(source: &str, wording: Range<usize>, blocked: &[Range<usize>]) -> Range<usize> {
     let protected = syntax::protected_syntax(source);
     let markup = view::inline_markup(source);
+    let structure = crate::structure::Structure::new(source);
     let fits = |range: &Range<usize>| {
         let value = &source[range.clone()];
         !blocked.iter().any(|b| overlaps(b, range))
             && (super::manual_span(value)
                 && !protected.iter().any(|p| overlaps(p, range))
-                && syntax::plain_text_span(source, &markup, range.clone())
-                || !value.contains(['|', '$']) && syntax::whole_formatting(source, range.clone()))
+                && syntax::plain_text_span(&structure, &markup, range.clone())
+                || !value.contains(['|', '$'])
+                    && syntax::whole_formatting(&structure, range.clone()))
     };
     // A step that cuts into formatting or a wrapped line takes all of it.
     let folds = syntax::folded_breaks(source);
@@ -98,7 +100,7 @@ pub fn words_bounds(source: &str, wording: Range<usize>, blocked: &[Range<usize>
         if fits(&range) {
             return Some(range);
         }
-        let whole = syntax::around_formatting(source, range, &folds);
+        let whole = syntax::around_formatting(&structure, range, &folds);
         fits(&whole).then_some(whole)
     };
     let mut bounds = wording;

@@ -5,6 +5,7 @@ use super::{
     Category, Review,
     names::How,
     reading::{self, Part, Reading},
+    view::{self, View},
 };
 use std::{
     borrow::Cow,
@@ -578,7 +579,7 @@ impl RestoreMap {
     /// word, so "Ann" leaves "Annual" be. Text, unlike a title, keeps
     /// [`Self::pseudonymize`]'s whole words.
     pub fn mask_title(&self, title: &str) -> String {
-        let read = super::view::decoded(title);
+        let read = view::decoded(title);
         let text = read.as_ref();
         let reading = Reading::of(text);
         // The words alone last: formatting inside a wording hides nothing.
@@ -589,9 +590,9 @@ impl RestoreMap {
         for (index, identity) in self.identities.iter().enumerate() {
             let raw = matches!(identity.category, Category::Url | Category::Email);
             for original in &identity.originals {
-                let decoded = super::view::decoded(original);
+                let decoded = view::decoded(original);
                 let mut wordings = vec![decoded.to_string()];
-                if !raw && let Cow::Owned(read) = super::view::wording(original) {
+                if !raw && let Cow::Owned(read) = view::wording(original) {
                     wordings.push(read);
                 }
                 wordings.push(reading::flow(original).into_owned());
@@ -972,19 +973,18 @@ impl RestoreMap {
                 // Also the wording a reply restores ("Pellam Industries Inc"
                 // for "Pellam* *Industries Inc"), so restored text pasted
                 // back is masked again (#552).
-                if !raw && let Cow::Owned(read) = super::view::wording(original) {
+                if !raw && let Cow::Owned(read) = view::wording(original) {
                     spellings.push(read.into());
                 }
+                // A web or email address keeps each mark of its own.
                 if raw {
+                    let read = View::of_addresses(original).text;
+                    if read != **original {
+                        patterns.raw.push((read, index));
+                    }
                     patterns.raw.push((original.to_string(), index));
-                }
-                let read = super::view::decoded(original);
-                // A web or email address keeps each mark of its own: one
-                // that reads without some of them is found as written.
-                if !raw || references(&read, original) {
-                    spellings.push(read);
-                }
-                if !raw {
+                } else {
+                    spellings.push(view::decoded(original));
                     spellings.push(reading::flow(original));
                 }
                 // In capitals too: "ANNA PETROVA" is Anna Petrova.
@@ -1215,12 +1215,21 @@ impl Patterns {
         if self.texts.is_empty() {
             return found;
         }
-        if let Ok(raw) = aho_corasick::AhoCorasick::new(self.raw.iter().map(|(text, _)| text)) {
-            found.extend(
-                (raw.find_overlapping_iter(source))
-                    .map(|m| (m.start()..m.end(), self.raw[m.pattern().as_usize()].1))
-                    .filter(|(at, _)| super::exact_boundary(source, at, &source[at.clone()])),
-            );
+        if !self.raw.is_empty()
+            && let Ok(raw) = aho_corasick::AhoCorasick::new(self.raw.iter().map(|(text, _)| text))
+        {
+            let read = reading.addresses(source);
+            for text in std::iter::once(source).chain(read.map(|view| view.text.as_str())) {
+                found.extend(
+                    (raw.find_overlapping_iter(text))
+                        .map(|m| (m.start()..m.end(), self.raw[m.pattern().as_usize()].1))
+                        .filter(|(at, _)| super::exact_boundary(text, at, &text[at.clone()]))
+                        .map(|(at, owner)| match read {
+                            Some(view) if text != source => (view.source_range(at), owner),
+                            _ => (at, owner),
+                        }),
+                );
+            }
         }
         let words = aho_corasick::AhoCorasick::new(&self.texts).ok();
         for (part, text) in reading.parts() {
@@ -1243,19 +1252,6 @@ impl Patterns {
         }
         found
     }
-}
-
-/// Whether `read` is `original` with its character references decoded alone.
-fn references(read: &str, original: &str) -> bool {
-    let mut decoded = String::with_capacity(original.len());
-    let mut last = 0;
-    for (at, len, value) in super::view::references(original) {
-        decoded.push_str(&original[last..at]);
-        decoded.push_str(&value);
-        last = at + len;
-    }
-    decoded.push_str(&original[last..]);
-    decoded == read
 }
 
 /// Whether `text` is a category's bare token ("BANK").
@@ -1485,7 +1481,7 @@ pub enum WrittenOut {
 /// Why no alias can take a known name's place ([`WrittenOut::InText`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InTextCause {
-    /// Bold, a tag or other formatting starts or ends inside it.
+    /// Bold, a tag, an image or other formatting starts or ends inside it.
     Formatting,
     /// A link starts or ends inside it.
     Link,
@@ -2072,7 +2068,7 @@ impl Folded {
         };
         let mut apart = false;
         for (at, c) in text.char_indices() {
-            if invisible(c) {
+            if view::invisible(c) {
                 continue;
             }
             if c.is_whitespace() || matches!(c, '_' | '-' | '.' | '\u{2010}'..='\u{2015}') {
@@ -2105,21 +2101,6 @@ impl Folded {
         let breaks = (1..pattern.chars.len()).all(|k| !self.apart[at + k] || pattern.apart[k]);
         breaks.then(|| self.spans[at].start..self.spans[end - 1].end)
     }
-}
-
-/// A character a title shows as nothing.
-fn invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
 }
 
 #[cfg(test)]

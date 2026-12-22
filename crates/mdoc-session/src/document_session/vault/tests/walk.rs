@@ -128,7 +128,7 @@ const KNOWN: [(&str, &str, u32); 16] = [
         "A: early Bob|Bob = Alex met Bob. Alex Lee left. Alex sat. / A: back / A: keep Bob \
          / A: forget Bob / A: undo / A: redo",
         "Undo then Redo changes nothing",
-        2079,
+        2007,
     ),
     (
         "A: early Lee|Alex Lee = Alex met Bob. Alex Lee left. Alex sat. \
@@ -223,7 +223,7 @@ const KNOWN: [(&str, &str, u32); 16] = [
         "A: doc Dee met 12 Harbour Street, Leeds. / A: scan Dee / A: all / A: scan Leeds \
          / A: same Dee|Leeds / A: new Leeds / A: move",
         "an alias restores its own words",
-        2007,
+        2089,
     ),
     // A kept name loses its category when its letter moves, and its surname
     // is then no person's.

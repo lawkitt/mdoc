@@ -261,8 +261,8 @@ impl DiscoveryInput {
                 && (!self.url[*index] || manual(*index) || crate::web::whole(source, range))
                 && (manual(*index) || !shielded(range))
                 && (!crosses_syntax(&protected, &view.markup, source, range)
-                    && plain_text_span(source, &view.markup, range.clone())
-                    || whole_formatting(source, range.clone()))
+                    && plain_text_span(&reading.structure, &view.markup, range.clone())
+                    || whole_formatting(&reading.structure, range.clone()))
                 && !(self.mid_sentence[*index] && sentence_start(source, range.start))
                 // Bare initials are glued by a hyphen or period too
                 // ("JB-104"), never by a reference line's slash ("IDP/ms").

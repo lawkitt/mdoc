@@ -128,3 +128,79 @@ fn the_clipboard_never_cuts_a_link_or_bold_in_two() {
         );
     }
 }
+
+/// A letter that spells one name two ways goes where another letter spelled
+/// it so too: one name there, and the letter opens, takes text and saves.
+#[test]
+fn a_letter_with_two_spellings_of_a_name_moves_and_saves() {
+    use Category::{Address, Organization, Person};
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let spellings = [
+        (Organization, "Elm Row LLP", "Elm\nRow LLP", "Elm Row\nLLP"),
+        (
+            Organization,
+            "Elm Row LLP",
+            "Elm&nbsp;Row LLP",
+            "Elm\u{a0}Row LLP",
+        ),
+        (
+            Organization,
+            "Elm Row LLP",
+            "Elm *Row* LLP",
+            "Elm **Row** LLP",
+        ),
+        (
+            Address,
+            "12 Elm Row, Leeds",
+            "12 Elm\nRow, Leeds",
+            "12\nElm Row, Leeds",
+        ),
+        (Person, "Ann Lee", "Ann\nLee", "**Ann** Lee"),
+        (Person, "Ann Lee", "ANN LEE", "Ann\nLee"),
+        (Person, "Ann Lee", "[^Ann_Lee]", "Ann\nLee"),
+    ];
+    for (category, name, here, there) in spellings {
+        for from in [None, Some("Sale")] {
+            let case = format!("{here:?} beside {there:?}, from {from:?}");
+            let letter = |spelling: &str, project: Option<&str>| {
+                let letter = session(&format!("{name} paid. We told {spelling} so."), "Letter");
+                if let Some(project) = project {
+                    letter.join_project(vault.clone(), project.into()).unwrap();
+                }
+                let range = at(&letter.snapshot().unwrap().text, name, 0);
+                let found = Candidate {
+                    range,
+                    category,
+                    score: 0.9,
+                };
+                letter.add_candidates(vec![found]).unwrap();
+                letter.replace_all().unwrap();
+                letter.save_into_vault(vault.clone()).unwrap().id
+            };
+            let from = from.map(|name| vault.create_project(name.into()).unwrap().id);
+            let lease = vault.create_project("Lease".into()).unwrap().id;
+            letter(there, Some(&lease));
+            let id = letter(here, from.as_deref());
+            let moved =
+                |allowed| (vault.move_document(id.clone(), Some(lease.clone()), allowed)).unwrap();
+            if let crate::vault::MoveAnswer::Asks { names } = moved(Vec::new()) {
+                moved(names.into_iter().map(|name| name.id).collect());
+            }
+            let (letter, opened) = reopened(&vault, &id);
+            letter.save_into_vault(vault.clone()).unwrap();
+            assert!(vault.text_for_ai(id.clone()).is_ok(), "{case}");
+            let end = opened.text.len() as u64;
+            let end = TextRange { start: end, end };
+            letter.type_text(end, " More.".into()).unwrap();
+            letter
+                .save_into_vault(vault.clone())
+                .unwrap_or_else(|refused| panic!("{case}: {refused:?}"));
+            let (_, again) = reopened(&vault, &id);
+            assert!(again.text.ends_with(" More."), "{case}");
+            let names = table(&vault, mdoc_vault::Owner::Project(lease));
+            assert_eq!(names.len(), 1, "{case}: {names:?}");
+            assert_eq!(again.text.matches(&names[0].0).count(), 2, "{case}");
+        }
+    }
+}

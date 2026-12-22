@@ -13,6 +13,7 @@
 //! (`*Pellam* *Industries Inc*`), and inline `<sup>`/`<sub>` tags read as
 //! their inner text. Ordinals glue (`26<sup>th</sup>` reads `26th`);
 //! other superscripts/subscripts start a separate word (`Durnell<sup>1</sup>`).
+use crate::structure::Structure;
 use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
 
@@ -92,6 +93,14 @@ impl View {
             edits,
             markup,
         }
+    }
+
+    /// `source` with each `_` kept, as a web or email address writes it: it
+    /// may end in one of its own ("…/ann_").
+    pub(super) fn of_addresses(source: &str) -> Self {
+        let mut edits = rewrites(source, &[]);
+        edits.retain(|(range, _)| !source[range.clone()].starts_with('_'));
+        Self::apply(source, Vec::new(), edits)
     }
 
     /// Only this PR's emphasis gaps and ordinal tags, with the complete
@@ -246,8 +255,16 @@ pub fn as_read(text: &str) -> std::borrow::Cow<'_, str> {
     crate::reading::flow(text)
 }
 
+/// Whether `a` and `b` are one wording in two spellings, as an AI reads
+/// them, in capitals or in a footnote label too ("Ann_Lee").
+pub fn same_wording(a: &str, b: &str) -> bool {
+    let read = |text| crate::reading::as_label(&as_read(text)).to_lowercase();
+    a == b || read(a) == read(b)
+}
+
 /// Whether `range` still stands in `source` as whole words: a mark an Undo,
-/// an edit or a move left behind may not (#2030).
+/// an edit or a move left behind may not (#2030). Which words they were is
+/// checked when a review is saved, as a saved mark holds none.
 pub fn whole_words_at(source: &str, range: &Range<usize>) -> bool {
     source
         .get(range.clone())
@@ -274,38 +291,39 @@ pub(crate) fn unquoted(text: &str) -> std::borrow::Cow<'_, str> {
 /// The words of `text`, one paragraph, without its formatting; `None` where
 /// it has none. A literal mark ("Fennel*Orbit Ltd") is its text.
 fn unformatted(text: &str) -> Option<String> {
-    use markdown::mdast::Node;
     if !text.contains(['*', '_', '~', '`', '<', '[', '>']) || is_address(text) {
         return None;
     }
     let joined = unquoted(text);
-    let mut found = joined != text;
-    let root = markdown::to_mdast(&joined, &markdown::ParseOptions::gfm()).ok()?;
-    let [Node::Paragraph(_)] = root.children()?.as_slice() else {
-        return None;
-    };
-    let mut words = String::new();
-    let mut stack = vec![&root];
-    while let Some(node) = stack.pop() {
-        match node {
-            Node::Text(part) => words.push_str(&part.value),
-            Node::InlineCode(part) => words.push_str(&part.value),
-            Node::Break(_) => words.push(' '),
-            // A web address is a link written as its own text.
-            Node::Link(link) => {
-                let own =
-                    |at: &markdown::unist::Position| joined[at.start.offset..].starts_with('[');
-                found |= link.position.as_ref().is_some_and(own);
+    Structure::new(&joined).unformatted(joined != text)
+}
+
+/// Adds `text` to `words` as Markdown reads it: an escaped mark is the mark,
+/// a character reference its character.
+pub(super) fn push_unescaped(words: &mut String, text: &str) {
+    let mut at = 0;
+    while let Some(offset) = text[at..].find(['\\', '&']) {
+        let mark = at + offset;
+        words.push_str(&text[at..mark]);
+        let rest = &text[mark..];
+        at = match character_reference(rest).filter(|_| rest.starts_with('&')) {
+            Some((len, value)) => {
+                words.push_str(&value);
+                mark + len
             }
-            _ => {}
-        }
-        found |= matches!(
-            node,
-            Node::Emphasis(_) | Node::Strong(_) | Node::Delete(_) | Node::InlineCode(_)
-        );
-        stack.extend(node.children().into_iter().flatten().rev());
+            None if rest.starts_with('\\')
+                && rest[1..].starts_with(|c: char| c.is_ascii_punctuation()) =>
+            {
+                words.push_str(&rest[1..2]);
+                mark + 2
+            }
+            None => {
+                words.push_str(&rest[..1]);
+                mark + 1
+            }
+        };
     }
-    (found && !words.trim().is_empty()).then_some(words)
+    words.push_str(&text[at..]);
 }
 
 /// Whether `text` is one word with an "@", whose marks are its own.
@@ -435,24 +453,29 @@ fn rewrites(source: &str, markup: &[InlineMarkup]) -> Vec<(Range<usize>, String)
             && let Some((len, value)) = character_reference(&source[at..])
         {
             // A full-width form written as a reference reads as ASCII too.
-            let value = narrowed(value);
-            previous = value.chars().next_back();
-            out.push((at..at + len, value));
-            while chars.next_if(|&(i, _)| i < at + len).is_some() {}
+            let mut value = narrowed(value);
+            let mut end = at + len;
+            if value.chars().all(invisible) {
+                value.clear();
+                previous = before;
+            } else {
+                if let Some((after, marks)) = marks_at(source, end) {
+                    value = value.chars().chain(marks.chars()).nfc().collect();
+                    end = after;
+                }
+                previous = value.chars().next_back();
+            }
+            out.push((at..end, value));
+            while chars.next_if(|&(i, _)| i < end).is_some() {}
         } else if invisible(c) {
             out.push((at..at + c.len_utf8(), String::new()));
         } else if let Some(narrow) = halfwidth(c) {
             out.push((at..at + c.len_utf8(), narrow.to_string()));
-        } else if next.is_some_and(unicode_normalization::char::is_combining_mark) {
+        } else if let Some((end, marks)) = marks_at(source, at + c.len_utf8()) {
             // A letter and its combining marks, as NFC writes them
-            // ("Арте\u{308}м" reads "Артём").
-            let mut end = at + c.len_utf8();
-            while let Some((i, mark)) =
-                chars.next_if(|&(_, mark)| unicode_normalization::char::is_combining_mark(mark))
-            {
-                end = i + mark.len_utf8();
-            }
-            let composed: String = source[at..end].nfc().collect();
+            // ("Арте\u{308}м" reads "Артём", and so does "Арте&#776;м").
+            while chars.next_if(|&(i, _)| i < end).is_some() {}
+            let composed: String = std::iter::once(c).chain(marks.chars()).nfc().collect();
             if composed != source[at..end] {
                 previous = composed.chars().next_back();
                 out.push((at..end, composed));
@@ -460,6 +483,39 @@ fn rewrites(source: &str, markup: &[InlineMarkup]) -> Vec<(Range<usize>, String)
         }
     }
     out
+}
+
+/// The combining marks at `at` of `source`, written as themselves or as
+/// character references, invisible characters among them passed over: where
+/// they end, and the marks.
+fn marks_at(source: &str, at: usize) -> Option<(usize, String)> {
+    let mut marks = String::new();
+    let (mut end, mut next) = (at, at);
+    loop {
+        let rest = &source[next..];
+        let c = rest.chars().next();
+        let (len, value) = match c {
+            Some('&') => match character_reference(rest) {
+                Some((len, value)) => (len, value),
+                None => break,
+            },
+            Some(c) if !c.is_ascii() => (c.len_utf8(), c.to_string()),
+            _ => break,
+        };
+        next += len;
+        if value.chars().all(invisible) {
+            continue;
+        }
+        if !value
+            .chars()
+            .all(unicode_normalization::char::is_combining_mark)
+        {
+            break;
+        }
+        marks.push_str(&value);
+        end = next;
+    }
+    (end > at).then_some((end, marks))
 }
 
 /// Formatting wholly inside a value, with the source edits that read it
@@ -585,41 +641,19 @@ fn inline_markup_with(source: &str, check_roles: bool) -> Vec<InlineMarkup> {
         return out;
     }
     let mut protected = link_destinations(source);
-    let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) else {
-        return Vec::new();
-    };
-    let mut stack = vec![&root];
-    let mut openers = std::collections::HashSet::new();
-    let mut closers = std::collections::HashSet::new();
-    while let Some(node) = stack.pop() {
-        use markdown::mdast::Node;
-        if matches!(node, Node::Emphasis(_) | Node::Strong(_))
-            && let Some(pos) = node.position()
-        {
-            let width = if matches!(node, Node::Strong(_)) {
-                2
-            } else {
-                1
-            };
-            openers.extend(pos.start.offset..pos.start.offset + width);
-            closers.extend(pos.end.offset - width..pos.end.offset);
-        }
-        let opaque = match node {
-            Node::Code(_) | Node::InlineCode(_) => true,
-            Node::Html(html) => !["<sup>", "</sup>", "<sub>", "</sub>", "<u>", "</u>"]
-                .iter()
-                .any(|tag| html.value.eq_ignore_ascii_case(tag)),
-            _ => false,
-        };
-        if opaque && let Some(pos) = node.position() {
-            protected.push(pos.start.offset..pos.end.offset);
-        }
-        stack.extend(node.children().into_iter().flatten());
+    let structure = Structure::new(source);
+    let (openers, closers) = structure.emphasis();
+    protected.extend(structure.opaque(&["<sup>", "</sup>", "<sub>", "</sub>", "<u>", "</u>"]));
+    protected.sort_by_key(|r| r.start);
+    // How far those before each reach: a code block may hold a target.
+    let mut furthest = 0;
+    for range in &mut protected {
+        furthest = furthest.max(range.end);
+        range.end = furthest;
     }
     out.retain(|m| {
-        !protected
-            .iter()
-            .any(|p| p.start < m.range.end && m.range.start < p.end)
+        let before = protected.partition_point(|p| p.start < m.range.end);
+        !(before.checked_sub(1)).is_some_and(|last| m.range.start < protected[last].end)
             && (!check_roles || m.inner.is_some() || {
                 let run = source[m.range.clone()].chars().next().unwrap();
                 let width = source[m.range.clone()]
@@ -685,16 +719,22 @@ fn footnote_reference(source: &str, at: usize) -> Option<usize> {
         return None;
     }
     let end = at + 2 + len + 1;
-    let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+    if !source[end..].starts_with(':') {
+        return Some(end - at);
+    }
     // A definition may sit in a quote or a list item ("> [^1]: …").
-    let prefix = source[line_start..at].trim_matches([' ', '\t', '>']);
+    let mark = |c: char| c.is_ascii_digit() || " \t>-*+.)".contains(c);
+    let before = source[..at].trim_end_matches(mark);
+    if !before.is_empty() && !before.ends_with('\n') {
+        return Some(end - at);
+    }
+    let prefix = source[before.len()..at].trim_matches([' ', '\t', '>']);
     let item = prefix.strip_suffix(['.', ')']).unwrap_or(prefix);
-    let definition = (prefix.is_empty()
+    let definition = prefix.is_empty()
         || matches!(prefix, "-" | "*" | "+")
         || !item.is_empty()
             && item.len() < prefix.len()
-            && item.bytes().all(|b| b.is_ascii_digit()))
-        && source[end..].starts_with(':');
+            && item.bytes().all(|b| b.is_ascii_digit());
     (!definition).then_some(end - at)
 }
 
@@ -1132,6 +1172,9 @@ fn link_destinations(source: &str) -> Vec<Range<usize>> {
                 start += 1;
             }
         }
+        if (out.last()).is_some_and(|last: &Range<usize>| start < last.end) {
+            continue;
+        }
         let mut depth = 0;
         let mut end = start;
         while let Some(&byte) = bytes.get(end) {
@@ -1144,12 +1187,7 @@ fn link_destinations(source: &str) -> Vec<Range<usize>> {
             }
             end += 1;
         }
-        if out
-            .last()
-            .is_none_or(|last: &Range<usize>| last.end <= start)
-        {
-            out.push(start..end);
-        }
+        out.push(start..end);
     }
     out
 }
@@ -1517,12 +1555,23 @@ pub fn mojibake_space(after: &str) -> bool {
     })
 }
 
-/// Characters that only break a word for the eye or a renderer: the soft
-/// hyphen and zero-width spaces and joiners ("Ма\u{ad}рина" is "Марина").
-fn invisible(c: char) -> bool {
+/// The characters a text shows as nothing, written as themselves or as
+/// character references: the soft hyphen, zero-width spaces and joiners,
+/// direction marks, invisible operators and variation selectors
+/// ("Ма\u{ad}рина" is "Марина").
+pub(crate) fn invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{ad}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
     )
 }
 
