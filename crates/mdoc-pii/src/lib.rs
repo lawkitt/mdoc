@@ -1121,7 +1121,11 @@ impl Review {
         pending.chain(replaced).collect()
     }
     /// Each name, with a wording of it, whose every mention here goes with
-    /// `moved` to another name.
+    /// `moved` to another name; and the parts of that wording it also holds,
+    /// where it stays with other mentions, none of which shows them: they
+    /// were read in the mention that went (#2089). Never words the user
+    /// fixed, nor ones no scan found here, which are another document's or a
+    /// mark's.
     fn emptied(&self, moved: &[(Range<usize>, u64)]) -> Vec<(names::NameId, Arc<str>)> {
         let mentions = self.mention_names();
         let goes = |range: &Range<usize>, name: &str| {
@@ -1132,8 +1136,35 @@ impl Review {
         let mut emptied: Vec<(names::NameId, Arc<str>)> = Vec::new();
         for (_, name, wording) in gone {
             let left = !(stays.iter()).any(|(_, other, held)| *other == name && *held == wording);
-            if left && !emptied.contains(&(name.clone(), wording.clone())) {
-                emptied.push((name, wording));
+            if !left || emptied.contains(&(name.clone(), wording.clone())) {
+                continue;
+            }
+            let shown = |part: &str| {
+                (stays.iter())
+                    .any(|(_, other, held)| *other == name && view::holds_wording(held, part))
+            };
+            let view = (stays.iter().any(|(_, other, _)| *other == name))
+                .then(|| self.names.names.name(&name))
+                .flatten();
+            let found_here = |part: &str| {
+                let found = (self.candidates.by_original(part)).and_then(|id| self.variant(id));
+                found.is_some_and(|v| v.detected && v.recognizer != Some(Recognizer::Propagation))
+            };
+            let parts: Vec<Arc<str>> = (view.iter())
+                .flat_map(|view| view.wordings.iter().map(move |held| (view, held)))
+                .filter(|(view, (id, _))| {
+                    !(view.corrected.iter()).any(|(was, now)| was == id || now == id)
+                })
+                .filter(|(_, (_, part))| {
+                    view::holds_wording(&wording, part) && found_here(part) && !shown(part)
+                })
+                .map(|(_, (_, part))| part.clone())
+                .collect();
+            for leaves in std::iter::once(wording).chain(parts) {
+                let leaves = (name.clone(), leaves);
+                if !emptied.contains(&leaves) {
+                    emptied.push(leaves);
+                }
             }
         }
         emptied

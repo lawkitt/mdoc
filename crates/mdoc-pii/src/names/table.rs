@@ -211,15 +211,14 @@ impl Name {
         let held: Vec<(WordingId, Held)> = (self.texts())
             .filter_map(|(id, _)| Some((id.clone(), self.held(id)?)))
             .collect();
-        let own = |id: &WordingId| {
-            let so = held.iter().find(|(other, _)| other == id);
-            Held::own(so.map(|(_, held)| *held))
-        };
         // Its own words first: what a list shows of it.
-        let (mut wordings, others): (Vec<_>, Vec<_>) = (self.texts())
+        let mut wordings: Vec<(WordingId, Arc<str>)> = (self.texts())
             .map(|(id, text)| (id.clone(), Arc::from(text)))
-            .partition(|(id, _)| own(id));
-        wordings.extend(others);
+            .collect();
+        wordings.sort_by_key(|(id, _)| {
+            let so = held.iter().find(|(other, _)| other == id);
+            std::cmp::Reverse(Held::speaks(so.map(|(_, held)| *held)))
+        });
         NameView {
             id: self.id.clone(),
             alias: self.alias.clone(),
@@ -344,7 +343,7 @@ fn primary<'a>(names: impl Iterator<Item = &'a Name>, shown: &str) -> Option<Nam
                 name: name.id.clone(),
                 wording: id.clone(),
             };
-            (Held::own(name.held(id)), name.id == shown, text, at)
+            (name.held(id), name.id == shown, text, at)
         })
     }))
 }

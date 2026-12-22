@@ -163,6 +163,17 @@ impl Held {
         matches!(so, None | Some(Self::Given))
     }
 
+    /// How well a name reads by a wording held `so`: best by its own words,
+    /// then by one the user lent it, which its mentions still show, and by
+    /// one that left it only when it has no other (#2089).
+    pub(crate) fn speaks(so: Option<Self>) -> u8 {
+        match so {
+            None | Some(Self::Given) => 2,
+            Some(Self::Lent) => 1,
+            Some(Self::Left | Self::TakenBack) => 0,
+        }
+    }
+
     /// Whether no find of a wording held `so` is its name's.
     pub(crate) fn finds_none(so: Option<Self>) -> bool {
         matches!(so, Some(Self::Lent | Self::TakenBack))
@@ -170,15 +181,17 @@ impl Held {
 }
 
 /// Which of `words` a name, or a group of them, reads as: the fullest own
-/// one, the named one's before another's, then the oldest
-/// (docs/specs/names-replies.md, Restoring). Each is given as whether it is
-/// an own word, whether it is the name's the group shows as, its text, and
-/// what to answer.
-pub fn primary_of<'a, T>(words: impl Iterator<Item = (bool, bool, &'a str, T)>) -> Option<T> {
+/// one, else a lent one, else one that left ([`Held::speaks`]), the named
+/// one's before another's, then the oldest (docs/specs/names-replies.md,
+/// Restoring). Each is given as how it is held, whether it is the name's the
+/// group shows as, its text, and what to answer.
+pub fn primary_of<'a, T>(
+    words: impl Iterator<Item = (Option<Held>, bool, &'a str, T)>,
+) -> Option<T> {
     (words.enumerate())
-        .max_by_key(|(at, (own, named, text, _))| {
+        .max_by_key(|(at, (held, named, text, _))| {
             let rank = crate::view::wording_rank(text);
-            (*own, *named, rank, std::cmp::Reverse(*at))
+            (Held::speaks(*held), *named, rank, std::cmp::Reverse(*at))
         })
         .map(|(_, (.., answer))| answer)
 }
@@ -208,7 +221,7 @@ impl NameView {
         self.now(wording).or_else(|| {
             primary_of(
                 (self.wordings.iter())
-                    .map(|held| (Held::own(self.held(&held.0)), true, held.1.as_ref(), held)),
+                    .map(|held| (self.held(&held.0), true, held.1.as_ref(), held)),
             )
         })
     }

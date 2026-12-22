@@ -39,7 +39,7 @@ wording with its name and decides no find.
 | Propagation finds another full name | leaves, unless its group decided it or it is marked here | stays | stays | stays |
 | Mark by hand | stays; this document's mark is never moved | stays | stays | stays |
 | New alias, Same as on one mention: the name that gets it | new: given, lent | stays | stays | stays |
-| the same: the name that loses it | leaves with its last mention here, unless its group decided it | stays | stays, the mention alone is the other name's | stays |
+| the same: the name that loses it | leaves with its last mention here, and with it each part of it a scan found here that no other mention of the name shows, unless its group decided it or the user fixed that part | stays | stays, the mention alone is the other name's | stays |
 | their Undo and Redo, and those of a mark, Same as on every mention and Fix the words, the forms these spread to included | a word they brought: taken back, or as it was; one they took: back as it was, or left again; unless changed since | same | same | same |
 | Same as on every mention of one wording: the name that gets it | chosen | chosen | chosen | chosen |
 | the same: the name that loses it | leaves | leaves | leaves, no longer chosen | stays |

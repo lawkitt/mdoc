@@ -68,8 +68,8 @@ pub struct RestoreName {
 #[derive(Clone)]
 struct Entry {
     name: RestoreName,
-    /// Where its `originals` hold words that are not its own.
-    others: Vec<usize>,
+    /// How it holds each of its `originals`, when not simply as its own.
+    held: Vec<Option<crate::names::Held>>,
     /// Where its `originals` hold words corrected since: no lone word of
     /// theirs is its name's.
     corrected: Vec<usize>,
@@ -118,21 +118,21 @@ fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
         index
     };
     let roots: Vec<usize> = (0..identities.len()).map(shown).collect();
-    /// Whether it is an own word, and the name's the group shows as.
-    type Word<'a> = (bool, bool, &'a Arc<str>);
+    /// How it is held, and whether it is the name's the group shows as.
+    type Word<'a> = (Option<crate::names::Held>, bool, &'a Arc<str>);
     let mut words: HashMap<usize, Vec<Word>> = HashMap::new();
     for (index, entry) in entries.iter().enumerate() {
         let root = roots[index];
         (words.entry(root).or_default()).extend(
             (entry.name.originals.iter().enumerate())
-                .map(|(at, text)| (!entry.others.contains(&at), index == root, text)),
+                .map(|(at, text)| (entry.held[at], index == root, text)),
         );
     }
     let group: HashMap<usize, Arc<str>> = (words.into_iter())
         .filter_map(|(root, words)| {
             let words = words.into_iter();
             let primary = crate::names::primary_of(
-                words.map(|(own, named, text)| (own, named, text.as_ref(), text)),
+                words.map(|(held, named, text)| (held, named, text.as_ref(), text)),
             )?;
             Some((root, primary.clone()))
         })
@@ -222,10 +222,7 @@ fn entries_of(names: &[crate::names::NameView]) -> Vec<Entry> {
                 custom: name.custom,
                 originals: (wordings.iter()).map(|(_, w)| w.clone()).collect(),
             },
-            others: (wordings.iter().enumerate())
-                .filter(|(_, (id, _))| !crate::names::Held::own(name.held(id)))
-                .map(|(at, _)| at)
-                .collect(),
+            held: wordings.iter().map(|(id, _)| name.held(id)).collect(),
             corrected: (wordings.iter().enumerate())
                 .filter(|(_, (id, _))| name.corrected.iter().any(|(from, _)| from == id))
                 .map(|(at, _)| at)
@@ -266,7 +263,7 @@ pub fn read_spellings(
                 custom: spelling.custom,
                 originals: vec![spelling.wording.clone()],
             },
-            others: Vec::new(),
+            held: vec![None],
             corrected: Vec::new(),
             earlier: Vec::new(),
             merged_into: None,
@@ -323,7 +320,7 @@ impl RestoreMap {
                 custom: false,
                 originals: vec![pending.wording],
             },
-            others: Vec::new(),
+            held: vec![None],
             corrected: Vec::new(),
             earlier: Vec::new(),
             merged_into: None,
@@ -1899,13 +1896,12 @@ impl Review {
                 let here = |wording: &str| entry.originals.iter().position(|o| **o == *wording);
                 let held = (names.iter().enumerate()).flat_map(|(at, name)| {
                     (name.wordings.iter()).filter_map(move |(id, wording)| {
-                        let own = crate::names::Held::own(name.held(id));
-                        Some((own, at == 0, wording.as_ref(), here(wording)?))
+                        Some((name.held(id), at == 0, wording.as_ref(), here(wording)?))
                     })
                 });
                 let others = (entry.originals.iter().enumerate())
                     .filter(|(_, o)| !names.iter().any(|name| name.holding(o).is_some()))
-                    .map(|(at, o)| (false, false, o.as_ref(), at));
+                    .map(|(at, o)| (Some(crate::names::Held::Left), false, o.as_ref(), at));
                 let primary = crate::names::primary_of(held.chain(others)).unwrap_or(0);
                 entry.originals.swap(0, primary);
                 let wording = entry.originals.remove(0);

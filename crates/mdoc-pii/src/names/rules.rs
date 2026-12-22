@@ -458,8 +458,8 @@ impl NamesTable {
     pub fn leave_wording(&mut self, name: &str, wording: &str) -> Result<NameStepKind, NameError> {
         self.live(name)?;
         let leaves = self.movable(name, wording);
-        let held = self.held_as(name, wording).filter(|_| leaves);
-        let left = held.map(|held| HeldAs { left: true, ..held });
+        let held = self.held_all(name, wording).filter(|_| leaves);
+        let left: Vec<_> = held.map(|held| HeldAs { left: true, ..held }).collect();
         Ok(self.hold(left))
     }
 
@@ -479,7 +479,7 @@ impl NamesTable {
         };
         let taken = (from.iter())
             .filter(|from| *from != name)
-            .filter_map(|from| self.held_as(from, wording))
+            .flat_map(|from| self.held_all(from, wording))
             .map(|held| HeldAs {
                 by: By::Attached,
                 left: true,
@@ -498,6 +498,21 @@ impl NamesTable {
             wording: held.id.clone(),
             by: held.by,
             left: held.left,
+        })
+    }
+
+    /// [`Self::held_as`] of `wording` and of each one corrected to it, which
+    /// stands for it: what leaves with it.
+    fn held_all(&self, name: &str, wording: &str) -> impl Iterator<Item = HeldAs> {
+        let name = self.name(name).filter(|name| !name.forgotten);
+        let holding = name.and_then(|name| Some((name, name.holding(wording)?)));
+        (holding.into_iter()).flat_map(|(name, id)| {
+            (name.standing_for(id)).map(|held| HeldAs {
+                name: name.id.clone(),
+                wording: held.id.clone(),
+                by: held.by,
+                left: held.left,
+            })
         })
     }
 

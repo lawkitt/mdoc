@@ -271,6 +271,14 @@ pub fn whole_words_at(source: &str, range: &Range<usize>) -> bool {
         .is_some_and(|text| !text.is_empty() && crate::exact_boundary(source, range, text))
 }
 
+/// Whether `wording` has `part` in it as whole words, as both read, in any
+/// letter case.
+pub(crate) fn holds_wording(wording: &str, part: &str) -> bool {
+    let read = |text| as_read(text).to_lowercase();
+    let (wording, part) = (read(wording), read(part));
+    (wording.match_indices(&part)).any(|(at, _)| whole_words_at(&wording, &(at..at + part.len())))
+}
+
 /// `text`, a wording, without a quote's marks at its wrapped lines' starts:
 /// a wording is of one block, so they are never its own.
 pub(crate) fn unquoted(text: &str) -> std::borrow::Cow<'_, str> {

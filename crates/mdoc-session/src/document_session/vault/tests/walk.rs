@@ -115,7 +115,7 @@ const KNOWN_PANICS: [(&str, &str, u32); 0] = [];
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 15] = [
+const KNOWN: [(&str, &str, u32); 14] = [
     // One person's two wordings, and only one follows the rename.
     (
         "A: early-filed Ann Lee|Lee = Ann Lee wrote. Lee paid Bob. Ann Lee left. \
@@ -218,18 +218,11 @@ const KNOWN: [(&str, &str, u32); 15] = [
         "a refusal names its remedy",
         2017,
     ),
-    // The one New alias leaves to itself still reads the other's words.
-    (
-        "A: doc Dee met 12 Harbour Street, Leeds. / A: scan Dee / A: all / A: scan Leeds \
-         / A: same Dee|Leeds / A: new Leeds / A: move",
-        "an alias restores its own words",
-        2089,
-    ),
 ];
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 31] = [
+const FIXED: [(&str, u32); 34] = [
     // Undo put a mark its step had lifted where the step's own edits had
     // moved it: the letter no longer opened, or the next read panicked.
     (
@@ -408,6 +401,25 @@ const FIXED: [(&str, u32); 31] = [
         "A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee|Bob / A: all / A: rename Lee|Bob \
          / A: copy",
         2016,
+    ),
+    // A mention went to another name and left a part of its words behind,
+    // which the old name then read as.
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова|Петровой \
+         / A: fix Анна Петрова|Анна / A: all / A: new Анны Петровой",
+        2089,
+    ),
+    (
+        "A: doc Анна Петрова писала. Анны Петровой нет. Bob left. \
+         / A: scan Анна Петрова|Петровой|Bob / A: fix Анна Петрова|Анна / A: all \
+         / A: same Анны Петровой|Bob",
+        2089,
+    ),
+    // A name with only a lent word read as one that had left it.
+    (
+        "A: doc Dee met 12 Harbour Street, Leeds. / A: scan Dee / A: all / A: scan Leeds \
+         / A: same Dee|Leeds / A: new Leeds / A: move",
+        2089,
     ),
 ];
 
