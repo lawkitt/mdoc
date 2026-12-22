@@ -25,7 +25,10 @@ use crate::{
     replies::{self, Votes},
     seal::{Unseal, read_limited},
 };
-use mdoc_pii::{names::NameView, restore::alias_key};
+use mdoc_pii::{
+    names::NameView,
+    restore::{alias_ends, alias_key, alias_starts},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -655,12 +658,10 @@ fn shown_aliases(names: &[NameView], records: &[ExitRecord], markdown: &str) -> 
         .collect()
 }
 
-/// Whether `markdown` shows `alias` as written, as a word of its own: no
-/// letter, digit or underscore right before or after it.
+/// Whether `markdown` shows `alias` as written, no part of a longer word.
 fn shows(markdown: &str, alias: &str) -> bool {
-    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     (markdown.match_indices(alias)).any(|(at, _)| {
-        !word(markdown[..at].chars().next_back())
-            && !word(markdown[at + alias.len()..].chars().next())
+        let range = at..at + alias.len();
+        alias_starts(markdown, &range) && alias_ends(markdown, &range)
     })
 }

@@ -939,17 +939,27 @@ fn a_who_is_for_an_alias_a_move_gave_away_lasts_through_an_edit() {
         "Anna Petrova agreed."
     );
 
-    let edit = "PERSON_1 agreed!";
-    (vault.update_shared_reply(
-        &saved,
-        &from,
-        "Reply".into(),
-        edit.into(),
-        mdoc_vault::ReplyChange::Edit,
-    ))
-    .unwrap();
-    let restored = vault.restore_reply(&saved).unwrap().text;
-    assert_eq!(restored, "Anna Petrova agreed!");
+    // Also where the edit puts another script's letters right beside the
+    // token, which is the same alias still (#2082).
+    for (edit, expected) in [
+        ("PERSON_1 agreed!", "Anna Petrova agreed!"),
+        ("PERSON_1は同意した。", "Anna Petrovaは同意した。"),
+        (
+            "契約はPERSON_1は同意した。",
+            "契約はAnna Petrovaは同意した。",
+        ),
+    ] {
+        (vault.update_shared_reply(
+            &saved,
+            &from,
+            "Reply".into(),
+            edit.into(),
+            mdoc_vault::ReplyChange::Edit,
+        ))
+        .unwrap();
+        let restored = vault.restore_reply(&saved).unwrap().text;
+        assert_eq!(restored, expected);
+    }
 }
 
 /// #1870: Bob Hart is `PERSON_1` in a letter's own table, Anna Petrova in

@@ -10,7 +10,7 @@ use crate::records::{ExitRecord, NameToken};
 use mdoc_pii::{
     Category,
     names::{NameId, NameView},
-    restore::{Spelling, alias_key, parse_alias, read_spellings},
+    restore::{Spelling, alias_ends, alias_key, alias_starts, parse_alias, read_spellings},
 };
 use std::{ops::Range, sync::Arc};
 
@@ -107,18 +107,22 @@ pub fn kept(stored: &str, tokens: &[NameToken], text: &str) -> Vec<Read> {
         }
         len
     };
-    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
     let shift = |at: usize| at + text.len() - stored.len();
     (tokens.iter())
         .filter_map(|token| {
             let range = token.start..token.end;
             let before = (range.end < prefix
-                || (range.end == prefix && !word(text[prefix..].chars().next())))
+                || (range.end == prefix
+                    && !text[prefix..].starts_with('-')
+                    && alias_ends(text, &range)))
             .then(|| range.clone());
             let start = stored.len() - suffix;
-            let after = (range.start > start
-                || (range.start == start && !word(text[..shift(start)].chars().next_back())))
-            .then(|| shift(range.start)..shift(range.end));
+            let after = (range.start >= start)
+                .then(|| shift(range.start)..shift(range.end))
+                .filter(|moved| {
+                    range.start > start
+                        || (!text[..moved.start].ends_with('-') && alias_starts(text, moved))
+                });
             Some((before.or(after)?, token.name.clone()))
         })
         .collect()
