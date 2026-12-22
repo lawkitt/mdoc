@@ -24,8 +24,8 @@ themes before replacing the 11 entries in 27 places.
 
 The 0.5.0 preview uses the shorter fictional agreement in the macOS
 [`before-after` scene](https://github.com/lawkitt/mdoc/blob/17a3745d039b604904c80fd15989353da8363123/apps/desktop/src/workspace/headless_renders/review.rs#L283-L297).
-It shares the opening sentence with the walkthrough. The scene applies five
-prepared replacements, leaving the fee and deadline visible. The document
+It shares the opening sentence with the walkthrough. The scene uses five
+distinct aliases in six places, leaving the fee and deadline visible. The document
 and the note to the AI stay in English as the interface language changes.
 
 | Interface | Light | Dark |
