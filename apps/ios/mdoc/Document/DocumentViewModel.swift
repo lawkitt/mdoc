@@ -773,6 +773,13 @@ final class DocumentViewModel {
         checkSaved()
     }
 
+    /// The Original pane reads the Vault's original once the received file
+    /// is gone. The rest of the snapshot stays: typing may go on.
+    func showStoredOriginal() {
+        guard snapshot.original.isReceived else { return }
+        snapshot.original = session.snapshot().original
+    }
+
     /// The text shows the Project's names as they are now (#1696): a
     /// change made since, here or elsewhere, applied as the core's snapshot
     /// with Undo and the edits as they were. A table that can't be read

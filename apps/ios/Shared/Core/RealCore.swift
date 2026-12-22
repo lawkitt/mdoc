@@ -282,6 +282,11 @@ final class RealLibrary: Library, @unchecked Sendable {
     func snapshot() -> LibrarySnapshot {
         let projects = vault.projects().map(ProjectSummary.init)
         let stored = vault.documents()
+        // A first save still running, or one that failed, may have made one
+        // of these: the core tells its id once the record is made.
+        for session in lock.withLock({ Array(sessions.values) }) {
+            session.knowRecord()
+        }
         let rows = lock.withLock {
             stored.map { info in
                 let id = ids[info.id] ?? DocumentID(rawValue: info.id)
@@ -558,16 +563,17 @@ final class RealLibrary: Library, @unchecked Sendable {
             for (_, session) in open {
                 try session.saveChanges()
             }
-            // One read whose first save failed has joined the Project: saved
-            // in it now, it moves with the rest.
-            for session in imports where session.isRead {
-                try session.saveChanges()
-            }
             do {
                 // No import's join and first save runs meanwhile: each lands
                 // in Unfiled, or saved in the Project since it was listed,
                 // moves with the rest.
                 try holdingSaves(imports[...]) {
+                    // One read already may have joined the Project before a
+                    // first save that failed (#2040): saved in it now, it
+                    // moves with the rest, or refuses the delete.
+                    for session in imports where session.isRead {
+                        try session.savePendingHeld()
+                    }
                     let leaving = imports.filter { $0.leaveProject(id) }
                     open += imports.filter { session in !leaving.contains { $0 === session } }
                         .compactMap { session in session.vaultID.map { ($0, session) } }
@@ -1701,14 +1707,19 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     }
 
     private func savePendingNow() throws {
-        let saved = try saving.withLock {
-            guard !lock.withLock({ ended }) else { return nil as SavedVaultChange? }
-            let saved = try writing { try ffi.savePendingIntoVault(vault: library.vault) }
-            if let saved { recordSaved(vaultID: saved.id) }
-            return saved
+        if try saving.withLock({ try savePendingHeld() }) {
+            library.report(.saved(id))
         }
-        guard let saved else { return }
-        library.report(.saved(id))
+    }
+
+    /// What is unsaved, saved for a caller that holds `saving`; false when
+    /// nothing was.
+    @discardableResult
+    fileprivate func savePendingHeld() throws -> Bool {
+        guard !lock.withLock({ ended }),
+              let saved = try writing({ try ffi.savePendingIntoVault(vault: library.vault) }) else { return false }
+        recordSaved(vaultID: saved.id)
+        return true
     }
 
     /// The save that ends a job: the first one makes the document in the
@@ -1737,9 +1748,15 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         do {
             return try core(save)
         } catch {
-            if vaultID == nil, let made = ffi.info()?.vaultId { keep(vaultID: made) }
+            knowRecord()
             throw error
         }
+    }
+
+    /// The record a first save made, known also while that save still runs.
+    fileprivate func knowRecord() {
+        guard lock.withLock({ firstSaveOwed && savedID == nil }), let made = ffi.info()?.vaultId else { return }
+        keep(vaultID: made)
     }
 
     /// Runs `body` while no save of this session runs, nor starts.

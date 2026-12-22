@@ -188,6 +188,7 @@ final class SaveAfterTapTests: XCTestCase {
         let session = try importedUnsaved()
         wait(for: [failed], timeout: 10)
         XCTAssertThrowsError(try session.saveChanges())
+        XCTAssertNil(session.vaultID)
         XCTAssertThrowsError(try session.copyForAI()) { error in
             guard case CoreError.handOffRefused(.failed) = error else { return XCTFail("\(error)") }
         }
@@ -198,6 +199,31 @@ final class SaveAfterTapTests: XCTestCase {
         let rows = library.snapshot().documents.filter { $0.title == "Note" }
         XCTAssertEqual(rows.map(\.id), [session.id])
         XCTAssertEqual(rows.first?.projectID, seeded.harbour)
+    }
+
+    /// The open document's Original pane reads the Vault's original once
+    /// the retry took the received file.
+    func testARetriedFirstSaveKeepsTheOriginalInView() throws {
+        library.savePause = .seconds(60)
+        library.typingPause = .seconds(60)
+        let session = try library.importDocument(
+            .file(Fixture.copy("tests/fixtures/pdf-source/comments.pdf", into: seeded.storage), .pdf),
+            title: "Contract", into: nil)
+        try makeDocumentsUnwritable()
+        XCTAssertThrowsError(try session.recognize(observer: TestObserver()))
+        try makeDocumentsWritable()
+        let app = Fixture.app(seeded)
+        app.open(session.id)
+        let model = try XCTUnwrap(app.openModel)
+        XCTAssertTrue(model.snapshot.original.isReceived)
+        try session.setNotes("Call back.")
+        app.saveChanges()
+        let stored = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { !model.snapshot.original.isReceived } },
+            object: nil)
+        wait(for: [stored], timeout: 10)
+        guard case .pdf(let bytes) = model.snapshot.original else { return XCTFail("no original") }
+        XCTAssertNoThrow(try bytes.data())
     }
 
     /// Its Project deleted before the next try: it is saved, then moves to

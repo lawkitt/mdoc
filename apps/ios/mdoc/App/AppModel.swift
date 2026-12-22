@@ -272,6 +272,8 @@ final class AppModel {
             library.refresh()
             // Its reply restores from the names as saved now.
             if let model = documents.model(for: id), model.snapshot.reply != nil { model.refresh() }
+            // A first save tried again took its received files (#2040).
+            documents.model(for: id)?.showStoredOriginal()
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
         case .failed(let id, let error):

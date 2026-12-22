@@ -539,44 +539,49 @@ fn lock_all(docs: &std::path::Path, locked: bool) {
 }
 
 /// However often a first save fails, each name keeps the alias it shows,
-/// and the tries use up no number: the next document's first name has the
-/// one after them (#2040).
+/// and the tries use up no number: every alias, the next document's too, is
+/// the one it has when the first save works at once (#2040).
 #[cfg(unix)]
 #[test]
 fn a_first_save_tried_again_keeps_every_alias() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap().id;
-    // Refused making the document, and refused taking its names.
-    for (folder, filed) in [("docs", false), ("names", false), ("docs", true)] {
-        let folder = scratch.path().join("vault").join(folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        let session = DocumentSession::in_vault(vault.clone());
-        session.import_text(LETTER.into(), "Letter".into()).unwrap();
-        propose(&session, &["Ann Lee", "Bob Hart"]);
-        let shown = session.review(ReviewAction::ReplaceAll).unwrap().text;
-        if filed {
-            session
-                .join_project(vault.clone(), project.clone())
-                .unwrap();
-        }
-        read_only(&folder, || {
-            session.save_into_vault(vault.clone()).unwrap_err();
-            for _ in 0..3 {
-                session.save_pending_into_vault(vault.clone()).unwrap_err();
+    let aliases = |fails: bool| -> Vec<String> {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let mut texts = Vec::new();
+        // Refused making the document, and refused taking its names.
+        for (folder, filed) in [("docs", false), ("names", false), ("docs", true)] {
+            let folder = scratch.path().join("vault").join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let session = DocumentSession::in_vault(vault.clone());
+            session.import_text(LETTER.into(), "Letter".into()).unwrap();
+            propose(&session, &["Ann Lee", "Bob Hart"]);
+            let shown = session.review(ReviewAction::ReplaceAll).unwrap().text;
+            if filed {
+                session
+                    .join_project(vault.clone(), project.clone())
+                    .unwrap();
             }
-        });
-        assert_eq!(session.snapshot().unwrap().text, shown);
-        let saved = save(&vault, &session);
-        assert_eq!(saved.project_id.is_some(), filed);
-        assert_eq!(on_disk(&vault, &saved.id), shown);
-        assert_eq!(session.snapshot().unwrap().text, shown);
-        let next = DocumentSession::in_vault(vault.clone());
-        next.import_text("Cy Moss".into(), "Next".into()).unwrap();
-        propose(&next, &["Cy Moss"]);
-        println!(
-            "{shown} | {}",
-            next.review(ReviewAction::ReplaceAll).unwrap().text
-        );
-    }
+            let id = if fails {
+                read_only(&folder, || {
+                    session.save_into_vault(vault.clone()).unwrap_err();
+                    for _ in 0..3 {
+                        session.save_pending_into_vault(vault.clone()).unwrap_err();
+                    }
+                });
+                save(&vault, &session).id
+            } else {
+                session.save_into_vault(vault.clone()).unwrap().id
+            };
+            assert_eq!(on_disk(&vault, &id), shown);
+            assert_eq!(session.snapshot().unwrap().text, shown);
+            texts.push(shown);
+            let next = DocumentSession::in_vault(vault.clone());
+            next.import_text("Cy Moss".into(), "Next".into()).unwrap();
+            propose(&next, &["Cy Moss"]);
+            texts.push(next.review(ReviewAction::ReplaceAll).unwrap().text);
+        }
+        texts
+    };
+    assert_eq!(aliases(true), aliases(false));
 }
