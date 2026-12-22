@@ -301,10 +301,7 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     click(cx, "project-forget-PERSON_1".into());
     let (question, detail) = cx.pending_prompt().expect("Forget asks");
     assert_eq!(question, "Forget identity “PERSON_1”?");
-    assert!(
-        detail.starts_with("Its originals are forgotten"),
-        "{detail}"
-    );
+    assert!(detail.contains("this identity's originals"), "{detail}");
     // While it asks, PERSON_2 joins PERSON_1.
     tabs.update(cx, |tabs, cx| {
         let names = tabs.project_names(&id).unwrap();
@@ -318,8 +315,7 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     let (question, detail) = cx.pending_prompt().expect("it asks again");
     assert_eq!(question, "Forget identities “PERSON_1” and “PERSON_2”?");
     assert!(
-        detail
-            .starts_with("The identities to forget changed since you were asked. Their originals"),
+        detail.starts_with("The identities to forget changed since you were asked."),
         "{detail}"
     );
 

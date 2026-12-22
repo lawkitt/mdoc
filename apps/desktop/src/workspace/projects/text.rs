@@ -296,11 +296,11 @@ pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
     // After forgetting a merged group each name shows its own alias again.
     let detail = if count > 1 {
         t(
-            "Their originals are forgotten from this Project and its documents. In document text, each merged name shows its own alias again. This cannot be undone.",
+            "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there.",
         )
     } else {
         t(
-            "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.",
+            "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there.",
         )
     };
     if changed {
@@ -544,7 +544,7 @@ pub(crate) fn delete_project_question(name: &str) -> String {
 /// The question's detail for a Project with no documents and `replies` of
 /// its own, and its button.
 pub(crate) fn delete_empty_detail(replies: usize) -> String {
-    let names = t("Its names are deleted from this computer. This cannot be undone.");
+    let names = t("Its names are deleted with it. This cannot be undone.");
     with_reply_warning(names.to_string(), 0, replies)
 }
 pub(crate) const DELETE_BUTTON: &str = "Delete";
