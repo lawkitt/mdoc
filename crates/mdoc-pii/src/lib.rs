@@ -534,6 +534,19 @@ impl Review {
             .map(|e| e.range.clone())
             .collect()
     }
+    /// What the mention kept at `range` was kept as, with a name here or not.
+    pub fn kept_category(&self, range: &Range<usize>) -> Option<Category> {
+        (self.tracking.exclusions.iter())
+            .find(|e| !e.silent && e.range == *range && self.stands(e))
+            .and_then(|e| self.kept_as(e))
+    }
+    /// What `mark` was made on is found as: its identity's category, else
+    /// the one it was saved with.
+    fn kept_as(&self, mark: &tracking::Exclusion) -> Option<Category> {
+        (mark.identity.and_then(|id| self.identity(id)))
+            .map(|identity| identity.category)
+            .or(mark.category)
+    }
     /// Whether the text still has what `mark` was made on: one an Undo or an
     /// edit left behind excuses nothing (#2030).
     fn stands(&self, mark: &tracking::Exclusion) -> bool {
@@ -2100,10 +2113,7 @@ impl Review {
             }
         }
         for mention in &mentions {
-            let category = mention
-                .identity
-                .and_then(|id| self.identity(id))
-                .map_or(Category::Other, |i| i.category);
+            let category = self.kept_as(mention).unwrap_or(Category::Other);
             // One its door refuses stays kept.
             let Ok(variant) = self.add_seed(&mention.original, category) else {
                 continue;

@@ -68,7 +68,8 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   Of anyone else, all come.
 - An exclusion and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
-  never used.
+  never used. A Keep keeps the category it had, so that filed it is asked
+  about as what it was (#1998).
 - A name comes with the wordings the review's references stand for now, and
   no other. A reply's name that restores nothing at the destination
   brings its own fullest wording and its group's primary one, with the

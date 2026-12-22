@@ -282,9 +282,8 @@ pub(super) fn of(
             state: MentionState::Kept,
             original: original.to_string(),
             alias: alias(*identity),
-            category: identity
-                .and_then(|id| review.identity(id))
-                .map_or(mdoc_pii::Category::Other, |i| i.category)
+            category: (review.kept_category(range))
+                .unwrap_or(mdoc_pii::Category::Other)
                 .into(),
             identity: identity.map(|id| ids.id(id)),
             id: id(range),

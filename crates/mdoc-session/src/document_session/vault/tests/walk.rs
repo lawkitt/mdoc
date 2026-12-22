@@ -115,7 +115,7 @@ const KNOWN_PANICS: [(&str, &str, u32); 0] = [];
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 16] = [
+const KNOWN: [(&str, &str, u32); 15] = [
     // One person's two wordings, and only one follows the rename.
     (
         "A: early-filed Ann Lee|Lee = Ann Lee wrote. Lee paid Bob. Ann Lee left. \
@@ -225,20 +225,11 @@ const KNOWN: [(&str, &str, u32); 16] = [
         "an alias restores its own words",
         2089,
     ),
-    // A kept name loses its category when its letter moves, and its surname
-    // is then no person's.
-    (
-        "A: draft Alex Lee|Alex = Alex met Bob. Alex Lee left. Alex sat. \
-         / C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Bob / C: all / A: keep Alex Lee \
-         / A: back / C: connector",
-        "an exit sends no word the user did not mark",
-        1998,
-    ),
 ];
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 29] = [
+const FIXED: [(&str, u32); 31] = [
     // Undo put a mark its step had lifted where the step's own edits had
     // moved it: the letter no longer opened, or the next read panicked.
     (
@@ -250,6 +241,20 @@ const FIXED: [(&str, u32); 29] = [
         "A: doc Анна Петрова и Пётр. Петрова тут. / A: scan Анна Петрова|Петрова \
          / A: keep-one Петрова / A: all / A: not Петрова / A: undo",
         2030,
+    ),
+    // A kept name lost its category when its letter moved, and its surname
+    // was then no person's.
+    (
+        "A: draft Alex Lee|Alex = Alex met Bob. Alex Lee left. Alex sat. \
+         / C: doc Mr Ann Lee met Bob. Lee paid. / C: scan Bob / C: all / A: keep Alex Lee \
+         / A: back / C: connector",
+        1998,
+    ),
+    (
+        "A: doc Ms Ann Lee wrote. Bob left. / C: doc Mr Kim met Dee. Lee paid. / C: scan Kim|Dee \
+         / C: all / C: move / A: scan Ms Ann Lee|Bob / A: keep Ms Ann Lee / A: unfile \
+         / A: fix Ms Ann Lee|Ann Lee / A: move / C: connector",
+        1998,
     ),
     // An alias a letter only said was read as whoever had it in another
     // letter, or in its own once it named them.
