@@ -223,11 +223,31 @@ impl DiscoveryInput {
                 .checked_sub(1)
                 .is_some_and(|i| held_reach[i] >= range.end)
         };
-        let stands = |index: &usize, range: &Range<usize>| {
-            exact_boundary(source, range, &self.originals[*index])
+        // What stands beside a name decides whether it is one, but not where
+        // mdoc put it back itself (#2082).
+        let put_back: Vec<_> = (hits.iter())
+            .filter(|(index, range)| {
+                self.restored.contains(&(range.start, range.end))
+                    && self.enabled[*index]
+                    && !crate::intersects(&self.applied, range)
+                    && !self.excluded.contains(&(range.start, range.end))
+                    && !inside_kept(range)
+                    && !crosses_syntax(&protected, &view.markup, source, range)
+                    && plain_text_span(source, &view.markup, range.clone())
+            })
+            .cloned()
+            .collect();
+        hits.retain(|(index, range)| {
+            self.enabled[*index]
+                && !crate::intersects(&self.applied, range)
+                && !self.excluded.contains(&(range.start, range.end))
+                && !inside_kept(range)
+                && exact_boundary(source, range, &self.originals[*index])
                 && (source[range.clone()] == *self.originals[*index] || !glued(source, range))
                 && (!self.url[*index] || manual(*index) || crate::web::whole(source, range))
                 && (manual(*index) || !shielded(range))
+                && !crosses_syntax(&protected, &view.markup, source, range)
+                && plain_text_span(source, &view.markup, range.clone())
                 && !(self.mid_sentence[*index] && sentence_start(source, range.start))
                 // Bare initials are glued by a hyphen or period too
                 // ("JB-104"), never by a reference line's slash ("IDP/ms").
@@ -242,16 +262,9 @@ impl DiscoveryInput {
                 && self.cues[*index]
                     .as_ref()
                     .is_none_or(|cues| cues.iter().any(|cue| cue.labels(source, range)))
-        };
-        hits.retain(|(index, range)| {
-            self.enabled[*index]
-                && !crate::intersects(&self.applied, range)
-                && !self.excluded.contains(&(range.start, range.end))
-                && !inside_kept(range)
-                && !crosses_syntax(&protected, &view.markup, source, range)
-                && plain_text_span(source, &view.markup, range.clone())
-                && (self.restored.contains(&(range.start, range.end)) || stands(index, range))
         });
+        hits.retain(|hit| !put_back.contains(hit));
+        hits.extend(put_back);
         // A hit inside a longer one never splits it, whatever its priority: a
         // manual "Raman" leaves "Priya Raman" whole (Same as… may link them).
         // Sorted by start then longest first, an earlier hit reaching as far
