@@ -86,7 +86,9 @@ pub fn read(names: &[NameView], votes: &Votes, text: &str, kept: &[Read]) -> Vec
 /// latter shifted (decision 9.5). A token the edit touches, joins with a
 /// hyphen or makes part of a longer one or of a word votes afresh: it
 /// keeps its name only where both texts are read alike over `names` and
-/// `votes`, T's.
+/// `votes`, T's. So does a place the edit gives to two people, as a
+/// sentence deleted before one that starts alike: the start says one, the
+/// end the other.
 pub fn kept(
     names: &[NameView],
     votes: &Votes,
@@ -96,7 +98,8 @@ pub fn kept(
 ) -> Vec<Read> {
     let prefix = common(stored.char_indices(), text.char_indices());
     let room = stored.len().min(text.len()) - prefix;
-    let suffix = {
+    // The common end, no longer than `room`.
+    let suffix = |room: usize| {
         let (a, b) = (stored.char_indices().rev(), text.char_indices().rev());
         let mut len = 0;
         for ((i, x), (_, y)) in a.zip(b) {
@@ -107,7 +110,6 @@ pub fn kept(
         }
         len
     };
-    let start = stored.len() - suffix;
     let shift = |at: usize| at + text.len() - stored.len();
     // The bound aliases too: T may hold one no more.
     let written: Vec<String> = (bound.iter())
@@ -120,17 +122,40 @@ pub fn kept(
     let now = tokens(names, &aliases, text);
     let alike =
         |range: &Range<usize>, moved: &Range<usize>| over(&was, range).eq(over(&now, moved));
+    // Where `token` is in `text`: in the unchanged start, and in the end
+    // from `start` of `stored`.
+    let places = |token: &NameToken, start: usize| {
+        let range = token.start..token.end;
+        let before = (range.end < prefix
+            || (range.end == prefix && !text[prefix..].starts_with('-')))
+        .then(|| range.clone());
+        let after = (range.start > start
+            || (range.start == start && !text[..shift(start)].ends_with('-')))
+        .then(|| shift(range.start)..shift(range.end));
+        let mut places: Vec<_> = before.into_iter().chain(after).collect();
+        places.retain(|moved| alike(&range, moved));
+        places
+    };
+    // The start and the end may both reach over a part the edit doubled or
+    // took one of: each token is then in the one or the other.
+    let (start, widest) = (
+        stored.len() - suffix(room),
+        stored.len() - suffix(usize::MAX),
+    );
+    let shown = |token: &NameToken| token.name.as_deref().map(|id| group(names, id));
+    let either: Vec<(Range<usize>, Option<NameId>)> = (bound.iter())
+        .flat_map(|token| {
+            (places(token, widest).into_iter()).map(move |place| (place, shown(token)))
+        })
+        .collect();
     (bound.iter())
         .filter_map(|token| {
-            let range = token.start..token.end;
-            let before = (range.end < prefix
-                || (range.end == prefix && !text[prefix..].starts_with('-')))
-            .then(|| range.clone());
-            let after = (range.start > start
-                || (range.start == start && !text[..shift(start)].ends_with('-')))
-            .then(|| shift(range.start)..shift(range.end));
-            let place = (before.into_iter().chain(after)).find(|moved| alike(&range, moved))?;
-            Some((place, token.name.clone()))
+            let place = places(token, start).into_iter().next()?;
+            let whose = shown(token);
+            let another = (either.iter()).any(|(other, name)| {
+                other.start < place.end && place.start < other.end && *name != whose
+            });
+            (!another).then(|| (place, token.name.clone()))
         })
         .collect()
 }

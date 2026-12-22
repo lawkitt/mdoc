@@ -8,7 +8,7 @@ use common::{Folder, KEY, Person, copied, copied_now, handed, new_project, perso
 use mdoc_pii::names::Names;
 use mdoc_vault::{
     Fault, FaultHook, ManifestCheck, NewReply, ObjectKind, Owner, ProjectDocuments, Reply,
-    ReplyHandle, ReplyOwner, SharedFrom, Stage, Vault, VaultError,
+    ReplyChange, ReplyHandle, ReplyOwner, SharedFrom, Stage, Vault, VaultError,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -1180,6 +1180,7 @@ fn an_alias_beside_another_script_restores() {
         "PERSON_1у передали",
         "契約書PERSON_1.docx",
         "BUYERは同意した。",
+        "BUYERу передали",
         "売主PERSON_1と買主BUYERが契約した。",
     ] {
         let (restored, _) = vault.restore_text(&letter, written).unwrap();
@@ -1192,7 +1193,9 @@ fn an_alias_beside_another_script_restores() {
 /// #2082: what only looks like an alias beside another script restores no
 /// one: a longer word, a number that goes on in other digits, a letter with
 /// its accent apart, and a loose spelling, which a counter follows
-/// ("Date 1月5日" is January 5). A longer custom alias is its own holder's,
+/// ("Date 1月5日" is January 5). So does a custom alias right after a
+/// Cyrillic or Greek letter: Latin letters inside a word of theirs are the
+/// word's. A longer custom alias is its own holder's,
 /// whom no copy carried here, never the shorter one's.
 #[test]
 fn a_word_like_an_alias_beside_another_script_restores_no_one() {
@@ -1203,6 +1206,9 @@ fn a_word_like_an_alias_beside_another_script_restores_no_one() {
         "BUYERSは同意した。",
         "BUYERÉ",
         "e\u{301}BUYER",
+        "ПромBUYERбанк",
+        "и\u{306}BUYER",
+        "ΑΒBUYER",
         "PERSON_1２は",
         "PERSON_1٢",
         "第2PERSON_1は",
@@ -1236,4 +1242,68 @@ fn a_custom_alias_like_a_loose_spelling_is_its_own() {
     let restore = |written: &str| vault.restore_text(&letter, written).unwrap().0.text;
     assert_eq!(restore("契約Personは"), "契約Boris Ivanovは");
     assert_eq!(restore("契約Person--1は"), "契約Person--1は");
+}
+
+/// #2082: an edit that can be read two ways, as a sentence taken out before
+/// one that starts alike, gives a token neither person when the two differ:
+/// it reads afresh, by what the copies carried. Taken out after it, nothing
+/// is in doubt.
+#[test]
+fn an_edit_that_leaves_one_of_two_people_guesses_neither() {
+    for (first, second) in [
+        ("PERSON_1у передали. ", "PERSON_1ом подписано."),
+        ("PERSON_1 agreed. ", "PERSON_1 paid."),
+        ("PERSON_1は同意。", "PERSON_1と締結。"),
+    ] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let people = [
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ];
+        let project = new_project(&vault, "Sale", &people).id;
+        let letter = new_document(&vault, Some(&project), "PERSON_1 signed.");
+        let from = SharedFrom::Document(letter.clone());
+        let saved = vault.save_shared_reply(&from, "Reply".into(), None, first.into());
+        let reply = saved.unwrap().id;
+        let boris = id_of(&vault, &Owner::Project(project), "PERSON_2");
+        (vault.assign_reply_alias(&reply, "PERSON_1", &boris)).unwrap();
+        // From now on a copy carries Anna under it.
+        copied_now(&vault, &letter);
+        let edit = |text: &str| {
+            let edit = ReplyChange::Edit;
+            (vault.update_shared_reply(&reply, &from, "Reply".into(), text.into(), edit)).unwrap();
+            vault.restore_reply(&reply).unwrap().text
+        };
+        let boris = first.replace("PERSON_1", "Boris Ivanov");
+        let anna = second.replace("PERSON_1", "Anna Petrova");
+        let both = format!("{first}{second}");
+        assert_eq!(edit(&both), format!("{boris}{anna}"));
+        assert_eq!(edit(first), boris);
+        assert_eq!(edit(&both), format!("{boris}{anna}"));
+        assert_eq!(edit(second), anna);
+    }
+}
+
+/// #2082: an alias an edit joins to a word with a hyphen, before it as
+/// after it, is no more the one Who is named.
+#[test]
+fn an_edit_that_joins_an_alias_with_a_hyphen_drops_who_is() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(&vault, "Sale", &[person("PERSON_1", &["Anna Petrova"])]).id;
+    let letter = handed(&vault, &project, "PERSON_1 signed.");
+    let from = SharedFrom::Document(letter);
+    let anna = id_of(&vault, &Owner::Project(project), "PERSON_1");
+    for joined in ["non-PERSON_9は同意", "PERSON_9-sanは同意"] {
+        let plain = joined.replace("non-", "").replace("-san", "");
+        let saved = vault.save_shared_reply(&from, "Reply".into(), None, plain.clone());
+        let reply = saved.unwrap().id;
+        (vault.assign_reply_alias(&reply, "PERSON_9", &anna)).unwrap();
+        let read = || vault.restore_reply(&reply).unwrap().text;
+        assert_eq!(read(), plain.replace("PERSON_9", "Anna Petrova"));
+        let edit = ReplyChange::Edit;
+        (vault.update_shared_reply(&reply, &from, "Reply".into(), joined.into(), edit)).unwrap();
+        assert_eq!(read(), joined);
+    }
 }

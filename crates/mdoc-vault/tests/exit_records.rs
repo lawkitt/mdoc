@@ -1228,7 +1228,7 @@ fn an_edit_that_makes_an_alias_part_of_more_drops_its_name() {
     for (saved, edit) in [
         ("契約BUYER-", "契約BUYER-2は"),
         ("BUYER-2é signed", "BUYER-2は signed"),
-        ("α\u{301}BUYERは", "e\u{301}BUYERは"),
+        ("あ\u{301}BUYERは", "e\u{301}BUYERは"),
     ] {
         let reply = vault.save_shared_reply(&from, "Reply".into(), None, saved.into());
         let reply = reply.unwrap().id;
@@ -1241,5 +1241,33 @@ fn an_edit_that_makes_an_alias_part_of_more_drops_its_name() {
         );
         let edited = edited.unwrap().id;
         assert_eq!(vault.restore_reply(&edited).unwrap().text, edit);
+    }
+}
+
+/// #2082: a reply saved with no place given is found by the aliases it
+/// shows, in Japanese as in English, also where a longer alias of someone
+/// no copy carried stands around one that was.
+#[test]
+fn a_reply_in_japanese_finds_the_place_an_english_one_does() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let custom = |alias: &str, name: &str| common::Person {
+        custom: true,
+        ..person(alias, &[name])
+    };
+    let people = [
+        custom("BUYER", "Boris Ivanov"),
+        custom("BUYER-2", "Clara Moss"),
+    ];
+    let project = new_project(&vault, "Sale", &people).id;
+    common::handed(&vault, &project, "BUYER signed.");
+    let place = [mdoc_vault::SharedFrom::Project(project)];
+    for reply in [
+        "BUYER signed.",
+        "契約BUYERと締結。",
+        "BUYER-2 signed.",
+        "契約BUYER-2と締結。",
+    ] {
+        assert_eq!(vault.reply_places(reply).unwrap(), place, "{reply}");
     }
 }

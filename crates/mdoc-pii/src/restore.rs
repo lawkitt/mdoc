@@ -450,8 +450,8 @@ impl RestoreMap {
         for (alias, index) in &self.custom {
             for (start, _) in text.match_indices(alias.as_str()) {
                 let range = start..start + alias.len();
-                if ((alias_start(text, start) || zone_surname(text, &range))
-                    && alias_end(text, range.end))
+                if alias_stands(text, &range)
+                    || (zone_surname(text, &range) && alias_end(text, range.end))
                     || crate::mrz::number_at(text, &range)
                 {
                     tokens.push(Token {
@@ -1268,12 +1268,24 @@ fn continues_alias(c: char) -> bool {
     let latin = LATIN.get_or_init(|| regex::Regex::new(r"\p{Latin}").expect("one script"));
     c.is_numeric() || latin.is_match(c.encode_utf8(&mut [0; 4]))
 }
-/// Whether an alias may start at `at`. A combining mark there is read by
-/// the letter it stands on.
-fn alias_start(text: &str, at: usize) -> bool {
+/// What stands right before `at`: a combining mark is read by the letter it
+/// stands on.
+fn before(text: &str, at: usize) -> Option<char> {
     let mark = |c: &char| unicode_normalization::char::is_combining_mark(*c);
-    let before = text[..at].chars().rev().find(|c| !mark(c));
-    !before.is_some_and(continues_alias)
+    text[..at].chars().rev().find(|c| !mark(c))
+}
+/// Whether an alias may start at `at`.
+fn alias_start(text: &str, at: usize) -> bool {
+    !before(text, at).is_some_and(continues_alias)
+}
+/// Whether `c` is a letter of a script whose words take no other script's
+/// inside them, so a custom alias right after one is part of a word
+/// ("ПромOKбанк"); a generated alias spells itself there ("замPERSON_1").
+fn joins_custom(c: char) -> bool {
+    static SCRIPTS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let scripts =
+        SCRIPTS.get_or_init(|| regex::Regex::new(r"[\p{Cyrillic}\p{Greek}]").expect("two scripts"));
+    !c.is_ascii() && c.is_alphabetic() && scripts.is_match(c.encode_utf8(&mut [0; 4]))
 }
 /// Whether an alias may end at `at`.
 fn alias_end(text: &str, at: usize) -> bool {
@@ -1282,7 +1294,10 @@ fn alias_end(text: &str, at: usize) -> bool {
 /// Whether the alias written at `range` stands there as one, no part of a
 /// longer word.
 pub fn alias_stands(text: &str, range: &Range<usize>) -> bool {
-    alias_start(text, range.start) && alias_end(text, range.end)
+    let custom = || parse_alias(&text[range.clone()]).is_none();
+    alias_start(text, range.start)
+        && alias_end(text, range.end)
+        && !(before(text, range.start).is_some_and(joins_custom) && custom())
 }
 /// Whether `range` is a token glued to a machine-readable zone's document
 /// head, as a surname's alias stands there, a filler after it
