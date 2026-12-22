@@ -523,6 +523,8 @@ pub struct SavedVaultChange {
     pub project_id: Option<String>,
 }
 
+/// The platform's view of a long job, and of the device conditions a scan
+/// depends on. Called on the job's thread.
 #[uniffi::export(callback_interface)]
 pub trait JobProgress: Send + Sync {
     fn stage(&self, stage: JobStage);
@@ -1050,14 +1052,6 @@ impl DocumentSession {
         self.0.save_into_vault(Arc::clone(&vault.0))
     }
 
-    /// Save what changed since the last save, as `save_into_vault` does;
-    /// none when nothing did, no document is read, or the document was
-    /// never saved into the Vault (its first save is `save_into_vault`).
-    /// Several review actions before it make one save. Safe to call from
-    /// any thread while review actions go on: an action during the save is
-    /// not in it and stays unsaved. A save that fails keeps the change
-    /// unsaved, for the next call. A document replaced by an import or open
-    /// during the save is not recorded as saved: save before replacing it.
     /// Its names as its owner's table holds them now (#1696): a rename,
     /// merge or Forget made through another handle, window or document
     /// shows in its text, its edits and Undo kept; a Forget
@@ -1069,6 +1063,14 @@ impl DocumentSession {
         self.0.follow_names()
     }
 
+    /// Save what changed since the last save, as `save_into_vault` does;
+    /// none when nothing did, no document is read, or the document was
+    /// never saved into the Vault (its first save is `save_into_vault`).
+    /// Several review actions before it make one save. Safe to call from
+    /// any thread while review actions go on: an action during the save is
+    /// not in it and stays unsaved. A save that fails keeps the change
+    /// unsaved, for the next call. A document replaced by an import or open
+    /// during the save is not recorded as saved: save before replacing it.
     pub fn save_pending_into_vault(
         &self,
         vault: Arc<Vault>,
@@ -1189,26 +1191,48 @@ impl DocumentSession {
     }
 }
 
+/// Every occurrence of `wording` in `text` as UTF-8 byte ranges, left to
+/// right without overlaps; NFC and NFD spellings match each other
+/// (`mdoc_pii::view::occurrences`).
 #[uniffi::export]
 pub fn occurrences(text: String, wording: String) -> Vec<TextRange> {
     mdoc_session::occurrences(text, wording)
 }
 
+/// `image` as the copy a phone keeps for its Original: the same pixels
+/// without metadata (EXIF with its GPS position, camera and dates, XMP,
+/// profiles, comments), its orientation kept. `None` for a format the core
+/// doesn't rewrite (HEIC, TIFF) or a file it can't parse, which the phone's
+/// operating system then draws as an upright JPEG without metadata, or the
+/// phone refuses.
 #[uniffi::export]
 pub fn image_without_metadata(image: Vec<u8>) -> Option<Vec<u8>> {
     mdoc_session::image_without_metadata(image)
 }
 
+/// The title a new document takes from its text: its first line
+/// with words, as the line reads rendered, without a heading's `#`, a
+/// quote's `>`, a list's or task's marker or the inline markers (`**`, a
+/// link's target), its spaces collapsed, trimmed, and at most 60
+/// characters, cut at a word when it can be. Blank lines, fences and rules
+/// are passed over; a table row gives its cells. `None` when no line has
+/// words.
 #[uniffi::export]
 pub fn first_line_title(text: String) -> Option<String> {
     mdoc_session::first_line_title(text)
 }
 
+/// Remove the OCR pages kept in `kept` for an import of `source` that has
+/// not completed (`DocumentSession::import_file_resuming`), when the user
+/// drops it. Call it before removing `source`: kept pages are found by the
+/// file's digest.
 #[uniffi::export]
 pub fn discard_kept_import(kept: String, source: String) -> Result<(), CoreError> {
     mdoc_session::discard_kept_import(kept, source)
 }
 
+/// `discard_kept_import` for images imported together
+/// (`DocumentSession::import_images_resuming`), in the same order.
 #[uniffi::export]
 pub fn discard_kept_images(kept: String, images: Vec<String>) -> Result<(), CoreError> {
     mdoc_session::discard_kept_images(kept, images)

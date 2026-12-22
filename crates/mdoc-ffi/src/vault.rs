@@ -13,7 +13,10 @@ pub use mdoc_session::{
 use mdoc_session::{ReplyVault as CoreReplyVault, Vault as CoreVault};
 use std::sync::Arc;
 
-/// The Restore extension's handle on the Vault: the core's `ReplyVault`.
+/// The Restore extension's handle on the Vault: it reads the Projects and
+/// documents and saves new replies, and writes nothing else. It never
+/// writes the manifest, not even one it finds stale or missing; the app
+/// takes a reply in through `Vault::refresh`.
 #[derive(uniffi::Object)]
 pub struct ReplyVault(pub(crate) Arc<CoreReplyVault>);
 /// The encrypted Vault: the core's `Vault`.

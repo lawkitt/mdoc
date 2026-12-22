@@ -114,6 +114,10 @@ module's header says what it owns.
   out. No trait hierarchy or service container.
 - Logic that needs no GPUI goes into a GUI-free crate (`mdoc-store`,
   `mdoc-import`, `mdoc-detect`, `mdoc-pii`, …), with typed errors.
+- A rule both apps follow goes into `mdoc-session`, the application core;
+  `mdoc-ffi` holds only its bindings. Where the apps' outcomes differ, the
+  rule asks `App` (`src/app.rs`), whose methods say both. Phone-only import,
+  scan and model setup are there too, sharing the session's lock and jobs.
 - A document reaches the window only through `TabEvent`. Actions live with
   the feature that handles them. Boundary easements were declined
   ([#895](https://github.com/lawkitt/mdoc/issues/895)).

@@ -589,7 +589,7 @@ impl Step {
 
 /// `in_project`: the document is in a Project, whose other documents may
 /// have added the names it still writes out.
-pub(super) fn reason(
+pub(crate) fn reason(
     readiness: Readiness,
     scanned: bool,
     failed: bool,

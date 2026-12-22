@@ -373,6 +373,58 @@ fn said(reason: &str) -> Said {
     }
 }
 
+/// Each cause a copy is refused for has its own words, and the search reads
+/// the ones it acts on back as that cause: neither reading can drift from
+/// the other.
+#[test]
+fn a_refusals_words_say_its_cause() {
+    use crate::{
+        review::{refusal::Refusal, text::reason},
+        shelf::Readiness,
+    };
+    use mdoc_session::leaving::WrittenOutRemedy as Remedy;
+    let (wording, alias) = ("Anna Petrova".to_string(), "PERSON_1".to_string());
+    let refused = |readiness, scanned| Refusal::of(readiness, scanned, false);
+    let remedied =
+        |remedy| (refused(Readiness::NamesNotReplaced(1), true).naming(Some(remedy))).reason;
+    let causes = [
+        (
+            Said::PartlyHidden,
+            remedied(Remedy::FixWords {
+                wording,
+                alias: alias.clone(),
+            }),
+        ),
+        (Said::Reopen, remedied(Remedy::Reopen)),
+        (Said::Other, remedied(Remedy::OtherAlias { alias })),
+        (
+            Said::WrittenOut,
+            refused(Readiness::NamesNotReplaced(1), true).reason,
+        ),
+        (
+            Said::WrittenOut,
+            reason(Readiness::NamesNotReplaced(2), true, false, true),
+        ),
+        (
+            Said::Other,
+            refused(Readiness::LeftToReview(2), true).reason,
+        ),
+        (
+            Said::Other,
+            refused(Readiness::ChangedSinceReview, true).reason,
+        ),
+        (Said::Other, refused(Readiness::NotReviewed, true).reason),
+        (Said::Other, refused(Readiness::NotReviewed, false).reason),
+        (Said::Other, Refusal::unrecorded().reason),
+        (Said::Other, Refusal::excluded().reason),
+    ];
+    for (at, (cause, words)) in causes.iter().enumerate() {
+        assert_eq!(said(words), *cause, "{words}");
+        let same = causes[..at].iter().find(|(_, other)| other == words);
+        assert!(same.is_none(), "two causes say {words:?}");
+    }
+}
+
 /// Something a test breaks in the app once a sequence's steps are done.
 type Fault = for<'a> fn(&mut Run<Launched<'a>>) -> Result<(), String>;
 

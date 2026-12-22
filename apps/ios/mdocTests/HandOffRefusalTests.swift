@@ -33,6 +33,20 @@ final class HandOffRefusalTests: XCTestCase {
         return (model, seeded)
     }
 
+    /// Each cause the Vault refuses a copy for has its own words here, as on
+    /// the desktop (`a_refusals_words_say_its_cause`).
+    func testEachCauseOfARefusalHasItsOwnWords() {
+        let causes: [SavedReadiness] = [
+            .notReviewed, .changedSinceReview, .namesNotReplaced(1),
+            .partlyHidden(wording: "Anna Petrova", alias: "PERSON_1"),
+            .aliasIsAName(alias: "PERSON_1"), .excludedFromAI,
+        ]
+        let refusals = causes.compactMap(HandOffRefusal.init)
+        XCTAssertEqual(refusals.count, causes.count)
+        XCTAssertEqual(Set(refusals.map(\.reason)).count, causes.count)
+        XCTAssertEqual(Set(refusals.map(\.detail)).count, causes.count)
+    }
+
     /// A known name written out: the tap refuses in the app's words, and
     /// once saved the bar and the menu say so before any tap, with Review,
     /// which opens the bar on the kept name.

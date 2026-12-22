@@ -187,14 +187,6 @@ impl DocumentSession {
         })
     }
 
-    /// Save what changed since the last save, as `save_into_vault` does;
-    /// none when nothing did, no document is read, or the document was
-    /// never saved into the Vault (its first save is `save_into_vault`).
-    /// Several review actions before it make one save. Safe to call from
-    /// any thread while review actions go on: an action during the save is
-    /// not in it and stays unsaved. A save that fails keeps the change
-    /// unsaved, for the next call. A document replaced by an import or open
-    /// during the save is not recorded as saved: save before replacing it.
     /// Its names as its owner's table holds them now (#1696): a rename,
     /// merge or Forget made through another handle, window or document
     /// shows in its text, its edits and Undo kept; a Forget
@@ -208,6 +200,14 @@ impl DocumentSession {
         Ok(document.review.follow()?.then(|| document.snapshot()))
     }
 
+    /// Save what changed since the last save, as `save_into_vault` does;
+    /// none when nothing did, no document is read, or the document was
+    /// never saved into the Vault (its first save is `save_into_vault`).
+    /// Several review actions before it make one save. Safe to call from
+    /// any thread while review actions go on: an action during the save is
+    /// not in it and stays unsaved. A save that fails keeps the change
+    /// unsaved, for the next call. A document replaced by an import or open
+    /// during the save is not recorded as saved: save before replacing it.
     pub fn save_pending_into_vault(
         &self,
         vault: Arc<Vault>,

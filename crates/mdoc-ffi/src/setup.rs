@@ -190,11 +190,20 @@ impl Setup {
     }
 }
 
+/// Measurement only, never called by the app: the PDF at `pdf` recognized
+/// with `paths` as an import would, but rendered at `dpi` (the iOS
+/// resolution test, `OCRResolutionTests`).
 #[uniffi::export]
 pub fn measure_ocr(paths: OcrPaths, pdf: String, dpi: u16) -> Result<OcrMeasurement, CoreError> {
     mdoc_session::measure_ocr(paths, pdf, dpi)
 }
 
+/// The runtimes that ship inside the app. iOS: linked into it. Android: the
+/// APK's own `libpdfium.so` and `libonnxruntime.so` beside this library in
+/// the app's native library folder, which needs the APK to extract its
+/// libraries (`useLegacyPackaging`): PDFium is opened by file path. Elsewhere
+/// there are none, and callers pass the desktop's
+/// downloaded libraries instead.
 #[uniffi::export]
 pub fn linked_runtimes() -> Result<Runtimes, CoreError> {
     mdoc_session::linked_runtimes()
