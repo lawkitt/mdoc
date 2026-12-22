@@ -44,25 +44,42 @@ pub(crate) fn stop_toward(direction: impl Display, destination: impl Display) ->
     )
 }
 
-/// A document row's tooltip: its title, then a line for each state it is in.
-pub(crate) fn document_tooltip(
+#[derive(Clone, Copy)]
+pub(super) enum DocumentStatus {
+    Attention,
+    Processing,
+    Queued,
+    Pseudonymized,
+    Ocr,
+}
+
+fn active_document(title: &str) -> String {
+    crate::i18n::phrase("Active document: {title}", &[("title", &title)])
+}
+
+/// The visible mark is the first state. Speech and the tip include them all.
+pub(super) fn document_tooltip(
     title: &str,
-    recognized: bool,
-    pseudonymized: bool,
-    busy: bool,
-    error: bool,
+    kind: &'static str,
+    states: &[DocumentStatus],
+    active: bool,
 ) -> String {
-    let mut tip = title.to_owned();
-    for (show, label) in [
-        (recognized, "Recognized with OCR"),
-        (pseudonymized, "Pseudonymized"),
-        (busy, "Processing…"),
-        (error, "Needs attention"),
-    ] {
-        if show {
-            tip.push('\n');
-            tip.push_str(crate::i18n::t(label));
-        }
+    let mut tip = if active {
+        active_document(title)
+    } else {
+        title.to_owned()
+    };
+    tip.push('\n');
+    tip.push_str(crate::i18n::t(kind));
+    for state in states {
+        tip.push('\n');
+        tip.push_str(crate::i18n::t(match state {
+            DocumentStatus::Attention => "Needs attention",
+            DocumentStatus::Processing => "Processing…",
+            DocumentStatus::Queued => "Queued",
+            DocumentStatus::Pseudonymized => "Pseudonymized",
+            DocumentStatus::Ocr => "Recognized with OCR",
+        }));
     }
     tip
 }
@@ -100,20 +117,19 @@ pub(crate) fn could_not_delete(error: impl Display) -> String {
     )
 }
 
-/// A Project row, as a screen reader names it.
-pub(crate) fn project_row(name: impl Display, documents: impl Display) -> String {
-    crate::i18n::phrase(
-        "Project {name}, {documents} documents",
-        &[("name", &name), ("documents", &documents)],
-    )
-}
-
-/// A Project row's tooltip.
-pub(crate) fn project_row_tooltip(name: impl Display) -> String {
-    crate::i18n::phrase(
+/// A Project's full description even when the name is truncated.
+pub(super) fn project_row(name: &str, documents: usize, active: Option<&str>) -> String {
+    let project = crate::i18n::phrase(
         "Project “{name}” · its names are kept in the Vault",
         &[("name", &name)],
-    )
+    );
+    let count = crate::workspace::home::text::project_counts(documents, 0);
+    let mut description = format!("{project}\n{count}");
+    if let Some(title) = active {
+        description.push('\n');
+        description.push_str(&active_document(title));
+    }
+    description
 }
 
 /// Unfiled's delete button for the chosen documents.
