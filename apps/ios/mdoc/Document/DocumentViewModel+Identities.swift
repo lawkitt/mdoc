@@ -23,8 +23,10 @@ extension DocumentViewModel {
     }
 
     /// The round state button: a proposed name is replaced; after that it
-    /// switches between Replaced and Kept.
+    /// switches between Replaced and Kept. With only a question left on it,
+    /// the button opens that and decides nothing.
     func toggle(_ identity: Identity) {
+        guard !snapshot.onlyDoubtful(identity) else { return openDoubt(of: identity.id) }
         guard identity.state != .replaced || offersKeep else { return }
         let decision: Decision = identity.state == .replaced ? .keep : .replace
         decide(identities: [identity.id], decision)
@@ -38,17 +40,18 @@ extension DocumentViewModel {
         var steps = 0
         for id in ids {
             let before = snapshot.undoStep
-            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard let first = snapshot.mentions(of: id).first(where: { $0.doubt == nil }) else { continue }
             guard decide(first.id, decision, scope: .all) else { break }
             if snapshot.undoStep != before { steps += 1 }
         }
-        guard steps > 0 else { return }
+        // Nothing but mentions in doubt: the question is what is left.
+        guard steps > 0 else { return ids.count == 1 ? openDoubt(of: ids[0]) : () }
         Haptics.decision()
         let verb = decision == .replace ? String(localized: "Replaced") : String(localized: "Kept")
         let text = names.count == 1
             ? "\(verb) \(names[0])"
             : (decision == .replace ? String(localized: "\(steps) replaced") : String(localized: "\(steps) kept"))
-        toast = undoToast(text, steps: steps)
+        toast = undoToast(text + doubtsLeft(of: ids), steps: steps)
     }
 
     /// Not a name for every mention of each identity (ADR 0122), one undo
@@ -58,7 +61,7 @@ extension DocumentViewModel {
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
         var steps = 0
         for id in ids {
-            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard let first = snapshot.mentions(of: id).first(where: { $0.doubt == nil }) else { continue }
             let before = snapshot.undoStep
             guard perform({ try session.notAName(first.id, scope: .all) }) else { break }
             if snapshot.undoStep != before { steps += 1 }
@@ -127,6 +130,13 @@ extension DocumentViewModel {
             $0.setExpanded(true)
             $0.revealReviewed()
         }
+    }
+
+    /// " · 1 to review" after an action on all of some names, or of the
+    /// document's: the mentions in doubt it left out.
+    func doubtsLeft(of ids: [IdentityID]? = nil) -> String {
+        let left = snapshot.identities.filter { ids?.contains($0.id) ?? true }.reduce(0) { $0 + $1.doubts }
+        return left == 0 ? "" : " · " + String(localized: "\(left) to review")
     }
 
     private func undoToast(_ text: String, steps: Int) -> ToastMessage {

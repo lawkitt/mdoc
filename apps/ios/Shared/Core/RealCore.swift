@@ -1087,7 +1087,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity ?? Self.noIdentity + String(mention.id)),
                 range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
-                category: mention.category, state: mention.state)
+                category: mention.category, state: mention.state,
+                doubt: mention.doubt.map { Doubt(name: $0.name, known: $0.known) })
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
@@ -1095,7 +1096,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             Identity(
                 id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
                 primaryWording: row.originals.first ?? row.alias, variants: row.originals,
-                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) })
+                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) },
+                doubts: Int(row.doubts))
         }
         let replies = savedReplies(projectID: projectID)
         let reply = reply(of: replies)
@@ -1599,6 +1601,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot {
         try review(.newAlias(mention: Self.mention(candidate)))
+    }
+
+    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot {
+        try review(.answerDoubt(mention: Self.mention(candidate), same: same))
     }
 
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot {

@@ -340,10 +340,26 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var alias: String
     var category: Category
     var state: MentionState
+    /// Set while it is open whose name this is; nil once answered.
+    var doubt: Doubt? = nil
 
     /// A replaced occurrence of a name forgotten since: the core shows its
     /// alias as its wording, none of the name's coming back (#1732).
     var isForgotten: Bool { state == .replaced && original == alias }
+
+    /// The name its card and menu show: the whole one it stands in while in
+    /// doubt.
+    var shownName: String { doubt?.name ?? original }
+}
+
+/// A known person's lone surname or first name inside another full name
+/// ("Bennett" in "Daniel Bennett"): it waits for its own answer, and no
+/// action on all of the known name takes it (#2043).
+struct Doubt: Hashable, Sendable {
+    /// The whole name it stands in: "Daniel Bennett".
+    var name: String
+    /// The known person: "Maya Bennett".
+    var known: String
 }
 
 struct Identity: Identifiable, Hashable, Sendable {
@@ -353,12 +369,15 @@ struct Identity: Identifiable, Hashable, Sendable {
     /// The wording a restored reply uses.
     var primaryWording: String
     var variants: [String]
+    /// Its mentions, less the ones in doubt.
     var mentionCount: Int
     /// Proposed while any mention is; replaced or kept once all agree.
     var state: MentionState
     /// Belongs to…: the person or organization a contact or identifier
     /// belongs to.
     var owner: IdentityID? = nil
+    /// Its mentions that may be another person's (`Doubt`).
+    var doubts = 0
 }
 
 /// The candidate sheet's choice. Aliases come from the core and are not
@@ -537,6 +556,12 @@ struct DocumentSnapshot: Equatable, Sendable {
         counts?.proposed ?? candidates.filter { $0.state == .proposed }.count
     }
 
+    /// The mentions that wait for whose name they are.
+    var doubts: Int { identities.reduce(0) { $0 + $1.doubts } }
+
+    /// What Replace all replaces: every proposal but those.
+    var replaceableCount: Int { pendingCount - doubts }
+
     var replacedCount: Int {
         counts?.replaced ?? candidates.filter { $0.state == .replaced }.count
     }
@@ -553,6 +578,12 @@ struct DocumentSnapshot: Equatable, Sendable {
 
     func mentions(of identity: IdentityID) -> [Candidate] {
         candidates.filter { $0.identityID == identity }
+    }
+
+    /// Only a question is left to answer on `identity`: every mention of
+    /// it not in doubt is decided.
+    func onlyDoubtful(_ identity: Identity) -> Bool {
+        identity.doubts > 0 && !mentions(of: identity.id).contains { $0.state == .proposed && $0.doubt == nil }
     }
 }
 

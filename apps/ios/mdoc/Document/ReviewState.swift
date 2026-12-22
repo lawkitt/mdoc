@@ -109,9 +109,11 @@ struct RevealRequest: Equatable, Sendable {
 struct ReviewState: Equatable {
     /// The candidate on the bar; nil when not reviewing.
     private(set) var reviewing: CandidateID?
-    /// The bar's scope chip: All by default, held within an identity and
-    /// reset to All on the next one.
-    private(set) var scope: Scope = .all
+    /// The bar's scope: the chip's, and a mention in doubt always alone.
+    var scope: Scope { reviewedCandidate?.doubt == nil ? chosenScope : .this }
+    /// The scope chip: All by default, held within an identity and reset to
+    /// All on the next one.
+    private var chosenScope: Scope = .all
     /// The identity the scope was chosen for.
     private(set) var scopeIdentity: IdentityID?
     /// Pulled up: the identity's mentions, one row each.
@@ -158,9 +160,16 @@ struct ReviewState: Equatable {
         document.mentions(of: identity)
     }
 
+    /// The mentions an action on all of `candidate`'s name reaches: one in
+    /// doubt is alone, and never among the others.
+    private func reached(from candidate: Candidate) -> [Candidate] {
+        guard candidate.doubt == nil else { return [candidate] }
+        return sortedMentions(of: candidate.identityID).filter { $0.doubt == nil }
+    }
+
     /// Where the candidate sits among its identity's mentions.
     func mentionPosition(of candidate: Candidate) -> (index: Int, count: Int) {
-        let mentions = sortedMentions(of: candidate.identityID)
+        let mentions = reached(from: candidate)
         let index = (mentions.firstIndex { $0.id == candidate.id } ?? 0) + 1
         return (index, mentions.count)
     }
@@ -168,7 +177,7 @@ struct ReviewState: Equatable {
     /// The other mentions All N reaches, outlined in the text.
     var scopedMentions: Set<CandidateID> {
         guard scope == .all, let candidate = reviewedCandidate else { return [] }
-        return Set(sortedMentions(of: candidate.identityID).map(\.id)).subtracting([candidate.id])
+        return Set(reached(from: candidate).map(\.id)).subtracting([candidate.id])
     }
 
     // MARK: Snapshots
@@ -239,7 +248,7 @@ struct ReviewState: Equatable {
         // A name outside the focused group ends the focus.
         if let focus, !focus.contains(candidate) { setFocus(nil) }
         if candidate.identityID != scopeIdentity {
-            scope = .all
+            chosenScope = .all
             scopeIdentity = candidate.identityID
         }
         // A new card, not the same one found again after its range moved.
@@ -252,7 +261,7 @@ struct ReviewState: Equatable {
 
     /// The scope chip.
     mutating func setScope(_ scope: Scope) {
-        self.scope = scope
+        chosenScope = scope
     }
 
     /// The bar pulled up or let down. Opening it asks the text to keep the
@@ -285,7 +294,7 @@ struct ReviewState: Equatable {
     @discardableResult
     mutating func nextMention() -> Bool {
         guard let candidate = reviewedCandidate else { return false }
-        let mentions = sortedMentions(of: candidate.identityID)
+        let mentions = reached(from: candidate)
         guard mentions.count > 1, let index = mentions.firstIndex(where: { $0.id == candidate.id }) else { return false }
         reviewing = mentions[(index + 1) % mentions.count].id
         return true

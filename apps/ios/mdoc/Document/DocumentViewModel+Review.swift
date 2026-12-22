@@ -153,7 +153,7 @@ extension DocumentViewModel {
         // The mentions before it that go too: All takes the identity's.
         let gone = index.map { index in
             reviewScope == .all
-                ? (0..<index).filter { order.candidate(at: $0)?.identityID == candidate.identityID }.count
+                ? (0..<index).filter { scopedMentions.contains(order.candidates[$0].id) }.count
                 : 0
         }
         guard perform({ try session.notAName(candidate.id, scope: reviewScope) }) else { return }
@@ -334,6 +334,31 @@ extension DocumentViewModel {
         if let now = reviewedCandidate {
             toast = undoToast(String(localized: "Split off as \(now.alias)"))
         }
+    }
+
+    /// Whose name the mention in doubt is: the whole name joins the known
+    /// person, or gets an alias of its own, and the bar stays on it to be
+    /// replaced or kept.
+    func answerDoubt(same: Bool) {
+        guard let candidate = reviewedCandidate, let doubt = candidate.doubt, !reviewWaitsForJob() else { return }
+        guard perform({ try session.answerDoubt(candidate.id, same: same) }) else { return }
+        Haptics.decision()
+        let range = candidate.range
+        guard let now = snapshot.candidates.first(where: { $0.range.start <= range.start && $0.range.end >= range.end })
+        else { return }
+        updateReview { $0.select(now.id, counts: false) }
+        toast = undoToast(
+            same ? String(localized: "Same as \(doubt.known)") : String(localized: "Split off as \(now.alias)"))
+    }
+
+    /// The review bar on `identity`'s first mention in doubt, or the
+    /// document's.
+    func openDoubt(of identity: IdentityID? = nil) {
+        guard let doubtful = review.document.candidates.first(where: {
+            $0.doubt != nil && (identity == nil || $0.identityID == identity)
+        }) else { return }
+        open(doubtful.id)
+        revealReviewed()
     }
 
     /// Same as for a whole identity, from Identities (a swipe, a Looks like

@@ -1954,6 +1954,53 @@
     },
     "“%@” is already in mdoc" : {
 
+    },
+    "1 possible match" : {
+
+    },
+    "Different person" : {
+
+    },
+    "Opens its question." : {
+
+    },
+    "Review 1 name" : {
+
+    },
+    "Review %lld names" : {
+
+    },
+    "Review possible match" : {
+
+    },
+    "Same person" : {
+
+    },
+    "%lld possible matches" : {
+
+    },
+    "“%@” gets an alias of its own." : {
+
+    },
+    "Is %@ the same person as %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Is %1$@ the same person as %2$@?"
+          }
+        }
+      }
+    },
+    "“%@” becomes %@ too." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” becomes %2$@ too."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -38,7 +38,7 @@ enum CandidateMenu {
         let body = UIFont.preferredFont(forTextStyle: .subheadline)
         let alias = UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .medium)
         let text = NSMutableAttributedString(
-            string: "\(candidate.original) → ", attributes: [.font: body, .foregroundColor: UIColor.label])
+            string: "\(candidate.shownName) → ", attributes: [.font: body, .foregroundColor: UIColor.label])
         text.append(NSAttributedString(string: candidate.alias, attributes: [
             .font: alias, .foregroundColor: UIColor.label, .backgroundColor: candidate.category.aliasFill,
         ]))
@@ -61,7 +61,8 @@ enum CandidateMenu {
                         model.setCategory(category, fromMenuOn: id)
                     }
                 })
-        case .replace, .keep, .replaceThisOne, .keepInstead, .replaceInstead, .next, .fixWords, .notAName:
+        case .replace, .keep, .replaceThisOne, .keepInstead, .replaceInstead, .next, .fixWords, .notAName, .samePerson,
+             .differentPerson:
             let (title, image) = label(of: action)
             return item(title, image) { model.perform(action, fromMenuOn: id) }
         }
@@ -97,7 +98,7 @@ enum CandidateMenu {
         ].filter { !$0.children.isEmpty })
     }
 
-    private static func label(of action: CandidateAction) -> (String, String) {
+    static func label(of action: CandidateAction) -> (String, String) {
         switch action {
         case .replace: (String(localized: "Replace"), "eye.slash")
         case .keep: (String(localized: "Keep"), "eye")
@@ -109,6 +110,8 @@ enum CandidateMenu {
         case .changeCategory: (String(localized: "Change category"), "tag")
         case .fixWords: (String(localized: "Adjust Words"), "character.cursor.ibeam")
         case .notAName: (String(localized: "Not a name"), "tag.slash")
+        case .samePerson: (String(localized: "Same person"), "person")
+        case .differentPerson: (String(localized: "Different person"), "person.2")
         }
     }
 
@@ -146,7 +149,7 @@ private final class MenuHeader: UIView {
         let fitted = label.sizeThatFits(CGSize(width: Self.maxWidth - 2 * Space.s, height: .greatestFiniteMagnitude))
         frame.size = CGSize(width: ceil(fitted.width) + 2 * Space.s, height: ceil(fitted.height) + 2 * Space.xs)
         isAccessibilityElement = true
-        accessibilityLabel = "\(candidate.original) → \(candidate.alias)"
+        accessibilityLabel = "\(candidate.shownName) → \(candidate.alias)"
     }
 
     @available(*, unavailable)

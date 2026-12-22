@@ -287,6 +287,10 @@ protocol DocumentSession: AnyObject, Sendable {
     func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot
     /// New alias: this mention split off as an identity of its own.
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot
+    /// Whose name a mention in doubt is (`Candidate.doubt`): the known
+    /// person's, or another's, with an alias of its own. Either way the
+    /// whole name becomes the mention.
+    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot
     /// Belongs to…: a contact's or identifier's owner, a person or an
     /// organization; nil clears it.
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot

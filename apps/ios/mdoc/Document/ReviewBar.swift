@@ -377,7 +377,8 @@ private struct Track: View {
 
 /// Undo (Redo on a long press), then two buttons. A proposal gets Keep and
 /// Replace, saying "all 3" while the scope is All; a decided card gets the
-/// other choice ("Keep instead") and Next, the filled one.
+/// other choice ("Keep instead") and Next, the filled one; a name in doubt
+/// gets its two answers, neither filled.
 private struct ReviewButtons: View {
     @Bindable var model: DocumentViewModel
     let candidate: Candidate
@@ -392,8 +393,19 @@ private struct ReviewButtons: View {
         let actions = model.cardActions(for: candidate)
         HStack(spacing: Space.s) {
             undo
-            button(actions.other, filled: false)
-            button(actions.filled, filled: true)
+            if candidate.doubt == nil {
+                button(actions.other, filled: false)
+                button(actions.filled, filled: true)
+            } else {
+                // Neither answer leads, as on desktop: "Same person" is the
+                // rarer one, and joins two people. They are told apart by
+                // their first word: at large sizes each takes a row rather
+                // than lose its end.
+                ButtonRow(spacing: Space.s) {
+                    button(actions.other, filled: false)
+                    button(actions.filled, filled: false)
+                }
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
@@ -409,6 +421,8 @@ private struct ReviewButtons: View {
             case .keepInstead: Text("Keep instead")
             case .replaceInstead: Text("Replace instead")
             case .notAName: Text("Not a name")
+            case .samePerson: Text("Same person")
+            case .differentPerson: Text("Different person")
             case .next:
                 HStack(spacing: Space.xxs) {
                     Text(model.documentIsDone ? "Done" : "Next")
@@ -426,10 +440,10 @@ private struct ReviewButtons: View {
         let tap = Button { model.perform(action) } label: { label }
         if filled {
             tap.primaryAction()
-                .modifier(ButtonAccessibility(action: action, documentIsDone: model.documentIsDone))
+                .modifier(ButtonAccessibility(action: action, candidate: candidate, documentIsDone: model.documentIsDone))
         } else {
             tap.secondaryAction()
-                .modifier(ButtonAccessibility(action: action, documentIsDone: model.documentIsDone))
+                .modifier(ButtonAccessibility(action: action, candidate: candidate, documentIsDone: model.documentIsDone))
         }
     }
 
@@ -459,6 +473,7 @@ private struct ReviewButtons: View {
 /// A card button's hint and test identifier.
 private struct ButtonAccessibility: ViewModifier {
     let action: CandidateAction
+    let candidate: Candidate
     let documentIsDone: Bool
 
     func body(content: Content) -> some View {
@@ -471,6 +486,14 @@ private struct ButtonAccessibility: ViewModifier {
             content.accessibilityIdentifier("review-keep")
         case .replace, .replaceInstead:
             content.accessibilityIdentifier("review-replace")
+        case .samePerson:
+            content
+                .accessibilityHint(Text("“\(candidate.shownName)” becomes \(candidate.alias) too."))
+                .accessibilityIdentifier("review-same-person")
+        case .differentPerson:
+            content
+                .accessibilityHint(Text("“\(candidate.shownName)” gets an alias of its own."))
+                .accessibilityIdentifier("review-different-person")
         case .replaceThisOne, .sameAs, .changeCategory, .fixWords, .notAName:
             content
         }
