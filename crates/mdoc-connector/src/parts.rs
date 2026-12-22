@@ -6,7 +6,8 @@
 //! The text is cut into sections at its ATX headings (outside fenced code),
 //! and consecutive sections are packed into parts of at most [`PART_MAX`]
 //! characters. A section longer than that is cut at blank lines, then at
-//! line ends, then at a character. The parts, joined, give the text back.
+//! line ends, then at a space or a character that splits no alias
+//! (`label::place`). The parts, joined, give the text back.
 use crate::label;
 use std::ops::Range;
 
@@ -175,7 +176,7 @@ fn sections(text: &str) -> Vec<(Range<usize>, Option<Heading>)> {
 
 /// The section `range` of `text` in pieces of at most [`PART_MAX`]
 /// characters: cut at the last blank line that fits, else the last line
-/// end, else at a character.
+/// end, else at a space or a character that splits no alias.
 fn pieces(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
     let mut pieces = Vec::new();
     let mut start = range.start;
@@ -188,8 +189,14 @@ fn pieces(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
         let window = &rest[..limit];
         let cut = (window.rfind("\n\n").map(|at| at + 2))
             .or_else(|| window.rfind('\n').map(|at| at + 1))
-            .filter(|&at| at > 0)
-            .unwrap_or(limit);
+            .unwrap_or_else(|| label::place(rest, PART_MAX));
+        // Short words joined by hyphens, a part long: before the last
+        // hyphen, where no generated alias is cut into another.
+        let cut = if cut > 0 {
+            cut
+        } else {
+            (window.rfind('-').filter(|&at| at > 0)).unwrap_or(limit)
+        };
         pieces.push(start..start + cut);
         start += cut;
     }
