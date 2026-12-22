@@ -1150,3 +1150,45 @@ fn a_late_record_for_what_was_deleted_writes_nothing() {
         after_delete.keys().collect::<Vec<_>>()
     );
 }
+
+/// #2082: a hand copy and a connected app's read record an alias that
+/// stands right against Japanese text, as Copy for AI does, and the note
+/// before the text names it: a reply restores whichever way the text left.
+#[test]
+fn an_alias_right_against_japanese_text_is_recorded_at_every_exit() {
+    let text = "契約PERSON_1と締結。";
+    for exit in ["copy", "hand copy", "connector"] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let project = new_project(&vault, "Sale", &[person("PERSON_1", &["Anna Petrova"])]).id;
+        let anna = holder(&vault, &Owner::Project(project.clone()), "PERSON_1");
+        let at = text.find("PERSON_1").unwrap();
+        let letter = ready(&vault, &project, text, &[(at..at + 8, &anna)]);
+        match exit {
+            "copy" => assert!(vault.hand_out(&letter).unwrap().starts_with("Note:")),
+            "hand copy" => common::copied_now(&vault, &letter),
+            _ => {
+                let read = vault.text_for_ai_in(&project, &letter).unwrap();
+                let checked = read.checked.unwrap();
+                let connector = Exit::Connector {
+                    project: &project,
+                    app: "Claude",
+                    document: &letter,
+                    part: None,
+                    at: read.at,
+                    // Without the note, which names the alias apart.
+                    text: &checked.markdown,
+                    request: None,
+                };
+                assert!(vault.exit(connector).unwrap().is_some());
+            }
+        }
+        assert_eq!(handed(&vault, &letter, "PERSON_1"), Some(anna), "{exit}");
+        let from = mdoc_vault::SharedFrom::Document(letter);
+        assert_eq!(
+            restores_from(&vault, from, "PERSON_1は同意した。"),
+            "Anna Petrovaは同意した。",
+            "{exit}"
+        );
+    }
+}

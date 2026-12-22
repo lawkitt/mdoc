@@ -33,6 +33,23 @@ fn an_alias_written_in_the_letter_names_nobody() {
     }
 }
 
+/// #2082: so is one right against Japanese text: a reply that repeats the
+/// letter's own `PERSON_1` never reads as Ann Lee.
+#[test]
+fn an_alias_written_against_japanese_text_names_nobody() {
+    let letter = "PERSON_1は別人。Ann Lee signed.";
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (session, saved) = saved(&vault, None, letter, &["Ann Lee"], "Letter");
+    let text = session.snapshot().unwrap().text;
+    assert_eq!(text, "PERSON_1は別人。PERSON_2 signed.");
+    session.record_copy(vault.clone(), text).unwrap();
+    let from = SharedFrom::Document { id: saved.id };
+    let reply = "PERSON_1 met PERSON_2.".to_string();
+    let restored = vault.restore_text(from, reply).unwrap().text;
+    assert_eq!(restored, "PERSON_1 met Ann Lee.");
+}
+
 /// A letter begun before the Vault opens counts from 1, so its first person
 /// has the alias of someone in the Vault. Filed beside them, it takes another
 /// (names-commit.md, Before the Vault), and a reply to the copy made before

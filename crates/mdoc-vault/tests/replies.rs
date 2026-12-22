@@ -1139,3 +1139,80 @@ fn an_alias_one_of_whose_shorter_aliases_was_carried_for_another_restores_no_one
         .unwrap();
     assert_eq!(preview.0.text, "CLIENT-led-team agreed.");
 }
+
+/// The names a reply about [`sale`] may read: a generated alias, a custom
+/// one, and a custom one that begins as that does.
+fn sale(vault: &Vault) -> (String, SharedFrom) {
+    let custom = |alias: &str, name: &str| Person {
+        custom: true,
+        ..person(alias, &[name])
+    };
+    let people = [
+        person("PERSON_1", &["Anna Petrova"]),
+        custom("BUYER", "Boris Ivanov"),
+        custom("BUYER-2", "Clara Moss"),
+        Person {
+            category: mdoc_pii::Category::Date,
+            ..person("DATE_1", &["5 May 2026"])
+        },
+    ];
+    let project = new_project(vault, "Sale", &people).id;
+    let letter = handed(vault, &project, "PERSON_1 sold to BUYER on DATE_1.");
+    (project, SharedFrom::Document(letter))
+}
+
+/// #2082: an alias ends, and starts, where no Latin letter, digit or `_`
+/// stands beside it: Japanese and Chinese write no spaces and Korean puts
+/// particles right after a word, also in an answer about an English letter.
+#[test]
+fn an_alias_beside_another_script_restores() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = sale(&vault);
+    for written in [
+        "PERSON_1は同意した。",
+        "契約はPERSON_1と締結。",
+        "由PERSON_1签署。",
+        "PERSON_1은 동의했다.",
+        "PERSON_1ลงนาม",
+        "وPERSON_1 وقع",
+        "замPERSON_1 пришёл",
+        "PERSON_1у передали",
+        "契約書PERSON_1.docx",
+        "BUYERは同意した。",
+        "売主PERSON_1と買主BUYERが契約した。",
+    ] {
+        let (restored, _) = vault.restore_text(&letter, written).unwrap();
+        let expected =
+            (written.replace("PERSON_1", "Anna Petrova")).replace("BUYER", "Boris Ivanov");
+        assert_eq!(restored.text, expected, "{written}");
+    }
+}
+
+/// #2082: what only looks like an alias beside another script restores no
+/// one: a longer word, a number that goes on in other digits, a letter with
+/// its accent apart, and a loose spelling, which a counter follows
+/// ("Date 1月5日" is January 5). A longer custom alias is its own holder's,
+/// whom no copy carried here, never the shorter one's.
+#[test]
+fn a_word_like_an_alias_beside_another_script_restores_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = sale(&vault);
+    for written in [
+        "BUYERSは同意した。",
+        "BUYERÉ",
+        "e\u{301}BUYER",
+        "PERSON_1２は",
+        "PERSON_1٢",
+        "第2PERSON_1は",
+        "PERSON_1_値",
+        "PERSON_12は",
+        "Date 1月5日",
+        "date 1日",
+        "BUYER-2は同意した。",
+    ] {
+        let (restored, _) = vault.restore_text(&letter, written).unwrap();
+        assert_eq!(restored.text, written);
+    }
+}

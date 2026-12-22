@@ -450,8 +450,8 @@ impl RestoreMap {
         for (alias, index) in &self.custom {
             for (start, _) in text.match_indices(alias.as_str()) {
                 let range = start..start + alias.len();
-                if ((word_start(text, start) || zone_surname(text, &range))
-                    && word_end(text, range.end))
+                if ((alias_start(text, start) || zone_surname(text, &range))
+                    && alias_end(text, range.end))
                     || crate::mrz::number_at(text, &range)
                 {
                     tokens.push(Token {
@@ -1256,11 +1256,28 @@ fn offsets(wording: &str, original: &str) -> Vec<usize> {
     at
 }
 
-fn word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+/// Whether `c` right beside an alias makes it part of a longer word: a
+/// Latin letter, accented too, a digit of any script or `_`. A letter of
+/// another script does not (#2082): Japanese and Chinese write no spaces,
+/// Korean and Russian put endings right after a word. Nor does a hyphen.
+fn continues_alias(c: char) -> bool {
+    static LATIN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || c == '_';
+    }
+    let latin = LATIN.get_or_init(|| regex::Regex::new(r"\p{Latin}").expect("one script"));
+    c.is_numeric() || latin.is_match(c.encode_utf8(&mut [0; 4]))
 }
-fn word_start(text: &str, at: usize) -> bool {
-    !text[..at].chars().next_back().is_some_and(word_char)
+/// Whether an alias may start at `at`. A combining mark there is read by
+/// the letter it stands on.
+fn alias_start(text: &str, at: usize) -> bool {
+    let mark = |c: &char| unicode_normalization::char::is_combining_mark(*c);
+    let before = text[..at].chars().rev().find(|c| !mark(c));
+    !before.is_some_and(continues_alias)
+}
+/// Whether an alias may end at `at`.
+fn alias_end(text: &str, at: usize) -> bool {
+    !text[at..].chars().next().is_some_and(continues_alias)
 }
 /// Whether `range` is a token glued to a machine-readable zone's document
 /// head, as a surname's alias stands there, a filler after it
@@ -1268,13 +1285,16 @@ fn word_start(text: &str, at: usize) -> bool {
 fn zone_surname(text: &str, range: &Range<usize>) -> bool {
     crate::mrz::filler_at(text, range.end) && crate::mrz::head_before(text, range.start)
 }
-/// A token ends at a non-word character, or where Cyrillic letters are glued
-/// on as an inflection (`PERSON_1у`). Latin letters continue the word.
-fn word_end(text: &str, at: usize) -> bool {
-    text[at..]
+/// Whether a loose spelling (`Person 1`) at `range` stands apart from the
+/// letters of every script, but for a Cyrillic ending: beside others it may
+/// be a word and its counter ("Date 1月5日").
+fn stands_apart(text: &str, range: &Range<usize>) -> bool {
+    let (before, after) = (&text[..range.start], &text[range.end..]);
+    !before
         .chars()
-        .next()
-        .is_none_or(|c| !word_char(c) || is_cyrillic(c))
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+        && (after.chars().next()).is_none_or(|c| !c.is_alphanumeric() || is_cyrillic(c))
 }
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
@@ -1436,7 +1456,8 @@ pub fn reserved_alias(alias: &str) -> bool {
 
 /// Generated-alias candidates: a category token in any case, one separator
 /// (`_`, `-`, space or no-break space) and up to nine digits. `strict` marks the
-/// canonical look (uppercase, `_` or `-`) that is reported even when unknown.
+/// canonical look (uppercase, `_` or `-`) that is reported even when unknown;
+/// only it is read right beside another script's letters.
 /// Where a zone's document number stood, an identity document's alias is
 /// glued to the check digit after it ("IDENTITY_18RUS…" is `IDENTITY_1`
 /// then 8, #495), so a token there may leave digits after it: only one
@@ -1458,7 +1479,7 @@ fn generated_tokens<'w>(
         }
         // Glued to the letters before it, a token is only a zone's surname
         // (checked once its end is known).
-        let glued = !word_start(text, at);
+        let glued = !alias_start(text, at);
         if glued && !bytes[at].is_ascii_uppercase() {
             at += 1;
             continue;
@@ -1504,8 +1525,9 @@ fn generated_tokens<'w>(
             let end = digits_start + digits;
             if digits == 0
                 || digits > 9
-                || !word_end(text, end)
-                || glued && !zone_surname(text, &(at..end))
+                || !alias_end(text, end)
+                || (glued || !strict && !stands_apart(text, &(at..end)))
+                    && !zone_surname(text, &(at..end))
             {
                 continue;
             }
