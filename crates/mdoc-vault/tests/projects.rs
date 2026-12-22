@@ -611,3 +611,46 @@ fn records_are_not_handed_to_a_project_that_is_gone() {
         .collect();
     assert_eq!(left, Vec::<String>::new());
 }
+
+/// #2034 (reader AF on #2027, AF2): a letter copied in Lease, where Bob is
+/// `Client`, moved on to B, where Carl is. While B can't be read, Lease's
+/// delete is refused, as it would hand the letter's records nowhere. Once B
+/// can be read, Lease goes and B keeps the records: with the letter
+/// deleted, B reads no one for `Client`.
+#[cfg(unix)]
+#[test]
+fn a_project_unreadable_for_now_refuses_a_delete_that_hands_it_records() {
+    use std::os::unix::fs::PermissionsExt;
+    let client = |name| common::Person {
+        custom: true,
+        ..common::person("Client", &[name])
+    };
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = common::new_project(&vault, "Lease", &[client("Bob Hart")]).id;
+    let b = common::new_project(&vault, "B", &[client("Carl Dunn")]).id;
+    let letter = common::handed(&vault, &lease, "Client wrote.");
+    common::handed(&vault, &b, "Client paid.");
+    let moved = vault.move_document(&letter, Some(&b), &[]).unwrap();
+    assert!(moved.done().is_some());
+    drop(vault);
+    let path = folder.root.join("projects").join(format!("{b}.enc"));
+    let mode = |mode| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    if std::fs::read(&path).is_ok() {
+        mode(0o644).unwrap();
+        return; // Running as root: permissions do not apply.
+    }
+    let vault = folder.open();
+    let deleted = vault.delete_project(&lease, ProjectDocuments::MoveToUnfiled);
+    drop(vault);
+    mode(0o644).unwrap();
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    let vault = folder.open();
+    assert!(vault.project(&lease).is_ok());
+    (vault.delete_project(&lease, ProjectDocuments::MoveToUnfiled)).unwrap();
+    vault.delete_document(&letter).unwrap();
+    let from = mdoc_vault::SharedFrom::Project(b);
+    let (read, _) = vault.restore_text(&from, "Client wrote.").unwrap();
+    assert_eq!(read.text, "Client wrote.");
+}

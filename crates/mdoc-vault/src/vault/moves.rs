@@ -264,6 +264,9 @@ impl Vault {
         self.load_record::<Project>(id)?;
         let (replies, _) = self.current_replies()?;
         self.retry_unopened::<Document>()?;
+        // A Project that can't be read for now may be where a document's
+        // records go: refuse, as for a document (#2034).
+        self.retry_unopened::<Project>()?;
         if let Some((members, replies)) = asked {
             let documents: BTreeSet<String> = (self.documents_in(Some(id)).into_iter())
                 .map(|summary| summary.id)
