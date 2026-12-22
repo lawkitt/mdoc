@@ -60,7 +60,7 @@ fn alias_of(vault: &Vault, project: &str, id: &str) -> String {
 fn decide(session: &DocumentSession, made: While) {
     let view = session.snapshot().unwrap();
     let m = in_order(&view);
-    let (ann, cy) = (m[0].id, m[2].identity.unwrap());
+    let (ann, cy) = (m[0].id, m[2].identity.clone().unwrap());
     let action = match made {
         While::Nothing => return,
         While::KeepAll => ReviewAction::Keep {
@@ -279,7 +279,7 @@ fn undo_of_a_merge_made_here_gives_each_its_person_at_once() {
             let view = session.undo().unwrap();
             let own = [&ann, &bob, &cy, &ann].map(|id| alias_of(&vault, &project, id));
             each_shows(&view, &own, &case);
-            let people: Vec<_> = in_order(&view).iter().map(|m| m.identity).collect();
+            let people: Vec<_> = in_order(&view).iter().map(|m| m.identity.clone()).collect();
             assert_eq!(people[0], people[3], "{case}");
             assert_ne!(people[0], people[1], "{case}");
             session.save_into_vault(vault.clone()).unwrap();

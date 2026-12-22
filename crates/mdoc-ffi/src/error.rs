@@ -53,7 +53,7 @@ pub enum ReviewError {
     /// Copy for AI and Share wait until every proposal is replaced or kept.
     PendingProposals { count: u64 },
     /// Rename to an alias another identity has: Same as is the way to it.
-    AliasTaken { alias: String, identity: u64 },
+    AliasTaken { alias: String, identity: String },
     /// Rename to an alias a name of its door holds or held that no
     /// identity of the document has (Decision 27): `by`, that name's id.
     AliasHeld { alias: String, by: String },

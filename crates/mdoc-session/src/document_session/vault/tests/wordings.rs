@@ -260,7 +260,7 @@ fn a_word_typed_beside_the_lent_one_is_someone_else() {
         let same = ReviewAction::SameAs {
             mention: find("Alex").id,
             scope: Scope::This,
-            target: find("Bob Cox").identity.unwrap(),
+            target: find("Bob Cox").identity.clone().unwrap(),
         };
         session.review(same).unwrap();
         session.save_into_vault(vault.clone()).unwrap();

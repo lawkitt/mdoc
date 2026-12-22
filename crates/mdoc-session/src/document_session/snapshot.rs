@@ -83,7 +83,8 @@ pub struct Mention {
     /// The alias it has or would get; none for a kept mention without an identity.
     pub alias: Option<String>,
     pub category: Category,
-    pub identity: Option<u64>,
+    /// Its identity's `IdentityRow::id`.
+    pub identity: Option<String>,
     /// Stays the same while the mention does, across Replace, Keep, edits
     /// elsewhere, Undo and Redo; transitions by id take it.
     pub id: u64,
@@ -115,7 +116,9 @@ impl DocumentPhase {
 /// One identity: an alias and the wordings it stands for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IdentityRow {
-    pub id: u64,
+    /// Its name's id. An identity whose name could not be written has a key
+    /// of this session instead, which the Vault takes for no name.
+    pub id: String,
     pub alias: String,
     pub category: Category,
     /// The primary wording first, the one restore puts back.
@@ -125,7 +128,7 @@ pub struct IdentityRow {
     pub proposed: u64,
     /// Belongs to…: the person or organization a contact or identifier
     /// belongs to.
-    pub owner: Option<u64>,
+    pub owner: Option<String>,
     /// Proposed while any mention is; kept when every mention is kept;
     /// replaced otherwise.
     pub state: MentionState,
@@ -158,15 +161,15 @@ pub struct HistoryStep {
     /// reverts, where it is now; for the one Redo makes, where it is before.
     pub range: Option<TextRange>,
     /// The identity it acted on, in this snapshot.
-    pub identity: Option<u64>,
+    pub identity: Option<String>,
 }
 
 /// Two identities that look like one subject; linking them is
 /// the user's explicit choice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkHint {
-    pub from: u64,
-    pub into: u64,
+    pub from: String,
+    pub into: String,
     /// The fuller identity's primary wording: "Looks like …".
     pub wording: String,
 }
@@ -234,6 +237,7 @@ pub(super) fn of(
         id.unwrap_or_default()
     };
     let review = &document.review;
+    let ids = document.name_ids();
     let alias = |identity: Option<u64>| {
         identity
             .and_then(|id| review.identity(id))
@@ -254,7 +258,7 @@ pub(super) fn of(
                 .and_then(|id| review.identity(id))
                 .map_or(variant.category, |i| i.category)
                 .into(),
-            identity,
+            identity: identity.map(|id| ids.id(id)),
             id: id(&candidate.range),
         });
     }
@@ -265,7 +269,9 @@ pub(super) fn of(
             original: review.applied_wording(applied).to_string(),
             alias: Some(applied.step.after.to_string()),
             category: applied.step.category.into(),
-            identity: Some(applied.step.identity).filter(|id| *id != 0),
+            identity: Some(applied.step.identity)
+                .filter(|id| *id != 0)
+                .map(|id| ids.id(id)),
             id: id(&applied.range),
         });
     }
@@ -280,7 +286,7 @@ pub(super) fn of(
                 .and_then(|id| review.identity(id))
                 .map_or(mdoc_pii::Category::Other, |i| i.category)
                 .into(),
-            identity: *identity,
+            identity: identity.map(|id| ids.id(id)),
             id: id(range),
         });
     }
@@ -292,9 +298,9 @@ pub(super) fn of(
         proposed: u64,
         kept: u64,
     }
-    let mut tallies: HashMap<u64, Tally> = HashMap::new();
+    let mut tallies: HashMap<&str, Tally> = HashMap::new();
     for m in &mentions {
-        if let Some(identity) = m.identity {
+        if let Some(identity) = m.identity.as_deref() {
             let tally = tallies.entry(identity).or_default();
             tally.count += 1;
             tally.proposed += u64::from(m.state == MentionState::Proposed);
@@ -321,8 +327,8 @@ pub(super) fn of(
         let restored = restore.restore_read(alias, &[(0..alias.len(), Some(index))]);
         (restored.restored.len() == 1).then_some(restored.text)
     };
-    let first: HashMap<u64, u64> = mentions.iter().rev().fold(HashMap::new(), |mut first, m| {
-        if let Some(id) = m.identity {
+    let first: HashMap<&str, u64> = mentions.iter().rev().fold(HashMap::new(), |mut first, m| {
+        if let Some(id) = m.identity.as_deref() {
             first.insert(id, m.range.start);
         }
         first
@@ -332,6 +338,7 @@ pub(super) fn of(
         .into_iter()
         .filter_map(|id| {
             let identity = review.identity(id)?;
+            let row = ids.id(id);
             // A name its table forgot has no row (Decision 16).
             if !identity.key.is_empty() && forgotten(&identity.key) {
                 return None;
@@ -340,7 +347,7 @@ pub(super) fn of(
                 .into_iter()
                 .collect();
             let mut own: Vec<&str> = (mentions.iter())
-                .filter(|m| m.identity == Some(id) && m.state != MentionState::Kept)
+                .filter(|m| m.identity.as_ref() == Some(&row) && m.state != MentionState::Kept)
                 .map(|m| m.original.as_str())
                 .collect();
             own.sort_by_key(|wording| std::cmp::Reverse(wording.chars().count()));
@@ -352,18 +359,18 @@ pub(super) fn of(
             if originals.is_empty() {
                 originals.extend(review.identity_wording(id).map(|w| w.to_string()));
             }
-            let tally = tallies.get(&id);
+            let tally = tallies.get(row.as_str());
             // `Review::identity_count`, from the mentions already found: it
             // walks every mention for each identity.
             let mentions = tally.map_or(0, |t| t.count - t.kept);
             Some(IdentityRow {
-                id,
+                id: row,
                 alias: identity.alias.clone(),
                 category: identity.category.into(),
                 originals,
                 mentions,
                 proposed: tally.map_or(0, |t| t.proposed),
-                owner: identity.owner,
+                owner: identity.owner.map(|id| ids.id(id)),
                 state: state(tally),
                 mention_count: mentions.max(tally.map_or(0, |t| t.count)),
             })
@@ -378,14 +385,15 @@ pub(super) fn of(
     identities.sort_by_key(|row| {
         (
             order(row.category),
-            first.get(&row.id).copied().unwrap_or(u64::MAX),
+            first.get(row.id.as_str()).copied().unwrap_or(u64::MAX),
         )
     });
     // Names kept everywhere, which no active identity lists.
-    let listed: std::collections::HashSet<u64> = identities.iter().map(|row| row.id).collect();
+    let listed: std::collections::HashSet<&str> =
+        identities.iter().map(|row| row.id.as_str()).collect();
     let mut kept_identities: Vec<IdentityRow> = Vec::new();
     for m in &mentions {
-        let Some(id) = m.identity.filter(|id| !listed.contains(id)) else {
+        let Some(id) = (m.identity.as_ref()).filter(|id| !listed.contains(id.as_str())) else {
             continue;
         };
         if m.state != MentionState::Kept || m.alias.is_none() {
@@ -393,11 +401,13 @@ pub(super) fn of(
         }
         // The same rules as an active row: no row for a forgotten name,
         // and what restore puts back first, then the kept wordings.
-        let key = review.identity(id).map(|identity| identity.key.as_str());
+        let key = (ids.identity(id))
+            .and_then(|id| review.identity(id))
+            .map(|identity| identity.key.as_str());
         if key.is_some_and(|key| !key.is_empty() && forgotten(key)) {
             continue;
         }
-        match kept_identities.iter_mut().find(|row| row.id == id) {
+        match kept_identities.iter_mut().find(|row| row.id == *id) {
             Some(row) => {
                 if !row.originals.contains(&m.original) {
                     row.originals.push(m.original.clone());
@@ -406,7 +416,7 @@ pub(super) fn of(
                 row.mention_count += 1;
             }
             None => kept_identities.push(IdentityRow {
-                id,
+                id: id.clone(),
                 alias: m.alias.clone().unwrap_or_default(),
                 category: m.category,
                 originals: {
@@ -440,7 +450,8 @@ pub(super) fn of(
             label: step.label(),
             subject: step.subject.clone(),
             range: focus.range.as_ref().map(TextRange::of),
-            identity: mention.and_then(|m| m.identity).or(focus.identity),
+            identity: (mention.and_then(|m| m.identity.clone()))
+                .or_else(|| focus.identity.map(|id| ids.id(id))),
         }
     };
     let undo_step = document.undo_step().map(step);
@@ -459,8 +470,8 @@ pub(super) fn of(
             .merge_hints()
             .into_iter()
             .map(|hint| LinkHint {
-                from: hint.from,
-                into: hint.into,
+                from: ids.id(hint.from),
+                into: ids.id(hint.into),
                 wording: hint.wording.to_string(),
             })
             .collect(),

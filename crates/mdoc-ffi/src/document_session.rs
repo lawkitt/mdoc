@@ -60,7 +60,7 @@ pub struct Candidate {
 }
 
 /// One review action. Mentions are named by `Mention::id`, identities by
-/// `IdentityRow::id`.
+/// `IdentityRow::id`, their name's id.
 #[uniffi::remote(Enum)]
 pub enum ReviewAction {
     Replace {
@@ -115,23 +115,23 @@ pub enum ReviewAction {
     SameAs {
         mention: u64,
         scope: Scope,
-        target: u64,
+        target: String,
     },
     NewAlias {
         mention: u64,
     },
     SetOwner {
-        identity: u64,
-        owner: Option<u64>,
+        identity: String,
+        owner: Option<String>,
     },
     /// Same as… from a merge hint, or for a whole identity.
     Link {
-        from: u64,
-        into: u64,
+        from: String,
+        into: String,
     },
     DismissHint {
-        from: u64,
-        into: u64,
+        from: String,
+        into: String,
     },
     /// Names the app knows (the sample document's), proposed wherever they
     /// occur, longest first, as a scan's are: the document counts as
@@ -361,7 +361,8 @@ pub struct Mention {
     /// The alias it has or would get; none for a kept mention without an identity.
     pub alias: Option<String>,
     pub category: Category,
-    pub identity: Option<u64>,
+    /// Its identity's `IdentityRow::id`.
+    pub identity: Option<String>,
     /// Stays the same while the mention does, across Replace, Keep, edits
     /// elsewhere, Undo and Redo; transitions by id take it.
     pub id: u64,
@@ -383,7 +384,9 @@ pub enum DocumentPhase {
 /// One identity: an alias and the wordings it stands for.
 #[uniffi::remote(Record)]
 pub struct IdentityRow {
-    pub id: u64,
+    /// Its name's id. An identity whose name could not be written has a key
+    /// of this session instead, which the Vault takes for no name.
+    pub id: String,
     pub alias: String,
     pub category: Category,
     /// The primary wording first, the one restore puts back.
@@ -393,7 +396,7 @@ pub struct IdentityRow {
     pub proposed: u64,
     /// Belongs to…: the person or organization a contact or identifier
     /// belongs to.
-    pub owner: Option<u64>,
+    pub owner: Option<String>,
     /// Proposed while any mention is; kept when every mention is kept;
     /// replaced otherwise.
     pub state: MentionState,
@@ -426,15 +429,15 @@ pub struct HistoryStep {
     /// reverts, where it is now; for the one Redo makes, where it is before.
     pub range: Option<TextRange>,
     /// The identity it acted on, in this snapshot.
-    pub identity: Option<u64>,
+    pub identity: Option<String>,
 }
 
 /// Two identities that look like one subject; linking them is
 /// the user's explicit choice.
 #[uniffi::remote(Record)]
 pub struct LinkHint {
-    pub from: u64,
-    pub into: u64,
+    pub from: String,
+    pub into: String,
     /// The fuller identity's primary wording: "Looks like …".
     pub wording: String,
 }
@@ -709,7 +712,7 @@ impl DocumentSession {
 
     /// Link identity `from` into identity `into`, which keeps its alias:
     /// Same as… from a merge hint, or for a whole identity. One undo step.
-    pub fn link(&self, from: u64, into: u64) -> Result<ReviewSnapshot, CoreError> {
+    pub fn link(&self, from: String, into: String) -> Result<ReviewSnapshot, CoreError> {
         self.0.link(from, into)
     }
 
@@ -740,7 +743,7 @@ impl DocumentSession {
 
     /// The identity already called `alias`, if any: Rename shows "PERSON_2
     /// is Maya Bennett" with Same as instead of an error.
-    pub fn identity_with_alias(&self, alias: String) -> Result<Option<u64>, CoreError> {
+    pub fn identity_with_alias(&self, alias: String) -> Result<Option<String>, CoreError> {
         self.0.identity_with_alias(alias)
     }
 
@@ -772,7 +775,7 @@ impl DocumentSession {
         &self,
         range: TextRange,
         scope: Scope,
-        target: u64,
+        target: String,
     ) -> Result<ReviewSnapshot, CoreError> {
         self.0.same_as(range, scope, target)
     }
@@ -786,15 +789,15 @@ impl DocumentSession {
     /// identifier `identity`; `None` clears it.
     pub fn set_owner(
         &self,
-        identity: u64,
-        owner: Option<u64>,
+        identity: String,
+        owner: Option<String>,
     ) -> Result<ReviewSnapshot, CoreError> {
         self.0.set_owner(identity, owner)
     }
 
     /// × on a merge hint: hidden from now on, and in the document's Project
     /// once it saves. Not an undo step.
-    pub fn dismiss_hint(&self, from: u64, into: u64) -> Result<ReviewSnapshot, CoreError> {
+    pub fn dismiss_hint(&self, from: String, into: String) -> Result<ReviewSnapshot, CoreError> {
         self.0.dismiss_hint(from, into)
     }
 

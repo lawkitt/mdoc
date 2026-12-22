@@ -3,7 +3,10 @@
 //! for no document (docs/specs/names.md, The door). A refused action
 //! changes nothing and says why.
 use super::Vault;
-use crate::document_session::Category;
+use crate::{
+    CoreError,
+    document_session::{Category, is_session_key},
+};
 use mdoc_pii::names::{NameError, NameView, Names};
 use mdoc_vault::{Owner, VaultError, VaultNames};
 use std::sync::Arc;
@@ -98,6 +101,23 @@ impl From<VaultError> for TableRefusal {
     }
 }
 
+/// The name ids an app hands the Vault, every one through here: a review's
+/// key for an identity with no name is refused, never read as a name's id.
+pub(super) fn name_ids<'a>(ids: impl IntoIterator<Item = &'a String>) -> Result<(), CoreError> {
+    match ids.into_iter().any(|id| is_session_key(id)) {
+        true => Err(CoreError::invalid("That name isn't in the Vault yet.")),
+        false => Ok(()),
+    }
+}
+
+impl From<CoreError> for TableRefusal {
+    fn from(error: CoreError) -> Self {
+        Self::Store {
+            message: error.to_string(),
+        }
+    }
+}
+
 impl Vault {
     /// Project `project_id`'s names, forgotten ones too, in the order they
     /// were made.
@@ -122,6 +142,7 @@ impl Vault {
         name: String,
         alias: String,
     ) -> Result<(), TableRefusal> {
+        name_ids([&name])?;
         self.project_door(&project_id)?.rename(&name, &alias)?;
         Ok(())
     }
@@ -133,6 +154,7 @@ impl Vault {
         name: String,
         category: Category,
     ) -> Result<(), TableRefusal> {
+        name_ids([&name])?;
         (self.project_door(&project_id)?).set_category(&name, category.into())?;
         Ok(())
     }
@@ -143,6 +165,7 @@ impl Vault {
         name: String,
         into: String,
     ) -> Result<(), TableRefusal> {
+        name_ids([&name, &into])?;
         let names = self.project_door(&project_id)?;
         match names.merge(&name, &into) {
             Ok(_) => Ok(()),
@@ -154,6 +177,7 @@ impl Vault {
     }
 
     pub fn unmerge_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
+        name_ids([&name])?;
         self.project_door(&project_id)?.unmerge(&name)?;
         Ok(())
     }
@@ -168,6 +192,7 @@ impl Vault {
         name: String,
         seen: Vec<String>,
     ) -> Result<(), TableRefusal> {
+        name_ids(seen.iter().chain([&name]))?;
         let door = self.project_door(&project_id)?;
         let table = door.table();
         let wordings: Vec<String> = (seen.iter().chain([&name]))

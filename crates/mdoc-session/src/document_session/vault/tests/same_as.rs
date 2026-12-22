@@ -17,8 +17,8 @@ fn nth_mention<'a>(
 fn is_lee_s(view: &ReviewSnapshot) {
     let (ann, lee) = (nth_mention(view, "Ann"), nth_mention(view, "Lee"));
     assert_eq!(
-        (ann.identity, &ann.alias),
-        (lee.identity, &lee.alias),
+        (ann.identity.clone(), &ann.alias),
+        (lee.identity.clone(), &lee.alias),
         "{view:?}"
     );
 }
@@ -218,7 +218,7 @@ fn same_as_lee_refused(vault: &Arc<Vault>, session: &DocumentSession, message: O
     let same = ReviewAction::SameAs {
         mention: at(false).id,
         scope: crate::document_session::review::Scope::This,
-        target: at(true).identity.unwrap(),
+        target: at(true).identity.clone().unwrap(),
     };
     let refused = session.review(same).unwrap_err();
     if let Some(message) = message {
@@ -307,7 +307,7 @@ fn same_as_after_words_narrowed_elsewhere_moves_the_wording_shown() {
                 .iter()
                 .find(|m| m.alias.as_deref() == Some(alias))
                 .unwrap();
-            (m.id, m.identity.unwrap())
+            (m.id, m.identity.clone().unwrap())
         };
         let (ann, bob) = (alias("PERSON_1"), alias("PERSON_2"));
         let same = ReviewAction::SameAs {
@@ -358,7 +358,7 @@ fn an_action_on_a_name_forgotten_through_another_handle_writes_nothing() {
             "same as" => ReviewAction::SameAs {
                 mention,
                 scope: Scope::This,
-                target: mentions[1].identity.unwrap(),
+                target: mentions[1].identity.clone().unwrap(),
             },
             "new alias" => ReviewAction::NewAlias { mention },
             "rename" => ReviewAction::Rename {

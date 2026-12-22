@@ -9,7 +9,7 @@ use crate::document_session::snapshot::MentionState;
 fn people(view: &ReviewSnapshot) -> Vec<(String, MentionState, Option<String>)> {
     let mut mentions = view.mentions.clone();
     mentions.sort_by_key(|m| m.range.start);
-    let alias = |id: Option<u64>| {
+    let alias = |id: Option<String>| {
         let rows = view.identities.iter().chain(&view.kept_identities);
         id.and_then(|id| {
             rows.clone()

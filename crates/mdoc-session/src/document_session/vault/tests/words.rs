@@ -50,7 +50,7 @@ impl Letter {
             _scratch: scratch,
         };
         let m = letter.mentions();
-        let lee = m[1].identity.unwrap();
+        let lee = m[1].identity.clone().unwrap();
         letter.review(match two {
             Two::SameAsLee => ReviewAction::SameAs {
                 mention: m[2].id,
@@ -65,8 +65,8 @@ impl Letter {
             Two::Merged | Two::MergedIntoLee => {
                 let into = if two == Two::Merged { &m[0] } else { &m[1] };
                 let merge = ReviewAction::Link {
-                    from: m[2].identity.unwrap(),
-                    into: into.identity.unwrap(),
+                    from: m[2].identity.clone().unwrap(),
+                    into: into.identity.clone().unwrap(),
                 };
                 letter.review(merge);
             }
@@ -128,7 +128,7 @@ impl Letter {
         let rows = self.session.snapshot().unwrap().identities;
         (self.mentions().into_iter())
             .map(|m| {
-                let who = rows.iter().find(|row| Some(row.id) == m.identity);
+                let who = rows.iter().find(|row| Some(&row.id) == m.identity.as_ref());
                 (m.original, who.unwrap().alias.clone())
             })
             .collect()
@@ -403,14 +403,14 @@ fn joined(apart: Apart, replaced: bool, reopen: bool, case: &str) -> Result<(), 
         Apart::Renamed => Some(rename(2, Scope::All)),
         Apart::RenamedHere => Some(rename(2, Scope::This)),
         Apart::MergedIntoCyd => Some(ReviewAction::Link {
-            from: m[2].identity.unwrap(),
-            into: m[1].identity.unwrap(),
+            from: m[2].identity.clone().unwrap(),
+            into: m[1].identity.clone().unwrap(),
         }),
         Apart::NewAlias => Some(ReviewAction::NewAlias { mention: m[2].id }),
         Apart::OnlyGiven => Some(ReviewAction::SameAs {
             mention: m[0].id,
             scope: Scope::This,
-            target: m[1].identity.unwrap(),
+            target: m[1].identity.clone().unwrap(),
         }),
         Apart::TwoHolders => Some(ReviewAction::NewAlias { mention: m[3].id }),
     };

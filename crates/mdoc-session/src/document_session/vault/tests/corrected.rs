@@ -294,7 +294,7 @@ fn a_mention_moved_takes_its_own_name_s_words_in_every_order() {
                     false => ReviewAction::SameAs {
                         mention: m[0].id,
                         scope: Scope::This,
-                        target: m[1].identity.unwrap(),
+                        target: m[1].identity.clone().unwrap(),
                     },
                 })
                 .expect(&case);

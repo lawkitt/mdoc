@@ -15,7 +15,7 @@ use crate::{
 use std::sync::Arc;
 
 /// One review action. Mentions are named by `Mention::id`, identities by
-/// `IdentityRow::id`.
+/// `IdentityRow::id`, their name's id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReviewAction {
     Replace {
@@ -70,23 +70,23 @@ pub enum ReviewAction {
     SameAs {
         mention: u64,
         scope: Scope,
-        target: u64,
+        target: String,
     },
     NewAlias {
         mention: u64,
     },
     SetOwner {
-        identity: u64,
-        owner: Option<u64>,
+        identity: String,
+        owner: Option<String>,
     },
     /// Same as… from a merge hint, or for a whole identity.
     Link {
-        from: u64,
-        into: u64,
+        from: String,
+        into: String,
     },
     DismissHint {
-        from: u64,
-        into: u64,
+        from: String,
+        into: String,
     },
     /// Names the app knows (the sample document's), proposed wherever they
     /// occur, longest first, as a scan's are: the document counts as
@@ -290,6 +290,7 @@ impl Document {
             (self.review.identity_with_alias(alias)).filter(|other| Some(*other) != own)
         {
             let alias = alias.to_owned();
+            let identity = self.review.name_ids().id(identity);
             return Err(ReviewError::AliasTaken { alias, identity });
         }
         if let Some(by) = self.review.alias_held_by(alias, own) {
@@ -307,11 +308,8 @@ impl Document {
         self.review.mention_range(id).ok_or(ReviewError::NotFound)
     }
 
-    fn identity(&self, id: u64) -> Result<u64, ReviewError> {
-        match self.review.review.identity(id) {
-            Some(_) => Ok(id),
-            None => Err(ReviewError::NotFound),
-        }
+    fn identity(&self, id: &str) -> Result<u64, ReviewError> {
+        (self.review.identity_named(id)).ok_or(ReviewError::NotFound)
     }
 
     fn apply(&mut self, action: ReviewAction) -> Result<(), ReviewError> {
@@ -412,7 +410,7 @@ impl Document {
                 target,
             } => {
                 let range = self.mention(mention)?;
-                let target = self.identity(target)?;
+                let target = self.identity(&target)?;
                 self.review.same_as(range, scope, target)?;
             }
             A::NewAlias { mention } => {
@@ -420,15 +418,15 @@ impl Document {
                 self.review.new_alias(range)?;
             }
             A::SetOwner { identity, owner } => {
-                let identity = self.identity(identity)?;
-                let owner = owner.map(|id| self.identity(id)).transpose()?;
+                let identity = self.identity(&identity)?;
+                let owner = owner.map(|id| self.identity(&id)).transpose()?;
                 self.review.set_owner(identity, owner)?;
             }
             A::Link { from, into } => {
-                let (from, into) = (self.identity(from)?, self.identity(into)?);
+                let (from, into) = (self.identity(&from)?, self.identity(&into)?);
                 self.review.link(from, into)?;
             }
-            A::DismissHint { from, into } => self.review.dismiss_hint(from, into)?,
+            A::DismissHint { from, into } => self.review.dismiss_hint(&from, &into)?,
             A::ProposeNames { names } => self.propose(names)?,
             A::Undo => {
                 self.review.undo();
@@ -586,7 +584,8 @@ mod tests {
             .iter()
             .find(|i| i.alias == "PERSON_2")
             .unwrap()
-            .id;
+            .id
+            .clone();
         let rename = |alias: &str| ReviewAction::Rename {
             mention: id(&start, "Ann Lee", 0),
             scope: Scope::All,

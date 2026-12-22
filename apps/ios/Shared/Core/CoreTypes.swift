@@ -23,24 +23,18 @@ struct CandidateID: Hashable, Sendable {
     let rawValue: String
 }
 
+/// The core's identity id: its name's, or a key of the open session.
 struct IdentityID: Hashable, Sendable {
     let rawValue: String
-}
-
-extension IdentityID {
-    /// The core's identity id.
-    init(_ id: UInt64) {
-        self.init(rawValue: String(id))
-    }
 }
 
 /// A merge hint (ADR 0080): "Looks like `wording`". Linking them is the
 /// user's choice; × hides the hint.
 extension LinkHint {
     /// The shorter or later identity, which Same as links…
-    var fromID: IdentityID { IdentityID(from) }
+    var fromID: IdentityID { IdentityID(rawValue: from) }
     /// …into this one, which keeps its alias and restore wording.
-    var intoID: IdentityID { IdentityID(into) }
+    var intoID: IdentityID { IdentityID(rawValue: into) }
 }
 
 /// A range of UTF-8 bytes in a document's Markdown source. Every offset the

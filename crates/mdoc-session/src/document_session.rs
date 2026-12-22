@@ -19,7 +19,7 @@ mod snapshot;
 mod vault;
 
 use crate::{
-    CoreError,
+    CoreError, ReviewError,
     setup::{DetectorPaths, OcrPaths},
     text::TextRange,
 };
@@ -34,7 +34,7 @@ pub use intake::image_without_metadata;
 pub use origin::{DocumentOrigin, first_line_title};
 pub use resume::{discard_kept_images, discard_kept_import};
 use review::ReviewText;
-pub(crate) use review::{Counts, ReviewDoor};
+pub(crate) use review::{Counts, ReviewDoor, is_session_key};
 pub use review::{Scope, StepKind};
 pub use scanning::Thermal;
 pub(crate) use scanning::{PhoneScan, check_free_memory};
@@ -473,8 +473,11 @@ impl DocumentSession {
 
     /// Link identity `from` into identity `into`, which keeps its alias:
     /// Same as… from a merge hint, or for a whole identity. One undo step.
-    pub fn link(&self, from: u64, into: u64) -> Result<ReviewSnapshot, CoreError> {
-        self.with_document(|document| document.review.link(from, into))
+    pub fn link(&self, from: String, into: String) -> Result<ReviewSnapshot, CoreError> {
+        self.with_document(|document| {
+            let (from, into) = (document.identity_of(&from)?, document.identity_of(&into)?);
+            document.review.link(from, into)
+        })
     }
 
     /// Undo the last step: a decision, a mark or an identity
@@ -510,8 +513,11 @@ impl DocumentSession {
 
     /// The identity already called `alias`, if any: Rename shows "PERSON_2
     /// is Maya Bennett" with Same as instead of an error.
-    pub fn identity_with_alias(&self, alias: String) -> Result<Option<u64>, CoreError> {
-        self.read_document(|document| document.review.identity_with_alias(&alias))
+    pub fn identity_with_alias(&self, alias: String) -> Result<Option<String>, CoreError> {
+        self.read_document(|document| {
+            (document.review.identity_with_alias(&alias))
+                .map(|id| document.review.name_ids().id(id))
+        })
     }
 
     /// The category menu for the mention at `range` in `scope`: every
@@ -564,9 +570,12 @@ impl DocumentSession {
         &self,
         range: TextRange,
         scope: Scope,
-        target: u64,
+        target: String,
     ) -> Result<ReviewSnapshot, CoreError> {
-        self.with_document(|document| document.review.same_as(span(range), scope, target))
+        self.with_document(|document| {
+            let target = document.identity_of(&target)?;
+            document.review.same_as(span(range), scope, target)
+        })
     }
 
     /// New alias: the mention at `range` split off as an identity of its own.
@@ -578,16 +587,20 @@ impl DocumentSession {
     /// identifier `identity`; `None` clears it.
     pub fn set_owner(
         &self,
-        identity: u64,
-        owner: Option<u64>,
+        identity: String,
+        owner: Option<String>,
     ) -> Result<ReviewSnapshot, CoreError> {
-        self.with_document(|document| document.review.set_owner(identity, owner))
+        self.with_document(|document| {
+            let identity = document.identity_of(&identity)?;
+            let owner = owner.map(|id| document.identity_of(&id)).transpose()?;
+            document.review.set_owner(identity, owner)
+        })
     }
 
     /// × on a merge hint: hidden from now on, and in the document's Project
     /// once it saves. Not an undo step.
-    pub fn dismiss_hint(&self, from: u64, into: u64) -> Result<ReviewSnapshot, CoreError> {
-        self.with_document(|document| document.review.dismiss_hint(from, into))
+    pub fn dismiss_hint(&self, from: String, into: String) -> Result<ReviewSnapshot, CoreError> {
+        self.with_document(|document| document.review.dismiss_hint(&from, &into))
     }
 
     /// The alias-only note, then the session's text, byte for byte what
@@ -649,6 +662,12 @@ impl DocumentSession {
 }
 
 impl Document {
+    /// The identity an app holds by `id`.
+    fn identity_of(&self, id: &str) -> Result<u64, CoreError> {
+        (self.review.identity_named(id))
+            .ok_or_else(|| CoreError::review(ReviewError::NotFound.to_string()))
+    }
+
     /// Its Project in the Vault: the `project_id` of snapshots and `info`.
     fn project(&self) -> Option<&str> {
         (self.vault.as_ref()).and_then(|place| place.project.as_deref())

@@ -141,6 +141,7 @@ impl Vault {
         alias: String,
         name: String,
     ) -> Result<RestoredReply, CoreError> {
+        super::names::name_ids([&name])?;
         let _writes = self.lock_writes();
         self.store.assign_reply_alias(&id, &alias, &name)?;
         restore(&self.store, &id)

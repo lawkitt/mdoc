@@ -428,6 +428,7 @@ impl Vault {
         project_id: Option<String>,
         agreed: Vec<String>,
     ) -> Result<MoveAnswer, CoreError> {
+        names::name_ids(&agreed)?;
         let _writes = self.lock_writes();
         // The names its open sessions gave are in the table already.
         let answer = (self.store).move_document(&id, project_id.as_deref(), &agreed)?;
@@ -451,6 +452,7 @@ impl Vault {
     /// where it went stay in that table. Asks as `move_document` does, and
     /// can then still be undone.
     pub fn undo_move(&self, undo: u64, agreed: Vec<String>) -> Result<MoveAnswer, CoreError> {
+        names::name_ids(&agreed)?;
         let _writes = self.lock_writes();
         let back = (self.lock_undo().moves.remove(&undo))
             .ok_or_else(|| CoreError::invalid("That move can no longer be undone."))?;

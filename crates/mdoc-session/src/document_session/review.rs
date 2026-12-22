@@ -11,6 +11,7 @@ mod door;
 mod history;
 mod ids;
 mod mapping;
+mod name_ids;
 mod selection;
 mod typing;
 pub(crate) mod words;
@@ -29,6 +30,7 @@ use mdoc_pii::{
     tracking::ReplacementPlan,
 };
 use mdoc_vault::names::Incoming;
+pub(crate) use name_ids::{NameIds, is_session_key};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -437,6 +439,16 @@ impl ReviewText {
         self.ids.range(id)
     }
 
+    /// The ids the apps hold its identities by.
+    pub fn name_ids(&self) -> NameIds {
+        NameIds::of(&self.review)
+    }
+
+    /// The identity an app holds by `id`, while the review has it.
+    pub fn identity_named(&self, id: &str) -> Option<u64> {
+        (self.name_ids().identity(id)).filter(|id| self.review.identity(*id).is_some())
+    }
+
     /// Every change shows in this: the review's revision, the history's
     /// state and the hints dismissed.
     pub fn change_key(&self) -> (u64, u64, usize) {
@@ -719,11 +731,12 @@ impl ReviewText {
 
     /// × on the hint from `from` into `into`: it stays hidden, and saving
     /// keeps it hidden in the Project. Not an undo step, as on desktop.
-    pub fn dismiss_hint(&mut self, from: u64, into: u64) -> Result<(), CoreError> {
+    pub fn dismiss_hint(&mut self, from: &str, into: &str) -> Result<(), CoreError> {
+        let ids = self.name_ids();
         let hint = self
             .merge_hints()
             .into_iter()
-            .find(|hint| hint.from == from && hint.into == into)
+            .find(|hint| ids.id(hint.from) == from && ids.id(hint.into) == into)
             .and_then(|hint| self.hint_ids(&hint))
             .ok_or_else(|| CoreError::review("That hint is no longer shown."))?;
         self.dismissed.insert(hint);

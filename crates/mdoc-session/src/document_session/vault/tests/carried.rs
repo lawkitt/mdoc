@@ -158,7 +158,7 @@ fn the_question_names_the_forgotten_person_not_a_lent_word() {
     let same = ReviewAction::SameAs {
         mention: people[2].id,
         scope: crate::document_session::review::Scope::This,
-        target: people[1].identity.unwrap(),
+        target: people[1].identity.clone().unwrap(),
     };
     letter.review(same).unwrap();
     letter.save_into_vault(vault.clone()).unwrap();
@@ -398,7 +398,7 @@ fn an_undone_merge_still_names_no_one_once_the_letter_is_filed() {
     let identity = |wording: &str| {
         (snap.mentions.iter())
             .find(|m| m.original == wording)
-            .and_then(|m| m.identity)
+            .and_then(|m| m.identity.clone())
             .unwrap()
     };
     let link = ReviewAction::Link {

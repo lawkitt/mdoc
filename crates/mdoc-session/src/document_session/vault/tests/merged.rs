@@ -61,7 +61,7 @@ fn a_short_name_merged_with_another_stays_merged_when_a_full_name_is_found() {
             let case = format!("{merged:?}, marked {marked}");
             let (_scratch, vault, project, session) = proposed(text, &["Bob Cox", "Penrow"]);
             let view = session.snapshot().unwrap();
-            let [bob, penrow] = [0, 1].map(|at| in_order(&view)[at].identity.unwrap());
+            let [bob, penrow] = [0, 1].map(|at| in_order(&view)[at].identity.clone().unwrap());
             match merged {
                 Merged::Here => {
                     let link = ReviewAction::Link {
@@ -175,14 +175,14 @@ fn a_pin_replaced_before_an_unmerge_is_followed_stays_its_name_s() {
         let same = ReviewAction::SameAs {
             mention: m[6].id,
             scope: Scope::This,
-            target: m[0].identity.unwrap(),
+            target: m[0].identity.clone().unwrap(),
         };
         session.review(same).unwrap();
         session.save_into_vault(vault.clone()).unwrap();
         let m = in_order(&session.snapshot().unwrap());
         let link = ReviewAction::Link {
-            from: m[0].identity.unwrap(),
-            into: m[2].identity.unwrap(),
+            from: m[0].identity.clone().unwrap(),
+            into: m[2].identity.clone().unwrap(),
         };
         session.review(link).unwrap();
         vault.unmerge_name(project.clone(), ann.clone()).unwrap();
@@ -233,8 +233,8 @@ fn a_form_a_merge_decided_stays_when_another_person_is_found() {
             if here {
                 let m = in_order(&session.snapshot().unwrap());
                 let link = ReviewAction::Link {
-                    from: m[1].identity.unwrap(),
-                    into: m[0].identity.unwrap(),
+                    from: m[1].identity.clone().unwrap(),
+                    into: m[0].identity.clone().unwrap(),
                 };
                 session.review(link).unwrap();
             } else {
@@ -296,8 +296,8 @@ fn a_whole_name_around_a_merged_short_one_is_hidden() {
         if here {
             let m = in_order(&session.snapshot().unwrap());
             let link = ReviewAction::Link {
-                from: m[1].identity.unwrap(),
-                into: m[0].identity.unwrap(),
+                from: m[1].identity.clone().unwrap(),
+                into: m[0].identity.clone().unwrap(),
             };
             session.review(link).unwrap();
         } else {
@@ -348,8 +348,8 @@ fn a_new_alias_merged_back_then_moved_saves() {
                 let own = m[3].alias.clone().unwrap();
                 if let Some(into) = into {
                     let link = ReviewAction::Link {
-                        from: m[3].identity.unwrap(),
-                        into: m[into].identity.unwrap(),
+                        from: m[3].identity.clone().unwrap(),
+                        into: m[into].identity.clone().unwrap(),
                     };
                     session.review(link).unwrap();
                 }
@@ -420,7 +420,7 @@ fn a_short_name_merged_stays_with_its_group_whatever_its_words() {
                 }
                 let id = session.save_into_vault(vault.clone()).unwrap().id;
                 let view = session.snapshot().unwrap();
-                let [bob, penrow] = [0, 1].map(|at| in_order(&view)[at].identity.unwrap());
+                let [bob, penrow] = [0, 1].map(|at| in_order(&view)[at].identity.clone().unwrap());
                 let (from, into) = if into_bob {
                     (penrow, bob)
                 } else {
@@ -605,7 +605,7 @@ fn undo_of_a_merge_takes_its_choice_back() {
         let case = format!("into Bob {into_bob}");
         let (_scratch, vault, project, session) = proposed(text, &["Bob Cox", "Penrow"]);
         let view = session.snapshot().unwrap();
-        let [bob, penrow] = [0, 1].map(|at| in_order(&view)[at].identity.unwrap());
+        let [bob, penrow] = [0, 1].map(|at| in_order(&view)[at].identity.clone().unwrap());
         let (from, into) = if into_bob {
             (penrow, bob)
         } else {
@@ -681,7 +681,7 @@ fn words_narrowed_and_widened_back_are_their_names_again() {
         let view = session.snapshot().unwrap();
         let to_dee = (view.mentions.iter())
             .find(|m| m.original == "Dee")
-            .and_then(|m| m.identity)
+            .and_then(|m| m.identity.clone())
             .unwrap();
         let link = ReviewAction::Link {
             from: bob_at(1).identity.unwrap(),
@@ -755,8 +755,8 @@ fn a_form_found_while_merged_is_the_name_it_was_matched_to() {
                     } else {
                         let m = in_order(&session.snapshot().unwrap());
                         let link = ReviewAction::Link {
-                            from: m[1].identity.unwrap(),
-                            into: m[0].identity.unwrap(),
+                            from: m[1].identity.clone().unwrap(),
+                            into: m[0].identity.clone().unwrap(),
                         };
                         session.review(link).unwrap();
                     }
@@ -844,7 +844,7 @@ fn merges_here_and_elsewhere_come_apart_one_by_one() {
     let [ann, bob, cy, _] = found.map(|w| holder(&vault, &project, w));
     let link = |from: usize, into: usize| {
         let m = in_order(&session.snapshot().unwrap());
-        let [from, into] = [from, into].map(|at| m[at].identity.unwrap());
+        let [from, into] = [from, into].map(|at| m[at].identity.clone().unwrap());
         session.review(ReviewAction::Link { from, into }).unwrap();
     };
     let shown = || -> Vec<String> {
@@ -888,8 +888,8 @@ fn a_choice_stays_in_its_project_when_its_document_moves() {
         let m = in_order(&session.snapshot().unwrap());
         let choice = match merge {
             true => ReviewAction::Link {
-                from: m[1].identity.unwrap(),
-                into: m[0].identity.unwrap(),
+                from: m[1].identity.clone().unwrap(),
+                into: m[0].identity.clone().unwrap(),
             },
             false => ReviewAction::Rename {
                 mention: m[1].id,

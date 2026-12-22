@@ -123,23 +123,24 @@ fn table(vault: &Vault, owner: mdoc_vault::Owner) -> Vec<(String, String)> {
 fn reopened_view(mut snapshot: ReviewSnapshot) -> ReviewSnapshot {
     // Identities numbered in the order they are listed: a review joining
     // its table numbers them afresh.
-    let order: Vec<u64> = (snapshot.identities.iter())
+    let order: Vec<String> = (snapshot.identities.iter())
         .chain(&snapshot.kept_identities)
-        .map(|row| row.id)
+        .map(|row| row.id.clone())
         .collect();
-    let number = |id: u64| {
+    let number = |id: String| {
         order
             .iter()
             .position(|o| *o == id)
-            .map_or(0, |at| at as u64 + 1)
+            .map_or(0, |at| at + 1)
+            .to_string()
     };
     for mention in &mut snapshot.mentions {
         mention.id = 0;
-        mention.identity = mention.identity.map(number);
+        mention.identity = mention.identity.take().map(number);
     }
     for row in (snapshot.identities.iter_mut()).chain(&mut snapshot.kept_identities) {
-        row.id = number(row.id);
-        row.owner = row.owner.map(number);
+        row.id = number(row.id.clone());
+        row.owner = row.owner.take().map(number);
     }
     snapshot.can_undo = false;
     snapshot.can_redo = false;
@@ -1419,6 +1420,7 @@ mod numbers;
 mod play;
 mod refused;
 mod same_as;
+mod session_keys;
 mod split;
 mod unmerge;
 mod waiting;
@@ -1887,11 +1889,11 @@ fn redo_after_the_first_save(action: impl Fn(u64) -> ReviewAction) {
 }
 
 /// The nth mention of `wording`: its id and its identity.
-fn nth(view: &ReviewSnapshot, wording: &str, n: usize) -> (u64, u64) {
+fn nth(view: &ReviewSnapshot, wording: &str, n: usize) -> (u64, String) {
     (view.mentions.iter())
         .filter(|mention| mention.original == wording)
         .nth(n)
-        .map(|mention| (mention.id, mention.identity.unwrap()))
+        .map(|mention| (mention.id, mention.identity.clone().unwrap()))
         .unwrap()
 }
 
@@ -2207,7 +2209,7 @@ fn a_same_as_across_categories_is_refused_and_changes_nothing() {
     let mention = |view: &ReviewSnapshot, wording: &str| {
         (view.mentions.iter())
             .find(|mention| mention.original == wording)
-            .map(|mention| (mention.id, mention.identity.unwrap()))
+            .map(|mention| (mention.id, mention.identity.clone().unwrap()))
             .unwrap()
     };
     let (bob, _) = mention(&view, "Bob");
@@ -2251,7 +2253,7 @@ fn merge_undone_after_the_table_took_it(
     let identity = |wording: &str| {
         (view.mentions.iter())
             .find(|mention| mention.original == wording)
-            .and_then(|mention| mention.identity)
+            .and_then(|mention| mention.identity.clone())
             .unwrap()
     };
     if follow {
@@ -2318,13 +2320,17 @@ type Undone = (Scratch, Arc<Vault>, Arc<DocumentSession>, ReviewSnapshot);
 
 /// Every replaced mention of `view` is the person whose alias it shows.
 fn each_mention_its_person(view: &ReviewSnapshot) {
-    let alias = |identity: Option<u64>| {
+    let alias = |identity: Option<String>| {
         (view.identities.iter())
-            .find(|row| Some(row.id) == identity)
+            .find(|row| Some(&row.id) == identity.as_ref())
             .map(|row| row.alias.clone())
     };
     for mention in &view.mentions {
-        assert_eq!(alias(mention.identity), mention.alias, "{mention:?}");
+        assert_eq!(
+            alias(mention.identity.clone()),
+            mention.alias,
+            "{mention:?}"
+        );
     }
 }
 

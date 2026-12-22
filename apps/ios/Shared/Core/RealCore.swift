@@ -85,7 +85,7 @@ extension CoreError {
         case .invalid(let message): .invalid(message)
         case .io(let message): .fileFailed(message)
         case .pendingProposals(let count): .pendingReview(Int(count))
-        case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: String(identity)))
+        case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: identity))
         case .aliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
@@ -1059,7 +1059,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         let candidates = review.mentions.map { mention in
             Candidate(
                 id: CandidateID(rawValue: String(mention.id)),
-                identityID: mention.identity.map(IdentityID.init) ?? IdentityID(rawValue: "mention-\(mention.id)"),
+                identityID: IdentityID(rawValue: mention.identity ?? Self.noIdentity + String(mention.id)),
                 range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
                 category: mention.category, state: mention.state)
         }
@@ -1067,9 +1067,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         // (ADR 0098's Show filter).
         let identities = (review.identities + review.keptIdentities).map { row in
             Identity(
-                id: IdentityID(row.id), alias: row.alias, category: row.category,
+                id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
                 primaryWording: row.originals.first ?? row.alias, variants: row.originals,
-                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map(IdentityID.init))
+                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) })
         }
         let replies = savedReplies(projectID: projectID)
         let reply = reply(of: replies)
@@ -1598,10 +1598,13 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return value
     }
 
+    /// What the id of a mention without an identity starts with; no core id does.
+    private static let noIdentity = "mention-"
+
     /// The core's id of an identity; a mention without one has none.
-    private static func identity(_ id: IdentityID) throws -> UInt64 {
-        guard let value = UInt64(id.rawValue) else { throw CoreError.nameNotFound }
-        return value
+    private static func identity(_ id: IdentityID) throws -> String {
+        guard !id.rawValue.hasPrefix(noIdentity) else { throw CoreError.nameNotFound }
+        return id.rawValue
     }
 
     /// A review tap in one core call (ADR 0104): the action by mention or

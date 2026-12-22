@@ -38,7 +38,7 @@ public enum CoreFailure: Error, Equatable, Sendable {
     /// Copy for AI and Share wait until every proposal is replaced or kept.
     case pendingProposals(count: UInt64)
     /// Rename to an alias another identity has: Same as is the way to it.
-    case aliasTaken(alias: String, identity: UInt64)
+    case aliasTaken(alias: String, identity: String)
     /// Rename to an alias a name of the Project holds or held, and no
     /// identity of the document has: the name's id.
     case aliasHeld(alias: String, by: String)
