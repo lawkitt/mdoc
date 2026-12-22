@@ -2565,3 +2565,30 @@ fn a_copy_before_the_first_save_restores_its_reply() {
         "Ann Lee agreed."
     );
 }
+
+/// Two sessions have a letter open. One never scanned it; the other did,
+/// and saved. The first then types a name and saves: the letter waits for a
+/// scan of its own text, and nothing of it leaves until then.
+#[test]
+fn a_save_by_a_session_that_never_scanned_leaves_the_letter_unscanned() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let first = session("The lease ends in May.", "Letter");
+    let id = first.save_into_vault(vault.clone()).unwrap().id;
+    let second = DocumentSession::new();
+    second.open_from_vault(vault.clone(), id.clone()).unwrap();
+    second.scan(None, None).unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let end = first.snapshot().unwrap().text.len() as u64;
+    let caret = TextRange { start: end, end };
+    (first.type_text(caret, " Boris Ivanov signed.".into())).unwrap();
+    first.end_typing();
+    // As at Done, on a phone with no name finder: the rules alone.
+    first.scan_edits(None, None).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+
+    let (reopened, _) = reopened(&vault, &id);
+    reopened.save_pending_into_vault(vault.clone()).unwrap();
+    let left = vault.text_for_ai(id);
+    assert!(left.is_err(), "{left:?}");
+}

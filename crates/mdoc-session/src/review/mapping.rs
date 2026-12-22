@@ -160,6 +160,10 @@ fn stage_from(
         plans.extend(pending);
         plans.sort_by_key(|plan| plan.range.start);
     }
+    let first = app.hands_words_over_before_it_looks();
+    if first {
+        review.give_moved(&plans, &assignments)?;
+    }
     // Re-choosing what is already so (the current category) changes
     // nothing. An applied mention always gets a plan, so a plan that
     // rewrites it to its own alias, category and identity counts as nothing
@@ -180,7 +184,9 @@ fn stage_from(
     }
     // A mention moved to another name brings that name its words first, or
     // nothing changes (#1971; #1670's review, finding 4).
-    review.give_moved(&plans, &assignments)?;
+    if !first {
+        review.give_moved(&plans, &assignments)?;
+    }
     if let MappingAction::Scoped {
         scope: Reach::Wording,
         category: None,

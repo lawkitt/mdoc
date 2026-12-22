@@ -120,7 +120,7 @@ pub(super) fn save_vault(
     };
     // Its review's names are its owner's: another handle's move or write
     // since refuses the write, and the edit stays in its tab (#1706).
-    mdoc_session::jobs::save_text(vault, id.as_str(), &text, also)
+    mdoc_session::jobs::save_text(mdoc_session::App::Desktop, vault, id.as_str(), &text, also)
         .map(|written| written.revision)
         .map_err(|e| e.to_string())
 }

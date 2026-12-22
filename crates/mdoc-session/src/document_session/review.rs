@@ -841,7 +841,7 @@ impl ReviewText {
         self.name_finds()?;
         let plans = apply_all_plans(&self.review, &self.text).map_err(|error| match error {
             PlanError::Overlap => CoreError::review("Candidates overlap. Review them again."),
-            PlanError::Refused(why) => CoreError::review(why),
+            PlanError::Refused(why) | PlanError::Pending(why) => CoreError::review(why),
         })?;
         if !plans.is_empty() {
             self.commit_plans(&plans, None)?;

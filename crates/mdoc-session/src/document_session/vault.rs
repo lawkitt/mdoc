@@ -865,7 +865,7 @@ impl Pending {
             place: self.place.project.clone(),
             revision: self.place.revision,
         };
-        let saved = save_text(store, &id, &text, |record| {
+        let saved = save_text(crate::App::Phone, store, &id, &text, |record| {
             // A rename here is written as it is made: a title written
             // since by another handle is the newer one (#1732).
             if record.revision == text.revision {

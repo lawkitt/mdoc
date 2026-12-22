@@ -38,4 +38,19 @@ impl App {
     pub(crate) fn marks_again_in_the_old_category(self) -> bool {
         self == Self::Phone
     }
+
+    /// Line 37, a save by a session that never scanned its document, whose
+    /// record another session scanned since. Desktop: the record stays
+    /// scanned. Phone: it is unscanned again, and leaves only once scanned.
+    pub(crate) fn keeps_another_sessions_scan(self) -> bool {
+        self == Self::Desktop
+    }
+
+    /// Line 38, an action that chooses what is so already, over a name
+    /// another device unmerged since the document last followed its names.
+    /// Desktop: nothing happens. Phone: the name loses the wording its
+    /// mentions here show under the other's alias.
+    pub(crate) fn hands_words_over_before_it_looks(self) -> bool {
+        self == Self::Phone
+    }
 }

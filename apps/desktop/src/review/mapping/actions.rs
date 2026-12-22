@@ -443,10 +443,11 @@ impl DocumentView {
         let review = &self.pii.review;
         let plans = match apply_all_plans(review, &source) {
             Ok(plans) => plans,
+            Err(PlanError::Pending(_)) => return,
             Err(error) => {
                 self.pii.error = Some(match error {
                     PlanError::Overlap => text::CANDIDATES_OVERLAP.into(),
-                    PlanError::Refused(why) => why,
+                    PlanError::Refused(why) | PlanError::Pending(why) => why,
                 });
                 cx.notify();
                 return;

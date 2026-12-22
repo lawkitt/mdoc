@@ -35,6 +35,7 @@ pub struct TextSave {
 /// Refused, and nothing written, once the document is elsewhere or another
 /// handle wrote its text (#1706): the edit stays in its session.
 pub fn save_text(
+    app: App,
     vault: &Vault,
     id: &str,
     save: &TextSave,
@@ -47,7 +48,8 @@ pub fn save_text(
         document.counts = save.counts;
         // `scanned`: all of its text was scanned. Only a scan sets it: a
         // Ready save was scanned already (#1821).
-        document.scanned = !save.edits_unscanned && (document.scanned || save.scanned);
+        let stored = document.scanned && app.keeps_another_sessions_scan();
+        document.scanned = !save.edits_unscanned && (save.scanned || stored);
         document.set_ready(save.ready);
     })
 }

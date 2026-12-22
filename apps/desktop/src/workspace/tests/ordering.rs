@@ -563,14 +563,28 @@ const WRITES: &[&str] = &[
     "export_project",
 ];
 
-/// The application core's job bodies, called by path
-/// (`mdoc_session::projects::change(…)`).
-const CORE_WRITES: &[&str] = &[
-    "change",
-    "save_text",
-    "move_to_new_project",
-    "undo_move",
-    "save",
+/// The application core's job bodies, called by any path or none. Two have
+/// names other calls share, so the scan knows them by their module.
+const CORE_WRITES: &[&str] = &["save_text", "move_to_new_project", "undo_move"];
+
+/// The writes of the core's own session and Vault handle, which the phones
+/// use.
+const CORE_METHODS: &[&str] = &[
+    "save_into_vault",
+    "save_pending_into_vault",
+    "rename_in_vault",
+    "follow_first_line_in_vault",
+    "discard_if_empty_in_vault",
+    "move_to_new_project_in_vault",
+    "rename_project",
+    "rename_document",
+    "remove_listed",
+    "delete_documents",
+    "rename_name",
+    "set_name_category",
+    "merge_name",
+    "unmerge_name",
+    "forget_name",
 ];
 
 /// Receivers that are the window itself, whose methods of the same names
@@ -612,20 +626,24 @@ const JOBS: &[(&str, &str)] = &[
 /// own: the function it is in, and the method.
 fn vault_writes(text: &str) -> Vec<(String, String)> {
     let call = regex::Regex::new(&format!(
-        r"\b(\w+)(?:\(\))?\??\s*\.\s*({})\s*\(|\b(mdoc_session::\w+)::({})\s*\(",
+        r"\b(\w+)(?:\(\))?\??\s*\.\s*({}|{})\s*\(|(\bfn\s+|\.\s*)?\b({})\s*\(|\b(projects::change|reply_box::save)\s*\(",
         WRITES.join("|"),
+        CORE_METHODS.join("|"),
         CORE_WRITES.join("|")
     ))
     .unwrap();
     let function = regex::Regex::new(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)").unwrap();
     (call.captures_iter(text))
         .filter(|at| !(at.get(1)).is_some_and(|name| NOT_THE_VAULT.contains(&name.as_str())))
+        // The definition of a function of that name is no call, and the
+        // window's own method of it has a receiver.
+        .filter(|at| at.get(3).is_none())
         .map(|at| {
             let start = at.get(0).unwrap().start();
             let within = (function.captures_iter(&text[..start]).last())
                 .map(|function| function[1].to_string())
                 .unwrap_or_default();
-            let method = at.get(2).or(at.get(4)).unwrap();
+            let method = at.get(2).or(at.get(4)).or(at.get(5)).unwrap();
             (within, method.as_str().to_string())
         })
         .collect()
@@ -640,7 +658,10 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
                 store.update_document_at(id, None, |_| {});\n    \
                 self.vault.vault()?.set_notes(id, notes);\n    \
                 self.move_document(id, None, window, cx);\n    file.flush();\n    \
-                mdoc_session::projects::change(store, id, &change);\n}\n";
+                mdoc_session::projects::change(store, id, &change);\n    \
+                save_text(App::Desktop, store, id, &text, also);\n    \
+                jobs::undo_move(App::Desktop, store, &undo, None, &[]);\n    \
+                session.save_into_vault(vault);\n}\n";
     assert_eq!(
         vault_writes(text),
         [
@@ -648,7 +669,10 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
             ("sneaky".to_string(), "update_document".to_string()),
             ("sneaky".to_string(), "update_document_at".to_string()),
             ("sneaky".to_string(), "set_notes".to_string()),
-            ("sneaky".to_string(), "change".to_string()),
+            ("sneaky".to_string(), "projects::change".to_string()),
+            ("sneaky".to_string(), "save_text".to_string()),
+            ("sneaky".to_string(), "undo_move".to_string()),
+            ("sneaky".to_string(), "save_into_vault".to_string()),
         ]
     );
 }

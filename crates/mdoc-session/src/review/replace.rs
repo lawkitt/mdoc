@@ -185,8 +185,10 @@ pub(super) fn doubtful(review: &Review) -> Vec<Range<usize>> {
 pub enum PlanError {
     /// Two proposals share text.
     Overlap,
-    /// The review's own words.
+    /// An alias could not be corrected, in the review's own words.
     Refused(String),
+    /// A proposal could not be planned, likewise.
+    Pending(String),
 }
 
 /// Replace all: every proposal, and the aliases that no longer show their
@@ -194,7 +196,7 @@ pub enum PlanError {
 pub fn apply_all_plans(review: &Review, text: &str) -> Result<Vec<ReplacementPlan>, PlanError> {
     let mut plans = review.alias_corrections(text).map_err(PlanError::Refused)?;
     let pending = review.pending_plans(text, &HashMap::new());
-    plans.extend(pending.map_err(PlanError::Refused)?);
+    plans.extend(pending.map_err(PlanError::Pending)?);
     plans.sort_by_key(|plan| plan.range.start);
     match plans.windows(2).any(|p| p[0].range.end > p[1].range.start) {
         true => Err(PlanError::Overlap),
