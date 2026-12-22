@@ -63,6 +63,7 @@ enum Reason {
         alias: String,
     },
     AliasIsName(String),
+    ChangeInText(String),
 }
 
 impl Refusal {
@@ -77,6 +78,7 @@ impl Refusal {
             } => text::reason(*readiness, *scanned, *failed, *in_project),
             Reason::PartlyHidden { wording, alias } => text::partly_hidden(wording, alias),
             Reason::AliasIsName(alias) => text::alias_is_a_name(alias),
+            Reason::ChangeInText(place) => text::change_in_text(place),
         }
     }
 
@@ -133,6 +135,10 @@ impl Refusal {
             },
             Some(WrittenOutRemedy::OtherAlias { alias }) => Self {
                 reason: Reason::AliasIsName(alias),
+                step: None,
+            },
+            Some(WrittenOutRemedy::EditText { place }) => Self {
+                reason: Reason::ChangeInText(place),
                 step: None,
             },
             Some(WrittenOutRemedy::Reopen) => Self {

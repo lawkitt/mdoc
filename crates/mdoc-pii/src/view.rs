@@ -66,7 +66,7 @@ impl View {
         Self::apply(source, markup, rewrites)
     }
 
-    fn apply(
+    pub(super) fn apply(
         source: &str,
         markup: Vec<InlineMarkup>,
         mut rewrites: Vec<(Range<usize>, String)>,
@@ -109,6 +109,21 @@ impl View {
             .flat_map(|m| m.edits.iter().cloned())
             .collect();
         Self::apply(source, markup, edits)
+    }
+
+    /// Where a `<br>` of `source` reads as ", ", in the view.
+    pub(super) fn line_break_tags(&self, source: &str) -> Vec<Range<usize>> {
+        (self.edits.iter())
+            .filter(|edit| line_break_tag(&source[edit.source.clone()]).is_some())
+            .map(|edit| edit.view.clone())
+            .collect()
+    }
+
+    /// The parts of the source the view leaves out.
+    pub(super) fn dropped(&self) -> impl Iterator<Item = Range<usize>> {
+        (self.edits.iter())
+            .filter(|edit| edit.view.is_empty() && !edit.source.is_empty())
+            .map(|edit| edit.source.clone())
     }
 
     /// Whether the view reads the source unchanged.
@@ -199,26 +214,97 @@ pub fn decoded(text: &str) -> std::borrow::Cow<'_, str> {
 /// belong to the surrounding document and may be absent from this fragment
 /// (`Pellam* *Rooke* *Ltd`), so delimiter roles must be checked against the
 /// complete source before calling this, not inferred again from the fragment.
+///
+/// Formatting wholly inside it goes too: "**12 Harbour Street**, Leeds" is a
+/// known wording as one text spells it (#2024), and is shown and restored as
+/// "12 Harbour Street, Leeds".
 pub(super) fn wording(text: &str) -> std::borrow::Cow<'_, str> {
     let view = View::emphasis(text, false);
-    if view.is_source() {
+    let read = if view.is_source() {
         std::borrow::Cow::Borrowed(text)
     } else {
         std::borrow::Cow::Owned(view.text)
+    };
+    match unformatted(&read) {
+        Some(words) => std::borrow::Cow::Owned(words),
+        None => read,
     }
+}
+
+/// `text` as an AI reads it, for comparing two spellings of one wording.
+pub fn as_read(text: &str) -> std::borrow::Cow<'_, str> {
+    crate::reading::flow(text)
+}
+
+/// Whether `range` still stands in `source` as whole words: a mark an Undo,
+/// an edit or a move left behind may not (#2030).
+pub fn whole_words_at(source: &str, range: &Range<usize>) -> bool {
+    source
+        .get(range.clone())
+        .is_some_and(|text| !text.is_empty() && crate::exact_boundary(source, range, text))
+}
+
+/// The words of `text`, one paragraph, without its formatting; `None` where
+/// it has none. A literal mark ("Fennel*Orbit Ltd") is its text.
+fn unformatted(text: &str) -> Option<String> {
+    use markdown::mdast::Node;
+    if !text.contains(['*', '_', '~', '`', '<', '[', '>']) || is_address(text) {
+        return None;
+    }
+    // A quote's marks at a wrapped line's start.
+    let mut lines = text.split('\n');
+    let mut joined = lines.next()?.to_string();
+    let mut found = false;
+    for line in lines {
+        let rest = line.trim_start_matches([' ', '\t', '>']);
+        let quoted = line[..line.len() - rest.len()].contains('>');
+        found |= quoted;
+        joined.push('\n');
+        joined.push_str(if quoted { rest } else { line });
+    }
+    let root = markdown::to_mdast(&joined, &markdown::ParseOptions::gfm()).ok()?;
+    let [Node::Paragraph(_)] = root.children()?.as_slice() else {
+        return None;
+    };
+    let mut words = String::new();
+    let mut stack = vec![&root];
+    while let Some(node) = stack.pop() {
+        match node {
+            Node::Text(part) => words.push_str(&part.value),
+            Node::InlineCode(part) => words.push_str(&part.value),
+            Node::Break(_) => words.push(' '),
+            // A web address is a link written as its own text.
+            Node::Link(link) => {
+                let own =
+                    |at: &markdown::unist::Position| joined[at.start.offset..].starts_with('[');
+                found |= link.position.as_ref().is_some_and(own);
+            }
+            _ => {}
+        }
+        found |= matches!(
+            node,
+            Node::Emphasis(_) | Node::Strong(_) | Node::Delete(_) | Node::InlineCode(_)
+        );
+        stack.extend(node.children().into_iter().flatten().rev());
+    }
+    (found && !words.trim().is_empty()).then_some(words)
+}
+
+/// Whether `text` is one word with an "@", whose marks are its own.
+fn is_address(text: &str) -> bool {
+    text.contains(['@', '＠']) && !text.contains(char::is_whitespace)
 }
 
 /// How full `text` reads as a wording, greater being fuller: the one
 /// rule for a group's primary wording (docs/specs/names-replies.md,
-/// Restoring). Most characters as read, emphasis gaps, ordinal tags and
-/// line-end hyphens undone, a letter and its combining marks one, as NFC
-/// writes them; on a tie one read as written, then one already NFC.
+/// Restoring). Most characters as an AI reads it, formatting and line-end
+/// hyphens undone, a letter and its combining marks one, as NFC writes them;
+/// on a tie one read as written, then one already NFC.
 pub fn wording_rank(text: &str) -> (usize, bool, bool) {
-    let marked = wording(text);
-    let read = unwrapped(&marked);
+    let read = as_read(text);
     (
         read.nfc().count(),
-        read.chars().count() == text.chars().count(),
+        read == text,
         unicode_normalization::is_nfc(text),
     )
 }
@@ -1420,6 +1506,17 @@ fn invisible(c: char) -> bool {
         c,
         '\u{ad}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
     )
+}
+
+/// The character references in `text`: where each starts, its length and
+/// what it stands for.
+pub(super) fn references(text: &str) -> Vec<(usize, usize, String)> {
+    (text.match_indices('&'))
+        .filter_map(|(at, _)| {
+            let (len, value) = character_reference(&text[at..])?;
+            Some((at, len, value))
+        })
+        .collect()
 }
 
 /// The character reference at the start of `text` (`&#97;`, `&#x61;`,

@@ -1282,7 +1282,7 @@ fn discovery_keeps_urls_and_emails_with_underscores_distinct_and_raw() {
 }
 
 #[test]
-fn discovery_does_not_reach_through_nonordinal_scripts_or_other_view_rewrites() {
+fn discovery_reaches_every_spelling_an_exit_reads() {
     for (seed, other, category) in [
         ("Pellam Ltd", "Pellam<sup>Ltd</sup>", Category::Organization),
         ("Pellam Ltd", "Pellam<sub>Ltd</sub>", Category::Organization),
@@ -1294,7 +1294,7 @@ fn discovery_does_not_reach_through_nonordinal_scripts_or_other_view_rewrites() 
         ),
         ("ИНН", "И Н Н", Category::Other),
     ] {
-        let source = format!("{seed} and {other}");
+        let source = format!("{seed}. {other}");
         let mut review = Review::default();
         review.refresh(&source);
         review.add_manual(&source, 0..seed.len(), category).unwrap();
@@ -1302,7 +1302,7 @@ fn discovery_does_not_reach_through_nonordinal_scripts_or_other_view_rewrites() 
         let changed = crate::restore::tests::apply_pending(&mut review, &source, 1);
         assert_eq!(
             changed,
-            format!("{}_1 and {other}", category.token()),
+            format!("{0}_1. {0}_1", category.token()),
             "{source}"
         );
     }
@@ -1561,7 +1561,11 @@ fn escaped_and_literal_delimiters_are_text_but_emphasis_is_structure() {
     );
     let anna = source.find("Anna").unwrap();
     let here = source.find(" here").unwrap();
-    assert!(review.manual_target(source, anna..here + 5).is_err());
+    // Past its end, a selection takes the emphasis whole.
+    assert_eq!(
+        review.manual_target(source, anna..here + 5),
+        Ok(anna - 1..here + 5)
+    );
     let lee = source.find("Lee").unwrap();
     assert_eq!(
         review.manual_target(source, anna..lee + 3),

@@ -5,6 +5,7 @@
 use super::{Driver, Result};
 use crate::{document::Inspector, review::refusal::Refusal, shelf::Readiness};
 use mdoc_pii::{Category, Detection, Recognizer};
+use mdoc_session::leaving::WrittenOutRemedy;
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";
 
@@ -96,6 +97,13 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         d,
         "copy-refused-not-reviewed",
         Refusal::of(Readiness::NotReviewed, true, false),
+    )?;
+    let known = Refusal::of(Readiness::NamesNotReplaced(1), true, false);
+    let place = "Dee of 12 Harbour Street**, Leeds".into();
+    refused(
+        d,
+        "copy-refused-change-in-text",
+        known.naming(Some(WrittenOutRemedy::EditText { place })),
     )?;
     refused(d, "copy-refused-excluded", Refusal::excluded())?;
     refused(

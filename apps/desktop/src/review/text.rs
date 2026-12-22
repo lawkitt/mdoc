@@ -665,6 +665,15 @@ pub(super) fn alias_is_a_name(alias: &str) -> String {
     )
 }
 
+/// Copy for AI refused for a known name where no alias can stand: inside
+/// formatting that holds other text too, or in a footnote label (#2024).
+pub(super) fn change_in_text(place: &str) -> String {
+    phrase(
+        "“{place}” holds a name mdoc knows and can't replace there. Change it in the text.",
+        &[("place", &place)],
+    )
+}
+
 /// A selection's copy that replaces its proposals first.
 pub(super) fn replace_and_copy_selection(proposals: usize) -> String {
     crate::i18n::phrase("Replace {n} and Copy", &[("n", &proposals)])

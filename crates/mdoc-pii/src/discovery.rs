@@ -2,7 +2,7 @@
 use super::{
     exact_boundary, interval_conflict,
     propagation::{bare_initials, glued, initials_glued, sentence_start},
-    syntax::{crosses_syntax, plain_text_span, protected_syntax},
+    syntax::{crosses_syntax, plain_text_span, protected_syntax, whole_formatting},
 };
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
 use std::{
@@ -81,7 +81,8 @@ impl DiscoveryInput {
                 }
             })
             .collect();
-        // Two patterns per variant: its exact source and its read wording.
+        // Three patterns per variant: its exact source, its read wording and
+        // its words as an AI reads them.
         // URL and email patterns stay raw, and only search the raw source.
         let matcher = self.matcher.unwrap_or_else(|| {
             Arc::new(
@@ -91,7 +92,14 @@ impl DiscoveryInput {
                         self.originals
                             .iter()
                             .zip(&originals)
-                            .flat_map(|(raw, read)| [raw.as_ref(), read.as_ref()]),
+                            .zip(&self.raw_only)
+                            .flat_map(|((raw, read), raw_only)| {
+                                let flow = match raw_only {
+                                    true => raw.as_ref().into(),
+                                    false => crate::reading::flow(raw),
+                                };
+                                [raw.to_string(), read.to_string(), flow.into_owned()]
+                            }),
                     )
                     .expect("bounded nonempty seeds"),
             )
@@ -112,16 +120,39 @@ impl DiscoveryInput {
             .collect();
         let raw = matcher
             .find_overlapping_iter(source)
-            .map(|hit| (hit.pattern().as_usize() / 2, hit.start()..hit.end()));
+            .map(|hit| (hit.pattern().as_usize() / 3, hit.start()..hit.end()));
         let decoded = matcher.find_overlapping_iter(&view.text).filter_map(|hit| {
-            let pattern = hit.pattern().as_usize() / 2;
+            let pattern = hit.pattern().as_usize() / 3;
             if self.raw_only[pattern] {
                 return None;
             }
             Some((pattern, view.source_range(hit.start()..hit.end())))
         });
+        // As an exit's check reads the text (#2024), so what it counts is
+        // proposed: with formatting, a line break or another space inside.
+        let reading = crate::reading::Reading::of(source);
+        let read = reading.parts().flat_map(|(part, text)| {
+            let (reading, matcher, originals) = (&reading, &matcher, &self.originals);
+            let raw_only = &self.raw_only;
+            matcher.find_overlapping_iter(text).filter_map(move |hit| {
+                let pattern = hit.pattern().as_usize() / 3;
+                let at = hit.start()..hit.end();
+                if raw_only[pattern]
+                    || at.is_empty()
+                    || !exact_boundary(text, &at, &text[at.clone()])
+                {
+                    return None;
+                }
+                let found = reading.source_range(part, at);
+                // The passes over the source have it.
+                if source[found.clone()] == *originals[pattern] {
+                    return None;
+                }
+                Some((pattern, reading.replaceable(source, &found)?))
+            })
+        });
         let mut seen = HashSet::new();
-        for (index, (pattern, range)) in raw.chain(decoded).enumerate() {
+        for (index, (pattern, range)) in raw.chain(decoded).chain(read).enumerate() {
             if index % 1024 == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
             }
@@ -229,8 +260,9 @@ impl DiscoveryInput {
                 && (source[range.clone()] == *self.originals[*index] || !glued(source, range))
                 && (!self.url[*index] || manual(*index) || crate::web::whole(source, range))
                 && (manual(*index) || !shielded(range))
-                && !crosses_syntax(&protected, &view.markup, source, range)
-                && plain_text_span(source, &view.markup, range.clone())
+                && (!crosses_syntax(&protected, &view.markup, source, range)
+                    && plain_text_span(source, &view.markup, range.clone())
+                    || whole_formatting(source, range.clone()))
                 && !(self.mid_sentence[*index] && sentence_start(source, range.start))
                 // Bare initials are glued by a hyphen or period too
                 // ("JB-104"), never by a reference line's slash ("IDP/ms").

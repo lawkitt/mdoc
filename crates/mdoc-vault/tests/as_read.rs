@@ -1,0 +1,318 @@
+//! A known wording written with formatting, a line break or another space
+//! inside, or in a footnote label, is written out all the same (#2024,
+//! #1912), through the Vault's public interface.
+mod common;
+
+use common::Folder;
+use mdoc_pii::{
+    Category, Review,
+    names::Names,
+    saved::{SavedExclusion, SavedReview},
+};
+use mdoc_vault::{Owner, Readiness, Vault, WrittenOut};
+
+const ADDRESS: &str = "12 Harbour Street, Leeds";
+
+/// A Project that knows `known` alone, under one name.
+fn matter(vault: &Vault, category: Category, known: &str) -> String {
+    let project = common::new_project(vault, "Matter", &[]).id;
+    let door = vault.names(&Owner::Project(project.clone())).unwrap();
+    door.new_name(category, &[known], None).unwrap();
+    project
+}
+
+/// `text` saved Ready in `project` with `excused`, each a Not a name
+/// (`true`) or a Keep.
+fn letter(vault: &Vault, project: Option<&str>, text: &str, excused: &[(&str, bool)]) -> String {
+    let new = common::new_document(project, "Letter", "");
+    let id = vault.create_document(new).unwrap().id;
+    let exclusions = (excused.iter().enumerate())
+        .map(|(at, (marked, silent))| {
+            let start = text.find(marked).unwrap();
+            SavedExclusion {
+                id: at as u64 + 1,
+                range: start..start + marked.len(),
+                name: None,
+                silent: *silent,
+            }
+        })
+        .collect();
+    ready(vault, &id, text, exclusions);
+    id
+}
+
+fn ready(vault: &Vault, id: &str, text: &str, exclusions: Vec<SavedExclusion>) {
+    let review = SavedReview {
+        exclusions,
+        next_id: 100,
+        ..Default::default()
+    };
+    (vault.update_document(id, |d| {
+        d.markdown = text.into();
+        d.review = Some(review);
+        d.scanned = true;
+        d.set_ready(true);
+    }))
+    .unwrap();
+}
+
+/// What a review opened over `text` in `project` proposes.
+fn proposed(vault: &Vault, project: &str, text: &str) -> Vec<String> {
+    let door = vault.names(&Owner::Project(project.into())).unwrap();
+    let empty = SavedReview {
+        next_id: 100,
+        ..Default::default()
+    };
+    let mut review = Review::restore_names(empty, text, door, 0).unwrap();
+    review.propose_known(text);
+    (review.candidates().iter())
+        .map(|c| text[c.range.clone()].to_string())
+        .collect()
+}
+
+/// Every shape an AI reads as the known address blocks, and is proposed
+/// with its formatting whole.
+#[test]
+fn a_known_wording_blocks_and_is_proposed_as_an_ai_reads_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    for written in [
+        ADDRESS,
+        "**12 Harbour Street**, Leeds",
+        "12 *Harbour* Street, Leeds",
+        "12 _Harbour_ Street, Leeds",
+        "_12 Harbour Street_, Leeds",
+        "***12 Harbour*** Street, **Leeds**",
+        "12 ~~Harbour~~ Street, Leeds",
+        "12 ==Harbour== Street, Leeds",
+        "12 `Harbour` Street, Leeds",
+        "12 [Harbour](https://x.invalid) Street, Leeds",
+        "[12 Harbour Street](https://x.invalid), Leeds",
+        "12 [Harbour Street, Leeds](https://x.invalid)",
+        "12 <u>Harbour</u> Street, Leeds",
+        "12 <span class=\"a\">Harbour</span> Street, Leeds",
+        "12 Harbour <!-- x --> Street, Leeds",
+        "12 Harbour Street\\, Leeds",
+        "12 Harbour\nStreet, Leeds",
+        "12 Harbour\r\nStreet, Leeds",
+        "12 Harbour  \nStreet, Leeds",
+        "12 Harbour\\\nStreet, Leeds",
+        "12 Harbour<br>Street, Leeds",
+        "12 Harbour Street<br>Leeds",
+        "12 **Harbour\nStreet**, Leeds",
+        "12\u{a0}Harbour Street, Leeds",
+        "12&nbsp;Harbour Street, Leeds",
+        "12&#32;Harbour Street, Leeds",
+        "12\u{202f}Harbour\u{2009}Street, Leeds",
+        "12  Harbour\tStreet, Leeds",
+        "12 Har\u{ad}bour Street, Leeds",
+        "12 Har\u{200b}bour Street, Leeds",
+        "12 Harbour[^1] Street, Leeds",
+        "**12 HARBOUR STREET**, LEEDS",
+    ] {
+        let project = matter(&vault, Category::Address, ADDRESS);
+        let text = format!("Dee met {written}.");
+        let id = letter(&vault, Some(&project), &text, &[]);
+        assert_eq!(
+            vault.readiness(&id).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "{text:?}"
+        );
+        assert!(vault.text_for_ai(&id).is_err(), "{text:?}");
+        assert!(
+            matches!(
+                vault.written_out(&id).unwrap(),
+                Some(WrittenOut::Whole { .. })
+            ),
+            "{text:?}"
+        );
+        assert_eq!(proposed(&vault, &project, &text), [written], "{text:?}");
+    }
+    // A quote's and a list item's own lines.
+    for (text, written) in [
+        (
+            "> Dee met 12 Harbour\n> Street, Leeds.",
+            "12 Harbour\n> Street, Leeds",
+        ),
+        (
+            "- Dee met 12 Harbour\n  Street, Leeds.",
+            "12 Harbour\n  Street, Leeds",
+        ),
+    ] {
+        let project = matter(&vault, Category::Address, ADDRESS);
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert!(!vault.readiness(&id).unwrap().is_ready(), "{text:?}");
+        assert_eq!(proposed(&vault, &project, text), [written], "{text:?}");
+    }
+}
+
+/// Two blocks are two texts: words that only together spell a known name
+/// name no one.
+#[test]
+fn a_wording_is_never_read_across_blocks() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = matter(&vault, Category::Address, ADDRESS);
+    for text in [
+        "Dee met 12 Harbour\n\nStreet, Leeds.",
+        "- 12 Harbour\n- Street, Leeds.",
+        "1. 12 Harbour\n2. Street, Leeds.",
+        "| 12 Harbour | Street, Leeds |\n| --- | --- |\n| a | b |",
+        "| a |\n| --- |\n| 12 Harbour |\n| Street, Leeds |",
+        "# 12 Harbour\nStreet, Leeds.",
+        "12 Harbour\n===\nStreet, Leeds.",
+        "12 Harbour\n# Street, Leeds",
+        "12 Harbour\n> Street, Leeds",
+        "<p>12 Harbour</p><p>Street, Leeds</p>",
+    ] {
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready, "{text:?}");
+    }
+}
+
+/// Where an alias can't stand, the refusal quotes the place to change.
+#[test]
+fn a_place_no_alias_can_take_is_quoted() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    for (category, known, text, place) in [
+        (
+            Category::Address,
+            ADDRESS,
+            "**Dee of 12 Harbour Street**, Leeds",
+            "12 Harbour Street**, Leeds",
+        ),
+        (
+            Category::Address,
+            ADDRESS,
+            "[Dee at 12 Harbour](https://x.invalid) Street, Leeds",
+            "12 Harbour](https://x.invalid) Street, Leeds",
+        ),
+        (Category::Person, "Ann Lee", "It is signed.[^Lee]", "[^Lee]"),
+        (
+            Category::Person,
+            "Ann Lee",
+            "It is signed.[^Lee-2024]",
+            "[^Lee-2024]",
+        ),
+        (Category::Person, "Ann Lee", "M L**ee** paid.", "L**ee"),
+    ] {
+        let project = matter(&vault, category, known);
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert_eq!(
+            vault.readiness(&id).unwrap(),
+            Readiness::NamesNotReplaced(1),
+            "{text:?}"
+        );
+        assert_eq!(
+            vault.written_out(&id).unwrap(),
+            Some(WrittenOut::InText {
+                place: place.into()
+            }),
+            "{text:?}"
+        );
+    }
+}
+
+/// #1912: a known name that is a footnote label blocks, with its
+/// definition in the text or not, and is proposed in both places.
+#[test]
+fn a_known_name_in_a_footnote_label_blocks() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    for (known, text, places) in [
+        ("Northwind", "It is signed.[^Northwind]", vec!["Northwind"]),
+        (
+            "Northwind",
+            "It is signed.[^Northwind]\n\n[^Northwind]: Note.",
+            vec!["Northwind", "Northwind"],
+        ),
+        (
+            "Elm Row LLP",
+            "It is signed.[^Elm_Row-LLP]",
+            vec!["Elm_Row-LLP"],
+        ),
+    ] {
+        let project = matter(&vault, Category::Organization, known);
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert!(!vault.readiness(&id).unwrap().is_ready(), "{text:?}");
+        assert_eq!(proposed(&vault, &project, text), places, "{text:?}");
+    }
+}
+
+/// Not a name, and an Unfiled Keep, let what they were made on leave,
+/// however the text around it reads.
+#[test]
+fn a_mark_excuses_its_own_words_in_a_text_with_formatting() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = matter(&vault, Category::Address, ADDRESS);
+    for (text, marked) in [
+        ("**Dee** met 12 Harbour Street, Leeds &amp; left.", ADDRESS),
+        (
+            "Dee met **12 Harbour Street**, Leeds.",
+            "**12 Harbour Street**, Leeds",
+        ),
+        ("See [the lease](https://x.invalid/Northwind).", "Northwind"),
+    ] {
+        let id = letter(&vault, Some(&project), text, &[(marked, true)]);
+        assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready, "{text:?}");
+    }
+    let id = letter(&vault, None, "", &[]);
+    let door = vault.names(&Owner::Document(id.clone())).unwrap();
+    door.new_name(Category::Address, &[ADDRESS], None).unwrap();
+    let text = "**Dee** met 12 Harbour\nStreet, Leeds.";
+    let kept = SavedExclusion {
+        id: 1,
+        range: 12..text.len() - 1,
+        name: None,
+        silent: false,
+    };
+    ready(&vault, &id, text, vec![kept]);
+    assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready);
+}
+
+/// A mark excuses what the user read there, not a name in something it
+/// reaches over: a link's target, a comment, a footnote label.
+#[test]
+fn a_mark_excuses_nothing_it_passes_over() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    for marked in [
+        "[Elm](https://x.invalid/Northwind) Row",
+        "Elm <!-- Northwind --> Row",
+        "Elm[^Northwind] Row",
+        "Elm <span title=\"Northwind\">Row</span>",
+    ] {
+        let project = matter(&vault, Category::Organization, "Northwind");
+        let text = format!("Dee paid {marked} today.");
+        let id = letter(&vault, Some(&project), &text, &[(marked, true)]);
+        assert!(!vault.readiness(&id).unwrap().is_ready(), "{text:?}");
+        assert!(vault.text_for_ai(&id).is_err(), "{text:?}");
+        // Marked in there itself, it is excused.
+        let id = letter(&vault, Some(&project), &text, &[("Northwind", true)]);
+        assert_eq!(vault.readiness(&id).unwrap(), Readiness::Ready, "{text:?}");
+    }
+}
+
+/// #2030: a mark an Undo left behind no longer stands on whole words of the
+/// text, or on any: it excuses nothing.
+#[test]
+fn a_stale_mark_excuses_nothing() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = matter(&vault, Category::Organization, "Northwind");
+    let text = "Dee paid Northwind today.";
+    for range in [7..20, 9..400, 300..320] {
+        let id = letter(&vault, Some(&project), "", &[]);
+        let stale = SavedExclusion {
+            id: 1,
+            range: range.clone(),
+            name: None,
+            silent: true,
+        };
+        ready(&vault, &id, text, vec![stale]);
+        assert!(!vault.readiness(&id).unwrap().is_ready(), "{range:?}");
+        assert!(vault.text_for_ai(&id).is_err(), "{range:?}");
+    }
+}

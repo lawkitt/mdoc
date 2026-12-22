@@ -27,6 +27,9 @@ pub enum WrittenOutRemedy {
     Reopen,
     /// `alias` spells a name the Vault knows: rename it.
     OtherAlias { alias: String },
+    /// `place` holds a known name no alias can replace there: change it in
+    /// the text.
+    EditText { place: String },
 }
 
 /// The remedy for document `id`, refused as `Readiness::NamesNotReplaced`.
@@ -39,6 +42,7 @@ pub fn written_out_remedy(vault: &Vault, id: &str) -> Option<WrittenOutRemedy> {
         }
         WrittenOut::Whole { .. } => Some(WrittenOutRemedy::Reopen),
         WrittenOut::AsAlias { alias } => Some(WrittenOutRemedy::OtherAlias { alias }),
+        WrittenOut::InText { place } => Some(WrittenOutRemedy::EditText { place }),
         WrittenOut::AroundMark { .. } | WrittenOut::Word { .. } => None,
     }
 }

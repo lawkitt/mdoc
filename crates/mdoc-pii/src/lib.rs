@@ -16,6 +16,7 @@ pub mod merge_hints;
 pub mod mrz;
 pub mod names;
 mod propagation;
+mod reading;
 pub mod render;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
@@ -512,7 +513,7 @@ impl Review {
         self.tracking
             .exclusions
             .iter()
-            .filter(|e| !e.silent)
+            .filter(|e| !e.silent && self.stands(e))
             .map(|e| {
                 let identity = e.identity.map(|id| self.shown_as(id));
                 (e.range.clone(), e.original.clone(), identity)
@@ -522,9 +523,14 @@ impl Review {
     /// Where mentions were marked Not a name.
     pub fn not_a_name_ranges(&self) -> Vec<Range<usize>> {
         (self.tracking.exclusions.iter())
-            .filter(|e| e.silent)
+            .filter(|e| e.silent && self.stands(e))
             .map(|e| e.range.clone())
             .collect()
+    }
+    /// Whether the text still has what `mark` was made on: one an Undo or an
+    /// edit left behind excuses nothing (#2030).
+    fn stands(&self, mark: &tracking::Exclusion) -> bool {
+        self.source.get(mark.range.clone()) == Some(mark.original.as_ref())
     }
     /// Wordings taken off as Not a name, each with the identity
     /// it was taken from, where no mention of that identity shows the
@@ -1473,10 +1479,12 @@ impl Review {
                 );
                 detection.range.start += outer.min(text.len());
             }
-            if !detected_span(source, &markup, &detection)
-                || syntax::crosses_syntax(&protected, &markup, source, &detection.range)
-                || interval_conflict(&accepted, &detection.range)
-            {
+            // A known wording the exit's check found holds formatting of its
+            // own; a scan's find never does.
+            let taken = detected_span(source, &markup, &detection)
+                && !syntax::crosses_syntax(&protected, &markup, source, &detection.range)
+                || !scan && syntax::whole_formatting(source, detection.range.clone());
+            if !taken || interval_conflict(&accepted, &detection.range) {
                 continue;
             }
             accepted.insert(detection.range.start, detection.range.end);
@@ -1794,8 +1802,9 @@ impl Review {
         }
         id
     }
-    /// Whether `range` of `source` can be a manual addition: plain text,
-    /// crossing no Markdown syntax. Returns the wording.
+    /// Whether `range` of `source` can be a manual addition: text in one
+    /// paragraph or cell, with each piece of formatting it touches wholly
+    /// inside it. Returns the wording.
     pub fn validate_manual(source: &str, range: Range<usize>) -> Result<&str, String> {
         let protected = protected_syntax(source);
         let markup = view::inline_markup(source);
@@ -1805,8 +1814,25 @@ impl Review {
                 manual_span(value)
                     && !protected.iter().any(|syntax| overlaps(&range, syntax))
                     && plain_text_span(source, &markup, range.clone())
+                    || !value.contains(['|', '$'])
+                        && syntax::whole_formatting(source, range.clone())
             })
             .ok_or_else(|| "Selection crosses Markdown formatting.".into())
+    }
+    /// `range` as a manual addition takes it: widened over the formatting
+    /// at its edges where only that makes it whole.
+    pub fn manual_range(source: &str, range: Range<usize>) -> Result<Range<usize>, String> {
+        match Self::validate_manual(source, range.clone()) {
+            Ok(_) => Ok(range),
+            Err(refused) => {
+                let whole = (source.get(range.clone()).is_some())
+                    .then(|| reading::Reading::of(source).replaceable(source, &range))
+                    .flatten()
+                    .ok_or(refused)?;
+                Self::validate_manual(source, whole.clone())?;
+                Ok(whole)
+            }
+        }
     }
     pub fn add_manual(
         &mut self,

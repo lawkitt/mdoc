@@ -503,6 +503,9 @@ pub enum WrittenOutRemedy {
     Reopen,
     /// `alias` spells a name the Vault knows: rename it.
     OtherAlias { alias: String },
+    /// `place` holds a known name no alias can replace there: change it in
+    /// the text.
+    EditText { place: String },
 }
 
 #[uniffi::remote(Record)]

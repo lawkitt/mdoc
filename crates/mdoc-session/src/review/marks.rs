@@ -16,8 +16,7 @@ pub fn mark_target(
     // As Hide name's callout shows it, when that leaves a name to hide; else
     // as it is, where a mark can stand at all.
     let range = (review.selection_target(text, selection.clone())).unwrap_or(selection);
-    Review::validate_manual(text, range.clone())?;
-    Ok(range)
+    Review::manual_range(text, range)
 }
 
 /// The category a mark of `range` gives, and whether another can be picked:

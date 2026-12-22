@@ -412,6 +412,13 @@ fn a_refusals_words_say_its_cause() {
             "The alias “PERSON_1” is also a name mdoc knows. Choose another alias for it.",
         ),
         (
+            Said::Other,
+            remedied(Remedy::EditText {
+                place: "[^Lee]".into(),
+            }),
+            "“[^Lee]” holds a name mdoc knows and can't replace there. Change it in the text.",
+        ),
+        (
             Said::WrittenOut,
             refused(Readiness::NamesNotReplaced(1), true),
             "1 known name is still written out in the text.",

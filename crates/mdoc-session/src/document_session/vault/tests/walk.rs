@@ -26,7 +26,7 @@ use std::{
 mod probes;
 
 /// Letters that share names, each with the words a scan or a user may take.
-const LETTERS: [(&str, &[&str]); 12] = [
+const LETTERS: [(&str, &[&str]); 15] = [
     (
         "Mr Ann Lee met Bob. Lee paid.",
         &["Mr Ann Lee", "Ann Lee", "Lee", "Bob", "Ann"],
@@ -68,6 +68,20 @@ const LETTERS: [(&str, &[&str]); 12] = [
         "Elm Row LLP paid Dee. Elm sat.",
         &["Elm Row LLP", "Elm", "Dee"],
     ),
+    // Formatting, a wrapped line and a footnote label around a name (#2024,
+    // #1912).
+    (
+        "Dee met **12 Harbour Street**, Leeds.",
+        &["Dee", "**12 Harbour Street**, Leeds", "Leeds"],
+    ),
+    (
+        "Mr Ann\nLee met *Ann* Lee. Lee paid.",
+        &["Ann\nLee", "*Ann* Lee", "Lee", "Ann"],
+    ),
+    (
+        "Elm Row LLP paid Dee.[^Elm] Elm sat.",
+        &["Elm Row LLP", "Elm", "Dee"],
+    ),
     // In capitals, as a heading or a signature has them.
     (
         "ANN LEE met BOB. LEE paid Bob.",
@@ -97,16 +111,11 @@ const DECIDES: [&str; 15] = [
 
 /// Sequences that still panic, each with what its panic says, as another in
 /// one is no known find, and its open issue.
-const KNOWN_PANICS: [(&str, &str, u32); 1] = [(
-    "A: doc Анна Петрова и Пётр. Петрова тут. / A: scan Анна Петрова|Петрова \
-     / A: keep-one Петрова / A: all / A: not Петрова / A: undo",
-    "end byte index 51 is out of bounds for string of length 44",
-    2030,
-)];
+const KNOWN_PANICS: [(&str, &str, u32); 0] = [];
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 15] = [
+const KNOWN: [(&str, &str, u32); 14] = [
     (
         "A: early Lee|Alex Lee = Alex met Bob. Alex Lee left. Alex sat. \
          / B: draft Alex Lee|Alex = Alex met Bob. Alex Lee left. Alex sat. \
@@ -211,18 +220,23 @@ const KNOWN: [(&str, &str, u32); 15] = [
         "an exit sends no word the user did not mark",
         1998,
     ),
-    // Its review no longer opens.
-    (
-        "A: doc Elm Row LLP paid Dee. Elm sat. / A: scan Elm Row LLP|Dee / A: all / A: scan Elm \
-         / A: not Elm / A: fix Elm Row LLP|Elm / A: undo",
-        "a letter opens",
-        2028,
-    ),
 ];
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 27] = [
+const FIXED: [(&str, u32); 29] = [
+    // An Undo left a Not a name on words that were gone: the letter's review
+    // no longer opened, or the next step panicked.
+    (
+        "A: doc Elm Row LLP paid Dee. Elm sat. / A: scan Elm Row LLP|Dee / A: all / A: scan Elm \
+         / A: not Elm / A: fix Elm Row LLP|Elm / A: undo",
+        2028,
+    ),
+    (
+        "A: doc Анна Петрова и Пётр. Петрова тут. / A: scan Анна Петрова|Петрова \
+         / A: keep-one Петрова / A: all / A: not Петрова / A: undo",
+        2030,
+    ),
     // An alias a letter only said was read as whoever had it in another
     // letter, or in its own once it named them.
     (
@@ -2125,7 +2139,13 @@ impl Walk {
                     .any(|(c, a, _)| {
                         (self.read).contains(&(c.recorded.clone(), a.clone(), word.2.clone()))
                     });
-                if word.2 != *alias && !self.read.contains(&word) && !copied {
+                // Without the formatting it had there, which a reply has of
+                // its own.
+                let read_as = |(place, a, read): &Word| {
+                    (place, a) == (&word.0, alias) && mdoc_pii::view::as_read(read) == word.2
+                };
+                let shown_so = self.read.contains(&word) || self.read.iter().any(read_as);
+                if word.2 != *alias && !shown_so && !copied {
                     let what = format!("{letter}: {alias} reads {:?} in {}", word.2, shown(views));
                     return Err(("an alias restores its own words", what));
                 }
@@ -2157,6 +2177,16 @@ impl Walk {
             Some(WrittenOutRemedy::FixWords { .. }) => {
                 FIX_WORDS.fetch_add(1, Ordering::Relaxed);
                 Ok(())
+            }
+            // The place it quotes is in the text, for the user to change.
+            Some(WrittenOutRemedy::EditText { place }) => {
+                let text = self.letters.vault.store().document(id);
+                let text = text.map(|d| d.markdown).unwrap_or_default();
+                let spaced = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+                match spaced(&text).contains(&place) {
+                    true => Ok(()),
+                    false => Err(("a refusal names its remedy", format!("{}: {place}", what()))),
+                }
             }
             // Renamed, the alias counts no more.
             Some(WrittenOutRemedy::OtherAlias { alias }) => {

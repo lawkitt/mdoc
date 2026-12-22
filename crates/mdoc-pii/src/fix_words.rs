@@ -70,7 +70,7 @@ pub fn words_target(
     let range = trim_selection(source, snap_to_words(source, selection))
         .filter(|r| source[r.clone()].chars().any(char::is_alphanumeric))
         .ok_or("Select identifying text.")?;
-    Review::validate_manual(source, range.clone())?;
+    let range = Review::manual_range(source, range)?;
     if blocked.iter().any(|b| overlaps(b, &range)) || holds_alias(source, &range) {
         return Err("Already replaced.".into());
     }
@@ -85,10 +85,21 @@ pub fn words_bounds(source: &str, wording: Range<usize>, blocked: &[Range<usize>
     let protected = syntax::protected_syntax(source);
     let markup = view::inline_markup(source);
     let fits = |range: &Range<usize>| {
-        super::manual_span(&source[range.clone()])
-            && !protected.iter().any(|p| overlaps(p, range))
-            && !blocked.iter().any(|b| overlaps(b, range))
-            && syntax::plain_text_span(source, &markup, range.clone())
+        let value = &source[range.clone()];
+        !blocked.iter().any(|b| overlaps(b, range))
+            && (super::manual_span(value)
+                && !protected.iter().any(|p| overlaps(p, range))
+                && syntax::plain_text_span(source, &markup, range.clone())
+                || !value.contains(['|', '$']) && syntax::whole_formatting(source, range.clone()))
+    };
+    // A step that cuts into formatting or a wrapped line takes all of it.
+    let folds = syntax::folded_breaks(source);
+    let step = |range: Range<usize>| {
+        if fits(&range) {
+            return Some(range);
+        }
+        let whole = syntax::around_formatting(source, range, &folds);
+        fits(&whole).then_some(whole)
     };
     let mut bounds = wording;
     while let Some(c) = source[..bounds.start].chars().next_back() {
@@ -101,10 +112,10 @@ pub fn words_bounds(source: &str, wording: Range<usize>, blocked: &[Range<usize>
                 .last()
                 .map_or(start, |(i, _)| i);
         }
-        if !fits(&(start..bounds.end)) {
+        let Some(wider) = step(start..bounds.end) else {
             break;
-        }
-        bounds.start = start;
+        };
+        bounds = wider;
     }
     while let Some(c) = source[bounds.end..].chars().next() {
         let mut end = bounds.end + c.len_utf8();
@@ -114,10 +125,19 @@ pub fn words_bounds(source: &str, wording: Range<usize>, blocked: &[Range<usize>
                 .find(|(_, c)| !word(*c))
                 .map_or(source.len(), |(i, _)| bounds.end + i);
         }
-        if !fits(&(bounds.start..end)) {
+        let Some(wider) = step(bounds.start..end) else {
             break;
+        };
+        bounds = wider;
+    }
+    // A wrapped line's break is no end of the words.
+    for fold in &folds {
+        if fold.end == bounds.end {
+            bounds.end = fold.start;
         }
-        bounds.end = end;
+        if fold.start == bounds.start {
+            bounds.start = fold.end;
+        }
     }
     bounds
 }
@@ -585,7 +605,10 @@ mod tests {
     #[test]
     fn the_words_stay_in_one_paragraph_or_cell_and_out_of_formatting() {
         let text = "Ann **Lee** and Bob Hart\n\nnext | cell\n";
-        assert!(words_target(text, at(text, "Ann **Lee"), &[]).is_err());
+        assert_eq!(
+            words_target(text, at(text, "Ann **Lee"), &[]),
+            Ok(at(text, "Ann **Lee**"))
+        );
         assert!(words_target(text, at(text, "Hart\n\nnext"), &[]).is_err());
         assert!(words_target(text, at(text, "next | cell"), &[]).is_err());
         // Another name's alias is no part of these words.

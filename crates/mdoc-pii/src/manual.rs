@@ -86,11 +86,12 @@ impl Review {
         let range = trim_selection(source, selection)
             .filter(|r| source[r.clone()].chars().any(char::is_alphanumeric))
             .ok_or("Select identifying text.")?;
-        Self::validate_manual(source, range.clone())?;
-        let text = &source[range.clone()];
-        if !exact_boundary(source, &range, text) {
+        let whole = Self::manual_range(source, range.clone())?;
+        if !exact_boundary(source, &range, &source[range.clone()]) {
             return Err("Select whole words.".into());
         }
+        let range = whole;
+        let text = &source[range.clone()];
         if self.applied().iter().any(|a| overlaps(&a.range, &range))
             || text
                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')

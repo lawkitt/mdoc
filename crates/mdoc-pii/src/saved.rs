@@ -401,6 +401,8 @@ fn by_name(
             })
             .collect(),
         exclusions: (review.tracking.exclusions.iter())
+            // One left behind by an Undo would excuse other words (#2030).
+            .filter(|e| text.get(e.range.clone()) == Some(e.original.as_ref()))
             .map(|exclusion| SavedExclusion {
                 id: exclusion.id,
                 range: exclusion.range.clone(),
