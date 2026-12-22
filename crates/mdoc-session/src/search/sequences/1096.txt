@@ -1,6 +1,0 @@
-# From OPEN: one alias for two ids (#1532), most by two members'
-# renames; their door gives an alias to one name for good (#1621).
-# Class D from the sweep on the #1556 review's checks (369 is 159's
-# sequence under its own seed).
-# #1532.
-(1096, &[op(Mark, 0, 1, true), op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Rename, 1, 8, true), op(Rename, 2, 2, true), ])

@@ -1,0 +1,5 @@
+# #1787: found by the long search on main a25c3c86 too. A copy for AI in
+# one place, a move, then the box filled: the oracle expected the name the
+# alias has where the document is now, but any real reply answers that
+# copy, so its handoff's name is right (#1781); the oracle reads it now.
+(1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(FillBox, 1, 0, true), ])
