@@ -224,6 +224,91 @@ pub(super) mod tests {
         assert_eq!(windows[6..], ["## Last\n\n🙂 Анна конец", "## Trailing"]);
     }
 
+    /// A word outside every window is never scanned, and nothing reports it.
+    #[test]
+    fn planned_windows_cover_every_word_of_a_long_document() {
+        for seed in 0..20 {
+            let source = long_document(seed);
+            let words: Vec<_> = WhitespaceTokenSplitter::new()
+                .unwrap()
+                .split_with_offsets(&source)
+                .into_iter()
+                .map(|(_, start, end)| start..end)
+                .collect();
+            let windows = planned_windows(&source).unwrap();
+            for word in &words {
+                assert!(
+                    windows
+                        .iter()
+                        .any(|w| w.start <= word.start && word.end <= w.end),
+                    "seed {seed}: no window holds {:?} at {word:?}",
+                    &source[word.clone()]
+                );
+            }
+            for window in &windows {
+                assert!(!window.is_empty(), "seed {seed}: {window:?} is empty");
+                assert!(
+                    words.iter().any(|w| w.start == window.start)
+                        && words.iter().any(|w| w.end == window.end),
+                    "seed {seed}: {window:?} cuts a word"
+                );
+            }
+            assert!(
+                windows
+                    .windows(2)
+                    .all(|w| w[0].start < w[1].start && w[0].end < w[1].end),
+                "seed {seed}: windows out of order"
+            );
+        }
+    }
+
+    /// Markdown of 120 blocks in an order `seed` fixes, ending in a heading.
+    fn long_document(seed: u64) -> String {
+        const WORDS: [&str; 12] = [
+            "the",
+            "Harrow",
+            "agreed",
+            "Анна",
+            "Рамана",
+            "договор",
+            "🙂",
+            "👩‍⚖️",
+            "§4.2",
+            "well-known",
+            "a@b.example",
+            "1,250.00",
+        ];
+        let mut state = seed;
+        // A linear congruential generator: its high bits, below `n`.
+        let mut below = |n: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) as usize % n
+        };
+        let mut source = String::new();
+        for _ in 0..120 {
+            let (lines, least, most, open, close) = match below(6) {
+                0 => (1, 1, 6, ["# ", "## ", "###### "][below(3)], ""),
+                1 => (1, 1, 12, "", ""),
+                // A paragraph longer than a window, on short lines.
+                2 => (12 + below(12), 8, 20, "", ""),
+                // A line longer than a window.
+                3 => (1, WINDOW_WORDS + 1, 4 * WINDOW_WORDS, "", ""),
+                4 => (1 + below(40), 1, 12, "- ", ""),
+                _ => (1 + below(40), 2, 10, "| ", " |"),
+            };
+            for _ in 0..lines {
+                let count = least + below(most - least + 1);
+                let line: Vec<_> = (0..count).map(|_| WORDS[below(WORDS.len())]).collect();
+                source += &format!("{open}{}{close}\n", line.join(" "));
+            }
+            // No blank line, one, or a run of them, some with spaces.
+            source += ["", "\n", "\n", "\n\n \n\t\n\n"][below(4)];
+        }
+        source + "## Конец 🙂"
+    }
+
     /// The qualification set's long settlement: one section's text, unmarked.
     pub(crate) fn settlement_section() -> String {
         let corpus: Vec<serde_json::Value> = serde_json::from_str(include_str!(
