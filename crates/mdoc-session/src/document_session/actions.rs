@@ -10,9 +10,7 @@ use crate::{
     CoreError, ReviewError,
     document_session::{Category, DocumentPhase, ReviewSnapshot},
     text::TextRange,
-    vault::Vault,
 };
-use std::sync::Arc;
 
 /// One review action. Mentions are named by `Mention::id`, identities by
 /// `IdentityRow::id`, their name's id.
@@ -177,36 +175,6 @@ impl DocumentSession {
         Ok(document.snapshot())
     }
 
-    /// Copy for AI and Share: refused while proposals are pending, and
-    /// until the document is saved into `vault`, which names the file
-    /// (`Vault::share_file_name`). The apps then send `Vault::text_for_ai`,
-    /// not `HandOff::text`.
-    pub fn hand_off(&self, vault: Arc<Vault>) -> Result<HandOff, ReviewError> {
-        let (text, id) = {
-            let guard = self.lock_document();
-            let document = guard.as_ref().ok_or_else(no_document)?;
-            let count = document.proposed();
-            #[cfg(test)]
-            let count = if crate::exits::taken_out(crate::exits::Gate::HandOff) {
-                0
-            } else {
-                count
-            };
-            if count > 0 {
-                return Err(ReviewError::PendingProposals { count });
-            }
-            let id = (document.vault.as_ref()).and_then(|place| place.id.clone());
-            (document.review.copy_for_ai(), id)
-        };
-        let id = id.ok_or_else(|| ReviewError::Refused {
-            message: "Save the document into the Vault first.".into(),
-        })?;
-        Ok(HandOff {
-            text,
-            file_name: vault.share_file_name(id)?,
-        })
-    }
-
     /// Hide name's callout for a selection outside any name: what it
     /// hides and the categories Hide as offers. Refused with the reason
     /// (nothing to hide, a cut through a name, Markdown formatting).
@@ -267,6 +235,44 @@ impl DocumentSession {
             phase: DocumentPhase::of(document.scanned, proposed),
             proposed,
             origin: document.origin,
+        })
+    }
+}
+
+/// Its text is unchecked, so only the bindings have it: `Vault::text_for_ai`
+/// is what leaves.
+#[cfg(any(test, feature = "bindings"))]
+impl DocumentSession {
+    /// Copy for AI and Share: refused while proposals are pending, and
+    /// until the document is saved into `vault`, which names the file
+    /// (`Vault::share_file_name`). The apps then send `Vault::text_for_ai`,
+    /// not `HandOff::text`.
+    pub fn hand_off(
+        &self,
+        vault: std::sync::Arc<crate::vault::Vault>,
+    ) -> Result<HandOff, ReviewError> {
+        let (text, id) = {
+            let guard = self.lock_document();
+            let document = guard.as_ref().ok_or_else(no_document)?;
+            let count = document.proposed();
+            #[cfg(test)]
+            let count = if crate::exits::taken_out(crate::exits::Gate::HandOff) {
+                0
+            } else {
+                count
+            };
+            if count > 0 {
+                return Err(ReviewError::PendingProposals { count });
+            }
+            let id = (document.vault.as_ref()).and_then(|place| place.id.clone());
+            (document.review.copy_for_ai(), id)
+        };
+        let id = id.ok_or_else(|| ReviewError::Refused {
+            message: "Save the document into the Vault first.".into(),
+        })?;
+        Ok(HandOff {
+            text,
+            file_name: vault.share_file_name(id)?,
         })
     }
 }
@@ -469,7 +475,9 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vault::Vault;
     use crate::{document_session::MentionState, test_support::Scratch};
+    use std::sync::Arc;
 
     fn names(names: &[(&str, Category)]) -> ReviewAction {
         ReviewAction::ProposeNames {

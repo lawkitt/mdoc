@@ -12,6 +12,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
+use mdoc_session::leaving::ClipboardRefused;
 use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
@@ -496,13 +497,4 @@ impl DocumentView {
 /// Some name of `names` holds a wording: one a restore map takes.
 pub(crate) fn knows_a_wording(names: &[mdoc_pii::names::NameView]) -> bool {
     names.iter().any(|name| !name.wordings.is_empty())
-}
-
-/// Why Replace Known Names in Clipboard wrote nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ClipboardRefused {
-    /// This many known names would stay written out.
-    Left(usize),
-    /// Its record could not be written.
-    Unrecorded,
 }

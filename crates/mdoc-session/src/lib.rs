@@ -12,6 +12,7 @@ mod exits;
 pub mod file_names;
 pub mod jobs;
 pub mod kept_exits;
+pub mod leaving;
 pub mod projects;
 pub mod review;
 pub mod setup;

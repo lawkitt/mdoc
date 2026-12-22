@@ -602,7 +602,10 @@ impl DocumentSession {
     pub fn dismiss_hint(&self, from: String, into: String) -> Result<ReviewSnapshot, CoreError> {
         self.with_document(|document| document.review.dismiss_hint(&from, &into))
     }
+}
 
+#[cfg(any(test, feature = "bindings"))]
+impl DocumentSession {
     /// The alias-only note, then the session's text, byte for byte what
     /// desktop Copy for AI would copy once checked (the parity tests).
     /// Unchecked against the Project's names, so never what leaves: the

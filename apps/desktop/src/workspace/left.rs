@@ -5,11 +5,11 @@
 //! first save.
 use super::Workspace;
 use crate::document::DocumentView;
-use crate::review::restore::ClipboardRefused;
 use gpui::{App, AppContext as _, Context, Entity};
 use mdoc_pii::names::NameView;
 use mdoc_pii::restore::{RestoreMap, RestoredText};
-use mdoc_vault::{Exit, Readiness, SharedFrom, VaultError};
+use mdoc_session::leaving::{self, ClipboardRefused, HandCopy};
+use mdoc_vault::SharedFrom;
 
 impl Workspace {
     /// Tab `id`'s `text` left as it is: a hand copy, Copy text or Export
@@ -28,12 +28,17 @@ impl Workspace {
                 // thread, so a copy waits for no write. A move or a rename
                 // landing before the write changes no name it records
                 // (review of #2014, finding 7).
-                let read = vault.read_exit(document.as_str(), &text, &placed);
-                let Ok((owner, aliases)) = read else {
+                let read = HandCopy::read(&vault, document.as_str(), &text, &placed);
+                let Ok(HandCopy::Saved {
+                    document,
+                    owner,
+                    aliases,
+                }) = read
+                else {
                     return;
                 };
                 let write = cx.background_spawn(async move {
-                    let _ = vault.record_read(document.as_str(), &owner, aliases);
+                    let _ = HandCopy::write(&vault, &document, &owner, aliases);
                 });
                 cx.spawn(async move |this, cx| {
                     write.await;
@@ -68,18 +73,8 @@ impl Workspace {
         let document = view.read(cx).session.document.vault.clone();
         match (document, self.vault.vault().cloned()) {
             (Some(document), Some(vault)) => {
-                let exit = Exit::Clipboard {
-                    document: document.as_str(),
-                    text,
-                    placed: &view.read(cx).pii.review().placed_aliases(),
-                };
-                let replaced = match vault.exit(exit) {
-                    Ok(Some(exited)) => Ok((exited.text, exited.replaced)),
-                    Err(VaultError::NotReady(Readiness::NamesNotReplaced(left))) => {
-                        Err(ClipboardRefused::Left(left))
-                    }
-                    Ok(None) | Err(_) => Err(ClipboardRefused::Unrecorded),
-                };
+                let placed = view.read(cx).pii.review().placed_aliases();
+                let replaced = leaving::replace_clipboard(&vault, document.as_str(), text, &placed);
                 self.refresh_box_votes(cx);
                 replaced
             }
@@ -102,10 +97,7 @@ impl Workspace {
     ) -> Result<(String, usize), ClipboardRefused> {
         let table = self.project_table(project);
         let table = table.ok_or(ClipboardRefused::Unrecorded)?;
-        match mdoc_vault::exits::clipboard(&table, text, &Default::default(), []) {
-            Ok(done) => Ok((done.text, done.count)),
-            Err(left) => Err(ClipboardRefused::Left(left)),
-        }
+        leaving::replace_clipboard_over(&table, text)
     }
 
     /// Restore Clipboard on tab `id`: the clipboard's `text` read as a

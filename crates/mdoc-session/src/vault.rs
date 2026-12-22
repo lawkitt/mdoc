@@ -530,9 +530,7 @@ impl Vault {
 
     /// Copy for AI's exit of document `id` (`Vault::exit`).
     fn copy_for_ai(&self, id: &str) -> Result<String, CoreError> {
-        let exit = mdoc_vault::Exit::Copy { document: id };
-        let exited = self.store.exit(exit)?;
-        Ok(exited.map(|exited| exited.text).unwrap_or_default())
+        Ok(crate::leaving::copy_for_ai(&self.store, id)?)
     }
 
     /// Held across a check and the writes it decides; never across a

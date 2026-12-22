@@ -2,12 +2,12 @@
 //! Copy for AI and drags, ↑↓ and the source picker, Pseudonymize and
 //! Restore on the clipboard, and closing.
 use super::{COPIED_FOR, ClipboardRow, PickedSource, RESULT_FOR, ShelfView, project_source};
-use crate::review::restore::ClipboardRefused;
 use crate::{
     shelf::{self, ShelfKey, menu_bar, text},
     workspace::{ClipboardNames, ClipboardSource, Quit, Workspace},
 };
 use gpui::{App, ClipboardItem, Context, Window};
+use mdoc_session::leaving::ClipboardRefused;
 
 impl ShelfView {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {

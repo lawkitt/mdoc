@@ -9,8 +9,10 @@ use super::{Document, DocumentOrigin, DocumentSession, ReviewSnapshot, no_docume
 use crate::{
     CoreError, ReviewError,
     jobs::{TextSave, save_text},
+    leaving::{self, written_out_remedy},
     vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
+pub use leaving::{HandCopy, WrittenOutRemedy};
 use mdoc_pii::{names::NameId, saved::SavedReview};
 use mdoc_vault::{NewDocument, Owner, Project};
 use std::sync::{Arc, atomic::Ordering};
@@ -44,19 +46,6 @@ pub(super) struct FromVault {
 }
 
 /// Where `save_into_vault` put the document.
-/// What lets a document leave that its review shows nothing to act on
-/// for ([`DocumentSession::written_out_remedy`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WrittenOutRemedy {
-    /// `wording`, a name its Project knows, leaves with only `alias`
-    /// replaced inside it: Fix the words of `alias` to cover it.
-    FixWords { wording: String, alias: String },
-    /// Close and reopen the document to review it.
-    Reopen,
-    /// `alias` spells a name the Vault knows: rename it.
-    OtherAlias { alias: String },
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedVaultDocument {
     /// Its id in the Vault.
@@ -424,16 +413,7 @@ impl DocumentSession {
         if !matches!(refused, mdoc_vault::Readiness::NamesNotReplaced(_)) {
             return None;
         }
-        match store.written_out(&id).ok()?? {
-            mdoc_vault::WrittenOut::PartlyHidden { wording, alias } => {
-                Some(WrittenOutRemedy::FixWords { wording, alias })
-            }
-            mdoc_vault::WrittenOut::Whole { .. } => Some(WrittenOutRemedy::Reopen),
-            mdoc_vault::WrittenOut::AsAlias { alias } => {
-                Some(WrittenOutRemedy::OtherAlias { alias })
-            }
-            mdoc_vault::WrittenOut::AroundMark { .. } | mdoc_vault::WrittenOut::Word { .. } => None,
-        }
+        written_out_remedy(store, &id)
     }
 
     /// `text` leaves the document as it is, a copy by hand (#1955 decision
@@ -468,12 +448,8 @@ impl DocumentSession {
                 (None, None) => return Ok(None),
             }
         };
-        let (owner, aliases) = vault.store().read_exit(&id, &text, &placed)?;
-        Ok(Some(Arc::new(HandCopy::Saved {
-            document: id,
-            owner,
-            aliases,
-        })))
+        let copy = HandCopy::read(vault.store(), &id, &text, &placed)?;
+        Ok(Some(Arc::new(copy)))
     }
 
     /// The copy [`Self::read_copy`] read was made: records what it carried,
@@ -485,7 +461,7 @@ impl DocumentSession {
                 document,
                 owner,
                 aliases,
-            } => (vault.store()).record_read(document, owner, aliases.clone())?,
+            } => HandCopy::write(vault.store(), document, owner, aliases.clone())?,
             HandCopy::Unsaved(exit) => {
                 if let Some(document) = self.lock_document().as_mut() {
                     document.review.keep_exit(exit.clone());
@@ -495,16 +471,6 @@ impl DocumentSession {
         }
         Ok(())
     }
-}
-
-/// A hand copy as its text was taken: the aliases it carried.
-pub enum HandCopy {
-    Saved {
-        document: String,
-        owner: Owner,
-        aliases: Vec<mdoc_vault::HandedAlias>,
-    },
-    Unsaved(mdoc_vault::exits::Unsaved),
 }
 
 #[cfg(test)]

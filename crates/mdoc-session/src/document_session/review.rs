@@ -585,6 +585,7 @@ impl ReviewText {
 
     /// Copy for AI's text: the note naming the first applied aliases,
     /// then the text, built by `mdoc_pii::handoff` as desktop builds it.
+    #[cfg(any(test, feature = "bindings"))]
     pub fn copy_for_ai(&self) -> String {
         mdoc_pii::handoff::for_ai(
             &self.text,

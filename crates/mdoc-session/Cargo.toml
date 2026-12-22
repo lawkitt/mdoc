@@ -7,6 +7,12 @@ license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"
 
+[features]
+# The text a session shows with its note, unchecked: for the bindings' parity
+# tests only. The desktop never turns it on, so it can't send text the Vault
+# has not checked.
+bindings = []
+
 [dependencies]
 mdoc-detect = { path = "../mdoc-detect" }
 mdoc-history = { path = "../mdoc-history" }
