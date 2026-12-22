@@ -85,6 +85,9 @@ pub(crate) struct ReviewText {
     dismissed: HashSet<(NameId, NameId)>,
     /// Mention ids that survive changes (`ids`).
     pub ids: ids::MentionIds,
+    /// The session keys given out for its identities with no name: a review
+    /// opened in place of this one numbers its own, so it starts with none.
+    session_keys: name_ids::SessionKeys,
     /// The text's hash, taken when it changes: an app keeps what it built
     /// from the text while this stays.
     pub text_revision: u64,
@@ -425,8 +428,8 @@ impl ReviewText {
     }
 
     /// The ids the apps hold its identities by.
-    pub fn name_ids(&self) -> NameIds {
-        NameIds::of(&self.review)
+    pub fn name_ids(&self) -> NameIds<'_> {
+        NameIds::of(&self.review, &self.session_keys)
     }
 
     /// The identity an app holds by `id`, while the review has it.
@@ -679,11 +682,11 @@ impl ReviewText {
     /// × on the hint from `from` into `into`: it stays hidden, and saving
     /// keeps it hidden in the Project. Not an undo step, as on desktop.
     pub fn dismiss_hint(&mut self, from: &str, into: &str) -> Result<(), CoreError> {
-        let ids = self.name_ids();
+        let ids = (self.identity_named(from)).zip(self.identity_named(into));
         let hint = self
             .merge_hints()
             .into_iter()
-            .find(|hint| ids.id(hint.from) == from && ids.id(hint.into) == into)
+            .find(|hint| Some((hint.from, hint.into)) == ids)
             .and_then(|hint| self.hint_ids(&hint))
             .ok_or_else(|| CoreError::review("That hint is no longer shown."))?;
         self.dismissed.insert(hint);

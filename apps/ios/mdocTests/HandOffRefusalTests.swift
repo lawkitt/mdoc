@@ -33,18 +33,35 @@ final class HandOffRefusalTests: XCTestCase {
         return (model, seeded)
     }
 
-    /// Each cause the Vault refuses a copy for has its own words here, as on
-    /// the desktop (`a_refusals_words_say_its_cause`).
+    /// Each cause a copy is refused for has its own words, these, as on the
+    /// desktop (`a_refusals_words_say_its_cause`): the Vault's causes, then
+    /// the open review's. A known name written out where the review shows
+    /// nothing of it has no cause of its own here: `namesNotReplaced` is
+    /// both, and Review resolves both.
     func testEachCauseOfARefusalHasItsOwnWords() {
-        let causes: [SavedReadiness] = [
-            .notReviewed, .changedSinceReview, .namesNotReplaced(1),
-            .partlyHidden(wording: "Anna Petrova", alias: "PERSON_1"),
-            .aliasIsAName(alias: "PERSON_1"), .excludedFromAI,
+        let saved: [(SavedReadiness, String)] = [
+            (.notReviewed, "The new text isn't checked yet"),
+            (.changedSinceReview, "Changed since its review"),
+            (.namesNotReplaced(1), "1 known name is written out"),
+            (.partlyHidden(wording: "Anna Petrova", alias: "PERSON_1"), "A known name is only partly hidden"),
+            (.aliasIsAName(alias: "PERSON_1"), "An alias is also a known name"),
+            (.excludedFromAI, "Excluded from AI"),
         ]
-        let refusals = causes.compactMap(HandOffRefusal.init)
-        XCTAssertEqual(refusals.count, causes.count)
-        XCTAssertEqual(Set(refusals.map(\.reason)).count, causes.count)
-        XCTAssertEqual(Set(refusals.map(\.detail)).count, causes.count)
+        let open: [(HandOffRefusal, String)] = [
+            (.namesToDecide(names: 2, proposals: 3), "2 names left to decide"),
+            (.notScanned, "Names not looked for yet"),
+            (.notRead, "The document isn't ready yet"),
+            (.namesNotChecked, "Check the names yourself"),
+        ]
+        for (cause, words) in saved {
+            XCTAssertEqual(HandOffRefusal(cause)?.reason, words)
+        }
+        for (cause, words) in open {
+            XCTAssertEqual(cause.reason, words)
+        }
+        let refusals = saved.compactMap { HandOffRefusal($0.0) } + open.map(\.0)
+        XCTAssertEqual(Set(refusals.map(\.reason)).count, saved.count + open.count)
+        XCTAssertEqual(Set(refusals.map(\.detail)).count, saved.count + open.count)
     }
 
     /// A known name written out: the tap refuses in the app's words, and

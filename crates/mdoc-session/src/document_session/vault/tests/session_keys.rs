@@ -70,3 +70,28 @@ fn a_find_with_no_name_is_no_name_to_the_vault() {
     let linked = letter.review(ReviewAction::Link { from, into });
     assert!(!matches!(linked, Ok(_) | Err(ReviewError::NotFound)));
 }
+
+/// Every find of this letter has its name, so its review gave out no
+/// session key: one made up, or kept from a review before it, is no one's,
+/// and links no two people.
+#[test]
+fn a_key_the_review_never_gave_is_no_ones() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Ann Lee met Bob Hart.", "Letter");
+    letter.join_project(vault.clone(), project.clone()).unwrap();
+    propose(&letter, &["Ann Lee", "Bob Hart"]);
+    letter.save_into_vault(vault.clone()).unwrap();
+    let view = letter.snapshot().unwrap();
+    let table = vault.project_names(project.clone()).unwrap();
+    for into in view.identities.iter().map(|row| &row.id) {
+        for number in 0..20 {
+            let from = format!("session-{number}");
+            let into = into.clone();
+            let linked = letter.review(ReviewAction::Link { from, into });
+            assert!(matches!(linked, Err(ReviewError::NotFound)), "{number}");
+        }
+    }
+    assert_eq!(vault.project_names(project).unwrap(), table);
+}

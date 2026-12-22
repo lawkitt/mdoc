@@ -373,9 +373,9 @@ fn said(reason: &str) -> Said {
     }
 }
 
-/// Each cause a copy is refused for has its own words, and the search reads
-/// the ones it acts on back as that cause: neither reading can drift from
-/// the other.
+/// Each cause a copy is refused for has its own words, these, and the
+/// search reads the ones it acts on back as that cause: neither reading can
+/// drift from the other. The iPhone's: `testEachCauseOfARefusalHasItsOwnWords`.
 #[test]
 fn a_refusals_words_say_its_cause() {
     use crate::{
@@ -384,43 +384,89 @@ fn a_refusals_words_say_its_cause() {
     };
     use mdoc_session::leaving::WrittenOutRemedy as Remedy;
     let (wording, alias) = ("Anna Petrova".to_string(), "PERSON_1".to_string());
-    let refused = |readiness, scanned| Refusal::of(readiness, scanned, false);
-    let remedied =
-        |remedy| (refused(Readiness::NamesNotReplaced(1), true).naming(Some(remedy))).reason();
+    let refused = |readiness, scanned| Refusal::of(readiness, scanned, false).reason();
+    let remedied = |remedy| {
+        let refusal = Refusal::of(Readiness::NamesNotReplaced(1), true, false);
+        refusal.naming(Some(remedy)).reason()
+    };
+    let fix_words = Remedy::FixWords {
+        wording,
+        alias: alias.clone(),
+    };
     let causes = [
         (
             Said::PartlyHidden,
-            remedied(Remedy::FixWords {
-                wording,
-                alias: alias.clone(),
-            }),
+            remedied(fix_words),
+            "“Anna Petrova” is only partly hidden. Choose Review again on PERSON_1, then select \
+             all of it and replace it.",
         ),
-        (Said::Reopen, remedied(Remedy::Reopen)),
-        (Said::Other, remedied(Remedy::OtherAlias { alias })),
+        (
+            Said::Reopen,
+            remedied(Remedy::Reopen),
+            "A name its Project knows is still written out. Close and reopen the document to \
+             review it.",
+        ),
+        (
+            Said::Other,
+            remedied(Remedy::OtherAlias { alias }),
+            "The alias “PERSON_1” is also a name mdoc knows. Choose another alias for it.",
+        ),
         (
             Said::WrittenOut,
-            refused(Readiness::NamesNotReplaced(1), true).reason(),
+            refused(Readiness::NamesNotReplaced(1), true),
+            "1 known name is still written out in the text.",
         ),
         (
             Said::WrittenOut,
             reason(Readiness::NamesNotReplaced(2), true, false, true),
+            "2 known names are still written out in the text. They may be names another document \
+             added to the Project.",
         ),
         (
             Said::Other,
-            refused(Readiness::LeftToReview(2), true).reason(),
+            refused(Readiness::LeftToReview(2), true),
+            "2 proposals are left to review.",
         ),
         (
             Said::Other,
-            refused(Readiness::ChangedSinceReview, true).reason(),
+            refused(Readiness::ChangedSinceReview, true),
+            "The text changed since its review.",
         ),
-        (Said::Other, refused(Readiness::NotReviewed, true).reason()),
-        (Said::Other, refused(Readiness::NotReviewed, false).reason()),
-        (Said::Other, Refusal::unrecorded().reason()),
-        (Said::Other, Refusal::excluded().reason()),
+        (
+            Said::Other,
+            refused(Readiness::NotReviewed, true),
+            "It hasn't been reviewed.",
+        ),
+        (
+            Said::Other,
+            refused(Readiness::NotReviewed, false),
+            "Its names haven't been found yet.",
+        ),
+        (
+            Said::Other,
+            Refusal::unrecorded().reason(),
+            "mdoc could not save a record of this copy, so nothing was copied. Try again.",
+        ),
+        (
+            Said::Other,
+            Refusal::excluded().reason(),
+            "This document is excluded from AI.",
+        ),
+        (
+            Said::Other,
+            refused(Readiness::Checking, true),
+            "mdoc is still checking its names. Try again in a moment.",
+        ),
+        (
+            Said::Other,
+            Refusal::nothing_applied(0, true).reason(),
+            "No names in this document are replaced.",
+        ),
     ];
-    for (at, (cause, words)) in causes.iter().enumerate() {
+    for (at, (cause, words, expected)) in causes.iter().enumerate() {
+        assert_eq!(words, expected);
         assert_eq!(said(words), *cause, "{words}");
-        let same = causes[..at].iter().find(|(_, other)| other == words);
+        let same = causes[..at].iter().find(|(_, other, _)| other == words);
         assert!(same.is_none(), "two causes say {words:?}");
     }
 }
