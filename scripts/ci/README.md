@@ -21,8 +21,8 @@ what each piece does; this page says how they fit and why.
   a dry run against shadow commits, not a shadow run's own `merge-gate`.
 
 The hosted jobs are the `ci-*.yml` workflows. The PC posts `ci/windows`;
-`merge-gate.sh` dispatches its hosted fallback. Hosted `ci/macos`
-falls back to a Mac (`queue-runner-mac.sh`). Android is paused
+`merge-gate.sh` dispatches its hosted fallback. Hosted `ci/macos` and `ci/ios`
+fall back to the same Mac (`queue-runner-mac.sh`). Android is paused
 (#1610): no job runs for it, and the gate names it paused.
 
 ## Hosted iOS
@@ -60,9 +60,26 @@ falls back to a Mac (`queue-runner-mac.sh`). Android is paused
   flakes).
 - An advisory with no fix yet gets a dated `deny.toml` ignore with its
   reason.
-- iOS joins that Mac only if it still lacks runners weekly (#1940).
 - Build tools (sccache, other linkers, Cranelift) wait until a job's warm
   build step passes 5 minutes; building takes 2 to 4 minutes of each job.
+
+## Mac fallback
+
+- Each unassigned Queue worker becomes eligible after two minutes, or
+  immediately if GitHub drops it without a runner. The gate shows the
+  remaining wait at the last refresh. Eligibility still requires an idle,
+  powered Mac and a trusted change. A desktop pass cannot clear iOS.
+- Heavy `just` steps share a per-user lock across checkouts. The queue
+  runner takes it exclusively. For direct commands use
+  `scripts/dev/mac-build.sh cargo build`. The runner also checks for
+  existing compiler processes. An unwrapped command started later can
+  still compete with it.
+- The Mac tests iOS changes with `scripts/ci/ci-mac-ios.sh all`, or
+  `unit` for a core change without iOS files. Each part gets a disposable
+  simulator on the queue runtime. Run
+  `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all` to reproduce Nightly.
+  This command never changes GitHub status. Hosted Nightly and release
+  workflows keep their own verdicts.
 
 ## Trying it
 

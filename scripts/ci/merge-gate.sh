@@ -609,7 +609,7 @@ pc_job() { # pc-status-line hosted-verdict hosted-dispatched third-party commit-
   fi
 }
 
-# The Mac's say on ci/macos (#1940): `<verdict> Mac <url>` when its result
+# The Mac's say on desktop or iOS: `<verdict> Mac <url>` when its result
 # finished before any hosted one, or when it is still testing a commit whose
 # hosted tries are used up; else nothing, and hosted_verdict's line stands.
 mac_job() { # mac-status-line hosted-verdict-line now
@@ -627,6 +627,29 @@ mac_job() { # mac-status-line hosted-verdict-line now
       if [ "$h3" -gt "$reruns" ] && [ $((($3 - at) / 60)) -lt "$silent_min" ]; then echo "pending Mac $url"; fi
       ;;
   esac
+}
+
+# Only the Queue's unassigned Mac workers have a fallback clock. The
+# check-run clock can start before its dependencies finish. Read the jobs
+# once per commit, and keep the normal pending text on a failed lookup.
+mac_progress() { # area status-line now jobs-json
+  local state at left
+  read -r state at _ <<<"$2"
+  if [ "$state" = pending ] && [ $(($3 - at)) -lt $((silent_min * 60)) ]; then
+    echo Mac_running
+    return
+  fi
+  left=$(jq -r --arg area "$1" --argjson t "$3" --argjson delay "$mac_fallback_delay" '
+    [.jobs[]? | select(.status == "queued" and (.runner_name // "") == "")
+     | (.name | split(" / ") | last) as $n
+     | select(if $area == "macos" then ($n == "ci/macos (checks)" or $n == "ci/macos (tests)")
+              else ($n == "ci/ios (core)" or $n == "ci/ios (unit)" or $n == "ci/ios (ui)") end)
+     | .created_at | fromdateiso8601] | if length > 0 then min + $delay - $t else empty end' <<<"$4" 2>/dev/null) || left=''
+  if [ -z "$left" ]; then
+    echo -
+  elif [ "$left" -gt 0 ]; then
+    echo "Mac_eligible_in_${left}s"
+  else echo Mac_eligible; fi
 }
 
 # Whether a hosted fallback workflow can be dispatched: 0 yes, 1 no (GitHub
@@ -691,7 +714,7 @@ queue_gate() {
       else if (v == "skipped") na = na (na ? ", " : "") job
       else if (v == "paused") paused = paused (paused ? ", " : "") job
       else if (v == "failure") { bad = bad (bad ? ", " : "") job (where != "" && where != "-" ? " (" where ")" : ""); if (badurl == "" && url != "-") badurl = url }
-      else wait = wait (wait ? ", " : "") job
+      else wait = wait (wait ? ", " : "") job ((job == "macos" || job == "ios") && where != "-" && where != "" ? " (" where ")" : "")
     }
     END {
       if (bad != "") { print "failure|Failed: " bad (ok ? "; passed: " ok : "") "|" (badurl ? badurl : run); exit }
@@ -982,6 +1005,7 @@ heads_pass() {
 
 queue_pass() {
   local t main branch sha cmp areas jobs checks status made age third prs pr kind cross job hv line state desc url v where u
+  local macstatus macjobs runid
   local queue why ready no_hosted='' info disp pcline rc=0 lines wf extra hinfra qrun via mline table own
   t=$(now)
   main=$(fetch_main) || main=''
@@ -1047,7 +1071,7 @@ queue_pass() {
       read -r kind cross <<<"$info"
       if [ "$kind" != User ] || [ "$cross" != false ]; then third=true; fi
     done
-    lines='' qrun=''
+    lines='' qrun='' macjobs=''
     for job in $jobs; do
       case "$job" in
         macos | ios | detection | scripts)
@@ -1110,8 +1134,17 @@ queue_pass() {
               read -r v u _ <<<"$line"
             fi
           fi
-          if [ "$job" = macos ] && [ "$third" = false ]; then
-            mline=$(mac_job "$(status_of 'ci/macos (Mac)' <<<"$status")" "$line" "$t")
+          macstatus=''
+          if [[ $job = macos || $job = ios ]] && [ "$third" = false ]; then
+            macstatus=$(status_of "ci/$job (Mac)" <<<"$status")
+            mline=$(mac_job "$macstatus" "$line" "$t")
+            # Local Xcode uses a newer compiler. Never mask a real hosted
+            # iOS failure, even while the aggregate job is still pending.
+            if [ "$job" = ios ] && [[ $v = failure || $v = missed ]]; then mline=''; fi
+            if [ "$job" = ios ] && [ "$v" = pending ] && [[ $mline = success* ]] &&
+              jq -e 'any(.check_runs[]; (.name | contains("ci/ios (")) and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled"))' <<<"$checks" >/dev/null; then
+              mline=''
+            fi
             if [ -n "$mline" ]; then
               lines+="$job $mline"$'\n'
               continue
@@ -1123,7 +1156,18 @@ queue_pass() {
             infra) where='' ;;
             # The run succeeded without it: nothing to re-run.
             missed) v=failure where=did_not_run ;;
-            *) where=- u=- ;;
+            *)
+              where=- u=-
+              if [ -n "$macstatus" ] && [ "$v" = pending ]; then
+                if [ -z "$macjobs" ]; then
+                  macjobs='{}'
+                  [ -n "$qrun" ] || qrun=$(fetch_queue_run "$sha") || qrun=''
+                  read -r _ runid _ <<<"$qrun"
+                  if [[ $runid =~ ^[0-9]+$ ]]; then macjobs=$(fetch_run_jobs "$runid") || macjobs='{}'; fi
+                fi
+                where=$(mac_progress "$job" "$macstatus" "$t" "$macjobs")
+              fi
+              ;;
           esac
           if [ "$v" = infra ]; then lines+="$job $line"$'\n'; else lines+="$job $v $where $u"$'\n'; fi
           ;;

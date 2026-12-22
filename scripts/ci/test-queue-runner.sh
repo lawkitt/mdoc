@@ -13,6 +13,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 # A real runner's job runs this too: start from no runner settings.
 unset "${!QUEUE_CI_@}" "${!LOCAL_CI_@}"
 # The thread caps the Windows job's test step sets itself, and Gradle's home.
+export MDOC_MAC_BUILD_LOCKED=1 # fakes must never compete for real build slots
 unset CARGO_BUILD_JOBS NEXTEST_TEST_THREADS RUST_TEST_THREADS GRADLE_USER_HOME
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -350,7 +351,7 @@ EOF
   # shellcheck disable=SC2329 # called by hosted_need
   hosted_parts() { printf '%s\n' "$rows"; }
   # shellcheck disable=SC2034 # read by hosted_need
-  hosted_wait_s=360
+  hosted_wait_s=$mac_fallback_delay
   now=$(date +%s)
   need() { # want row...
     local want=$1
@@ -359,6 +360,10 @@ EOF
     check "hosted jobs $(sed "s/ $((now - 400))/ 400s/g; s/ $now/ 0s/g" <<<"$*"): $want" [ "$(hosted_need abc)" = "$want" ]
   }
   need wait ""
+  need wait "queued - none $((now - 60)) macos"
+  need due "queued - none $((now - 121)) macos"
+  need wait "queued - none 0 ios"
+  check "only the UI worker needs the Mac" [ "$(hosted_need abc ios "queued - none 0 ios-ui")" = due ]
   need wait "queued - none $now" "queued - none $now"
   need due "queued - none $((now - 400))" "in_progress - runner $((now - 400))"
   need due "completed cancelled none $now" "completed success runner $now"
@@ -593,6 +598,16 @@ if [ "$behavior" = setupflake ] && [ ! -e "$FAKE/setup-flaked" ]; then
   touch "$FAKE/setup-flaked"
   exit 1
 fi
+EOF
+mkdir -p "$tmp/work/apps/ios"
+echo base >"$tmp/work/apps/ios/ci-behavior"
+cat >"$tmp/work/scripts/ci/ci-mac-ios.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >>"$FAKE/ios"
+case "$(cat apps/ios/ci-behavior 2>/dev/null)" in
+  ired) exit 1 ;;
+  inoruntime) exit 75 ;;
+esac
 EOF
 git_ add -A
 GIT_COMMITTER_DATE="1767225600 +0000" git_ commit --quiet -m base
@@ -865,16 +880,32 @@ chmod +x "$tmp/bin/pmset" "$tmp/bin/sysctl"
 mhome=$LOCAL_CI_HOME/queue-macos
 lost=$(prefix=mac/main/ qc 41 lost src/lib.rs)
 hosted=$(prefix=mac/main/ qc 42 hosted src/lib.rs)
-sleeper=$(prefix=mac/main/ qc 43 sleeper src/lib.rs)
+sleeper=$(prefix=mac/main/ qc 50 sleeper src/lib.rs)
 badsetup=$(prefix=mac/main/ qc 40 badsetup src/lib.rs)
 mdocs=$(prefix=mac/main/ qc 44 docs docs/a.md)
 mfork=$(prefix=mac/main/ qc 45 mfork src/lib.rs)
-for n in 40 41 42 43 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+for n in 40 41 42 50 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
 echo "45 User true" >>"$FAKE/prs.tsv"
 printf '%s\n' "completed success runner 0" "completed cancelled none 0" | tee "$FAKE/hosted-$lost" "$FAKE/hosted-$sleeper" "$FAKE/hosted-$badsetup" >"$FAKE/hosted-$mfork"
 printf '%s\n' "completed success runner 0" "completed success runner 0" >"$FAKE/hosted-$hosted"
+imix=$(prefix=mac/main/ qc 46 imix Cargo.lock)
+ired=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 47 ired)
+inoruntime=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 48 inoruntime)
+ipass=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 49 ipass)
+for n in 46 47 48 49; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+for h in "$imix" "$ired" "$inoruntime" "$ipass"; do
+  echo "completed cancelled none 0 ios" >"$FAKE/hosted-$h"
+done
+echo "queued - none 0 macos" >>"$FAKE/hosted-$imix"
 git clone --quiet "$FAKE_ORIGIN" "$mhome/mdoc"
 GH_TOKEN=secret QUEUE_CI_PREFIXES=mac/main/ run_once macos "$tmp/mac.log"
+I='ci/ios (Mac)'
+check "core change gets two independent results" has "$imix" "$M" "success	Passed in *"
+check "core change runs the iOS unit part" has "$imix" "$I" "success	Passed in *"
+check "iOS failure cannot turn green" has "$ired" "$I" "failure	Failed in iOS simulator (all)*"
+check "missing runtime is no result" has "$inoruntime" "$I" "error	Runner error*"
+check "iOS changes run both parts" has "$ipass" "$I" "success	Passed in *"
+check "exactly the queue's parts" [ "$(tr '\n' ' ' <"$FAKE/ios")" = "unit all all all " ]
 check "the Mac tests a commit hosted CI had no runner for" has "$lost" "$M" "success	Passed in *"
 check "with what hosted ci/macos runs" [ "$(ran lost)" = "setup lint test-tier-scripts mobile---ffi test-tier-rust " ]
 check "on half the cores" grep -q "^lost test-tier-rust .* threads=5/5/5 " "$FAKE/just.log"
@@ -887,8 +918,8 @@ for c in "$hosted" "$mdocs" "$mfork"; do
 done
 check "nor built" [ -z "$(ran hosted)$(ran docs)$(ran mfork)" ]
 # Paused mid-job: it stops, without a result.
-pausing=$(prefix=mac/main/ qc 46 pausing src/lib.rs)
-echo "46 User false" >>"$FAKE/prs.tsv"
+pausing=$(prefix=mac/main/ qc 51 pausing src/lib.rs)
+echo "51 User false" >>"$FAKE/prs.tsv"
 cp "$FAKE/hosted-$lost" "$FAKE/hosted-$pausing"
 QUEUE_CI_PREFIXES=mac/main/ run_once macos "$tmp/pause.log"
 check "a pause ends the running job without a result" has "$pausing" "$M" "error	Stopped: this Mac's runner is paused	*"

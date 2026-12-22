@@ -12,7 +12,7 @@ queue's and branches' iOS tests run on `macos-26` with Xcode 26.2 and the
 iOS 26.2 Simulator, the app's deployment target being iOS 26.0, while the
 Release build, the archive and a nightly test pass use Xcode 27.2 and iOS 27
 on `xcode-27`. The cost: two Xcode pins, and the Mac (macOS 27, where Xcode
-26.2's test runner hangs) reproduces a queue failure with Xcode 27.2 and the
+26.2's test runner hangs) runs the fallback and reproduces failures with Xcode 27.2 and the
 iOS 26.2 Simulator runtime, the same iOS but a newer compiler. A test must
 pass on iOS 26 and iOS 27.
 

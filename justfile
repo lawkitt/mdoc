@@ -48,7 +48,7 @@ lint: fmt-check
     scripts/dev/gui-free.sh
     scripts/dev/fixed-delays.sh
     scripts/dev/ui-literals.sh
-    cargo clippy --workspace --all-targets --features headless-renders -- -D warnings
+    scripts/dev/mac-build.sh cargo clippy --workspace --all-targets --features headless-renders -- -D warnings
     just check-bin
 
 # The desktop app's module tree, each module with its header's first sentence
@@ -59,7 +59,7 @@ map:
 # --all-targets turns on the dev-dependency gpui/test-support for the bin too,
 # so an API GPUI has only for tests compiles there and fails the release
 check-bin:
-    cargo check --locked -p mdoc --bin mdoc
+    scripts/dev/mac-build.sh cargo check --locked -p mdoc --bin mdoc
 
 # shellcheck and shfmt over scripts/; shfmt's style is in .editorconfig (ADR 0070)
 lint-scripts:
@@ -69,11 +69,11 @@ lint-scripts:
 # Workspace tests through cargo-nextest (.config/nextest.toml) and doctests,
 # with the script suites running beside them (ADR 0082)
 test:
-    bash scripts/dev/test.sh
+    scripts/dev/mac-build.sh bash scripts/dev/test.sh
 
 # One test tier (ADR 0095): unit, app, renders, recognition, scripts or quarantined
 test-tier tier:
-    bash scripts/dev/test.sh --tier {{tier}}
+    scripts/dev/mac-build.sh bash scripts/dev/test.sh --tier {{tier}}
 
 # Isolated release-script regressions; no network, builds or real releases
 test-release:
@@ -83,13 +83,13 @@ test-release:
 [no-cd]
 [positional-arguments]
 recognize *args:
-    @cargo run --locked --quiet --manifest-path "{{justfile_directory()}}/Cargo.toml" -p mdoc-detect --example recognize -- "$@"
+    @"{{justfile_directory()}}/scripts/dev/mac-build.sh" cargo run --locked --quiet --manifest-path "{{justfile_directory()}}/Cargo.toml" -p mdoc-detect --example recognize -- "$@"
 
 # What mdoc's own import makes of a file, as Markdown on stdout: judge probes on this (ADR 0093)
 [no-cd]
 [positional-arguments]
 import *args:
-    @cargo run --locked --quiet --manifest-path "{{justfile_directory()}}/Cargo.toml" -p mdoc-import --example convert -- "$@"
+    @"{{justfile_directory()}}/scripts/dev/mac-build.sh" cargo run --locked --quiet --manifest-path "{{justfile_directory()}}/Cargo.toml" -p mdoc-import --example convert -- "$@"
 
 # The detection gate (ADR 0093), Windows: the model over every recognition fixture when recognition changed; CI runs it sharded on hosted windows-latest, the reference platform (ADR 0095, ADR 0113)
 detection-gate:
@@ -103,11 +103,11 @@ snapshots-fetch pr-or-run:
 # Offscreen macOS/Windows screen/Tab evidence in a new output directory; '<glob>[,<glob>...]' draws only the matching screens (quote it); --tab-steps <screen>[,<screen>...] adds pictures of those screens' Tab steps; --asserts in place of the directory draws nothing and runs every screen's asserts (dev only)
 [positional-arguments]
 headless-renders out *args:
-    cargo run --locked --features headless-renders --bin mdoc -- --headless-renders "$@"
+    scripts/dev/mac-build.sh cargo run --locked --features headless-renders --bin mdoc -- --headless-renders "$@"
 
 # Ignored performance tests, serially; run on an idle machine
 perf:
-    scripts/desktop/perf.sh
+    scripts/dev/mac-build.sh scripts/desktop/perf.sh
 
 # Read-only GPUI upkeep report: locked and candidate family, upstream changes, local patches (#1780)
 gpui-upstream:
@@ -115,22 +115,22 @@ gpui-upstream:
 
 # The long run of the property test for wrong names (#1493): MDOC_WRONG_NAMES_SECONDS (600) of sequences from MDOC_WRONG_NAMES_SEED
 wrong-names:
-    cargo test --locked -p mdoc --features headless-renders --bin mdoc -- --exact --ignored --nocapture workspace::tests::wrong_names::no_sequence_leaks_or_swaps_a_name_long
+    scripts/dev/mac-build.sh cargo test --locked -p mdoc --features headless-renders --bin mdoc -- --exact --ignored --nocapture workspace::tests::wrong_names::no_sequence_leaks_or_swaps_a_name_long
 
 # Release gate: download the pinned OCR runtime and recognize EN/RU fixtures
 smoke-ocr:
-    scripts/desktop/smoke-ocr.sh
+    scripts/dev/mac-build.sh scripts/desktop/smoke-ocr.sh
 
 # Installed-model smoke tests; --download installs the default models first
 smoke-models *args:
-    scripts/desktop/smoke-models.sh {{args}}
+    scripts/dev/mac-build.sh scripts/desktop/smoke-models.sh {{args}}
 
 # Everything, including the model downloads — before a release
 check-all: check smoke-ocr smoke-models
 
 # iOS core into target/ios: MdocCore.xcframework, Swift bindings, PDFium (ADR 0085)
 ios-core:
-    scripts/ios/build-ios-core.sh
+    scripts/dev/mac-build.sh scripts/ios/build-ios-core.sh
 
 # Pinned Android SDK, emulator, JDK 21 and NDK under E:\Android, ~/Library/Android (Mac) or ~/Android (Linux) (ADR 0089, 0091)
 android-setup:
@@ -159,11 +159,11 @@ android-core:
 
 # cargo check of mdoc-ffi for iOS and Android (--ffi), then the iOS job when the ios area changed (--ios); ci/macos and ci/ios run them (ADR 0085, 0095)
 mobile *args:
-    scripts/ios/mobile-check.sh {{args}}
+    scripts/dev/mac-build.sh scripts/ios/mobile-check.sh {{args}}
 
 # Build this machine's installers into dist/
 package:
-    scripts/desktop/package.sh
+    scripts/dev/mac-build.sh scripts/desktop/package.sh
 
 # Release gate: OCR from the packaged app (signed .dmg / release mdoc.exe)
 smoke-package:
@@ -184,22 +184,22 @@ release-ios version notes *flags:
 # Build the iOS app, its extension and test targets on the core for the Simulator, unsigned (ADR 0085)
 [macos]
 ios-app: ios-core
-    xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -destination 'generic/platform=iOS Simulator' -derivedDataPath target/ios/DerivedData -quiet build-for-testing
+    scripts/dev/mac-build.sh xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -destination 'generic/platform=iOS Simulator' -derivedDataPath target/ios/DerivedData -quiet build-for-testing
 
 # Build the iOS app and its extension in the Release configuration for the Simulator, unsigned, without tests: what an archive compiles (ci/ios (unit))
 [macos]
 ios-release: ios-core
-    xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath target/ios/ReleaseData -quiet build CODE_SIGNING_ALLOWED=NO
+    scripts/dev/mac-build.sh xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath target/ios/ReleaseData -quiet build CODE_SIGNING_ALLOWED=NO
 
 # Run the iOS unit, parity and UI tests on a Simulator device of the pinned runtime (scripts/tools.env; MDOC_XCODE picks the pin), without the quarantined ones (.config/quarantine.txt); `only`, xcodebuild's -only-testing identifiers (mdocTests, mdocUITests/EditModeUITests), narrows them; MDOC_IOS_TEST_WORKERS=<n> runs them on n clones of it; MDOC_IOS_TEST_RETRY=1 retries a failed test once (the hosted UI shards only, ADR 0113); MDOC_IOS_TEST_ACTION=test-without-building tests the app built before (scripts/ios/ios-test-part.sh)
 [macos]
 ios-test device="iPhone 17" *only: ios-core
-    os=$(source scripts/lib.sh && load_tools && echo "$IOS_SIM_RUNTIME"); skip=$(bash scripts/ci/quarantine.sh ios) || exit 1; workers=${MDOC_IOS_TEST_WORKERS:-}; retry=${MDOC_IOS_TEST_RETRY:-}; action=${MDOC_IOS_TEST_ACTION:-test}; only=; for t in {{only}}; do only="$only -only-testing:$t"; done; xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -destination "platform=iOS Simulator,OS=$os,name={{device}}" -derivedDataPath target/ios/DerivedData -quiet ${workers:+-parallel-testing-enabled YES -parallel-testing-worker-count "$workers"} ${retry:+-retry-tests-on-failure -test-iterations 2} "$action" $only $skip
+    os=$(source scripts/lib.sh && load_tools && echo "$IOS_SIM_RUNTIME"); skip=$(bash scripts/ci/quarantine.sh ios) || exit 1; workers=${MDOC_IOS_TEST_WORKERS:-}; retry=${MDOC_IOS_TEST_RETRY:-}; action=${MDOC_IOS_TEST_ACTION:-test}; only=; for t in {{only}}; do only="$only -only-testing:$t"; done; scripts/dev/mac-build.sh xcodebuild -project apps/ios/mdoc.xcodeproj -scheme mdoc -destination "platform=iOS Simulator,OS=$os,name={{device}}" -derivedDataPath target/ios/DerivedData -quiet ${workers:+-parallel-testing-enabled YES -parallel-testing-worker-count "$workers"} ${retry:+-retry-tests-on-failure -test-iterations 2} "$action" $only $skip
 
 # The device UI tests on a connected iPhone: the review flow, Restore with mdoc from Notes, then the long jobs or, below the floor, the below-floor test (ADR 0088)
 [macos]
 ios-device-test udid tier="auto": ios-core
-    scripts/ios/ios-device-test.sh "{{udid}}" "{{tier}}"
+    scripts/dev/mac-build.sh scripts/ios/ios-device-test.sh "{{udid}}" "{{tier}}"
 
 # Regenerate the icon set from build/appicon.svg (macOS)
 icon:

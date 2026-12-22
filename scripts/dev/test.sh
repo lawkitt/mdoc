@@ -97,7 +97,7 @@ detect_lib() {
 
 doctests() { cargo test --doc --workspace --features headless-renders; }
 
-suites=(release/test-release.sh ci/test-ci-cache-cleanup.sh ci/test-ci-areas.sh ci/test-quarantine.sh dev/test-tiers.sh ci/test-merge-gate.sh ci/test-queue-runner.sh ios/test-ios-build-info.sh ios/test-ios-release.sh ios/test-ios-failed-tests.sh)
+suites=(release/test-release.sh ci/test-ci-cache-cleanup.sh ci/test-ci-areas.sh ci/test-quarantine.sh dev/test-tiers.sh ci/test-merge-gate.sh ci/test-queue-runner.sh ci/ci-test-mac-ios.sh ios/test-ios-build-info.sh ios/test-ios-release.sh ios/test-ios-failed-tests.sh)
 
 # Runs one tier's commands and exits with their status; nothing else runs.
 only() {
